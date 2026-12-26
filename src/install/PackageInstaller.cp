@@ -885,13 +885,41 @@ pub struct PackageInstaller {
                 if (folder.len == 0 || (folder.len == 1 && folder[0] == '.')) {
                     installer.cache_dir_subpath = ".";
                     installer.cache_dir = std.fs.cwd();
+                } else if (install.Dependency.isLinkPath(folder)) {
+                    if (folder.len >= _.folder_path_buf.len) {
+                        if (log_level != .silent) {
+                            Output.prettyErrorln(
+                                "<r><red>error<r>: <b>ENAMETOOLONG<r>: link path for package <b>{s}<r> is too long",
+                                .{@TypeOf(_.names[package_id]).slice(&_.names[package_id], _.lockfile.buffers.string_bytes.items)},
+                            );
+                        }
+                        _.summary.fail += 1;
+                        _.incrementTreeInstallCount(_.current_tree_id, !is_pending_package_install, log_level);
+                        return;
+                    }
+                    @memcpy(_.folder_path_buf[0..folder.len], folder);
+                    _.folder_path_buf[folder.len] = 0;
+                    installer.cache_dir_subpath = _.folder_path_buf[0..folder.len :0];
+                    installer.cache_dir = std.fs.cwd();
                 } else {
                     const global_link_dir = _.manager.globalLinkDirPath();
+                    const need_sep: usize = @intFromBool(global_link_dir.len > 0 && global_link_dir[global_link_dir.len - 1] != std.fs.path.sep);
+                    if (global_link_dir.len + need_sep + folder.len >= _.folder_path_buf.len) {
+                        if (log_level != .silent) {
+                            Output.prettyErrorln(
+                                "<r><red>error<r>: <b>ENAMETOOLONG<r>: link path for package <b>{s}<r> is too long",
+                                .{@TypeOf(_.names[package_id]).slice(&_.names[package_id], _.lockfile.buffers.string_bytes.items)},
+                            );
+                        }
+                        _.summary.fail += 1;
+                        _.incrementTreeInstallCount(_.current_tree_id, !is_pending_package_install, log_level);
+                        return;
+                    }
                     let ptr = &_.folder_path_buf;
                     let remain: []u8 = _.folder_path_buf[0..];
                     @memcpy(ptr[0..global_link_dir.len], global_link_dir);
                     remain = remain[global_link_dir.len..];
-                    if (global_link_dir.len > 0 && global_link_dir[global_link_dir.len - 1] != std.fs.path.sep) {
+                    if (need_sep != 0) {
                         remain[0] = std.fs.path.sep;
                         remain = remain[1..];
                     }

@@ -461,7 +461,13 @@ pub fn respellLocalPaths(
         }
         const rel_path = rel_path_opt.?;
         let abs_buf: bun.PathBuffer = undefined;
-        const abs = bun.path.joinAbsStringBuf(orig_dir, &abs_buf, &[rel_path.path], .auto);
+        const abs_parts: [1][]const u8 = [rel_path.path];
+        const abs_opt = bun.path.joinAbsStringBufChecked(orig_dir, &abs_buf, &abs_parts, .auto);
+        if (abs_opt == null || abs_opt.?.len >= bun.MAX_PATH_BYTES) {
+            Output.errGeneric("Dependency \"{s}\" has an unsafe folder path", .{request.version.literal.slice(request.version_buf)});
+            Global.crash();
+        }
+        const abs = abs_opt.?;
         const rel = if (manager.options.global)
             abs
         else

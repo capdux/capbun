@@ -1149,6 +1149,18 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                 if (e == error.MissingPackageJSON) {
                     break :brk @as(ResolvedPackageResult?, null);
                 }
+                if (e == error.NameTooLong) {
+                    if (dependency.behavior.isRequired()) {
+                        mgr.log.addErrorFmt(
+                            null,
+                            logger.Loc.Empty,
+                            mgr.allocator,
+                            "Dependency \"{s}\" has an unsafe folder path",
+                            .{mgr.lockfile.str(&name)},
+                        ) catch unreachable;
+                    }
+                    return;
+                }
 
                 return e;
             };
@@ -1199,6 +1211,19 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                             name: mgr.lockfile.str(&name),
                             search_path: FolderResolution.PackageWorkspaceSearchPathFormatter{ .manager = mgr, .version = version },
                         },
+                    ) catch unreachable;
+                } else if (Dependency.isLinkPath(mgr.lockfile.str(&version.value.symlink))) {
+                    let spill: std.ArrayListUnmanaged(u8) = {};
+                    defer spill.deinit(mgr.allocator);
+                    const raw_target = mgr.lockfile.str(&version.value.symlink);
+                    const norm_target = std.mem.trimRight(u8, Path.normalizeStringSpill(&spill, mgr.allocator, raw_target, true, .auto), std.fs.path.sep_str);
+                    const prefix: []const u8 = if (std.fs.path.isAbsolute(norm_target) || strings.startsWithChar(norm_target, '.')) "" else "./";
+                    mgr.log.addErrorFmt(
+                        null,
+                        logger.Loc.Empty,
+                        mgr.allocator,
+                        "directory \"{s}{s}\" not found for linked dependency \"{s}\"",
+                        .{ prefix, norm_target, mgr.lockfile.str(&name) },
                     ) catch unreachable;
                 } else {
                     mgr.log.addErrorFmt(
@@ -2397,8 +2422,33 @@ fn getOrPutResolvedPackage(
             }
         },
         .symlink => {
-            const global_link_dir_path = mgr.tryGlobalLinkDirPath() catch return error.DirectoryUnavailable;
-            const res = FolderResolution.getOrPut({ global: global_link_dir_path }, version, mgr.lockfile.str(&version.value.symlink), mgr);
+            const link_target = mgr.lockfile.str(&version.value.symlink);
+            const res = if (Dependency.isLinkPath(link_target)) blk: {
+                let spill: std.ArrayListUnmanaged(u8) = {};
+                defer spill.deinit(mgr.allocator);
+                const norm_target = if (std.fs.path.isAbsolute(link_target))
+                    link_target
+                else
+                    Path.normalizeStringSpill(&spill, mgr.allocator, link_target, true, .auto);
+                let buf2: bun.PathBuffer = undefined;
+                const folder_path_abs = if (std.fs.path.isAbsolute(norm_target))
+                    norm_target
+                else blk2: {
+                    const parts: [1][]const u8 = [norm_target];
+                    const joined_opt = Path.joinAbsStringBufChecked(
+                        FileSystem.instance.top_level_dir,
+                        &buf2,
+                        &parts,
+                        .auto,
+                    );
+                    if (joined_opt == null) return error.NameTooLong;
+                    break :blk2 joined_opt.?;
+                };
+                break :blk FolderResolution.getOrPut({ relative: .symlink }, version, folder_path_abs, mgr);
+            } else blk: {
+                const global_link_dir_path = mgr.tryGlobalLinkDirPath() catch return error.DirectoryUnavailable;
+                break :blk FolderResolution.getOrPut({ global: global_link_dir_path }, version, link_target, mgr);
+            };
 
             switch (res) {
                 .err => |e| return e,

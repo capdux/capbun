@@ -3025,22 +3025,32 @@ pub struct Resolver {
                     undefined,
                 ) catch unreachable;
             }
-            if (existing := in_place) {
-                existing.data.clearAndFree(allocator);
+            if (r.store_fd) {
+                new_entry.fd = open_dir;
             }
 
-            let dir_entries_ptr = in_place ?? unsafe { allocator.create(Fs.FileSystem.DirEntry) } catch unreachable;
-            dir_entries_ptr.* = new_entry;
-
-            if (r.store_fd) {
-                dir_entries_ptr.fd = open_dir;
+            let dir_entries_ptr: *Fs.FileSystem.DirEntry = undefined;
+            if (existing := in_place) {
+                dir_entries_ptr = Fs.FileSystem.DirEntry.replaceOrUpdate(existing, &new_entry, allocator);
+                if (cached_opt := rfs.entries.atIndex(cached_dir_entry_result.index)) {
+                    if (dir_entries_ptr != existing) {
+                        @atomicStore(*Fs.FileSystem.DirEntry, &cached_opt.entries, dir_entries_ptr, .release);
+                    }
+                    dir_entries_option = cached_opt;
+                } else {
+                    dir_entries_option = rfs.entries.put(&cached_dir_entry_result, {
+                        entries: dir_entries_ptr,
+                    }) catch unreachable;
+                }
+            } else {
+                dir_entries_ptr = unsafe { allocator.create(Fs.FileSystem.DirEntry) } catch unreachable;
+                dir_entries_ptr.* = new_entry;
+                dir_entries_option = rfs.entries.put(&cached_dir_entry_result, {
+                    entries: dir_entries_ptr,
+                }) catch unreachable;
             }
 
             bun.fs.debug("readdir({f}, {s}) = {d}", .{ open_dir, dir_path, dir_entries_ptr.data.count() });
-
-            dir_entries_option = rfs.entries.put(&cached_dir_entry_result, {
-                entries: dir_entries_ptr,
-            }) catch unreachable;
         }
 
         // We must initialize it as empty so that the result index is correct.
@@ -3802,15 +3812,27 @@ pub struct Resolver {
                         undefined,
                     ) catch unreachable;
                 }
-                if (existing := in_place) {
-                    existing.data.clearAndFree(allocator);
-                }
                 new_entry.fd = if (r.store_fd) open_dir else .invalid;
-                let dir_entries_ptr = in_place ?? unsafe { allocator.create(Fs.FileSystem.DirEntry) } catch unreachable;
-                dir_entries_ptr.* = new_entry;
-                dir_entries_option = rfs.entries.put(&cached_dir_entry_result, {
-                    entries: dir_entries_ptr,
-                })?;
+                let dir_entries_ptr: *Fs.FileSystem.DirEntry = undefined;
+                if (existing := in_place) {
+                    dir_entries_ptr = Fs.FileSystem.DirEntry.replaceOrUpdate(existing, &new_entry, allocator);
+                    if (cached_opt := rfs.entries.atIndex(cached_dir_entry_result.index)) {
+                        if (dir_entries_ptr != existing) {
+                            @atomicStore(*Fs.FileSystem.DirEntry, &cached_opt.entries, dir_entries_ptr, .release);
+                        }
+                        dir_entries_option = cached_opt;
+                    } else {
+                        dir_entries_option = rfs.entries.put(&cached_dir_entry_result, {
+                            entries: dir_entries_ptr,
+                        })?;
+                    }
+                } else {
+                    dir_entries_ptr = unsafe { allocator.create(Fs.FileSystem.DirEntry) } catch unreachable;
+                    dir_entries_ptr.* = new_entry;
+                    dir_entries_option = rfs.entries.put(&cached_dir_entry_result, {
+                        entries: dir_entries_ptr,
+                    })?;
+                }
                 bun.fs.debug("readdir({f}, {s}) = {d}", .{ open_dir, dir_path, dir_entries_ptr.data.count() });
             }
 

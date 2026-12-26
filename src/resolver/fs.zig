@@ -974,6 +974,39 @@ pub fn deinit(d: *DirEntry, allocator: std.mem.Allocator) void {
             }
     }
 
+pub fn replaceOrUpdate(existing: *DirEntry, new_entry: *DirEntry, allocator: std.mem.Allocator) *DirEntry {
+            if ((existing.data.count() == new_entry.data.count())) {
+                var same = true;
+                _ = &same;
+                var it = new_entry.data.iterator();
+                _ = &it;
+                while (it.next()) |kv| {
+                    if (existing.data.get(kv.key_ptr.*)) |old_val| {
+                        _ = &old_val;
+                        if ((old_val == kv.value_ptr.*)) {
+                            continue;
+                        }
+                    }
+                    same = false;
+                    break;
+                }
+                if (same) {
+                    _ = new_entry.data.deinit(allocator);
+                    if (((!existing.fd.isValid()) and new_entry.fd.isValid())) {
+                        existing.fd = new_entry.fd;
+                    }
+                    _ = @atomicStore(bun.Generation, (&existing.generation), new_entry.generation, .release);
+                    return existing;
+                }
+            }
+            const fresh = bun.handleOom((blk_u_4: {
+            break :blk_u_4 allocator.create(DirEntry);
+
+}));
+            fresh.* = new_entry.*;
+            return fresh;
+    }
+
 pub fn get(entry: *const DirEntry, _query: []const u8) ?Entry.Lookup {
             if (((_query.len == 0) or (_query.len > bun.MAX_PATH_BYTES))) {
                 return null;
@@ -1235,8 +1268,8 @@ pub fn create(self: *RealFSTmpfileWindows, rfs: *RealFS, name: [:0]const u8) !vo
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const fd_path = try bun.getFdPath(self.fd, (&buf));
-            self.existing_path = try (blk_u_4: {
-            break :blk_u_4 bun.default_allocator.dupe(u8, fd_path);
+            self.existing_path = try (blk_u_5: {
+            break :blk_u_5 bun.default_allocator.dupe(u8, fd_path);
 
 });
     }
@@ -1319,8 +1352,8 @@ if (((bun.env_var.SYSTEMROOT.get()) orelse (bun.env_var.WINDIR.get()))) |windir|
                 var parts: [1][]const u8 = [1][]const u8{ "AppData\\Local\\Temp" };
                 _ = &parts;
                 const out = bun.path.joinAbsStringBuf(profile, (&buf), (&parts), .loose);
-                return bun.handleOom((blk_u_5: {
-                break :blk_u_5 bun.default_allocator.dupe(u8, out);
+                return bun.handleOom((blk_u_6: {
+                break :blk_u_6 bun.default_allocator.dupe(u8, out);
 
 }));
             }
@@ -1360,18 +1393,19 @@ pub fn entriesAt(self: *RealFS, index: allocators.IndexType, generation: bun.Gen
                 _ = &existing;
                 if ((existing.* == .entries)) {
                     if ((existing.entries.generation < generation)) {
-                        var handle = (blk_catch_6: { break :blk_catch_6 ((bun.openDirForIteration(FD.cwd(), existing.entries.dir).unwrap()) catch |e| { _ = &e; _ = existing.entries.data.clearAndFree(bun.default_allocator);
-                        return ((self.readDirectoryError(existing.entries.dir, e)) catch unreachable); }); });
+                        var handle = (blk_catch_6: { break :blk_catch_6 ((bun.openDirForIteration(FD.cwd(), existing.entries.dir).unwrap()) catch |e| { _ = &e; return ((self.readDirectoryError(existing.entries.dir, e)) catch unreachable); }); });
                         _ = &handle;
                         var handle_guard = CloseGuard(@TypeOf(handle)){ .ptr = (&handle) };
                         _ = &handle_guard;
                         var __handle_guard_moved = false; _ = &__handle_guard_moved;
                         defer if (!__handle_guard_moved) { __handle_guard_moved = true; const __T = @TypeOf(handle_guard); if (@typeInfo(__T) == .optional) { if (handle_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { handle_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = handle_guard; _drop_val.__cp_deinit(); } };
                         _ = &handle_guard;
-                        const new_entry = (blk_catch_8: { break :blk_catch_8 ((RealFS.readdir(self, false, (&existing.entries.data), existing.entries.dir, generation, handle.stdDir(), void, undefined)) catch |e| { _ = &e; _ = existing.entries.data.clearAndFree(bun.default_allocator);
-                        return ((self.readDirectoryError(existing.entries.dir, e)) catch unreachable); }); });
-                        _ = existing.entries.data.clearAndFree(bun.default_allocator);
-                        existing.entries.* = new_entry;
+                        var new_entry = (blk_catch_8: { break :blk_catch_8 ((RealFS.readdir(self, false, (&existing.entries.data), existing.entries.dir, generation, handle.stdDir(), void, undefined)) catch |e| { _ = &e; return ((self.readDirectoryError(existing.entries.dir, e)) catch unreachable); }); });
+                        _ = &new_entry;
+                        const updated = DirEntry.replaceOrUpdate(existing.entries, (&new_entry), bun.default_allocator);
+                        if ((updated != existing.entries)) {
+                            _ = @atomicStore(*DirEntry, (&existing.entries), updated, .release);
+                        }
                     }
                 }
                 return existing;
@@ -1561,24 +1595,29 @@ pub fn readDirectoryWithIterator(fs: *RealFS, dir_maybe_trail_slash: []const u8,
                 }
             }
             const existing_data = (if ((in_place != null)) (&in_place.?.data) else null);
-            var entries = (blk_catch_12: { break :blk_catch_12 ((RealFS.readdir(fs, store_fd, existing_data, dir, generation, handle, Iterator, iterator)) catch |e| { _ = &e; if (in_place) |existing| {
-                _ = &existing;
-                _ = existing.data.clearAndFree(bun.default_allocator);
-            }
-            return try RealFS.readDirectoryError(fs, dir, e); }); });
+            var entries = (blk_catch_12: { break :blk_catch_12 ((RealFS.readdir(fs, store_fd, existing_data, dir, generation, handle, Iterator, iterator)) catch |e| { _ = &e; return try RealFS.readDirectoryError(fs, dir, e); }); });
             _ = &entries;
             if (comptime FeatureFlags.enable_entry_cache) {
-                const entries_ptr = ((in_place) orelse (bun.handleOom((blk_u_6: {
-                break :blk_u_6 bun.default_allocator.create(DirEntry);
-
-}))));
-                if (in_place) |original| {
-                    _ = &original;
-                    _ = original.data.clearAndFree(bun.default_allocator);
-                }
                 if ((store_fd and (!entries.fd.isValid()))) {
                     entries.fd = .fromStdDir(handle);
                 }
+                if (in_place) |original| {
+                    _ = &original;
+                    const updated = DirEntry.replaceOrUpdate(original, (&entries), bun.default_allocator);
+                    if (fs.entries.atIndex(cache_result.?.index)) |cached_opt| {
+                        _ = &cached_opt;
+                        if ((updated != original)) {
+                            _ = @atomicStore(*DirEntry, (&cached_opt.entries), updated, .release);
+                        }
+                        return cached_opt;
+                    }
+                    const result = EntriesOption{ .entries = updated };
+                    return try fs.entries.put((&cache_result.?), result);
+                }
+                const entries_ptr = bun.handleOom((blk_u_7: {
+                break :blk_u_7 bun.default_allocator.create(DirEntry);
+
+}));
                 entries_ptr.* = entries;
                 const result = EntriesOption{ .entries = entries_ptr };
                 const out = try fs.entries.put((&cache_result.?), result);
@@ -1658,8 +1697,8 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 const read_count = (blk_catch_16: { break :blk_catch_16 ((file.readAll(buf).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); });
                 if (((read_count + 1) < buf.len)) {
-                    const allocation = try (blk_u_7: {
-                    break :blk_u_7 allocator.dupeZ(u8, buf[0..read_count]);
+                    const allocation = try (blk_u_8: {
+                    break :blk_u_8 allocator.dupeZ(u8, buf[0..read_count]);
 
 });
                     var local_contents: []u8 = allocation[0..read_count];
@@ -1680,8 +1719,8 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 if ((size == 0)) {
                     return PathContentsPair{ .path = Path.init(path), .contents = "" };
                 }
-                var buf = try (blk_u_8: {
-                break :blk_u_8 allocator.alloc(u8, (size + 1));
+                var buf = try (blk_u_9: {
+                break :blk_u_9 allocator.alloc(u8, (size + 1));
 
 });
                 _ = &buf;
@@ -1975,16 +2014,16 @@ pub fn relativeFrom(f: *@This(), from_path: []const u8) []const u8 {
 
 pub fn absAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]const u8 {
             const joined = path_handler.joinAbsString(f.top_level_dir, parts, .loose);
-            return try (blk_u_9: {
-            break :blk_u_9 allocator.dupe(u8, joined);
+            return try (blk_u_10: {
+            break :blk_u_10 allocator.dupe(u8, joined);
 
 });
     }
 
 pub fn absAllocZ(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![*:0]const u8 {
             const joined = path_handler.joinAbsString(f.top_level_dir, parts, .loose);
-            return try (blk_u_10: {
-            break :blk_u_10 allocator.dupeZ(u8, joined);
+            return try (blk_u_11: {
+            break :blk_u_11 allocator.dupeZ(u8, joined);
 
 });
     }
@@ -2014,13 +2053,13 @@ pub fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]c
             }
             if ((total_len < join_buf.len)) {
                 const joined = f.join(parts);
-                return try (blk_u_12: {
-                break :blk_u_12 allocator.dupe(u8, joined);
+                return try (blk_u_13: {
+                break :blk_u_13 allocator.dupe(u8, joined);
 
 });
             }
-            const buf = try (blk_u_13: {
-            break :blk_u_13 allocator.alloc(u8, (total_len + 2));
+            const buf = try (blk_u_14: {
+            break :blk_u_14 allocator.alloc(u8, (total_len + 2));
 
 });
             defer {
@@ -2029,8 +2068,8 @@ pub fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]c
             }
             }
             const joined = path_handler.joinStringBuf(buf, parts, .loose);
-            return try (blk_u_14: {
-            break :blk_u_14 allocator.dupe(u8, joined);
+            return try (blk_u_15: {
+            break :blk_u_15 allocator.dupe(u8, joined);
 
 });
     }

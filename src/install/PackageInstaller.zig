@@ -838,26 +838,50 @@ const directory = self.manager.globalLinkDir();
                 installer.cache_dir_subpath = ".";
                 installer.cache_dir = std.fs.cwd();
             } else {
-                const global_link_dir = self.manager.globalLinkDirPath();
-                var ptr = (&self.folder_path_buf);
-                _ = &ptr;
-                var remain: []u8 = self.folder_path_buf[0..];
-                _ = &remain;
-                _ = @memcpy(ptr[0..global_link_dir.len], global_link_dir);
-                remain = remain[global_link_dir.len..];
-                if (((global_link_dir.len > 0) and (global_link_dir[@as(usize, @intCast((global_link_dir.len - 1)))] != std.fs.path.sep))) {
-                    remain[cp_cast_int(usize, 0)] = std.fs.path.sep;
-                    remain = remain[1..];
-                }
-                _ = @memcpy(remain[0..folder.len], folder);
-                remain = remain[folder.len..];
-                remain[cp_cast_int(usize, 0)] = 0;
-                const len = (blk_u_13: {
-                break :blk_u_13 (@intFromPtr(remain.ptr) - @intFromPtr(ptr));
+                if (install.Dependency.isLinkPath(folder)) {
+                    if ((folder.len >= self.folder_path_buf.len)) {
+                        if ((log_level != .silent)) {
+                            _ = Output.prettyErrorln("<r><red>error<r>: <b>ENAMETOOLONG<r>: link path for package <b>{s}<r> is too long", .{ @TypeOf(self.names[@as(usize, @intCast(package_id))]).slice((&self.names[@as(usize, @intCast(package_id))]), self.lockfile.buffers.string_bytes.items) });
+                        }
+                        self.summary.fail = (self.summary.fail + 1);
+                        _ = self.incrementTreeInstallCount(self.current_tree_id, (!is_pending_package_install), log_level);
+                        return;
+                    }
+                    _ = @memcpy(self.folder_path_buf[0..folder.len], folder);
+                    self.folder_path_buf[cp_cast_int(usize, folder.len)] = 0;
+                    installer.cache_dir_subpath = self.folder_path_buf[0..folder.len :0];
+                    installer.cache_dir = std.fs.cwd();
+                } else {
+                    const global_link_dir = self.manager.globalLinkDirPath();
+                    const need_sep: usize = @intFromBool(((global_link_dir.len > 0) and (global_link_dir[@as(usize, @intCast((global_link_dir.len - 1)))] != std.fs.path.sep)));
+                    if ((((global_link_dir.len + need_sep) + folder.len) >= self.folder_path_buf.len)) {
+                        if ((log_level != .silent)) {
+                            _ = Output.prettyErrorln("<r><red>error<r>: <b>ENAMETOOLONG<r>: link path for package <b>{s}<r> is too long", .{ @TypeOf(self.names[@as(usize, @intCast(package_id))]).slice((&self.names[@as(usize, @intCast(package_id))]), self.lockfile.buffers.string_bytes.items) });
+                        }
+                        self.summary.fail = (self.summary.fail + 1);
+                        _ = self.incrementTreeInstallCount(self.current_tree_id, (!is_pending_package_install), log_level);
+                        return;
+                    }
+                    var ptr = (&self.folder_path_buf);
+                    _ = &ptr;
+                    var remain: []u8 = self.folder_path_buf[0..];
+                    _ = &remain;
+                    _ = @memcpy(ptr[0..global_link_dir.len], global_link_dir);
+                    remain = remain[global_link_dir.len..];
+                    if ((need_sep != 0)) {
+                        remain[cp_cast_int(usize, 0)] = std.fs.path.sep;
+                        remain = remain[1..];
+                    }
+                    _ = @memcpy(remain[0..folder.len], folder);
+                    remain = remain[folder.len..];
+                    remain[cp_cast_int(usize, 0)] = 0;
+                    const len = (blk_u_13: {
+                    break :blk_u_13 (@intFromPtr(remain.ptr) - @intFromPtr(ptr));
 
 });
-                installer.cache_dir_subpath = self.folder_path_buf[0..len :0];
-                installer.cache_dir = directory;
+                    installer.cache_dir_subpath = self.folder_path_buf[0..len :0];
+                    installer.cache_dir = directory;
+                }
             }
 },
 else => {

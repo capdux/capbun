@@ -767,6 +767,33 @@ pub struct _RealFSLimit {
             unsafe { allocator.free(d.dir); }
         }
 
+        /// Publish a refreshed DirEntry without mutating or freeing `existing.data` in place,
+        /// because concurrent reader threads may be calling `existing.get(...)` without holding `entries_mutex`.
+        static fn replaceOrUpdate(existing: *DirEntry, new_entry: *DirEntry, allocator: std.mem.Allocator): *DirEntry {
+            if (existing.data.count() == new_entry.data.count()) {
+                let same = true;
+                let it = new_entry.data.iterator();
+                while (kv := it.next()) {
+                    if (old_val := existing.data.get(kv.key_ptr.*)) {
+                        if (old_val == kv.value_ptr.*) continue;
+                    }
+                    same = false;
+                    break;
+                }
+                if (same) {
+                    new_entry.data.deinit(allocator);
+                    if (!existing.fd.isValid() && new_entry.fd.isValid()) {
+                        existing.fd = new_entry.fd;
+                    }
+                    @atomicStore(bun.Generation, &existing.generation, new_entry.generation, .release);
+                    return existing;
+                }
+            }
+            const fresh = bun.handleOom(unsafe { allocator.create(DirEntry) });
+            fresh.* = new_entry.*;
+            return fresh;
+        }
+
         static fn get(entry: *const DirEntry, _query: string): Entry.Lookup? {
             if (_query.len == 0 || _query.len > bun.MAX_PATH_BYTES) return null;
             let scratch_lookup_buffer: bun.PathBuffer = undefined;
@@ -1240,14 +1267,12 @@ pub struct RealFS {
                 if (existing.* == .entries) {
                     if (existing.entries.generation < generation) {
                         let handle = bun.openDirForIteration(FD.cwd(), existing.entries.dir).unwrap() catch e => {
-                            existing.entries.data.clearAndFree(bun.default_allocator);
-
                             return _.readDirectoryError(existing.entries.dir, e) catch unreachable;
                         };
                         const handle_guard = CloseGuard<@TypeOf(handle)>{ .ptr = &handle };
                         * = handle_guard;
 
-                        const new_entry = RealFS.readdir(
+                        let new_entry = RealFS.readdir(
                             _,
                             false,
                             &existing.entries.data,
@@ -1258,11 +1283,12 @@ pub struct RealFS {
                             void,
                             undefined,
                         ) catch e => {
-                            existing.entries.data.clearAndFree(bun.default_allocator);
                             return _.readDirectoryError(existing.entries.dir, e) catch unreachable;
                         };
-                        existing.entries.data.clearAndFree(bun.default_allocator);
-                        existing.entries.* = new_entry;
+                        const updated = DirEntry.replaceOrUpdate(existing.entries, &new_entry, bun.default_allocator);
+                        if (updated != existing.entries) {
+                            @atomicStore(*DirEntry, &existing.entries, updated, .release);
+                        }
                     }
                 }
                 return existing;
@@ -1556,18 +1582,28 @@ pub struct RealFS {
                 Iterator,
                 iterator,
             ) catch e => {
-                if (existing := in_place) existing.data.clearAndFree(bun.default_allocator);
                 return RealFS.readDirectoryError(fs, dir, e)?;
             };
 
             if (comptime FeatureFlags.enable_entry_cache) {
-                const entries_ptr = in_place ?? bun.handleOom(unsafe { bun.default_allocator.create(DirEntry) });
-                if (original := in_place) {
-                    original.data.clearAndFree(bun.default_allocator);
-                }
                 if (store_fd && !entries.fd.isValid())
                     entries.fd = .fromStdDir(handle);
 
+                if (original := in_place) {
+                    const updated = DirEntry.replaceOrUpdate(original, &entries, bun.default_allocator);
+                    if (cached_opt := fs.entries.atIndex(cache_result.?.index)) {
+                        if (updated != original) {
+                            @atomicStore(*DirEntry, &cached_opt.entries, updated, .release);
+                        }
+                        return cached_opt;
+                    }
+                    const result = EntriesOption{
+                        entries: updated,
+                    };
+                    return fs.entries.put(&cache_result.?, result)?;
+                }
+
+                const entries_ptr = bun.handleOom(unsafe { bun.default_allocator.create(DirEntry) });
                 entries_ptr.* = entries;
                 const result = EntriesOption{
                     entries: entries_ptr,

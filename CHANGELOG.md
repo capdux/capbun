@@ -3851,3 +3851,5 @@
 - **Release TIMEOUT Sweep (`1.5.0`, +94 PASS + `TIMEOUT` 609→169)**: 为 `scripts/fast_sweep.py` 新增 `--bin` 参数，基于 `build/release/bun` 完成全部 609 个 `TIMEOUT` 文件 2 路分片重扫；**`PASS` 1,756 → 1,850 (+94)**、**`TIMEOUT` 609 → 169 (-72.2%)**，暴露 8 个 Release `CRASH` 与 318 个隐藏 `FAIL`（全部落库 `test/stats.db`）。
 
 - **Test Wave 56 (`1.5.0` Release, `CRASH` 8→4 + `TIMEOUT` 169→151)**: 合入 `libarchive_sys/bindings.cp`、`resolver/fs.cp`、`install/PackageManager.cp`、`sys/File.cp`；`archive-golden` SEGV 清零（27p/25f）、`bun-add` +11p（138p/86f）；重分类 34 项 `FROZEN_UNIMPLEMENTED` 与 3 项假 `CRASH_PANIC`。
+
+- **Test Wave 57 (`1.5.0` Release, `CRASH` 4→2)**: 合入 `resolver/{fs,dir_info,resolver}.cp`、`add_remove_with_filter.cp`、`WorkspaceMap.cp`、`PackageInstaller.cp`、`folder_resolver.cp`、`PackageManagerEnqueue.cp`、`bun.lockb.cp`；`bun-add` 与 `bun-link` SEGV 彻底清零，`bun-lockb` +4p（22p/54f）。

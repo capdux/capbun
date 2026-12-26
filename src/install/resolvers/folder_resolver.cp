@@ -72,7 +72,7 @@ pub struct WorkspaceSearchPathFormatter {
         const str_to_use = _.manager.lockfile.workspace_paths.getPtr(
             @truncate(String.Builder.stringHash(_.manager.lockfile.str(&_.version.value.workspace))),
         ) ?? &_.version.value.workspace;
-        let paths = normalizePackageJSONPath(GlobalOrRelative_{ relative: .workspace }, joined[2..], _.manager.lockfile.str(str_to_use));
+        let paths = normalizePackageJSONPath(GlobalOrRelative_{ relative: .workspace }, joined[2..], _.manager.lockfile.str(str_to_use)) catch return;
 
         if (!strings.startsWithChar(paths.rel, '.') && !strings.startsWithChar(paths.rel, std.fs.path.sep)) {
             joined[0] = '.';
@@ -96,25 +96,32 @@ struct Paths {
     rel: string,
 }
 
-fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8, non_normalized_path: string): Paths {
+fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8, non_normalized_path: string): !Paths {
     let abs: string = "";
     let rel: string = "";
+    let spill: std.ArrayListUnmanaged(u8) = {};
+    defer spill.deinit(bun.default_allocator);
     // We consider it valid if there is a package.json in the folder
     const normalized = if (non_normalized_path.len == 1 && non_normalized_path[0] == '.')
         non_normalized_path
     else if (std.fs.path.isAbsolute(non_normalized_path))
         std.mem.trimRight(u8, non_normalized_path, std.fs.path.sep_str)
     else
-        std.mem.trimRight(u8, normalize(non_normalized_path), std.fs.path.sep_str);
+        std.mem.trimRight(u8, bun.path.normalizeStringSpill(&spill, bun.default_allocator, non_normalized_path, true, .auto), std.fs.path.sep_str);
 
     if (strings.startsWithChar(normalized, '.')) {
         let tempcat: bun.PathBuffer = undefined;
+        if (normalized.len + "/package.json".len > tempcat.len) {
+            return error.NameTooLong;
+        }
 
         bun.copy(u8, &tempcat, normalized);
         tempcat[normalized.len] = std.fs.path.sep;
         bun.copy(u8, tempcat[normalized.len + 1..], "package.json");
-        const parts = [FileSystem.instance.top_level_dir, tempcat[0..normalized.len + "/package.json".len]];
-        abs = FileSystem.instance.absBuf(&parts, joined);
+        const parts: [1][]const u8 = [tempcat[0..normalized.len + "/package.json".len]];
+        const abs_opt = bun.path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, joined[0 .. joined.len - 1], &parts, .auto);
+        if (abs_opt == null) return error.NameTooLong;
+        abs = abs_opt.?;
         rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs[0..abs.len - "/package.json".len]);
     } else {
         let remain: []u8 = joined[0..];
@@ -123,11 +130,13 @@ fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8,
                 const path = global_or_relative.global;
                 if (path.len > 0) {
                     const offset = path.len -| @as(usize, @intFromBool(path[path.len -| 1] == std.fs.path.sep));
+                    if (offset > remain.len) return error.NameTooLong;
                     if (offset > 0)
                         @memcpy(remain[0..offset], path[0..offset]);
                     remain = remain[offset..];
                     if (normalized.len > 0) {
                         if ((path[path.len - 1] != std.fs.path.sep) && (normalized[0] != std.fs.path.sep)) {
+                            if (remain.len < 1) return error.NameTooLong;
                             remain[0] = std.fs.path.sep;
                             remain = remain[1..];
                         }
@@ -138,11 +147,13 @@ fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8,
                 const path = global_or_relative.cache_folder;
                 if (path.len > 0) {
                     const offset = path.len -| @as(usize, @intFromBool(path[path.len -| 1] == std.fs.path.sep));
+                    if (offset > remain.len) return error.NameTooLong;
                     if (offset > 0)
                         @memcpy(remain[0..offset], path[0..offset]);
                     remain = remain[offset..];
                     if (normalized.len > 0) {
                         if ((path[path.len - 1] != std.fs.path.sep) && (normalized[0] != std.fs.path.sep)) {
+                            if (remain.len < 1) return error.NameTooLong;
                             remain[0] = std.fs.path.sep;
                             remain = remain[1..];
                         }
@@ -150,6 +161,9 @@ fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8,
                 }
             },
             .relative => {},
+        }
+        if (normalized.len + "/package.json".len + 1 > remain.len) {
+            return error.NameTooLong;
         }
         bun.copy(u8, remain, normalized);
         remain[normalized.len] = std.fs.path.sep;
@@ -159,6 +173,7 @@ fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8,
         // We store the folder name without package.json
         rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs[0..abs.len - "/package.json".len]);
     }
+    if (abs.len >= joined.len) return error.NameTooLong;
     joined[abs.len] = 0;
 
     return Paths{
@@ -340,7 +355,9 @@ pub union(FolderResolutionTag) FolderResolution {
 
     pub static fn getOrPut(global_or_relative: GlobalOrRelative_, version: Dependency.Version, non_normalized_path: string, manager: *PackageManager): FolderResolution {
         let joined: bun.PathBuffer = undefined;
-        const paths = normalizePackageJSONPath(global_or_relative, &joined, non_normalized_path);
+        const paths = normalizePackageJSONPath(global_or_relative, &joined, non_normalized_path) catch e => {
+            return FolderResolution{ @"err": e };
+        };
         const abs = paths.abs;
         const rel = paths.rel;
 
@@ -359,6 +376,10 @@ pub union(FolderResolutionTag) FolderResolution {
         const package: Lockfile.Package = switch (global_or_relative) {
             .global => blk: {
                 let path: bun.PathBuffer = undefined;
+                if (non_normalized_path.len > path.len) {
+                    entry.value_ptr.* = FolderResolution{ @"err": error.NameTooLong };
+                    return entry.value_ptr.*;
+                }
                 std.mem.copyForwards(u8, &path, non_normalized_path);
                 let resolver = SymlinkResolver{ folder_path: path[0..non_normalized_path.len] };
                 break :blk readPackageJSONFromDisk(manager, abs, version, Features.link, SymlinkResolver, &resolver);
@@ -368,6 +389,10 @@ pub union(FolderResolutionTag) FolderResolution {
                     if (isRootAboveProject(rel)) return FolderResolution{ @"err": error.MissingPackageJSON };
                     let resolver = Resolver{ folder_path: rel };
                     break :blk readPackageJSONFromDisk(manager, abs, version, Features.folder, Resolver, &resolver);
+                },
+                .symlink => blk: {
+                    let resolver = SymlinkResolver{ folder_path: rel };
+                    break :blk readPackageJSONFromDisk(manager, abs, version, Features.link, SymlinkResolver, &resolver);
                 },
                 .workspace => blk: {
                     let resolver = WorkspaceResolver{ folder_path: rel };

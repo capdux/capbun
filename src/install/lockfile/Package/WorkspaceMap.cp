@@ -349,14 +349,11 @@ pub fn processNamesArray(
             if (err_opt := init_res.asErr()) {
                 return addGlobError(log, source, loc, allocator, user_pattern, cwd, err_opt);
             }
-            let walker_guard = DeinitBoolGuard<GlobWalker>{
-                val: walker,
-                arg: false,
-            };
+            defer walker.deinit(false);
 
             let iter = DeinitGuard<GlobWalker.Iterator>{
                 val: GlobWalker.Iterator{
-                    walker: unsafe { &walker_guard.val },
+                    walker: unsafe { &walker },
                 },
             };
             const iter_res = iter.val.init()?;

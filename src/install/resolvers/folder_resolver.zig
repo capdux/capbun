@@ -180,7 +180,7 @@ pub fn format(self: WorkspaceSearchPathFormatter, writer: *std.Io.Writer) std.Io
             var joined: [joined_buf_len]u8 = undefined;
             _ = &joined;
             const str_to_use = ((self.manager.lockfile.workspace_paths.getPtr(@truncate(String.Builder.stringHash(self.manager.lockfile.str((&(if (@typeInfo(@TypeOf(self.version)) == .@"enum") @intFromEnum(self.version) else self.version.value).workspace)))))) orelse ((&(if (@typeInfo(@TypeOf(self.version)) == .@"enum") @intFromEnum(self.version) else self.version.value).workspace)));
-            var paths = normalizePackageJSONPath(GlobalOrRelative_{ .relative = .workspace }, joined[2..], self.manager.lockfile.str(str_to_use));
+            var paths = (blk_catch_0: { break :blk_catch_0 ((normalizePackageJSONPath(GlobalOrRelative_{ .relative = .workspace }, joined[2..], self.manager.lockfile.str(str_to_use))) catch |__ce_0| { _ = &__ce_0; return; }); });
             _ = &paths;
             if (((!strings.startsWithChar(paths.rel, 46)) and (!strings.startsWithChar(paths.rel, std.fs.path.sep)))) {
                 joined[cp_cast_int(usize, 0)] = 46;
@@ -238,7 +238,7 @@ pub fn hash(normalized_path: []const u8) u64 {
 pub fn getOrPut(global_or_relative: GlobalOrRelative_, version: Dependency.Version, non_normalized_path: []const u8, manager: *PackageManager) FolderResolution {
             var joined: bun.PathBuffer = undefined;
             _ = &joined;
-            const paths = normalizePackageJSONPath(global_or_relative, (&joined), non_normalized_path);
+            const paths = (blk_catch_1: { break :blk_catch_1 ((normalizePackageJSONPath(global_or_relative, (&joined), non_normalized_path)) catch |e| { _ = &e; return FolderResolution{ .@"err" = e }; }); });
             const abs = paths.abs;
             const rel = paths.rel;
             if (comptime bun.Environment.isWindows) {
@@ -252,10 +252,14 @@ pub fn getOrPut(global_or_relative: GlobalOrRelative_, version: Dependency.Versi
             if (entry.found_existing) {
                 return entry.value_ptr.*;
             }
-            const package: Lockfile.Package = (blk_catch_1: { break :blk_catch_1 (((switch (global_or_relative) {
+            const package: Lockfile.Package = (blk_catch_3: { break :blk_catch_3 (((switch (global_or_relative) {
 .global => blk: {
             var path: bun.PathBuffer = undefined;
             _ = &path;
+            if ((non_normalized_path.len > path.len)) {
+                entry.value_ptr.* = FolderResolution{ .@"err" = error.NameTooLong };
+                return entry.value_ptr.*;
+            }
             _ = std.mem.copyForwards(u8, (&path), non_normalized_path);
             var resolver = SymlinkResolver{ .folder_path = path[0..non_normalized_path.len] };
             _ = &resolver;
@@ -269,6 +273,11 @@ pub fn getOrPut(global_or_relative: GlobalOrRelative_, version: Dependency.Versi
             var resolver = Resolver{ .folder_path = rel };
             _ = &resolver;
             break :blk readPackageJSONFromDisk(manager, abs, version, Features.folder, Resolver, (&resolver));
+},
+.symlink => blk: {
+            var resolver = SymlinkResolver{ .folder_path = rel };
+            _ = &resolver;
+            break :blk readPackageJSONFromDisk(manager, abs, version, Features.link, SymlinkResolver, (&resolver));
 },
 .workspace => blk: {
             var resolver = WorkspaceResolver{ .folder_path = rel };
@@ -308,20 +317,32 @@ const Resolver = NewResolver(Resolution.Tag.folder);
 const SymlinkResolver = NewResolver(Resolution.Tag.symlink);
 const WorkspaceResolver = NewResolver(Resolution.Tag.workspace);
 
-pub fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8, non_normalized_path: []const u8) Paths {
+pub fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8, non_normalized_path: []const u8) !Paths {
         var abs: []const u8 = "";
         _ = &abs;
         var rel: []const u8 = "";
         _ = &rel;
-        const normalized = (if (((non_normalized_path.len == 1) and (non_normalized_path[0] == 46))) non_normalized_path else (if (std.fs.path.isAbsolute(non_normalized_path)) std.mem.trimRight(u8, non_normalized_path, std.fs.path.sep_str) else std.mem.trimRight(u8, normalize(non_normalized_path), std.fs.path.sep_str)));
+        var spill: std.ArrayListUnmanaged(u8) = .{};
+        _ = &spill;
+        defer {
+        _ = spill.deinit(bun.default_allocator);
+        }
+        const normalized = (if (((non_normalized_path.len == 1) and (non_normalized_path[0] == 46))) non_normalized_path else (if (std.fs.path.isAbsolute(non_normalized_path)) std.mem.trimRight(u8, non_normalized_path, std.fs.path.sep_str) else std.mem.trimRight(u8, bun.path.normalizeStringSpill((&spill), bun.default_allocator, non_normalized_path, true, .auto), std.fs.path.sep_str)));
         if (strings.startsWithChar(normalized, 46)) {
             var tempcat: bun.PathBuffer = undefined;
             _ = &tempcat;
+            if (((normalized.len + "/package.json".len) > tempcat.len)) {
+                return error.NameTooLong;
+            }
             _ = bun.copy(u8, (&tempcat), normalized);
             tempcat[cp_cast_int(usize, normalized.len)] = std.fs.path.sep;
             _ = bun.copy(u8, tempcat[(normalized.len + 1)..], "package.json");
-            const parts = .{ FileSystem.instance.top_level_dir, tempcat[0..(normalized.len + "/package.json".len)] };
-            abs = FileSystem.instance.absBuf((&parts), joined);
+            const parts: [1][]const u8 = [1][]const u8{ tempcat[0..(normalized.len + "/package.json".len)] };
+            const abs_opt = bun.path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, joined[0..(joined.len - 1)], (&parts), .auto);
+            if ((abs_opt == null)) {
+                return error.NameTooLong;
+            }
+            abs = abs_opt.?;
             rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs[0..(abs.len - "/package.json".len)]);
         } else {
             var remain: []u8 = joined[0..];
@@ -331,12 +352,18 @@ pub fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: [
 const path = global_or_relative.global;
             if ((path.len > 0)) {
                 const offset = (path.len -| (if (comptime @typeInfo(@TypeOf(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))) else cp_cast_int(usize, @intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))));
+                if ((offset > remain.len)) {
+                    return error.NameTooLong;
+                }
                 if ((offset > 0)) {
                     _ = @memcpy(remain[0..offset], path[0..offset]);
                 }
                 remain = remain[offset..];
                 if ((normalized.len > 0)) {
                     if (((path[@as(usize, @intCast((path.len - 1)))] != std.fs.path.sep) and (normalized[0] != std.fs.path.sep))) {
+                        if ((remain.len < 1)) {
+                            return error.NameTooLong;
+                        }
                         remain[cp_cast_int(usize, 0)] = std.fs.path.sep;
                         remain = remain[1..];
                     }
@@ -347,12 +374,18 @@ const path = global_or_relative.global;
 const path = global_or_relative.cache_folder;
             if ((path.len > 0)) {
                 const offset = (path.len -| (if (comptime @typeInfo(@TypeOf(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))) else cp_cast_int(usize, @intFromBool((path[@as(usize, @intCast((path.len -| 1)))] == std.fs.path.sep)))));
+                if ((offset > remain.len)) {
+                    return error.NameTooLong;
+                }
                 if ((offset > 0)) {
                     _ = @memcpy(remain[0..offset], path[0..offset]);
                 }
                 remain = remain[offset..];
                 if ((normalized.len > 0)) {
                     if (((path[@as(usize, @intCast((path.len - 1)))] != std.fs.path.sep) and (normalized[0] != std.fs.path.sep))) {
+                        if ((remain.len < 1)) {
+                            return error.NameTooLong;
+                        }
                         remain[cp_cast_int(usize, 0)] = std.fs.path.sep;
                         remain = remain[1..];
                     }
@@ -363,12 +396,18 @@ const path = global_or_relative.cache_folder;
 
 },
 }
+            if ((((normalized.len + "/package.json".len) + 1) > remain.len)) {
+                return error.NameTooLong;
+            }
             _ = bun.copy(u8, remain, normalized);
             remain[cp_cast_int(usize, normalized.len)] = std.fs.path.sep;
             _ = bun.copy(u8, remain[(normalized.len + 1)..], "package.json");
             remain = remain[(normalized.len + "/package.json".len)..];
             abs = joined[0..(joined.len - remain.len)];
             rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs[0..(abs.len - "/package.json".len)]);
+        }
+        if ((abs.len >= joined.len)) {
+            return error.NameTooLong;
         }
         joined[cp_cast_int(usize, abs.len)] = 0;
         return Paths{ .abs = (blk_u_0: {

@@ -288,6 +288,9 @@ pub fn load(lockfile: *Lockfile, stream: *Stream, allocator: Allocator, log: *lo
         lockfile.allocator = allocator;
         _ = try reader.readAll((&lockfile.meta_hash));
         const total_buffer_size = try reader.readInt(u64, .little);
+        if ((total_buffer_size > stream.buffer.len)) {
+            return error.@"Lockfile is missing data";
+        }
         if ((total_buffer_size < stream.buffer.len)) {
             stream.buffer = stream.buffer[0..total_buffer_size];
         }
@@ -299,6 +302,7 @@ pub fn load(lockfile: *Lockfile, stream: *Stream, allocator: Allocator, log: *lo
         if ((try stream.reader().readInt(u64, .little) != 0)) {
             return error.InvalidLockfile;
         }
+        _ = try validateLoadedLockfile(lockfile);
         var has_workspace_name_hashes = false;
         _ = &has_workspace_name_hashes;
         {
@@ -639,3 +643,84 @@ const has_empty_trusted_dependencies_tag: u64 = @bitCast(@as([8]u8, ("eMpTrUsT")
 const has_overrides_tag: u64 = @bitCast(@as([8]u8, ("oVeRriDs").*));
 const has_catalogs_tag: u64 = @bitCast(@as([8]u8, ("cAtAlOgS").*));
 const has_config_version_tag: u64 = @bitCast(@as([8]u8, ("cNfGvRsN").*));
+
+pub fn validateLoadedLockfile(lockfile: *const Lockfile) !void {
+        const pkg_count = lockfile.packages.len;
+        if ((pkg_count == 0)) {
+            return error.InvalidLockfile;
+        }
+        const pkg_slice = lockfile.packages.slice();
+        const pkg_resolutions = pkg_slice.items(.resolution);
+        if ((pkg_resolutions[0].tag != .root)) {
+            return error.InvalidLockfile;
+        }
+        const pkg_metas = pkg_slice.items(.meta);
+        const pkg_deps = pkg_slice.items(.dependencies);
+        const pkg_res_lists = pkg_slice.items(.resolutions);
+        const pkg_bins = pkg_slice.items(.bin);
+        const deps_len = lockfile.buffers.dependencies.items.len;
+        const res_len = lockfile.buffers.resolutions.items.len;
+        const ext_strings_len = lockfile.buffers.extern_strings.items.len;
+        {
+            var id: usize = 0;
+            _ = &id;
+            const __end_14 = pkg_count;
+            while (id < __end_14) : (id += 1) {
+                if ((pkg_metas[@as(usize, @intCast(id))].id != @as(PackageID, @truncate(id)))) {
+                    return error.InvalidLockfile;
+                }
+                const deps = pkg_deps[@as(usize, @intCast(id))];
+                if (((deps.off > deps_len) or (deps.len > (deps_len - deps.off)))) {
+                    return error.InvalidLockfile;
+                }
+                const res_list = pkg_res_lists[@as(usize, @intCast(id))];
+                if (((res_list.off > res_len) or (res_list.len > (res_len - res_list.off)))) {
+                    return error.InvalidLockfile;
+                }
+                if (((res_list.len != deps.len) or ((deps.len > 0) and (res_list.off != deps.off)))) {
+                    return error.InvalidLockfile;
+                }
+                const bin = pkg_bins[@as(usize, @intCast(id))];
+                if ((bin.tag == .map)) {
+                    const map = (if (@typeInfo(@TypeOf(bin)) == .@"enum") @intFromEnum(bin) else bin.value).map;
+                    if ((((map.off > ext_strings_len) or (map.len > (ext_strings_len - map.off))) or ((map.len % 2) != 0))) {
+                        return error.InvalidLockfile;
+                    }
+                }
+            }
+        }
+        for (lockfile.buffers.resolutions.items) |res_pkg_id| {
+            _ = &res_pkg_id;
+            if (((res_pkg_id != install.invalid_package_id) and (res_pkg_id >= pkg_count))) {
+                return error.InvalidLockfile;
+            }
+        }
+        const hoisted_len = lockfile.buffers.hoisted_dependencies.items.len;
+        for (lockfile.buffers.hoisted_dependencies.items) |dep_id| {
+            _ = &dep_id;
+            if (((dep_id == install.invalid_dependency_id) or (dep_id >= deps_len))) {
+                return error.InvalidLockfile;
+            }
+        }
+        const trees = lockfile.buffers.trees.items;
+        {
+            var tree_idx: usize = 0;
+            _ = &tree_idx;
+            const __end_17 = trees.len;
+            while (tree_idx < __end_17) : (tree_idx += 1) {
+                const tree = trees[@as(usize, @intCast(tree_idx))];
+                if ((tree.id != @as(Lockfile.Tree.Id, @truncate(tree_idx)))) {
+                    return error.InvalidLockfile;
+                }
+                if (((tree_idx == 0) and (tree.parent != Lockfile.Tree.invalid_id))) {
+                    return error.InvalidLockfile;
+                }
+                if (((tree.parent != Lockfile.Tree.invalid_id) and ((tree.parent == tree.id) or (tree.parent >= trees.len)))) {
+                    return error.InvalidLockfile;
+                }
+                if (((tree.dependencies.off > hoisted_len) or (tree.dependencies.len > (hoisted_len - tree.dependencies.off)))) {
+                    return error.InvalidLockfile;
+                }
+            }
+        }
+}

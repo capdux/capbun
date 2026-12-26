@@ -771,7 +771,7 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
                             if ((!manifest_entry_parse.found_existing)) {
                                 manifest_entry_parse.value_ptr.* = TaskCallbackList{  };
                             }
-                            const callback_tag = (comptime (if ((successFn == assignRootResolution)) "root_dependency" else "dependency"));
+                            const callback_tag = (if (comptime (successFn == assignRootResolution)) "root_dependency" else "dependency");
                             _ = try manifest_entry_parse.value_ptr.append(mgr.allocator, @unionInit(TaskCallbackContext, callback_tag, id));
                         }
                     }
@@ -889,7 +889,7 @@ const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version
                 return;
             }
         }
-        const callback_tag = (comptime (if ((successFn == assignRootResolution)) "root_dependency" else "dependency"));
+        const callback_tag = (if (comptime (successFn == assignRootResolution)) "root_dependency" else "dependency");
         _ = try entry.value_ptr.append(mgr.allocator, @unionInit(TaskCallbackContext, callback_tag, id));
         if (dependency.behavior.isPeer()) {
             if ((!install_peer)) {
@@ -915,6 +915,12 @@ if ((dependency_tag == .symlink)) {
         const _result = (blk_catch_34: { break :blk_catch_34 ((getOrPutResolvedPackage(mgr, name_hash, name, dependency, version, dependency.behavior, id, resolution, install_peer, successFn)) catch |e| { _ = &e; break :blk_catch_34 @as(?ResolvedPackageResult, brk: {
         if ((e == error.MissingPackageJSON)) {
             break :brk @as(?ResolvedPackageResult, null);
+        }
+        if ((e == error.NameTooLong)) {
+            if (dependency.behavior.isRequired()) {
+                _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Dependency \"{s}\" has an unsafe folder path", .{ mgr.lockfile.str((&name)) })) catch unreachable;
+            }
+            return;
         }
         return e;
 }); }); });
@@ -942,7 +948,19 @@ if ((dependency_tag == .symlink)) {
                 if (comptime (dependency_tag == .workspace)) {
                     _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, workspace_not_found_fmt, .{ .name = mgr.lockfile.str((&name)), .search_path = FolderResolution.PackageWorkspaceSearchPathFormatter{ .manager = mgr, .version = version } })) catch unreachable;
                 } else {
-                    _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, link_not_found_fmt, .{ .name = mgr.lockfile.str((&name)) })) catch unreachable;
+                    if (Dependency.isLinkPath(mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink)))) {
+                        var spill: std.ArrayListUnmanaged(u8) = .{};
+                        _ = &spill;
+                        defer {
+                        _ = spill.deinit(mgr.allocator);
+                        }
+                        const raw_target = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink));
+                        const norm_target = std.mem.trimRight(u8, Path.normalizeStringSpill((&spill), mgr.allocator, raw_target, true, .auto), std.fs.path.sep_str);
+                        const prefix: []const u8 = (if ((std.fs.path.isAbsolute(norm_target) or strings.startsWithChar(norm_target, 46))) "" else "./");
+                        _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "directory \"{s}{s}\" not found for linked dependency \"{s}\"", .{ prefix, norm_target, mgr.lockfile.str((&name)) })) catch unreachable;
+                    } else {
+                        _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, link_not_found_fmt, .{ .name = mgr.lockfile.str((&name)) })) catch unreachable;
+                    }
                 }
             } else {
                 if (mgr.options.log_level.isVerbose()) {
@@ -985,7 +1003,7 @@ const res: Resolution = (switch ((if (@typeInfo(@TypeOf(version)) == .@"enum") @
                 return;
             }
         }
-        const callback_tag = (comptime (if ((successFn == assignRootResolution)) "root_dependency" else "dependency"));
+        const callback_tag = (if (comptime (successFn == assignRootResolution)) "root_dependency" else "dependency");
         _ = try entry.value_ptr.append(mgr.allocator, @unionInit(TaskCallbackContext, callback_tag, id));
         if (dependency.behavior.isPeer()) {
             if ((!install_peer)) {
@@ -1466,7 +1484,7 @@ if ((version.tag == .npm)) {
                 var sfb = std.heap.stackFallback(1024, mgr.allocator);
                 _ = &sfb;
                 const sfb_alloc = sfb.get();
-                const nv = (blk_catch_57: { break :blk_catch_57 ((std.fmt.allocPrint(sfb_alloc, "{s}@{f}", .{ name_str, rel_ver.fmt(manifest.string_buf) })) catch |__ce_57| { _ = &__ce_57; break :brk null; }); });
+                const nv = (blk_catch_59: { break :blk_catch_59 ((std.fmt.allocPrint(sfb_alloc, "{s}@{f}", .{ name_str, rel_ver.fmt(manifest.string_buf) })) catch |__ce_59| { _ = &__ce_59; break :brk null; }); });
                 defer {
                 {
                     _ = sfb_alloc.free(nv);
@@ -1625,8 +1643,29 @@ _ = successFn(mgr, dependency_id, package_id);
 }
 },
 .symlink => {
-const global_link_dir_path = (blk_catch_58: { break :blk_catch_58 ((mgr.tryGlobalLinkDirPath()) catch |__ce_58| { _ = &__ce_58; return error.DirectoryUnavailable; }); });
-        const res = FolderResolution.getOrPut(.{ .global = global_link_dir_path }, version, mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink)), mgr);
+const link_target = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink));
+        const res = (if (Dependency.isLinkPath(link_target)) blk: {
+        var spill: std.ArrayListUnmanaged(u8) = .{};
+        _ = &spill;
+        defer {
+        _ = spill.deinit(mgr.allocator);
+        }
+        const norm_target = (if (std.fs.path.isAbsolute(link_target)) link_target else Path.normalizeStringSpill((&spill), mgr.allocator, link_target, true, .auto));
+        var buf2: bun.PathBuffer = undefined;
+        _ = &buf2;
+        const folder_path_abs = (if (std.fs.path.isAbsolute(norm_target)) norm_target else blk2: {
+        const parts: [1][]const u8 = [1][]const u8{ norm_target };
+        const joined_opt = Path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, (&buf2), (&parts), .auto);
+        if ((joined_opt == null)) {
+            return error.NameTooLong;
+        }
+        break :blk2 joined_opt.?;
+});
+        break :blk FolderResolution.getOrPut(.{ .relative = .symlink }, version, folder_path_abs, mgr);
+} else blk: {
+        const global_link_dir_path = (blk_catch_60: { break :blk_catch_60 ((mgr.tryGlobalLinkDirPath()) catch |__ce_60| { _ = &__ce_60; return error.DirectoryUnavailable; }); });
+        break :blk FolderResolution.getOrPut(.{ .global = global_link_dir_path }, version, link_target, mgr);
+});
         switch (res) {
 .err => |e| {
 return e;

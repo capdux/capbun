@@ -146,7 +146,7 @@ pub fn getEntries(self: *const DirInfo, generation: bun.Generation) ?*Fs.FileSys
 
 })) {
 .entries => {
-return entries_ptr.entries;
+return @atomicLoad(*Fs.FileSystem.DirEntry, (&entries_ptr.entries), .acquire);
 },
 .err => {
 return null;
@@ -161,7 +161,7 @@ pub fn getEntriesConst(self: *const DirInfo) ?*const Fs.FileSystem.DirEntry {
 
 })) {
 .entries => {
-return entries_ptr.entries;
+return @atomicLoad(*Fs.FileSystem.DirEntry, (&entries_ptr.entries), .acquire);
 },
 .err => {
 return null;

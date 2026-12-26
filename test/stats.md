@@ -847,3 +847,8 @@
 - `PROGRESS` `test/cli/install/bun-add.test.ts` (127p/97f → **138p/86f**, +11p, 7.3s)
 - `FROZEN_UNIMPLEMENTED` (34): `cli/lint` (17), `cli/format` (7), `module-graph` (6), `source-lints/builtin-module-constants` (1), `node-tls-duplex-close-throw-uaf` (1), `what-a-worker-wrote-before-it-exits-is-read` (1)
 - `RECLASS` (3): `bun-{audit,install-patch,publish}` 消除 `test/harness.ts:1997` 源码打印 `panic:");` 误判 (`CRASH → FAIL`)
+
+### Wave 57 (`1.5.0` Release，**`CRASH` 再腰斩 4→2！** `bun-add` & `bun-link` SEGV 彻底清零 + `bun-lockb` +4p)
+- `FIXED CRASH` `test/cli/install/bun-add.test.ts` (`138p/86f CRASH` → **139p/85f**, 0 crash)
+- `FIXED CRASH` `test/cli/install/bun-link.test.ts` (`28p/34f CRASH` → **31p/31f/2sk**, 0 crash; 修复 `WorkspaceMap` Arena 踩踏与超长 `link:` 栈溢出)
+- `PROGRESS` `test/cli/install/bun-lockb.test.ts` (`18p/58f` → **22p/54f**, +4p)

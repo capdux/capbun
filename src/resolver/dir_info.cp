@@ -64,7 +64,7 @@ pub enum Flags {
         const entries_ptr = Fs.FileSystem.instance.fs.entriesAt(_.entries, generation) ?? return null;
         switch (unsafe { entries_ptr.* }) {
             .entries => {
-                return entries_ptr.entries;
+                return @atomicLoad(*Fs.FileSystem.DirEntry, &entries_ptr.entries, .acquire);
             },
             .err => {
                 return null;
@@ -76,7 +76,7 @@ pub enum Flags {
         const entries_ptr = Fs.FileSystem.instance.fs.entries.atIndex(_.entries) ?? return null;
         switch (unsafe { entries_ptr.* }) {
             .entries => {
-                return entries_ptr.entries;
+                return @atomicLoad(*Fs.FileSystem.DirEntry, &entries_ptr.entries, .acquire);
             },
             .err => {
                 return null;
