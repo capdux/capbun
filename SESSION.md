@@ -2480,3 +2480,17 @@
 - **主智能体回应**：此前 Wave 1~32 仅追加了 [test/stats.md](file:///data/dev/bun/test/stats.md)，**未**同步写入 [test/stats.db](file:///data/dev/bun/test/stats.db)。已立即将全部 330 条 `PASS`、20 条 `FROZEN_DEP`、20 条 `FAIL`（`NEAR`/`PROGRESS`）全量回填至 `test/stats.db`（`version='1.5.0'`），最新统计：`PASS=1,564`、`PENDING=1,400`、`FAIL=20`、`FROZEN_DEP=20`、`FROZEN_WEBKIT=1,834`。后续每波验收均同步更新 `test/stats.db` 与 `test/stats.md`。
 
 - **[1.5.0-debug 批量修复与验收 Wave 32 · `ecdh` 16/0 全绿 + 双账本 `stats.db`/`stats.md` 严格同步！]** 合入 6 个修复文件（`JSECDHConstructor.cpp`, `types.cp`, `crypto.ts`, `PBKDF2.cp`, `validators.cp`, `node_crypto_binding.cp`），单次 `bun bd` 1m12s 成功。回归验收：**`ecdh.test.ts` 16/0（54 expect()，全绿！）**、`scrypt.test.ts` **6/1**、`pbkdf2.test.ts` **47/8**、`crypto-oneshot.test.ts` **41/9**；另扫绿 `node/crypto` 收官新入账 **`x509-subclass.test.ts` 13/0**。已同步回填并更新 `test/stats.db`（`v1.5.0`：`PASS=1,565`、`PENDING=1,396`、`FAIL=23`、`FROZEN_DEP=20`）。
+
+### 2026-12-26 用户指令与主智能体回应（切换至高速纯扫测入库模式）
+- **用户指令**：`你这个测试速度太慢了 调整一下, 将容易过的, 批量测试通过, 没有通过的, 记录在stats.db数据库, 包括类别, 不做编译, 不做修复, 先全力冲刺测试通过. 最后再回头根据类别, 批量修复/debug 编译后, 再测!`
+- **主智能体回应**：立即切换为纯高速批量扫测模式：已暂存 Wave 33 未编译修改（`git stash`），新增 [scripts/fast_sweep.py](file:///data/dev/bun/scripts/fast_sweep.py) 与 `test/stats.db` 的 `error_category` / `error_sig` 字段，不做编译、不做修复、零 LLM 逐文件开销，2 并发高速直跑全部 `1,396` 个 `PENDING` 文件并实时分类写入 SQLite `test/stats.db`；扫完后按错误类别集中批量修复与统一 Debug 编译回归。
+
+### 2026-12-26 用户指令与主智能体回应（三路子智能体并发测试）
+- **用户指令**：`三路子智能体并发测试`
+- **主智能体回应**：已停止单进程 `fast_sweep.py`（已完成前 125 文件入库：`PASS` `1,570`、`FROZEN_DEP` `89`、`FAIL` `47`、`TIMEOUT` `27`、`PENDING` `1,271`），升级 `scripts/fast_sweep.py` 支持 `--shard 0/3|1/3|2/3`（SQLite WAL + 60s `busy_timeout`），立即开启 **3 路互斥子智能体**分别高速扫测全部剩余 `1,271` 个 `PENDING` 文件并实时入库 `test/stats.db`。
+
+### 2026-12-26 用户提问与主智能体回应（三路扫测进度核查）
+- **用户指令**：`卡住了吗`
+- **主智能体回应**：未卡住，三路分片（`0/3`, `1/3`, `2/3`）均健康运行，最新入库时间为 4 秒前（`05:50:07Z`）。已再扫完 **150** 个文件，`PENDING` 从 `1,271` 降至 **`1,121`**（`PASS=1,582`、`FAIL=154`、`TIMEOUT=58`、`FROZEN_DEP=89`），预计约 50 分钟内全部扫完（每 20 文件增量事务提交入库 `test/stats.db`）。
+
+- **[全仓 `v1.5.0` 纯扫测收官 · `PENDING = 0`!!]** 三路并发分片（`0/3`: 424/424、`1/3`: 424/424、`2/3`: 423/423）全部完成并入库 `test/stats.db`（耗时 ~67 min）。全仓 **4,838** 个测试文件 100% 分类完毕：**`PASS=1,705`（本轮纯扫新收 +140！）**、`FROZEN_WEBKIT=1,834`、`FROZEN_DEP=127`、`TIMEOUT=647`、`FAIL=515`（含 `test/cli/check/` 201、`test/internal/` 113、`test/js/bun/` 64、`test/js/node/` 51）、`CRASH=10`（其中 1 个为字面字符串误判，实际仅 ~9 个真实崩溃！）、`PENDING=0`。

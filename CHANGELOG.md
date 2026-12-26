@@ -3801,3 +3801,5 @@
 - **Test Wave 31 (`1.5.0-debug`)**: 修复 `src/runtime/api/bun/js_bun_spawn_bindings.cp` (`timeout_int` 钳位 `std.math.maxInt(i32)`)；`spawnSync.test.ts` 14/0（含大超时与 `timeout=0`）；扫绿 `bun/spawn (60s)` **3 个全绿文件 (+24 pass)** + `node/crypto (1..20)` **8 个全绿文件 (+76 pass，含 `argon2` 36/0)**。
 
 - **Test Wave 32 (`1.5.0-debug`)**: 修复 `JSECDHConstructor.cpp` (hex 奇数长度/空 Buffer)、`types.cp` (`"utf-16le"`)、`crypto.ts` (`hash` 参数长度与选项对象)、`PBKDF2.cp`/`validators.cp` (`isCallable`)、`node_crypto_binding.cp` (`scrypt` `null` error)；`ecdh.test.ts` **16/0** 全绿、`scrypt` **6/1**、`pbkdf2` **47/8**、`crypto-oneshot` **41/9**，`node/crypto` 全目录收官并新增 `x509-subclass.test.ts` **13/0**；全量回填并同步 `test/stats.db`。
+
+- **Full-Repo Sweep Milestone (`v1.5.0`, `PENDING=0`)**: 新增 `scripts/fast_sweep.py`（支持 `--shard 0/3|1/3|2/3` 与 SQLite `error_category`/`error_sig` 自动分类），三路并发扫完剩余全部 1,271 个 `PENDING` 文件入库 `test/stats.db`：**`PASS=1,705`（+140）**、`TIMEOUT=647`、`FAIL=515`、`FROZEN_DEP=127`、`CRASH=10`、`FROZEN_WEBKIT=1,834`、`PENDING=0`。
