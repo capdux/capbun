@@ -283,6 +283,12 @@ extern "C" void Bun__REPRL__registerFuzzilliFunctions(Zig::GlobalObject*);
 // bun_icu_default_locale.cpp
 extern "C" void Bun__ensureICUDefaultLocale();
 
+#if OS(DARWIN)
+#include <crt_externs.h>
+#elif !OS(WINDOWS)
+extern "C" char** environ;
+#endif
+
 extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(const char* ptr, size_t length), bool evalMode, bool shortLivedGlobals)
 {
     static std::once_flag jsc_init_flag;
@@ -301,6 +307,35 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
             // ASAN interferes with JSC's signal handlers
             JSC::Options::useWasmFaultSignalHandler() = false;
             JSC::Options::useWasmFastMemory() = false;
+        }
+#endif
+
+#if !OS(WINDOWS)
+        // Hide JSC_* environment variables while JSC::Options::initialize() runs so
+        // only BUN_JSC_* options take effect, without mutating std.os.environ.
+#if OS(DARWIN)
+        char*** environPtr = _NSGetEnviron();
+#else
+        char*** environPtr = &environ;
+#endif
+        char** savedEnviron = environPtr ? *environPtr : nullptr;
+        WTF::Vector<char*> filteredEnviron;
+        if (savedEnviron) {
+            bool hasJscEnv = false;
+            for (char** p = savedEnviron; *p; ++p) {
+                if (strncmp(*p, "JSC_", 4) == 0) {
+                    hasJscEnv = true;
+                    break;
+                }
+            }
+            if (hasJscEnv) {
+                for (char** p = savedEnviron; *p; ++p) {
+                    if (strncmp(*p, "JSC_", 4) != 0)
+                        filteredEnviron.append(*p);
+                }
+                filteredEnviron.append(nullptr);
+                *environPtr = filteredEnviron.mutableSpan().data();
+            }
         }
 #endif
 
@@ -359,6 +394,11 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
             }
             JSC::Options::assertOptionsAreCoherent();
         }); // end JSC::initialize lambda
+
+#if !OS(WINDOWS)
+        if (!filteredEnviron.isEmpty())
+            *environPtr = savedEnviron;
+#endif
     }); // end std::call_once lambda
 
     // NOLINTEND

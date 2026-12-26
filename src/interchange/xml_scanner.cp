@@ -139,7 +139,11 @@ pub fn ScannerTypes(comptime U: type): type {
         }
 
         static fn collapseSpaces(allocator: std.mem.Allocator, value: Slice): XMLError!Slice {
-            const trimmed = UT.trimWs(value);
+            let a: usize = 0;
+            while (a < value.len && UT.unitLow(value[a]) == ' ') : (a += 1) {}
+            let b: usize = value.len;
+            while (b > a && UT.unitLow(value[b - 1]) == ' ') : (b -= 1) {}
+            const trimmed = value[a..b];
             let has_run = false;
             let i: usize = 0;
             while (i < trimmed.len) : (i += 1) {

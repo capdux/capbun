@@ -103,9 +103,9 @@ pub fn CompressionStream(comptime T: type): type {
             } else if (comptime @hasField(StreamType, "error_")) {
                 if (flush > 3) return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid flush value", {}).throw();
             } else {
-                * = std.@"meta".intToEnum(bun.zlib.FlushValue, flush) catch {
+                if (flush > @intFromEnum(bun.zlib.FlushValue.Block)) {
                     return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid flush value", {}).throw();
-                };
+                }
             }
         }
 

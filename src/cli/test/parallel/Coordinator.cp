@@ -392,7 +392,6 @@ pub struct Coordinator {
             if (w.ipc.corrupt_frame && !panicked) {
                 _.accountCrash(idx, "worker killed: corrupt IPC frame, something wrote to fd 3");
             } else {
-                _.recordTiming(idx, w.dispatched_at);
                 let status_buf: [32]u8 = undefined;
                 let msg_buf: [64]u8 = undefined;
                 const msg = std.fmt.bufPrint(&msg_buf, "worker crashed: {s}", .{describeStatus(&status_buf, status)}) catch unreachable;

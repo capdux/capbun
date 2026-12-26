@@ -3855,3 +3855,5 @@
 - **Test Wave 57 (`1.5.0` Release, `CRASH` 4→2)**: 合入 `resolver/{fs,dir_info,resolver}.cp`、`add_remove_with_filter.cp`、`WorkspaceMap.cp`、`PackageInstaller.cp`、`folder_resolver.cp`、`PackageManagerEnqueue.cp`、`bun.lockb.cp`；`bun-add` 与 `bun-link` SEGV 彻底清零，`bun-lockb` +4p（22p/54f）。
 
 - **Test Wave 58 (`1.5.0` Release, 全仓 `CRASH=0` + `resolve-from-many-threads` 3/0 PASS)**: 合入 `resolver/{fs,resolver}.cp`（`Entry.getAbsPath/setAbsPath` 根除 `PathString` 撕裂竞态）与 `lockfile/Package.cp`（`PackageDiff.generate` 边界检查）；**`resolve-from-many-threads` 3/0 PASS**、`bun-lockb` SEGV 清零（23p/53f），全仓 **`CRASH = 0`**！
+
+- **Test Wave 59 (`1.5.0` Release, 10/10 满贯全绿 +1,913 pass)**: 合入 `BunProcess.cpp`（`threadCpuUsage`）、`ZigGlobalObject.cpp`（`JSC_*` 环境变量过滤）、`node_zlib_binding.cp`、`xml_scanner.cp`、`JSHash.cpp`、`RequestContext.cp`、`run_command.cp`、`Coordinator.cp`、`BunHeapProfiler.cp`、`rm.cp`；**10/10 巨无霸套件全部 100% 全绿**（`yaml` 1,463/0、`env` 108/0、`zlib-rules-deflate` 101/0、`xml` 63/0、`bucket` 57/0、`run_command` 34/0、`test-shard` 30/0、`hash-and-buffer-short-roads` 24/0、`heap-prof` 17/0、`rm` 16/0），`PASS` 追平 `FROZEN_WEBKIT`（1,861）。

@@ -253,7 +253,9 @@ pub fn validateFlush(flush: u32, globalThis: *jsc.JSGlobalObject) bun.JSError!vo
                         return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid flush value", .{}).throw();
                     }
                 } else {
-                    if (std.@"meta".intToEnum(bun.zlib.FlushValue, flush)) |_| {} else |__ce_0| { _ = &__ce_0; return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid flush value", .{}).throw(); }
+                    if ((flush > @intFromEnum(bun.zlib.FlushValue.Block))) {
+                        return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid flush value", .{}).throw();
+                    }
                 }
             }
     }
@@ -337,10 +339,10 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
 
 })) {
                     const in_buf = (arguments[1].asArrayBuffer(globalThis)).?;
-                    const wasm_copy = (blk_catch_2: { break :blk_catch_2 (((blk_u_3: {
+                    const wasm_copy = (blk_catch_1: { break :blk_catch_1 (((blk_u_3: {
                     break :blk_u_3 bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]);
 
-})) catch |__ce_2| { _ = &__ce_2; {
+})) catch |__ce_1| { _ = &__ce_1; {
                         _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
                     }
                     return globalThis.throwOutOfMemory(); }); });
@@ -609,11 +611,11 @@ pub fn emitError(stream: *T, globalThis: *jsc.JSGlobalObject, this_value: jsc.JS
             stream.write_in_progress = false;
             var msg_str = bun.handleOom(bun.String.createFormat("{s}", .{ ((std.mem.sliceTo(err_.msg, 0)) orelse (@as([]const u8, ""))) }));
             _ = &msg_str;
-            const msg_value = (blk_catch_3: { break :blk_catch_3 ((msg_str.transferToJS(globalThis)) catch |__ce_3| { _ = &__ce_3; return; }); });
+            const msg_value = (blk_catch_2: { break :blk_catch_2 ((msg_str.transferToJS(globalThis)) catch |__ce_2| { _ = &__ce_2; return; }); });
             const err_value: jsc.JSValue = .jsNumber(err_.e);
             var code_str = bun.handleOom(bun.String.createFormat("{s}", .{ ((std.mem.sliceTo(err_.code, 0)) orelse (@as([]const u8, ""))) }));
             _ = &code_str;
-            const code_value = (blk_catch_4: { break :blk_catch_4 ((code_str.transferToJS(globalThis)) catch |__ce_4| { _ = &__ce_4; return; }); });
+            const code_value = (blk_catch_3: { break :blk_catch_3 ((code_str.transferToJS(globalThis)) catch |__ce_3| { _ = &__ce_3; return; }); });
             if (T.js.errorCallbackGetCached(this_value)) |callback| {
                 _ = &callback;
                 const vm = globalThis.bunVM();

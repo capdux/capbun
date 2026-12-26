@@ -2142,7 +2142,7 @@ pub fn doRenderHeadResponse(pair: *HeaderResponsePair) void {
                 }
             }
             const body_decides_framing = (switch (bodyValue.*) {
-.Used, .Null, .Empty, .Error => false,
+.Used, .Null, .Error => false,
 else => true,
 });
             if ((!body_decides_framing)) {
@@ -2167,14 +2167,17 @@ else => true,
                     if (headers.fastGet(.ContentLength)) |content_length| {
                         _ = &content_length;
                         const content_length_str = content_length.toSlice(req_ctx.server.?.allocator);
-                        const len = (blk_catch_14: { break :blk_catch_14 ((std.fmt.parseInt(usize, content_length_str.slice(), 10)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 0; }); });
+                        const parsed: ?usize = ((std.fmt.parseInt(usize, content_length_str.slice(), 10)) catch null);
                         _ = content_length_str.deinit();
-                        _ = req_ctx.renderMetadata();
-                        _ = App.Response.writeHeaderInt(resp, "content-length", len);
-                        _ = App.Response.writeMark(resp);
-                        _ = cancelUnreadBody(response, globalThis);
-                        _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
-                        return;
+                        if (parsed) |len| {
+                            _ = &len;
+                            _ = req_ctx.renderMetadata();
+                            _ = App.Response.writeHeaderInt(resp, "content-length", len);
+                            _ = App.Response.writeMark(resp);
+                            _ = cancelUnreadBody(response, globalThis);
+                            _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
+                            return;
+                        }
                     }
                 }
             }
@@ -2216,11 +2219,16 @@ _ = req_ctx.renderMetadata();
             _ = cancelUnreadBody(response, globalThis);
             _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
 },
-.Used, .Null, .Empty, .Error => {
+.Empty => {
 _ = req_ctx.renderMetadata();
             {
                 _ = App.Response.writeHeaderInt(resp, "content-length", 0);
             }
+            _ = App.Response.writeMark(resp);
+            _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
+},
+.Used, .Null, .Error => {
+_ = req_ctx.renderMetadata();
             _ = App.Response.writeMark(resp);
             _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
 },

@@ -210,6 +210,26 @@ JSC_DEFINE_HOST_FUNCTION(jsHashProtoFuncUpdate, (JSC::JSGlobalObject * globalObj
         auto inputView = inputString->view(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
 
+        if (encoding == WebCore::BufferEncodingType::utf8) {
+            bool ok = true;
+            if (inputView->is8Bit() && inputView->containsOnlyASCII()) {
+                auto span = inputView->span8();
+                ok = hash->update(std::span<const uint8_t> { span.data(), span.size() });
+            } else {
+                auto utf8 = inputView->tryGetUTF8(WTF::ConversionMode::LenientConversion);
+                if (!utf8) [[unlikely]] {
+                    throwOutOfMemoryError(globalObject, scope);
+                    return {};
+                }
+                auto span = utf8.value().span();
+                ok = hash->update(std::span<const uint8_t> { reinterpret_cast<const uint8_t*>(span.data()), span.size() });
+            }
+            if (!ok) {
+                return Bun::ERR::CRYPTO_HASH_UPDATE_FAILED(scope, globalObject);
+            }
+            return JSValue::encode(hashWrapper);
+        }
+
         JSValue converted = JSValue::decode(WebCore::constructFromEncoding(globalObject, inputView, encoding));
         RETURN_IF_EXCEPTION(scope, {});
 

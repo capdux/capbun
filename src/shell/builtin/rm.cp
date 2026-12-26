@@ -602,7 +602,7 @@ pub struct ShellRmTask {
             };
             while (delete_state.treat_as_dir) {
                 switch (ShellSyscall.rmdirat(dirfd, path)) {
-                    .result => return .success,
+                    .result => return _.verboseDeleted(dir_task, path),
                     .err => |sys_err| {
                         switch (sys_err.getErrno()) {
                             .NOENT => {

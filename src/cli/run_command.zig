@@ -1118,7 +1118,7 @@ pub fn configurePathForRunWithEnv(ctx: Command.Context, package_json_dir: []cons
                 new_path_len = (new_path_len + (package_json_dir.len + 1));
             }
             {
-                var remain = cwd;
+                var remain = strings.withoutTrailingSlash(cwd);
                 _ = &remain;
                 while (strings.lastIndexOfChar(remain, std.fs.path.sep)) |i| {
                     new_path_len = (new_path_len + (((strings.withoutTrailingSlash(remain).len + "node_modules.bin".len) + 1) + 2));
@@ -1149,7 +1149,7 @@ pub fn configurePathForRunWithEnv(ctx: Command.Context, package_json_dir: []cons
                     _ = try new_path.appendSlice(package_json_dir);
                     _ = try new_path.append(std.fs.path.delimiter);
                 }
-                var remain = cwd;
+                var remain = strings.withoutTrailingSlash(cwd);
                 _ = &remain;
                 while (strings.lastIndexOfChar(remain, std.fs.path.sep)) |i| {
                     _ = try new_path.appendSlice(strings.withoutTrailingSlash(remain));

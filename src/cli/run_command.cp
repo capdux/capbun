@@ -1293,7 +1293,7 @@ pub struct RunCommand {
         }
 
         {
-            let remain = cwd;
+            let remain = strings.withoutTrailingSlash(cwd);
             while (i := strings.lastIndexOfChar(remain, std.fs.path.sep)) {
                 new_path_len += strings.withoutTrailingSlash(remain).len + "node_modules.bin".len + 1 + 2; // +2 for path separators, +1 for path delimiter
                 remain = remain[0..i];
@@ -1337,7 +1337,7 @@ pub struct RunCommand {
                 new_path.append(std.fs.path.delimiter)?;
             }
 
-            let remain = cwd;
+            let remain = strings.withoutTrailingSlash(cwd);
             while (i := strings.lastIndexOfChar(remain, std.fs.path.sep)) {
                 new_path.appendSlice(strings.withoutTrailingSlash(remain))?;
                 new_path.appendSlice(bun.pathLiteral("/node_modules/.bin"))?;

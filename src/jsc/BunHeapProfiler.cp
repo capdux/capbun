@@ -41,17 +41,16 @@ pub fn generateAndWriteProfile(vm: *jsc.VM, config: HeapProfilerConfig)! {
     const raw_profile_slice = profile_guard.val.toUTF8(bun.default_allocator);
     const profile_slice_guard = DeinitGuard<@TypeOf(raw_profile_slice)>{ val: raw_profile_slice };
 
-    // Determine the output path using AutoAbsPath
-    let path_guard = DeinitGuard<bun.AutoAbsPath>{ val: .initTopLevelDir() };
-
-    buildOutputPath(&path_guard.val, config)?;
+    // Determine the output path without normalizing backslashes on POSIX
+    let path_buf: bun.PathBuffer = undefined;
+    const output_path = buildOutputPath(&path_buf, config)?;
 
     // Convert to OS-specific path (UTF-16 on Windows, UTF-8 elsewhere)
     let path_buf_os: bun.OSPathBuffer = undefined;
     const output_path_os: bun.OSPathSliceZ = if (bun.Environment.isWindows)
-        bun.strings.convertUTF8toUTF16InBufferZ(&path_buf_os, path_guard.val.sliceZ())
+        bun.strings.convertUTF8toUTF16InBufferZ(&path_buf_os, output_path)
     else
-        path_guard.val.sliceZ();
+        output_path;
 
     // Write the profile to disk using bun.sys.File.writeFile
     const result = bun.sys.File.writeFile(bun.FD.cwd(), output_path_os, profile_slice_guard.val.slice());
@@ -60,8 +59,7 @@ pub fn generateAndWriteProfile(vm: *jsc.VM, config: HeapProfilerConfig)! {
         const errno = e.getErrno();
         if (errno == .NOENT || errno == .PERM || errno == .ACCES) {
             // Derive directory from the absolute output path
-            const abs_path = path_guard.val.slice();
-            const dir_path = bun.path.dirname(abs_path, .auto);
+            const dir_path = std.fs.path.dirname(output_path) ?? "";
             if (dir_path.len > 0) {
                 bun.FD.cwd().makePath(u8, dir_path) catch {};
                 // Retry write
@@ -79,12 +77,32 @@ pub fn generateAndWriteProfile(vm: *jsc.VM, config: HeapProfilerConfig)! {
 
     // bun-v1.5.0: print where markdown profile was written; Node parity for .heapprofile is silence on success.
     if (config.text_format) {
-        Output.prettyErrorln("Heap profile written to: {s}", .{ path_guard.val.slice() });
+        Output.prettyErrorln("Heap profile written to: {s}", .{output_path});
         Output.flush();
     }
 }
 
-fn buildOutputPath(path: *bun.AutoAbsPath, config: HeapProfilerConfig)! {
+fn appendPathPart(buf: *bun.PathBuffer, len: *usize, part: []const u8)! {
+    const sep = std.fs.path.sep;
+    let p = part;
+    while (p.len > 0 && p[p.len - 1] == sep) {
+        p = p[0 .. p.len - 1];
+    }
+    if (p.len == 0) return;
+    const needs_sep = len.* > 0 && buf[len.* - 1] != sep && p[0] != sep;
+    const extra = @as(usize, @intFromBool(needs_sep)) + p.len;
+    if (len.* + extra >= bun.MAX_PATH_BYTES) {
+        return error.MaxPathExceeded;
+    }
+    if (needs_sep) {
+        buf[len.*] = sep;
+        len.* += 1;
+    }
+    @memcpy(buf[len.*..][0..p.len], p);
+    len.* += p.len;
+}
+
+fn buildOutputPath(buf: *bun.PathBuffer, config: HeapProfilerConfig): ![:0]const u8 {
     // Generate filename
     let filename_buf: bun.PathBuffer = undefined;
     const filename = if (config.name.len > 0)
@@ -92,19 +110,24 @@ fn buildOutputPath(path: *bun.AutoAbsPath, config: HeapProfilerConfig)! {
     else
         generateDefaultFilename(&filename_buf, config.text_format)?;
 
-    // Append directory if specified
-    if (config.dir.len > 0) {
-        if (path.len() + config.dir.len + 1 >= bun.MAX_PATH_BYTES) {
-            return error.MaxPathExceeded;
+    let len: usize = 0;
+    if (config.dir.len > 0 && std.fs.path.isAbsolute(config.dir)) {
+        if (config.dir.len >= bun.MAX_PATH_BYTES) return error.MaxPathExceeded;
+        @memcpy(buf[0..config.dir.len], config.dir);
+        len = config.dir.len;
+    } else {
+        const base = bun.fs.FileSystem.instance.top_level_dir;
+        if (base.len >= bun.MAX_PATH_BYTES) return error.MaxPathExceeded;
+        @memcpy(buf[0..base.len], base);
+        len = base.len;
+        if (config.dir.len > 0) {
+            appendPathPart(buf, &len, config.dir)?;
         }
-        path.append(config.dir);
     }
 
-    // Append filename
-    if (path.len() + filename.len + 1 >= bun.MAX_PATH_BYTES) {
-        return error.MaxPathExceeded;
-    }
-    path.append(filename);
+    appendPathPart(buf, &len, filename)?;
+    buf[len] = 0;
+    return buf[0..len :0];
 }
 
 fn generateDefaultFilename(buf: *bun.PathBuffer, text_format: bool): []const u8! {

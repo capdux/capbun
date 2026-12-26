@@ -123,21 +123,18 @@ pub fn generateAndWriteProfile(vm: *jsc.VM, config: HeapProfilerConfig) !void {
         _ = &profile_slice_guard;
         var __profile_slice_guard_moved = false; _ = &__profile_slice_guard_moved;
         defer if (!__profile_slice_guard_moved) { __profile_slice_guard_moved = true; const __T = @TypeOf(profile_slice_guard); if (@typeInfo(__T) == .optional) { if (profile_slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { profile_slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = profile_slice_guard; _drop_val.__cp_deinit(); } };
-        var path_guard = DeinitGuard(bun.AutoAbsPath){ .val = .initTopLevelDir() };
-        _ = &path_guard;
-        var __path_guard_moved = false; _ = &__path_guard_moved;
-        defer if (!__path_guard_moved) { __path_guard_moved = true; const __T = @TypeOf(path_guard); if (@typeInfo(__T) == .optional) { if (path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = path_guard; _drop_val.__cp_deinit(); } };
-        _ = try buildOutputPath((&path_guard.val), config);
+        var path_buf: bun.PathBuffer = undefined;
+        _ = &path_buf;
+        const output_path = try buildOutputPath((&path_buf), config);
         var path_buf_os: bun.OSPathBuffer = undefined;
         _ = &path_buf_os;
-        const output_path_os: bun.OSPathSliceZ = (if (bun.Environment.isWindows) bun.strings.convertUTF8toUTF16InBufferZ((&path_buf_os), path_guard.val.sliceZ()) else path_guard.val.sliceZ());
+        const output_path_os: bun.OSPathSliceZ = (if (bun.Environment.isWindows) bun.strings.convertUTF8toUTF16InBufferZ((&path_buf_os), output_path) else output_path);
         const result = bun.sys.File.writeFile(bun.FD.cwd(), output_path_os, profile_slice_guard.val.slice());
         if (result.asErr()) |e| {
             _ = &e;
             const errno = e.getErrno();
             if ((((errno == .NOENT) or (errno == .PERM)) or (errno == .ACCES))) {
-                const abs_path = path_guard.val.slice();
-                const dir_path = bun.path.dirname(abs_path, .auto);
+                const dir_path = ((std.fs.path.dirname(output_path)) orelse (@as([]const u8, "")));
                 if ((dir_path.len > 0)) {
                     if (bun.FD.cwd().makePath(u8, dir_path)) |_| {} else |__ce_0| { _ = &__ce_0;  }
                     const retry_result = bun.sys.File.writeFile(bun.FD.cwd(), output_path_os, profile_slice_guard.val.slice());
@@ -152,25 +149,60 @@ pub fn generateAndWriteProfile(vm: *jsc.VM, config: HeapProfilerConfig) !void {
             }
         }
         if (config.text_format) {
-            _ = Output.prettyErrorln("Heap profile written to: {s}", .{ path_guard.val.slice() });
+            _ = Output.prettyErrorln("Heap profile written to: {s}", .{ output_path });
             _ = Output.flush();
         }
 }
 
-pub fn buildOutputPath(path: *bun.AutoAbsPath, config: HeapProfilerConfig) !void {
+pub fn appendPathPart(buf: *bun.PathBuffer, len: *usize, part: []const u8) !void {
+        const sep = std.fs.path.sep;
+        var p = part;
+        _ = &p;
+        while (((p.len > 0) and (p[@as(usize, @intCast((p.len - 1)))] == sep))) {
+            p = p[0..(p.len - 1)];
+        }
+        if ((p.len == 0)) {
+            return;
+        }
+        const needs_sep = (((len.* > 0) and (buf[@as(usize, @intCast((len.* - 1)))] != sep)) and (p[0] != sep));
+        const extra = ((if (comptime @typeInfo(@TypeOf(@intFromBool(needs_sep))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(needs_sep))) else if (comptime @typeInfo(@TypeOf(@intFromBool(needs_sep))) == .pointer and @typeInfo(@TypeOf(@intFromBool(needs_sep))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(needs_sep))) else cp_cast_int(usize, @intFromBool(needs_sep))) + p.len);
+        if (((len.* + extra) >= bun.MAX_PATH_BYTES)) {
+            return error.MaxPathExceeded;
+        }
+        if (needs_sep) {
+            buf[cp_cast_int(usize, len.*)] = sep;
+            len.* = (len.* + 1);
+        }
+        _ = @memcpy(buf[len.*..][0..p.len], p);
+        len.* = (len.* + p.len);
+}
+
+pub fn buildOutputPath(buf: *bun.PathBuffer, config: HeapProfilerConfig) ![:0]const u8 {
         var filename_buf: bun.PathBuffer = undefined;
         _ = &filename_buf;
         const filename = (if ((config.name.len > 0)) config.name else try generateDefaultFilename((&filename_buf), config.text_format));
-        if ((config.dir.len > 0)) {
-            if ((((path.len() + config.dir.len) + 1) >= bun.MAX_PATH_BYTES)) {
+        var len: usize = 0;
+        _ = &len;
+        if (((config.dir.len > 0) and std.fs.path.isAbsolute(config.dir))) {
+            if ((config.dir.len >= bun.MAX_PATH_BYTES)) {
                 return error.MaxPathExceeded;
             }
-            _ = path.append(config.dir);
+            _ = @memcpy(buf[0..config.dir.len], config.dir);
+            len = config.dir.len;
+        } else {
+            const base = bun.fs.FileSystem.instance.top_level_dir;
+            if ((base.len >= bun.MAX_PATH_BYTES)) {
+                return error.MaxPathExceeded;
+            }
+            _ = @memcpy(buf[0..base.len], base);
+            len = base.len;
+            if ((config.dir.len > 0)) {
+                _ = try appendPathPart(buf, (&len), config.dir);
+            }
         }
-        if ((((path.len() + filename.len) + 1) >= bun.MAX_PATH_BYTES)) {
-            return error.MaxPathExceeded;
-        }
-        _ = path.append(filename);
+        _ = try appendPathPart(buf, (&len), filename);
+        buf[cp_cast_int(usize, len)] = 0;
+        return buf[0..len :0];
 }
 
 pub fn generateDefaultFilename(buf: *bun.PathBuffer, text_format: bool) ![]const u8 {
