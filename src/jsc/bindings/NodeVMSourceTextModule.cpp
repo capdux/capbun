@@ -113,6 +113,18 @@ NodeVMSourceTextModule* NodeVMSourceTextModule::create(VM& vm, JSGlobalObject* g
     ptr->finishCreation(vm);
 
     if (cachedData.isEmpty()) {
+        ParserError parserError;
+        parseRootNode<ModuleProgramNode>(vm, ptr->sourceCode(),
+            ImplementationVisibility::Public,
+            JSParserBuiltinMode::NotBuiltin,
+            StrictModeLexicallyScopedFeature,
+            JSParserScriptMode::Module,
+            SourceParseMode::ModuleAnalyzeMode,
+            parserError);
+        if (parserError.isValid()) {
+            throwException(globalObject, scope, parserError.toErrorObject(globalObject, ptr->sourceCode()));
+            return nullptr;
+        }
         return ptr;
     }
 

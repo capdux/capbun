@@ -76,7 +76,7 @@ pub struct CurrentTime {
             const _guard_lock = UnlockGuard<std.Thread.RwLock>{ lock: &_.offset_lock };
             _.offset_raw = min_timespec;
         }
-        bun.cpp.JSMock__setOverridenDateNow(globalObject, -1);
+        bun.cpp.JSMock__setOverridenDateNow(globalObject, std.math.nan(f64));
         vm.overridden_performance_now = null;
     }
 }
@@ -213,7 +213,7 @@ pub fn jsSetSystemTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
         js_time = ts;
     } else if (argument0.isNumber()) {
         const ts = argument0.asNumber();
-        if (ts >= 0) {
+        if (std.math.isFinite(ts)) {
             js_time = ts;
         }
     }
@@ -234,7 +234,7 @@ pub fn jsSetSystemTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                 current_time.date_now_offset = @floor(real_now) - timespec_ms;
             }
         }
-        bun.cpp.JSMock__setOverridenDateNow(globalObject, -1);
+        bun.cpp.JSMock__setOverridenDateNow(globalObject, std.math.nan(f64));
     }
 
     return receiverOrUndefined(callframe);

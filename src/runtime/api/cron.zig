@@ -1707,7 +1707,7 @@ pub fn onReaderError(job: *Self, e: bun.sys.Error) void {
             _ = bun.assert((job.remaining_fds > 0));
             job.remaining_fds = (job.remaining_fds - 1);
             if ((job.err_msg == null)) {
-                job.err_msg = ((std.fmt.allocPrint(bun.default_allocator, "Failed to read process output: {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(e.getErrno())) == .pointer) e.getErrno().* else e.getErrno()) })) catch null);
+                job.err_msg = ((std.fmt.allocPrint(bun.default_allocator, "Failed to read process output: {s}", .{ e.name() })) catch null);
             }
             _ = job.maybeFinished();
     }

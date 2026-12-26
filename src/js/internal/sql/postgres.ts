@@ -644,7 +644,12 @@ class PooledPostgresConnection {
   otherPassword: boolean | undefined = undefined;
 
   #onReady() {
-    if (this.state === PooledConnectionState.connected && this.connection && !this.connection.inTransaction) {
+    if (
+      this.state === PooledConnectionState.connected &&
+      this.connection &&
+      !this.connection.inTransaction &&
+      !(this.flags & PooledConnectionFlags.reserved)
+    ) {
       this.adapter.release(this, true);
     }
   }
@@ -1490,7 +1495,9 @@ class PostgresAdapter
 
     while (true) {
       const nonReservedConnections = Array.from(this.readyConnections || []).filter(
-        c => !(c.flags & PooledConnectionFlags.preReserved) && c.queryCount < maxDistribution,
+        c =>
+          !(c.flags & (PooledConnectionFlags.preReserved | PooledConnectionFlags.reserved)) &&
+          c.queryCount < maxDistribution,
       );
       if (nonReservedConnections.length === 0) {
         return;
@@ -1556,6 +1563,10 @@ class PostgresAdapter
       return;
     }
 
+    if (connection.flags & PooledConnectionFlags.reserved) {
+      return;
+    }
+
     if ((wasReserved || this.connectionInfo.max !== 1) && connection.connection?.inTransaction) {
       this.readyConnections.delete(connection);
       if (currentQueryCount === 0) {
@@ -1571,6 +1582,7 @@ class PostgresAdapter
         connection.flags |= PooledConnectionFlags.reserved;
         connection.queryCount++;
         this.totalQueries++;
+        this.readyConnections.delete(connection);
         // we have a connection waiting for a reserved connection lets prioritize it
         pendingReserved(connection.storedError, connection);
         // the reservation may have been draining a different connection

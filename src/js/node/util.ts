@@ -13,6 +13,10 @@ const parseEnv = $newZigFunction("node_util_binding.zig", "parseEnv", 1);
 
 const NumberIsSafeInteger = Number.isSafeInteger;
 const ObjectKeys = Object.keys;
+const NativeInt32Array = Int32Array;
+const ArrayIsArray = Array.isArray;
+const MathMin = Math.min;
+const MathMax = Math.max;
 
 var cjs_exports;
 
@@ -381,6 +385,237 @@ function _errnoException(err: number, syscall?: string, original?: string) {
   return e;
 }
 
+function myersLinearSpace(a, aStart, aEnd, b, bStart, bEnd, result, vf, vb, offset) {
+  while (aStart < aEnd && bStart < bEnd && a[aStart] === b[bStart]) {
+    result.push([0, a[aStart]]);
+    aStart++;
+    bStart++;
+  }
+  const n = aEnd - aStart;
+  const m = bEnd - bStart;
+  if (n === 0) {
+    for (let j = bStart; j < bEnd; j++) result.push([-1, b[j]]);
+    return;
+  }
+  if (m === 0) {
+    for (let i = aStart; i < aEnd; i++) result.push([1, a[i]]);
+    return;
+  }
+
+  const delta = n - m;
+  const odd = (delta & 1) !== 0;
+  const maxD = (n + m + 1) >> 1;
+
+  vf[offset + 1] = 0;
+  vb[offset + 1] = 0;
+
+  let midX = 0,
+    midY = 0,
+    midU = 0,
+    midV = 0;
+  outer: for (let d = 0; d <= maxD; d++) {
+    const kMinF = MathMax(-d, d - 2 * m);
+    const kMaxF = MathMin(d, 2 * n - d);
+    for (let k = kMinF; k <= kMaxF; k += 2) {
+      let x;
+      if (k === -d || (k !== d && vf[offset + k - 1] < vf[offset + k + 1])) {
+        x = vf[offset + k + 1];
+      } else {
+        x = vf[offset + k - 1] + 1;
+      }
+      let y = x - k;
+      const x0 = x,
+        y0 = y;
+      while (x < n && y < m && a[aStart + x] === b[bStart + y]) {
+        x++;
+        y++;
+      }
+      vf[offset + k] = x;
+      if (odd && k >= delta - (d - 1) && k <= delta + (d - 1)) {
+        const bk = delta - k;
+        if (x + vb[offset + bk] >= n) {
+          midX = x0;
+          midY = y0;
+          midU = x;
+          midV = y;
+          break outer;
+        }
+      }
+    }
+    const kMinB = MathMax(-d, d - 2 * m);
+    const kMaxB = MathMin(d, 2 * n - d);
+    for (let k = kMinB; k <= kMaxB; k += 2) {
+      let x;
+      if (k === -d || (k !== d && vb[offset + k - 1] < vb[offset + k + 1])) {
+        x = vb[offset + k + 1];
+      } else {
+        x = vb[offset + k - 1] + 1;
+      }
+      let y = x - k;
+      const x0 = x,
+        y0 = y;
+      while (x < n && y < m && a[aEnd - 1 - x] === b[bEnd - 1 - y]) {
+        x++;
+        y++;
+      }
+      vb[offset + k] = x;
+      if (!odd && k >= delta - d && k <= delta + d) {
+        const fk = delta - k;
+        if (vf[offset + fk] + x >= n) {
+          midX = n - x;
+          midY = m - y;
+          midU = n - x0;
+          midV = m - y0;
+          break outer;
+        }
+      }
+    }
+  }
+
+  myersLinearSpace(a, aStart, aStart + midX, b, bStart, bStart + midY, result, vf, vb, offset);
+  for (let i = midX; i < midU; i++) result.push([0, a[aStart + i]]);
+  myersLinearSpace(a, aStart + midU, aEnd, b, bStart + midV, bEnd, result, vf, vb, offset);
+}
+
+function diff(actual, expected) {
+  if (actual === expected) return [];
+
+  if (ArrayIsArray(actual)) {
+    for (let i = 0; i < actual.length; i++) {
+      validateString(actual[i], `actual[${i}]`);
+    }
+  } else {
+    validateString(actual, "actual");
+  }
+
+  if (ArrayIsArray(expected)) {
+    for (let i = 0; i < expected.length; i++) {
+      validateString(expected[i], `expected[${i}]`);
+    }
+  } else {
+    validateString(expected, "expected");
+  }
+
+  const result = [];
+  const aLen = actual.length;
+  const bLen = expected.length;
+  if (aLen === 0) {
+    for (let j = 0; j < bLen; j++) result.push([-1, expected[j]]);
+    return result;
+  }
+  if (bLen === 0) {
+    for (let i = 0; i < aLen; i++) result.push([1, actual[i]]);
+    return result;
+  }
+
+  let prefix = 0;
+  while (prefix < aLen && prefix < bLen && actual[prefix] === expected[prefix]) {
+    result.push([0, actual[prefix]]);
+    prefix++;
+  }
+  const n0 = aLen - prefix;
+  const m0 = bLen - prefix;
+  if (n0 === 0) {
+    for (let j = prefix; j < bLen; j++) result.push([-1, expected[j]]);
+    return result;
+  }
+  if (m0 === 0) {
+    for (let i = prefix; i < aLen; i++) result.push([1, actual[i]]);
+    return result;
+  }
+
+  if (n0 * m0 > 65536) {
+    const bSet = Object.create(null);
+    for (let j = prefix; j < bLen; j++) bSet[expected[j]] = 1;
+    let disjoint = true;
+    for (let i = prefix; i < aLen; i++) {
+      if (bSet[actual[i]] === 1) {
+        disjoint = false;
+        break;
+      }
+    }
+    if (disjoint) {
+      for (let i = prefix; i < aLen; i++) result.push([1, actual[i]]);
+      for (let j = prefix; j < bLen; j++) result.push([-1, expected[j]]);
+      return result;
+    }
+  }
+
+  const maxTraceD = MathMin(n0 + m0, 2048);
+  const offset = maxTraceD;
+  const v = new NativeInt32Array(2 * maxTraceD + 1);
+  const trace = [];
+  let foundD = -1;
+
+  outer: for (let d = 0; d <= maxTraceD; d++) {
+    const snap = new NativeInt32Array(2 * d + 1);
+    for (let k = -d; k <= d; k += 2) {
+      let x;
+      if (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])) {
+        x = v[offset + k + 1];
+      } else {
+        x = v[offset + k - 1] + 1;
+      }
+      let y = x - k;
+      while (x < n0 && y < m0 && actual[prefix + x] === expected[prefix + y]) {
+        x++;
+        y++;
+      }
+      v[offset + k] = x;
+      snap[k + d] = x;
+      if (x >= n0 && y >= m0) {
+        trace.push(snap);
+        foundD = d;
+        break outer;
+      }
+    }
+    trace.push(snap);
+  }
+
+  if (foundD >= 0) {
+    const ops = [];
+    let x = n0,
+      y = m0;
+    for (let d = foundD; d > 0; d--) {
+      const prev = trace[d - 1];
+      const k = x - y;
+      let prevK;
+      if (k === -d || (k !== d && prev[k - 1 + (d - 1)] < prev[k + 1 + (d - 1)])) {
+        prevK = k + 1;
+      } else {
+        prevK = k - 1;
+      }
+      const prevX = prev[prevK + (d - 1)];
+      const prevY = prevX - prevK;
+      while (x > prevX && y > prevY) {
+        ops.push([0, actual[prefix + x - 1]]);
+        x--;
+        y--;
+      }
+      if (x === prevX) {
+        ops.push([-1, expected[prefix + y - 1]]);
+        y--;
+      } else {
+        ops.push([1, actual[prefix + x - 1]]);
+        x--;
+      }
+    }
+    while (x > 0 && y > 0) {
+      ops.push([0, actual[prefix + x - 1]]);
+      x--;
+      y--;
+    }
+    for (let i = ops.length - 1; i >= 0; i--) result.push(ops[i]);
+    return result;
+  }
+
+  const halfMax = ((n0 + m0 + 1) >> 1) + 2;
+  const vf = new NativeInt32Array(2 * halfMax + 1);
+  const vb = new NativeInt32Array(2 * halfMax + 1);
+  myersLinearSpace(actual, prefix, aLen, expected, prefix, bLen, result, vf, vb, halfMax);
+  return result;
+}
+
 cjs_exports = {
   // This is in order of `node --print 'Object.keys(util)'`
   _errnoException,
@@ -414,6 +649,7 @@ cjs_exports = {
   TextEncoder,
   MIMEType,
   MIMEParams,
+  diff,
 
   // Deprecated in Node.js 22, removed in 23
   isArray: $isArray,

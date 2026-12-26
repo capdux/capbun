@@ -2655,6 +2655,10 @@ function ServerResponse(req, options): void {
     this[kHandle] = req[kHandle];
   }
 
+  if (this[kHandle]?.shouldKeepAlive !== undefined) {
+    this.shouldKeepAlive = this[kHandle].shouldKeepAlive;
+  }
+
   this.statusCode = 200;
   this.statusMessage = undefined;
   this.chunkedEncoding = false;
@@ -3570,15 +3574,6 @@ ServerResponse.prototype.assignSocket = function (socket) {
   this.socket = socket;
   this.emit("socket", socket);
 };
-
-Object.defineProperty(ServerResponse.prototype, "shouldKeepAlive", {
-  get() {
-    return this[kHandle]?.shouldKeepAlive ?? true;
-  },
-  set(_value) {
-    // throw new Error('not implemented');
-  },
-});
 
 ServerResponse.prototype.destroy = function (err?: Error) {
   if (this.destroyed) return this;

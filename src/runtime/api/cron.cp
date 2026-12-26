@@ -183,7 +183,7 @@ fn CronJobBase(comptime Self: type): type {
             bun.assert(job.remaining_fds > 0);
             job.remaining_fds -= 1;
             if (job.err_msg == null)
-                job.err_msg = std.fmt.allocPrint(bun.default_allocator, "Failed to read process output: {s}", .{ @tagName(e.getErrno())}) catch null;
+                job.err_msg = std.fmt.allocPrint(bun.default_allocator, "Failed to read process output: {s}", .{ e.name() }) catch null;
             job.maybeFinished();
         }
 

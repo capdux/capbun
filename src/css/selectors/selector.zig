@@ -445,6 +445,17 @@ _ = try dest.writeStr(":has(");
             _ = try serializeSelectorList(list, dest, context, true);
             return dest.writeStr(")");
 },
+.nth_of => |nth_of_data| {
+const nth_data = nth_of_data.nthData();
+            _ = try nth_data.writeStart(dest, true);
+            _ = bun.debugAssert(nth_data.is_function);
+            _ = try nth_data.writeAffine(dest);
+            _ = bun.debugAssert(((nth_data.ty == .child) or (nth_data.ty == .last_child)));
+            _ = bun.debugAssert((nth_of_data.selectors.len != 0));
+            _ = try dest.writeStr(" of ");
+            _ = try serializeSelectorList(nth_of_data.selectors, dest, context, false);
+            return dest.writeChar(41);
+},
 .non_ts_pseudo_class => |*pseudo| {
 return serializePseudoClass(pseudo, dest, context);
 },

@@ -1696,13 +1696,13 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSetSystemTime, (JSC::JSGlobalObject * globalO
     JSValue argument0 = callframe->argument(0);
 
     if (auto* dateInstance = dynamicDowncast<DateInstance>(argument0)) {
-        if (std::isnormal(dateInstance->internalNumber())) {
+        if (std::isfinite(dateInstance->internalNumber())) {
             globalObject->overridenDateNow = dateInstance->internalNumber();
         }
         return JSValue::encode(callframe->thisValue());
     }
-    // number > 0 is a valid date otherwise it's invalid and we should reset the time (set to -1)
-    globalObject->overridenDateNow = (argument0.isNumber() && argument0.asNumber() >= 0) ? argument0.asNumber() : PNaN;
+    // finite number (including 0 and pre-epoch negative timestamps) is a valid date; otherwise reset to real clock (PNaN)
+    globalObject->overridenDateNow = (argument0.isNumber() && std::isfinite(argument0.asNumber())) ? argument0.asNumber() : PNaN;
 
     return JSValue::encode(callframe->thisValue());
 }

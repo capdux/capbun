@@ -315,7 +315,7 @@ static JSPromise* importModuleInner(JSGlobalObject* globalObject, JSString* modu
         args.append(owner);
     } else if (auto* nodeVmGlobalObject = dynamicDowncast<NodeVMGlobalObject>(globalObject)) {
         if (nodeVmGlobalObject->isNotContextified()) {
-            args.append(nodeVmGlobalObject->specialSandbox());
+            args.append(nodeVmGlobalObject->globalThis());
         } else {
             args.append(nodeVmGlobalObject->contextifiedObject());
         }
@@ -576,7 +576,10 @@ bool handleException(JSGlobalObject* globalObject, VM& vm, NakedPtr<JSC::Excepti
         auto& stack_frame = e_stack[0];
         String source_url;
         if (scriptSource && scriptSource->provider()) {
-            source_url = scriptSource->provider()->sourceOrigin().string();
+            source_url = scriptSource->provider()->sourceURL();
+            if (source_url.isEmpty()) {
+                source_url = scriptSource->provider()->sourceOrigin().string();
+            }
         } else {
             source_url = stack_frame.sourceURL(vm);
         }
@@ -1109,7 +1112,7 @@ bool NodeVMGlobalObject::getOwnPropertySlot(JSObject* cell, JSGlobalObject* glob
 
     bool notContextified = thisObject->isNotContextified();
 
-    if (notContextified && propertyName == vm.propertyNames->globalThis) [[unlikely]] {
+    if (notContextified && thisObject->specialSandbox() && propertyName == vm.propertyNames->globalThis) [[unlikely]] {
         slot.disableCaching();
         slot.setThisValue(thisObject);
         slot.setValue(thisObject, slot.attributes(), thisObject->specialSandbox());
@@ -1204,7 +1207,7 @@ bool NodeVMGlobalObject::getOwnPropertySlot(JSObject* cell, JSGlobalObject* glob
         return true;
     }
 
-    if (thisObject->m_contextOptions.notContextified) {
+    if (thisObject->m_contextOptions.notContextified && thisObject->specialSandbox()) {
         JSObject* specialSandbox = thisObject->specialSandbox();
         RELEASE_AND_RETURN(scope, JSObject::getOwnPropertySlot(specialSandbox, globalObject, propertyName, slot));
     }
@@ -1420,13 +1423,6 @@ JSC_DEFINE_HOST_FUNCTION(vmModule_createContext, (JSGlobalObject * globalObject,
     JSObject* sandbox = asObject(contextArg);
 
     if (isContext(globalObject, sandbox)) {
-        if (auto* proxy = dynamicDowncast<JSC::JSGlobalProxy>(sandbox)) {
-            if (auto* targetContext = dynamicDowncast<NodeVMGlobalObject>(proxy->target())) {
-                if (targetContext->isNotContextified()) {
-                    return JSValue::encode(targetContext->specialSandbox());
-                }
-            }
-        }
         return JSValue::encode(sandbox);
     }
 
@@ -1438,18 +1434,15 @@ JSC_DEFINE_HOST_FUNCTION(vmModule_createContext, (JSGlobalObject * globalObject,
 
     RETURN_IF_EXCEPTION(scope, {});
 
+    if (notContextified) {
+        return JSValue::encode(targetContext->globalThis());
+    }
+
     // Set sandbox as contextified object
     targetContext->setContextifiedObject(sandbox);
 
     // Store context in WeakMap for isContext checks
     zigGlobalObject->vmModuleContextMap()->set(vm, sandbox, targetContext);
-
-    if (notContextified) {
-        auto* specialSandbox = NodeVMSpecialSandbox::create(vm, zigGlobalObject->NodeVMSpecialSandboxStructure(), targetContext);
-        RETURN_IF_EXCEPTION(scope, {});
-        targetContext->setSpecialSandbox(specialSandbox);
-        return JSValue::encode(targetContext->specialSandbox());
-    }
 
     return JSValue::encode(sandbox);
 }
@@ -1824,12 +1817,17 @@ bool CompileFunctionOptions::fromJS(JSC::JSGlobalObject* globalObject, JSC::VM& 
             auto* zigGlobalObject = defaultGlobalObject(globalObject);
             JSValue scopeValue = zigGlobalObject->vmModuleContextMap()->get(context);
 
-            if (scopeValue.isUndefined())
-                return ERR::INVALID_ARG_INSTANCE(scope, globalObject, "options.parsingContext"_s, "Context"_s, parsingContextValue);
-
-            parsingContext = dynamicDowncast<NodeVMGlobalObject>(scopeValue);
-            if (!parsingContext)
-                return ERR::INVALID_ARG_INSTANCE(scope, globalObject, "options.parsingContext"_s, "Context"_s, parsingContextValue);
+            if (scopeValue.isUndefined()) {
+                if (auto* proxy = dynamicDowncast<JSGlobalProxy>(context)) {
+                    parsingContext = dynamicDowncast<NodeVMGlobalObject>(proxy->target());
+                }
+                if (!parsingContext)
+                    return ERR::INVALID_ARG_INSTANCE(scope, globalObject, "options.parsingContext"_s, "Context"_s, parsingContextValue);
+            } else {
+                parsingContext = dynamicDowncast<NodeVMGlobalObject>(scopeValue);
+                if (!parsingContext)
+                    return ERR::INVALID_ARG_INSTANCE(scope, globalObject, "options.parsingContext"_s, "Context"_s, parsingContextValue);
+            }
 
             any = true;
         }

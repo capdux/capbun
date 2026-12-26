@@ -1001,7 +1001,10 @@ function normalizeSpawnArguments(file, args, options) {
     }
   } else if (process.platform === "win32" && /\.(?:cmd|bat)[\s.]*$/i.exec(file) !== null) {
     // Reject .bat/.cmd without shell to prevent cmd.exe argument injection.
-    options = { ...options, windowsBatchFileError: new SystemError(`spawn ${file} EINVAL`, file, "spawn", -4071, "EINVAL") };
+    options = {
+      ...options,
+      windowsBatchFileError: new SystemError(`spawn ${file} EINVAL`, file, "spawn", -4071, "EINVAL"),
+    };
   }
 
   // Handle argv0
@@ -1081,10 +1084,22 @@ function parseEnvPairs(envPairs: string[] | undefined): Record<string, string> |
   if (!envPairs) return undefined;
   const resEnv = {};
   for (const line of envPairs) {
-    const [key, ...value] = line.split("=", 2);
-    resEnv[key] = value.join("=");
+    const idx = line.indexOf("=");
+    if (idx !== -1) {
+      resEnv[line.slice(0, idx)] = line.slice(idx + 1);
+    }
   }
   return resEnv;
+}
+
+let childProcessChannel;
+let childProcessSpawnChannel;
+function getDiagnosticsChannels() {
+  if (!childProcessChannel) {
+    const dc = require("node:diagnostics_channel");
+    childProcessChannel = dc.channel("child_process");
+    childProcessSpawnChannel = dc.tracingChannel("child_process.spawn");
+  }
 }
 
 //------------------------------------------------------------------------------
@@ -1097,11 +1112,19 @@ class ChildProcess extends EventEmitter {
 
   signalCode = null;
   exitCode = null;
-  spawnfile;
+  spawnfile = null;
   spawnargs;
   pid;
   channel;
   killed = false;
+
+  constructor() {
+    super();
+    getDiagnosticsChannels();
+    if (childProcessChannel.hasSubscribers) {
+      childProcessChannel.publish({ process: this });
+    }
+  }
 
   [Symbol.dispose]() {
     if (!this.killed) {
@@ -1181,6 +1204,7 @@ class ChildProcess extends EventEmitter {
     }
 
     const handle = this.#handle;
+    if (!this.#stdioOptions) return undefined;
     const io = this.#stdioOptions[i];
     switch (i) {
       case 0: {
@@ -1281,6 +1305,7 @@ class ChildProcess extends EventEmitter {
 
   #createStdioObject() {
     const opts = this.#stdioOptions;
+    if (!opts) return undefined;
     const length = opts.length;
     let result = new Array(length);
     for (let i = 0; i < length; i++) {
@@ -1329,7 +1354,7 @@ class ChildProcess extends EventEmitter {
 
   get connected() {
     const handle = this.#handle;
-    if (handle === null) return false;
+    if (!handle) return false;
     return handle.connected ?? false;
   }
 
@@ -1378,6 +1403,34 @@ class ChildProcess extends EventEmitter {
     // Bun.spawn() expects cmd[0] to be the command to run, and argv0 to replace the first arg when running the command,
     // so we have to set argv0 to spawnargs[0] and cmd[0] to file
 
+    getDiagnosticsChannels();
+    let dcContext: { process: ChildProcess; options: any; error?: any } | undefined;
+    if (childProcessSpawnChannel.hasSubscribers) {
+      if (options.envPairs === undefined && env) {
+        const envPairs: string[] = [];
+        for (const key in env) {
+          const val = env[key];
+          if (val !== undefined) {
+            envPairs.push(`${key}=${val}`);
+          }
+        }
+        options.envPairs = envPairs;
+      }
+      dcContext = { process: this, options };
+      childProcessSpawnChannel.start.publish(dcContext);
+      if (options.file !== file) {
+        validateString(options.file, "options.file");
+        file = this.spawnfile = options.file;
+      }
+      if (options.args !== undefined) {
+        validateArray(options.args, "options.args");
+        spawnargs = this.spawnargs = options.args;
+      }
+      if (options.envPairs !== undefined) {
+        env = parseEnvPairs(options.envPairs);
+      }
+    }
+
     try {
       this.#handle = Bun.spawn({
         cmd: [file, ...Array.prototype.slice.$call(spawnargs, 1)],
@@ -1413,6 +1466,10 @@ class ChildProcess extends EventEmitter {
         windowsVerbatimArguments: !!options.windowsVerbatimArguments,
       });
       this.pid = this.#handle.pid;
+
+      if (dcContext) {
+        childProcessSpawnChannel.end.publish(dcContext);
+      }
 
       $debug("ChildProcess: spawn", this.pid, spawnargs);
 
@@ -1455,6 +1512,10 @@ class ChildProcess extends EventEmitter {
         this.#handle = null;
         ex.syscall = "spawn " + this.spawnfile;
         ex.spawnargs = Array.prototype.slice.$call(this.spawnargs, 1);
+        if (dcContext) {
+          dcContext.error = ex;
+          childProcessSpawnChannel.error.publish(dcContext);
+        }
         process.nextTick(() => {
           this.emit("error", ex);
           this.emit("close", (ex as SystemError).errno ?? -1);
@@ -1466,6 +1527,10 @@ class ChildProcess extends EventEmitter {
           this.#stdioOptions[2] = "undefined";
         }
       } else {
+        if (dcContext) {
+          dcContext.error = ex;
+          childProcessSpawnChannel.error.publish(dcContext);
+        }
         throw ex;
       }
     }
@@ -1676,7 +1741,12 @@ function nodeToBun(item: string, index: number): string | number | null | NodeJS
   if (typeof item === "number") {
     return item;
   }
-  if (typeof item === "object" && item !== null && (item as any).encrypted && item instanceof require("node:tls").TLSSocket) {
+  if (
+    typeof item === "object" &&
+    item !== null &&
+    (item as any).encrypted &&
+    item instanceof require("node:tls").TLSSocket
+  ) {
     throw $ERR_INVALID_ARG_VALUE("stdio", "[TLSSocket]");
   }
   if (isNodeStreamReadable(item)) {

@@ -3889,3 +3889,8 @@
 - **C++ 绑定全量适配**：`src/jsc/bindings/` 核心、`webcore/` (73 文件)、`webcrypto/`、`node/`、`sqlite/`、`v8/`、`src/jsc/modules/`、`src/bake/`、`src/runtime/webview/`、`packages/bun-uws/src/App.h`。
 - **JS 内置与业务修复**：`src/js/builtins/`（移除废弃私有符号与 `$getPromiseInternalField`/`$newPromiseCapability`/`$isView`/`$isAsyncGenerator`）、`src/js/node/{events,util,dgram,readline,_http_server,tls}.ts`、`src/js/internal/sql/{postgres,mysql}.ts`、`src/cli/create_command.{cp,zig}`、`src/jsc/bindings/JSBigIntBinding.cpp`。
 - **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 69 (2026-12-27) — +8 Debug PASS (`PASS = 1,958`, 40.51% / 可执行 82.86%)
+- **WebKit/VM/Timers**：`src/test_runner/timers/FakeTimers.{cp,zig}`、`src/jsc/bindings/{JSMockFunction,NodeVM,NodeVMSourceTextModule,NodeVMScript}.cpp`。
+- **CSS/ModuleLoader/Streams/Cron/Node/SQL**：`src/css/selectors/selector.{cp,zig}`、`src/jsc/ModuleLoader.{cp,zig}`、`src/runtime/webcore/streams.{cp,zig}`、`src/runtime/api/cron.{cp,zig}`、`src/js/node/{child_process,_http_outgoing,_http_server,util}.ts`、`src/js/bun/sql.ts`、`src/js/internal/sql/{query,postgres,mysql}.ts`。
+- **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

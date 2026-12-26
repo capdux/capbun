@@ -2996,3 +2996,7 @@
 ### Wave 68 (2026-12-27): WebKit `5488984d → 98ba5155` 跨 26 版全量升级闭环（`PASS = 1,950`, 40.35%）
 - **关键技术突破**：(1) RapidHash `create_hash_table` + `JSType.cp` 103 项 1-to-1 对齐；(2) `RemovedFeature.cpp` + `bun_icu_decompress.cpp` (zstd) 补齐链接与 Linux ICU 数据解压；(3) 全仓 C++ 迁移 `UTF8CString`/`Latin1Character` `byteCast`、`WeakHandleOwner::FinalizeResult`、`JSPromise` 去 `globalObject`、`std::expected`、`DateCache`、`BIGINT32` 移除、`SourceCode` 去行列号；(4) 扫描 404KB 内置源码一举清零所有被新版 WebKit 移除的私有符号。
 - **首轮红利**：仅非-AOT `FROZEN_WEBKIT` 复测即一次性收获 **+26 PASS**（加上 W68-E SQL 2 套件共 **+28 PASS**），全仓突破 40% 大关。下一步立即推进 **5 路并行冲刺 `PASS >= 2,000`**（含解冻 `FROZEN_DEP` 缺测试依赖项、扫荡剩余 `FAIL` 与推进 AOT 第二阶段接线）。
+
+### Wave 69 (2026-12-27): WebKit `98ba5155` 适配后首轮高产 +8 PASS（`PASS = 1,958`）
+- **亮点**：`FakeTimers` 适配新 WebKit `NaN` 哨兵值（`test-timers` 14/0）、`NodeVM` 保留原始 `sourceURL`（`webkit-upgrade-23b0720b40` 12/0）、`NodeVMSourceTextModule` 构造期语法校验（`webkit-upgrade-33ce3bf11a` 5/0）、`node:util` 补齐 `util.diff`（`util.test.js` 230/0）、`sql-handles` JS 侧 7 项 reservation 隔离与保活全修（262/4）。
+- **基础设施**：`test/node_modules`（2,430 包）已安装完毕，后台正在持续复扫解冻的 129 个 `FROZEN_DEP` 套件。

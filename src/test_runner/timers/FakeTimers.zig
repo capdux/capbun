@@ -184,7 +184,7 @@ pub fn clear(self: *CurrentTime, globalObject: *jsc.JSGlobalObject) void {
                 defer if (!___guard_lock_moved) { ___guard_lock_moved = true; const __T = @TypeOf(_guard_lock); if (@typeInfo(__T) == .optional) { if (_guard_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_lock; _drop_val.__cp_deinit(); } };
                 self.offset_raw = min_timespec;
             }
-            _ = bun.cpp.JSMock__setOverridenDateNow(globalObject, -1);
+            _ = bun.cpp.JSMock__setOverridenDateNow(globalObject, std.math.nan(f64));
             vm.overridden_performance_now = null;
     }
 };
@@ -343,7 +343,7 @@ pub fn jsSetSystemTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
         } else {
             if (argument0.isNumber()) {
                 const ts = argument0.asNumber();
-                if ((ts >= 0)) {
+                if (std.math.isFinite(ts)) {
                     js_time = ts;
                 }
             }
@@ -370,7 +370,7 @@ pub fn jsSetSystemTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                     current_time.date_now_offset = (@floor(real_now) - timespec_ms);
                 }
             }
-            _ = bun.cpp.JSMock__setOverridenDateNow(globalObject, -1);
+            _ = bun.cpp.JSMock__setOverridenDateNow(globalObject, std.math.nan(f64));
         }
         return receiverOrUndefined(callframe);
 }

@@ -981,6 +981,17 @@ pub struct serialize {
                 serializeSelectorList(list, dest, context, true)?;
                 return dest.writeStr(")");
             },
+            .nth_of nth_of_data => {
+                const nth_data = nth_of_data.nthData();
+                nth_data.writeStart(dest, true)?;
+                bun.debugAssert(nth_data.is_function);
+                nth_data.writeAffine(dest)?;
+                bun.debugAssert(nth_data.ty == .child || nth_data.ty == .last_child);
+                bun.debugAssert(nth_of_data.selectors.len != 0);
+                dest.writeStr(" of ")?;
+                serializeSelectorList(nth_of_data.selectors, dest, context, false)?;
+                return dest.writeChar(')');
+            },
             .non_ts_pseudo_class => |*pseudo| {
                 return serializePseudoClass(pseudo, dest, context);
             },

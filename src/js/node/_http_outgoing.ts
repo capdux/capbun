@@ -183,10 +183,13 @@ function OutgoingMessage(options) {
   this[headerStateSymbol] = NodeHTTPHeaderState.none;
   this[kAbortController] = null;
   this[kBytesWritten] = 0;
-  if (!("writable" in this)) {
-    this.writable = true;
-  }
+  this.outputSize = 0;
+  this.writable = true;
   this.destroyed = false;
+  this._last = false;
+  this.chunkedEncoding = false;
+  this.shouldKeepAlive = true;
+  this.maxRequestsOnConnectionReached = false;
   this._hasBody = true;
   this._trailer = "";
   this._contentLength = null;
@@ -202,9 +205,7 @@ const OutgoingMessagePrototype = {
   // These are fields which we do not use in our implementation, but are observable in Node.js.
   _keepAliveTimeout: 0,
   _defaultKeepAlive: true,
-  shouldKeepAlive: true,
   _onPendingData: function nop() {},
-  outputSize: 0,
   outputData: [],
   strictContentLength: false,
   _removedTE: false,
@@ -415,14 +416,6 @@ const OutgoingMessagePrototype = {
 
   set socket(value) {
     this[fakeSocketSymbol] = value;
-  },
-
-  get chunkedEncoding() {
-    return false;
-  },
-
-  set chunkedEncoding(value) {
-    // noop
   },
 
   get writableObjectMode() {

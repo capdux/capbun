@@ -432,9 +432,6 @@ return false;
     }
 
 pub fn fulfillPromise(result: ResultWritable, promise: *JSPromise, globalThis: *JSGlobalObject) void {
-            defer {
-            _ = promise.toJS().unprotect();
-            }
             switch (result) {
 .err => |e| {
 if (promise.rejectWithAsyncStack(globalThis, e.toJS(globalThis))) |_| {} else |__ce_1| { _ = &__ce_1;  }

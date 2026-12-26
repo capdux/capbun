@@ -968,3 +968,15 @@
   - Wave 68-E：`sql-default-ca` (7/0)、`sql-pool-transaction-isolation` (18/0)
   - WebKit `98ba5155` 解冻收割（26 套件）：`inspect-strings-parsed-from-json` (51/0)、`uint8array-base64` (29/0)、`atomics` (29/0/2s)、`webkit-upgrade-cf1b36ec8703` (26/0)、`webkit-upgrade-8156ba68ef` (21/0)、`v8-date-parser` (10/0)、`language-semantics` (9/0)、`reportError` (8/0)、`exception-checks` (5/0)、`webkit-upgrade-f59345e04a` (5/0)、`webkit-upgrade-23d7f1dcef` (3/0)、`webkit-upgrade-982277c9dd` (3/0)、`loads-read-twice` (3/0)、`regexp-unicode-surrogate-mask` (3/0)、`wasm/helper-thread-pool` (3/0)、`replace-messages` (2/0)、`import-cycle-closure-var-watchpoint` (2/0)、`vm-context-variables` (2/0)、`wasm/{conversions,relaxed-simd,trapping-loads}` (3 套件全绿)、`wasm-memory-buffer-after-grow` (1/0)、`gc-inside-host-function-hook` (1/0)、`holes-before-spreads` (1/0)、`regexp-legacy-static-properties` (1/0)、`string-replace-answers-that-turned-wide` (1/0)。
 - **当前统计**：`PASS=1,950` (40.35% / 可执行 82.73%) | `FAIL=252` | `TIMEOUT=155` | `CRASH=0` | `FROZEN_WEBKIT=1,841` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=163` | `FROZEN_ENV=8`。
+
+### Wave 69 (2026-12-27, Debug `bun bd`, WebKit `98ba5155`, 5-way parallel)
+- **PASS +8 跃升至 `1,958`（`1,950 → 1,958`，全仓 `40.51%` / 可执行 `82.86%`）**：
+  - `test/js/bun/test/test-timers.test.ts` (14p/0f, 新 WebKit `overridenDateNow = NaN` 适配)
+  - `test/js/bun/jsc/webkit-upgrade-23b0720b40.test.ts` (12p/0f, `NodeVM.cpp` `sourceURL()` 原始文件名)
+  - `test/js/bun/jsc/webkit-upgrade-33ce3bf11a.test.ts` (5p/0f, `NodeVMSourceTextModule` 构造期语法校验)
+  - `test/js/bun/css/selector-list-error-recovery.test.ts` (31p/0f, `selector.cp` `.nth_of` minify)
+  - `test/cli/test/rerun-each.test.ts` (10p/0f, `vitest` 延迟求值 `test.only` getter)
+  - `test/js/node/util/util.test.js` (230p/0f, 实现 `util.diff`)
+  - 叠加后台解冻 `FROZEN_DEP` 已收割 `bundler_footer.test.ts` (2p/0f) & `bundler_regressions.test.ts` (9p/0f)。
+- **大幅收敛**：`sql-handles.test.ts` (`255p/11f → 262p/4f`)、`vm-proxy-in-global-prototype.test.ts` (`11p/4f → 13p/2f`)。
+- **当前统计**：`PASS=1,958` (40.51% / 可执行 82.86%) | `FAIL=248` | `TIMEOUT=157` | `CRASH=0` | `FROZEN_WEBKIT=1,837` | `FROZEN_UNIMPLEMENTED=464` | `FROZEN_DEP=161` | `FROZEN_ENV=8`。

@@ -785,7 +785,9 @@ class MySQLAdapter
 
     while (true) {
       const nonReservedConnections = Array.from(this.readyConnections).filter(
-        c => !(c.flags & PooledConnectionFlags.preReserved) && c.queryCount < maxDistribution,
+        c =>
+          !(c.flags & (PooledConnectionFlags.preReserved | PooledConnectionFlags.reserved)) &&
+          c.queryCount < maxDistribution,
       );
       if (nonReservedConnections.length === 0) {
         return;
@@ -850,6 +852,10 @@ class MySQLAdapter
       return;
     }
 
+    if (connection.flags & PooledConnectionFlags.reserved) {
+      return;
+    }
+
     if (currentQueryCount == 0) {
       // ok we can actually bind reserved queries to it
       const pendingReserved = this.reservedQueue.shift();
@@ -857,6 +863,7 @@ class MySQLAdapter
         connection.flags |= PooledConnectionFlags.reserved;
         connection.queryCount++;
         this.totalQueries++;
+        this.readyConnections.delete(connection);
         // we have a connection waiting for a reserved connection lets prioritize it
         pendingReserved(connection.storedError, connection);
         // the reservation may have been draining a different connection

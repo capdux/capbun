@@ -355,7 +355,6 @@ pub union(enum) ResultWritable {
     }
 
     static fn fulfillPromise(result: ResultWritable, promise: *JSPromise, globalThis: *JSGlobalObject) {
-        defer promise.toJS().unprotect();
         switch (result) {
             .err => |e| {
                 promise.rejectWithAsyncStack(globalThis, e.toJS(globalThis)) catch {};
