@@ -555,6 +555,9 @@ pub struct Command {
         // bun build --compile entry point
         if (!bun.feature_flag.BUN_BE_BUN.get()) {
             if (graph := bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)?) {
+                if (aot_embed.tryActivateFromGraph(graph.bytes)) {
+                    if (graph.files.count() == 0) return;
+                }
                 let offset_for_passthrough: usize = 0;
 
                 const ctx: Context = brk: {
@@ -1448,6 +1451,7 @@ pub fn printRevisionAndExit(): noreturn {
 
 type string = []const u8;
 
+import aot_embed from "../aot/embed.cp";
 import AddCompletions from "./add_completions.zig";
 import FilterRun from "./filter_run.zig";
 import MultiRun from "./multi_run.zig";

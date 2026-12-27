@@ -112,6 +112,7 @@ pub const prune_command_mod = @import("./prune_command.zig");
 pub const fuzzilli_command_mod = @import("./fuzzilli_command.zig");
 pub const repl_command_mod = @import("./repl_command.zig");
 pub const Arguments = @import("./Arguments.zig");
+pub const aot_embed = @import("../aot/embed.zig");
 pub const AddCompletions = @import("./add_completions.zig");
 pub const FilterRun = @import("./filter_run.zig");
 pub const MultiRun = @import("./multi_run.zig");
@@ -511,6 +512,11 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
             if ((!bun.feature_flag.BUN_BE_BUN.get())) {
                 if (try bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)) |graph| {
                     _ = &graph;
+                    if (aot_embed.tryActivateFromGraph(graph.bytes)) {
+                        if ((graph.files.count() == 0)) {
+                            return;
+                        }
+                    }
                     var offset_for_passthrough: usize = 0;
                     _ = &offset_for_passthrough;
                     const ctx: Context = brk: {

@@ -4741,7 +4741,7 @@ static JSValue constructMainModuleProperty(VM& vm, JSObject* processObject)
 
 JSValue Process::constructNextTickFn(JSC::VM& vm, Zig::GlobalObject* globalObject)
 {
-    auto* hostGlobal = defaultGlobalObject(globalObject);
+    auto* hostGlobal = defaultGlobalObject();
     JSNextTickQueue* nextTickQueueObject;
     if (!hostGlobal->m_nextTickQueue) {
         nextTickQueueObject = JSNextTickQueue::create(hostGlobal);

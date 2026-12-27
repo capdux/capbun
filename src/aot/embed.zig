@@ -33,6 +33,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -58,6 +59,16 @@ pub const AotProgramRecord = extern struct {
     flags: u32,
 };
 
+pub const AotFfiSlice = extern struct {
+    ptr: ?[*]const u8 = null,
+    len: usize = 0,
+};
+
+pub const AotImageFile = extern struct {
+    descriptor: isize = -1,
+    offset: i64 = 0,
+};
+
 pub const CondCloseFdGuard = struct {
     fd: *bun.FD,
     __cp_dropped: bool = false,
@@ -77,6 +88,8 @@ const Syscall = bun.sys;
 const StandaloneOffsets = bun.standalone_module_graph_mod.StandaloneOffsets;
 pub const AOT_IMAGE_ALIGN: usize = (64 * 1024);
 const TRAILER = "\n---- Bun! ----\n";
+
+extern "c" fn Bun__AOT__useImage(image: AotFfiSlice, file_or_null: ?*const AotImageFile, identity: *const u8) callconv(.c) u32;
 
 pub fn alignUp(value: usize, alignment: usize) usize {
         const rem = (value % alignment);
@@ -163,5 +176,56 @@ pub fn embedIntoExecutable(allocator: std.mem.Allocator, image: []const u8, raw_
         return false; }
         fd = bun.invalid_fd;
         _ = Output.prettyErrorln("aot executable written: {s} (image={d}B payload={d}B)", .{ outfile, image.len, payload.len });
+        return true;
+}
+
+pub fn findProgramRecord(graph_bytes: []const u8) ?AotProgramRecord {
+        const record_size = @sizeOf(AotProgramRecord);
+        if ((graph_bytes.len < record_size)) {
+            return null;
+        }
+        const payload_len = (graph_bytes.len - record_size);
+        if (((payload_len == 0) or ((payload_len % AOT_IMAGE_ALIGN) != 0))) {
+            return null;
+        }
+        const rec = std.mem.bytesToValue(AotProgramRecord, graph_bytes[payload_len..graph_bytes.len]);
+        if ((rec.image_length == 0)) {
+            return null;
+        }
+        const img_off = (if (comptime @typeInfo(@TypeOf(rec.image_offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(rec.image_offset)) else if (comptime @typeInfo(@TypeOf(rec.image_offset)) == .pointer and @typeInfo(@TypeOf(rec.image_offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rec.image_offset)) else cp_cast_int(usize, rec.image_offset));
+        const img_len = (if (comptime @typeInfo(@TypeOf(rec.image_length)) == .@"enum") cp_cast_int(usize, @intFromEnum(rec.image_length)) else if (comptime @typeInfo(@TypeOf(rec.image_length)) == .pointer and @typeInfo(@TypeOf(rec.image_length)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rec.image_length)) else cp_cast_int(usize, rec.image_length));
+        if (((img_off > payload_len) or (img_len > (payload_len - img_off)))) {
+            return null;
+        }
+        if ((alignUp((img_off + img_len), AOT_IMAGE_ALIGN) != payload_len)) {
+            return null;
+        }
+        return rec;
+}
+
+pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
+        const rec = ((findProgramRecord(graph_bytes)) orelse { return false; });
+        const img_off = (if (comptime @typeInfo(@TypeOf(rec.image_offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(rec.image_offset)) else if (comptime @typeInfo(@TypeOf(rec.image_offset)) == .pointer and @typeInfo(@TypeOf(rec.image_offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rec.image_offset)) else cp_cast_int(usize, rec.image_offset));
+        const img_len = (if (comptime @typeInfo(@TypeOf(rec.image_length)) == .@"enum") cp_cast_int(usize, @intFromEnum(rec.image_length)) else if (comptime @typeInfo(@TypeOf(rec.image_length)) == .pointer and @typeInfo(@TypeOf(rec.image_length)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rec.image_length)) else cp_cast_int(usize, rec.image_length));
+        var image = graph_bytes[img_off..(img_off + img_len)];
+        _ = &image;
+        if ((((blk_u_0: {
+        break :blk_u_0 @intFromPtr(image.ptr);
+
+}) & (AOT_IMAGE_ALIGN - 1)) != 0)) {
+            const aligned = (blk_catch_7: { break :blk_catch_7 ((bun.default_allocator.alignedAlloc(u8, std.mem.Alignment.fromByteUnits(AOT_IMAGE_ALIGN), img_len)) catch |__ce_7| { _ = &__ce_7; return false; }); });
+            _ = @memcpy(aligned, image);
+            image = aligned;
+        }
+        var identity: [16]u8 = undefined;
+        _ = &identity;
+        _ = @memset((&identity), 0);
+        const verdict = (blk_u_1: {
+        break :blk_u_1 Bun__AOT__useImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }, null, (&identity[0]));
+
+});
+        if (comptime Environment.isDebug) {
+            _ = Output.prettyErrorln("[aot] useImage verdict={d} (image={d}B)", .{ verdict, image.len });
+        }
         return true;
 }

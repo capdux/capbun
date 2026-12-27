@@ -4044,3 +4044,8 @@
 - **WebSocket uWS**：`packages/bun-uws/src/WebSocketContext.h`、`packages/bun-uws/src/PerMessageDeflate.h`。
 - **AOT Embed**：新增 `src/aot/embed.{cp,zig}`，更新 `src/cli/build_command.{cp,zig}`。
 - **数据与文档**：`test/stats.db`（新增 `websocket-server-fail-close-codes.test.ts` 107/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 115 (2026-12-27) — AOT 启动 `useImage` 钩子 & `shadow.test.js` 8p/1f
+- **AOT Startup**：`src/aot/embed.{cp,zig}`、`src/cli/cli.{cp,zig}`、`src/jsc/bindings/BunAOTRuntime.cpp`。
+- **ShadowRealm / PerfHooks**：`src/jsc/bindings/{ZigGlobalObject,BunProcess,BunObject,BunCompiledModules}.cpp`、`src/js/node/perf_hooks.ts`。
+- **数据与文档**：`test/stats.db`（`shadow.test.js` 8p/1f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

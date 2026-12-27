@@ -2060,9 +2060,9 @@ static JSValue createModuleNotFoundError(JSGlobalObject* realm, const String& sp
     return JSValue::decode(ResolveMessage__createModuleNotFound(realm, &specifierString, &referrer, isForRequire));
 }
 
-static bool hasQueuedTicks(JSGlobalObject* globalObject)
+static bool hasQueuedTicks(JSGlobalObject*)
 {
-    auto* queue = defaultGlobalObject(globalObject)->m_nextTickQueue.get();
+    auto* queue = defaultGlobalObject()->m_nextTickQueue.get();
     return queue && !queue->isEmpty();
 }
 

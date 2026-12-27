@@ -17,6 +17,20 @@ const TRAILER = "\n---- Bun! ----\n";
 
 @assertLayout(AotProgramRecord, 16);
 
+@c pub struct AotFfiSlice {
+    ptr: ([*]const u8!)? = null,
+    len: usize = 0,
+}
+
+@c pub struct AotImageFile {
+    descriptor: isize = -1,
+    offset: i64 = 0,
+}
+
+@c {
+    fn Bun__AOT__useImage(image: AotFfiSlice, file_or_null: (*const AotImageFile!)?, identity: *const u8!): u32;
+}
+
 struct CondCloseFdGuard {
     fd: *bun.FD,
     ~init() {
@@ -156,5 +170,53 @@ pub fn embedIntoExecutable(
 
     fd = bun.invalid_fd;
     Output.prettyErrorln("aot executable written: {s} (image={d}B payload={d}B)", .{ outfile, image.len, payload.len });
+    return true;
+}
+
+/// Locate a trailing `AotProgramRecord` inside a standalone module graph's `bytes` slice.
+/// Returns `null` when the payload does not match the 64 KiB-aligned AOT trailer layout.
+pub fn findProgramRecord(graph_bytes: []const u8): AotProgramRecord? {
+    const record_size = @sizeOf(AotProgramRecord);
+    if (graph_bytes.len < record_size) return null;
+    const payload_len = graph_bytes.len - record_size;
+    if (payload_len == 0 || (payload_len % AOT_IMAGE_ALIGN) != 0) return null;
+    const rec = std.mem.bytesToValue(AotProgramRecord, graph_bytes[payload_len..graph_bytes.len]);
+    if (rec.image_length == 0) return null;
+    const img_off = usize(rec.image_offset);
+    const img_len = usize(rec.image_length);
+    if (img_off > payload_len || img_len > payload_len - img_off) return null;
+    if (alignUp(img_off + img_len, AOT_IMAGE_ALIGN) != payload_len) return null;
+    return rec;
+}
+
+/// Zero-panic startup hook: if `graph_bytes` carries an embedded AOT image, pass it to
+/// `Bun__AOT__useImage` with `file_or_null = null` and a zeroed 16-byte identity.
+/// Returns `true` when an `AotProgramRecord` was found and `Bun__AOT__useImage` was called.
+pub fn tryActivateFromGraph(graph_bytes: []const u8): bool {
+    const rec = findProgramRecord(graph_bytes) ?? return false;
+    const img_off = usize(rec.image_offset);
+    const img_len = usize(rec.image_length);
+    let image = graph_bytes[img_off .. img_off + img_len];
+    if ((unsafe { @intFromPtr(image.ptr) } & (AOT_IMAGE_ALIGN - 1)) != 0) {
+        const aligned = bun.default_allocator.alignedAlloc(
+            u8,
+            std.mem.Alignment.fromByteUnits(AOT_IMAGE_ALIGN),
+            img_len,
+        ) catch return false;
+        @memcpy(aligned, image);
+        image = aligned;
+    }
+    let identity: [16]u8 = undefined;
+    @memset(&identity, 0);
+    const verdict = unsafe {
+        Bun__AOT__useImage(
+            AotFfiSlice{ ptr: image.ptr, len: image.len },
+            null,
+            &identity[0],
+        )
+    };
+    if (comptime Environment.isDebug) {
+        Output.prettyErrorln("[aot] useImage verdict={d} (image={d}B)", .{ verdict, image.len });
+    }
     return true;
 }

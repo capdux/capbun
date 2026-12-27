@@ -10,6 +10,7 @@ const cppCreateHistogram = $newCppFunction("JSNodePerformanceHooksHistogram.cpp"
 ) => import("node:perf_hooks").RecordableHistogram;
 
 var {
+  performance,
   Performance,
   PerformanceEntry,
   PerformanceMark,

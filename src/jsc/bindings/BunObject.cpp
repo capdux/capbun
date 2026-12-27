@@ -305,9 +305,9 @@ static JSValue constructBunVersionWithSha(VM& vm, JSObject*)
     return JSC::jsString(vm, makeString(ASCIILiteral::fromLiteralUnsafe(Bun__version_with_sha)));
 }
 
-static JSValue constructIsMainThread(VM&, JSObject* object)
+static JSValue constructIsMainThread(VM&, JSObject*)
 {
-    return jsBoolean(defaultGlobalObject(object->globalObject())->scriptExecutionContext()->isMainThread());
+    return jsBoolean(defaultGlobalObject()->scriptExecutionContext()->isMainThread());
 }
 
 static JSValue constructPluginObject(VM& vm, JSObject* bunObject)

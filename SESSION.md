@@ -2781,3 +2781,8 @@
 - **主智能体回应**：如实说明暂不可全面解冻，还差启动时 `useImage` 钩子与真实 JS/TS → IR lowering 两个关键环节。
 - **+1 完整 PASS**：`test/js/bun/websocket/websocket-server-fail-close-codes.test.ts`（**107 pass, 2 skip, 0 fail, 240 expect()**, 13.73s）。
 - **AOT 独立可执行文件落盘**：新增 `src/aot/embed.{cp,zig}`，`build_command.cp` 成功写出 `-rwxr-xr-x` ELF 64-bit 可执行文件（`wire=1976B image=524288B payload=524352B`，0 错误）。
+
+### 2026-12-27 16:24 | Wave 115：AOT 启动 `useImage` 钩子连穿 3 关（`verdict=2 → 5 → 15`, `EXEC_RC=0`）+ `shadow.test.js` 8p/1f
+- **AOT Startup**：`src/aot/embed.{cp,zig}` 新增 `findProgramRecord` + 64 KiB 对齐拷贝 + `tryActivateFromGraph`，`src/cli/cli.{cp,zig}` 接入启动钩子，`src/jsc/bindings/BunAOTRuntime.cpp` 补 `JSC::initialize()` 与 `JSC::Options::useAOT() = true;`；实测 `./aot_smoke` 干净输出 `[aot] useImage verdict=15 (image=524288B)`、`EXEC_RC=0`（下一步传 `ImageFile{ fd, offset }` 冲击 `verdict=1 Accepted`）。
+- **ShadowRealm**：`{ZigGlobalObject,BunProcess,BunObject,BunCompiledModules}.cpp` 改用 0 参 `defaultGlobalObject()`，`shadow.test.js` 2p/7f → **8 pass, 1 fail**。
+- **PerfHooks**：`src/js/node/perf_hooks.ts` 在模块加载期捕获 `globalThis.performance`。
