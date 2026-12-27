@@ -4301,3 +4301,8 @@
 - `src/jsc/VirtualMachine.{cp,zig}`: ESM 解析失败 `ResolveMessage.fmt`/`create` 剥离 `?query`（保留真实含 `?` 目录及 CJS 行为）。
 - `src/jsc/bindings/ServerRouteList.cpp`, `src/runtime/server/ServerConfig.{cp,zig}`, `src/runtime/server/server.{cp,zig}`: 跳过空名参数写入、`validateRouteName` 放开数字/重复参数名、`/*` 部分方法覆盖改用 `app.any("/*", ...)` fallback。
 - `test/stats.db`: 同步 `query-with-a-slash` (`20/1`) 与 `bun-serve-routes` (`74/18`)。
+
+### Wave 174
+- `src/http/http.{cp,zig}`, `src/http/ProxyTunnel.{cp,zig}`: 移除握手期提前调用的 `X509_VERIFY_PARAM_set1_host` / `set1_ip_asc`，统一由 `checkX509ServerIdentity` 校验（`fetch.tls.wildcard` `218/29` → `236/11`）。
+- `src/runtime/node/node_zlib_binding.{cp,zig}`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`: `out_len == 0` 传非空零长哨兵切片 `empty_out_byte[0..0]`；`NativeZstd.doWork` 首次 `ZSTD_e_end` 前发空 `ZSTD_e_continue` 保留 `pledgedSrcSizePlusOne`（`zlib-handle-bounds-check` `119/2` → `120/1`）。
+- `test/stats.db`: 同步 `zlib-handle-bounds-check` (`120/1`) 与 `fetch.tls.wildcard` (`236/11`)。

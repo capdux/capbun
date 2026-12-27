@@ -640,20 +640,6 @@ fn configureTLS(
             bun.BoringSSL.c.SSL_VERIFY_PEER | bun.BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
             bun.BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
         );
-        if (_hostname.len > 0) {
-            if (param := bun.BoringSSL.c.SSL_get0_param(ssl_ptr)) {
-                if (bun.strings.isIPAddress(_hostname)) {
-                    let ip_buf: [256]u8 = undefined;
-                    if (_hostname.len < ip_buf.len) {
-                        @memcpy(ip_buf[0.._hostname.len], _hostname);
-                        ip_buf[_hostname.len] = 0;
-                        * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, &ip_buf);
-                    }
-                } else if (hostname.len > 0) {
-                    * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, hostname.ptr, hostname.len);
-                }
-            }
-        }
     }
 
     if (session_cache.eligible(client)) {

@@ -4,6 +4,7 @@ extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
 extern fn JSC__JSValue__isWasmMemory(v: jsc.JSValue): bool;
 
 pub const Z_BUF_ERROR: c_int = -5;
+let empty_out_byte: [1]u8 = [@as(u8, 0)];
 
 struct DeinitGuard<T> {
     ptr: (*T!)? = null,
@@ -197,6 +198,8 @@ pub fn CompressionStream(comptime T: type): type {
             }
             if (out_len > 0) {
                 out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
+            } else {
+                out = empty_out_byte[0..0];
             }
 
             stream.write_in_progress = true;
@@ -333,6 +336,8 @@ pub fn CompressionStream(comptime T: type): type {
             defer if (!arguments[1].isNull()) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[1]); }
             if (out_len > 0) {
                 out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
+            } else {
+                out = empty_out_byte[0..0];
             }
 
             stream.write_in_progress = true;

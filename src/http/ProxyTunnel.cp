@@ -105,30 +105,6 @@ export @root @value struct ProxyTunnel {
                         bun.BoringSSL.c.SSL_VERIFY_PEER | bun.BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
                         bun.BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
                     );
-                    let raw_target = _hostname;
-                    if (tp := client.tls_props) {
-                        if (sn := tp.get().server_name) {
-                            const sn_slice = std.mem.span(sn);
-                            if (sn_slice.len > 0) raw_target = sn_slice;
-                        }
-                    }
-                    const verify_host = bun.http.stripIPv6Brackets(raw_target);
-                    if (verify_host.len > 0) {
-                        if (param := bun.BoringSSL.c.SSL_get0_param(ssl_ptr)) {
-                            if (bun.strings.isIPAddress(verify_host)) {
-                                let ip_buf: [256]u8 = undefined;
-                                if (verify_host.len < ip_buf.len) {
-                                    @memcpy(ip_buf[0..verify_host.len], verify_host);
-                                    ip_buf[verify_host.len] = 0;
-                                    * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, &ip_buf);
-                                }
-                            } else {
-                                const vh_z = bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, verify_host) });
-                                const _vh_guard = FreeGuard<[:0]const u8>{ val: vh_z };
-                                * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, vh_z.ptr, verify_host.len);
-                            }
-                        }
-                    }
                 }
             }
         }

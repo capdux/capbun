@@ -127,6 +127,7 @@ pub fn isError(self: Error) bool {
 
 const CStr = [*:0]const u8;
 pub const Z_BUF_ERROR: c_int = -5;
+var empty_out_byte: [1]u8 = .{ (if (@typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (@typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0)) };
 const debug = bun.Output.scoped(.zlib, .hidden);
 pub const NativeZlib = jsc.Codegen.JSNativeZlib.getConstructor;
 pub const NativeBrotli = jsc.Codegen.JSNativeBrotli.getConstructor;
@@ -392,6 +393,8 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
             }
             if ((out_len > 0)) {
                 out = (arguments[4].asArrayBuffer(globalThis)).?.byteSlice()[out_off..][0..out_len];
+            } else {
+                out = empty_out_byte[0..0];
             }
             stream.write_in_progress = true;
             _ = stream.ref();
@@ -579,6 +582,8 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             }
             if ((out_len > 0)) {
                 out = (arguments[4].asArrayBuffer(globalThis)).?.byteSlice()[out_off..][0..out_len];
+            } else {
+                out = empty_out_byte[0..0];
             }
             stream.write_in_progress = true;
             _ = stream.ref();

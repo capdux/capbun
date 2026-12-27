@@ -3108,3 +3108,9 @@
 - 单次合并编译（`1.5.0-debug`，1m7s）并完成 2 套件验收：
   - `test/js/bun/resolve/query-with-a-slash.test.ts`: `3/18` → `19/2` → **`20/1`**（`bun build --compile` 放宽超时后 PASS，仅余 `what a plugin and an error call the importer`）。
   - `test/js/bun/http/bun-serve-routes.test.ts`: `72/20` → **`74/18`**（`ServerRouteList.cpp` 空名跳过、`:a:0` 数组索引及重名参数覆盖全部 PASS，`/*` 缺口进一步收敛）。
+
+## Wave 174 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m10s）并完成 3 套件验收：
+  - **`test/js/node/zlib/zlib-handle-bounds-check.test.ts`**: `94/27` → `106/15` → `119/2` → **`120/1`**（`zstd: broke its pledge` 已 PASS，仅余最后 1 项 `detached output`）。
+  - **`test/js/web/fetch/fetch.tls.wildcard.test.ts`**: `218/29` → **`236/11`（+18 PASS，-18 FAIL！）**（末尾点号、部分通配符、中间通配符全部 PASS，余下集中在 Unicode 句点/URL 分隔符拒绝）。
+  - `test/js/web/fetch/fetch.tls.test.ts`: 保持 `58/10`。

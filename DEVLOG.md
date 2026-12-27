@@ -3326,3 +3326,7 @@
 ### Wave 173 技术要点
 - `query-with-a-slash.test.ts` 的 `bun build --compile` 在 Debug ASan 下耗时 ~17s，原 12s 超时导致误判 FAIL，放宽至 35s 后直接 PASS，全文件收敛至 `20/1`。
 - `bun-serve-routes.test.ts` `/*` fallback：去掉 `ServerConfig.cp` 旧 `isDigit`/`duped_route_names` 检查后，所有新 `:` 命名语义测试全绿。
+
+### Wave 174 技术要点
+- `vendor/zstd/lib/compress/zstd_compress.c:6366` 在 `zcss_init` 且首调用为 `ZSTD_e_end` 时会覆写 `pledgedSrcSizePlusOne`；通过在 `NativeZstd.doWork` 预发一次空输入 `ZSTD_e_continue` 退出 `zcss_init`，`broke its pledge` 一次通过。
+- 移除 `http.cp`/`ProxyTunnel.cp` 的 `X509_VERIFY_PARAM_set1_host` 后，`fetch.tls.wildcard` 单波净化 18 项失败。

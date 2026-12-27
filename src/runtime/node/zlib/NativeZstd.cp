@@ -19,9 +19,11 @@ pub struct Context {
     output: c.ZSTD_outBuffer = { dst: null, size: 0, pos: 0 },
     pledged_src_size: u64 = std.math.maxInt(u64),
     remaining: u64 = 0,
+    started: bool = false,
 
     pub fn init(*_, pledged_src_size: u64): Error {
         _.remaining = 0;
+        _.started = false;
         switch (_.mode) {
             .ZSTD_COMPRESS => {
                 _.pledged_src_size = pledged_src_size;
@@ -117,7 +119,18 @@ pub struct Context {
         if (_.state == null || c.ZSTD_isError(_.remaining) > 0) return;
         unsafe {
             switch (_.mode) {
-                .ZSTD_COMPRESS => _.remaining = c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &_.input, @intCast(_.flush)),
+                .ZSTD_COMPRESS => {
+                    if (!_.started && _.pledged_src_size != std.math.maxInt(u64) && _.flush == c.ZSTD_e_end) {
+                        let empty_in: c.ZSTD_inBuffer = { src: null, size: 0, pos: 0 };
+                        const init_res = c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &empty_in, @intCast(c.ZSTD_e_continue));
+                        if (c.ZSTD_isError(init_res) > 0) {
+                            _.remaining = init_res;
+                            return;
+                        }
+                    }
+                    _.started = true;
+                    _.remaining = c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &_.input, @intCast(_.flush));
+                },
                 .ZSTD_DECOMPRESS => {
                     while (true) {
                         _.remaining = c.ZSTD_decompressStream(@ptrCast(_.state), &_.output, &_.input);
@@ -191,6 +204,7 @@ pub struct Context {
             };
         }
         _.deinitState();
+        _.started = false;
         _.mode = .NONE;
     }
 }
