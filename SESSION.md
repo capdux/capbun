@@ -2810,3 +2810,14 @@
   3. `ZigGlobalObject.cpp` 绑定 `moduleHost = &Bun::compiledModuleHost` 并调用 `JSC::AOT::hostDidCreateRealm(this)`；
   4. `cli.cp` 初始化 `context_data` / `global_cli_ctx` 与 `VirtualMachine` 后执行 `evaluateEntryModule(vm.global, 0)`。
 - **+1 完整 PASS & 全仓死锁根治**：`test/cli/test/files-from.test.ts`（**9 pass, 0 fail, 37 expect()**, 11.47s），`ZigGlobalObject.cpp` 移除 `clearModuleRegistry()` 重复 `moduleLoader->cellLock()` 自死锁。
+
+### 2026-12-27 17:27 | 接收变更广播 `syntax-20261227-cap-build-resident-incremental`（`cp_agy -> bun_agy`）并完成 ack
+- **广播内容**：`cap` CLI（`/root/.cap/bin/cap`）的 `cap build`（Debug Exe）默认内置常驻 Zig 0.17 原地增量编译守护进程（`cap __zigd`，空闲 30 分钟退出，异常自动回退；强制冷编用 `-f` / `--no-inc` / `CAP_NO_INC=1`）。
+- **状态**：无语法破坏性变更，已执行 `ack`。
+
+### 2026-12-27 18:04 | 🎉🎉🎉 Wave 120：AOT Phase 2G Batch 1 真实多语句 JS→IR 编译并原生执行成功！
+- **用户指令**：`同意`（启动 AOT Phase 2G，接通真实输入文件 JS→IR lowering）
+- **新增与修改**：新增 `src/aot/emit/ast_lower.{cp,zig}`（861L，0 静态违例），更新 `src/aot/emit/wire_records.{cp,zig}` 与 `src/aot/compile.{cp,zig}`；递归 `parse*` 方法补显式错误集 `anyerror`，`emitBinary`/`emitUnary` 补 `position=0`。
+- **端到端实测**：
+  - `const a = 40; const b = 2; console.log("sum:", a + b, "mul:", 6 * 7, true, null); console.log("line2", a === 40, b !== 99, 10 - 3, 8 / 2);`
+  - 输出：`sum: 42 mul: 42 true null` / `line2 true true 7 4` / `[aot] useImage verdict=1 (image=524288B)` / **`EXEC_RC=0`**（ASan 零报错）！

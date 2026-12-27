@@ -11,6 +11,7 @@ import diagnostics_mod from "./diagnostics.cp";
 import emit_layout from "./emit/layout.cp";
 import emit_tables from "./emit/tables.cp";
 import wire_records from "./emit/wire_records.cp";
+import ast_lower from "./emit/ast_lower.cp";
 import engine_mod from "./engine.cp";
 import module_keys_mod from "./module_keys.cp";
 import module_list_mod from "./module_list.cp";
@@ -1144,22 +1145,29 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
 
 pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8): ProgramBytes! {
     const resolved_path = if (entry_path.len > 0) entry_path else "main.js";
-    const s_console = "console";
-    const s_log = "log";
-    const s_hello = "hello";
+    const source = ast_lower.readEntrySource(allocator, resolved_path);
+    defer {
+        if (source.len > 0) allocator.free(source);
+    }
+    let lowered = ast_lower.lowerSource(allocator, resolved_path, source)?;
+    defer lowered.~init();
 
-    const bytes_total = resolved_path.len + s_console.len + s_log.len + s_hello.len;
+    const bytes_total = lowered.bytes.items.len;
+    const str_count = lowered.strings.items.len;
+    const pk_count = lowered.prop_keys.items.len;
+    const code_count = lowered.code.items.len;
+
     let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
     totals[@intFromEnum(emit_layout.ProgramList.Bytes)] = @as(u64, @intCast(bytes_total));
     totals[@intFromEnum(emit_layout.ProgramList.Words)] = 2;
-    totals[@intFromEnum(emit_layout.ProgramList.Strings)] = 4;
-    totals[@intFromEnum(emit_layout.ProgramList.PropertyKeys)] = 2;
+    totals[@intFromEnum(emit_layout.ProgramList.Strings)] = @as(u64, @intCast(str_count));
+    totals[@intFromEnum(emit_layout.ProgramList.PropertyKeys)] = @as(u64, @intCast(pk_count));
     totals[@intFromEnum(emit_layout.ProgramList.Types)] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
     totals[@intFromEnum(emit_layout.ProgramList.ClassParts)] = 1;
     totals[@intFromEnum(emit_layout.ProgramList.DeclaredTypes)] = 1;
     totals[@intFromEnum(emit_layout.ProgramList.Modules)] = 1;
     totals[@intFromEnum(emit_layout.ProgramList.Functions)] = 1;
-    totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(wire_records.CONSOLE_LOG_HELLO_CODE_WORDS));
+    totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(code_count));
     totals[@intFromEnum(emit_layout.ProgramList.Entries)] = 1;
 
     const plan = emit_layout.planSections(totals)?;
@@ -1174,31 +1182,19 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
     const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
     sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1)?;
 
-    // Strings[0..4]: entry path, "console", "log", "hello"
-    let off: u32 = 0;
-    const p_len = @as(u32, @intCast(resolved_path.len));
-    const str0: [4]u32 = [ off, p_len, 0, wire_records.NONE ];
-    sections.pushRecords(.Strings, str0[0..4], 1)?;
-    off += p_len;
-    const c_len = @as(u32, @intCast(s_console.len));
-    const str1: [4]u32 = [ off, c_len, 0, 1982 ];
-    sections.pushRecords(.Strings, str1[0..4], 1)?;
-    off += c_len;
-    const l_len = @as(u32, @intCast(s_log.len));
-    const str2: [4]u32 = [ off, l_len, 0, 3380 ];
-    sections.pushRecords(.Strings, str2[0..4], 1)?;
-    off += l_len;
-    const h_len = @as(u32, @intCast(s_hello.len));
-    const str3: [4]u32 = [ off, h_len, 0, wire_records.NONE ];
-    sections.pushRecords(.Strings, str3[0..4], 1)?;
+    // Strings emitted by ast_lower (String[0] is always resolved_path)
+    for (se of lowered.strings.items) {
+        const srec: [4]u32 = [ se.offset, se.len, se.name_class, se.builtin_name ];
+        sections.pushRecords(.Strings, srec[0..4], 1)?;
+    }
 
-    // PropertyKeys[0..2]: "console", "log"
-    const pk_console = wire_records.PropertyKeyRecord.text(1);
-    sections.pushRecords(.PropertyKeys, pk_console.words[0..wire_records.PROPERTY_KEY_WORDS], 1)?;
-    const pk_log = wire_records.PropertyKeyRecord.text(2);
-    sections.pushRecords(.PropertyKeys, pk_log.words[0..wire_records.PROPERTY_KEY_WORDS], 1)?;
+    // PropertyKeys emitted by ast_lower
+    for (sid of lowered.prop_keys.items) {
+        const pk = wire_records.PropertyKeyRecord.text(sid);
+        sections.pushRecords(.PropertyKeys, pk.words[0..wire_records.PROPERTY_KEY_WORDS], 1)?;
+    }
 
-    // Module[0], Function[0], Code (console.log("hello")), Entry[0]
+    // Module[0], Function[0], dynamic Code from ast_lower, Entry[0]
     const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1);
     sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
     const fn_rec = wire_records.FunctionWireRecord.moduleBody(
@@ -1206,12 +1202,12 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
         0,
         1,
         0,
-        @as(u32, @intCast(wire_records.CONSOLE_LOG_HELLO_CODE_WORDS)),
+        @as(u32, @intCast(code_count)),
         1,
-        wire_records.CONSOLE_LOG_HELLO_VALUE_COUNT,
+        lowered.next_val,
     );
     sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
-    wire_records.writeConsoleLogHelloBody(*sections, 3)?;
+    sections.pushRecords(.Code, lowered.code.items, code_count)?;
     const entry_rec = wire_records.EntryRecord.init(0, 0, 0);
     sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1)?;
 
@@ -1226,14 +1222,10 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
     hdr.appendTo(*header_words)?;
     wire_records.writeWordsLE(out.bytes.items, 0, header_words.items);
 
-    let write_byte_off = @as(usize, plan.sections[@intFromEnum(emit_layout.ProgramList.Bytes)].offset_in_bytes);
-    @memcpy(out.bytes.items[write_byte_off .. write_byte_off + resolved_path.len], resolved_path);
-    write_byte_off += resolved_path.len;
-    @memcpy(out.bytes.items[write_byte_off .. write_byte_off + s_console.len], s_console);
-    write_byte_off += s_console.len;
-    @memcpy(out.bytes.items[write_byte_off .. write_byte_off + s_log.len], s_log);
-    write_byte_off += s_log.len;
-    @memcpy(out.bytes.items[write_byte_off .. write_byte_off + s_hello.len], s_hello);
+    const write_byte_off = @as(usize, plan.sections[@intFromEnum(emit_layout.ProgramList.Bytes)].offset_in_bytes);
+    if (bytes_total > 0) {
+        @memcpy(out.bytes.items[write_byte_off .. write_byte_off + bytes_total], lowered.bytes.items);
+    }
 
     for (list of emit_layout.ALL_PROGRAM_LISTS) {
         if (list == .Bytes) continue;
