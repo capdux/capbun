@@ -3232,3 +3232,6 @@
 
 ## Wave 142 — Pure CP Memory-Safety & EventLoop Fixes (+3 PASS, `FAIL = 188`)
 - Fixed 3 pure Safe CP memory/concurrency bugs in `Blob.cp` (S3 `use-after-poison`), `Store.cp` (`StoreS3.deinit` `BabyList` panic), and `event_loop.cp` (re-entrant microtask drain), flipping `object.test.ts` (237/0), `microtask.test.js` (4/0), and `node-http-frozen-socket.test.ts` (1/0) to PASS (`PASS = 2,213 / 4,833` = 45.79%, `FAIL = 188`).
+
+## Wave 143 — `node:sqlite` Re-entrancy Crash & Statement Leak Fix
+- Eliminated `sqlite3VdbeExec` ASan SEGV and `sqlite3_stmt*` leak in `NodeSqlite.cpp`. Reverted the 4 experimental `Symbol`/`skipTypescript`/`P`/`LinkerContext` decorator-metadata edits after verification caught an invalid-Ref panic on `can be from "bun"`.

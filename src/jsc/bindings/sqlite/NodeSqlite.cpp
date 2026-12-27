@@ -1366,8 +1366,14 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncPrepare, (JSGlobalObject * globalObject, 
     int r = sqlite3_prepare_v2(conn, utf8.legacyCStringPointer(), -1, &stmt, nullptr);
     // prepare() runs the authorizer callback (if any), which may
     // throw — surface that over SQLite's generic "not authorized".
-    CHECK_UDF_EXCEPTION(scope);
+    // Finalize any statement SQLite compiled despite the callback throwing
+    // (e.g. FTS4 continues after a denied PRAGMA) so it cannot leak a lock.
+    if (scope.exception()) [[unlikely]] {
+        if (stmt) sqlite3_finalize(stmt);
+        return {};
+    }
     if (r != SQLITE_OK) {
+        if (stmt) sqlite3_finalize(stmt);
         throwSqliteError(globalObject, scope, conn);
         return {};
     }
@@ -2907,8 +2913,13 @@ JSC_DEFINE_HOST_FUNCTION(jsStatementSyncRun, (JSGlobalObject * globalObject, Cal
     REQUIRE_STMT(self);
     REQUIRE_STMT_IDLE(self);
     BUSY_SCOPE_STMT(self);
-    sqlite3_reset(self->statement());
     self->bumpResetGeneration();
+    {
+        JSStatementSync::SteppingScope stepping { self };
+        sqlite3_reset(self->statement());
+    }
+    CHECK_UDF_EXCEPTION(scope);
+    REQUIRE_STMT(self);
     if (!self->bindParams(globalObject, scope, callFrame)) return {};
     RELEASE_AND_RETURN(scope, statementStepRun(vm, globalObject, scope, self));
 }
@@ -2919,8 +2930,13 @@ JSC_DEFINE_HOST_FUNCTION(jsStatementSyncGet, (JSGlobalObject * globalObject, Cal
     REQUIRE_STMT(self);
     REQUIRE_STMT_IDLE(self);
     BUSY_SCOPE_STMT(self);
-    sqlite3_reset(self->statement());
     self->bumpResetGeneration();
+    {
+        JSStatementSync::SteppingScope stepping { self };
+        sqlite3_reset(self->statement());
+    }
+    CHECK_UDF_EXCEPTION(scope);
+    REQUIRE_STMT(self);
     if (!self->bindParams(globalObject, scope, callFrame)) return {};
     RELEASE_AND_RETURN(scope, statementStepGet(globalObject, scope, self));
 }
@@ -2931,8 +2947,13 @@ JSC_DEFINE_HOST_FUNCTION(jsStatementSyncAll, (JSGlobalObject * globalObject, Cal
     REQUIRE_STMT(self);
     REQUIRE_STMT_IDLE(self);
     BUSY_SCOPE_STMT(self);
-    sqlite3_reset(self->statement());
     self->bumpResetGeneration();
+    {
+        JSStatementSync::SteppingScope stepping { self };
+        sqlite3_reset(self->statement());
+    }
+    CHECK_UDF_EXCEPTION(scope);
+    REQUIRE_STMT(self);
     if (!self->bindParams(globalObject, scope, callFrame)) return {};
     RELEASE_AND_RETURN(scope, statementStepAll(globalObject, scope, self));
 }
@@ -2943,8 +2964,13 @@ JSC_DEFINE_HOST_FUNCTION(jsStatementSyncIterate, (JSGlobalObject * globalObject,
     REQUIRE_STMT(self);
     REQUIRE_STMT_IDLE(self);
     BUSY_SCOPE_STMT(self);
-    sqlite3_reset(self->statement());
     self->bumpResetGeneration();
+    {
+        JSStatementSync::SteppingScope stepping { self };
+        sqlite3_reset(self->statement());
+    }
+    CHECK_UDF_EXCEPTION(scope);
+    REQUIRE_STMT(self);
     if (!self->bindParams(globalObject, scope, callFrame)) return {};
     // Don't step yet — the iterator pulls rows lazily on next(). Don't
     // reset on scope exit either; the cursor position belongs to the
@@ -3213,6 +3239,8 @@ JSC_DEFINE_HOST_FUNCTION(jsStatementSyncIteratorReturn, (JSGlobalObject * global
     if (!self->done() && stmt && !stmt->isFinalized() && !stmt->isStepping()
         && self->capturedGeneration() == stmt->resetGeneration()) {
         JSDatabaseSync::BusyScope busy { stmt->database() };
+        stmt->bumpResetGeneration();
+        JSStatementSync::SteppingScope stepping { stmt };
         sqlite3_reset(stmt->statement());
     }
     self->setDone();
@@ -3777,14 +3805,23 @@ JSStatementSync* JSNodeSqliteTagStore::prepare(JSGlobalObject* globalObject, Thr
     // StatementSync's run/get/all correctly ignore it for the same
     // reason.
     sqlite3_stmt* stmt = stmtObj->statement();
-    sqlite3_reset(stmt);
     // Deliberate divergence from Node v26.3.0: Node's SQLTagStore calls raw
     // sqlite3_reset and never bumps the statement's reset_generation_, so an
     // iterator from tag.iterate`…` silently re-yields from row 1 after any
     // other tag call on the same SQL hits the LRU cache and resets it. Bump
-    // here so that iterator throws ERR_INVALID_STATE instead of returning
-    // wrong rows.
+    // before reset (and hold SteppingScope across reset) so an authorizer
+    // callback invoked while committing an unfinished write cannot re-enter.
     stmtObj->bumpResetGeneration();
+    {
+        JSStatementSync::SteppingScope stepping { stmtObj };
+        sqlite3_reset(stmt);
+    }
+    if (scope.exception()) [[unlikely]]
+        return nullptr;
+    if (stmtObj->isFinalized()) {
+        throwNodeState(globalObject, scope, "statement has been finalized"_s);
+        return nullptr;
+    }
     sqlite3_clear_bindings(stmt);
     int paramCount = sqlite3_bind_parameter_count(stmt);
     for (int i = 0; i < static_cast<int>(nParams) && i < paramCount; ++i) {

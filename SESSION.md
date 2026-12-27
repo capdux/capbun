@@ -2912,3 +2912,5 @@
   - `src/runtime/webcore/Blob.{cp,zig}`：修复 S3 `file.text()` 包装已释放 `response.body` 导致的 ASan `use-after-poison`，`test/packages/s3-server/test/object.test.ts`（**237p/0f**）一次全绿；
   - `src/runtime/webcore/blob/Store.{cp,zig}`：修复 `StoreS3.deinit()` 误用 `fromBorrowedSliceDangerous` 触发 `BabyList` panic（`s3-list-encode-overflow.test.ts` 消除崩溃，升至 37p/25f）；
   - `src/jsc/event_loop.{cp,zig}`：`drainMicrotasksWithGlobal` 加 `entered_event_loop_count` 计数防重入，`test/js/web/timers/microtask.test.js`（**4p/0f**）全绿；另确认 `test/js/node/http/node-http-frozen-socket.test.ts`（**1p/0f**）全绿。
+
+- **[2026-12-27] Wave 143 `node:sqlite` 崩溃与泄漏修复提交**：`src/jsc/bindings/sqlite/NodeSqlite.cpp` 在 `sqlite3_reset()` 前调用 `bumpResetGeneration()` 并加 `SteppingScope` 守卫、`prepare()` 异常路径补齐 `sqlite3_finalize(stmt)`，`node-sqlite.test.ts` 彻底消除 ASan SEGV 与语句句柄泄漏（同步回退了引起 `type-export.test.ts` 无效 Ref panic 的 4 个 JS Parser 改动，确保零回归）。

@@ -4187,3 +4187,6 @@
 - `src/runtime/webcore/blob/Store.{cp,zig}`: Fixed `StoreS3.deinit()` freeing `pathlike` directly instead of via borrowed `ByteList` (`s3-list-encode-overflow.test.ts` panic eliminated).
 - `src/jsc/event_loop.{cp,zig}`: Bracketed `JSC__JSGlobalObject__drainMicrotasks` with `entered_event_loop_count` increment/decrement (`test/js/web/timers/microtask.test.js` 4/0 PASS).
 - `test/stats.db`: Recorded 3 PASS suites (`microtask.test.js` 4/0, `s3-server/test/object.test.ts` 237/0, `node-http-frozen-socket.test.ts` 1/0).
+
+### Wave 143 — `node:sqlite` Re-entrancy Crash & Statement Leak Fix
+- `src/jsc/bindings/sqlite/NodeSqlite.cpp`: Called `bumpResetGeneration()` before `sqlite3_reset()` inside `SteppingScope` and finalized `stmt` on `prepare()` error/exception paths, eliminating `sqlite3VdbeExec` ASan SEGV and `sqlite3_stmt*` leaks in `node-sqlite.test.ts`.
