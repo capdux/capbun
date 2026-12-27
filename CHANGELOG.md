@@ -3938,3 +3938,7 @@
 ## Wave 84 (2026-12-27) — +1 PASS (`PASS = 1,978`, `FAIL = 239`)
 - **Server / Test Runner / Node / Sys**：`src/runtime/server/RequestContext.{cp,zig}`、`src/test_runner/{bun_test,expect,jest}.{cp,zig}`、`src/js/node/_http_server.ts`、`src/js/internal/streams/duplex.ts`、`src/sys/sys.{cp,zig}`（补 `Tag.bind`）。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 85 (2026-12-27) — +1 PASS (`PASS = 1,979`, `FAIL = 238`) + 清理 25GB 残留
+- **验收与诊断**：`values-without-a-profile.test.ts`（12/0）、清理 25GB `.*.bun-build` 残留，定位 `StandaloneModuleGraph.cp` 双份 ELF 拷贝、`ProcessObjectInternals.ts` `_handle`、`NativeGlobals` 缺口。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

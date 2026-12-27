@@ -2669,3 +2669,7 @@
 ### 2026-12-27 12:35 | Wave 84 验收完成：`serve-stream-body-error` 34/0（`PASS = 1,978`, `FAIL = 239`）
 - **+1 完整 PASS**：`test/js/bun/http/serve-stream-body-error.test.ts`（Debug **34 pass, 0 fail, 68 expect()**, 9.82s）。
 - **大幅推进**：`node-http-server-uses-the-members-of-its-socket.test.ts` 2p/2f → **3p/1f**；`serve-epoll-add-fail.test.ts` 6p/2f → **7p/1f**；`macros-beside-tests.test.ts` 消除 `ThreadLock` panic（2p/2f）。`PASS` 升至 **`1,978 / 4,833`（40.93% / 可执行 83.46%）**，`FAIL` 降至 **`239`**，距 `2,000` 仅差 22 个。
+
+### 2026-12-27 12:40 | Wave 85 验收完成：`values-without-a-profile` 12/0（`PASS = 1,979`, `FAIL = 238`）+ 清理 25GB 残留
+- **+1 完整 PASS**：`test/js/bun/jsc/values-without-a-profile.test.ts`（Debug **12 pass, 0 fail**, 5.30s），`PASS` 升至 **`1,979 / 4,833`（40.95% / 可执行 83.50%）**，`FAIL` 降至 **`238`**，距 `2,000` 仅差 21 个。
+- **系统性发现**：定位 Debug 下 `--compile` 超时根因（`bun-debug` 1.3GB，`StandaloneModuleGraph.cp:1197` + `ElfFile.init` 双份拷贝达 2.6GB 峰值），并清理 ~25GB `.*.bun-build` 历史残留；定位 `process-stdio` 4f（`ProcessObjectInternals.ts` 缺 `stream._handle`）与 `globals.test.js` 4f（`NativeGlobals` 新特性）。

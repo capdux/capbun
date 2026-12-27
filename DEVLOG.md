@@ -3036,3 +3036,6 @@
 
 ### Wave 84 (2026-12-27): `serve-stream-body-error` 34/0 + `Tag.bind`（`PASS = 1,978`）
 - **关键修复**：`RequestContext.cp` 恢复异步 rejection 后的 `defaultOnUnhandledRejection` 并在空 body 时提前 `renderMetadata`（`serve-stream-body-error` 34/0 全绿）；`src/sys/sys.{cp,zig}` 补齐 `Tag.bind`（`serve-epoll-add-fail` 7p/1f）；`bun_test.cp`/`expect.cp`/`jest.cp` 隔离 `vm.macro_mode` 跨线程访问消除 `ThreadLock` panic。
+
+### Wave 85 (2026-12-27): `values-without-a-profile` 12/0 + `--compile` 2.6GB 双份拷贝根因（`PASS = 1,979`）
+- **系统性性能发现**：`bun-debug` 体积 1.3GB，`StandaloneModuleGraph.cp:1197` 读入后传入 `ElfFile.init(bytes)` 再次 `fromSlice` 克隆，峰值 2.6GB，是 Debug 下 `--compile` 测试普遍超时的核心原因；后续可切零拷贝 `initOwned` 一举提速全部 `--compile` 测试。
