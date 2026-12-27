@@ -510,23 +510,77 @@ pub export fn Bun__Jest__createTestModuleObject(globalObject: *JSGlobalObject) c
         return (blk_catch_5: { break :blk_catch_5 ((Jest.createTestModule(globalObject)) catch |__ce_5| { _ = &__ce_5; return JSValue.zero; }); });
 }
 
-pub fn consumeArg(globalThis: *JSGlobalObject, should_write: bool, str_idx: *usize, args_idx: *usize, array_list: *std.array_list.Managed(u8), arg: *const JSValue, fallback: []const u8) !void {
-        if (should_write) {
-            var owned_slice = try arg.toSliceOrNull(globalThis);
-            _ = &owned_slice;
-            var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_4: {
-            break :blk_u_4 (&owned_slice);
+pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue) void {
+        var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true, .single_line = true };
+        _ = &formatter;
+        var _g_fmt = DeinitGuard(@TypeOf(formatter)){ .ptr = (blk_u_4: {
+        break :blk_u_4 (&formatter);
 
 }) };
-            _ = &_g_owned;
-            var ___g_owned_moved = false; _ = &___g_owned_moved;
-            defer if (!___g_owned_moved) { ___g_owned_moved = true; const __T = @TypeOf(_g_owned); if (@typeInfo(__T) == .optional) { if (_g_owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_owned; _drop_val.__cp_deinit(); } };
-            _ = bun.handleOom(array_list.appendSlice(owned_slice.slice()));
-        } else {
-            _ = bun.handleOom(array_list.appendSlice(fallback));
+        _ = &_g_fmt;
+        var ___g_fmt_moved = false; _ = &___g_fmt_moved;
+        defer if (!___g_fmt_moved) { ___g_fmt_moved = true; const __T = @TypeOf(_g_fmt); if (@typeInfo(__T) == .optional) { if (_g_fmt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_fmt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_fmt; _drop_val.__cp_deinit(); } };
+        _ = bun.handleOom(list.writer().print("{f}", .{ val.toFmt((&formatter)) }));
+}
+
+pub fn formatGlobalCall(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), name: []const u8, arg: JSValue, with_radix: bool) !void {
+        if (try globalThis.toJSValue().get(globalThis, name)) |fn_val| {
+            _ = &fn_val;
+            var args: [2]JSValue = undefined;
+            _ = &args;
+            args[cp_cast_int(usize, 0)] = arg;
+            args[cp_cast_int(usize, 1)] = JSValue.jsNumber(10);
+            const slice: []const JSValue = (if (with_radix) args[0..2] else args[0..1]);
+            _ = formatSingleLine(globalThis, list, try fn_val.call(globalThis, .js_undefined, slice));
         }
-        str_idx.* = (str_idx.* + 1);
-        args_idx.* = (args_idx.* + 1);
+}
+
+pub fn isProtoToString(globalThis: *JSGlobalObject, ctor: []const u8, to_str: JSValue) !bool {
+        if (try globalThis.toJSValue().get(globalThis, ctor)) |c| {
+            _ = &c;
+            if (try c.get(globalThis, "prototype")) |p| {
+                _ = &p;
+                if (try p.get(globalThis, "toString")) |f| {
+                    _ = &f;
+                    return to_str.eqlValue(f);
+                }
+            }
+        }
+        return false;
+}
+
+pub fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue) !void {
+        var target = val;
+        _ = &target;
+        if ((!val.isString())) {
+            if ((!val.isObject())) {
+                _ = formatSingleLine(globalThis, list, val);
+                return;
+            }
+            if (try val.get(globalThis, "toString")) |to_str| {
+                _ = &to_str;
+                if ((((!to_str.isCallable()) or try isProtoToString(globalThis, "Object", to_str)) or (val.jsType().isArray() and try isProtoToString(globalThis, "Array", to_str)))) {
+                    _ = formatSingleLine(globalThis, list, val);
+                    return;
+                }
+                var empty_args: [0]JSValue = undefined;
+                _ = &empty_args;
+                target = try to_str.call(globalThis, val, empty_args[0..0]);
+            } else {
+                _ = formatSingleLine(globalThis, list, val);
+                return;
+            }
+        }
+        var owned_slice = try target.toSliceOrNull(globalThis);
+        _ = &owned_slice;
+        var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_5: {
+        break :blk_u_5 (&owned_slice);
+
+}) };
+        _ = &_g_owned;
+        var ___g_owned_moved = false; _ = &___g_owned_moved;
+        defer if (!___g_owned_moved) { ___g_owned_moved = true; const __T = @TypeOf(_g_owned); if (@typeInfo(__T) == .optional) { if (_g_owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_owned; _drop_val.__cp_deinit(); } };
+        _ = bun.handleOom(list.appendSlice(owned_slice.slice()));
 }
 
 pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args: []const jsc.JSValue, test_idx: usize, allocator: std.mem.Allocator) ![]const u8 {
@@ -536,8 +590,8 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
         _ = &args_idx;
         var list = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, label.len));
         _ = &list;
-        var _g_list = DeinitGuard(@TypeOf(list)){ .ptr = (blk_u_5: {
-        break :blk_u_5 (&list);
+        var _g_list = DeinitGuard(@TypeOf(list)){ .ptr = (blk_u_6: {
+        break :blk_u_6 (&list);
 
 }) };
         _ = &_g_list;
@@ -547,6 +601,11 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
             const char = label[@as(usize, @intCast(idx))];
             if (((((char == 36) and ((idx + 1) < label.len)) and (function_args.len > 0)) and function_args[0].isObject())) {
                 const var_start = (idx + 1);
+                if ((label[@as(usize, @intCast(var_start))] == 35)) {
+                    _ = bun.handleOom(list.writer().print("{d}", .{ test_idx }));
+                    idx = (idx + 2);
+                    continue;
+                }
                 var var_end = var_start;
                 _ = &var_end;
                 if (bun.js_lexer.isIdentifierStart(label[@as(usize, @intCast(var_end))])) {
@@ -569,12 +628,12 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                     }
                     const var_path = label[var_start..var_end];
                     const value = try function_args[0].getIfPropertyExistsFromPath(globalThis, try bun.String.init(var_path).toJS(globalThis));
-                    if ((!value.isEmptyOrUndefinedOrNull())) {
+                    if ((value != .zero)) {
                         if (value.isString()) {
                             var owned_slice = try value.toSliceOrNull(globalThis);
                             _ = &owned_slice;
-                            var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_6: {
-                            break :blk_u_6 (&owned_slice);
+                            var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_7: {
+                            break :blk_u_7 (&owned_slice);
 
 }) };
                             _ = &_g_owned;
@@ -582,16 +641,7 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                             defer if (!___g_owned_moved) { ___g_owned_moved = true; const __T = @TypeOf(_g_owned); if (@typeInfo(__T) == .optional) { if (_g_owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_owned; _drop_val.__cp_deinit(); } };
                             _ = bun.handleOom(list.appendSlice(owned_slice.slice()));
                         } else {
-                            var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true };
-                            _ = &formatter;
-                            var _g_fmt = DeinitGuard(@TypeOf(formatter)){ .ptr = (blk_u_7: {
-                            break :blk_u_7 (&formatter);
-
-}) };
-                            _ = &_g_fmt;
-                            var ___g_fmt_moved = false; _ = &___g_fmt_moved;
-                            defer if (!___g_fmt_moved) { ___g_fmt_moved = true; const __T = @TypeOf(_g_fmt); if (@typeInfo(__T) == .optional) { if (_g_fmt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_fmt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_fmt; _drop_val.__cp_deinit(); } };
-                            _ = bun.handleOom(list.writer().print("{f}", .{ value.toFmt((&formatter)) }));
+                            _ = formatSingleLine(globalThis, (&list), value);
                         }
                         idx = var_end;
                         continue;
@@ -605,73 +655,102 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                 _ = bun.handleOom(list.appendSlice(label[var_start..var_end]));
                 idx = var_end;
             } else {
-                if ((((char == 37) and ((idx + 1) < label.len)) and (!(args_idx >= function_args.len)))) {
-                    const current_arg = function_args[@as(usize, @intCast(args_idx))];
-                    switch (label[@as(usize, @intCast((idx + 1)))]) {
+                if (((char == 37) and ((idx + 1) < label.len))) {
+                    const spec = label[@as(usize, @intCast((idx + 1)))];
+                    if ((spec == 37)) {
+                        _ = bun.handleOom(list.append(37));
+                        idx = (idx + 2);
+                        continue;
+                    }
+                    if ((spec == 35)) {
+                        _ = bun.handleOom(list.writer().print("{d}", .{ test_idx }));
+                        idx = (idx + 2);
+                        continue;
+                    }
+                    if ((spec == 36)) {
+                        _ = bun.handleOom(list.writer().print("{d}", .{ (test_idx + 1) }));
+                        idx = (idx + 2);
+                        continue;
+                    }
+                    if ((args_idx < function_args.len)) {
+                        const current_arg = function_args[@as(usize, @intCast(args_idx))];
+                        switch (spec) {
 's' => {
-_ = try consumeArg(globalThis, ((current_arg != .zero) and current_arg.jsType().isString()), (&idx), (&args_idx), (&list), (&current_arg), "%s");
+_ = try appendAsString(globalThis, (&list), current_arg);
+                        idx = (idx + 1);
+                        args_idx = (args_idx + 1);
 },
 'i' => {
-_ = try consumeArg(globalThis, current_arg.isAnyInt(), (&idx), (&args_idx), (&list), (&current_arg), "%i");
+if (current_arg.isBigInt()) {
+                            _ = formatSingleLine(globalThis, (&list), current_arg);
+                        } else {
+                            if (current_arg.isSymbol()) {
+                                _ = bun.handleOom(list.appendSlice("NaN"));
+                            } else {
+                                _ = try formatGlobalCall(globalThis, (&list), "parseInt", current_arg, true);
+                            }
+                        }
+                        idx = (idx + 1);
+                        args_idx = (args_idx + 1);
 },
 'd' => {
-_ = try consumeArg(globalThis, current_arg.isNumber(), (&idx), (&args_idx), (&list), (&current_arg), "%d");
+if (current_arg.isBigInt()) {
+                            _ = formatSingleLine(globalThis, (&list), current_arg);
+                        } else {
+                            if (current_arg.isSymbol()) {
+                                _ = bun.handleOom(list.appendSlice("NaN"));
+                            } else {
+                                _ = formatSingleLine(globalThis, (&list), JSValue.jsNumber(try current_arg.toNumber(globalThis)));
+                            }
+                        }
+                        idx = (idx + 1);
+                        args_idx = (args_idx + 1);
 },
 'f' => {
-_ = try consumeArg(globalThis, current_arg.isNumber(), (&idx), (&args_idx), (&list), (&current_arg), "%f");
+if (current_arg.isSymbol()) {
+                            _ = bun.handleOom(list.appendSlice("NaN"));
+                        } else {
+                            _ = try formatGlobalCall(globalThis, (&list), "parseFloat", current_arg, false);
+                        }
+                        idx = (idx + 1);
+                        args_idx = (args_idx + 1);
 },
-'j', 'o' => {
+'j' => {
 var str = bun.String.empty;
-                    _ = &str;
-                    var _g_str = DerefGuard(@TypeOf(str)){ .ptr = (blk_u_8: {
-                    break :blk_u_8 (&str);
+                        _ = &str;
+                        var _g_str = DerefGuard(@TypeOf(str)){ .ptr = (blk_u_8: {
+                        break :blk_u_8 (&str);
 
 }) };
-                    _ = &_g_str;
-                    var ___g_str_moved = false; _ = &___g_str_moved;
-                    defer if (!___g_str_moved) { ___g_str_moved = true; const __T = @TypeOf(_g_str); if (@typeInfo(__T) == .optional) { if (_g_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_str; _drop_val.__cp_deinit(); } };
-                    _ = try current_arg.jsonStringifyFast(globalThis, (&str));
-                    const owned_slice = bun.handleOom(str.toOwnedSlice(allocator));
-                    var _g_free = FreeGuard(u8){ .allocator = allocator, .slice = owned_slice };
-                    _ = &_g_free;
-                    var ___g_free_moved = false; _ = &___g_free_moved;
-                    defer if (!___g_free_moved) { ___g_free_moved = true; const __T = @TypeOf(_g_free); if (@typeInfo(__T) == .optional) { if (_g_free) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_free.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_free; _drop_val.__cp_deinit(); } };
-                    _ = bun.handleOom(list.appendSlice(owned_slice));
-                    idx = (idx + 1);
-                    args_idx = (args_idx + 1);
+                        _ = &_g_str;
+                        var ___g_str_moved = false; _ = &___g_str_moved;
+                        defer if (!___g_str_moved) { ___g_str_moved = true; const __T = @TypeOf(_g_str); if (@typeInfo(__T) == .optional) { if (_g_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_str; _drop_val.__cp_deinit(); } };
+                        _ = try current_arg.jsonStringifyFast(globalThis, (&str));
+                        const owned_slice = bun.handleOom(str.toOwnedSlice(allocator));
+                        var _g_free = FreeGuard(u8){ .allocator = allocator, .slice = owned_slice };
+                        _ = &_g_free;
+                        var ___g_free_moved = false; _ = &___g_free_moved;
+                        defer if (!___g_free_moved) { ___g_free_moved = true; const __T = @TypeOf(_g_free); if (@typeInfo(__T) == .optional) { if (_g_free) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_free.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_free; _drop_val.__cp_deinit(); } };
+                        _ = bun.handleOom(list.appendSlice(owned_slice));
+                        idx = (idx + 1);
+                        args_idx = (args_idx + 1);
 },
-'p' => {
-var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true };
-                    _ = &formatter;
-                    var _g_fmt = DeinitGuard(@TypeOf(formatter)){ .ptr = (blk_u_9: {
-                    break :blk_u_9 (&formatter);
-
-}) };
-                    _ = &_g_fmt;
-                    var ___g_fmt_moved = false; _ = &___g_fmt_moved;
-                    defer if (!___g_fmt_moved) { ___g_fmt_moved = true; const __T = @TypeOf(_g_fmt); if (@typeInfo(__T) == .optional) { if (_g_fmt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_fmt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_fmt; _drop_val.__cp_deinit(); } };
-                    const value_fmt = current_arg.toFmt((&formatter));
-                    _ = bun.handleOom(list.writer().print("{f}", .{ value_fmt }));
-                    idx = (idx + 1);
-                    args_idx = (args_idx + 1);
+'o', 'O', 'p' => {
+_ = formatSingleLine(globalThis, (&list), current_arg);
+                        idx = (idx + 1);
+                        args_idx = (args_idx + 1);
 },
-'#' => {
-const test_index_str = bun.handleOom(std.fmt.allocPrint(allocator, "{d}", .{ test_idx }));
-                    var _g_free_idx = FreeGuard(u8){ .allocator = allocator, .slice = test_index_str };
-                    _ = &_g_free_idx;
-                    var ___g_free_idx_moved = false; _ = &___g_free_idx_moved;
-                    defer if (!___g_free_idx_moved) { ___g_free_idx_moved = true; const __T = @TypeOf(_g_free_idx); if (@typeInfo(__T) == .optional) { if (_g_free_idx) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_free_idx.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_free_idx; _drop_val.__cp_deinit(); } };
-                    _ = bun.handleOom(list.appendSlice(test_index_str));
-                    idx = (idx + 1);
-},
-'%' => {
-_ = bun.handleOom(list.append(37));
-                    idx = (idx + 1);
+'c' => {
+idx = (idx + 1);
+                        args_idx = (args_idx + 1);
 },
 else => {
-
+_ = bun.handleOom(list.append(char));
 },
 }
+                    } else {
+                        _ = bun.handleOom(list.append(char));
+                    }
                 } else {
                     _ = bun.handleOom(list.append(char));
                 }

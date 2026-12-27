@@ -4351,3 +4351,9 @@
 - `src/codegen/generate-classes.ts`, `src/runtime/node/node.classes.ts`, `src/jsc/bindings/AsyncContextFrame.cpp`, `src/runtime/timer/TimeoutObject.{cp,zig}`: 支持 Symbol 方法 `name: ""` 与 `get_onTimeout` 解包 `AsyncContextFrame`（`node-timers` 全量 **41/0 PASS**）。
 - `src/jsc/bindings/JSNodePerformanceHooksHistogram.cpp`: 修复 `visitChildrenImpl` 取反条件 `if (!histogram)` → `if (histogram)`。
 - `test/stats.db`: 同步 `node-timers` (`PASS 41/0`) 与 `perf_hooks` (`18/8`)，`PASS` → **2,239**，`FAIL` → **79**。
+
+### Wave 187
+- `src/sys/sys.{cp,zig}`: `linux.faccessat` 补 `EINTR` 重试；修正 `Bun__errnoName` `@tagName(opt.?)` 写法。
+- `src/test_runner/jest.{cp,zig}`: 增强 `formatLabel`/`consumeArg`（`%#`/`%$`/`%%` 移出参数门控、`$#`、单行 `%o/%O/%p`、`%i`/`%f`/`%d`/`%s` 异常传播，`jest-each` **`29/6`**）。
+- `src/install/postinstall_optimizer.{cp,zig}`: `isNativeBinlinkEnabled` 在 `dynamic.count() == 0 && disable_default_native_binlinks` 时返回 `false`。
+- `test/stats.db`: 同步 5 套件实测结果（`jest-each` **`29/6`**，更新 `toml` 与 `sql-options` 为 `CRASH` 待修）。

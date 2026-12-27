@@ -407,24 +407,50 @@ pub struct on_unhandled_rejection {
     }
 }
 
-fn consumeArg(
-    globalThis: *JSGlobalObject,
-    should_write: bool,
-    str_idx: *usize,
-    args_idx: *usize,
-    array_list: *std.array_list.Managed(u8),
-    arg: *const JSValue,
-    fallback: []const u8,
-): !void {
-    if (should_write) {
-        let owned_slice = arg.toSliceOrNull(globalThis)?;
-        let _g_owned = DeinitGuard<@TypeOf(owned_slice)>{ ptr: unsafe { &owned_slice } };
-        bun.handleOom(array_list.appendSlice(owned_slice.slice()));
-    } else {
-        bun.handleOom(array_list.appendSlice(fallback));
+fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue) {
+    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, single_line: true };
+    let _g_fmt = DeinitGuard<@TypeOf(formatter)>{ ptr: unsafe { &formatter } };
+    bun.handleOom(list.writer().print("{f}", .{ val.toFmt(&formatter) }));
+}
+
+fn formatGlobalCall(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), name: []const u8, arg: JSValue, with_radix: bool): !void {
+    if (fn_val := globalThis.toJSValue().get(globalThis, name)?) {
+        let args: [2]JSValue = undefined;
+        args[0] = arg;
+        args[1] = JSValue.jsNumber(10);
+        const slice: []const JSValue = if (with_radix) args[0..2] else args[0..1];
+        formatSingleLine(globalThis, list, fn_val.call(globalThis, .js_undefined, slice)?);
     }
-    str_idx.* += 1;
-    args_idx.* += 1;
+}
+
+fn isProtoToString(globalThis: *JSGlobalObject, ctor: []const u8, to_str: JSValue): !bool {
+    if (c := globalThis.toJSValue().get(globalThis, ctor)?) {
+        if (p := c.get(globalThis, "prototype")?) {
+            if (f := p.get(globalThis, "toString")?) return to_str.eqlValue(f);
+        }
+    }
+    return false;
+}
+
+fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue): !void {
+    let target = val;
+    if (!val.isString()) {
+        if (!val.isObject()) { formatSingleLine(globalThis, list, val); return; }
+        if (to_str := val.get(globalThis, "toString")?) {
+            if (!to_str.isCallable() || isProtoToString(globalThis, "Object", to_str)? || (val.jsType().isArray() && isProtoToString(globalThis, "Array", to_str)?)) {
+                formatSingleLine(globalThis, list, val);
+                return;
+            }
+            let empty_args: [0]JSValue = undefined;
+            target = to_str.call(globalThis, val, empty_args[0..0])?;
+        } else {
+            formatSingleLine(globalThis, list, val);
+            return;
+        }
+    }
+    let owned_slice = target.toSliceOrNull(globalThis)?;
+    let _g_owned = DeinitGuard<@TypeOf(owned_slice)>{ ptr: unsafe { &owned_slice } };
+    bun.handleOom(list.appendSlice(owned_slice.slice()));
 }
 
 pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []const jsc.JSValue, test_idx: usize, allocator: std.mem.Allocator): !string {
@@ -438,6 +464,11 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
 
         if (char == '$' && idx + 1 < label.len && function_args.len > 0 && function_args[0].isObject()) {
             const var_start = idx + 1;
+            if (label[var_start] == '#') {
+                bun.handleOom(list.writer().print("{d}", .{ test_idx }));
+                idx += 2;
+                continue;
+            }
             let var_end = var_start;
 
             if (bun.js_lexer.isIdentifierStart(label[var_end])) {
@@ -460,15 +491,13 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
 
                 const var_path = label[var_start..var_end];
                 const value = function_args[0].getIfPropertyExistsFromPath(globalThis, bun.String.init(var_path).toJS(globalThis)?)?;
-                if (!value.isEmptyOrUndefinedOrNull()) {
+                if (value != .zero) {
                     if (value.isString()) {
                         let owned_slice = value.toSliceOrNull(globalThis)?;
                         let _g_owned = DeinitGuard<@TypeOf(owned_slice)>{ ptr: unsafe { &owned_slice } };
                         bun.handleOom(list.appendSlice(owned_slice.slice()));
                     } else {
-                        let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
-                        let _g_fmt = DeinitGuard<@TypeOf(formatter)>{ ptr: unsafe { &formatter } };
-                        bun.handleOom(list.writer().print("{f}", .{ value.toFmt(&formatter) }));
+                        formatSingleLine(globalThis, &list, value);
                     }
                     idx = var_end;
                     continue;
@@ -482,52 +511,58 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
             bun.handleOom(list.append('$'));
             bun.handleOom(list.appendSlice(label[var_start..var_end]));
             idx = var_end;
-        } else if (char == '%' && (idx + 1 < label.len) && !(args_idx >= function_args.len)) {
-            const current_arg = function_args[args_idx];
-
-            switch (label[idx + 1]) {
-                's' => {
-                    consumeArg(globalThis, current_arg != .zero && current_arg.jsType().isString(), &idx, &args_idx, &list, &current_arg, "%s")?;
-                },
-                'i' => {
-                    consumeArg(globalThis, current_arg.isAnyInt(), &idx, &args_idx, &list, &current_arg, "%i")?;
-                },
-                'd' => {
-                    consumeArg(globalThis, current_arg.isNumber(), &idx, &args_idx, &list, &current_arg, "%d")?;
-                },
-                'f' => {
-                    consumeArg(globalThis, current_arg.isNumber(), &idx, &args_idx, &list, &current_arg, "%f")?;
-                },
-                'j', 'o' => {
-                    let str = bun.String.empty;
-                    let _g_str = DerefGuard<@TypeOf(str)>{ ptr: unsafe { &str } };
-                    current_arg.jsonStringifyFast(globalThis, &str)?;
-                    const owned_slice = bun.handleOom(str.toOwnedSlice(allocator));
-                    let _g_free = FreeGuard<u8>{ allocator: allocator, slice: owned_slice };
-                    bun.handleOom(list.appendSlice(owned_slice));
-                    idx += 1;
-                    args_idx += 1;
-                },
-                'p' => {
-                    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
-                    let _g_fmt = DeinitGuard<@TypeOf(formatter)>{ ptr: unsafe { &formatter } };
-                    const value_fmt = current_arg.toFmt(&formatter);
-                    bun.handleOom(list.writer().print("{f}", .{ value_fmt }));
-                    idx += 1;
-                    args_idx += 1;
-                },
-                '#' => {
-                    const test_index_str = bun.handleOom(std.fmt.allocPrint(allocator, "{d}", .{ test_idx }));
-                    let _g_free_idx = FreeGuard<u8>{ allocator: allocator, slice: test_index_str };
-                    bun.handleOom(list.appendSlice(test_index_str));
-                    idx += 1;
-                },
-                '%' => {
-                    bun.handleOom(list.append('%'));
-                    idx += 1;
-                },
-                else => {},
+        } else if (char == '%' && idx + 1 < label.len) {
+            const spec = label[idx + 1];
+            if (spec == '%') {
+                bun.handleOom(list.append('%'));
+                idx += 2;
+                continue;
             }
+            if (spec == '#') {
+                bun.handleOom(list.writer().print("{d}", .{ test_idx }));
+                idx += 2;
+                continue;
+            }
+            if (spec == '$') {
+                bun.handleOom(list.writer().print("{d}", .{ test_idx + 1 }));
+                idx += 2;
+                continue;
+            }
+            if (args_idx < function_args.len) {
+                const current_arg = function_args[args_idx];
+                switch (spec) {
+                    's' => { appendAsString(globalThis, &list, current_arg)?; idx += 1; args_idx += 1; },
+                    'i' => {
+                        if (current_arg.isBigInt()) formatSingleLine(globalThis, &list, current_arg)
+                        else if (current_arg.isSymbol()) bun.handleOom(list.appendSlice("NaN"))
+                        else formatGlobalCall(globalThis, &list, "parseInt", current_arg, true)?;
+                        idx += 1; args_idx += 1;
+                    },
+                    'd' => {
+                        if (current_arg.isBigInt()) formatSingleLine(globalThis, &list, current_arg)
+                        else if (current_arg.isSymbol()) bun.handleOom(list.appendSlice("NaN"))
+                        else formatSingleLine(globalThis, &list, JSValue.jsNumber(current_arg.toNumber(globalThis)?));
+                        idx += 1; args_idx += 1;
+                    },
+                    'f' => {
+                        if (current_arg.isSymbol()) bun.handleOom(list.appendSlice("NaN"))
+                        else formatGlobalCall(globalThis, &list, "parseFloat", current_arg, false)?;
+                        idx += 1; args_idx += 1;
+                    },
+                    'j' => {
+                        let str = bun.String.empty;
+                        let _g_str = DerefGuard<@TypeOf(str)>{ ptr: unsafe { &str } };
+                        current_arg.jsonStringifyFast(globalThis, &str)?;
+                        const owned_slice = bun.handleOom(str.toOwnedSlice(allocator));
+                        let _g_free = FreeGuard<u8>{ allocator: allocator, slice: owned_slice };
+                        bun.handleOom(list.appendSlice(owned_slice));
+                        idx += 1; args_idx += 1;
+                    },
+                    'o', 'O', 'p' => { formatSingleLine(globalThis, &list, current_arg); idx += 1; args_idx += 1; },
+                    'c' => { idx += 1; args_idx += 1; },
+                    else => bun.handleOom(list.append(char)),
+                }
+            } else bun.handleOom(list.append(char));
         } else bun.handleOom(list.append(char));
         idx += 1;
     }

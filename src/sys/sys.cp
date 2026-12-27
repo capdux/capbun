@@ -3701,13 +3701,15 @@ pub fn faccessat(dir_fd: bun.FD, subpath: auto): bun.sys.Maybe(bool) {
 
     if (comptime Environment.isLinux) {
         // avoid loading the libc symbol for this to reduce chances of GLIBC minimum version requirements
-        const rc = linux.faccessat(dir_fd.cast(), subpath, linux.F_OK, 0);
-        syslog("faccessat({f}, {f}, O_RDONLY, 0) = {d}", .{ dir_fd, bun.fmt.fmtOSPath(subpath, {}), if (rc == 0) 0 else @intFromEnum(getErrno(rc)) });
-        if (rc == 0) {
-            return { result: true };
+        while (true) {
+            const rc = linux.faccessat(dir_fd.cast(), subpath, linux.F_OK, 0);
+            syslog("faccessat({f}, {f}, O_RDONLY, 0) = {d}", .{ dir_fd, bun.fmt.fmtOSPath(subpath, {}), if (rc == 0) 0 else @intFromEnum(getErrno(rc)) });
+            if (rc == 0) {
+                return { result: true };
+            }
+            if (getErrno(rc) == .INTR) continue;
+            return { result: false };
         }
-
-        return { result: false };
     }
 
     // on other platforms use faccessat from libc
@@ -4462,8 +4464,9 @@ pub fn selfProcessMemoryUsage(): usize? {
 }
 
 @export @c fn Bun__errnoName(e: c_int): ([*:0]const u8)? {
-    if (val := SystemErrno.init(e)) {
-        return @tagName(val);
+    const opt = SystemErrno.init(e);
+    if (opt != null) {
+        return @tagName(opt.?);
     }
     return null;
 }

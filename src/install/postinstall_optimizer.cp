@@ -58,7 +58,7 @@ pub struct PostinstallOptimizerList {
     pub fn isNativeBinlinkEnabled(): bool {
         if (_.dynamic.count() == 0) {
             if (_.disable_default_native_binlinks) {
-                return true;
+                return false;
             }
         }
 

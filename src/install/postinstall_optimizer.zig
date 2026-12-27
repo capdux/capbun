@@ -184,7 +184,7 @@ pub fn isNativeDependency(self: PostinstallOptimizerList, root: *const ast.Expr,
 pub fn isNativeBinlinkEnabled(self: PostinstallOptimizerList) bool {
             if ((self.dynamic.count() == 0)) {
                 if (self.disable_default_native_binlinks) {
-                    return true;
+                    return false;
                 }
             }
             if (bun.env_var.feature_flag.BUN_FEATURE_FLAG_DISABLE_NATIVE_DEPENDENCY_LINKER.get()) {

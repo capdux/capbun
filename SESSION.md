@@ -3159,3 +3159,10 @@
 - 单次合并编译（`1.5.0-debug`，1m20s，含 `ZigGeneratedClasses.cpp` 重生成）并完成 2 套件验收：
   - **`test/js/node/timers/node-timers.test.ts`**: `36/5` → **`PASS 41/0`（14.8s，`PASS` 升至 2,239，`FAIL` 降至 79！）**。
   - `test/js/node/perf_hooks/perf_hooks.test.ts`: 修复 `JSNodePerformanceHooksHistogram.cpp:89` `visitChildrenImpl` 取反条件，保持 `18/8`（记录 8 条精确失败用例名）。
+
+## Wave 187 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m5s，修复 `sys.cp:4468` `@tagName(val)` lowering）并完成 5 套件验收：
+  - **`test/js/bun/test/jest-each.test.ts`**: `25/10` → **`29/6`（+4 PASS / -4 FAIL）**。
+  - `test/js/node/fs/fs-stat-seccomp-linux.test.ts`: 保持 `22/6`（`sys.cp` `faccessat` 已补 `EINTR` 重试）。
+  - `test/cli/install/bun-install-native-binlink.test.ts`: 保持 `22/9`（`postinstall_optimizer.cp:61` 修正）。
+  - **新暴露 2 个真实 CRASH**（此前为 stale `0/0 FAIL`）：`toml.test.ts`（`CRASH 34/21, rc=-11`）与 `sql-options.test.ts`（`CRASH 139/75, rc=-4`）。
