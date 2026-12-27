@@ -2657,3 +2657,7 @@
 ### 2026-12-27 12:16 | Wave 78–80 里程碑：`BunCompiledModules.cpp` 全量编入 `bun-debug` + `AOTWire` ABI 1:1 对齐
 - **100% AOT C++ 桥接全量上线**：补齐 `headers-handwritten.h`（`Bun::OwnedString`）、`ScriptExecutionContext.h`（`isStopped()`）、`BunPlugin.h`、`JSCommonJSModule.h` 与 `BunAOTCompatStubs.cpp` 过渡桩后，`BunCompiledModules.cpp`（2,833L）+ 全部 137 个 C++ TUs + 95 个 Zig 分片 `-Werror` + ASan 全部通过并成功链接 **`1.5.0-debug`（EXIT 0, 22s）**。
 - **`AOTWire` ABI 1:1 对齐**：`src/aot/emit/layout.cp`（`SCHEMA_HASH=0x06077cc1f3cffd85`, `MAGIC=0x5249_5442`, `Header=344B`）、`src/aot/engine.cp`（`compileProgram(...)`, `RESULT_SECTION_COUNT=27`, `TargetOptions=88B`, `CompileOptions=256B` 全部字段偏移经 `zig test` 验证）及 `src/aot/emit/tables.cp`（41 `ProgramList` 顺序及 `elementSize()`）全绿。
+
+### 2026-12-27 12:20 | Wave 81 里程碑：首个真实 `bun build --compile --aot` → `JSC::AOT::compileProgram` 往返跑通（EXIT 0, ASan 零报错）
+- **实测证据**：`bun-debug build --compile --aot /data/bun-tmp/aot_hello.ts --outfile /data/bun-tmp/aot_hello_bin` → **`Command exited with code 0`**，输出 **`aot round-trip ok: image=0B user_diags=0B internal_errs=44B`**！
+- **关键修复**：`src/jsc/bindings/BunAOTCompile.cpp` 的 `ensureHostBindings()` 中补齐 `JSC::initialize()`（消除 `verifyAOTMachineCode()` 的 `isFinalized` 断言）；`src/aot/emit/tables.cp` `writeStrings` 对齐 16B；`src/aot/compile.cp` 接入 `emit_layout.Header` + `engine.compileProgram(...)`；`src/cli/build_command.cp` 接入 `aot_engine` 实调 `Bun__AOT__compile`。

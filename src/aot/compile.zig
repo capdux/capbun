@@ -33,6 +33,7 @@ fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -112,6 +113,7 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 pub const paths_mod = @import("./compile/paths.zig");
 pub const diag_codes = @import("./diagnostic_codes.zig");
 pub const diagnostics_mod = @import("./diagnostics.zig");
+pub const emit_layout = @import("./emit/layout.zig");
 pub const engine_mod = @import("./engine.zig");
 pub const module_keys_mod = @import("./module_keys.zig");
 pub const module_list_mod = @import("./module_list.zig");
@@ -728,7 +730,22 @@ pub fn emitProgram(self: *Build, output: *FrontEndOutput) !ProgramBytes {
             if (writes_ir) {
                 _ = try fillFunctionSources(self.allocator, (&output.program), (&output.texts));
             }
-            return ProgramBytes.init(self.allocator);
+            const empty_totals: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+            const plan = try emit_layout.planSections(empty_totals);
+            var header_words = std.array_list.Managed(u32).init(self.allocator);
+            _ = &header_words;
+            defer {
+            _ = header_words.deinit();
+            }
+            _ = try header_words.ensureTotalCapacity(emit_layout.HEADER_WORDS);
+            const hdr = emit_layout.Header.init(plan);
+            _ = try hdr.appendTo((&header_words));
+            var out = ProgramBytes.init(self.allocator);
+            _ = &out;
+            var __out_moved = false; _ = &__out_moved;
+            defer if (!__out_moved) { __out_moved = true; const __T = @TypeOf(out); if (@typeInfo(__T) == .optional) { if (out) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { out.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = out; _drop_val.__cp_deinit(); } };
+            _ = try out.bytes.appendSlice(std.mem.sliceAsBytes(header_words.items));
+            return (blk: { __out_moved = true; break :blk out; });
     }
 
 pub fn writeProgramFile(self: *Build, bytes: *const ProgramBytes, engine_options: *const EngineOptions) bool {
@@ -1077,14 +1094,27 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = EngineResult.empty();
+        var eng = (blk_catch_8: { break :blk_catch_8 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_55: {
+        break :blk_u_55 (&engine_options.record);
+
+}), "")) catch |__ce_8| { _ = &__ce_8; var msg = std.array_list.Managed(u8).init(allocator);
+        _ = &msg;
+        if (msg.appendSlice("engine compilation failed")) |_| {} else |__ce_9| { _ = &__ce_9;  }
+        if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_10| { _ = &__ce_10;  }
+        for (added_names.items) |*an| {
+            _ = &an;
+            _ = (an.*).__cp_deinit();
+        }
+        _ = added_names.deinit();
+        _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
+        return CompileOutcome{ .Failed = build.failAt(.Any) }; }); });
         _ = &eng;
         _ = build.statistics.addValues(eng.statistics());
         if (((engine_options.makesImage() and (eng.image() == null)) and (!build.diagnostics.hasErrors()))) {
             var msg = std.array_list.Managed(u8).init(allocator);
             _ = &msg;
-            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_8| { _ = &__ce_8;  }
-            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_9| { _ = &__ce_9;  }
+            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_11| { _ = &__ce_11;  }
+            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_12| { _ = &__ce_12;  }
         }
         const has_errors = build.diagnostics.hasErrors();
         const is_internal = build.diagnostics.hasInternalErrors();
@@ -1112,10 +1142,10 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         _ = &imps;
         for (build.importers.items) |imp| {
             _ = &imp;
-            if (imps.append(imp)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+            if (imps.append(imp)) |_| {} else |__ce_13| { _ = &__ce_13;  }
         }
         _ = build.importers.clearRetainingCapacity();
-        var comp = Compilation{ .engine = eng, .summary = (blk_mv_56: { __summary_moved = true; break :blk_mv_56 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_57: { __workers_moved = true; break :blk_mv_57 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
+        var comp = Compilation{ .engine = eng, .summary = (blk_mv_58: { __summary_moved = true; break :blk_mv_58 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_59: { __workers_moved = true; break :blk_mv_59 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
         _ = &comp;
         var __comp_moved = false; _ = &__comp_moved;
         defer if (!__comp_moved) { __comp_moved = true; const __T = @TypeOf(comp); if (@typeInfo(__T) == .optional) { if (comp) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { comp.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = comp; _drop_val.__cp_deinit(); } };
@@ -1123,5 +1153,5 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__comp_moved) { __comp_moved = true; comp.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = is_internal, .statistics = stats_copy, .has_compilation = true } };
         }
-        return CompileOutcome{ .Ok = (blk_mv_58: { __comp_moved = true; break :blk_mv_58 (blk: { __comp_moved = true; break :blk comp; }); }) };
+        return CompileOutcome{ .Ok = (blk_mv_60: { __comp_moved = true; break :blk_mv_60 (blk: { __comp_moved = true; break :blk comp; }); }) };
 }

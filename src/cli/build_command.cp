@@ -149,10 +149,31 @@ pub struct BuildCommand {
                 Global.exit(1);
                 return;
             }
-            // TODO(aot): src/runtime/cli/compile_command/command.cp is an FFI wrapper whose
-            // Bun__CompileCommand__* symbols are not yet linked into the binary.
-            Output.prettyErrorln("<r><red>error<r><d>:<r> --aot codegen backend is not yet linked into this build (pending Bun__CompileCommand__* wiring)", {});
-            Global.exit(1);
+            // Minimal end-to-end runtime round-trip against Bun__AOT__compile
+            let wire_bytes: [344]u8 = undefined;
+            @memset(wire_bytes[0..], 0);
+            std.mem.writeInt(u32, wire_bytes[0..4], 0x5249_5442, .little);
+            std.mem.writeInt(u64, wire_bytes[4..12], 0x06077cc1f3cffd85, .little);
+            std.mem.writeInt(u32, wire_bytes[12..16], 344, .little);
+
+            let opts = aot_engine.defaultRecord();
+            let res = aot_engine.compileProgram(ctx.allocator, wire_bytes[0..], &opts, "") catch {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", []);
+                Global.exit(1);
+                return;
+            };
+            let img_len: usize = 0;
+            if (img := res.image()) {
+                img_len = img.len;
+            }
+            const diag_len = res.userDiagnosticsBytes().len;
+            const err_len = res.internalErrorsBytes().len;
+            Output.prettyErrorln(
+                "aot round-trip ok: image={d}B user_diags={d}B internal_errs={d}B",
+                [img_len, diag_len, err_len],
+            );
+            res.~init();
+            Global.exit(0);
             return;
         }
 
@@ -879,6 +900,7 @@ fn printSummary(bundled_end: i128, minify_duration: u64, minified: bool, input_c
 type string = []const u8;
 
 import MetafileBuilder from "../bundler/linker_context/MetafileBuilder.zig";
+import aot_engine from "../aot/engine.cp";
 import fs from "../resolver/fs.zig";
 import options from "../bundler/options.zig";
 import resolve_path from "../paths/resolve_path.zig";

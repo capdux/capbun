@@ -3,6 +3,7 @@
 import paths_mod from "./compile/paths.cp";
 import diag_codes from "./diagnostic_codes.cp";
 import diagnostics_mod from "./diagnostics.cp";
+import emit_layout from "./emit/layout.cp";
 import engine_mod from "./engine.cp";
 import module_keys_mod from "./module_keys.cp";
 import module_list_mod from "./module_list.cp";
@@ -644,7 +645,16 @@ pub struct Build {
         if (writes_ir) {
             fillFunctionSources(_.allocator, &output.program, &output.texts)?;
         }
-        return ProgramBytes.init(_.allocator);
+        const empty_totals: emit_layout.ListCounts = @splat(@as(u64, 0));
+        const plan = emit_layout.planSections(empty_totals)?;
+        let header_words = std.array_list.Managed(u32).init(_.allocator);
+        defer header_words.deinit();
+        header_words.ensureTotalCapacity(emit_layout.HEADER_WORDS)?;
+        const hdr = emit_layout.Header.init(plan);
+        hdr.appendTo(*header_words)?;
+        let out = ProgramBytes.init(_.allocator);
+        out.bytes.appendSlice(std.mem.sliceAsBytes(header_words.items))?;
+        return move out;
     }
 
     /// Writes the emitted program bytes followed by the engine option record bytes.
@@ -789,7 +799,23 @@ pub fn compile(
         return CompileOutcome{ Failed: build.failAt(.LinkAndEmit) };
     }
 
-    let eng = EngineResult.empty();
+    let eng = engine_mod.compileProgram(
+        allocator,
+        bytes.asSlice(),
+        unsafe { &engine_options.record },
+        "",
+    ) catch {
+        let msg = std.array_list.Managed(u8).init(allocator);
+        msg.appendSlice("engine compilation failed") catch {};
+        build.diagnostics.addInternalError(InternalError{
+            stage: @intFromEnum(Stage.Any),
+            message: move msg,
+        }) catch {};
+        for (*an of added_names.items) an.~init();
+        added_names.deinit();
+        output.~init();
+        return CompileOutcome{ Failed: build.failAt(.Any) };
+    };
     build.statistics.addValues(eng.statistics());
     if (engine_options.makesImage() && eng.image() == null && !build.diagnostics.hasErrors()) {
         let msg = std.array_list.Managed(u8).init(allocator);

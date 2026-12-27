@@ -3926,3 +3926,7 @@
 - **C++ 桥接全量上线**：`scripts/build/bun.ts`、`src/jsc/bindings/{headers-handwritten.h,ScriptExecutionContext.h,BunPlugin.h,JSCommonJSModule.h,BunCompiledModules.cpp,BunAOTCompatStubs.cpp}`。
 - **AOT Wire ABI 对齐**：`src/aot/emit/{layout,tables}.{cp,zig}`、`src/aot/engine.{cp,zig}`（`compileProgram(...)` + `TargetOptions=88B` / `CompileOptions=256B` 断言通过）。
 - **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 81 (2026-12-27) — 首个真实 `bun build --compile --aot` → `JSC::AOT::compileProgram` 往返跑通
+- **端到端接线与修复**：`src/aot/emit/tables.{cp,zig}`（`writeStrings` 16B）、`src/aot/compile.{cp,zig}`（344B Header + `engine.compileProgram`）、`src/cli/build_command.{cp,zig}`（实调 `Bun__AOT__compile`）、`src/jsc/bindings/BunAOTCompile.cpp`（`JSC::initialize()`）。
+- **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

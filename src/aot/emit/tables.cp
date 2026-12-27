@@ -308,13 +308,14 @@ pub fn writeStrings(allocator: std.mem.Allocator, strings: StringsOfTask, sectio
     let offset = span.first;
     let words = std.array_list.Managed(u32).init(allocator);
     defer words.deinit();
-    words.ensureTotalCapacity(strings.len() * 3)?;
+    words.ensureTotalCapacity(strings.len() * 4)?;
     for (id of strings.start..strings.end) {
         const length = @as(u32, @intCast(unsafe { strings.table.get(id).len }));
         const name_class = @as(u32, unsafe { strings.table.nameClass(id) });
         const builtin_name = unsafe { strings.table.builtinName(id) };
         words.appendAssumeCapacity(offset);
-        words.appendAssumeCapacity((length & 0x00FF_FFFF) | (name_class << 24));
+        words.appendAssumeCapacity(length);
+        words.appendAssumeCapacity(name_class);
         words.appendAssumeCapacity(builtin_name);
         offset += length;
     }

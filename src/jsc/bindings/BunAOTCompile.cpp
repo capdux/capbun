@@ -15,6 +15,7 @@
 #include <JavaScriptCore/AOTRuntimeDescription.h>
 #include <JavaScriptCore/AOTStoredStrings.h>
 #include <JavaScriptCore/AOTThreads.h>
+#include <JavaScriptCore/InitializeThreading.h>
 #include <JavaScriptCore/YarrErrorCode.h>
 #include <JavaScriptCore/YarrFlags.h>
 #include <JavaScriptCore/YarrSyntaxChecker.h>
@@ -129,6 +130,7 @@ static void ensureHostBindings()
 {
     static std::once_flag onceFlag;
     std::call_once(onceFlag, [] {
+        JSC::initialize();
         Bun__AOT__setNamesOfHost();
         if (!JSC::AOT::BuiltinBindings::hasHost())
             Bun__AOT__registerHostBindings();
