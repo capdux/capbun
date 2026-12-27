@@ -1,6 +1,11 @@
 // Hardcoded module "node:_http_server"
 const EventEmitter: typeof import("node:events").EventEmitter = require("node:events");
 const { Duplex, Stream } = require("node:stream");
+const net = require("node:net");
+const OriginalNetSocket = net.Socket;
+const kSocketCtor = Symbol("kSocketCtor");
+const kIsNodeHTTPServerSocket = Symbol("kIsNodeHTTPServerSocket");
+const customSocketProtoCache = new WeakMap<object, object>();
 const {
   _checkInvalidHeaderChar: checkInvalidHeaderChar,
   validateHeaderName,
@@ -297,6 +302,7 @@ function Server(options, callback): void {
   this[kConnections] = new Set();
   this[kClosingServers] = new Set();
   this[kCloseGeneration] = 0;
+  this[kSocketCtor] = net.Socket;
 
   this.listening = false;
   this.timeout = 0;
@@ -1149,7 +1155,7 @@ function attachExternalSocketParser(
 }
 
 Server.prototype.emit = function (event, socket) {
-  if (event === "connection" && socket && !(socket instanceof NodeHTTPServerSocket)) {
+  if (event === "connection" && socket && !Boolean(socket?.[kIsNodeHTTPServerSocket])) {
     trackExternalConnection(this, socket);
     attachExternalSocketParser(this, socket);
   }
@@ -1198,7 +1204,7 @@ Server.prototype.closeIdleConnections = function () {
         connections.delete(socket);
         continue;
       }
-      if (socket instanceof NodeHTTPServerSocket) {
+      if (Boolean(socket?.[kIsNodeHTTPServerSocket])) {
         continue;
       }
       if (isUpgradedSocket(socket) || !isIdleExternalSocket(socket)) {
@@ -1460,7 +1466,7 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
           return;
         }
         if (!socket) {
-          socket = new NodeHTTPServerSocket(server, socketHandle, !!tls);
+          socket = createNodeHTTPServerSocket(server, socketHandle, !!tls);
         }
         socket[kHeadersStartTime] = 0;
         if (socket[kKeepAliveTimerArmed]) {
@@ -1638,7 +1644,7 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
           }
         };
         for (const socket of connections) {
-          if (socket instanceof NodeHTTPServerSocket && socket[kBunServer] === bunServer && !socket.destroyed) {
+          if (Boolean(socket?.[kIsNodeHTTPServerSocket]) && socket[kBunServer] === bunServer && !socket.destroyed) {
             pending++;
             socket.once("close", onSocketClose);
           }
@@ -1796,7 +1802,7 @@ function onServerConnection(this: Server, isHTTPS: boolean, socketHandle, isPreH
   if (socketHandle.duplex) return;
   if (checkServerBlockList(this, socketHandle)) return;
   if (isPreHandshake) return;
-  const socket = new NodeHTTPServerSocket(this, socketHandle, isHTTPS || !!this[tlsSymbol]);
+  const socket = createNodeHTTPServerSocket(this, socketHandle, isHTTPS || !!this[tlsSymbol]);
   this.emit("connection", socket);
   if (isHTTPS) {
     this.emit("secureConnection", socket);
@@ -1839,7 +1845,7 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
   err.rawPacket = rawPacket;
   let nodeSocket = (socket as any)?.duplex;
   if (!nodeSocket) {
-    nodeSocket = new NodeHTTPServerSocket(self, socket, ssl);
+    nodeSocket = createNodeHTTPServerSocket(self, socket, ssl);
     self.emit("connection", nodeSocket);
   }
   const handled = self.emit("clientError", err, nodeSocket);
@@ -1861,7 +1867,7 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
 function onServerTlsClientError(this: Server, socketHandle: any, code: string, message: string) {
   const err = new Error(message) as any;
   err.code = code;
-  const nodeSocket = socketHandle.duplex ?? new NodeHTTPServerSocket(this, socketHandle, true);
+  const nodeSocket = socketHandle.duplex ?? createNodeHTTPServerSocket(this, socketHandle, true);
   this.emit("tlsClientError", err, nodeSocket);
 }
 
@@ -2613,6 +2619,30 @@ function applyKeepAliveHeader(response, statusCode) {
 }
 
 Object.defineProperty(NodeHTTPServerSocket, "name", { value: "Socket" });
+Object.setPrototypeOf(NodeHTTPServerSocket.prototype, OriginalNetSocket.prototype);
+NodeHTTPServerSocket.prototype[kIsNodeHTTPServerSocket] = true;
+
+function createNodeHTTPServerSocket(server: Server, handle, encrypted) {
+  const socket = new NodeHTTPServerSocket(server, handle, encrypted);
+  const SocketCtor = server?.[kSocketCtor];
+  if (
+    SocketCtor &&
+    SocketCtor !== OriginalNetSocket &&
+    typeof SocketCtor.prototype === "object" &&
+    SocketCtor.prototype !== null
+  ) {
+    let customProto = customSocketProtoCache.get(SocketCtor.prototype);
+    if (!customProto) {
+      customProto = Object.create(
+        SocketCtor.prototype,
+        Object.getOwnPropertyDescriptors(NodeHTTPServerSocket.prototype),
+      );
+      customSocketProtoCache.set(SocketCtor.prototype, customProto);
+    }
+    Object.setPrototypeOf(socket, customProto);
+  }
+  return socket;
+}
 
 function ServerResponse(req, options): void {
   if (!(this instanceof ServerResponse)) return new ServerResponse(req, options);

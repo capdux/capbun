@@ -331,11 +331,28 @@ export var __decorateElement = (array, flags, name, decorators, target, extra) =
   );
 };
 
-export var __esm = (fn, res) => () => (fn && (res = fn((fn = 0))), res);
+export var __esm = (fn, res, err) => () => {
+  if (fn)
+    try {
+      res = fn((fn = 0));
+    } catch (e) {
+      err = [e];
+    }
+  if (err) throw err[0];
+  return res;
+};
 
 // This is used for JSX inlining with React.
 export var $$typeof = /* @__PURE__ */ Symbol.for("react.element");
 
 export var __jsonParse = /* @__PURE__ */ a => JSON.parse(a);
 
-export var __promiseAll = args => Promise.all(args);
+export var __promiseAll = args => {
+  var started = [];
+  try {
+    for (var it of args) started.push(typeof it === "function" ? it() : it);
+  } catch (e) {
+    started.push(Promise.reject(e));
+  }
+  return Promise.all(started);
+};

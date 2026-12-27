@@ -2986,3 +2986,10 @@
 - `src/string/immutable/unicode.cp:1805`：`firstNonASCII16` 按 `remaining.len` 限长，消除 32MB UTF-16 重复扫描 128GB；`text-encoder.test.js` 长字符串 7 项 **100% PASS**（`UTF-16` 仅 `199.95ms`）。
 - `src/js/node/_http_server.ts`（3153/3443）+ `src/runtime/server/NodeHTTPResponse.cp`（1224/1338）：`node-http-displaced-response.test.ts` 由 6/1 TIMEOUT 收敛至 **20/2 FAIL**（仅 `draining` 断言 `collected: 0` vs `1`）。
 - 统计：`PASS=2226` / `TIMEOUT=151`（**-20**） / `FAIL=194` / `FROZEN_UNIMPLEMENTED=465`。
+
+### Wave 153 (2026-12-28)
+- `src/js/node/_http_server.ts`：`NodeHTTPServerSocket.prototype` 继承 `OriginalNetSocket.prototype` 并按 `Server` 捕获 `net.Socket` 构造器（`createNodeHTTPServerSocket`），`node-http-net-socket-replaced.test.ts` **1/0 PASS (6.00s)**。
+- `src/runtime/server/NodeHTTPResponse.cp:1354`：`markDisplacedCommon` 添加 `response.promise.deinit();` 打断 GC 强根环，`node-http-displaced-response.test.ts` 的 `draining` 在 TCP/TLS 下均 **PASS (3640ms)**（全量 20/4，剩余 2 对 90s 超时待分析）。
+- `src/runtime.js`：对齐 Bun 1.5 `__esm`（错误缓存）与 `__promiseAll`（惰性执行）。
+- `test/bundler/transpiler/runtime-transpiler.test.ts`（22/1）确认预编译 WebKit/JSC Annex B 行为，标记 `FROZEN_WEBKIT`。
+- 统计：`PASS=2227` / `TIMEOUT=151` / `FAIL=192` / `FROZEN_WEBKIT=1640`。

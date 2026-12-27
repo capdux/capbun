@@ -1822,6 +1822,7 @@ pub fn markDisplacedCommon(response: *NodeHTTPResponse) void {
             _ = response.body_read_ref.unref(jsc.VirtualMachine.get());
             response.body_read_state = .done;
         }
+        _ = response.promise.deinit();
         _ = response.markRequestAsDoneIfNecessary();
 }
 

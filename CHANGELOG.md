@@ -4242,3 +4242,5 @@
 - **Wave 151**: `src/aot/compile.{cp,zig}`, `src/jsc/bindings/BunAOTRuntime.cpp`, `packages/bun-uws/src/HttpContext.h`, `test/stats.db`（AOT 跨模块 `CROSS_MOD 42` 执行打通；`websocket-server-upgrade-early-frames.test.ts` 11/3 TIMEOUT→13/11 FAIL；`abort-signal-leak.test.ts`→`FROZEN_UNIMPLEMENTED`）。
 
 - **Wave 152**: `src/runtime/webcore/Blob.{cp,zig}`, `src/runtime/webcore/blob/read_file.{cp,zig}`, `src/jsc/web_worker.{cp,zig}`, `src/string/immutable/unicode.{cp,zig}`, `src/js/node/_http_server.ts`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `test/stats.db`（TIMEOUT 154→151）。
+
+- **Wave 153**: `src/js/node/_http_server.ts`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `src/runtime.js`, `test/stats.db`（`node-http-net-socket-replaced` 1/0 PASS → 2227；`draining` TCP/TLS PASS；`runtime-transpiler`→`FROZEN_WEBKIT`）。

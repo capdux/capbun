@@ -1351,6 +1351,7 @@ static fn markDisplacedCommon(response: *NodeHTTPResponse) {
     response.flags.socket_closed = true;
     response.flags.upgraded = true;
     if (response.body_read_ref.has) { response.body_read_ref.unref(jsc.VirtualMachine.get()); response.body_read_state = .done; }
+    response.promise.deinit();
     response.markRequestAsDoneIfNecessary();
 }
 static fn Bun__NodeHTTPResponse_markDisplaced(response: *NodeHTTPResponse) callconv(.c) {

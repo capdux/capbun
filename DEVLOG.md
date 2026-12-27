@@ -3275,3 +3275,5 @@
 - **Wave 151**: `libJavaScriptCore` 的 `AOT::evaluateModuleSynchronously` 要求目标模块出现在 `Entries` 表中，否则报 `this executable can't load a module from a dynamic path`；在 `encodeLoweredModules` 为所有拓扑依赖模块写入 `EntryRecord` 后，`Bun__AOT__evaluateEntryModule` 按序求值 `b.js` → `a.js` 成功输出 `CROSS_MOD 42`。
 
 - **Wave 152**: `Blob.cp` `getSize`/`getSizeForBindings` 提前返回漏调 `resolveSize()` 导致 `_.size` 停留在 `Blob.max_size`（引发 FIFO/silent-FIFO 全挂）；`web_worker.cp:313` 缺 `_: *const WebWorker` 被降级为按值拷贝；`unicode.cp:1805` 补齐 `remaining.len` 限长。
+
+- **Wave 153**: `NodeHTTPServerSocket` 缺 `net.Socket.prototype` 原型链；`NodeHTTPResponse.promise`（`Strong.Optional`）→ reaction → `strong_self` 形成 GC 强根环，于 `markDisplacedCommon` 调 `deinit()` 解除。
