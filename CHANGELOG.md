@@ -4270,3 +4270,5 @@
 - **Wave 166**: `NodeVM*.cpp`, `src/interchange/toml.{cp,zig}`, `src/js/node/worker_threads.ts`, `src/runtime/api/html_rewriter.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`, `src/jsc/ipc.{cp,zig}`, `scripts/build.ts`, `test/stats.db`（`CRASH` 8→6）。
 
 - **Wave 167**: `src/runtime/server/{RequestContext,NodeHTTPResponse}.{cp,zig}`, `src/install/PackageInstaller.{cp,zig}`, `src/install/isolated_install/Installer.{cp,zig}`, `src/jsc/bindings/node/crypto/{CryptoGenRsaKeyPair,JSCipher}.cpp`, `test/stats.db`（`CRASH` 6→5，三大 HTTP/HTMLRewriter ASan 崩溃清零）。
+
+- **Wave 168**: `src/js/internal/webstreams_adapters.ts`, `src/http/http.{cp,zig}`, `src/runtime/node/node_zlib_binding.{cp,zig}`, `src/jsc/bindings/JSX509Certificate.cpp`, `test/stats.db`。

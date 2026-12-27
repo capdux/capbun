@@ -2239,6 +2239,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                                     return;
                                 },
                                 .err => |e| {
+                                    if (e == error.BrokenPipe) {
+                                        _.state.request_stage = .done;
+                                        return;
+                                    }
                                     _.closeAndFail(e, is_ssl, socket);
                                     return;
                                 },

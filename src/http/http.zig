@@ -1551,7 +1551,11 @@ self.state.request_stage = .done;
         return;
 },
 .err => |e| {
-_ = self.closeAndFail(e, is_ssl, socket);
+if ((e == error.BrokenPipe)) {
+            self.state.request_stage = .done;
+            return;
+        }
+        _ = self.closeAndFail(e, is_ssl, socket);
         return;
 },
 .again => {

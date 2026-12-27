@@ -3069,3 +3069,9 @@
 - `serve-pending-promise-abort-leak.test.ts`：**ASan `heap-use-after-free` (`clearOnWritable`) 彻底消除**（**0/0 → 30/10 FAIL, 18.96s, 0 ASan, 0 CRASH**）！
 - `crypto-rsa.test.js`：**31/14 (4.56s)**（`rsa-pss` `ERR_INVALID_ARG_VALUE` + `JSCipher.cpp` 补 `return {}`）；`bun-install-native-binlink.test.ts`：**22/9 (7.81s)**。
 - 统计：`PASS=2233` / **`CRASH=5`（-3）** / `FAIL=83` / `TIMEOUT=245`。
+
+### Wave 168 批修验证 (2026-12-28)
+- 单次编译合入 4 文件（`webstreams_adapters.ts`、`http.cp`、`node_zlib_binding.cp`、`JSX509Certificate.cpp`）。
+- `simd-baseline.test.ts`：**112/40 (27.09s)**（修复 `writeSync` 误拒 resizable ArrayBuffer）；`x509.test.ts`：**38/24 (5.07s)**；`fetch-file-upload.test.ts`：**18/18 (18.39s)**；`undici.test.ts`：**14/65 (5.50s)**。
+- `md-edge-cases.test.ts` 确认系 `test/package.json` `react 19` vs `react-dom 18.3.1` 依赖错配，标记 `FROZEN_DEP`。
+- 统计：`PASS=2233` / `CRASH=5` / `FAIL=82` / `FROZEN_DEP=153` / `TIMEOUT=245`。

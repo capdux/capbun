@@ -606,7 +606,7 @@ bool JSX509Certificate::checkEmail(JSGlobalObject* globalObject, std::span<const
     auto scope = DECLARE_THROW_SCOPE(vm);
 
     auto result = view().checkEmail(email, flags);
-    return handleMatchResult(globalObject, "Invalid email"_s, scope, result);
+    return handleMatchResult(globalObject, "Invalid name"_s, scope, result);
 }
 
 bool JSX509Certificate::checkIP(JSGlobalObject* globalObject, const char* ip)
@@ -615,7 +615,7 @@ bool JSX509Certificate::checkIP(JSGlobalObject* globalObject, const char* ip)
     auto scope = DECLARE_THROW_SCOPE(vm);
 
     auto result = view().checkIp(ip, 0);
-    return handleMatchResult(globalObject, "Invalid IP address"_s, scope, result);
+    return handleMatchResult(globalObject, "Invalid name"_s, scope, result);
 }
 
 bool JSX509Certificate::checkIssued(JSGlobalObject* globalObject, JSX509Certificate* issuer)

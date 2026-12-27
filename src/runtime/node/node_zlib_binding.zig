@@ -485,7 +485,6 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                 const in_buf = ((arguments[1].asArrayBuffer(globalThis)) orelse {
                 return globalThis.ERR(.INVALID_ARG_TYPE, "The \"in\" argument must be a TypedArray or DataView", .{}).throw();
 });
-                _ = try checkNotResizable(in_buf, arguments[1], globalThis, false);
                 in_off = arguments[2].toU32();
                 in_len = arguments[3].toU32();
                 if ((in_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len))))) {

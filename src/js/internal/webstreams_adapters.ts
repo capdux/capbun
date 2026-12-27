@@ -34,7 +34,13 @@ const constants_zlib = $processBindingConstants.zlib;
 function tryTransferToNativeReadable(stream, options) {
   const ptr = stream.$bunNativePtr;
   // $streamReadable == 4 (see src/codegen/replacements.ts)
-  if (!ptr || ptr === -1 || getReadableStreamState(stream) !== 4 || stream.locked || isReadableStreamDisturbed(stream)) {
+  if (
+    !ptr ||
+    ptr === -1 ||
+    getReadableStreamState(stream) !== 4 ||
+    stream.locked ||
+    isReadableStreamDisturbed(stream)
+  ) {
     return undefined;
   }
   return require("internal/streams/native-readable").constructNativeReadable(stream, options);
@@ -94,6 +100,12 @@ class ReadableFromWeb extends Readable {
     var stream = this.#stream,
       reader = this.#reader;
     if (stream) {
+      if (stream.locked && !this.#reader) {
+        this.#stream = undefined;
+        this.#closed = true;
+        this.push(null);
+        return;
+      }
       reader = this.#reader = stream.getReader();
       this.#stream = undefined;
     } else if (this.#drainPending()) {
@@ -130,6 +142,10 @@ class ReadableFromWeb extends Readable {
       var stream = this.#stream;
       if (stream) {
         this.#stream = undefined;
+        if (stream.locked) {
+          done();
+          return;
+        }
         PromisePrototypeThen.$call(stream.cancel(error), done, done);
         return;
       }
@@ -252,7 +268,10 @@ function newWritableStreamFromStreamWritable(streamWritable) {
       },
 
       write(chunk) {
-        if (!streamWritable.writableObjectMode && (chunk instanceof ArrayBuffer || chunk instanceof SharedArrayBuffer)) {
+        if (
+          !streamWritable.writableObjectMode &&
+          (chunk instanceof ArrayBuffer || chunk instanceof SharedArrayBuffer)
+        ) {
           chunk = new Uint8Array(chunk);
         }
         const drainBefore = drainCount;

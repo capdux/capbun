@@ -282,7 +282,6 @@ pub fn CompressionStream(comptime T: type): type {
                 const in_buf = arguments[1].asArrayBuffer(globalThis) ?? {
                     return globalThis.ERR(.INVALID_ARG_TYPE, "The \"in\" argument must be a TypedArray or DataView", .{}).throw();
                 };
-                checkNotResizable(in_buf, arguments[1], globalThis, false)?;
                 in_off = arguments[2].toU32();
                 in_len = arguments[3].toU32();
                 if (in_buf.byte_len < @as(usize, in_off) + @as(usize, in_len)) {

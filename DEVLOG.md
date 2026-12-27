@@ -3303,3 +3303,5 @@
 - **Wave 166**: `html_rewriter.cp` 延迟 `in_input_write` 期间的 `sink.destroy()` 根治 `Sink.zig:301` UAF；`RequestContext.cp` 为 `204/304` `cancelUnreadBody` 加 `DerefGuard` 与 `isAbortedOrEnded()`；`ipc.cp` 将 `teardownForReconnect` 迁至 `onAckNack`/序列化失败分支。
 
 - **Wave 167**: `RequestContext.cp` 在 `onWritablePipe`/`detachResponse` 补齐 `clearOnWritable` UAF 守卫；`NodeHTTPResponse.cp` 对齐 `NodeHTTPResponse_.zig`；`PackageInstaller.cp`/`Installer.cp` 重置重试状态；`CryptoGenRsaKeyPair.cpp` 与 `JSCipher.cpp` 补齐 `ERR_INVALID_ARG_VALUE` 与 `return {}`。
+
+- **Wave 168**: `ReadableFromWeb` 检查 `stream.locked`；`http.cp` `.sendfile` `BrokenPipe` 仅结束请求体发送；`node_zlib_binding.cp` `writeSync` 放行 resizable ArrayBuffer；`JSX509Certificate.cpp` 统一返回 `"Invalid name"`。
