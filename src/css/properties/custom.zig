@@ -776,6 +776,14 @@ const raw = input.sliceFrom(state.position);
                     continue;
                 }
 },
+.percentage => |p| {
+const raw = input.sliceFrom(state.position);
+                const prev_is_non_ws = ((tokens.items.len > 0) and (!tokens.items[@as(usize, @intCast((tokens.items.len - 1)))].isWhitespace()));
+                if (numericTokenNeedsRaw(raw, (p.unit_value * 100.0), prev_is_non_ws, input.input.tokenizer.nextByte())) {
+                    _ = (tokens.append(input.allocator(), TokenOrValue{ .raw = raw })) catch unreachable;
+                    continue;
+                }
+},
 .dimension => |dim| {
 const raw = input.sliceFrom(state.position);
                 const prev_is_non_ws = ((tokens.items.len > 0) and (!tokens.items[@as(usize, @intCast((tokens.items.len - 1)))].isWhitespace()));
@@ -1692,7 +1700,7 @@ pub const CustomPropertyName = union(enum) {
 pub fn toCss(self: CustomPropertyName, dest: *Printer) PrintErr!void {
             return (switch (self) {
 .custom => |custom| try custom.toCss(dest),
-.unknown => |unknown| (blk_catch_23: { break :blk_catch_23 ((css.serializer.serializeIdentifier(unknown.v, dest)) catch |__ce_23| { _ = &__ce_23; return dest.addFmtError(); }); }),
+.unknown => |unknown| (blk_catch_24: { break :blk_catch_24 ((css.serializer.serializeIdentifier(unknown.v, dest)) catch |__ce_24| { _ = &__ce_24; return dest.addFmtError(); }); }),
 });
     }
 

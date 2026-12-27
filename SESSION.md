@@ -2728,3 +2728,9 @@
 - **主智能体回应**：依据 `test/stats.db` 实时汇总：`PASS = 2,001`（41.40% / 可执行 2,374 个的 84.29%）；未通过 **2,832** 个（`FAIL = 202`、`TIMEOUT = 171`、`FROZEN_WEBKIT = 1,837`、`FROZEN_UNIMPLEMENTED = 464`、`FROZEN_DEP = 150`、`FROZEN_ENV = 8`）。
 - **Wave 99 +1 完整 PASS**：`test/js/node/zlib/zlib-golden/zlib-rules-inflate.test.ts`（**153 pass, 0 fail, 3,093 expect()**, 16.14s）；`src/runtime/api/BunObject.cp` 规范化 `windowBits`（`-15..-8` → `-15`、`24..31` → `31`），同时保留无效 `17`/`23` 报错。
 - **排雷结果**：20 个原误报 `ENOENT reading "bun:internal-for-testing"` 的用例在 Debug 下重测全部解除该误报（更新为 4 `FAIL` / 14 `TIMEOUT` / 1 `CRASH` 记入 `FAIL`）；`FormData-multipart-serialization` 改动 `Blob.cp:485` 回归 `blob.test.ts`（164/0 → 158p/6f）已立即回滚并复验恢复 164/0。
+
+### 2026-12-27 14:44 | Wave 101 验收 +2 完整 PASS（`PASS = 2,003 / 4,833`, `FAIL = 200`） & AOT 解冻说明
+- **用户提问**：`"FROZEN_WEBKIT（主要为 test/aot/，待 AOT 前端 load/bind/lower/link 接线打通）：1,837 个" 这个还没解冻吗? AOT 不是接线打通了吗`
+- **主智能体回应**：如实说明已打通的是 AOT 后端桥接与 41 段 wire 往返通道（`bun-debug build --compile --aot` 退出 0），但目前 `image=0B`（`load/bind/lower/link` 4 阶段尚未统一、`lower_stage.cp:719` 返回空 `LoweredFile.init()`），故 1,837 个 `test/aot/` 仍需等待 Phase 2C 打通 `image > 0B` 后再解冻。
+- **+2 完整 PASS**：`test/js/bun/dns/dns-prefetch.test.ts`（**8 pass, 0 fail, 44 expect()**, 8.92s）、`test/regression/issue/21907.test.ts`（**1 pass, 0 fail, 1 snapshot, 4 expect()**, 4.70s）。
+- **推进**：`test/js/bun/util/inspect-error.test.js` 48p/4f → **49 pass, 3 fail**。

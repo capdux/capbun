@@ -3998,3 +3998,7 @@
 ## Wave 99 (2026-12-27) — `PASS = 2,001 / 4,833` (`FAIL = 202`, `TIMEOUT = 171`)
 - **Zlib windowBits**：`src/runtime/api/BunObject.{cp,zig}`（`JSZlib.gunzipOrInflateSync` 规范化 `-15..-8` → `-15`、`24..31` → `31`）。
 - **数据与文档**：`test/stats.db`（新增 `zlib-rules-inflate.test.ts` 153/0 PASS，更新 18 个 `bun:internal-for-testing` Debug 实测状态）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 101 (2026-12-27) — `PASS = 2,003 / 4,833` (`FAIL = 200`)
+- **DNS / CSS / Stack / c-ares**：`packages/bun-usockets/src/context.c`、`src/css/properties/custom.{cp,zig}`、`src/jsc/bindings/ZigException.cpp`、`src/runtime/dns_jsc/cares_jsc.{cp,zig}`。
+- **数据与文档**：`test/stats.db`（新增 `dns-prefetch.test.ts` 8/0 与 `21907.test.ts` 1/0 PASS，`inspect-error.test.js` 49p/3f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

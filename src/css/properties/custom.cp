@@ -705,6 +705,17 @@ pub struct TokenList {
                         continue;
                     }
                 },
+                .percentage => |p| {
+                    const raw = input.sliceFrom(state.position);
+                    const prev_is_non_ws = tokens.items.len > 0 && !tokens.items[tokens.items.len - 1].isWhitespace();
+                    if (numericTokenNeedsRaw(raw, p.unit_value * 100.0, prev_is_non_ws, input.input.tokenizer.nextByte())) {
+                        tokens.append(
+                            input.allocator(),
+                            TokenOrValue{ raw: raw },
+                        ) catch unreachable;
+                        continue;
+                    }
+                },
                 .dimension => |dim| {
                     const raw = input.sliceFrom(state.position);
                     const prev_is_non_ws = tokens.items.len > 0 && !tokens.items[tokens.items.len - 1].isWhitespace();

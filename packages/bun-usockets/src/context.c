@@ -637,20 +637,7 @@ void *us_socket_group_connect(struct us_socket_group_t *group, unsigned char kin
     }
 
     struct addrinfo_request *ai_req;
-    if (Bun__addrinfo_get(loop, host, (uint16_t)port, &ai_req) == 0) {
-        struct addrinfo_result *result = Bun__addrinfo_getRequestResult(ai_req);
-        if (!result->error) {
-            struct addrinfo_result_entry *entries = result->entries;
-            if (entries && entries->info.ai_next == NULL) {
-                struct sockaddr_storage a;
-                init_addr_with_port(&entries->info, port, &a);
-                *has_dns_resolved = 1;
-                struct us_socket_t *s = us_socket_group_connect_resolved_dns(group, kind, ssl_ctx, &a, options, socket_ext_size);
-                Bun__addrinfo_freeRequest(ai_req, s == NULL);
-                return s;
-            }
-        }
-    }
+    (void)Bun__addrinfo_get(loop, host, (uint16_t)port, &ai_req);
 
     /* CodeRabbit: us_calloc is mimalloc, which aborts on OOM (matches the
      * other 13 unchecked allocations in this library). A NULL-check here would

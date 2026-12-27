@@ -416,7 +416,7 @@ public:
 
         StringView functionName = hasFunctionName ? line.substring(0, openingParentheses - 1) : StringView();
 
-        if (functionName == "global code"_s) {
+        if (!hasFunctionName || functionName == "global code"_s) {
             functionName = StringView();
             frame.isGlobalCode = true;
         }

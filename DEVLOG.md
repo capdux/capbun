@@ -3082,3 +3082,6 @@
 ### Wave 99 (2026-12-27): `zlib-rules-inflate` 153/0 全绿（`PASS = 2,001`）
 - **关键修复**：`BunObject.cp:2049` 在 `JSZlib.gunzipOrInflateSync` 中将 raw deflate（`-15..-8`）规范化为 `-15`、gzip（`24..31`）规范化为 `31`（保留 `17`/`23` 为无效参数），解决输出缓冲区中途扩容触发 512B 窗口限制导致的 `invalid distance too far back`。
 - **归因排查**：确认 `runtime-transpiler` 末尾 1 项与 `vm-proxy-in-global-prototype` 均为预编译 WebKit/JSC 行为；`macros-beside-tests` 缺未接线的 `expect.getState`；`Blob.cp:485` 尝试改动会导致 `blob.test.ts` 回退故立即回滚。
+
+### Wave 101 (2026-12-27): DNS Prefetch + CSS 大数百分比全绿（`PASS = 2,003`）
+- **关键修复**：`packages/bun-usockets/src/context.c:639` 移除单地址缓存命中提前 `freeRequest` 的捷径，使异步 `ECONNREFUSED` 正确上报 `err=1` 驱逐缓存（`dns-prefetch.test.ts` 8/0）；`src/css/properties/custom.cp` 为 `.percentage` 补上 `numericTokenNeedsRaw`（`21907.test.ts` 1/0）；`ZigException.cpp:419` 补 `!hasFunctionName` 修复括号目录栈帧格式；`cares_jsc.cp:606` 修正 `.EBADNAME => "DNS_EBADNAME"`。
