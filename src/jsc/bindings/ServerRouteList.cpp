@@ -181,7 +181,7 @@ Structure* ServerRouteList::structureForParamsObject(JSC::VM& vm, JSC::JSGlobalO
         bool canHaveShape = identifiers.size() < JSC::JSFinalObject::maxInlineCapacity;
         if (canHaveShape) {
             for (size_t i = 0; i < identifiers.size() && canHaveShape; i++) {
-                if (parseIndex(identifiers[i])) {
+                if (identifiers[i].isEmpty() || parseIndex(identifiers[i])) {
                     canHaveShape = false;
                     break;
                 }
@@ -255,6 +255,8 @@ JSObject* ServerRouteList::paramsObjectForRoute(JSC::VM& vm, JSC::JSGlobalObject
         }
     } else {
         for (size_t i = 0; i < identifierCount; i++) {
+            if (identifiers[i].isEmpty())
+                continue;
             object->putDirectMayBeIndex(globalObject, identifiers[i], args.at(i));
         }
     }

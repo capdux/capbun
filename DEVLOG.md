@@ -3322,3 +3322,7 @@
 ### Wave 172 技术要点
 - `x509.test.ts` legacy `infoAccess`：直接遍历 `AUTHORITY_INFO_ACCESS` 读取原始 `ASN1_IA5STRING` 字节拼装 `"<method> - <type>"` 数组，避免反解析 `SafeX509InfoAccessPrint` 转义文本。
 - `zlib-handle-bounds-check.test.ts` 收敛至 `119/2`，仅余 `zstd broke its pledge` 与 `write() treats a detached output as empty`。
+
+### Wave 173 技术要点
+- `query-with-a-slash.test.ts` 的 `bun build --compile` 在 Debug ASan 下耗时 ~17s，原 12s 超时导致误判 FAIL，放宽至 35s 后直接 PASS，全文件收敛至 `20/1`。
+- `bun-serve-routes.test.ts` `/*` fallback：去掉 `ServerConfig.cp` 旧 `isDigit`/`duped_route_names` 检查后，所有新 `:` 命名语义测试全绿。

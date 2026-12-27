@@ -668,42 +668,8 @@ pub fn getUsocketsOptions(self: ServerConfig) i32 {
 }
 
 pub fn validateRouteName(global: *jsc.JSGlobalObject, path: []const u8) !void {
+        _ = &global;
         _ = bun.debugAssert(((path.len > 0) and (path[0] == 47)));
-        var segment_start: usize = 0;
-        _ = &segment_start;
-        var duped_route_names = bun.StringHashMap(void).init(bun.default_allocator);
-        _ = &duped_route_names;
-        var _guard_route_names = DeinitGuard(@TypeOf(duped_route_names)){ .ptr = (blk_u_10: {
-        break :blk_u_10 (&duped_route_names);
-
-}) };
-        _ = &_guard_route_names;
-        var ___guard_route_names_moved = false; _ = &___guard_route_names_moved;
-        defer if (!___guard_route_names_moved) { ___guard_route_names_moved = true; const __T = @TypeOf(_guard_route_names); if (@typeInfo(__T) == .optional) { if (_guard_route_names) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_route_names.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_route_names; _drop_val.__cp_deinit(); } };
-        while ((segment_start <= path.len)) {
-            var segment_end: usize = path.len;
-            _ = &segment_end;
-            if (strings.indexOfChar(path[segment_start..], 47)) |rel| {
-                _ = &rel;
-                segment_end = (segment_start + rel);
-            }
-            const seg = path[segment_start..segment_end];
-            if (((seg.len > 0) and (seg[0] == 58))) {
-                const last_colon = ((strings.lastIndexOfChar(seg, 58)) orelse (0));
-                const route_name = seg[(last_colon + 1)..];
-                if (((route_name.len > 0) and std.ascii.isDigit(route_name[0]))) {
-                    return global.throwTODO("Route parameter names cannot start with a number.\n\nIf you run into this, please file an issue and we will add support for it.");
-                }
-                const entry = bun.handleOom(duped_route_names.getOrPut(route_name));
-                if (entry.found_existing) {
-                    return global.throwTODO("Support for duplicate route parameter names is not yet implemented.\n\nIf you run into this, please file an issue and we will add support for it.");
-                }
-            }
-            if ((segment_end == path.len)) {
-                break;
-            }
-            segment_start = (segment_end + 1);
-        }
 }
 
 pub fn getRoutesObject(global: *jsc.JSGlobalObject, arg: jsc.JSValue) bun.JSError!?jsc.JSValue {
@@ -813,8 +779,8 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
                 args.had_routes_object = true;
                 var iter = try jsc.JSPropertyIterator(.{ .skip_empty_name = true, .include_value = true }).init(global, static_obj);
                 _ = &iter;
-                var _guard_iter = DeinitGuard(@TypeOf(iter)){ .ptr = (blk_u_11: {
-                break :blk_u_11 (&iter);
+                var _guard_iter = DeinitGuard(@TypeOf(iter)){ .ptr = (blk_u_10: {
+                break :blk_u_10 (&iter);
 
 }) };
                 _ = &_guard_iter;
@@ -827,8 +793,8 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
                 _ = &_guard_init_ctx;
                 var ___guard_init_ctx_moved = false; _ = &___guard_init_ctx_moved;
                 defer if (!___guard_init_ctx_moved) { ___guard_init_ctx_moved = true; const __T = @TypeOf(_guard_init_ctx); if (@typeInfo(__T) == .optional) { if (_guard_init_ctx) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_init_ctx.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_init_ctx; _drop_val.__cp_deinit(); } };
-                var _guard_dedupe_map = DeinitGuard(@TypeOf(init_ctx.dedupe_html_bundle_map)){ .ptr = (blk_u_12: {
-                break :blk_u_12 (&init_ctx.dedupe_html_bundle_map);
+                var _guard_dedupe_map = DeinitGuard(@TypeOf(init_ctx.dedupe_html_bundle_map)){ .ptr = (blk_u_11: {
+                break :blk_u_11 (&init_ctx.dedupe_html_bundle_map);
 
 }) };
                 _ = &_guard_dedupe_map;
@@ -836,8 +802,8 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
                 defer if (!___guard_dedupe_map_moved) { ___guard_dedupe_map_moved = true; const __T = @TypeOf(_guard_dedupe_map); if (@typeInfo(__T) == .optional) { if (_guard_dedupe_map) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_dedupe_map.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_dedupe_map; _drop_val.__cp_deinit(); } };
                 var framework_router_list = std.array_list.Managed(bun.bake.FrameworkRouter.Type).init(bun.default_allocator);
                 _ = &framework_router_list;
-                var _guard_fw_router = ErrDeinitGuard(@TypeOf(framework_router_list)){ .ptr = (blk_u_13: {
-                break :blk_u_13 (&framework_router_list);
+                var _guard_fw_router = ErrDeinitGuard(@TypeOf(framework_router_list)){ .ptr = (blk_u_12: {
+                break :blk_u_12 (&framework_router_list);
 
 }) };
                 _ = &_guard_fw_router;
@@ -1030,8 +996,8 @@ else => {
                 var sliced = try baseURI.toSlice(global, bun.default_allocator);
                 _ = &sliced;
                 if ((sliced.len > 0)) {
-                    var _guard_sliced = DeinitGuard(@TypeOf(sliced)){ .ptr = (blk_u_14: {
-                    break :blk_u_14 (&sliced);
+                    var _guard_sliced = DeinitGuard(@TypeOf(sliced)){ .ptr = (blk_u_13: {
+                    break :blk_u_13 (&sliced);
 
 }) };
                     _ = &_guard_sliced;
@@ -1051,8 +1017,8 @@ else => {
             if ((host_2 != null)) {
                 var host = host_2.?;
                 _ = &host;
-                var _guard_host = DerefGuard(bun.String){ .ptr = (blk_u_15: {
-                break :blk_u_15 (&host);
+                var _guard_host = DerefGuard(bun.String){ .ptr = (blk_u_14: {
+                break :blk_u_14 (&host);
 
 }) };
                 _ = &_guard_host;
@@ -1060,8 +1026,8 @@ else => {
                 defer if (!___guard_host_moved) { ___guard_host_moved = true; const __T = @TypeOf(_guard_host); if (@typeInfo(__T) == .optional) { if (_guard_host) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_host.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_host; _drop_val.__cp_deinit(); } };
                 var host_str = host.toUTF8(bun.default_allocator);
                 _ = &host_str;
-                var _guard_host_str = DeinitGuard(@TypeOf(host_str)){ .ptr = (blk_u_16: {
-                break :blk_u_16 (&host_str);
+                var _guard_host_str = DeinitGuard(@TypeOf(host_str)){ .ptr = (blk_u_15: {
+                break :blk_u_15 (&host_str);
 
 }) };
                 _ = &_guard_host_str;
@@ -1080,8 +1046,8 @@ else => {
             if ((unix_opt != null)) {
                 var unix = unix_opt.?;
                 _ = &unix;
-                var _guard_unix = DerefGuard(bun.String){ .ptr = (blk_u_17: {
-                break :blk_u_17 (&unix);
+                var _guard_unix = DerefGuard(bun.String){ .ptr = (blk_u_16: {
+                break :blk_u_16 (&unix);
 
 }) };
                 _ = &_guard_unix;
@@ -1089,8 +1055,8 @@ else => {
                 defer if (!___guard_unix_moved) { ___guard_unix_moved = true; const __T = @TypeOf(_guard_unix); if (@typeInfo(__T) == .optional) { if (_guard_unix) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_unix.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_unix; _drop_val.__cp_deinit(); } };
                 var unix_str = unix.toUTF8(bun.default_allocator);
                 _ = &unix_str;
-                var _guard_unix_str = DeinitGuard(@TypeOf(unix_str)){ .ptr = (blk_u_18: {
-                break :blk_u_18 (&unix_str);
+                var _guard_unix_str = DeinitGuard(@TypeOf(unix_str)){ .ptr = (blk_u_17: {
+                break :blk_u_17 (&unix_str);
 
 }) };
                 _ = &_guard_unix_str;
@@ -1238,8 +1204,8 @@ else => {
                                             has_sn = (sn[0] != 0);
                                         }
                                         if ((!has_sn)) {
-                                            var _guard_sni_ssl = DeinitGuard(SSLConfig){ .ptr = (blk_u_19: {
-                                            break :blk_u_19 (&ssl_config);
+                                            var _guard_sni_ssl = DeinitGuard(SSLConfig){ .ptr = (blk_u_18: {
+                                            break :blk_u_18 (&ssl_config);
 
 }) };
                                             _ = &_guard_sni_ssl;
@@ -1386,8 +1352,8 @@ pub fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) void 
         if ((s.len == 0)) {
             return;
         }
-        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_20: {
-        break :blk_u_20 @constCast(s);
+        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_19: {
+        break :blk_u_19 @constCast(s);
 
 }));
         _ = &list;
@@ -1395,8 +1361,8 @@ pub fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) void 
 }
 
 pub fn freeSliceZ(alloc: std.mem.Allocator, s: [:0]const u8) void {
-        var raw: []u8 = (blk_u_21: {
-        break :blk_u_21 @constCast(s.ptr[0..(s.len + 1)]);
+        var raw: []u8 = (blk_u_20: {
+        break :blk_u_20 @constCast(s.ptr[0..(s.len + 1)]);
 
 });
         _ = &raw;

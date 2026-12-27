@@ -3103,3 +3103,8 @@
 - 单次合并编译（`1.5.0-debug`，1m18s）并完成 2 套件验收：
   - **`test/js/node/crypto/x509.test.ts`**: `38/24` → `58/4` → **`PASS 62/0`（5.3s，`PASS` 增至 2,234）**。
   - **`test/js/node/zlib/zlib-handle-bounds-check.test.ts`**: `94/27` → `106/15` → **`119/2`（累计 +25 PASS / -25 FAIL，仅剩 2 项）**。
+
+## Wave 173 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m7s）并完成 2 套件验收：
+  - `test/js/bun/resolve/query-with-a-slash.test.ts`: `3/18` → `19/2` → **`20/1`**（`bun build --compile` 放宽超时后 PASS，仅余 `what a plugin and an error call the importer`）。
+  - `test/js/bun/http/bun-serve-routes.test.ts`: `72/20` → **`74/18`**（`ServerRouteList.cpp` 空名跳过、`:a:0` 数组索引及重名参数覆盖全部 PASS，`/*` 缺口进一步收敛）。

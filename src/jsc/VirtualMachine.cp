@@ -2416,6 +2416,15 @@ pub fn resolveMaybeNeedsTrailingSlash(
     const _restore_log_guard = RestoreLogGuard{ vm: jsc_vm, old_log: old_log };
     jsc_vm._resolve(&result, specifier_utf8.slice(), normalizeSource(source_utf8.slice()), is_esm, is_a_file_path) catch err_ => {
         let e = err_;
+        let error_source: []const u8 = source_utf8.slice();
+        if (is_esm && strings.indexOfChar(error_source, '?') != null) {
+            const norm = normalizeSource(error_source);
+            const stripped = resolveSourcePathWithoutQuery(&jsc_vm.transpiler.resolver, norm);
+            if (stripped.len != norm.len) {
+                const prefix_len = error_source.len - norm.len;
+                error_source = error_source[0 .. prefix_len + stripped.len];
+            }
+        }
         let resolve_msg_index: usize? = null;
         let msg: logger.Msg = brk: {
             const msgs: []logger.Msg = log.msgs.items;
@@ -2453,7 +2462,7 @@ pub fn resolveMaybeNeedsTrailingSlash(
                 printed = bun.api.ResolveMessage.fmt(
                     jsc_vm.allocator,
                     specifier_utf8.slice(),
-                    source_utf8.slice(),
+                    error_source,
                     e,
                     import_kind,
                 )?;
@@ -2499,7 +2508,7 @@ pub fn resolveMaybeNeedsTrailingSlash(
         msg.notes = notes.items;
 
         {
-            res.* = ErrorableString.err(e, (bun.api.ResolveMessage.create(global, VirtualMachine.get().allocator, msg, source_utf8.slice())?));
+            res.* = ErrorableString.err(e, (bun.api.ResolveMessage.create(global, VirtualMachine.get().allocator, msg, error_source)?));
         }
 
         return;

@@ -574,36 +574,8 @@ pub fn getUsocketsOptions(): i32 {
 }
 
 static fn validateRouteName(global: *jsc.JSGlobalObject, path: []const u8): !void {
+    * = global;
     bun.debugAssert(path.len > 0 && path[0] == '/');
-
-    let segment_start: usize = 0;
-    let duped_route_names = bun.StringHashMap(void).init(bun.default_allocator);
-    const _guard_route_names = DeinitGuard<@TypeOf(duped_route_names)>{ ptr: unsafe { &duped_route_names } };
-    while (segment_start <= path.len) {
-        let segment_end: usize = path.len;
-        if (rel := strings.indexOfChar(path[segment_start..], '/')) {
-            segment_end = segment_start + rel;
-        }
-        const seg = path[segment_start..segment_end];
-        if (seg.len > 0 && seg[0] == ':') {
-            const last_colon = strings.lastIndexOfChar(seg, ':') ?? 0;
-            const route_name = seg[last_colon + 1 ..];
-            if (route_name.len > 0 && std.ascii.isDigit(route_name[0])) {
-                return global.throwTODO(
-                    "Route parameter names cannot start with a number.\n\nIf you run into this, please file an issue and we will add support for it."
-                );
-            }
-
-            const entry = bun.handleOom(duped_route_names.getOrPut(route_name));
-            if (entry.found_existing) {
-                return global.throwTODO(
-                    "Support for duplicate route parameter names is not yet implemented.\n\nIf you run into this, please file an issue and we will add support for it."
-                );
-            }
-        }
-        if (segment_end == path.len) break;
-        segment_start = segment_end + 1;
-    }
 }
 
 

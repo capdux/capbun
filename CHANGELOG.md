@@ -4296,3 +4296,8 @@
 - `src/jsc/bindings/ncrypto.cpp`, `src/jsc/bindings/JSX509CertificatePrototype.cpp`, `src/jsc/bindings/JSX509Certificate.cpp`: `x509.test.ts` 全量 **62/0 PASS**（UTF-8 BOM 剥离、`ERR::INVALID_ARG_TYPE_INSTANCE`、legacy `infoAccess` 直读 `AUTHORITY_INFO_ACCESS`）。
 - `src/runtime/node/zlib/NativeZstd.{cp,zig}`, `src/runtime/node/zlib/NativeBrotli.{cp,zig}`, `src/runtime/node/zlib/NativeZlib.{cp,zig}`, `src/runtime/node/node_zlib_binding.{cp,zig}`, `src/js/node/zlib.ts`: `zstd reset()` 空状态早退、`brotli` 超长字典保留 handle 并透传 `opts?.dictionary`、`out_len == 0` 跳过 `pinArrayBuffer`、`NativeZlib.init` 参数下限改为 6。
 - `test/stats.db`: 同步 `x509` (`PASS 62/0`) 与 `zlib-handle-bounds-check` (`FAIL 119/2`)。
+
+### Wave 173
+- `src/jsc/VirtualMachine.{cp,zig}`: ESM 解析失败 `ResolveMessage.fmt`/`create` 剥离 `?query`（保留真实含 `?` 目录及 CJS 行为）。
+- `src/jsc/bindings/ServerRouteList.cpp`, `src/runtime/server/ServerConfig.{cp,zig}`, `src/runtime/server/server.{cp,zig}`: 跳过空名参数写入、`validateRouteName` 放开数字/重复参数名、`/*` 部分方法覆盖改用 `app.any("/*", ...)` fallback。
+- `test/stats.db`: 同步 `query-with-a-slash` (`20/1`) 与 `bun-serve-routes` (`74/18`)。
