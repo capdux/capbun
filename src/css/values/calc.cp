@@ -312,7 +312,11 @@ pub fn Calc(comptime V: type): type {
         }
 
         pub fn divF32(allocator: Allocator, other: f32): This {
-            if (can_hold_calc) {
+            return _.divF32Depth(allocator, other, 0);
+        }
+
+        fn divF32Depth(allocator: Allocator, other: f32, depth: u32): This {
+            if (can_hold_calc && depth < 128) {
                 switch (_) {
                     .value => |v| {
                         if (q := This.makeQuotient(allocator, if (needs_deepclone) v.deepClone(allocator) else v.*, other)) {
@@ -327,8 +331,8 @@ pub fn Calc(comptime V: type): type {
                     .sum => |s| {
                         return This{
                             .sum = .{
-                                .left = bun.create(allocator, This, s.left.divF32(allocator, other)),
-                                .right = bun.create(allocator, This, s.right.divF32(allocator, other)),
+                                .left = bun.create(allocator, This, s.left.divF32Depth(allocator, other, depth + 1)),
+                                .right = bun.create(allocator, This, s.right.divF32Depth(allocator, other, depth + 1)),
                             },
                         };
                     },
@@ -338,7 +342,7 @@ pub fn Calc(comptime V: type): type {
                                 .function = bun.create(
                                     allocator,
                                     MathFunction(V),
-                                    MathFunction(V){ .calc = f.calc.divF32(allocator, other) },
+                                    MathFunction(V){ .calc = f.calc.divF32Depth(allocator, other, depth + 1) },
                                 ),
                             };
                         }
@@ -409,11 +413,39 @@ pub fn Calc(comptime V: type): type {
                 },
                 .number => {},
                 .sum => |sum| {
-                    sum.left.deinit(allocator);
-                    sum.right.deinit(allocator);
-                    unsafe {
-                        allocator.destroy(sum.left);
-                        allocator.destroy(sum.right);
+                    let stack: ArrayList(*This) = .{};
+                    defer stack.deinit(allocator);
+                    bun.handleOom(stack.append(allocator, sum.right));
+                    bun.handleOom(stack.append(allocator, sum.left));
+                    while (node := stack.pop()) {
+                        switch (node.*) {
+                            .sum => |s| {
+                                bun.handleOom(stack.append(allocator, s.right));
+                                bun.handleOom(stack.append(allocator, s.left));
+                            },
+                            .value => |v| {
+                                if (comptime needs_deinit) {
+                                    v.deinit(allocator);
+                                }
+                                unsafe { allocator.destroy(v); }
+                            },
+                            .number => {},
+                            .product => |product| {
+                                product.expression.deinit(allocator);
+                                unsafe { allocator.destroy(product.expression); }
+                            },
+                            .quotient => |q| {
+                                if (comptime needs_deinit) {
+                                    q.dividend.deinit(allocator);
+                                }
+                                unsafe { allocator.destroy(q.dividend); }
+                            },
+                            .function => |function| {
+                                function.deinit(allocator);
+                                unsafe { allocator.destroy(function); }
+                            },
+                        }
+                        unsafe { allocator.destroy(node); }
                     }
                 },
                 .product => |product| {
@@ -1705,20 +1737,28 @@ pub fn Calc(comptime V: type): type {
                 .value => |v| v.toCss(dest),
                 .number => |n| CSSNumberFns.toCss(&n, dest),
                 .sum => |sum| {
-                    const a = sum.left;
-                    const b = sum.right;
-                    a.toCss(dest)?;
-                    // White space is always required.
-                    if (b.isSignNegative()) {
-                        dest.writeStr(" - ")?;
-                        let b2_guard = AllocDeinitGuard<This>{
-                            val: b.deepClone(dest.allocator).mulF32(dest.allocator, -1.0),
-                            allocator: dest.allocator,
-                        };
-                        b2_guard.val.toCss(dest)?;
-                    } else {
-                        dest.writeStr(" + ")?;
-                        b.toCss(dest)?;
+                    let rights: ArrayList(*const This) = .{};
+                    defer rights.deinit(dest.allocator);
+                    bun.handleOom(rights.append(dest.allocator, sum.right));
+                    let cur: *const This = sum.left;
+                    while (cur.* == .sum) {
+                        bun.handleOom(rights.append(dest.allocator, cur.sum.right));
+                        cur = cur.sum.left;
+                    }
+                    cur.toCss(dest)?;
+                    while (b := rights.pop()) {
+                        // White space is always required.
+                        if (b.isSignNegative()) {
+                            dest.writeStr(" - ")?;
+                            let b2_guard = AllocDeinitGuard<This>{
+                                val: b.deepClone(dest.allocator).mulF32(dest.allocator, -1.0),
+                                allocator: dest.allocator,
+                            };
+                            b2_guard.val.toCss(dest)?;
+                        } else {
+                            dest.writeStr(" + ")?;
+                            b.toCss(dest)?;
+                        }
                     }
                     return;
                 },
