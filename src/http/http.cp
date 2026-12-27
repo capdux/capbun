@@ -925,6 +925,7 @@ const host_header_hash = hashHeaderConst("Host");
 const accept_encoding_header_hash = hashHeaderConst("Accept-Encoding");
 const content_type_header_hash = hashHeaderConst("Content-Type");
 const content_encoding_header_hash = hashHeaderConst("Content-Encoding");
+const content_range_header_hash = hashHeaderConst("Content-Range");
 const location_header_hash = hashHeaderConst("Location");
 const last_modified_header_hash = hashHeaderConst("Last-Modified");
 const alt_svc_header_hash = hashHeaderConst("Alt-Svc");
@@ -1739,7 +1740,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     return;
                 }
                 const ctx = maybe_ctx.?;
-                if (!ctx.connect(_, getTlsHostname(&_, false), _.url.getPortAuto())) {
+                if (!ctx.connect(_, getTlsHostname(_, false), _.url.getPortAuto())) {
                     _.fail(error.ConnectionRefused);
                 }
                 return;
@@ -3228,6 +3229,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         ): ShouldContinue! {
             const is_connect_reply = _.flags.proxy_tunneling && _.proxy_tunnel == null;
             let location: string = "";
+            let content_range_value: string = "";
             let pretend_304 = false;
             let is_server_sent_events = false;
             let has_keep_alive_token = false;
@@ -3296,6 +3298,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             }
                         }
                     }
+                } else if (header_hash == content_range_header_hash) {
+                    content_range_value = header.value;
                 } else if (header_hash == transfer_encoding_header_hash) {
                     if (_.flags.proxy_tunneling && _.proxy_tunnel == null && response.status_code == 200) {
                         continue;
@@ -3369,6 +3373,23 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             if (pretend_304) {
                 response.status_code = 304;
+            }
+
+            if (response.status_code == 206 && !_.flags.disable_decompression && _.state.content_encoding_i < response.headers.list.len && content_range_value.len > 0) {
+                const trimmed = std.mem.trim(u8, content_range_value, " \t");
+                if (trimmed.len > 6 && strings.eqlCaseInsensitiveASCII(trimmed[0..6], "bytes ", true)) {
+                    const spec = std.mem.trim(u8, trimmed[6..], " \t");
+                    if (slash_i := std.mem.indexOfScalar(u8, spec, '/')) {
+                        if (dash_i := std.mem.indexOfScalar(u8, spec[0..slash_i], '-')) {
+                            const start = std.fmt.parseInt(u64, spec[0..dash_i], 10) catch 1;
+                            const end = std.fmt.parseInt(u64, spec[dash_i + 1 .. slash_i], 10) catch 0;
+                            const total = std.fmt.parseInt(u64, spec[slash_i + 1 ..], 10) catch 0;
+                            if (start == 0 && total > 0 && end < total && end + 1 == total) {
+                                response.status_code = 200;
+                            }
+                        }
+                    }
+                }
             }
 
             // According to RFC 7230 section 3.3.3:

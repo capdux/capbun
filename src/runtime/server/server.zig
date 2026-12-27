@@ -4414,21 +4414,26 @@ _ = ServerConfig.applyStaticRoute(any_server, ssl_enabled, self.app.?, _Ptrs.HTM
             if (star_methods_covered_by_user.eql(bun.http.Method.Set.initFull())) {
             } else {
                 if (((has_any_user_route_for_star_path or has_static_route_for_star_path) or has_dev_server_for_star_path)) {
-                    switch (self.config.onNodeHTTPRequest) {
+                    _ = star_methods_covered_by_user.toggleAll();
+                    var iter = star_methods_covered_by_user.iterator();
+                    _ = &iter;
+                    while (iter.next()) |method_to_cover| {
+                        switch (self.config.onNodeHTTPRequest) {
 .zero => {
 switch (self.config.onRequest) {
 .zero => {
-_ = app.any("/*", self, on404);
+_ = app.method(method_to_cover, "/*", self, on404);
 },
 else => {
-_ = app.any("/*", self, onRequest);
+_ = app.method(method_to_cover, "/*", self, onRequest);
 },
 }
 },
 else => {
-_ = app.any("/*", self, onNodeHTTPRequest);
+_ = app.method(method_to_cover, "/*", self, onNodeHTTPRequest);
 },
 }
+                    }
                 } else {
                     switch (self.config.onNodeHTTPRequest) {
 .zero => {
@@ -4453,10 +4458,17 @@ _ = app.any("/*", self, onNodeHTTPRequest);
                     if (h3_star_covered.eql(bun.http.Method.Set.initFull())) {
                     } else {
                         if ((has_any_user_route_for_star_path or has_static_route_for_star_path)) {
-                            if ((self.config.onRequest != .zero)) {
-                                _ = h3_app.any("/*", self, onH3Request);
-                            } else {
-                                _ = h3_app.any("/*", self, onH3404);
+                            var uncovered = h3_star_covered;
+                            _ = &uncovered;
+                            _ = uncovered.toggleAll();
+                            var iter = uncovered.iterator();
+                            _ = &iter;
+                            while (iter.next()) |m| {
+                                if ((self.config.onRequest != .zero)) {
+                                    _ = h3_app.method(m, "/*", self, onH3Request);
+                                } else {
+                                    _ = h3_app.method(m, "/*", self, onH3404);
+                                }
                             }
                         } else {
                             if ((self.config.onRequest != .zero)) {

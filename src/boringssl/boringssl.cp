@@ -272,6 +272,11 @@ pub fn checkX509ServerIdentity(x509: *boring.X509, hostname: string): bool {
     return false;
 }
 
+export fn Bun__checkX509ServerIdentity(x509: *boring.X509, host: [*]const u8, len: usize): c_int {
+    const host_slice = unsafe { host[0..len] };
+    return if (checkX509ServerIdentity(x509, host_slice)) @as(c_int, 1) else @as(c_int, 0);
+}
+
 pub fn checkServerIdentity(
     ssl_ptr: *boring.SSL,
     hostname: string,

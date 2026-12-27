@@ -544,6 +544,14 @@ else => {
         return false;
 }
 
+pub export fn Bun__checkX509ServerIdentity(x509: *boring.X509, host: [*]const u8, len: usize) c_int {
+        const host_slice = (blk_u_11: {
+        break :blk_u_11 host[0..len];
+
+});
+        return (if (checkX509ServerIdentity(x509, host_slice)) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(c_int, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(1)) else cp_cast_int(c_int, 1)) else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(c_int, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(0)) else cp_cast_int(c_int, 0)));
+}
+
 pub fn checkServerIdentity(ssl_ptr: *boring.SSL, hostname: []const u8) bool {
         if (boring.SSL_get_peer_cert_chain(ssl_ptr)) |cert_chain| {
             _ = &cert_chain;
@@ -637,8 +645,8 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: []const
                 {
                     var i: i32 = 0;
                     _ = &i;
-                    const __end_14 = count;
-                    while (i < __end_14) : (i += 1) {
+                    const __end_15 = count;
+                    while (i < __end_15) : (i += 1) {
                         const name = ((boring.sk_GENERAL_NAME_value(names, (if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)))) orelse continue);
                         if ((name.name_type != .GEN_IPADD)) {
                             continue;
@@ -662,8 +670,8 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: []const
             {
                 var i: i32 = 0;
                 _ = &i;
-                const __end_15 = count;
-                while (i < __end_15) : (i += 1) {
+                const __end_16 = count;
+                while (i < __end_16) : (i += 1) {
                     const name = ((boring.sk_GENERAL_NAME_value(names, (if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)))) orelse continue);
                     if ((name.name_type == .GEN_DNS)) {
                         has_id = true;
@@ -686,8 +694,8 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: []const
                 {
                     var i: i32 = 0;
                     _ = &i;
-                    const __end_16 = count;
-                    while (i < __end_16) : (i += 1) {
+                    const __end_17 = count;
+                    while (i < __end_17) : (i += 1) {
                         const name = ((boring.sk_GENERAL_NAME_value(names, (if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)))) orelse continue);
                         if (((name.name_type == .GEN_DNS) or (name.name_type == .GEN_URI))) {
                             if ((!first)) {
@@ -695,8 +703,8 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: []const
                             }
                             first = false;
                             const s = (if ((name.name_type == .GEN_DNS)) name.d.dNSName else name.d.uniformResourceIdentifier);
-                            const alt_str = (blk_u_17: {
-                            break :blk_u_17 s.data[0..@as(usize, @intCast(@max(s.length, 0)))];
+                            const alt_str = (blk_u_18: {
+                            break :blk_u_18 s.data[0..@as(usize, @intCast(@max(s.length, 0)))];
 
 });
                             _ = try writeEscapedAltName(out, (if ((name.name_type == .GEN_DNS)) "DNS" else "URI"), alt_str);
@@ -710,8 +718,8 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: []const
                                     _ = try out.appendSlice(", ");
                                 }
                                 first = false;
-                                const oct = (blk_u_18: {
-                                break :blk_u_18 name.d.ip.data[0..ip_len];
+                                const oct = (blk_u_19: {
+                                break :blk_u_19 name.d.ip.data[0..ip_len];
 
 });
                                 if ((ip_len == 4)) {
@@ -721,8 +729,8 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: []const
                                     {
                                         var g: i32 = 0;
                                         _ = &g;
-                                        const __end_19 = 8;
-                                        while (g < __end_19) : (g += 1) {
+                                        const __end_20 = 8;
+                                        while (g < __end_20) : (g += 1) {
                                             if ((g > 0)) {
                                                 _ = try out.append(58);
                                             }
@@ -747,8 +755,8 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: []const
             const entry = (if ((entry_idx >= 0)) boring.X509_NAME_get_entry(subject, entry_idx) else null);
             const data = (if ((entry != null)) boring.X509_NAME_ENTRY_get_data(entry.?) else null);
             if ((((data != null) and (boring.ASN1_STRING_get0_data(data.?) != null)) and (boring.ASN1_STRING_length(data.?) > 0))) {
-                _ = try writer.print("Host: {s}. is not cert's CN: {s}", .{ hostname, (blk_u_20: {
-                break :blk_u_20 boring.ASN1_STRING_get0_data(data.?)[0..@as(usize, @intCast(boring.ASN1_STRING_length(data.?)))];
+                _ = try writer.print("Host: {s}. is not cert's CN: {s}", .{ hostname, (blk_u_21: {
+                break :blk_u_21 boring.ASN1_STRING_get0_data(data.?)[0..@as(usize, @intCast(boring.ASN1_STRING_length(data.?)))];
 
 }) });
                 return;

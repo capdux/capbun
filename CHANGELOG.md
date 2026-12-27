@@ -4322,3 +4322,7 @@
 - `src/runtime/server/RequestContext.{cp,zig}`, `src/runtime/server/StaticRoute.{cp,zig}`, `src/runtime/api/html_rewriter.{cp,zig}`: `contentEncodingMatchesDecoded` 逗号切分兼容 `x-gzip`/`identity`、`HTMLRewriter.transform()` 透传 `decoded_content_encoding`、`doRenderHeadResponse` 已剥离 CE 时跳过编码后 `content-length`（`bun-serve-headers` **`44/13`**）。
 - `src/http/http.{cp,zig}`, `src/jsc/bindings/bindings.cpp`, `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`: 修复 `pool_bypass` 反转条件 `!= null`→`== null` 并导出 `Bun__JSValue__isFromRetiredTestIsolationRealm`（`fetch.tls` **`61/7`**）。
 - `test/stats.db`: 同步 `bun-serve-headers` (`44/13`) 与 `fetch.tls` (`61/7`)。
+
+### Wave 178
+- `src/boringssl/boringssl.{cp,zig}`, `packages/bun-usockets/src/quic.c`, `src/http/http.{cp,zig}`: H3 客户端证书主机名校验统一转调 `Bun__checkX509ServerIdentity` 并传入 `getTlsHostname`。
+- `src/runtime/server/server.{cp,zig}`: 恢复 H1/H3 `/*` 部分方法覆盖的 `toggleAll()` 逐方法回退。

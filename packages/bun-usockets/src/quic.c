@@ -1292,6 +1292,8 @@ void us_quic_socket_close(us_quic_socket_t *s) { if (s->conn) lsquic_conn_close(
  * connections.
  */
 
+extern int Bun__checkX509ServerIdentity(X509 *x509, const char *host, size_t len);
+
 static enum ssl_verify_result_t us_quic_client_verify(SSL *ssl, uint8_t *out_alert) {
     (void) out_alert;
     lsquic_conn_t *conn = lsquic_ssl_to_conn(ssl);
@@ -1317,13 +1319,9 @@ static enum ssl_verify_result_t us_quic_client_verify(SSL *ssl, uint8_t *out_ale
     X509_STORE_CTX_free(vctx);
     if (!ok) return ssl_verify_invalid;
     if (qs->hostname && qs->hostname[0]) {
-        unsigned char addr[16];
-        int matched = (inet_pton(AF_INET, qs->hostname, addr) == 1 ||
-                       inet_pton(AF_INET6, qs->hostname, addr) == 1)
-            ? X509_check_ip_asc(leaf, qs->hostname, 0)
-            : X509_check_host(leaf, qs->hostname, strlen(qs->hostname),
-                  X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS, NULL);
-        if (matched != 1) return ssl_verify_invalid;
+        if (Bun__checkX509ServerIdentity(leaf, qs->hostname, strlen(qs->hostname)) != 1) {
+            return ssl_verify_invalid;
+        }
     }
     return ssl_verify_ok;
 }

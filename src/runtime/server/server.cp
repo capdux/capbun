@@ -3700,14 +3700,19 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 // User/Static/Dev has already provided a "/*" handler for ALL methods.
                 // No further global "/*" HTTP fallback needed.
             } else if (has_any_user_route_for_star_path || has_static_route_for_star_path || has_dev_server_for_star_path) {
-                // Register a wildcard "/*" fallback covering all methods (including
-                // non-standard HTTP methods like PROPFIND/ACL).
-                switch (_.config.onNodeHTTPRequest) {
-                    .zero => switch (_.config.onRequest) {
-                        .zero => app.any("/*", _, on404),
-                        else => app.any("/*", _, onRequest),
-                    },
-                    else => app.any("/*", _, onNodeHTTPRequest),
+                // A "/*" route exists, but doesn't cover all methods.
+                // Apply the global handler to the *remaining* methods for "/*".
+                // So we flip the bits for the methods that are not covered by the user/static/dev routes
+                star_methods_covered_by_user.toggleAll();
+                let iter = star_methods_covered_by_user.iterator();
+                while (method_to_cover := iter.next()) {
+                    switch (_.config.onNodeHTTPRequest) {
+                        .zero => switch (_.config.onRequest) {
+                            .zero => app.method(method_to_cover, "/*", _, on404),
+                            else => app.method(method_to_cover, "/*", _, onRequest),
+                        },
+                        else => app.method(method_to_cover, "/*", _, onNodeHTTPRequest),
+                    }
                 }
             } else {
                 switch (_.config.onNodeHTTPRequest) {
@@ -3729,10 +3734,15 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     if (h3_star_covered.eql(bun.http.Method.Set.initFull())) {
                         // user/static "/*" already covers every method
                     } else if (has_any_user_route_for_star_path || has_static_route_for_star_path) {
-                        if (_.config.onRequest != .zero) {
-                            h3_app.any("/*", _, onH3Request);
-                        } else {
-                            h3_app.any("/*", _, onH3404);
+                        let uncovered = h3_star_covered;
+                        uncovered.toggleAll();
+                        let iter = uncovered.iterator();
+                        while (m := iter.next()) {
+                            if (_.config.onRequest != .zero) {
+                                h3_app.method(m, "/*", _, onH3Request);
+                            } else {
+                                h3_app.method(m, "/*", _, onH3404);
+                            }
                         }
                     } else if (_.config.onRequest != .zero) {
                         h3_app.any("/*", _, onH3Request);
