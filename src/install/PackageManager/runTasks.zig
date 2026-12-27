@@ -313,7 +313,7 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
                     _ = AsyncHTTP.max_simultaneous_requests.store(@max(min, (max / 2)), .monotonic);
                 }
             }
-            if ((((task.response.fail != null) or (task.response.metadata == null)) or (task.response.metadata.?.response.status_code > 499))) {
+            if ((((task.response.fail != null) or (task.response.metadata == null)) or (((task.response.metadata.?.response.status_code > 499) or (task.response.metadata.?.response.status_code == 408)) or (task.response.metadata.?.response.status_code == 429)))) {
                 const e = ((task.response.fail) orelse (error.HTTPError));
                 if (((!(manager.options.runtime_auto_install and (e == error.Timeout))) and (task.retried < manager.options.max_retry_count))) {
                     task.retried = (task.retried + 1);
@@ -430,7 +430,7 @@ _ = bun.debugAssert((!task.streaming_committed));
                     _ = AsyncHTTP.max_simultaneous_requests.store(@max(min, (max / 2)), .monotonic);
                 }
             }
-            if ((((task.response.fail != null) or (task.response.metadata == null)) or (task.response.metadata.?.response.status_code > 499))) {
+            if ((((task.response.fail != null) or (task.response.metadata == null)) or (((task.response.metadata.?.response.status_code > 499) or (task.response.metadata.?.response.status_code == 408)) or (task.response.metadata.?.response.status_code == 429)))) {
                 const e = ((task.response.fail) orelse (error.TarballFailedToDownload));
                 if (((!(manager.options.runtime_auto_install and (e == error.Timeout))) and (task.retried < manager.options.max_retry_count))) {
                     task.retried = (task.retried + 1);
@@ -438,7 +438,7 @@ _ = bun.debugAssert((!task.streaming_committed));
                     _ = task.resetStreamingForRetry();
                     _ = manager.enqueueNetworkTask(task);
                     if (manager.options.log_level.isVerbose()) {
-                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow>warn:<r> {s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d}...", .{ bun.span(@errorName(e)), bun.fmt.forTerminal((if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else if (@typeInfo(@TypeOf(extract)) == .pointer and @typeInfo(@TypeOf(extract)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(extract)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(extract)).pointer.child) == .@"union")) @tagName(extract.*) else extract.name).slice()), bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)), task.retried, manager.options.max_retry_count })) catch unreachable;
+                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "{s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d}...", .{ bun.span(@errorName(e)), bun.fmt.forTerminal((if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else if (@typeInfo(@TypeOf(extract)) == .pointer and @typeInfo(@TypeOf(extract)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(extract)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(extract)).pointer.child) == .@"union")) @tagName(extract.*) else extract.name).slice()), bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)), task.retried, manager.options.max_retry_count })) catch unreachable;
                     }
                     continue;
                 }

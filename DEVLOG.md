@@ -3285,3 +3285,5 @@
 - **Wave 156**: `DecompressionStream.ts` 对 `deflate`/`deflate-raw` 补充 trailing junk 零进展保护；`crash_handler_jsc` 补齐缺失的 `segfaultHoldingThreadSuspendLock` 绑定。
 
 - **Wave 157**: `DecompressionStream.ts` `Z_DATA_ERROR` 映射 `TypeError("inflate failed")`；`CompressionStream.ts`/`DecompressionStream.ts` 补齐 `readable` 的 `controllerErrorFunction`；`CompressionStream.ts` `<=128KB` 走 `handle.writeSync`。
+
+- **Wave 158**: `runTasks.cp` 增加 `408`/`429` 重试码并去重 `warn:` 前缀；`tls/renegotiation.test.ts` 恢复至 56/12 有限执行。

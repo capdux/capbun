@@ -228,7 +228,7 @@ pub fn runTasks(
                 }
 
                 // Handle retry-able errors.
-                if (task.response.fail != null || task.response.metadata == null || task.response.metadata.?.response.status_code > 499) {
+                if (task.response.fail != null || task.response.metadata == null || (task.response.metadata.?.response.status_code > 499 || task.response.metadata.?.response.status_code == 408 || task.response.metadata.?.response.status_code == 429)) {
                     const e = task.response.fail ?? error.HTTPError;
 
                     if (!(manager.options.runtime_auto_install && e == error.Timeout) && task.retried < manager.options.max_retry_count) {
@@ -425,7 +425,7 @@ pub fn runTasks(
                     }
                 }
 
-                if (task.response.fail != null || task.response.metadata == null || task.response.metadata.?.response.status_code > 499) {
+                if (task.response.fail != null || task.response.metadata == null || (task.response.metadata.?.response.status_code > 499 || task.response.metadata.?.response.status_code == 408 || task.response.metadata.?.response.status_code == 429)) {
                     const e = task.response.fail ?? error.TarballFailedToDownload;
 
                     if (!(manager.options.runtime_auto_install && e == error.Timeout) && task.retried < manager.options.max_retry_count) {
@@ -442,7 +442,7 @@ pub fn runTasks(
                                 null,
                                 logger.Loc.Empty,
                                 manager.allocator,
-                                "<r><yellow>warn:<r> {s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d}...",
+                                "{s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d}...",
                             .{
                                 bun.span(@errorName(e)),
                                     bun.fmt.forTerminal(extract.name.slice()),

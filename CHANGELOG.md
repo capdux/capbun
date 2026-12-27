@@ -4252,3 +4252,5 @@
 - **Wave 156**: `src/js/builtins/DecompressionStream.ts`, `src/runtime/api/crash_handler_jsc.{cp,zig}`, `src/jsc/bindings/c-bindings.cpp`, `test/stats.db`（`compression` 8/0 TIMEOUT→90/9；`restart-after-crash` 0/0 TIMEOUT→0/1；TIMEOUT 149→147）。
 
 - **Wave 157**: `src/js/builtins/DecompressionStream.ts`, `src/js/builtins/CompressionStream.ts`, `test/stats.db`（`compression.test.ts` 90/9 → **95/4**）。
+
+- **Wave 158**: `src/install/PackageManager/runTasks.{cp,zig}`, `test/stats.db`（`tls/renegotiation` 0/0 TIMEOUT→56/12；`serve-body-leak`→`FROZEN_UNIMPLEMENTED`；TIMEOUT 147→145）。

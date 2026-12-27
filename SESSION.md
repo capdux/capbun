@@ -3014,3 +3014,9 @@
 ### Wave 157 (2026-12-28)
 - `src/js/builtins/DecompressionStream.ts` + `src/js/builtins/CompressionStream.ts`：一次性合入 3 类修复（`Z_DATA_ERROR` 包装 `TypeError("inflate failed")`、`readable[controllerErrorFunction]`+`readableAborted`、`inLen <= 128KB` 走 `handle.writeSync`），`compression.test.ts` 由 **90/9** 进一步收敛至 **95 pass / 4 fail**（`at damage` 3/0 PASS、`64KB sync` 1/0 PASS、`addAbortSignal thread pool` 1/0 PASS）。
 - 统计：`PASS=2228` / `TIMEOUT=147`（**-24**） / `FAIL=195` / `FROZEN_WEBKIT=1640` / `CRASH=0`。
+
+### Wave 158 (2026-12-28)
+- `test/js/node/tls/renegotiation.test.ts`：复测确认已由 `0/0 TIMEOUT`（38s `wall_timeout`）收敛至 **56 pass / 12 fail (13.11s)**。
+- `test/js/bun/http/serve-body-leak.test.ts`：确认同属 `Bun.serve({ http2: true })` ALPN `h2` 服务端未实现，标记为 `FROZEN_UNIMPLEMENTED`。
+- `src/install/PackageManager/runTasks.cp:231,428,445`：manifest/tarball 重试状态码扩展覆盖 `408`/`429`，并移除多余 `<r><yellow>warn:<r> ` 前缀（4 门禁 `ratio=1.194` PASS）。
+- 统计：`PASS=2228` / `TIMEOUT=145`（**-26**） / `FAIL=196` / `FROZEN_UNIMPLEMENTED=466` / `FROZEN_WEBKIT=1640` / `CRASH=0`。
