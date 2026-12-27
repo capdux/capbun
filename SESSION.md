@@ -3044,3 +3044,7 @@
 - `packages/bun-usockets/src/bsd.c:1704` + `packages/bun-usockets/src/context.c:742,905,944,950`：保存/恢复 `errno` 并保留 `ENETUNREACH`。
 - `test/js/bun/dns/dns-interleave.test.ts` 由 **41/9** 精准提升至 **46 pass / 4 fail (11.94s)**（全部 5 项一次性通过！）。
 - 统计：`PASS=2230`（**+17**） / `TIMEOUT=140`（**-31**） / `FAIL=198` / `FROZEN_UNIMPLEMENTED=467` / `FROZEN_WEBKIT=1640` / `CRASH=0`。
+
+### Wave 163–164 全量无锁分片扫描完成 (2026-12-28)
+- 按 `/goal` 策略完成全部 **338/338** 活跃 `FAIL`+`TIMEOUT` 套件 3 路 `systemd-run` 无锁分片扫描（只扫不修，已入库 `test/stats.db` 并重新生成 `test/stats.md`）。
+- 统计：`PASS=2233`（新增 3：`isolation-one-module-fetched-twice` 11/0、`polymorphic-loads-of-constants` 16/0、`import-below-a-refused-require` 8/0） / `CRASH=8`（已暴露全部隐藏崩溃：`serve-pending-promise-abort-leak` UAF、`html-rewriter-leak` use-after-poison、`bun-serve-routes` `!JSC::isValidOffset`、`bundler_files` `ThreadLock`、`macro-test` `!m_topGCOwnedDataScope`、`vm` `!source || is<Target>(*source)`、`bun-file-fd-read` unreachable、`restart-after-crash` ASan 拦截预期 SIGSEGV） / `FAIL=79` / `TIMEOUT=246`（多数 `pass>0` 触及 25-35s 墙超时） / `FROZEN_DEP=152` / `FROZEN_ENV=8` / `FROZEN_UNIMPLEMENTED=467` / `FROZEN_WEBKIT=1640`。

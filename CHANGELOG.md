@@ -4262,3 +4262,5 @@
 - **Wave 161**: `src/watcher/Watcher.{cp,zig}`, `src/bun.{cp,zig}`, `src/bundler/cache.{cp,zig}`, `src/resolver/fs.{cp,zig}`, `src/jsc/ipc.{cp,zig}`, `src/js/builtins/Ipc.ts`, `test/stats.db`（`blob-oom` 21/0 PASS → 2230；TIMEOUT 141→140；`child_process_ipc_handle` 45/9→46/8）。
 
 - **Wave 162**: `src/runtime/dns_jsc/dns.{cp,zig}`, `src/js/node/dns.ts`, `packages/bun-usockets/src/{bsd.c,context.c}`, `test/stats.db`（`dns-interleave.test.ts` 41/9 → **46/4**）。
+
+- **Wave 163–164**: 完成 338/338 活跃套件全量无锁分片重扫，刷新 `test/stats.db` 与 `test/stats.md`（`PASS`→2233，`CRASH=8` 分类建档）。

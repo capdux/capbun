@@ -3295,3 +3295,5 @@
 - **Wave 161**: 4 处补齐 `O.CLOEXEC`；`ipc.cp` 新增 `hasPendingHandle()` 避免无 handle 排队阻塞 `disconnect()`；`Ipc.ts` 补调 `_emitCloseIfDrained()`。
 
 - **Wave 162**: `dns.cp` 新增 `InternalGlobalCache.clear()` 与 `setRuntimeDefaultResultOrderOption()` 并在非 `.verbatim` 下禁用 `getLastAddress`；`bsd.c`/`context.c` 保留 `ENETUNREACH` 错误码。
+
+- **Wave 163–164**: 全扫发现 `serve-pending-promise-abort-leak` (UAF)、`html-rewriter-leak` (use-after-poison)、`bun-serve-routes` (`!JSC::isValidOffset`)、`bundler_files` (`ThreadLock`)、`macro-test` (`!m_topGCOwnedDataScope`)、`vm` (`!source || is<Target>(*source)`)，转入分类批量修复 + 单次编译阶段。
