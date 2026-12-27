@@ -3157,3 +3157,7 @@
 
 ## Wave 127 — `test/aot/` Harvest Batch 3
 - Sequential 35-file `test/aot/` probe yielded 7 real `pass_count >= 1` PASSes (20% yield, plus 3 empty 0-test suites kept uncounted). Top non-PASS signatures: `expect().toEqual` (5x), `expect().toBe` (2x), `bun:internal-for-testing` `describeCodeGraph`/`describeCheckerQueries` (3x), 12 timeouts at 25s.
+
+## Wave 129 — AOT Batch 6 (Bitwise / `**` / `void` / `delete` / `for...of` / `NameClass`)
+- `for...of` exposed a latent bug in `internString()`: `name_class` was hardcoded to `0` (`Ordinary`), which failed JSC AOT verification with `string N has the wrong name class` on `"length"`. Added `classifyNameClass()` matching `NameClass` in `build/debug/codegen/aot_schema_builtins.rs:882`.
+- Full combined test passed (`1 7 6 20 2 15 -6 512 / 11 undefined / 5 3 42 true undefined true undefined / 40`, `EXEC_RC=0`, ASan clean).
