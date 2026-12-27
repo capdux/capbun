@@ -149,8 +149,18 @@ pub struct BuildCommand {
                 Global.exit(1);
                 return;
             }
+            if (this_transpiler.options.entry_points.len == 0) {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> Missing entrypoints. What would you like to bundle?", {});
+                Global.exit(1);
+                return;
+            }
+            const entry_path = this_transpiler.options.entry_points[0];
+            std.fs.cwd().access(entry_path, {}) catch e => {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> ModuleNotFound resolving \"{s}\" ({s})", .{ entry_path, @errorName(e) });
+                Global.exit(1);
+                return;
+            };
             // 1-module / 1-function / 1-entry wire program via compile.emitProgramFromEntry
-            const entry_path = if (this_transpiler.options.entry_points.len > 0) this_transpiler.options.entry_points[0] else "main.js";
             let program = aot_compile.emitProgramFromEntry(ctx.allocator, entry_path) catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", {});
                 Global.exit(1);
@@ -159,7 +169,43 @@ pub struct BuildCommand {
             defer program.~init();
             const wire_bytes = program.asSlice();
 
+            if (aot_out_path := ctx.bundler_options.aot_out) {
+                const out_file = std.fs.cwd().createFile(aot_out_path, .{ .truncate = true }) catch e => {
+                    Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create --aot-out file \"{s}\": {s}", .{ aot_out_path, @errorName(e) });
+                    Global.exit(1);
+                    return;
+                };
+                defer out_file.close();
+                out_file.writeAll(wire_bytes) catch e => {
+                    Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write --aot-out file \"{s}\": {s}", .{ aot_out_path, @errorName(e) });
+                    Global.exit(1);
+                    return;
+                };
+            }
+
             let opts = aot_engine.defaultRecord();
+            if (threads := ctx.bundler_options.aot_threads) {
+                if (threads > 0) opts.thread_count = threads;
+            }
+            if (ctx.bundler_options.aot_huge_heap) {
+                opts.target.reference_width = .Wide;
+            }
+            if (ctx.bundler_options.aot_symbols) {
+                opts.reports |= aot_engine.REPORT_SYMBOLS;
+            }
+            if (check_val := ctx.bundler_options.aot_check) {
+                let word_buf: [128]u8 = undefined;
+                const check_word = std.fmt.bufPrint(&word_buf, "check={s}", .{check_val}) catch "";
+                if (check_word.len > 0) {
+                    if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, check_word)) {
+                        let r = rej;
+                        Output.prettyErrorln("<r><red>error<r><d>:<r> invalid --aot-check={s}: {s}", .{ check_val, r.sentence.items });
+                        r.~init();
+                        Global.exit(1);
+                        return;
+                    }
+                }
+            }
             let res = aot_engine.compileProgram(ctx.allocator, wire_bytes, &opts, "") catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", {});
                 Global.exit(1);
@@ -172,10 +218,12 @@ pub struct BuildCommand {
             const diag_len = res.userDiagnosticsBytes().len;
             const err_bytes = res.internalErrorsBytes();
             const text_bytes = res.sectionBytes(.Text);
-            Output.prettyErrorln(
-                "aot round-trip ok: wire={d}B image={d}B user_diags={d}B internal_errs={d}B text={d}B",
-                .{ wire_bytes.len, img_len, diag_len, err_bytes.len, text_bytes.len },
-            );
+            if (bun.getenvZ("BUN_DEBUG_AOT") != null) {
+                Output.prettyErrorln(
+                    "aot round-trip ok: wire={d}B image={d}B user_diags={d}B internal_errs={d}B text={d}B",
+                    .{ wire_bytes.len, img_len, diag_len, err_bytes.len, text_bytes.len },
+                );
+            }
             if (err_bytes.len > 0 || img_len == 0) {
                 let off: usize = 0;
                 let rec_idx: usize = 0;
@@ -193,29 +241,45 @@ pub struct BuildCommand {
                     const msg_len = std.mem.readInt(u32, err_bytes[off + 40 ..][0..4], .little);
                     const msg_end = @as(usize, msg_off) +| @as(usize, msg_len);
                     const msg_text = if (msg_end <= text_bytes.len) text_bytes[@as(usize, msg_off)..msg_end] else "";
-                    Output.prettyErrorln("aot internal_err[{d}]: kind={d} fn={d} blk={d} val={d} layout={d} limit={d} count={d} loc=({d},{d}) msg=\"{s}\"", .{ rec_idx, kind, func_id, blk_id, val_id, layout_id, limit_id, count, loc_mod, loc_pos, msg_text });
+                    Output.prettyErrorln("error: aot internal_err[{d}]: kind={d} fn={d} blk={d} val={d} layout={d} limit={d} count={d} loc=({d},{d}) msg=\"{s}\"", .{ rec_idx, kind, func_id, blk_id, val_id, layout_id, limit_id, count, loc_mod, loc_pos, msg_text });
                     rec_idx += 1;
                 }
-                if (err_bytes.len > 0) {
-                    const dump_len = @min(err_bytes.len, @as(usize, 128));
-                    let hex_buf: [256]u8 = undefined;
-                    let asc_buf: [128]u8 = undefined;
-                    const hex_chars = "0123456789abcdef";
-                    let i: usize = 0;
-                    while (i < dump_len) : (i += 1) {
-                        const b = err_bytes[i];
-                        hex_buf[i * 2] = hex_chars[b >> 4];
-                        hex_buf[i * 2 + 1] = hex_chars[b & 0x0F];
-                        asc_buf[i] = if (b >= 32 && b < 127) b else '.';
-                    }
-                    Output.prettyErrorln("aot internal_errs hex[{d}]: {s} | ascii: {s}", .{ dump_len, hex_buf[0 .. dump_len * 2], asc_buf[0..dump_len] });
+                if (err_bytes.len == 0 && img_len == 0) {
+                    Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine produced an empty image", {});
                 }
-                if (text_bytes.len > 0) Output.prettyErrorln("aot text[{d}]: {s}", .{ @min(text_bytes.len, @as(usize, 512)), text_bytes[0..@min(text_bytes.len, @as(usize, 512))] });
+                if (bun.getenvZ("BUN_DEBUG_AOT") != null) {
+                    if (err_bytes.len > 0) {
+                        const dump_len = @min(err_bytes.len, @as(usize, 128));
+                        let hex_buf: [256]u8 = undefined;
+                        let asc_buf: [128]u8 = undefined;
+                        const hex_chars = "0123456789abcdef";
+                        let i: usize = 0;
+                        while (i < dump_len) : (i += 1) {
+                            const b = err_bytes[i];
+                            hex_buf[i * 2] = hex_chars[b >> 4];
+                            hex_buf[i * 2 + 1] = hex_chars[b & 0x0F];
+                            asc_buf[i] = if (b >= 32 && b < 127) b else '.';
+                        }
+                        Output.prettyErrorln("aot internal_errs hex[{d}]: {s} | ascii: {s}", .{ dump_len, hex_buf[0 .. dump_len * 2], asc_buf[0..dump_len] });
+                    }
+                    if (text_bytes.len > 0) Output.prettyErrorln("aot text[{d}]: {s}", .{ @min(text_bytes.len, @as(usize, 512)), text_bytes[0..@min(text_bytes.len, @as(usize, 512))] });
+                }
             }
-            let embed_ok = true;
-            if (err_bytes.len == 0) {
-                if (img := res.image()) {
-                    if (img.len > 0) embed_ok = aot_embed.embedIntoExecutable(ctx.allocator, img, outfile, entry_path, ctx.bundler_options.windows, compile_target);
+            const skip_executable = if (t := ctx.bundler_options.aot_testing) strings.eqlComptime(t, "NoExecutable") else false;
+            let embed_ok = false;
+            if (err_bytes.len == 0 && img_len > 0) {
+                if (skip_executable) {
+                    embed_ok = true;
+                } else if (img := res.image()) {
+                    embed_ok = aot_embed.embedIntoExecutable(
+                        ctx.allocator,
+                        img,
+                        outfile,
+                        entry_path,
+                        ctx.bundler_options.windows,
+                        compile_target,
+                        ctx.bundler_options.compile_executable_path,
+                    );
                 }
             }
             res.~init();

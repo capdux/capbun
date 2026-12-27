@@ -439,3 +439,92 @@ export const spawnThreadsForTesting: (
   "jsFunction_spawnThreadsForTesting",
   4,
 );
+
+/** What the checker's queries answer for every node of every compiled file that `entryPoint` (an absolute path) reaches, and every diagnostic with its class and effect. `threads` 0 or absent: one per core. */
+export const describeCheckerQueries: (entryPoint: string, threads?: number) => string = $newZigFunction(
+  "runtime/checker_queries_testing.zig",
+  "jsDescribeCheckerQueries",
+  2,
+);
+
+/** All paths are absolute native paths. */
+export type CodeGraphFile = {
+  path: string;
+  role: "Checked" | "Inferred" | "TypesOnly";
+  isLibrary: boolean;
+  isCompiled: boolean;
+  isInTypesProgram: boolean;
+  typeEdges: string[];
+  codeEdges: string[];
+  loader: number;
+  moduleFormat: "Esm" | "CommonJs" | null;
+  sites: {
+    specifier: string | null;
+    prefix?: string;
+    suffix?: string;
+    kind: "import" | "require";
+    answer: string;
+    externalKind: "UncompiledCode" | "HostValue" | null;
+  }[];
+  impliedAnswers: string[];
+  isAotSource: boolean;
+};
+
+export type CodeGraph = {
+  files: CodeGraphFile[];
+  entryPoints: string[];
+  compiledFiles: string[];
+  hostModules: string[];
+  unresolvedEntryPoints: { index: number; failure: string }[];
+  diagnostics: string[];
+};
+
+const describeCodeGraphNative: (
+  entryPoints: string,
+  conditions: string,
+  threads: number,
+  defines: string,
+  features: string,
+  workingDirectory: string,
+) => string = $newZigFunction("runtime/code_resolver_testing.zig", "jsDescribeCodeGraph", 6);
+
+/** The files and the two graphs that `bun compile` loads for `entryPoints`, before anything is checked. */
+export const describeCodeGraph = (
+  entryPoints: string[],
+  options: {
+    libraryRoots?: string[];
+    conditions?: string[];
+    threads?: number;
+    defines?: Record<string, string | boolean>;
+    features?: string[];
+    workingDirectory?: string;
+  } = {},
+): CodeGraph =>
+  JSON.parse(
+    describeCodeGraphNative(
+      entryPoints.join("\n"),
+      (options.conditions ?? []).join("\n"),
+      options.threads ?? 0,
+      Object.entries(options.defines ?? {})
+        .map(([name, value]) => `${name}=${value}`)
+        .join("\n"),
+      (options.features ?? []).join("\n"),
+      options.workingDirectory ?? "",
+    ),
+  );
+
+const resolveComputedSpecifierNative: (
+  importer: string,
+  prefix: string,
+  suffix: string,
+  kind: "import" | "require",
+) => string = $newZigFunction("runtime/code_resolver_testing.zig", "jsResolveComputedSpecifier", 4);
+
+/** The modules that a specifier starting with `prefix` and ending with `suffix` can name in the file `importer` (an absolute native path). */
+export const resolveComputedSpecifier = (
+  importer: string,
+  prefix: string,
+  suffix: string,
+  kind: "import" | "require" = "import",
+): { kind: "computed"; candidates: string[] } | { kind: "all"; cause: string } =>
+  JSON.parse(resolveComputedSpecifierNative(importer, prefix, suffix, kind));

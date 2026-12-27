@@ -279,8 +279,16 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = Global.exit(1);
                     return;
                 }
-                const entry_path = (if ((this_transpiler.options.entry_points.len > 0)) this_transpiler.options.entry_points[0] else "main.js");
-                var program = (blk_catch_0: { break :blk_catch_0 ((aot_compile.emitProgramFromEntry(ctx.allocator, entry_path)) catch |__ce_0| { _ = &__ce_0; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
+                if ((this_transpiler.options.entry_points.len == 0)) {
+                    _ = Output.prettyErrorln("<r><red>error<r><d>:<r> Missing entrypoints. What would you like to bundle?", .{});
+                    _ = Global.exit(1);
+                    return;
+                }
+                const entry_path = this_transpiler.options.entry_points[0];
+                if (std.fs.cwd().access(entry_path, .{})) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> ModuleNotFound resolving \"{s}\" ({s})", .{ entry_path, @errorName(e) });
+                _ = Global.exit(1);
+                return; }
+                var program = (blk_catch_1: { break :blk_catch_1 ((aot_compile.emitProgramFromEntry(ctx.allocator, entry_path)) catch |__ce_1| { _ = &__ce_1; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
                 _ = Global.exit(1);
                 return; }); });
                 _ = &program;
@@ -288,9 +296,50 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 _ = program.__cp_deinit();
                 }
                 const wire_bytes = program.asSlice();
+                if (ctx.bundler_options.aot_out) |aot_out_path| {
+                    _ = &aot_out_path;
+                    const out_file = (blk_catch_2: { break :blk_catch_2 ((std.fs.cwd().createFile(aot_out_path, .{ .truncate = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create --aot-out file \"{s}\": {s}", .{ aot_out_path, @errorName(e) });
+                    _ = Global.exit(1);
+                    return; }); });
+                    defer {
+                    _ = out_file.close();
+                    }
+                    if (out_file.writeAll(wire_bytes)) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write --aot-out file \"{s}\": {s}", .{ aot_out_path, @errorName(e) });
+                    _ = Global.exit(1);
+                    return; }
+                }
                 var opts = aot_engine.defaultRecord();
                 _ = &opts;
-                var res = (blk_catch_1: { break :blk_catch_1 ((aot_engine.compileProgram(ctx.allocator, wire_bytes, (&opts), "")) catch |__ce_1| { _ = &__ce_1; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", .{});
+                if (ctx.bundler_options.aot_threads) |threads| {
+                    _ = &threads;
+                    if ((threads > 0)) {
+                        opts.thread_count = threads;
+                    }
+                }
+                if (ctx.bundler_options.aot_huge_heap) {
+                    opts.target.reference_width = .Wide;
+                }
+                if (ctx.bundler_options.aot_symbols) {
+                    opts.reports = (opts.reports | aot_engine.REPORT_SYMBOLS);
+                }
+                if (ctx.bundler_options.aot_check) |check_val| {
+                    _ = &check_val;
+                    var word_buf: [128]u8 = undefined;
+                    _ = &word_buf;
+                    const check_word = (blk_catch_4: { break :blk_catch_4 ((std.fmt.bufPrint((&word_buf), "check={s}", .{ check_val })) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 ""; }); });
+                    if ((check_word.len > 0)) {
+                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), check_word)) |rej| {
+                            _ = &rej;
+                            var r = rej;
+                            _ = &r;
+                            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> invalid --aot-check={s}: {s}", .{ check_val, r.sentence.items });
+                            _ = r.__cp_deinit();
+                            _ = Global.exit(1);
+                            return;
+                        }
+                    }
+                }
+                var res = (blk_catch_5: { break :blk_catch_5 ((aot_engine.compileProgram(ctx.allocator, wire_bytes, (&opts), "")) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", .{});
                 _ = Global.exit(1);
                 return; }); });
                 _ = &res;
@@ -303,7 +352,9 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 const diag_len = res.userDiagnosticsBytes().len;
                 const err_bytes = res.internalErrorsBytes();
                 const text_bytes = res.sectionBytes(.Text);
-                _ = Output.prettyErrorln("aot round-trip ok: wire={d}B image={d}B user_diags={d}B internal_errs={d}B text={d}B", .{ wire_bytes.len, img_len, diag_len, err_bytes.len, text_bytes.len });
+                if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
+                    _ = Output.prettyErrorln("aot round-trip ok: wire={d}B image={d}B user_diags={d}B internal_errs={d}B text={d}B", .{ wire_bytes.len, img_len, diag_len, err_bytes.len, text_bytes.len });
+                }
                 if (((err_bytes.len > 0) or (img_len == 0))) {
                     var off: usize = 0;
                     _ = &off;
@@ -323,37 +374,45 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         const msg_len = std.mem.readInt(u32, err_bytes[(off + 40)..][0..4], .little);
                         const msg_end = ((if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off)) +| (if (comptime @typeInfo(@TypeOf(msg_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_len)) else if (comptime @typeInfo(@TypeOf(msg_len)) == .pointer and @typeInfo(@TypeOf(msg_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_len)) else cp_cast_int(usize, msg_len)));
                         const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[(if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off))..msg_end] else "");
-                        _ = Output.prettyErrorln("aot internal_err[{d}]: kind={d} fn={d} blk={d} val={d} layout={d} limit={d} count={d} loc=({d},{d}) msg=\"{s}\"", .{ rec_idx, kind, func_id, blk_id, val_id, layout_id, limit_id, count, loc_mod, loc_pos, msg_text });
+                        _ = Output.prettyErrorln("error: aot internal_err[{d}]: kind={d} fn={d} blk={d} val={d} layout={d} limit={d} count={d} loc=({d},{d}) msg=\"{s}\"", .{ rec_idx, kind, func_id, blk_id, val_id, layout_id, limit_id, count, loc_mod, loc_pos, msg_text });
                         rec_idx = (rec_idx + 1);
                     }
-                    if ((err_bytes.len > 0)) {
-                        const dump_len = @min(err_bytes.len, (if (comptime @typeInfo(@TypeOf(128)) == .@"enum") cp_cast_int(usize, @intFromEnum(128)) else if (comptime @typeInfo(@TypeOf(128)) == .pointer and @typeInfo(@TypeOf(128)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(128)) else cp_cast_int(usize, 128)));
-                        var hex_buf: [256]u8 = undefined;
-                        _ = &hex_buf;
-                        var asc_buf: [128]u8 = undefined;
-                        _ = &asc_buf;
-                        const hex_chars: []const u8 = "0123456789abcdef";
-                        var i: usize = 0;
-                        _ = &i;
-                        while ((i < dump_len)) : (i = (i + 1)) {
-                            const b = err_bytes[@as(usize, @intCast(i))];
-                            hex_buf[cp_cast_int(usize, (i * 2))] = hex_chars[@as(usize, @intCast(cp_shr(b, 4)))];
-                            hex_buf[cp_cast_int(usize, ((i * 2) + 1))] = hex_chars[@as(usize, @intCast((b & 15)))];
-                            asc_buf[cp_cast_int(usize, i)] = (if (((b >= 32) and (b < 127))) b else 46);
-                        }
-                        _ = Output.prettyErrorln("aot internal_errs hex[{d}]: {s} | ascii: {s}", .{ dump_len, hex_buf[0..(dump_len * 2)], asc_buf[0..dump_len] });
+                    if (((err_bytes.len == 0) and (img_len == 0))) {
+                        _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine produced an empty image", .{});
                     }
-                    if ((text_bytes.len > 0)) {
-                        _ = Output.prettyErrorln("aot text[{d}]: {s}", .{ @min(text_bytes.len, (if (comptime @typeInfo(@TypeOf(512)) == .@"enum") cp_cast_int(usize, @intFromEnum(512)) else if (comptime @typeInfo(@TypeOf(512)) == .pointer and @typeInfo(@TypeOf(512)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(512)) else cp_cast_int(usize, 512))), text_bytes[0..@min(text_bytes.len, (if (comptime @typeInfo(@TypeOf(512)) == .@"enum") cp_cast_int(usize, @intFromEnum(512)) else if (comptime @typeInfo(@TypeOf(512)) == .pointer and @typeInfo(@TypeOf(512)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(512)) else cp_cast_int(usize, 512)))] });
+                    if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
+                        if ((err_bytes.len > 0)) {
+                            const dump_len = @min(err_bytes.len, (if (comptime @typeInfo(@TypeOf(128)) == .@"enum") cp_cast_int(usize, @intFromEnum(128)) else if (comptime @typeInfo(@TypeOf(128)) == .pointer and @typeInfo(@TypeOf(128)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(128)) else cp_cast_int(usize, 128)));
+                            var hex_buf: [256]u8 = undefined;
+                            _ = &hex_buf;
+                            var asc_buf: [128]u8 = undefined;
+                            _ = &asc_buf;
+                            const hex_chars: []const u8 = "0123456789abcdef";
+                            var i: usize = 0;
+                            _ = &i;
+                            while ((i < dump_len)) : (i = (i + 1)) {
+                                const b = err_bytes[@as(usize, @intCast(i))];
+                                hex_buf[cp_cast_int(usize, (i * 2))] = hex_chars[@as(usize, @intCast(cp_shr(b, 4)))];
+                                hex_buf[cp_cast_int(usize, ((i * 2) + 1))] = hex_chars[@as(usize, @intCast((b & 15)))];
+                                asc_buf[cp_cast_int(usize, i)] = (if (((b >= 32) and (b < 127))) b else 46);
+                            }
+                            _ = Output.prettyErrorln("aot internal_errs hex[{d}]: {s} | ascii: {s}", .{ dump_len, hex_buf[0..(dump_len * 2)], asc_buf[0..dump_len] });
+                        }
+                        if ((text_bytes.len > 0)) {
+                            _ = Output.prettyErrorln("aot text[{d}]: {s}", .{ @min(text_bytes.len, (if (comptime @typeInfo(@TypeOf(512)) == .@"enum") cp_cast_int(usize, @intFromEnum(512)) else if (comptime @typeInfo(@TypeOf(512)) == .pointer and @typeInfo(@TypeOf(512)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(512)) else cp_cast_int(usize, 512))), text_bytes[0..@min(text_bytes.len, (if (comptime @typeInfo(@TypeOf(512)) == .@"enum") cp_cast_int(usize, @intFromEnum(512)) else if (comptime @typeInfo(@TypeOf(512)) == .pointer and @typeInfo(@TypeOf(512)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(512)) else cp_cast_int(usize, 512)))] });
+                        }
                     }
                 }
-                var embed_ok = true;
+                const skip_executable = (if (ctx.bundler_options.aot_testing) |t| strings.eqlComptime(t, "NoExecutable") else false);
+                var embed_ok = false;
                 _ = &embed_ok;
-                if ((err_bytes.len == 0)) {
-                    if (res.image()) |img| {
-                        _ = &img;
-                        if ((img.len > 0)) {
-                            embed_ok = aot_embed.embedIntoExecutable(ctx.allocator, img, outfile, entry_path, ctx.bundler_options.windows, compile_target);
+                if (((err_bytes.len == 0) and (img_len > 0))) {
+                    if (skip_executable) {
+                        embed_ok = true;
+                    } else {
+                        if (res.image()) |img| {
+                            _ = &img;
+                            embed_ok = aot_embed.embedIntoExecutable(ctx.allocator, img, outfile, entry_path, ctx.bundler_options.windows, compile_target, ctx.bundler_options.compile_executable_path);
                         }
                     }
                 }
@@ -458,16 +517,16 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             }
             break :brk2 ((resolve_path.getIfExistsLongestCommonPath(this_transpiler.options.entry_points)) orelse (@as([]const u8, ".")));
 };
-            var dir = bun.FD.fromStdDir((blk_catch_2: { break :blk_catch_2 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> opening root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
-            break :blk_catch_2 Global.exit(1); }); }));
+            var dir = bun.FD.fromStdDir((blk_catch_6: { break :blk_catch_6 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> opening root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
+            break :blk_catch_6 Global.exit(1); }); }));
             _ = &dir;
             var _dir_guard = CloseGuard(@TypeOf(dir)){ .val = dir };
             _ = &_dir_guard;
             var ___dir_guard_moved = false; _ = &___dir_guard_moved;
             defer if (!___dir_guard_moved) { ___dir_guard_moved = true; const __T = @TypeOf(_dir_guard); if (@typeInfo(__T) == .optional) { if (_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _dir_guard; _drop_val.__cp_deinit(); } };
             _ = &_dir_guard;
-            break :brk1 (blk_catch_3: { break :blk_catch_3 ((dir.getFdPath((&src_root_dir_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> resolving root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
-            break :blk_catch_3 Global.exit(1); }); });
+            break :brk1 (blk_catch_7: { break :blk_catch_7 ((dir.getFdPath((&src_root_dir_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> resolving root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
+            break :blk_catch_7 Global.exit(1); }); });
 };
             this_transpiler.options.root_dir = src_root_dir;
             this_transpiler.options.code_splitting = ctx.bundler_options.code_splitting;
@@ -478,9 +537,9 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 _ = try this_transpiler.env.map.put("NODE_ENV", "production");
             }
             if (this_transpiler.configureDefines()) |_| {} else |e| { _ = &e; if ((log.msgs.items.len > 0)) {
-                if (log.print(Output.errorWriter())) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                if (log.print(Output.errorWriter())) |_| {} else |__ce_9| { _ = &__ce_9;  }
             } else {
-                if (Output.errorWriter().print("error: {s}\n", .{ @errorName(e) })) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                if (Output.errorWriter().print("error: {s}\n", .{ @errorName(e) })) |_| {} else |__ce_10| { _ = &__ce_10;  }
             }
             _ = Output.flush();
             _ = exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }
@@ -565,13 +624,13 @@ this_transpiler.options.macro_remap = macros;
                 }
                 this_transpiler.resolver.opts.entry_naming = this_transpiler.options.entry_naming;
             }
-            const build_result = (blk_catch_7: { break :blk_catch_7 ((BundleV2.generateFromCLI((&this_transpiler), allocator, bun.jsc.AnyEventLoop.init(ctx.allocator), (ctx.debug.hot_reload == .watch), (&reachable_file_count), (&minify_duration), (&input_code_length), fetcher)) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
+            const build_result = (blk_catch_11: { break :blk_catch_11 ((BundleV2.generateFromCLI((&this_transpiler), allocator, bun.jsc.AnyEventLoop.init(ctx.allocator), (ctx.debug.hot_reload == .watch), (&reachable_file_count), (&minify_duration), (&input_code_length), fetcher)) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
                 _ = try log.print(Output.errorWriter());
             } else {
                 _ = try Output.errorWriter().print("error: {s}", .{ @errorName(e) });
             }
             _ = Output.flush();
-            break :blk_catch_7 exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }); });
+            break :blk_catch_11 exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }); });
             if (build_result.metafile) |metafile_json| {
                 _ = &metafile_json;
                 if ((ctx.bundler_options.metafile.len > 0)) {
@@ -598,7 +657,7 @@ _ = Output.err(e, "could not write metafile {f}", .{ bun.fmt.quote(ctx.bundler_o
 }
                 }
                 if ((ctx.bundler_options.metafile_md.len > 0)) {
-                    const metafile_md = (blk_catch_8: { break :blk_catch_8 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_8 blk: {
+                    const metafile_md = (blk_catch_12: { break :blk_catch_12 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_12 blk: {
                     _ = Output.warn("Failed to generate markdown metafile: {s}", .{ @errorName(e) });
                     break :blk null;
 }; }); });
@@ -686,7 +745,7 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
                     root_path = ".";
                 }
             }
-            const root_dir = (if (((root_path.len == 0) or strings.eqlComptime(root_path, "."))) std.fs.cwd() else (blk_catch_9: { break :blk_catch_9 ((std.fs.cwd().makeOpenPath(root_path, .{})) catch |e| { _ = &e; _ = Output.err(e, "could not open output directory {f}", .{ bun.fmt.quote(root_path) });
+            const root_dir = (if (((root_path.len == 0) or strings.eqlComptime(root_path, "."))) std.fs.cwd() else (blk_catch_13: { break :blk_catch_13 ((std.fs.cwd().makeOpenPath(root_path, .{})) catch |e| { _ = &e; _ = Output.err(e, "could not open output directory {f}", .{ bun.fmt.quote(root_path) });
             _ = exitOrWatch(1, (ctx.debug.hot_reload == .watch));
             unreachable; }); }));
             var all_paths = try ctx.allocator.alloc(string, output_files.len);
@@ -725,8 +784,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
                         }
                     }
                 }
-                const result = (blk_catch_10: { break :blk_catch_10 ((bun.StandaloneModuleGraph.toExecutable(compile_target, allocator, output_files, root_dir, this_transpiler.options.public_path, outfile, this_transpiler.env, this_transpiler.options.output_format, ctx.bundler_options.windows, ((ctx.bundler_options.compile_exec_argv) orelse (@as([]const u8, ""))), ctx.bundler_options.compile_executable_path, .{ .disable_default_env_files = (!ctx.bundler_options.compile_autoload_dotenv), .disable_autoload_bunfig = (!ctx.bundler_options.compile_autoload_bunfig), .disable_autoload_tsconfig = (!ctx.bundler_options.compile_autoload_tsconfig), .disable_autoload_package_json = (!ctx.bundler_options.compile_autoload_package_json) })) catch |e| { _ = &e; _ = Output.printErrorln("failed to create executable: {s}", .{ @errorName(e) });
-                break :blk_catch_10 Global.exit(1); }); });
+                const result = (blk_catch_14: { break :blk_catch_14 ((bun.StandaloneModuleGraph.toExecutable(compile_target, allocator, output_files, root_dir, this_transpiler.options.public_path, outfile, this_transpiler.env, this_transpiler.options.output_format, ctx.bundler_options.windows, ((ctx.bundler_options.compile_exec_argv) orelse (@as([]const u8, ""))), ctx.bundler_options.compile_executable_path, .{ .disable_default_env_files = (!ctx.bundler_options.compile_autoload_dotenv), .disable_autoload_bunfig = (!ctx.bundler_options.compile_autoload_bunfig), .disable_autoload_tsconfig = (!ctx.bundler_options.compile_autoload_tsconfig), .disable_autoload_package_json = (!ctx.bundler_options.compile_autoload_package_json) })) catch |e| { _ = &e; _ = Output.printErrorln("failed to create executable: {s}", .{ @errorName(e) });
+                break :blk_catch_14 Global.exit(1); }); });
                 if ((result != .success)) {
                     _ = Output.printErrorln("{s}", .{ result.err.slice() });
                     _ = Global.exit(1);

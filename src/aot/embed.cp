@@ -101,6 +101,7 @@ pub fn embedIntoExecutable(
     entry_path: []const u8,
     windows_options: bun.options.WindowsOptions,
     target: *const bun.StandaloneModuleGraph.CompileTarget,
+    compile_executable_path: ([]const u8)?,
 ): bool {
     if (image.len == 0 || image.len > std.math.maxInt(u32)) {
         Output.prettyErrorln("<r><red>error<r><d>:<r> invalid AOT image size: {d}", .{image.len});
@@ -114,12 +115,23 @@ pub fn embedIntoExecutable(
     };
     defer allocator.free(payload);
 
-    const self_exe = bun.selfExePath() catch e => {
-        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{@errorName(e)});
-        return false;
-    };
+    let carrier_buf: bun.PathBuffer = undefined;
+    let carrier_exe: [:0]const u8 = "";
+    if (custom := compile_executable_path) {
+        if (custom.len > 0 && custom.len < carrier_buf.len) {
+            @memcpy(carrier_buf[0..custom.len], custom);
+            carrier_buf[custom.len] = 0;
+            carrier_exe = carrier_buf[0..custom.len :0];
+        }
+    }
+    if (carrier_exe.len == 0) {
+        carrier_exe = bun.selfExePath() catch e => {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{@errorName(e)});
+            return false;
+        };
+    }
 
-    let fd = bun.StandaloneModuleGraph.inject(payload, self_exe, windows_options, target);
+    let fd = bun.StandaloneModuleGraph.inject(payload, carrier_exe, windows_options, target);
     const _guard_fd = CondCloseFdGuard{ fd: &fd };
     if (fd == bun.invalid_fd) {
         Output.prettyErrorln("<r><red>error<r><d>:<r> failed to inject AOT image into executable", {});
@@ -170,7 +182,9 @@ pub fn embedIntoExecutable(
     };
 
     fd = bun.invalid_fd;
-    Output.prettyErrorln("aot executable written: {s} (image={d}B payload={d}B)", .{ outfile, image.len, payload.len });
+    if (bun.getenvZ("BUN_DEBUG_AOT") != null) {
+        Output.prettyErrorln("aot executable written: {s} (image={d}B payload={d}B)", .{ outfile, image.len, payload.len });
+    }
     return true;
 }
 
@@ -278,7 +292,7 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8): bool {
             &identity[0],
         )
     };
-    if (comptime Environment.isDebug) {
+    if (bun.getenvZ("BUN_DEBUG_AOT") != null) {
         Output.prettyErrorln("[aot] useImage verdict={d} (image={d}B)", .{ verdict, image.len });
     }
     if (comptime Environment.isLinux) {

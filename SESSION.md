@@ -2856,3 +2856,8 @@
 - **[2026-12-27] Wave 129 AOT Batch 6 验收提交（位运算/`**`/`void`/`delete`/`for...of`/`NameClass` 全绿，EXEC_RC=0）**：`src/aot/emit/wire_records.{cp,zig}` 新增 `OPCODE_PROP_DELETE=36`、`OPCODE_ELEM_DELETE=40`、`OPCODE_POW=58`、`OPCODE_BIT_AND..UR_SHIFT=59..64`、`OPCODE_BIT_NOT=69`；`src/aot/emit/ast_lower.{cp,zig}` 实现位运算/`**`/复合赋值、`void`/`delete`、`for...of`，并新增 `classifyNameClass()` 修正 `internString()` 的 `NameClass` 硬编码（解决 `"length"` 等特殊键报 `has the wrong name class`）；实测 `wire=4488B image=540672B verdict=1`，输出 `1 7 6 20 2 15 -6 512 / 11 undefined / 5 3 42 true undefined true undefined / 40`，`EXEC_RC=0`（ASan clean）。
 
 - **[2026-12-27] Wave 129 `test/aot/` Harvest Batch 4 验收提交（+11 真实 PASS，PASS=2,038 / 4,833）**：串行探测 40 个独立 `test/aot/` 文件（`/data/bun-tmp/w129_aot_harvest.jsonl`），实测 13 PASS（含 11 个 `pass_count>=1` 有效通过：已录入 `test/stats.db`，另 2 个 0-test 未计入）/ 15 FAIL / 12 TIMEOUT。`FROZEN_WEBKIT` 降至 1,810（`test/aot/` 累计解冻 27 个 PASS）。
+
+- **[2026-12-27] Wave 130 AOT 双路攻坚提交（`bun:internal-for-testing` 接线 + Harness/CLI 对齐，PASS=2,039 / 4,833）**：
+  - 路线 1：`src/js/internal-for-testing.ts`、`src/runtime/code_resolver_testing.{cp,zig}`、`src/runtime/checker_queries_testing.{cp,zig}` 接通 `describeCodeGraph` / `resolveComputedSpecifier` / `describeCheckerQueries`（消除缺失导出 `SyntaxError`）；
+  - 路线 2：`src/aot/embed.{cp,zig}`、`src/options_types/Context.{cp,zig}`、`src/cli/Arguments.{cp,zig}`、`src/aot/engine.{cp,zig}`、`src/cli/build_command.{cp,zig}` 根治缺失入口写入 1.3GB 二进制、`stderr` 调试输出污染（收敛至 `BUN_DEBUG_AOT`）、打通 `--compile-executable-path` 与 11 个高频 `--aot-*` 参数并修复失败退出码；
+  - `BUN_ENABLE_AOT_CODEGEN=1 bun bd` 构建通过，新收割 `test/aot/a-plain-executable-is-handed-every-word-of-its-command-line.test.ts`（1p/0f，累计 `PASS=2,039`，`FROZEN_WEBKIT=1,809`）。

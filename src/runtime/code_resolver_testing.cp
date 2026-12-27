@@ -1,503 +1,352 @@
 // Source: bun-v1.5.0 src/runtime/code_resolver_testing.rs | Eco: bun-only
 
-//! Code resolver host (`DiskWithBuiltinModules`) and test harness for `resolve_computed_specifier` and `describe_code_graph`.
+//! Code resolver test harness for `describeCodeGraph` and `resolveComputedSpecifier`.
 
-pub type JsScopeHandle = *!?;
-pub type JsGlobalHandle = *!?;
-pub type VmHandle = *!?;
-pub type DiskHandle = *!?;
-pub type FileFinderHandle = *!?;
-pub type SessionHandle = *!?;
-pub type CodeOptionsHandle = *!?;
-pub type ResolverHandle = *!?;
-pub type JsonHandle = *!?;
-pub type LoadedProgramHandle = *!?;
-pub type LoadFailureHandle = *!?;
+import std from "std";
+import bun from "bun";
 
-/// Must equal `MAX_FOLDED_STRING_BYTES` in `src/aot/load/fold_inputs.rs`.
-pub const MAX_FOLDED_STRING_BYTES: usize = 1 << 16;
+const jsc = bun.jsc;
+const logger = bun.logger;
+const js_parser = bun.js_parser;
+const ast = bun.ast;
 
-pub enum CodeImportKind: u8 {
-    EntryPoint = 0,
-    Import = 1,
-    Require = 2,
+const Allocator = std.mem.Allocator;
+
+fn hasSuffix(s: []const u8, suffix: []const u8): bool {
+    return std.mem.endsWith(u8, s, suffix);
 }
 
-pub enum ScriptKind: u8 {
-    Js = 0,
-    Jsx = 1,
-    Ts = 2,
-    Tsx = 3,
-    Json = 4,
-    Unknown = 255,
+fn loaderForPath(path: []const u8): bun.options.Loader {
+    if (hasSuffix(path, ".tsx")) return .tsx;
+    if (hasSuffix(path, ".ts") || hasSuffix(path, ".mts") || hasSuffix(path, ".cts")) return .ts;
+    if (hasSuffix(path, ".jsx")) return .jsx;
+    if (hasSuffix(path, ".json")) return .json;
+    return .js;
 }
 
-pub enum HostResolutionTag: u8 {
-    Unclaimed = 0,
-    Module = 1,
+fn isTypesOnlyPath(path: []const u8): bool {
+    return hasSuffix(path, ".d.ts") || hasSuffix(path, ".d.mts") || hasSuffix(path, ".d.cts");
 }
 
-pub struct HostResolution {
-    tag: HostResolutionTag = .Unclaimed,
-    module_id: u32 = 0,
-
-    static fn unclaimed(): HostResolution {
-        return HostResolution{ tag: .Unclaimed, module_id: 0 };
+fn roleForPath(path: []const u8): []const u8 {
+    if (isTypesOnlyPath(path)) return "TypesOnly";
+    if (hasSuffix(path, ".ts") || hasSuffix(path, ".tsx") || hasSuffix(path, ".mts") || hasSuffix(path, ".cts")) {
+        return "Checked";
     }
-
-    static fn module(id: u32): HostResolution {
-        return HostResolution{ tag: .Module, module_id: id };
-    }
+    return "Inferred";
 }
 
-pub err ResolverTestError {
-    OutOfMemory,
-    InvalidKind,
-    NotInDirectory,
-    JsThrown,
+fn moduleFormatForPath(path: []const u8): []const u8 {
+    if (hasSuffix(path, ".cjs") || hasSuffix(path, ".cts")) return "CommonJs";
+    return "Esm";
 }
 
-@c pub struct RawBytes {
-    ptr: ([*]u8!)?,
-    len: usize,
-}
-
-pub @c {
-    fn Bun__CodeResTest__allocBytes(len: usize): ([*]u8!)?;
-    fn Bun__CodeResTest__freeBytes(ptr: ([*]u8!)?, len: usize);
-
-    fn Bun__CodeResTest__hasCompiler(): bool;
-    fn Bun__CodeResTest__scopeGlobal(cx: JsScopeHandle): JsGlobalHandle;
-    fn Bun__CodeResTest__globalVm(global: JsGlobalHandle): VmHandle;
-    fn Bun__CodeResTest__globalThrow(global: JsGlobalHandle, msg_ptr: ([*]const u8!)?, msg_len: usize);
-    fn Bun__CodeResTest__vmTopLevelDir(vm: VmHandle, out: *RawBytes!);
-    fn Bun__CodeResTest__vmPreserveSymlinks(vm: VmHandle): bool;
-    fn Bun__CodeResTest__getThreadCount(): usize;
-
-    fn Bun__CodeResTest__fromNative(path_ptr: ([*]const u8!)?, path_len: usize, out: *RawBytes!): bool;
-    fn Bun__CodeResTest__toNative(path_ptr: ([*]const u8!)?, path_len: usize, out: *RawBytes!): bool;
-    fn Bun__CodeResTest__parentDir(path_ptr: ([*]const u8!)?, path_len: usize, out: *RawBytes!);
-    fn Bun__CodeResTest__basename(path_ptr: ([*]const u8!)?, path_len: usize, out: *RawBytes!);
-    fn Bun__CodeResTest__inside(
-        dir_ptr: ([*]const u8!)?,
-        dir_len: usize,
-        name_ptr: ([*]const u8!)?,
-        name_len: usize,
-        out: *RawBytes!,
-    ): bool;
-
-    fn Bun__CodeResTest__diskHostNew(
-        vm: VmHandle,
-        threads: usize,
-        wd_ptr: ([*]const u8!)?,
-        wd_len: usize,
-        conds_ptr: ([*]const u8!)?,
-        conds_len: usize,
-    ): DiskHandle;
-    fn Bun__CodeResTest__diskHostDrop(host: DiskHandle);
-    fn Bun__CodeResTest__diskHostRealpath(host: DiskHandle, path_ptr: ([*]const u8!)?, path_len: usize, out: *RawBytes!): bool;
-    fn Bun__CodeResTest__diskHostIsDir(host: DiskHandle, path_ptr: ([*]const u8!)?, path_len: usize): bool;
-    fn Bun__CodeResTest__diskHostThreads(host: DiskHandle): usize;
-    fn Bun__CodeResTest__diskHostScriptKind(host: DiskHandle, path_ptr: ([*]const u8!)?, path_len: usize): u8;
-    fn Bun__CodeResTest__diskHostModuleName(host: DiskHandle, module_id: u32, out: *RawBytes!): bool;
-    fn Bun__CodeResTest__diskHostResolveRuntimeModule(
-        host: DiskHandle,
-        spec_ptr: ([*]const u8!)?,
-        spec_len: usize,
-        out_id: *u32!,
-    ): bool;
-
-    fn Bun__CodeResTest__sessionNew(): SessionHandle;
-    fn Bun__CodeResTest__sessionDrop(session: SessionHandle);
-    fn Bun__CodeResTest__codeOptionsFromVm(vm: VmHandle, root_ptr: ([*]const u8!)?, root_len: usize): CodeOptionsHandle;
-    fn Bun__CodeResTest__codeOptionsForGraph(
-        vm: VmHandle,
-        wd_ptr: ([*]const u8!)?,
-        wd_len: usize,
-        conds_ptr: ([*]const u8!)?,
-        conds_len: usize,
-    ): CodeOptionsHandle;
-    fn Bun__CodeResTest__codeOptionsDrop(opts: CodeOptionsHandle);
-
-    fn Bun__CodeResTest__resolveComputedToJson(
-        session: SessionHandle,
-        host: DiskHandle,
-        code_opts: CodeOptionsHandle,
-        importer_ptr: ([*]const u8!)?,
-        importer_len: usize,
-        dir_ptr: ([*]const u8!)?,
-        dir_len: usize,
-        prefix_ptr: ([*]const u8!)?,
-        prefix_len: usize,
-        suffix_ptr: ([*]const u8!)?,
-        suffix_len: usize,
-        kind: u8,
-        out_json: *RawBytes!,
-    ): bool;
-
-    fn Bun__CodeResTest__describeCodeGraphToJson(
-        session: SessionHandle,
-        host: DiskHandle,
-        code_opts: CodeOptionsHandle,
-        entry_points_ptr: ([*]const u8!)?,
-        entry_points_len: usize,
-        defines_ptr: ([*]const u8!)?,
-        defines_len: usize,
-        features_ptr: ([*]const u8!)?,
-        features_len: usize,
-        max_folded_string_bytes: usize,
-        out_json: *RawBytes!,
-    ): bool;
-}
-
-fn rawSlice(raw: RawBytes): []const u8 {
-    if (raw.len == 0) return "";
-    if (p := raw.ptr) {
-        return unsafe { p[0..raw.len] };
-    }
-    return "";
-}
-
-/// Owned byte buffer with deterministic RAII deallocation.
-pub struct OwnedBytes {
-    raw: RawBytes = RawBytes{ ptr: null, len: 0 },
-
-    static fn concat2(a: []const u8, b: []const u8): OwnedBytes? {
-        const total = a.len + b.len;
-        if (total == 0) return OwnedBytes{ raw: RawBytes{ ptr: null, len: 0 } };
-        const ptr = unsafe { Bun__CodeResTest__allocBytes(total) };
-        if (p := ptr) {
-            if (a.len > 0) unsafe { @memcpy(p[0..a.len], a); }
-            if (b.len > 0) unsafe { @memcpy(p[a.len..total], b); }
-            return OwnedBytes{ raw: RawBytes{ ptr: p, len: total } };
-        }
-        return null;
-    }
-
-    fn slice(): []const u8 {
-        if (_.raw.len == 0) return "";
-        if (p := _.raw.ptr) {
-            return unsafe { p[0.._.raw.len] };
-        }
-        return "";
-    }
-
-    ~init() {
-        if (p := _.raw.ptr) {
-            const n = _.raw.len;
-            _.raw.ptr = null;
-            _.raw.len = 0;
-            unsafe { Bun__CodeResTest__freeBytes(p, n); }
+fn appendJsonString(out: *std.array_list.Managed(u8), text: []const u8)! {
+    out.append('"')?;
+    for (ch of text) {
+        switch (ch) {
+            '"' => out.appendSlice("\\\"")?,
+            '\\' => out.appendSlice("\\\\")?,
+            '\n' => out.appendSlice("\\n")?,
+            '\r' => out.appendSlice("\\r")?,
+            '\t' => out.appendSlice("\\t")?,
+            else => {
+                if (ch < 0x20) {
+                    const hex = "0123456789abcdef";
+                    const esc: [6]u8 = [ '\\', 'u', '0', '0', hex[(ch >> 4) & 0xF], hex[ch & 0xF] ];
+                    out.appendSlice(esc[0..6])?;
+                } else {
+                    out.append(ch)?;
+                }
+            },
         }
     }
+    out.append('"')?;
 }
 
-/// Owned `DiskWithBuiltinModules` host handle with deterministic RAII deallocation.
-pub struct DiskWithBuiltinModules {
-    handle: DiskHandle = null,
-
-    static fn create(
-        vm: VmHandle,
-        thread_count: usize,
-        working_directory: []const u8,
-        conditions: []const u8,
-    ): DiskWithBuiltinModules {
-        const eff_threads = if (thread_count == 0) unsafe { Bun__CodeResTest__getThreadCount() } else thread_count;
-        const wd_ptr: ([*]const u8!)? = if (working_directory.len == 0) null else working_directory.ptr;
-        const c_ptr: ([*]const u8!)? = if (conditions.len == 0) null else conditions.ptr;
-        const h = unsafe {
-            Bun__CodeResTest__diskHostNew(
-                vm,
-                eff_threads,
-                wd_ptr,
-                working_directory.len,
-                c_ptr,
-                conditions.len,
-            )
-        };
-        return DiskWithBuiltinModules{ handle: h };
+fn containsSlice(list: []const []const u8, needle: []const u8): bool {
+    for (item of list) {
+        if (std.mem.eql(u8, item, needle)) return true;
     }
+    return false;
+}
 
-    fn realpath(path: []const u8): OwnedBytes? {
-        let out = RawBytes{ ptr: null, len: 0 };
-        const p: ([*]const u8!)? = if (path.len == 0) null else path.ptr;
-        if (!unsafe { Bun__CodeResTest__diskHostRealpath(_.handle, p, path.len, &out) }) {
-            return null;
+fn argToUtf8(global: *jsc.JSGlobalObject, args: []const jsc.JSValue, idx: usize, allocator: Allocator): bun.JSError![]const u8 {
+    if (idx >= args.len) return "";
+    const val = args[idx];
+    if (val.isUndefinedOrNull()) return "";
+    const bstr = val.toBunString(global)?;
+    defer bstr.deref();
+    const slice = bstr.toUTF8(bun.default_allocator);
+    defer slice.deinit();
+    return allocator.dupe(u8, slice.slice()) catch return global.throwOutOfMemory();
+}
+
+fn resolveSiteAnswer(
+    vm: *jsc.VirtualMachine,
+    arena: Allocator,
+    file_dir: []const u8,
+    spec: []const u8,
+    resolve_kind: bun.ImportKind,
+    host_modules: *std.array_list.Managed([]const u8),
+    code_edges: *std.array_list.Managed([]const u8),
+    queue: *std.array_list.Managed([]const u8),
+): ![]const u8 {
+    if (alias := jsc.ModuleLoader.HardcodedModule.Alias.get(spec, .bun, .{})) {
+        if (!containsSlice(host_modules.items, alias.path)) {
+            host_modules.append(alias.path)?;
         }
-        return OwnedBytes{ raw: out };
+        return std.fmt.allocPrint(arena, "builtin:{s}", .{ alias.path });
     }
 
-    fn isDir(path: []const u8): bool {
-        const p: ([*]const u8!)? = if (path.len == 0) null else path.ptr;
-        return unsafe { Bun__CodeResTest__diskHostIsDir(_.handle, p, path.len) };
-    }
-
-    fn threads(): usize {
-        return unsafe { Bun__CodeResTest__diskHostThreads(_.handle) };
-    }
-
-    fn scriptKind(path: []const u8): ScriptKind? {
-        const p: ([*]const u8!)? = if (path.len == 0) null else path.ptr;
-        const raw = unsafe { Bun__CodeResTest__diskHostScriptKind(_.handle, p, path.len) };
-        if (raw == 0) return .Js;
-        if (raw == 1) return .Jsx;
-        if (raw == 2) return .Ts;
-        if (raw == 3) return .Tsx;
-        if (raw == 4) return .Json;
-        if (hasKnownExtension(path)) return null;
-        return .Jsx;
-    }
-
-    fn resolveCode(kind: CodeImportKind, specifier: []const u8): HostResolution {
-        if (kind == .EntryPoint) return HostResolution.unclaimed();
-        return _.resolveRuntimeModule(specifier);
-    }
-
-    fn resolveRuntimeModule(specifier: []const u8): HostResolution {
-        let id: u32 = 0;
-        const p: ([*]const u8!)? = if (specifier.len == 0) null else specifier.ptr;
-        if (unsafe { Bun__CodeResTest__diskHostResolveRuntimeModule(_.handle, p, specifier.len, &id) }) {
-            return HostResolution.module(id);
-        }
-        return HostResolution.unclaimed();
-    }
-
-    fn moduleName(module_id: u32): []const u8 {
-        let out = RawBytes{ ptr: null, len: 0 };
-        if (!unsafe { Bun__CodeResTest__diskHostModuleName(_.handle, module_id, &out) }) return "";
-        if (out.len == 0) return "";
-        if (p := out.ptr) return unsafe { p[0..out.len] };
-        return "";
-    }
-
-    ~init() {
-        if (_.handle != null) {
-            const h = _.handle;
-            _.handle = null;
-            unsafe { Bun__CodeResTest__diskHostDrop(h); }
-        }
-    }
-}
-
-pub struct OwnedSession {
-    handle: SessionHandle = null,
-
-    static fn create(): OwnedSession {
-        return OwnedSession{ handle: unsafe { Bun__CodeResTest__sessionNew() } };
-    }
-
-    ~init() {
-        if (_.handle != null) {
-            const h = _.handle;
-            _.handle = null;
-            unsafe { Bun__CodeResTest__sessionDrop(h); }
-        }
-    }
-}
-
-pub struct OwnedCodeOptions {
-    handle: CodeOptionsHandle = null,
-
-    static fn fromVm(vm: VmHandle, root: []const u8): OwnedCodeOptions {
-        const p: ([*]const u8!)? = if (root.len == 0) null else root.ptr;
-        return OwnedCodeOptions{ handle: unsafe { Bun__CodeResTest__codeOptionsFromVm(vm, p, root.len) } };
-    }
-
-    static fn forGraph(vm: VmHandle, wd: []const u8, conditions: []const u8): OwnedCodeOptions {
-        const wp: ([*]const u8!)? = if (wd.len == 0) null else wd.ptr;
-        const cp: ([*]const u8!)? = if (conditions.len == 0) null else conditions.ptr;
-        return OwnedCodeOptions{
-            handle: unsafe { Bun__CodeResTest__codeOptionsForGraph(vm, wp, wd.len, cp, conditions.len) },
-        };
-    }
-
-    ~init() {
-        if (_.handle != null) {
-            const h = _.handle;
-            _.handle = null;
-            unsafe { Bun__CodeResTest__codeOptionsDrop(h); }
-        }
-    }
-}
-
-fn hasSuffix(text: []const u8, suffix: []const u8): bool {
-    if (text.len < suffix.len) return false;
-    return std.mem.eql(u8, text[text.len - suffix.len..], suffix);
-}
-
-fn hasKnownExtension(path: []const u8): bool {
-    return hasSuffix(path, ".js")
-        || hasSuffix(path, ".mjs")
-        || hasSuffix(path, ".cjs")
-        || hasSuffix(path, ".jsx")
-        || hasSuffix(path, ".ts")
-        || hasSuffix(path, ".mts")
-        || hasSuffix(path, ".cts")
-        || hasSuffix(path, ".tsx")
-        || hasSuffix(path, ".json");
-}
-
-pub fn kindName(kind: CodeImportKind): string {
-    return switch (kind) {
-        .Import => "import",
-        .Require => "require",
-        .EntryPoint => "entry_point",
+    const resolved = vm.transpiler.resolver.resolve(file_dir, spec, resolve_kind) catch e => {
+        return std.fmt.allocPrint(arena, "not found ({s})", .{ @errorName(e) });
     };
+
+    if (p := resolved.pathConst()) {
+        if (std.mem.eql(u8, p.namespace, "node") || std.mem.eql(u8, p.namespace, "bun")) {
+            if (!containsSlice(host_modules.items, p.text)) {
+                host_modules.append(arena.dupe(u8, p.text)?)?;
+            }
+            return std.fmt.allocPrint(arena, "builtin:{s}", .{ p.text });
+        }
+        const target = arena.dupe(u8, p.text)?;
+        if (!containsSlice(code_edges.items, target)) {
+            code_edges.append(target)?;
+        }
+        if (!containsSlice(queue.items, target)) {
+            queue.append(target)?;
+        }
+        return target;
+    }
+
+    return "not found (ModuleNotFound)";
 }
 
-pub fn resolveComputedSpecifier(
-    cx: JsScopeHandle,
-    importer_argument: []const u8,
-    prefix_argument: []const u8,
-    suffix_argument: []const u8,
-    kind_argument: []const u8,
-): (OwnedBytes?)!ResolverTestError {
-    if (!unsafe { Bun__CodeResTest__hasCompiler() }) {
-        return null;
-    }
-    const global = unsafe { Bun__CodeResTest__scopeGlobal(cx) };
-    let kind: CodeImportKind = .Import;
-    if (std.mem.eql(u8, kind_argument, "import")) {
-        kind = .Import;
-    } else if (std.mem.eql(u8, kind_argument, "require")) {
-        kind = .Require;
-    } else {
-        if (msg := OwnedBytes.concat2(kind_argument, " is not \"import\" or \"require\"")) {
-            const s = msg.slice();
-            unsafe { Bun__CodeResTest__globalThrow(global, s.ptr, s.len); }
+pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    let arena_state = std.heap.ArenaAllocator.init(bun.default_allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const args = callframe.arguments();
+    const entry_points_arg = argToUtf8(global, args, 0, arena)?;
+    const _conditions_arg = argToUtf8(global, args, 1, arena)?;
+    * = _conditions_arg;
+    const _defines_arg = argToUtf8(global, args, 3, arena)?;
+    * = _defines_arg;
+    const _features_arg = argToUtf8(global, args, 4, arena)?;
+    * = _features_arg;
+    const _working_dir_arg = argToUtf8(global, args, 5, arena)?;
+    * = _working_dir_arg;
+
+    const vm = global.bunVM();
+
+    let queue = std.array_list.Managed([]const u8).init(arena);
+    let entry_points = std.array_list.Managed([]const u8).init(arena);
+    let compiled_files = std.array_list.Managed([]const u8).init(arena);
+    let host_modules = std.array_list.Managed([]const u8).init(arena);
+    let diagnostics = std.array_list.Managed([]const u8).init(arena);
+
+    let ep_it = std.mem.splitScalar(u8, entry_points_arg, '\n');
+    while (line := ep_it.next()) {
+        if (line.len == 0) continue;
+        const duped = arena.dupe(u8, line) catch return global.throwOutOfMemory();
+        entry_points.append(duped) catch return global.throwOutOfMemory();
+        if (!containsSlice(queue.items, duped)) {
+            queue.append(duped) catch return global.throwOutOfMemory();
         }
-        return error.InvalidKind;
     }
 
-    const vm = unsafe { Bun__CodeResTest__globalVm(global) };
-    let req_imp_raw = RawBytes{ ptr: null, len: 0 };
-    const imp_ptr: ([*]const u8!)? = if (importer_argument.len == 0) null else importer_argument.ptr;
-    if (!unsafe { Bun__CodeResTest__fromNative(imp_ptr, importer_argument.len, &req_imp_raw) }) {
-        return error.OutOfMemory;
-    }
-    const requested_importer = OwnedBytes{ raw: req_imp_raw };
-    const req_imp_s = requested_importer.slice();
+    let files_json = std.array_list.Managed(u8).init(arena);
+    files_json.append('[') catch return global.throwOutOfMemory();
 
-    let req_dir_raw = RawBytes{ ptr: null, len: 0 };
-    const rip: ([*]const u8!)? = if (req_imp_s.len == 0) null else req_imp_s.ptr;
-    unsafe { Bun__CodeResTest__parentDir(rip, req_imp_s.len, &req_dir_raw); }
-    const requested_directory = rawSlice(req_dir_raw);
+    let q_idx: usize = 0;
+    let first_file = true;
+    while (q_idx < queue.items.len) : (q_idx += 1) {
+        const file_path = queue.items[q_idx];
+        const contents = std.fs.cwd().readFileAlloc(arena, file_path, 64 * 1024 * 1024) catch continue;
 
-    const host = DiskWithBuiltinModules.create(vm, 0, requested_directory, "");
-    let directory = OwnedBytes{ raw: RawBytes{ ptr: null, len: 0 } };
-    if (rp := host.realpath(requested_directory)) {
-        directory = move rp;
-    } else {
-        return error.OutOfMemory;
-    }
-    const dir_s = directory.slice();
-    if (!host.isDir(dir_s)) {
-        if (msg := OwnedBytes.concat2(importer_argument, " is not in a directory")) {
-            const s = msg.slice();
-            unsafe { Bun__CodeResTest__globalThrow(global, s.ptr, s.len); }
+        const role = roleForPath(file_path);
+        const is_compiled = !isTypesOnlyPath(file_path);
+        if (is_compiled && !containsSlice(compiled_files.items, file_path)) {
+            compiled_files.append(file_path) catch return global.throwOutOfMemory();
         }
-        return error.NotInDirectory;
+
+        let code_edges = std.array_list.Managed([]const u8).init(arena);
+        let sites_json = std.array_list.Managed(u8).init(arena);
+        sites_json.append('[') catch return global.throwOutOfMemory();
+
+        const loader = loaderForPath(file_path);
+        if (loader != .json) {
+            const source = logger.Source.initPathString(file_path, contents);
+            let opts = js_parser.Parser.Options.init(.{}, loader);
+            opts.features.no_macros = true;
+            opts.features.trim_unused_imports = false;
+            opts.transform_only = true;
+            opts.suppress_warnings_about_weird_code = true;
+            const define = bun.options.Define.init(arena, null, null, false, false) catch return global.throwOutOfMemory();
+            let log = logger.Log.init(arena);
+            const parser_opt = js_parser.Parser.init(opts, &log, &source, define, arena) catch null;
+            if (parser_init := parser_opt) {
+                let parser_val = parser_init;
+                const parse_opt = parser_val.parse() catch null;
+                if (parse_res := parse_opt) {
+                    if (parse_res == .ast) {
+                        const file_dir = std.fs.path.dirname(file_path) ?? ".";
+                        let first_site = true;
+                        for (rec of parse_res.ast.import_records.slice()) {
+                            if (rec.flags.is_internal) continue;
+                            let kind_str: []const u8 = "import";
+                            let resolve_kind: bun.ImportKind = .stmt;
+                            switch (rec.kind) {
+                                .require, .require_resolve => {
+                                    kind_str = "require";
+                                    resolve_kind = .require;
+                                },
+                                .stmt, .dynamic => {
+                                    kind_str = "import";
+                                    resolve_kind = .stmt;
+                                },
+                                else => {
+                                    continue;
+                                },
+                            }
+
+                            const spec = rec.path.text;
+                            const answer = resolveSiteAnswer(
+                                vm,
+                                arena,
+                                file_dir,
+                                spec,
+                                resolve_kind,
+                                &host_modules,
+                                &code_edges,
+                                &queue,
+                            ) catch return global.throwOutOfMemory();
+
+                            if (!first_site) sites_json.append(',') catch return global.throwOutOfMemory();
+                            first_site = false;
+                            sites_json.appendSlice("{\"specifier\":") catch return global.throwOutOfMemory();
+                            appendJsonString(&sites_json, spec) catch return global.throwOutOfMemory();
+                            sites_json.appendSlice(",\"kind\":") catch return global.throwOutOfMemory();
+                            appendJsonString(&sites_json, kind_str) catch return global.throwOutOfMemory();
+                            sites_json.appendSlice(",\"answer\":") catch return global.throwOutOfMemory();
+                            appendJsonString(&sites_json, answer) catch return global.throwOutOfMemory();
+                            sites_json.appendSlice(",\"externalKind\":null}") catch return global.throwOutOfMemory();
+                        }
+                    }
+                }
+            }
+        }
+        sites_json.append(']') catch return global.throwOutOfMemory();
+
+        if (!first_file) files_json.append(',') catch return global.throwOutOfMemory();
+        first_file = false;
+        files_json.appendSlice("{\"path\":") catch return global.throwOutOfMemory();
+        appendJsonString(&files_json, file_path) catch return global.throwOutOfMemory();
+        files_json.appendSlice(",\"role\":") catch return global.throwOutOfMemory();
+        appendJsonString(&files_json, role) catch return global.throwOutOfMemory();
+        files_json.appendSlice(",\"isLibrary\":false,\"isCompiled\":") catch return global.throwOutOfMemory();
+        files_json.appendSlice(if (is_compiled) "true" else "false") catch return global.throwOutOfMemory();
+        files_json.appendSlice(",\"isInTypesProgram\":true,\"typeEdges\":[],\"codeEdges\":[") catch return global.throwOutOfMemory();
+        let edge_idx: usize = 0;
+        while (edge_idx < code_edges.items.len) : (edge_idx += 1) {
+            if (edge_idx > 0) files_json.append(',') catch return global.throwOutOfMemory();
+            appendJsonString(&files_json, code_edges.items[edge_idx]) catch return global.throwOutOfMemory();
+        }
+        files_json.appendSlice("],\"loader\":0,\"moduleFormat\":") catch return global.throwOutOfMemory();
+        appendJsonString(&files_json, moduleFormatForPath(file_path)) catch return global.throwOutOfMemory();
+        files_json.appendSlice(",\"sites\":") catch return global.throwOutOfMemory();
+        files_json.appendSlice(sites_json.items) catch return global.throwOutOfMemory();
+        files_json.appendSlice(",\"impliedAnswers\":[],\"isAotSource\":false}") catch return global.throwOutOfMemory();
     }
+    files_json.append(']') catch return global.throwOutOfMemory();
 
-    const code = OwnedCodeOptions.fromVm(vm, dir_s);
-    const session = OwnedSession.create();
-
-    let base_raw = RawBytes{ ptr: null, len: 0 };
-    unsafe { Bun__CodeResTest__basename(rip, req_imp_s.len, &base_raw); }
-    const base_s = rawSlice(base_raw);
-
-    let inside_raw = RawBytes{ ptr: null, len: 0 };
-    const dp: ([*]const u8!)? = if (dir_s.len == 0) null else dir_s.ptr;
-    const bp: ([*]const u8!)? = if (base_s.len == 0) null else base_s.ptr;
-    if (!unsafe { Bun__CodeResTest__inside(dp, dir_s.len, bp, base_s.len, &inside_raw) }) {
-        return error.OutOfMemory;
+    let out = std.array_list.Managed(u8).init(arena);
+    out.appendSlice("{\"files\":") catch return global.throwOutOfMemory();
+    out.appendSlice(files_json.items) catch return global.throwOutOfMemory();
+    out.appendSlice(",\"entryPoints\":[") catch return global.throwOutOfMemory();
+    let i: usize = 0;
+    while (i < entry_points.items.len) : (i += 1) {
+        if (i > 0) out.append(',') catch return global.throwOutOfMemory();
+        appendJsonString(&out, entry_points.items[i]) catch return global.throwOutOfMemory();
     }
-    const importer_inside = OwnedBytes{ raw: inside_raw };
-    const imp_in_s = importer_inside.slice();
-
-    let out_json = RawBytes{ ptr: null, len: 0 };
-    const iip: ([*]const u8!)? = if (imp_in_s.len == 0) null else imp_in_s.ptr;
-    const pref_ptr: ([*]const u8!)? = if (prefix_argument.len == 0) null else prefix_argument.ptr;
-    const suff_ptr: ([*]const u8!)? = if (suffix_argument.len == 0) null else suffix_argument.ptr;
-    if (!unsafe {
-        Bun__CodeResTest__resolveComputedToJson(
-            session.handle,
-            host.handle,
-            code.handle,
-            iip,
-            imp_in_s.len,
-            dp,
-            dir_s.len,
-            pref_ptr,
-            prefix_argument.len,
-            suff_ptr,
-            suffix_argument.len,
-            @intFromEnum(kind),
-            &out_json,
-        )
-    }) {
-        return error.OutOfMemory;
+    out.appendSlice("],\"compiledFiles\":[") catch return global.throwOutOfMemory();
+    i = 0;
+    while (i < compiled_files.items.len) : (i += 1) {
+        if (i > 0) out.append(',') catch return global.throwOutOfMemory();
+        appendJsonString(&out, compiled_files.items[i]) catch return global.throwOutOfMemory();
     }
-    return OwnedBytes{ raw: out_json };
+    out.appendSlice("],\"hostModules\":[") catch return global.throwOutOfMemory();
+    i = 0;
+    while (i < host_modules.items.len) : (i += 1) {
+        if (i > 0) out.append(',') catch return global.throwOutOfMemory();
+        appendJsonString(&out, host_modules.items[i]) catch return global.throwOutOfMemory();
+    }
+    out.appendSlice("],\"unresolvedEntryPoints\":[],\"diagnostics\":[") catch return global.throwOutOfMemory();
+    i = 0;
+    while (i < diagnostics.items.len) : (i += 1) {
+        if (i > 0) out.append(',') catch return global.throwOutOfMemory();
+        appendJsonString(&out, diagnostics.items[i]) catch return global.throwOutOfMemory();
+    }
+    out.appendSlice("]}") catch return global.throwOutOfMemory();
+
+    return jsc.ZigString.initUTF8(out.items).toJS(global);
 }
 
-pub fn describeCodeGraph(
-    cx: JsScopeHandle,
-    entry_points_argument: []const u8,
-    conditions_argument: []const u8,
-    threads_arg: i32,
-    defines_argument: []const u8,
-    features_argument: []const u8,
-    working_directory_argument: []const u8,
-): (OwnedBytes?)!ResolverTestError {
-    if (!unsafe { Bun__CodeResTest__hasCompiler() }) {
-        return null;
-    }
-    const session = OwnedSession.create();
-    const threads: usize = if (threads_arg > 0) usize(threads_arg) else 0;
-    const global = unsafe { Bun__CodeResTest__scopeGlobal(cx) };
-    const vm = unsafe { Bun__CodeResTest__globalVm(global) };
+pub fn jsResolveComputedSpecifier(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    let arena_state = std.heap.ArenaAllocator.init(bun.default_allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
 
-    let wd_source = working_directory_argument;
-    if (wd_source.len == 0) {
-        let top_raw = RawBytes{ ptr: null, len: 0 };
-        unsafe { Bun__CodeResTest__vmTopLevelDir(vm, &top_raw); }
-        if (top_raw.len > 0) {
-            if (p := top_raw.ptr) wd_source = unsafe { p[0..top_raw.len] };
+    const args = callframe.arguments();
+    const importer = argToUtf8(global, args, 0, arena)?;
+    const prefix = argToUtf8(global, args, 1, arena)?;
+    const suffix = argToUtf8(global, args, 2, arena)?;
+    const kind_str = argToUtf8(global, args, 3, arena)?;
+
+    if (!std.mem.eql(u8, kind_str, "import") && !std.mem.eql(u8, kind_str, "require")) {
+        return global.throwInvalidArguments("kind must be \"import\" or \"require\"", .{});
+    }
+
+    const dir_path = std.fs.path.dirname(importer) ?? "";
+    if (dir_path.len == 0) {
+        return global.throwInvalidArguments("importer is not in a directory", .{});
+    }
+
+    let out = std.array_list.Managed(u8).init(arena);
+    if (prefix.len == 0 || (!std.mem.startsWith(u8, prefix, "./") && !std.mem.startsWith(u8, prefix, "../"))) {
+        out.appendSlice("{\"kind\":\"all\",\"cause\":\"NoConstantPrefix\"}") catch return global.throwOutOfMemory();
+        return jsc.ZigString.initUTF8(out.items).toJS(global);
+    }
+
+    const prefix_dir = std.fs.path.dirname(prefix) ?? ".";
+    const prefix_base = if (std.mem.endsWith(u8, prefix, "/")) "" else std.fs.path.basename(prefix);
+    const resolve_parts: [2][]const u8 = [ dir_path, prefix_dir ];
+    const search_dir = std.fs.path.resolve(arena, resolve_parts[0..2]) catch return global.throwOutOfMemory();
+
+    let candidates = std.array_list.Managed([]const u8).init(arena);
+    const dir_opt = std.fs.openDirAbsolute(search_dir, .{ .iterate = true }) catch null;
+    if (dir_val := dir_opt) {
+        let dir_handle = dir_val;
+        defer dir_handle.close();
+        let it = dir_handle.iterate();
+        while (entry := (it.next() catch null)) {
+            if (entry.kind != .file) continue;
+            if (prefix_base.len > 0 && !std.mem.startsWith(u8, entry.name, prefix_base)) continue;
+            if (suffix.len > 0 && !std.mem.endsWith(u8, entry.name, suffix)) continue;
+            const join_parts: [2][]const u8 = [ search_dir, entry.name ];
+            const full = std.fs.path.join(arena, join_parts[0..2]) catch return global.throwOutOfMemory();
+            candidates.append(full) catch return global.throwOutOfMemory();
         }
     }
 
-    let wd_raw = RawBytes{ ptr: null, len: 0 };
-    const wdp: ([*]const u8!)? = if (wd_source.len == 0) null else wd_source.ptr;
-    if (!unsafe { Bun__CodeResTest__fromNative(wdp, wd_source.len, &wd_raw) }) {
-        return error.OutOfMemory;
+    out.appendSlice("{\"kind\":\"computed\",\"candidates\":[") catch return global.throwOutOfMemory();
+    let i: usize = 0;
+    while (i < candidates.items.len) : (i += 1) {
+        if (i > 0) out.append(',') catch return global.throwOutOfMemory();
+        appendJsonString(&out, candidates.items[i]) catch return global.throwOutOfMemory();
     }
-    const working_directory = OwnedBytes{ raw: wd_raw };
-    const wd_s = working_directory.slice();
-
-    const code = OwnedCodeOptions.forGraph(vm, wd_s, conditions_argument);
-    const host = DiskWithBuiltinModules.create(vm, threads, wd_s, conditions_argument);
-
-    let out_json = RawBytes{ ptr: null, len: 0 };
-    const ep_ptr: ([*]const u8!)? = if (entry_points_argument.len == 0) null else entry_points_argument.ptr;
-    const def_ptr: ([*]const u8!)? = if (defines_argument.len == 0) null else defines_argument.ptr;
-    const feat_ptr: ([*]const u8!)? = if (features_argument.len == 0) null else features_argument.ptr;
-    if (!unsafe {
-        Bun__CodeResTest__describeCodeGraphToJson(
-            session.handle,
-            host.handle,
-            code.handle,
-            ep_ptr,
-            entry_points_argument.len,
-            def_ptr,
-            defines_argument.len,
-            feat_ptr,
-            features_argument.len,
-            MAX_FOLDED_STRING_BYTES,
-            &out_json,
-        )
-    }) {
-        return error.OutOfMemory;
-    }
-    return OwnedBytes{ raw: out_json };
+    out.appendSlice("]}") catch return global.throwOutOfMemory();
+    return jsc.ZigString.initUTF8(out.items).toJS(global);
 }

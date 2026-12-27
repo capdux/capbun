@@ -62,6 +62,17 @@ struct BundlerOptions_ {
     // Compile options
     compile: bool = false;
     aot: bool = false;
+    aot_testing: string? = null;
+    aot_check: string? = null;
+    aot_out: string? = null;
+    aot_threads: u32? = null;
+    aot_huge_heap: bool = false;
+    aot_symbols: bool = false;
+    aot_erase_types: bool = false;
+    aot_allow_code_from_disk: bool = false;
+    aot_refuse_code_from_disk: bool = false;
+    compile_function_source: bool = true;
+    builtin_modules: bool = true;
     compile_target: CompileTarget = .{};
     compile_exec_argv: string? = null;
     compile_autoload_dotenv: bool = true;

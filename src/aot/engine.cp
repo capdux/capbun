@@ -253,7 +253,7 @@ fn defaultRecord(): CompileOptions {
     return record;
 }
 
-fn applyOptionWord(
+pub fn applyOptionWord(
     allocator: std.mem.Allocator,
     record: *CompileOptions,
     word: []const u8,

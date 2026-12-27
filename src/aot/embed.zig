@@ -138,7 +138,7 @@ pub fn resolveOutfile(raw_outfile: []const u8, entry_path: []const u8) []const u
         return stem;
 }
 
-pub fn embedIntoExecutable(allocator: std.mem.Allocator, image: []const u8, raw_outfile: []const u8, entry_path: []const u8, windows_options: bun.options.WindowsOptions, target: *const bun.StandaloneModuleGraph.CompileTarget) bool {
+pub fn embedIntoExecutable(allocator: std.mem.Allocator, image: []const u8, raw_outfile: []const u8, entry_path: []const u8, windows_options: bun.options.WindowsOptions, target: *const bun.StandaloneModuleGraph.CompileTarget, compile_executable_path: ?[]const u8) bool {
         if (((image.len == 0) or (image.len > std.math.maxInt(u32)))) {
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> invalid AOT image size: {d}", .{ image.len });
             return false;
@@ -149,9 +149,23 @@ pub fn embedIntoExecutable(allocator: std.mem.Allocator, image: []const u8, raw_
         defer {
         _ = allocator.free(payload);
         }
-        const self_exe = (blk_catch_1: { break :blk_catch_1 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
-        return false; }); });
-        var fd = bun.StandaloneModuleGraph.inject(payload, self_exe, windows_options, target);
+        var carrier_buf: bun.PathBuffer = undefined;
+        _ = &carrier_buf;
+        var carrier_exe: [:0]const u8 = "";
+        _ = &carrier_exe;
+        if (compile_executable_path) |custom| {
+            _ = &custom;
+            if (((custom.len > 0) and (custom.len < carrier_buf.len))) {
+                _ = @memcpy(carrier_buf[0..custom.len], custom);
+                carrier_buf[cp_cast_int(usize, custom.len)] = 0;
+                carrier_exe = carrier_buf[0..custom.len :0];
+            }
+        }
+        if ((carrier_exe.len == 0)) {
+            carrier_exe = (blk_catch_1: { break :blk_catch_1 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
+            return false; }); });
+        }
+        var fd = bun.StandaloneModuleGraph.inject(payload, carrier_exe, windows_options, target);
         _ = &fd;
         var _guard_fd = CondCloseFdGuard{ .fd = (&fd) };
         _ = &_guard_fd;
@@ -182,7 +196,9 @@ pub fn embedIntoExecutable(allocator: std.mem.Allocator, image: []const u8, raw_
         _ = Syscall.unlink((&temp_posix));
         return false; }
         fd = bun.invalid_fd;
-        _ = Output.prettyErrorln("aot executable written: {s} (image={d}B payload={d}B)", .{ outfile, image.len, payload.len });
+        if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
+            _ = Output.prettyErrorln("aot executable written: {s} (image={d}B payload={d}B)", .{ outfile, image.len, payload.len });
+        }
         return true;
 }
 
@@ -284,7 +300,7 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
         break :blk_u_4 Bun__AOT__useImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }, file_ptr, (&identity[0]));
 
 });
-        if (comptime Environment.isDebug) {
+        if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
             _ = Output.prettyErrorln("[aot] useImage verdict={d} (image={d}B)", .{ verdict, image.len });
         }
         if (comptime Environment.isLinux) {

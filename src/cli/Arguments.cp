@@ -232,6 +232,17 @@ pub const build_only_params = [
     clap.parseParam("--no-compile-autoload-package-json Disable autoloading of package.json at runtime in standalone executable") catch unreachable,
     clap.parseParam("--compile-executable-path <STR>  Path to a Bun executable to use for cross-compilation instead of downloading") catch unreachable,
     clap.parseParam("--aot                            (EXPERIMENTAL) Compile JavaScript and TypeScript to machine code at build time. Requires --compile") catch unreachable,
+    clap.parseParam("--aot-testing <STR>              AOT testing mode (e.g. NoExecutable)") catch unreachable,
+    clap.parseParam("--aot-check <STR>                AOT engine verification checks (e.g. Validate)") catch unreachable,
+    clap.parseParam("--aot-threads <NUMBER>           Number of threads for AOT compilation") catch unreachable,
+    clap.parseParam("--aot-out <STR>                  Write AOT wire program bytes to a file") catch unreachable,
+    clap.parseParam("--aot-huge-heap                  Build AOT executable with wide references (huge heap)") catch unreachable,
+    clap.parseParam("--aot-symbols                    Emit AOT symbol information") catch unreachable,
+    clap.parseParam("--aot-erase-types                Erase TypeScript types during AOT compilation") catch unreachable,
+    clap.parseParam("--aot-allow-code-from-disk       Allow AOT executable to load code from disk") catch unreachable,
+    clap.parseParam("--aot-refuse-code-from-disk      Refuse loading code from disk in AOT executable") catch unreachable,
+    clap.parseParam("--no-compile-function-source     Do not embed function source text in compiled executable") catch unreachable,
+    clap.parseParam("--no-builtin-modules             Omit builtin modules during AOT compilation") catch unreachable,
     clap.parseParam("--bytecode                       Use a bytecode cache") catch unreachable,
     clap.parseParam("--bytecode-depth <NUMBER>        How many levels of nested functions to compile to bytecode") catch unreachable,
     clap.parseParam("--watch                          Automatically restart the process on file change") catch unreachable,
@@ -1510,6 +1521,32 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 Global.crash();
             }
             ctx.bundler_options.aot = true;
+        }
+        if (aot_testing := args.option("--aot-testing")) {
+            ctx.bundler_options.aot_testing = aot_testing;
+        }
+        if (aot_check := args.option("--aot-check")) {
+            ctx.bundler_options.aot_check = aot_check;
+        }
+        if (aot_out := args.option("--aot-out")) {
+            ctx.bundler_options.aot_out = aot_out;
+        }
+        if (aot_threads_str := args.option("--aot-threads")) {
+            ctx.bundler_options.aot_threads = std.fmt.parseInt(u32, aot_threads_str, 10) catch {
+                Output.errGeneric("Invalid --aot-threads: {s}", .{aot_threads_str});
+                Global.crash();
+            };
+        }
+        ctx.bundler_options.aot_huge_heap = args.flag("--aot-huge-heap");
+        ctx.bundler_options.aot_symbols = args.flag("--aot-symbols");
+        ctx.bundler_options.aot_erase_types = args.flag("--aot-erase-types");
+        ctx.bundler_options.aot_allow_code_from_disk = args.flag("--aot-allow-code-from-disk");
+        ctx.bundler_options.aot_refuse_code_from_disk = args.flag("--aot-refuse-code-from-disk");
+        if (args.flag("--no-compile-function-source")) {
+            ctx.bundler_options.compile_function_source = false;
+        }
+        if (args.flag("--no-builtin-modules")) {
+            ctx.bundler_options.builtin_modules = false;
         }
 
         if (compile_exec_argv := args.option("--compile-exec-argv")) {

@@ -4106,3 +4106,8 @@
 
 ### Wave 129 — `test/aot/` Harvest Batch 4 (+11 PASS, `PASS = 2,038`)
 - `test/stats.db`: Recorded 11 newly passing standalone `test/aot/` suites (`test-file-names`, `left-import-order`, `helper-flavor`, `import-list-broken`, `an-entry-of-the-cache-of-require-shows-its-children-and-its-parent`, `a-package-of-test-helpers-mocks-a-module-by-a-path-that-it-is-handed`, `harness/where-a-child-is`, `import-cycles`, `messages-quote-hoisted-imports`, `tool-loads-a-plugin`, `harness/temporary-folders`).
+
+### Wave 130 — AOT Harness/CLI Alignment & `bun:internal-for-testing` Wiring (+1 PASS, `PASS = 2,039`)
+- `src/aot/embed.{cp,zig}`, `src/cli/build_command.{cp,zig}`, `src/cli/Arguments.{cp,zig}`, `src/options_types/Context.{cp,zig}`, `src/aot/engine.{cp,zig}`: Added missing-entry `ModuleNotFound` fast fail (preventing 1.3GB `no-such-file` writes on every `./supported` test), gated `[aot]`/`aot round-trip ok` stderr logs behind `BUN_DEBUG_AOT`, wired `--compile-executable-path` (`[:0]const u8`), registered 11 high-frequency `--aot-*` CLI flags, and fixed non-zero exit code on engine/embed errors.
+- `src/js/internal-for-testing.ts`, `src/runtime/code_resolver_testing.{cp,zig}`, `src/runtime/checker_queries_testing.{cp,zig}`: Exported `describeCodeGraph`, `resolveComputedSpecifier`, and `describeCheckerQueries` via `$newZigFunction` backed by pure CP implementations.
+- `test/stats.db`: Recorded `test/aot/a-plain-executable-is-handed-every-word-of-its-command-line.test.ts` (1/0).

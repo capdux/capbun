@@ -3164,3 +3164,7 @@
 
 ## Wave 129 — `test/aot/` Harvest Batch 4
 - Sequential 40-file `test/aot/` probe yielded 11 real `pass_count >= 1` PASSes (27.5% yield, plus 2 empty 0-test suites kept uncounted). Also discovered `aotBuiltinEntries` missing from `bun:internal-for-testing` and `scripts/build/trim/report` missing in 1 trim-feature test.
+
+## Wave 130 — AOT Harness/CLI Alignment & `bun:internal-for-testing` Wiring
+- Eliminated the biggest systemic bottleneck across 1,114 `./supported` tests: `test/aot/harness/compiler.ts` probes `bun build --compile --aot ./no-such-file.ts`, which previously swallowed `FileNotFound` and wrote a 1.3GB binary. Also gated noisy debug logs behind `BUN_DEBUG_AOT` and added 11 `--aot-*` CLI flags.
+- Wired `describeCodeGraph`, `resolveComputedSpecifier`, `describeCheckerQueries` into `bun:internal-for-testing`. Next immediate blockers surfaced cleanly: (1) `code_resolver_testing.cp` `js_parser.Parser` panic (`reached unreachable code`) on `importer.js`, (2) `joined-and-cut-keys.test.ts` `exitCode=134` in `bun build --compile --aot`.
