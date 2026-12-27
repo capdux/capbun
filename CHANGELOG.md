@@ -4011,3 +4011,7 @@
 ## Wave 104 (2026-12-27) — `--compile --bytecode --format=esm` ABI 崩溃根治
 - **JSC Bindings**：`src/jsc/bindings/BunAnalyzeTranspiledModule.cpp`（补齐 `JSModuleLoader*` 第 2 参数对齐 WebKit `98ba5155`）。
 - **数据与文档**：`test/stats.db`（`type-export.test.ts` 78p/18s/4f、`compile-bytecode-tooling.test.ts` 3p/1t/2f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 106 (2026-12-27) — 🎉 AOT Phase 2C 突破 `image=524288B`（512 KiB, 0 错误）
+- **AOT Wire & Engine**：`src/aot/smoke_wire.{cp,zig}`（补齐 17 个 well-known 类型、`ClassParts[0]`、`this_type.ty=TYPE_ANYTHING`）、`src/aot/engine.{cp,zig}`（`thread_pool` 改可空并传 `null`，移除同步 `syncSchedule`）。
+- **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

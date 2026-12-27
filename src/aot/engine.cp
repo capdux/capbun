@@ -227,7 +227,7 @@ pub @c {
         release_bytes_of_program: *const fn (*!) callconv(.c) void,
         program_owner: *!,
         options: *const CompileOptions!,
-        thread_pool: *const HostThreadPool!,
+        thread_pool: (*const HostThreadPool)?,
         function_source_size: *const fn (*const void!, u32) callconv(.c) usize,
         copy_function_source: *const fn (*const void!, u32, [*]u8!) callconv(.c) void,
         view_function_source: *const fn (*const void!, u32) callconv(.c) ([*]const u8)?,
@@ -506,10 +506,6 @@ pub struct EngineResult {
     fn inlinedStringsBytes(): []const u8 { return _.sectionBytes(.InlinedStrings); }
 }
 
-fn syncSchedule(run: *const fn (*!) callconv(.c) void, arg: *!) callconv(.c) {
-    run(arg);
-}
-
 fn noopRelease(owner: *!) callconv(.c) {
     * = owner;
 }
@@ -539,7 +535,6 @@ pub fn compileProgram(
     order_file: []const u8,
 ): EngineResult! {
     * = allocator;
-    const pool = HostThreadPool{ schedule: syncSchedule };
     let dummy_owner: u8 = 0;
     const owner_ptr: *! = unsafe { @ptrCast(&dummy_owner) };
     const handle = unsafe {
@@ -550,7 +545,7 @@ pub fn compileProgram(
             noopRelease,
             owner_ptr,
             options_ptr,
-            &pool,
+            null,
             emptyFunctionSourceSize,
             emptyCopyFunctionSource,
             emptyViewFunctionSource,

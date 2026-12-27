@@ -89,7 +89,25 @@ const MODULE_PATH: []const u8 = "main.js";
 const MODULE_KIND_SOURCE_TEXT: u32 = 0;
 const FUNCTION_KIND_MODULE: u32 = 8;
 const FUNCTION_ROLE_SOURCE: u32 = 0;
-const PRIMITIVE_UNDEFINED: u32 = 1;
+const PRIMITIVE_UNDEFINED: u32 = cp_shl(1, 0);
+const PRIMITIVE_NULL: u32 = cp_shl(1, 1);
+const PRIMITIVE_BOOLEAN: u32 = (cp_shl(1, 2) | cp_shl(1, 3));
+const PRIMITIVE_NULLISH: u32 = (PRIMITIVE_UNDEFINED | PRIMITIVE_NULL);
+const PRIMITIVE_NUMBER: u32 = cp_shl(1, 4);
+const PRIMITIVE_STRING: u32 = cp_shl(1, 5);
+const PRIMITIVE_SYMBOL: u32 = cp_shl(1, 6);
+const PRIMITIVE_BIG_INT: u32 = cp_shl(1, 7);
+const PRIMITIVE_ABSENT: u32 = cp_shl(1, 8);
+const PRIMITIVE_OBSERVABLE: u32 = 255;
+const PRIMITIVE_ALL: u32 = 511;
+const TYPE_FLAG_HAS_INTEGERS: u32 = cp_shl(1, 0);
+const TYPE_FLAG_ANY_OBJECT: u32 = cp_shl(1, 1);
+const TYPE_FLAG_ANY_FUNCTION: u32 = cp_shl(1, 2);
+const TYPE_FLAG_ANY_OBJ_OR_FN: u32 = (TYPE_FLAG_ANY_OBJECT | TYPE_FLAG_ANY_FUNCTION);
+const BUILTIN_CLASS_ARRAY: u32 = 8;
+const WELL_KNOWN_TYPE_COUNT: usize = 17;
+const TYPE_UNDEFINED: u32 = 1;
+const TYPE_ANYTHING: u32 = 13;
 const BLOCK_ROLE_ORDINARY: u32 = 0;
 const BLOCK_FREQUENCY_NORMAL: u32 = 0;
 const OPCODE_UNDEFINED: u32 = 0;
@@ -107,6 +125,18 @@ pub fn writeU64(buf: []u8, offset: usize, value: u64) void {
         _ = writeU32(buf, (offset + 4), @as(u32, @truncate(cp_shr(value, 32))));
 }
 
+pub fn writeType(buf: []u8, base: usize, index: usize, primitives: u32, flags: u32, min_u64: u64, max_u64: u64, classes_first: u32, classes_count: u32) void {
+        const off = (base + (index * 72));
+        _ = writeU32(buf, (off + 0), primitives);
+        _ = writeU32(buf, (off + 4), flags);
+        _ = writeU32(buf, (off + 8), NONE);
+        _ = writeU32(buf, (off + 12), NONE);
+        _ = writeU64(buf, (off + 16), min_u64);
+        _ = writeU64(buf, (off + 24), max_u64);
+        _ = writeU32(buf, (off + 48), classes_first);
+        _ = writeU32(buf, (off + 52), classes_count);
+}
+
 pub fn secOffset(plan: layout.SectionPlan, list: layout.ProgramList) usize {
         return (if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes));
 }
@@ -116,8 +146,11 @@ pub fn buildMinimalProgram(allocator: std.mem.Allocator) ![]u8 {
         var totals: layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
         _ = &totals;
         totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.Bytes))] = (if (comptime @typeInfo(@TypeOf(MODULE_PATH.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(MODULE_PATH.len)) else if (comptime @typeInfo(@TypeOf(MODULE_PATH.len)) == .pointer and @typeInfo(@TypeOf(MODULE_PATH.len)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(MODULE_PATH.len)) else cp_cast_int(u64, MODULE_PATH.len));
+        totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.Words))] = 2;
         totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.Strings))] = 1;
-        totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.Types))] = 1;
+        totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.Types))] = (if (comptime @typeInfo(@TypeOf(WELL_KNOWN_TYPE_COUNT)) == .@"enum") cp_cast_int(u64, @intFromEnum(WELL_KNOWN_TYPE_COUNT)) else if (comptime @typeInfo(@TypeOf(WELL_KNOWN_TYPE_COUNT)) == .pointer and @typeInfo(@TypeOf(WELL_KNOWN_TYPE_COUNT)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(WELL_KNOWN_TYPE_COUNT)) else cp_cast_int(u64, WELL_KNOWN_TYPE_COUNT));
+        totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.ClassParts))] = 1;
+        totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.DeclaredTypes))] = 1;
         totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.Modules))] = 1;
         totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.Functions))] = 1;
         totals[cp_cast_int(usize, @intFromEnum(layout.ProgramList.Code))] = code_word_count;
@@ -142,16 +175,40 @@ pub fn buildMinimalProgram(allocator: std.mem.Allocator) ![]u8 {
         }
         const bytes_off = secOffset(plan, .Bytes);
         _ = @memcpy(buf[bytes_off..(bytes_off + MODULE_PATH.len)], MODULE_PATH);
+        const words_off = secOffset(plan, .Words);
+        _ = writeU32(buf, (words_off + 0), 0);
+        _ = writeU32(buf, (words_off + 4), TYPE_ANYTHING);
         const str_off = secOffset(plan, .Strings);
         _ = writeU32(buf, (str_off + 0), 0);
         _ = writeU32(buf, (str_off + 4), (if (comptime @typeInfo(@TypeOf(MODULE_PATH.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(MODULE_PATH.len)) else if (comptime @typeInfo(@TypeOf(MODULE_PATH.len)) == .pointer and @typeInfo(@TypeOf(MODULE_PATH.len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(MODULE_PATH.len)) else cp_cast_int(u32, MODULE_PATH.len)));
         _ = writeU32(buf, (str_off + 8), 0);
         _ = writeU32(buf, (str_off + 12), NONE);
         const type_off = secOffset(plan, .Types);
-        _ = writeU32(buf, (type_off + 0), PRIMITIVE_UNDEFINED);
-        _ = writeU32(buf, (type_off + 4), 0);
-        _ = writeU32(buf, (type_off + 8), NONE);
-        _ = writeU32(buf, (type_off + 12), NONE);
+        _ = writeType(buf, type_off, 0, 0, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 1, PRIMITIVE_UNDEFINED, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 2, PRIMITIVE_NULL, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 3, PRIMITIVE_NULLISH, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 4, PRIMITIVE_BOOLEAN, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 5, PRIMITIVE_NUMBER, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 6, 0, TYPE_FLAG_HAS_INTEGERS, (cp_shl((if (comptime @typeInfo(@TypeOf(4294967295)) == .@"enum") cp_cast_int(u64, @intFromEnum(4294967295)) else if (comptime @typeInfo(@TypeOf(4294967295)) == .pointer and @typeInfo(@TypeOf(4294967295)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(4294967295)) else cp_cast_int(u64, 4294967295)), 32) | 2147483648), 2147483647, 0, 0);
+        _ = writeType(buf, type_off, 7, 0, TYPE_FLAG_HAS_INTEGERS, 0, 4294967295, 0, 0);
+        _ = writeType(buf, type_off, 8, PRIMITIVE_STRING, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 9, PRIMITIVE_SYMBOL, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 10, PRIMITIVE_BIG_INT, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 11, 0, TYPE_FLAG_ANY_OBJECT, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 12, 0, TYPE_FLAG_ANY_FUNCTION, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 13, PRIMITIVE_OBSERVABLE, TYPE_FLAG_ANY_OBJ_OR_FN, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 14, PRIMITIVE_ABSENT, 0, 0, 0, 0, 0);
+        _ = writeType(buf, type_off, 15, 0, 0, 0, 0, 0, 1);
+        _ = writeType(buf, type_off, 16, PRIMITIVE_ALL, TYPE_FLAG_ANY_OBJ_OR_FN, 0, 0, 0, 0);
+        const cp_off = secOffset(plan, .ClassParts);
+        _ = writeU32(buf, (cp_off + 0), BUILTIN_CLASS_ARRAY);
+        _ = writeU32(buf, (cp_off + 4), 1);
+        _ = writeU32(buf, (cp_off + 8), 1);
+        const dt_off = secOffset(plan, .DeclaredTypes);
+        _ = writeU32(buf, (dt_off + 0), TYPE_ANYTHING);
+        _ = writeU32(buf, (dt_off + 4), NONE);
+        _ = writeU32(buf, (dt_off + 8), 0);
         const mod_off = secOffset(plan, .Modules);
         _ = writeU32(buf, (mod_off + 0), 0);
         _ = writeU32(buf, (mod_off + 4), 0);
@@ -162,6 +219,8 @@ pub fn buildMinimalProgram(allocator: std.mem.Allocator) ![]u8 {
         _ = writeU32(buf, (mod_off + 40), 0);
         _ = writeU32(buf, (mod_off + 44), NONE);
         _ = writeU32(buf, (mod_off + 48), NONE);
+        _ = writeU32(buf, (mod_off + 108), 0);
+        _ = writeU32(buf, (mod_off + 112), 1);
         const fn_off = secOffset(plan, .Functions);
         _ = writeU32(buf, (fn_off + 0), NONE);
         _ = writeU32(buf, (fn_off + 4), 0);
@@ -171,9 +230,11 @@ pub fn buildMinimalProgram(allocator: std.mem.Allocator) ![]u8 {
         _ = writeU32(buf, (fn_off + 20), FUNCTION_KIND_MODULE);
         _ = writeU32(buf, (fn_off + 24), FUNCTION_ROLE_SOURCE);
         _ = writeU32(buf, (fn_off + 40), NONE);
-        _ = writeU32(buf, (fn_off + 52), 0);
+        _ = writeU32(buf, (fn_off + 52), TYPE_ANYTHING);
         _ = writeU32(buf, (fn_off + 56), NONE);
         _ = writeU32(buf, (fn_off + 60), 0);
+        _ = writeU32(buf, (fn_off + 72), 0);
+        _ = writeU32(buf, (fn_off + 76), 1);
         _ = writeU32(buf, (fn_off + 80), 0);
         _ = writeU32(buf, (fn_off + 84), (if (comptime @typeInfo(@TypeOf(code_word_count)) == .@"enum") cp_cast_int(u32, @intFromEnum(code_word_count)) else if (comptime @typeInfo(@TypeOf(code_word_count)) == .pointer and @typeInfo(@TypeOf(code_word_count)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(code_word_count)) else cp_cast_int(u32, code_word_count)));
         _ = writeU32(buf, (fn_off + 88), 1);

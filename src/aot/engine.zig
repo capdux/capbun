@@ -618,7 +618,7 @@ pub extern "c" fn Bun__AOT__initializeOptions(options: *CompileOptions) callconv
 
 pub extern "c" fn Bun__AOT__applyOptionWord(options: *CompileOptions, word: BunAOTBytes, message: ?[*]u8, capacity: usize) callconv(.c) usize;
 
-pub extern "c" fn Bun__AOT__compile(program: BunAOTBytes, external_bodies: ?*anyopaque, release_program: *const fn (*anyopaque) callconv(.c) void, release_bytes_of_program: *const fn (*anyopaque) callconv(.c) void, program_owner: *anyopaque, options: *const CompileOptions, thread_pool: *const HostThreadPool, function_source_size: *const fn (*const anyopaque, u32) callconv(.c) usize, copy_function_source: *const fn (*const anyopaque, u32, [*]u8) callconv(.c) void, view_function_source: *const fn (*const anyopaque, u32) callconv(.c) ?[*]const u8, release_function_sources: *const fn (*anyopaque) callconv(.c) void, function_source_owner: *anyopaque, order_file: BunAOTBytes) callconv(.c) ?*anyopaque;
+pub extern "c" fn Bun__AOT__compile(program: BunAOTBytes, external_bodies: ?*anyopaque, release_program: *const fn (*anyopaque) callconv(.c) void, release_bytes_of_program: *const fn (*anyopaque) callconv(.c) void, program_owner: *anyopaque, options: *const CompileOptions, thread_pool: ?*const HostThreadPool, function_source_size: *const fn (*const anyopaque, u32) callconv(.c) usize, copy_function_source: *const fn (*const anyopaque, u32, [*]u8) callconv(.c) void, view_function_source: *const fn (*const anyopaque, u32) callconv(.c) ?[*]const u8, release_function_sources: *const fn (*anyopaque) callconv(.c) void, function_source_owner: *anyopaque, order_file: BunAOTBytes) callconv(.c) ?*anyopaque;
 
 pub extern "c" fn Bun__AOT__resultSection(result: *const anyopaque, section: u32) callconv(.c) BunAOTBytes;
 
@@ -780,10 +780,6 @@ pub fn checkOptionWord(allocator: std.mem.Allocator, earlier_words: []const []co
         return applyOptionWord(allocator, (&record), word);
 }
 
-pub fn syncSchedule(run: *const fn (*anyopaque) callconv(.c) void, arg: *anyopaque) callconv(.c) void {
-        _ = run(arg);
-}
-
 pub fn noopRelease(owner: *anyopaque) callconv(.c) void {
         _ = &owner;
 }
@@ -808,7 +804,6 @@ pub fn emptyViewFunctionSource(owner: *const anyopaque, module_id: u32) callconv
 
 pub fn compileProgram(allocator: std.mem.Allocator, program_bytes: []const u8, options_ptr: *const CompileOptions, order_file: []const u8) !EngineResult {
         _ = &allocator;
-        const pool = HostThreadPool{ .schedule = syncSchedule };
         var dummy_owner: u8 = 0;
         _ = &dummy_owner;
         const owner_ptr: *anyopaque = (blk_u_25: {
@@ -816,7 +811,7 @@ pub fn compileProgram(allocator: std.mem.Allocator, program_bytes: []const u8, o
 
 });
         const handle = (blk_u_26: {
-        break :blk_u_26 Bun__AOT__compile(BunAOTBytes.fromSlice(program_bytes), null, noopRelease, noopRelease, owner_ptr, options_ptr, (&pool), emptyFunctionSourceSize, emptyCopyFunctionSource, emptyViewFunctionSource, noopRelease, owner_ptr, BunAOTBytes.fromSlice(order_file));
+        break :blk_u_26 Bun__AOT__compile(BunAOTBytes.fromSlice(program_bytes), null, noopRelease, noopRelease, owner_ptr, options_ptr, null, emptyFunctionSourceSize, emptyCopyFunctionSource, emptyViewFunctionSource, noopRelease, owner_ptr, BunAOTBytes.fromSlice(order_file));
 
 });
         const h = ((handle) orelse { return error.CompileFailed; });

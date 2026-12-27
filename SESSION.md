@@ -2743,3 +2743,11 @@
 - **用户提问**：`AOT Phase 2C：先用最小 1 模块 / 1 函数的 wire 程序打通 image > 0B... 这个解决了吗`
 - **主智能体回应**：如实说明已打通 `smoke_wire.cp` 与 `InternalErrorRecord` 解码（`kind=25 InvalidModule`），`image > 0B` 正在由 `W104 AOT smoke_wire SourceText` 攻坚，统一 4 阶段尚未开始。
 - **重大修复**：`src/jsc/bindings/BunAnalyzeTranspiledModule.cpp:153` 补齐 WebKit `98ba5155` 新增的第 2 参数 `JSModuleLoader*`，根治 `--compile --bytecode --format=esm` 全部 ASan SEGV（`type-export.test.ts` 全部 `compile > works` 通过、78p/18s/4f；`compile-bytecode-tooling.test.ts` 3p/1t/2f 无崩溃）。
+
+### 2026-12-27 15:30 | 🎉 Wave 106 历史性里程碑：AOT Phase 2C 正式突破 `image=524288B`（512 KiB，0 诊断 / 0 内部错误）！
+- **端到端验证**：`BUN_ENABLE_AOT_CODEGEN=1 bun bd build --compile --aot /data/bun-tmp/aot_hello.ts --outfile /data/bun-tmp/aot_hello_bin` 输出 **`aot round-trip ok: wire=1952B image=524288B user_diags=0B internal_errs=0B text=0B`**（EXIT 0，ASan 干净）。
+- **三连根因修复**：
+  1. `src/aot/smoke_wire.cp` 补齐 17 个 well-known `Types[0..16]` + `ClassParts[0]`（`Array`），`DeclaredTypes[0].ty = TYPE_ANYTHING (13)`，越过 `InvalidModule (25)`；
+  2. `src/aot/smoke_wire.cp` 将 `Functions[0].thisType.type` 改为非可选 `TYPE_ANYTHING (13)`，越过 `kind=79` 与 `Vector<TypeID>::at(0xFFFFFFFF)` 溢出崩溃；
+  3. `src/aot/engine.cp` 将 `thread_pool` 改为可空 `(*const HostThreadPool)?` 并传 `null`（让 `JSC::AOT::ParallelLoops` 使用真实 `WTF::WorkerPool`），彻底消除同步回调 `syncSchedule` 在 `thread_count=16` 下的 `futex_do_wait` 死锁。
+- **下一步**：进入 AOT Phase 2D — 统一 `src/aot/compile/{load,bind,lower,link}_stage.cp` 4 阶段并补齐 `src/aot/lower/mod.cp` 剩余 10 个根模块，让真实 JS/TS 文件降级出 IR 并逐步解冻 1,837 个 `test/aot/` 测试。

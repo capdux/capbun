@@ -15,7 +15,29 @@ const MODULE_PATH: []const u8 = "main.js";
 const MODULE_KIND_SOURCE_TEXT: u32 = 0;
 const FUNCTION_KIND_MODULE: u32 = 8;
 const FUNCTION_ROLE_SOURCE: u32 = 0;
-const PRIMITIVE_UNDEFINED: u32 = 1;
+const PRIMITIVE_UNDEFINED: u32 = 1 << 0;
+const PRIMITIVE_NULL: u32 = 1 << 1;
+const PRIMITIVE_BOOLEAN: u32 = (1 << 2) | (1 << 3);
+const PRIMITIVE_NULLISH: u32 = PRIMITIVE_UNDEFINED | PRIMITIVE_NULL;
+const PRIMITIVE_NUMBER: u32 = 1 << 4;
+const PRIMITIVE_STRING: u32 = 1 << 5;
+const PRIMITIVE_SYMBOL: u32 = 1 << 6;
+const PRIMITIVE_BIG_INT: u32 = 1 << 7;
+const PRIMITIVE_ABSENT: u32 = 1 << 8;
+const PRIMITIVE_OBSERVABLE: u32 = 0xFF;
+const PRIMITIVE_ALL: u32 = 0x1FF;
+
+const TYPE_FLAG_HAS_INTEGERS: u32 = 1 << 0;
+const TYPE_FLAG_ANY_OBJECT: u32 = 1 << 1;
+const TYPE_FLAG_ANY_FUNCTION: u32 = 1 << 2;
+const TYPE_FLAG_ANY_OBJ_OR_FN: u32 = TYPE_FLAG_ANY_OBJECT | TYPE_FLAG_ANY_FUNCTION;
+
+const BUILTIN_CLASS_ARRAY: u32 = 8;
+
+const WELL_KNOWN_TYPE_COUNT: usize = 17;
+const TYPE_UNDEFINED: u32 = 1;
+const TYPE_ANYTHING: u32 = 13;
+
 const BLOCK_ROLE_ORDINARY: u32 = 0;
 const BLOCK_FREQUENCY_NORMAL: u32 = 0;
 const OPCODE_UNDEFINED: u32 = 0;
@@ -33,6 +55,18 @@ fn writeU64(buf: []u8, offset: usize, value: u64) {
     writeU32(buf, offset + 4, @as(u32, @truncate(value >> 32)));
 }
 
+fn writeType(buf: []u8, base: usize, index: usize, primitives: u32, flags: u32, min_u64: u64, max_u64: u64, classes_first: u32, classes_count: u32) {
+    const off = base + index * 72;
+    writeU32(buf, off + 0, primitives);
+    writeU32(buf, off + 4, flags);
+    writeU32(buf, off + 8, NONE);
+    writeU32(buf, off + 12, NONE);
+    writeU64(buf, off + 16, min_u64);
+    writeU64(buf, off + 24, max_u64);
+    writeU32(buf, off + 48, classes_first);
+    writeU32(buf, off + 52, classes_count);
+}
+
 fn secOffset(plan: layout.SectionPlan, list: layout.ProgramList): usize {
     return @as(usize, plan.sections[@intFromEnum(list)].offset_in_bytes);
 }
@@ -44,8 +78,11 @@ pub fn buildMinimalProgram(allocator: std.mem.Allocator): ([]u8)! {
 
     let totals: layout.ListCounts = @splat(@as(u64, 0));
     totals[@intFromEnum(layout.ProgramList.Bytes)] = @as(u64, MODULE_PATH.len);
+    totals[@intFromEnum(layout.ProgramList.Words)] = 2;
     totals[@intFromEnum(layout.ProgramList.Strings)] = 1;
-    totals[@intFromEnum(layout.ProgramList.Types)] = 1;
+    totals[@intFromEnum(layout.ProgramList.Types)] = @as(u64, WELL_KNOWN_TYPE_COUNT);
+    totals[@intFromEnum(layout.ProgramList.ClassParts)] = 1;
+    totals[@intFromEnum(layout.ProgramList.DeclaredTypes)] = 1;
     totals[@intFromEnum(layout.ProgramList.Modules)] = 1;
     totals[@intFromEnum(layout.ProgramList.Functions)] = 1;
     totals[@intFromEnum(layout.ProgramList.Code)] = code_word_count;
@@ -70,6 +107,11 @@ pub fn buildMinimalProgram(allocator: std.mem.Allocator): ([]u8)! {
     const bytes_off = secOffset(plan, .Bytes);
     @memcpy(buf[bytes_off .. bytes_off + MODULE_PATH.len], MODULE_PATH);
 
+    // Words[0]: line_starts[0] = 0; Words[1]: ClassParts[0].contents[0] = TYPE_ANYTHING (13)
+    const words_off = secOffset(plan, .Words);
+    writeU32(buf, words_off + 0, 0);
+    writeU32(buf, words_off + 4, TYPE_ANYTHING);
+
     // Strings[0] (16B): offset=0, length=7, nameClass=Ordinary(0), builtinName=NONE
     const str_off = secOffset(plan, .Strings);
     writeU32(buf, str_off + 0, 0);
@@ -77,14 +119,39 @@ pub fn buildMinimalProgram(allocator: std.mem.Allocator): ([]u8)! {
     writeU32(buf, str_off + 8, 0);
     writeU32(buf, str_off + 12, NONE);
 
-    // Types[0] (72B): primitives=Undefined(1), opaque=NONE, environment=NONE
+    // Types[0..17] (72B each): JSC TypeTable well-known types (13 = Anything, 15 = Array)
     const type_off = secOffset(plan, .Types);
-    writeU32(buf, type_off + 0, PRIMITIVE_UNDEFINED);
-    writeU32(buf, type_off + 4, 0);
-    writeU32(buf, type_off + 8, NONE);
-    writeU32(buf, type_off + 12, NONE);
+    writeType(buf, type_off, 0, 0, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 1, PRIMITIVE_UNDEFINED, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 2, PRIMITIVE_NULL, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 3, PRIMITIVE_NULLISH, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 4, PRIMITIVE_BOOLEAN, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 5, PRIMITIVE_NUMBER, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 6, 0, TYPE_FLAG_HAS_INTEGERS, (@as(u64, 0xFFFF_FFFF) << 32) | 0x8000_0000, 0x7FFF_FFFF, 0, 0);
+    writeType(buf, type_off, 7, 0, TYPE_FLAG_HAS_INTEGERS, 0, 0xFFFF_FFFF, 0, 0);
+    writeType(buf, type_off, 8, PRIMITIVE_STRING, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 9, PRIMITIVE_SYMBOL, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 10, PRIMITIVE_BIG_INT, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 11, 0, TYPE_FLAG_ANY_OBJECT, 0, 0, 0, 0);
+    writeType(buf, type_off, 12, 0, TYPE_FLAG_ANY_FUNCTION, 0, 0, 0, 0);
+    writeType(buf, type_off, 13, PRIMITIVE_OBSERVABLE, TYPE_FLAG_ANY_OBJ_OR_FN, 0, 0, 0, 0);
+    writeType(buf, type_off, 14, PRIMITIVE_ABSENT, 0, 0, 0, 0, 0);
+    writeType(buf, type_off, 15, 0, 0, 0, 0, 0, 1);
+    writeType(buf, type_off, 16, PRIMITIVE_ALL, TYPE_FLAG_ANY_OBJ_OR_FN, 0, 0, 0, 0);
 
-    // Modules[0] (148B): path=0, displayPath=0, kind=SourceText(0), body=0
+    // ClassParts[0] (12B): BuiltinClass::Array, contents=Words[1..2] ([TYPE_ANYTHING])
+    const cp_off = secOffset(plan, .ClassParts);
+    writeU32(buf, cp_off + 0, BUILTIN_CLASS_ARRAY);
+    writeU32(buf, cp_off + 4, 1);
+    writeU32(buf, cp_off + 8, 1);
+
+    // DeclaredTypes[0] (12B): ty=13 (Anything), site=NONE, flags=0
+    const dt_off = secOffset(plan, .DeclaredTypes);
+    writeU32(buf, dt_off + 0, TYPE_ANYTHING);
+    writeU32(buf, dt_off + 4, NONE);
+    writeU32(buf, dt_off + 8, 0);
+
+    // Modules[0] (148B): path=0, displayPath=0, kind=SourceText(0), body=0, line_starts=Words[0..1]
     const mod_off = secOffset(plan, .Modules);
     writeU32(buf, mod_off + 0, 0);
     writeU32(buf, mod_off + 4, 0);
@@ -95,8 +162,10 @@ pub fn buildMinimalProgram(allocator: std.mem.Allocator): ([]u8)! {
     writeU32(buf, mod_off + 40, 0);    // body = Function 0
     writeU32(buf, mod_off + 44, NONE); // exportsVariable
     writeU32(buf, mod_off + 48, NONE); // data
+    writeU32(buf, mod_off + 108, 0);   // positions.line_starts.first
+    writeU32(buf, mod_off + 112, 1);   // positions.line_starts.count
 
-    // Functions[0] (120B): module=0, kind=Module(8), role=Source(0), 1 block / 1 value
+    // Functions[0] (120B): module=0, kind=Module(8), role=Source(0), 1 result (Anything) / 1 block / 1 value
     const fn_off = secOffset(plan, .Functions);
     writeU32(buf, fn_off + 0, NONE);                 // name
     writeU32(buf, fn_off + 4, 0);                    // module
@@ -106,9 +175,11 @@ pub fn buildMinimalProgram(allocator: std.mem.Allocator): ([]u8)! {
     writeU32(buf, fn_off + 20, FUNCTION_KIND_MODULE);
     writeU32(buf, fn_off + 24, FUNCTION_ROLE_SOURCE);
     writeU32(buf, fn_off + 40, NONE);                // enclosingRuntimeFunction
-    writeU32(buf, fn_off + 52, 0);                   // thisType.type = Type 0
+    writeU32(buf, fn_off + 52, TYPE_ANYTHING);       // thisType.type = Anything (DeclaredType::untyped())
     writeU32(buf, fn_off + 56, NONE);                // thisType.site
     writeU32(buf, fn_off + 60, 0);                   // thisType.flags
+    writeU32(buf, fn_off + 72, 0);                   // results.first = DeclaredTypes[0]
+    writeU32(buf, fn_off + 76, 1);                   // results.count = 1
     writeU32(buf, fn_off + 80, 0);                   // body.code.start
     writeU32(buf, fn_off + 84, @as(u32, code_word_count)); // body.code.count
     writeU32(buf, fn_off + 88, 1);                   // body.blockCount

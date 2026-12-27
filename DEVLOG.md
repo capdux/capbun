@@ -3092,3 +3092,6 @@
 
 ### Wave 104 (2026-12-27): 根治 `--compile --bytecode --format=esm` WebKit ABI 崩溃
 - **关键修复**：WebKit `98ba5155` 的 `JSC::JSModuleLoader::makeModule` 向 `extern "C" Bun__analyzeTranspiledModule` 传入 5 参数（新增第 2 参 `JSModuleLoader*`），旧 4 参签名导致 `sourceCode` 误接 `moduleKey` 并在 `+0x138` 读到 `"iseCapab"` 引发 ASan SEGV。补齐参数后 `type-export.test.ts`（78p/18s/4f）与 `compile-bytecode-tooling.test.ts`（3p/1t/2f）全线消除崩溃。
+
+### Wave 106 (2026-12-27): 🎉 AOT Phase 2C 突破 `image=524288B`（0 诊断 / 0 内部错误）
+- **根因链**：(1) `ProgramVerifier::verifyModule` 要求 `Types[0..16]` 17 个 well-known 类型（含 `ClassParts[0]` `Array`）且 `Module.body.results[0].written() == TypeTable::anything (13)`；(2) `Wire::Function.this_type.ty` 为非可选 `TypeId`，传 `NONE` 会触发 `Vector<TypeID>::at(0xFFFFFFFF)` `CrashOnOverflow`，正确值为 `TYPE_ANYTHING (13)`；(3) `engine.cp` 向 `ParallelLoops(width=16)` 传了同步执行回调 `syncSchedule` 导致 `futex_do_wait` 死锁，改为传 `null` 启用 JSC `WTF::WorkerPool` 后干净产出 **512 KiB** 镜像。
