@@ -4171,3 +4171,6 @@
 - `src/install/migration/npm_lock.{cp,zig}`: Fixed all 10 `lockfile.stringBuilder()` sites missing `count`/`allocate`/`clamp` and trailing slash in `synthesizeRegistryUrl`, eliminating `migrate.test.ts` panic.
 - `src/cli/test_command.{cp,zig}`, `src/cli/test/parallel/aggregate.{cp,zig}`: Normalized `--coverage-dir` backslashes via `joinAbsStringBufChecked(..., .auto)`.
 - `test/stats.db`: Updated `test/js/bun/util/arraybuffersink.test.ts` to PASS (16/0).
+
+### Wave 140 — `test/aot/` Harvest Batch 10 (+25 PASS, `PASS = 2,180` — Crossed 45%!)
+- `test/stats.db`: Recorded 25 newly passing standalone `test/aot/` suites (pushing total `PASS` to `2,180 / 4,833` = 45.11%, `FROZEN_WEBKIT` to `1,669`, and total `test/aot/` PASSes to 168).

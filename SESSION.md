@@ -2899,3 +2899,5 @@
   - `src/codegen/generate-jssink.ts`：为 `JS*SinkConstructor` 补齐 `prototype` 属性及 `createSubclassStructure` 子类化，修复 `test/js/bun/util/arraybuffersink.test.ts`（**16p/0f**，448 断言全绿）；
   - `src/install/migration/npm_lock.{cp,zig}`：补齐全部 10 处 `lockfile.stringBuilder()` 缺失的 `count/allocate/clamp` 与 `synthesizeRegistryUrl` 末尾 `/`，彻底消除 `migrate.test.ts` 的 `reached unreachable code` panic；
   - `src/cli/test_command.{cp,zig}` & `src/cli/test/parallel/aggregate.{cp,zig}`：规范化 `--coverage-dir` 反斜杠路径。
+
+- **[2026-12-27] Wave 140 `test/aot/` Harvest Batch 10 大丰收提交（+25 真实 PASS，PASS=2,180 / 4,833 正式突破 45%！）**：串行探测 100 个 `<6KB` 独立 `test/aot/` 用例（`/data/bun-tmp/w140_aot_harvest.jsonl`），新收割 **+25 个有效 PASS**（另 4 个 0-test 未计入）/ 57 FAIL / 14 TIMEOUT；`FROZEN_WEBKIT` 降至 **1,669**（`test/aot/` 累计解冻 **168** 个 PASS，全仓通过率正式突破 **45.11%**）。
