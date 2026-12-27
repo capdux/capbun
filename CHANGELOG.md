@@ -4377,3 +4377,7 @@
 - `src/http/http.{cp,zig}`: `handleResponseMetadata` 在 `206 -> 200` 时 `orderedRemove(content_range_i)` 并同步修正 `content_encoding_i`（`bun-serve-headers` **`52/5`**）。
 - `src/css/values/calc.{cp,zig}`: `makeQuotient` 阻止将 `.calc` 包进 `.quotient`；`mulF32WithDepth` 限制递归深度 128。
 - `test/stats.db`: 同步 `bun-serve-headers` (`52/5`)。
+
+### Wave 195
+- `src/css/values/calc.{cp,zig}`: `deepClone`（`.sum` 分支）改用双栈迭代，彻底消除 `css.test.ts` `SIGSEGV`（`CRASH 86/31` → **`2,210/316, 0 CRASH`**）。
+- `test/stats.db`: 同步 `css.test.ts` (`FAIL 2,210/316`)，`CRASH` → **5**。

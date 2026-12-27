@@ -3186,3 +3186,8 @@
 - 单次合并编译（`1.5.0-debug`，1m6s）并完成 2 套件验收：
   - **`test/js/bun/http/bun-serve-headers.test.ts`**: `25/32` → `27/30` → `38/19` → `44/13` → `47/10` → `51/6` → **`52/5`（累计 +27 PASS / -27 FAIL！`206 -> 200` 已 PASS）**。
   - `test/js/bun/css/css.test.ts`: 保持 `CRASH 86/31`（`makeQuotient` 与 `mulF32WithDepth` 已加防护，进一步定位 `rc=-11` 所在测试）。
+
+## Wave 195 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m6s）：
+  - **`test/js/bun/css/css.test.ts`**: `CRASH 86/31 (rc=-11 SIGSEGV)` → **`FAIL 2,210/316 (43.5s, 0 CRASH)`**（全仓 `CRASH` 降至 **5**！）。
+  - `test/js/bun/http/bun-serve-headers.test.ts`: body-ce 改动使 `52/5` 退回 `44/13`（因 `HTMLRewriter`/`tee()`/`new Response` 尚缺全链路 body 传递），已立即回退 `Body`/`FetchTasklet`/`Response`/`RequestContext` 保留 `52/5` 基线。

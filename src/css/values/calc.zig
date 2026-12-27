@@ -526,7 +526,54 @@ pub fn deepClone(self: *const @This(), allocator: Allocator) This {
             return (switch (self.*) {
 .value => |v| .{ .value = bun.create(allocator, V, (if (needs_deepclone) v.deepClone(allocator) else v.*)) },
 .number => self.*,
-.sum => |*sum| .{ .sum = .{ .left = bun.create(allocator, This, sum.left.deepClone(allocator)), .right = bun.create(allocator, This, sum.right.deepClone(allocator)) } },
+.sum => |*sum| brk: {
+            const root_left = bun.create(allocator, This, This{ .number = 0 });
+            const root_right = bun.create(allocator, This, This{ .number = 0 });
+            var src_stack: ArrayList(*const This) = .{};
+            _ = &src_stack;
+            defer {
+            _ = src_stack.deinit(allocator);
+            }
+            var dst_stack: ArrayList(*This) = .{};
+            _ = &dst_stack;
+            defer {
+            _ = dst_stack.deinit(allocator);
+            }
+            _ = bun.handleOom(src_stack.append(allocator, sum.right));
+            _ = bun.handleOom(dst_stack.append(allocator, root_right));
+            _ = bun.handleOom(src_stack.append(allocator, sum.left));
+            _ = bun.handleOom(dst_stack.append(allocator, root_left));
+            while (src_stack.pop()) |src| {
+                const dst = (dst_stack.pop()).?;
+                switch (src.*) {
+.sum => |s| {
+const l = bun.create(allocator, This, This{ .number = 0 });
+                const r = bun.create(allocator, This, This{ .number = 0 });
+                dst.* = .{ .sum = .{ .left = l, .right = r } };
+                _ = bun.handleOom(src_stack.append(allocator, s.right));
+                _ = bun.handleOom(dst_stack.append(allocator, r));
+                _ = bun.handleOom(src_stack.append(allocator, s.left));
+                _ = bun.handleOom(dst_stack.append(allocator, l));
+},
+.value => |v| {
+dst.* = .{ .value = bun.create(allocator, V, (if (needs_deepclone) v.deepClone(allocator) else v.*)) };
+},
+.number => {
+dst.* = src.*;
+},
+.product => |p| {
+dst.* = .{ .product = .{ .number = p.number, .expression = bun.create(allocator, This, p.expression.deepClone(allocator)) } };
+},
+.quotient => |q| {
+dst.* = .{ .quotient = .{ .dividend = bun.create(allocator, V, (if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*)), .divisor = q.divisor } };
+},
+.function => |f| {
+dst.* = .{ .function = bun.create(allocator, MathFunction(V), f.deepClone(allocator)) };
+},
+}
+            }
+            break :brk .{ .sum = .{ .left = root_left, .right = root_right } };
+},
 .product => |*product| .{ .product = .{ .number = product.number, .expression = bun.create(allocator, This, product.expression.deepClone(allocator)) } },
 .quotient => |*q| .{ .quotient = .{ .dividend = bun.create(allocator, V, (if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*)), .divisor = q.divisor } },
 .function => |function| .{ .function = bun.create(allocator, MathFunction(V), function.deepClone(allocator)) },
