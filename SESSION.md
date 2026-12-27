@@ -3114,3 +3114,9 @@
   - **`test/js/node/zlib/zlib-handle-bounds-check.test.ts`**: `94/27` → `106/15` → `119/2` → **`120/1`**（`zstd: broke its pledge` 已 PASS，仅余最后 1 项 `detached output`）。
   - **`test/js/web/fetch/fetch.tls.wildcard.test.ts`**: `218/29` → **`236/11`（+18 PASS，-18 FAIL！）**（末尾点号、部分通配符、中间通配符全部 PASS，余下集中在 Unicode 句点/URL 分隔符拒绝）。
   - `test/js/web/fetch/fetch.tls.test.ts`: 保持 `58/10`。
+
+## Wave 175 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m19s）并完成 3 套件验收：
+  - **`test/js/bun/resolve/query-with-a-slash.test.ts`**: `3/18` → `19/2` → `20/1` → **`PASS 21/0`（`PASS` 升至 2,235）**。
+  - **`test/js/web/fetch/fetch.tls.wildcard.test.ts`**: `218/29` → `236/11` → **`246/1`（累计 +28 PASS / -28 FAIL，仅余 1 项 HTTP/3）**。
+  - **`test/js/bun/http/bun-serve-headers.test.ts`**: `25/32` → `27/30` → **`38/19`（单波 +11 PASS / -11 FAIL，全部 `Connection: close` 与基础 `gzip`/`deflate`/`br`/`zstd`/`clone`/`static route` 均已 PASS）**。

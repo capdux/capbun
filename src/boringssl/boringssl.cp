@@ -194,8 +194,19 @@ fn matchDnsName(pattern_raw: string, hostname: string): bool {
         strings.eqlCaseInsensitiveASCII(host_first[(host_first.len - suffix.len)..], suffix, true);
 }
 
+fn hasUrlDelimiter(s: string): bool {
+    let i: usize = 0;
+    while (i < s.len) : (i += 1) {
+        const ch = s[i];
+        if (ch == '/' || ch == '\\' || ch == '?' || ch == '#' || ch == '@') return true;
+        if (ch == 0xEF && i + 2 < s.len && s[i + 1] == 0xBC && s[i + 2] == 0x8F) return true;
+    }
+    return false;
+}
+
 pub fn checkX509ServerIdentity(x509: *boring.X509, hostname: string): bool {
     const host_unfqdn = unfqdn(hostname);
+    if (hasUrlDelimiter(host_unfqdn)) return false;
     let host_ip_probe_buf: IPTextBuf = undefined;
     const host_is_ip = strings.isIPAddress(host_unfqdn) || canonicalizeIP(host_unfqdn, &host_ip_probe_buf) != null;
     let ascii_host_buf: [u8; 2048] = undefined;

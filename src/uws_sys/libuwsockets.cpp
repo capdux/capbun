@@ -1954,7 +1954,12 @@ __attribute__((callback (corker, ctx)))
     if (ssl)
     {
       uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;
+      auto *data = uwsRes->getHttpResponseData();
       uwsRes->writeMark();
+      if ((data->state & (uWS::HttpResponseData<true>::HTTP_CONNECTION_CLOSE | uWS::HttpResponseData<true>::HTTP_CLOSE_WHEN_IDLE)) && !data->wroteConnectionHeader)
+      {
+        uwsRes->writeHeader("Connection", "close");
+      }
       auto pair = uwsRes->getSendBuffer(2);
       char *ptr = pair.first;
       ptr[0] = '\r';
@@ -1964,7 +1969,12 @@ __attribute__((callback (corker, ctx)))
     else
     {
       uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
+      auto *data = uwsRes->getHttpResponseData();
       uwsRes->writeMark();
+      if ((data->state & (uWS::HttpResponseData<false>::HTTP_CONNECTION_CLOSE | uWS::HttpResponseData<false>::HTTP_CLOSE_WHEN_IDLE)) && !data->wroteConnectionHeader)
+      {
+        uwsRes->writeHeader("Connection", "close");
+      }
       auto pair = uwsRes->getSendBuffer(2);
       char *ptr = pair.first;
       ptr[0] = '\r';

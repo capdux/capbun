@@ -120,6 +120,7 @@ blob: AnyBlob,
 cached_blob_size: u64,
 has_content_disposition: bool = false,
 connection_close: bool = false,
+decoded_content_encoding: bun.http.Encoding = .identity,
 headers: Headers = .{ .allocator = bun.default_allocator },
 
 pub fn computeConnectionClose(headers: *const Headers) bool {
@@ -176,7 +177,7 @@ pub fn clone(self: *StaticRoute, globalThis: *jsc.JSGlobalObject) !*StaticRoute 
         var blob = self.blob.toBlob(globalThis);
         _ = &blob;
         self.blob = .{ .Blob = blob };
-        return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = .{ .Blob = blob.dupe() }, .cached_blob_size = self.cached_blob_size, .has_content_disposition = self.has_content_disposition, .connection_close = self.connection_close, .headers = try self.headers.clone(), .server = self.server, .status_code = self.status_code });
+        return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = .{ .Blob = blob.dupe() }, .cached_blob_size = self.cached_blob_size, .has_content_disposition = self.has_content_disposition, .connection_close = self.connection_close, .decoded_content_encoding = self.decoded_content_encoding, .headers = try self.headers.clone(), .server = self.server, .status_code = self.status_code });
 }
 
 pub fn memoryCost(self: StaticRoute) usize {
@@ -248,7 +249,7 @@ else => "",
                     _ = try ETag.appendToHeaders(blob.slice(), (&headers));
                 }
             }
-            return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = blob, .cached_blob_size = blob.size(), .has_content_disposition = has_content_disposition, .connection_close = StaticRoute.computeConnectionClose((&headers)), .headers = headers, .server = null, .status_code = response.statusCode() });
+            return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = blob, .cached_blob_size = blob.size(), .has_content_disposition = has_content_disposition, .connection_close = StaticRoute.computeConnectionClose((&headers)), .decoded_content_encoding = response.decodedContentEncoding(), .headers = headers, .server = null, .status_code = response.statusCode() });
         }
         if (argument.as(jsc.WebCore.Blob)) |blob| {
             _ = &blob;
@@ -409,7 +410,7 @@ var b: [16]u8 = undefined;
 }
 }
 
-pub fn writeHeadersTo(headers: *Headers, server: ?AnyServer, comptime is_h3: bool, s: anytype) void {
+pub fn writeHeadersTo(headers: *Headers, server: ?AnyServer, decoded_content_encoding: bun.http.Encoding, comptime is_h3: bool, s: anytype) void {
         const entries = headers.entries.slice();
         const names: []const api.StringPointer = entries.items(.name);
         const values: []const api.StringPointer = entries.items(.value);
@@ -419,7 +420,21 @@ pub fn writeHeadersTo(headers: *Headers, server: ?AnyServer, comptime is_h3: boo
         while ((i < names.len)) : (i = (i + 1)) {
             const key = names[@as(usize, @intCast(i))].slice(buf);
             if (((!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length")) and (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding")))) {
-                _ = s.writeHeader(key, values[@as(usize, @intCast(i))].slice(buf));
+                const val = values[@as(usize, @intCast(i))].slice(buf);
+                if (((decoded_content_encoding != .identity) and bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-encoding"))) {
+                    const trimmed = std.mem.trim(u8, val, " \t");
+                    const matches = (switch (decoded_content_encoding) {
+.gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "gzip"),
+.deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "deflate"),
+.brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "br"),
+.zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "zstd"),
+else => false,
+});
+                    if (matches) {
+                        continue;
+                    }
+                }
+                _ = s.writeHeader(key, val);
             }
         }
         if (comptime (!is_h3)) {
@@ -436,13 +451,13 @@ pub fn writeHeadersTo(headers: *Headers, server: ?AnyServer, comptime is_h3: boo
 pub fn doWriteHeaders(self: *StaticRoute, resp: AnyResponse) void {
         switch (resp) {
 .SSL => |s| {
-_ = StaticRoute.writeHeadersTo((&self.headers), self.server, false, s);
+_ = StaticRoute.writeHeadersTo((&self.headers), self.server, self.decoded_content_encoding, false, s);
 },
 .TCP => |s| {
-_ = StaticRoute.writeHeadersTo((&self.headers), self.server, false, s);
+_ = StaticRoute.writeHeadersTo((&self.headers), self.server, self.decoded_content_encoding, false, s);
 },
 .H3 => |s| {
-_ = StaticRoute.writeHeadersTo((&self.headers), self.server, true, s);
+_ = StaticRoute.writeHeadersTo((&self.headers), self.server, self.decoded_content_encoding, true, s);
 },
 }
 }

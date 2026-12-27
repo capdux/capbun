@@ -408,8 +408,26 @@ pub fn matchDnsName(pattern_raw: []const u8, hostname: []const u8) bool {
         return (strings.eqlCaseInsensitiveASCII(host_first[0..prefix.len], prefix, true) and strings.eqlCaseInsensitiveASCII(host_first[(host_first.len - suffix.len)..], suffix, true));
 }
 
+pub fn hasUrlDelimiter(s: []const u8) bool {
+        var i: usize = 0;
+        _ = &i;
+        while ((i < s.len)) : (i = (i + 1)) {
+            const ch = s[@as(usize, @intCast(i))];
+            if ((((((ch == 47) or (ch == 92)) or (ch == 63)) or (ch == 35)) or (ch == 64))) {
+                return true;
+            }
+            if (((((ch == 239) and ((i + 2) < s.len)) and (s[@as(usize, @intCast((i + 1)))] == 188)) and (s[@as(usize, @intCast((i + 2)))] == 143))) {
+                return true;
+            }
+        }
+        return false;
+}
+
 pub fn checkX509ServerIdentity(x509: *boring.X509, hostname: []const u8) bool {
         const host_unfqdn = unfqdn(hostname);
+        if (hasUrlDelimiter(host_unfqdn)) {
+            return false;
+        }
         var host_ip_probe_buf: IPTextBuf = undefined;
         _ = &host_ip_probe_buf;
         const host_is_ip = (strings.isIPAddress(host_unfqdn) or (canonicalizeIP(host_unfqdn, (&host_ip_probe_buf)) != null));

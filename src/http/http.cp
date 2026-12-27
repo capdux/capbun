@@ -1351,6 +1351,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 .owned_buf = builder.ptr.?[0..builder.cap],
                 .response = cloned_response,
                 .url = href,
+                .decoded_content_encoding = if (_.state.flags.did_set_content_encoding) _.state.encoding else Encoding.identity,
             };
         } else {
             _.state.cloned_metadata = .{};
@@ -3608,6 +3609,7 @@ export @value struct HTTPResponseMetadata {
     url: string = "",
     owned_buf: u8[] = "",
     response: bun.picohttp.Response = {},
+    decoded_content_encoding: Encoding = Encoding.identity,
 
     fn deinit(*_, allocator: std.mem.Allocator) {
         if (_.owned_buf.len > 0) allocator.free(_.owned_buf);

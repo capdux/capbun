@@ -174,6 +174,7 @@ pub const Init = struct {
     status_code: u16,
     status_text: bun.String = bun.String.empty,
     method: Method = Method.GET,
+    decoded_content_encoding: http.Encoding = http.Encoding.identity,
 
 pub fn clone(self: *const Init, ctx: *JSGlobalObject) bun.JSError!Init {
             var that: Init = self.*;
@@ -378,6 +379,10 @@ pub fn getUrl(self: *Response) bun.String {
 
 pub fn getInitHeaders(self: *Response) ?*FetchHeaders {
         return self.@"#init".headers;
+}
+
+pub fn decodedContentEncoding(self: *Response) http.Encoding {
+        return self.@"#init".decoded_content_encoding;
 }
 
 pub fn swapInitHeaders(self: *Response) ?*FetchHeaders {

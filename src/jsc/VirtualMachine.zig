@@ -2549,6 +2549,13 @@ pub fn resolveMaybeNeedsTrailingSlash(res: *ErrorableString, global: *JSGlobalOb
                     res.* = resolved_path;
                     return;
                 }
+                if (((namespace.len > 0) and (!strings.eqlComptime(namespace, "file")))) {
+                    if (try plugin_runner.onResolveJSC(bun.String.empty, bun.String.borrowUTF8(specifier_utf8.slice()), plugin_source, .bun)) |resolved_path| {
+                        _ = &resolved_path;
+                        res.* = resolved_path;
+                        return;
+                    }
+                }
             }
         }
         if (jsc.ModuleLoader.HardcodedModule.Alias.get(specifier_utf8.slice(), .bun, .{})) |hardcoded| {

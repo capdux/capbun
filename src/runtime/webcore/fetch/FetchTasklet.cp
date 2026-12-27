@@ -1283,6 +1283,7 @@ export class FetchTasklet {
                 .headers = FetchHeaders.createFromPicoHeaders(http_response.headers),
                 .status_code = status_code,
                 .status_text = BunString.createAtomIfPossible(http_response.status),
+                .decoded_content_encoding = metadata.decoded_content_encoding,
             },
             Body{ .value = body_value },
             BunString.createAtomIfPossible(url_without_fragment),

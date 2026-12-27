@@ -38,6 +38,7 @@ pub struct InitFromBytesOptions {
     cached_blob_size: u64,
     has_content_disposition: bool = false,
     connection_close: bool = false,
+    decoded_content_encoding: bun.http.Encoding = .identity,
     headers: Headers = .{
         .allocator = bun.default_allocator,
     },
@@ -108,6 +109,7 @@ pub struct InitFromBytesOptions {
             .cached_blob_size = _.cached_blob_size,
             .has_content_disposition = _.has_content_disposition,
             .connection_close = _.connection_close,
+            .decoded_content_encoding = _.decoded_content_encoding,
             .headers = _.headers.clone()?,
             .server = _.server,
             .status_code = _.status_code,
@@ -192,6 +194,7 @@ pub struct InitFromBytesOptions {
                 .cached_blob_size = blob.size(),
                 .has_content_disposition = has_content_disposition,
                 .connection_close = StaticRoute.computeConnectionClose(&headers),
+                .decoded_content_encoding = response.decodedContentEncoding(),
                 .headers = headers,
                 .server = null,
                 .status_code = response.statusCode(),
@@ -357,7 +360,7 @@ pub struct InitFromBytesOptions {
         }
     }
 
-    static fn writeHeadersTo(headers: *Headers, server: AnyServer?, comptime is_h3: bool, s: auto) {
+    static fn writeHeadersTo(headers: *Headers, server: AnyServer?, decoded_content_encoding: bun.http.Encoding, comptime is_h3: bool, s: auto) {
         const entries = headers.entries.slice();
         const names: []const api.StringPointer = entries.items(.name);
         const values: []const api.StringPointer = entries.items(.value);
@@ -369,7 +372,19 @@ pub struct InitFromBytesOptions {
             if (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length") &&
                 !bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding"))
             {
-                s.writeHeader(key, values[i].slice(buf));
+                const val = values[i].slice(buf);
+                if (decoded_content_encoding != .identity && bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-encoding")) {
+                    const trimmed = std.mem.trim(u8, val, " \t");
+                    const matches = switch (decoded_content_encoding) {
+                        .gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "gzip"),
+                        .deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "deflate"),
+                        .brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "br"),
+                        .zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "zstd"),
+                        else => false,
+                    };
+                    if (matches) continue;
+                }
+                s.writeHeader(key, val);
             }
         }
         if (comptime !is_h3) {
@@ -383,9 +398,9 @@ pub struct InitFromBytesOptions {
 
     fn doWriteHeaders(*_, resp: AnyResponse) {
         switch (resp) {
-            .SSL s => StaticRoute.writeHeadersTo(&_.headers, _.server, false, s),
-            .TCP s => StaticRoute.writeHeadersTo(&_.headers, _.server, false, s),
-            .H3 s => StaticRoute.writeHeadersTo(&_.headers, _.server, true, s),
+            .SSL s => StaticRoute.writeHeadersTo(&_.headers, _.server, _.decoded_content_encoding, false, s),
+            .TCP s => StaticRoute.writeHeadersTo(&_.headers, _.server, _.decoded_content_encoding, false, s),
+            .H3 s => StaticRoute.writeHeadersTo(&_.headers, _.server, _.decoded_content_encoding, true, s),
         }
     }
 

@@ -3458,6 +3458,26 @@ pub fn doWriteHeaders(self: *@This(), headers: *WebCore.FetchHeaders) void {
             _ = ctxLog("writeHeaders", .{});
             _ = headers.fastRemove(.ContentLength);
             _ = headers.fastRemove(.TransferEncoding);
+            if (self.response_weakref.get()) |response| {
+                _ = &response;
+                const decoded_enc = response.decodedContentEncoding();
+                if ((decoded_enc != .identity)) {
+                    if (headers.fastGet(.ContentEncoding)) |ce| {
+                        _ = &ce;
+                        const trimmed = std.mem.trim(u8, ce.slice(), " \t");
+                        const matches = (switch (decoded_enc) {
+.gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "gzip"),
+.deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "deflate"),
+.brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "br"),
+.zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "zstd"),
+else => false,
+});
+                        if (matches) {
+                            _ = headers.fastRemove(.ContentEncoding);
+                        }
+                    }
+                }
+            }
             if (comptime http3) {
                 _ = headers.fastRemove(.Connection);
                 _ = headers.fastRemove(.KeepAlive);

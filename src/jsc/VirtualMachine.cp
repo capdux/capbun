@@ -2390,6 +2390,12 @@ pub fn resolveMaybeNeedsTrailingSlash(
                 res.* = resolved_path;
                 return;
             }
+            if (namespace.len > 0 && !strings.eqlComptime(namespace, "file")) {
+                if (resolved_path := plugin_runner.onResolveJSC(bun.String.empty, bun.String.borrowUTF8(specifier_utf8.slice()), plugin_source, .bun)?) {
+                    res.* = resolved_path;
+                    return;
+                }
+            }
         }
     }
 

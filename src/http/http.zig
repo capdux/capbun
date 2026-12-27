@@ -763,7 +763,7 @@ pub fn cloneMetadata(self: *HTTPClient) void {
             const cloned_response = response.clone(headers_buf, builder);
             self.state.pending_response = null;
             const href = builder.append(self.url.href);
-            self.state.cloned_metadata = .{ .owned_buf = builder.ptr.?[0..builder.cap], .response = cloned_response, .url = href };
+            self.state.cloned_metadata = .{ .owned_buf = builder.ptr.?[0..builder.cap], .response = cloned_response, .url = href, .decoded_content_encoding = (if (self.state.flags.did_set_content_encoding) self.state.encoding else Encoding.identity) };
         } else {
             self.state.cloned_metadata = .{};
         }
@@ -2765,6 +2765,7 @@ pub const HTTPResponseMetadata = struct {
     url: []const u8 = "",
     owned_buf: []u8 = "",
     response: bun.picohttp.Response = .{},
+    decoded_content_encoding: Encoding = Encoding.identity,
 
 pub fn deinit(self: *HTTPResponseMetadata, allocator: std.mem.Allocator) void {
             if ((self.owned_buf.len > 0)) {

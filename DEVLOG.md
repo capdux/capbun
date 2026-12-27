@@ -3330,3 +3330,7 @@
 ### Wave 174 技术要点
 - `vendor/zstd/lib/compress/zstd_compress.c:6366` 在 `zcss_init` 且首调用为 `ZSTD_e_end` 时会覆写 `pledgedSrcSizePlusOne`；通过在 `NativeZstd.doWork` 预发一次空输入 `ZSTD_e_continue` 退出 `zcss_init`，`broke its pledge` 一次通过。
 - 移除 `http.cp`/`ProxyTunnel.cp` 的 `X509_VERIFY_PARAM_set1_host` 后，`fetch.tls.wildcard` 单波净化 18 项失败。
+
+### Wave 175 技术要点
+- `query-with-a-slash.test.ts` 最后 1 项根因：`build.onResolve({ filter: /^plugin:/ })` 未指定 `namespace` 时注册在 `fileNamespace`，而 `extractNamespace("plugin:x")` 拆分后查 `group("plugin")` 未命中直接跳过；补一次 `fileNamespace` 回退匹配后一次全绿。
+- `bun-serve-headers.test.ts` 全部 `Connection: close`（graceful `stop`、`Connection: close`、`HTTP/1.0`、`big.bin` sendfile）均已全绿，剩余集中在 `Content-Encoding` 边界（`x-gzip`、`identity, gzip`、`HTMLRewriter.transform()`、`HEAD 200`）。

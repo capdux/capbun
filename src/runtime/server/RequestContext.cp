@@ -2725,6 +2725,24 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctxLog("writeHeaders", .{});
             headers.fastRemove(.ContentLength);
             headers.fastRemove(.TransferEncoding);
+            if (response := _.response_weakref.get()) {
+                const decoded_enc = response.decodedContentEncoding();
+                if (decoded_enc != .identity) {
+                    if (ce := headers.fastGet(.ContentEncoding)) {
+                        const trimmed = std.mem.trim(u8, ce.slice(), " \t");
+                        const matches = switch (decoded_enc) {
+                            .gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "gzip"),
+                            .deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "deflate"),
+                            .brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "br"),
+                            .zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "zstd"),
+                            else => false,
+                        };
+                        if (matches) {
+                            headers.fastRemove(.ContentEncoding);
+                        }
+                    }
+                }
+            }
             if (comptime http3) {
                 headers.fastRemove(.Connection);
                 headers.fastRemove(.KeepAlive);

@@ -4306,3 +4306,9 @@
 - `src/http/http.{cp,zig}`, `src/http/ProxyTunnel.{cp,zig}`: 移除握手期提前调用的 `X509_VERIFY_PARAM_set1_host` / `set1_ip_asc`，统一由 `checkX509ServerIdentity` 校验（`fetch.tls.wildcard` `218/29` → `236/11`）。
 - `src/runtime/node/node_zlib_binding.{cp,zig}`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`: `out_len == 0` 传非空零长哨兵切片 `empty_out_byte[0..0]`；`NativeZstd.doWork` 首次 `ZSTD_e_end` 前发空 `ZSTD_e_continue` 保留 `pledgedSrcSizePlusOne`（`zlib-handle-bounds-check` `119/2` → `120/1`）。
 - `test/stats.db`: 同步 `zlib-handle-bounds-check` (`120/1`) 与 `fetch.tls.wildcard` (`236/11`)。
+
+### Wave 175
+- `src/jsc/VirtualMachine.{cp,zig}`: `onResolveJSC` 未命中非 `"file"` 命名空间组时回退 `fileNamespace` 匹配完整 specifier（`query-with-a-slash` 全量 **21/0 PASS**）。
+- `src/js/node/tls.ts`, `src/boringssl/boringssl.{cp,zig}`: 拦截 URL 分隔符与全角 IP，保留合法 Unicode 句点（`fetch.tls.wildcard` **`246/1`**）。
+- `src/uws_sys/libuwsockets.cpp`, `src/http/http.{cp,zig}`, `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`, `src/runtime/webcore/Response.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`, `src/runtime/server/StaticRoute.{cp,zig}`: `uws_res_prepare_for_sendfile` 补发 `Connection: close` + `decoded_content_encoding` 全链路透传（`bun-serve-headers` **`38/19`**）。
+- `test/stats.db`: 同步 3 套件结果（`PASS` → **2,235**，`FAIL` → **83**）。

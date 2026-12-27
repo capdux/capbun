@@ -389,7 +389,16 @@ function checkServerIdentity(hostname, cert) {
   let reason = "Unknown reason";
 
   hostname = unfqdn(hostname); // Remove trailing dot for error messages.
-  if (net.isIP(hostname)) {
+  const hasUrlDelimiter = RegExpPrototypeExec.$call(/[\/\\?#@\uFF0F]/, hostname) !== null;
+  if (hasUrlDelimiter) {
+    if (dnsNames.length > 0) {
+      reason = `Host: ${hostname}. is not in the cert's altnames: ${altNames}`;
+    } else if (subject?.CN) {
+      reason = `Host: ${hostname}. is not cert's CN: ${subject.CN}`;
+    } else {
+      reason = "Cert does not contain a DNS name";
+    }
+  } else if (net.isIP(hostname)) {
     const pct = StringPrototypeIndexOf.$call(hostname, "%");
     const addr = pct === -1 ? hostname : StringPrototypeSlice.$call(hostname, 0, pct);
     const canon = canonicalizeIP(addr);
@@ -402,20 +411,25 @@ function checkServerIdentity(hostname, cert) {
     if (RegExpPrototypeExec.$call(/[^\x00-\x7F]/, normalizedHost) !== null) {
       normalizedHost = domainToASCIIPure(normalizedHost);
     }
-    const hostParts = splitHost(normalizedHost);
-    const wildcard = pattern => check(hostParts, pattern, true);
-
-    if (dnsNames.length > 0) {
-      valid = ArrayPrototypeSome.$call(dnsNames, wildcard);
-      if (!valid) reason = `Host: ${hostname}. is not in the cert's altnames: ${altNames}`;
+    const normalizedUnfqdn = unfqdn(normalizedHost);
+    if (isNonCanonicalIPv4(normalizedUnfqdn)) {
+      reason = `IP: ${hostname} is not in the cert's list: ` + ArrayPrototypeJoin.$call(ips, ", ");
     } else {
-      // Match against Common Name only if no supported identifiers exist.
-      const cn = subject.CN;
+      const hostParts = splitHost(normalizedUnfqdn);
+      const wildcard = pattern => check(hostParts, pattern, true);
 
-      if (Array.isArray(cn)) valid = ArrayPrototypeSome.$call(cn, wildcard);
-      else if (cn) valid = wildcard(cn);
+      if (dnsNames.length > 0) {
+        valid = ArrayPrototypeSome.$call(dnsNames, wildcard);
+        if (!valid) reason = `Host: ${hostname}. is not in the cert's altnames: ${altNames}`;
+      } else {
+        // Match against Common Name only if no supported identifiers exist.
+        const cn = subject.CN;
 
-      if (!valid) reason = `Host: ${hostname}. is not cert's CN: ${cn}`;
+        if (Array.isArray(cn)) valid = ArrayPrototypeSome.$call(cn, wildcard);
+        else if (cn) valid = wildcard(cn);
+
+        if (!valid) reason = `Host: ${hostname}. is not cert's CN: ${cn}`;
+      }
     }
   } else {
     reason = "Cert does not contain a DNS name";
@@ -1086,9 +1100,11 @@ TLSSocket.prototype[buntls] = function (port, host) {
     this.servername = servername;
   }
   const sniServername = sniNulIdx !== -1 ? StringPrototypeSlice.$call(servername, 0, sniNulIdx) : servername;
+  const hasSpecialServername =
+    typeof servername === "string" && RegExpPrototypeExec.$call(/[\/\\?#@\u3002\uFF0E\uFF61\uFF0F]/, servername) !== null;
   const checkServerIdentityBase = this[kcheckServerIdentity];
   const customCheckServerIdentity =
-    checkServerIdentityBase !== checkServerIdentity || sniNulIdx !== -1 || isIPHost
+    checkServerIdentityBase !== checkServerIdentity || sniNulIdx !== -1 || isIPHost || hasSpecialServername
       ? sniNulIdx !== -1
         ? (_hostname: string, cert: any) => checkServerIdentityBase(servername, cert)
         : isIPHost

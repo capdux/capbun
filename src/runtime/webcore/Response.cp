@@ -66,6 +66,7 @@ pub struct Init {
     status_code: u16,
     status_text: bun.String = bun.String.empty,
     method: Method = Method.GET,
+    decoded_content_encoding: http.Encoding = http.Encoding.identity,
 
     fn clone(ctx: *JSGlobalObject): Init ! bun.JSError {
         let that: Init = _.*;
@@ -329,6 +330,10 @@ pub enum ResponseType: u8 {
 
     fn getInitHeaders(*_): (*FetchHeaders)? {
         return _.#init.headers;
+    }
+
+    fn decodedContentEncoding(*_): http.Encoding {
+        return _.#init.decoded_content_encoding;
     }
 
     fn swapInitHeaders(*_): (*FetchHeaders)? {
