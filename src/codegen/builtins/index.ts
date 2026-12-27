@@ -509,14 +509,27 @@ function filterLenientDeclarations(
     keptHost.push(decl === item.declaration ? item : { ...item, declaration: decl });
   }
 
-  const keptEngine = engineDeclarations.filter(item => {
+  let missingHostRoles = 0;
+  for (const item of engineDeclarations) {
     const decl = item.declaration as any;
     if (decl.declares === "HostRole" && typeof decl.path === "string" && !isKnownPath(decl.path)) {
       countMissing(decl.path);
-      return false;
+      missingHostRoles++;
     }
-    return true;
-  });
+  }
+  if (missingHostRoles > 0 && !keptHost.some(item => (item.declaration as any).declares === "UnfilledHostRoles")) {
+    const hostSource = keptHost[0]?.source ?? {
+      file: "lenient-missing-host-roles",
+      line: null,
+      origin: "Host",
+      proof: "HandWritten",
+    };
+    keptHost.push({
+      declaration: { declares: "UnfilledHostRoles", path: "%UndeclaredNativeCode%", class: "Object" } as any,
+      source: hostSource,
+    });
+  }
+  const keptEngine = engineDeclarations;
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
   console.error(
     `[BUN_AOT_LENIENT_MISSING=1] skipped/relaxed ${total} entries: ` +

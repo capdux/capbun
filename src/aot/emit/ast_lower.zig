@@ -233,6 +233,54 @@ pub fn stringSlice(self: *const @This(), idx: u32) []const u8 {
 
 pub fn classifyNameClass(self: @This(), text: []const u8) u32 {
         _ = self;
+            if ((text.len == 0)) {
+                return 0;
+            }
+            if (std.mem.eql(u8, text, "0")) {
+                return 1;
+            }
+            if ((((std.mem.eql(u8, text, "-0") or std.mem.eql(u8, text, "Infinity")) or std.mem.eql(u8, text, "-Infinity")) or std.mem.eql(u8, text, "NaN"))) {
+                return 2;
+            }
+            const first = text[0];
+            if ((((first >= 48) and (first <= 57)) or (first == 45))) {
+                if ((((text.len <= 15) and (first != 48)) and (first != 45))) {
+                    var all_digits = true;
+                    _ = &all_digits;
+                    var val: u64 = 0;
+                    _ = &val;
+                    for (cp_iter_slice(text)) |ch| {
+                        _ = &ch;
+                        if (((ch < 48) or (ch > 57))) {
+                            all_digits = false;
+                            break;
+                        }
+                        val = ((val * 10) + (if (comptime @typeInfo(@TypeOf((ch - 48))) == .@"enum") cp_cast_int(u64, @intFromEnum((ch - 48))) else if (comptime @typeInfo(@TypeOf((ch - 48))) == .pointer and @typeInfo(@TypeOf((ch - 48))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((ch - 48))) else cp_cast_int(u64, (ch - 48))));
+                    }
+                    if (all_digits) {
+                        if ((val <= 4294967294)) {
+                            return 1;
+                        }
+                        return 2;
+                    }
+                }
+                if ((text.len <= 32)) {
+                    const parsed = ((std.fmt.parseFloat(f64, text)) catch null);
+                    if (parsed) |num| {
+                        _ = &num;
+                        var buf: [64]u8 = undefined;
+                        _ = &buf;
+                        const fmt_opt = ((std.fmt.bufPrint((&buf), "{d}", .{ num })) catch null);
+                        if (fmt_opt) |formatted| {
+                            _ = &formatted;
+                            if (std.mem.eql(u8, formatted, text)) {
+                                return 2;
+                            }
+                        }
+                    }
+                }
+                return 0;
+            }
             if (std.mem.eql(u8, text, "__proto__")) {
                 return 3;
             }
@@ -466,7 +514,9 @@ pub fn emitGlobalThis(self: *@This()) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_BUILTIN, wire_records.NONE);
             _ = try self.emitWord(0);
             _ = try self.emitWord(wire_records.BUILTIN_GLOBAL_THIS);
-            self.global_this_val = id;
+            if ((self.cur_block == 0)) {
+                self.global_this_val = id;
+            }
             return id;
     }
 
@@ -1197,7 +1247,7 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                         break;
                     }
                 }
-                const parsed = (blk_catch_1: { break :blk_catch_1 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 0; }); });
+                const parsed = (blk_catch_3: { break :blk_catch_3 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 0; }); });
                 return self.emitInteger(parsed);
             }
             while ((self.pos < self.source.len)) {
@@ -1231,10 +1281,10 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
             }
             _ = &start;
             if (is_float) {
-                const fval = (blk_catch_2: { break :blk_catch_2 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 0.0; }); });
+                const fval = (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 0.0; }); });
                 return self.emitDouble(fval);
             }
-            const ival = (blk_catch_3: { break :blk_catch_3 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_3| { _ = &__ce_3; const fval = (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 0.0; }); });
+            const ival = (blk_catch_5: { break :blk_catch_5 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_5| { _ = &__ce_5; const fval = (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 0.0; }); });
             return self.emitDouble(fval); }); });
             if (((ival >= -2147483648) and (ival <= 2147483647))) {
                 return self.emitInteger(ival);

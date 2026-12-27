@@ -2861,3 +2861,8 @@
   - 路线 1：`src/js/internal-for-testing.ts`、`src/runtime/code_resolver_testing.{cp,zig}`、`src/runtime/checker_queries_testing.{cp,zig}` 接通 `describeCodeGraph` / `resolveComputedSpecifier` / `describeCheckerQueries`（消除缺失导出 `SyntaxError`）；
   - 路线 2：`src/aot/embed.{cp,zig}`、`src/options_types/Context.{cp,zig}`、`src/cli/Arguments.{cp,zig}`、`src/aot/engine.{cp,zig}`、`src/cli/build_command.{cp,zig}` 根治缺失入口写入 1.3GB 二进制、`stderr` 调试输出污染（收敛至 `BUN_DEBUG_AOT`）、打通 `--compile-executable-path` 与 11 个高频 `--aot-*` 参数并修复失败退出码；
   - `BUN_ENABLE_AOT_CODEGEN=1 bun bd` 构建通过，新收割 `test/aot/a-plain-executable-is-handed-every-word-of-its-command-line.test.ts`（1p/0f，累计 `PASS=2,039`，`FROZEN_WEBKIT=1,809`）。
+
+- **[2026-12-27] Wave 131 AOT 崩溃清零提交（`exports-conditions` 0p→8p/1f、`exitCode=134` 根除）**：
+  - `src/runtime/code_resolver_testing.{cp,zig}` & `src/runtime/checker_queries_testing.{cp,zig}`：补齐 `ASTMemoryAllocator` 作用域与 `vm.transpiler.macro_context` 初始化，彻底消除 `js_parser.Parser` SIGILL panic，并对齐 `package.json` `imports` 内置模块归一化（`exports-conditions.test.ts` 跃升至 **8p/1f**，`package-imports`/`failed-imports` 全零崩溃）；
+  - `src/codegen/builtins/index.ts`：在 `BUN_AOT_LENIENT_MISSING=1` 下保留 `HostRole` 占位使 `builtinTableNamedBuiltins[]` 精确保持 1243 项，彻底根除 `UndeclaredNativeCode(1242)` 越界 SIGABRT（`exitCode=134`）；
+  - `src/aot/emit/ast_lower.{cp,zig}`：补齐 `classifyNameClass()` 的 `Index(1)`/`CanonicalNumericString(2)`，并限定 `emitGlobalThis()` 仅在入口块 `cur_block == 0` 缓存以消除 `kind=59` SSA 支配错误。

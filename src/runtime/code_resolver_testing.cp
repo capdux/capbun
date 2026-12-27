@@ -104,11 +104,25 @@ fn resolveSiteAnswer(
     };
 
     if (p := resolved.pathConst()) {
-        if (std.mem.eql(u8, p.namespace, "node") || std.mem.eql(u8, p.namespace, "bun")) {
-            if (!containsSlice(host_modules.items, p.text)) {
-                host_modules.append(arena.dupe(u8, p.text)?)?;
+        const is_node_ns = std.mem.eql(u8, p.namespace, "node");
+        const is_bun_ns = std.mem.eql(u8, p.namespace, "bun");
+        const has_builtin_prefix = std.mem.startsWith(u8, p.text, "node:") || std.mem.startsWith(u8, p.text, "bun:");
+        const ext_alias = if (resolved.flags.is_external) jsc.ModuleLoader.HardcodedModule.Alias.get(p.text, .bun, .{}) else null;
+        if (is_node_ns || is_bun_ns || has_builtin_prefix || ext_alias != null) {
+            const builtin_name = if (has_builtin_prefix)
+                arena.dupe(u8, p.text)?
+            else if (is_node_ns)
+                std.fmt.allocPrint(arena, "node:{s}", .{ p.text })?
+            else if (is_bun_ns)
+                std.fmt.allocPrint(arena, "bun:{s}", .{ p.text })?
+            else if (a := ext_alias)
+                arena.dupe(u8, a.path)?
+            else
+                arena.dupe(u8, p.text)?;
+            if (!containsSlice(host_modules.items, builtin_name)) {
+                host_modules.append(builtin_name)?;
             }
-            return std.fmt.allocPrint(arena, "builtin:{s}", .{ p.text });
+            return std.fmt.allocPrint(arena, "builtin:{s}", .{ builtin_name });
         }
         const target = arena.dupe(u8, p.text)?;
         if (!containsSlice(code_edges.items, target)) {
@@ -140,6 +154,15 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
     * = _working_dir_arg;
 
     const vm = global.bunVM();
+
+    let ast_memory_allocator = unsafe { arena.create(ast.ASTMemoryAllocator) catch return global.throwOutOfMemory() };
+    const ast_scope = ast_memory_allocator.enter(arena);
+    defer ast_scope.exit();
+
+    if (vm.transpiler.macro_context == null) {
+        vm.transpiler.macro_context = ast.Macro.MacroContext.init(&vm.transpiler);
+    }
+    const define = bun.options.Define.init(arena, null, null, false, false) catch return global.throwOutOfMemory();
 
     let queue = std.array_list.Managed([]const u8).init(arena);
     let entry_points = std.array_list.Managed([]const u8).init(arena);
@@ -178,13 +201,14 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
 
         const loader = loaderForPath(file_path);
         if (loader != .json) {
+            ast_memory_allocator.reset();
             const source = logger.Source.initPathString(file_path, contents);
             let opts = js_parser.Parser.Options.init(.{}, loader);
             opts.features.no_macros = true;
             opts.features.trim_unused_imports = false;
             opts.transform_only = true;
             opts.suppress_warnings_about_weird_code = true;
-            const define = bun.options.Define.init(arena, null, null, false, false) catch return global.throwOutOfMemory();
+            opts.macro_context = &vm.transpiler.macro_context.?;
             let log = logger.Log.init(arena);
             const parser_opt = js_parser.Parser.init(opts, &log, &source, define, arena) catch null;
             if (parser_init := parser_opt) {

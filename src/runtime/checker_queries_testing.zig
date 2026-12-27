@@ -160,26 +160,40 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
         const root_dir = ((std.fs.path.dirname(entry_point)) orelse (@as([]const u8, ".")));
         const root_with_slash = (if (std.mem.endsWith(u8, root_dir, "/")) root_dir else (blk_catch_1: { break :blk_catch_1 ((std.fmt.allocPrint(arena, "{s}/", .{ root_dir })) catch |__ce_1| { _ = &__ce_1; return global.throwOutOfMemory(); }); }));
         const vm = global.bunVM();
+        var ast_memory_allocator = (blk_u_1: {
+        break :blk_u_1 (blk_catch_2: { break :blk_catch_2 ((arena.create(ast.ASTMemoryAllocator)) catch |__ce_2| { _ = &__ce_2; return global.throwOutOfMemory(); }); });
+
+});
+        _ = &ast_memory_allocator;
+        const ast_scope = ast_memory_allocator.enter(arena);
+        defer {
+        _ = ast_scope.exit();
+        }
+        if ((vm.transpiler.macro_context == null)) {
+            vm.transpiler.macro_context = ast.Macro.MacroContext.init((&vm.transpiler));
+        }
+        const define = (blk_catch_3: { break :blk_catch_3 ((bun.options.Define.init(arena, null, null, false, false)) catch |__ce_3| { _ = &__ce_3; return global.throwOutOfMemory(); }); });
         var queue = std.array_list.Managed([]const u8).init(arena);
         _ = &queue;
-        if (queue.append(entry_point)) |_| {} else |__ce_2| { _ = &__ce_2; return global.throwOutOfMemory(); }
+        if (queue.append(entry_point)) |_| {} else |__ce_4| { _ = &__ce_4; return global.throwOutOfMemory(); }
         var out = std.array_list.Managed(u8).init(arena);
         _ = &out;
         var q_idx: usize = 0;
         _ = &q_idx;
         while ((q_idx < queue.items.len)) : (q_idx = (q_idx + 1)) {
             const file_path = queue.items[@as(usize, @intCast(q_idx))];
-            const contents = (blk_catch_3: { break :blk_catch_3 ((std.fs.cwd().readFileAlloc(arena, file_path, ((64 * 1024) * 1024))) catch |__ce_3| { _ = &__ce_3; if ((q_idx == 0)) {
+            const contents = (blk_catch_5: { break :blk_catch_5 ((std.fs.cwd().readFileAlloc(arena, file_path, ((64 * 1024) * 1024))) catch |__ce_5| { _ = &__ce_5; if ((q_idx == 0)) {
                 return global.throwInvalidArguments("cannot resolve the entry point", .{});
             }
             continue; }); });
             const rel = relativeToRoot(file_path, root_with_slash);
             const role = roleForPath(file_path);
-            if (out.writer().print("{s}:0 role `` = {s}\n", .{ rel, role })) |_| {} else |__ce_4| { _ = &__ce_4; return global.throwOutOfMemory(); }
+            if (out.writer().print("{s}:0 role `` = {s}\n", .{ rel, role })) |_| {} else |__ce_6| { _ = &__ce_6; return global.throwOutOfMemory(); }
             const loader = loaderForPath(file_path);
             if ((loader == .json)) {
                 continue;
             }
+            _ = ast_memory_allocator.reset();
             const source = logger.Source.initPathString(file_path, contents);
             var opts = js_parser.Parser.Options.init(.{}, loader);
             _ = &opts;
@@ -187,7 +201,7 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
             opts.features.trim_unused_imports = false;
             opts.transform_only = true;
             opts.suppress_warnings_about_weird_code = true;
-            const define = (blk_catch_5: { break :blk_catch_5 ((bun.options.Define.init(arena, null, null, false, false)) catch |__ce_5| { _ = &__ce_5; return global.throwOutOfMemory(); }); });
+            opts.macro_context = (&vm.transpiler.macro_context.?);
             var log = logger.Log.init(arena);
             _ = &log;
             const parser_opt = ((js_parser.Parser.init(opts, (&log), (&source), define, arena)) catch null);
@@ -227,10 +241,11 @@ continue;
                                 _ = &resolved;
                                 if (resolved.pathConst()) |p| {
                                     _ = &p;
-                                    if (((!std.mem.eql(u8, p.namespace, "node")) and (!std.mem.eql(u8, p.namespace, "bun")))) {
-                                        const target = (blk_catch_9: { break :blk_catch_9 ((arena.dupe(u8, p.text)) catch |__ce_9| { _ = &__ce_9; return global.throwOutOfMemory(); }); });
+                                    const is_builtin = ((((resolved.flags.is_external or std.mem.eql(u8, p.namespace, "node")) or std.mem.eql(u8, p.namespace, "bun")) or std.mem.startsWith(u8, p.text, "node:")) or std.mem.startsWith(u8, p.text, "bun:"));
+                                    if ((!is_builtin)) {
+                                        const target = (blk_catch_10: { break :blk_catch_10 ((arena.dupe(u8, p.text)) catch |__ce_10| { _ = &__ce_10; return global.throwOutOfMemory(); }); });
                                         if ((!containsSlice(queue.items, target))) {
-                                            if (queue.append(target)) |_| {} else |__ce_10| { _ = &__ce_10; return global.throwOutOfMemory(); }
+                                            if (queue.append(target)) |_| {} else |__ce_11| { _ = &__ce_11; return global.throwOutOfMemory(); }
                                         }
                                     }
                                 }
@@ -244,7 +259,7 @@ continue;
                     _ = &msg;
                     if ((msg.kind == .err)) {
                         const line_no: u32 = (if (msg.data.location) |loc| @as(u32, @intCast(@max(loc.line, 1))) else 1);
-                        if (out.writer().print("{s}:{d} diagnostic TS1005 = EarlyError StopsBuild\n", .{ rel, line_no })) |_| {} else |__ce_11| { _ = &__ce_11; return global.throwOutOfMemory(); }
+                        if (out.writer().print("{s}:{d} diagnostic TS1005 = EarlyError StopsBuild\n", .{ rel, line_no })) |_| {} else |__ce_12| { _ = &__ce_12; return global.throwOutOfMemory(); }
                     }
                 }
             }

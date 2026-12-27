@@ -70,6 +70,15 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
 
     const vm = global.bunVM();
 
+    let ast_memory_allocator = unsafe { arena.create(ast.ASTMemoryAllocator) catch return global.throwOutOfMemory() };
+    const ast_scope = ast_memory_allocator.enter(arena);
+    defer ast_scope.exit();
+
+    if (vm.transpiler.macro_context == null) {
+        vm.transpiler.macro_context = ast.Macro.MacroContext.init(&vm.transpiler);
+    }
+    const define = bun.options.Define.init(arena, null, null, false, false) catch return global.throwOutOfMemory();
+
     let queue = std.array_list.Managed([]const u8).init(arena);
     queue.append(entry_point) catch return global.throwOutOfMemory();
 
@@ -93,13 +102,14 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
         const loader = loaderForPath(file_path);
         if (loader == .json) continue;
 
+        ast_memory_allocator.reset();
         const source = logger.Source.initPathString(file_path, contents);
         let opts = js_parser.Parser.Options.init(.{}, loader);
         opts.features.no_macros = true;
         opts.features.trim_unused_imports = false;
         opts.transform_only = true;
         opts.suppress_warnings_about_weird_code = true;
-        const define = bun.options.Define.init(arena, null, null, false, false) catch return global.throwOutOfMemory();
+        opts.macro_context = &vm.transpiler.macro_context.?;
         let log = logger.Log.init(arena);
 
         const parser_opt = js_parser.Parser.init(opts, &log, &source, define, arena) catch null;
@@ -128,7 +138,12 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
                         const resolved_opt = vm.transpiler.resolver.resolve(file_dir, spec, resolve_kind) catch null;
                         if (resolved := resolved_opt) {
                             if (p := resolved.pathConst()) {
-                                if (!std.mem.eql(u8, p.namespace, "node") && !std.mem.eql(u8, p.namespace, "bun")) {
+                                const is_builtin = resolved.flags.is_external ||
+                                    std.mem.eql(u8, p.namespace, "node") ||
+                                    std.mem.eql(u8, p.namespace, "bun") ||
+                                    std.mem.startsWith(u8, p.text, "node:") ||
+                                    std.mem.startsWith(u8, p.text, "bun:");
+                                if (!is_builtin) {
                                     const target = arena.dupe(u8, p.text) catch return global.throwOutOfMemory();
                                     if (!containsSlice(queue.items, target)) {
                                         queue.append(target) catch return global.throwOutOfMemory();

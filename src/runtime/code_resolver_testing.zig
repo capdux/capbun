@@ -231,11 +231,16 @@ pub fn resolveSiteAnswer(vm: *jsc.VirtualMachine, arena: Allocator, file_dir: []
         const resolved = (blk_catch_1: { break :blk_catch_1 ((vm.transpiler.resolver.resolve(file_dir, spec, resolve_kind)) catch |e| { _ = &e; return std.fmt.allocPrint(arena, "not found ({s})", .{ @errorName(e) }); }); });
         if (resolved.pathConst()) |p| {
             _ = &p;
-            if ((std.mem.eql(u8, p.namespace, "node") or std.mem.eql(u8, p.namespace, "bun"))) {
-                if ((!containsSlice(host_modules.items, p.text))) {
-                    _ = try host_modules.append(try arena.dupe(u8, p.text));
+            const is_node_ns = std.mem.eql(u8, p.namespace, "node");
+            const is_bun_ns = std.mem.eql(u8, p.namespace, "bun");
+            const has_builtin_prefix = (std.mem.startsWith(u8, p.text, "node:") or std.mem.startsWith(u8, p.text, "bun:"));
+            const ext_alias = (if (resolved.flags.is_external) jsc.ModuleLoader.HardcodedModule.Alias.get(p.text, .bun, .{}) else null);
+            if ((((is_node_ns or is_bun_ns) or has_builtin_prefix) or (ext_alias != null))) {
+                const builtin_name = (if (has_builtin_prefix) try arena.dupe(u8, p.text) else (if (is_node_ns) try std.fmt.allocPrint(arena, "node:{s}", .{ p.text }) else (if (is_bun_ns) try std.fmt.allocPrint(arena, "bun:{s}", .{ p.text }) else (if (ext_alias) |a| try arena.dupe(u8, a.path) else try arena.dupe(u8, p.text)))));
+                if ((!containsSlice(host_modules.items, builtin_name))) {
+                    _ = try host_modules.append(builtin_name);
                 }
-                return std.fmt.allocPrint(arena, "builtin:{s}", .{ p.text });
+                return std.fmt.allocPrint(arena, "builtin:{s}", .{ builtin_name });
             }
             const target = try arena.dupe(u8, p.text);
             if ((!containsSlice(code_edges.items, target))) {
@@ -267,6 +272,19 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
         const _working_dir_arg = try argToUtf8(global, args, 5, arena);
         _ = &_working_dir_arg;
         const vm = global.bunVM();
+        var ast_memory_allocator = (blk_u_2: {
+        break :blk_u_2 (blk_catch_2: { break :blk_catch_2 ((arena.create(ast.ASTMemoryAllocator)) catch |__ce_2| { _ = &__ce_2; return global.throwOutOfMemory(); }); });
+
+});
+        _ = &ast_memory_allocator;
+        const ast_scope = ast_memory_allocator.enter(arena);
+        defer {
+        _ = ast_scope.exit();
+        }
+        if ((vm.transpiler.macro_context == null)) {
+            vm.transpiler.macro_context = ast.Macro.MacroContext.init((&vm.transpiler));
+        }
+        const define = (blk_catch_3: { break :blk_catch_3 ((bun.options.Define.init(arena, null, null, false, false)) catch |__ce_3| { _ = &__ce_3; return global.throwOutOfMemory(); }); });
         var queue = std.array_list.Managed([]const u8).init(arena);
         _ = &queue;
         var entry_points = std.array_list.Managed([]const u8).init(arena);
@@ -283,34 +301,35 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
             if ((line.len == 0)) {
                 continue;
             }
-            const duped = (blk_catch_2: { break :blk_catch_2 ((arena.dupe(u8, line)) catch |__ce_2| { _ = &__ce_2; return global.throwOutOfMemory(); }); });
-            if (entry_points.append(duped)) |_| {} else |__ce_3| { _ = &__ce_3; return global.throwOutOfMemory(); }
+            const duped = (blk_catch_4: { break :blk_catch_4 ((arena.dupe(u8, line)) catch |__ce_4| { _ = &__ce_4; return global.throwOutOfMemory(); }); });
+            if (entry_points.append(duped)) |_| {} else |__ce_5| { _ = &__ce_5; return global.throwOutOfMemory(); }
             if ((!containsSlice(queue.items, duped))) {
-                if (queue.append(duped)) |_| {} else |__ce_4| { _ = &__ce_4; return global.throwOutOfMemory(); }
+                if (queue.append(duped)) |_| {} else |__ce_6| { _ = &__ce_6; return global.throwOutOfMemory(); }
             }
         }
         var files_json = std.array_list.Managed(u8).init(arena);
         _ = &files_json;
-        if (files_json.append(91)) |_| {} else |__ce_5| { _ = &__ce_5; return global.throwOutOfMemory(); }
+        if (files_json.append(91)) |_| {} else |__ce_7| { _ = &__ce_7; return global.throwOutOfMemory(); }
         var q_idx: usize = 0;
         _ = &q_idx;
         var first_file = true;
         _ = &first_file;
         while ((q_idx < queue.items.len)) : (q_idx = (q_idx + 1)) {
             const file_path = queue.items[@as(usize, @intCast(q_idx))];
-            const contents = (blk_catch_6: { break :blk_catch_6 ((std.fs.cwd().readFileAlloc(arena, file_path, ((64 * 1024) * 1024))) catch |__ce_6| { _ = &__ce_6; continue; }); });
+            const contents = (blk_catch_8: { break :blk_catch_8 ((std.fs.cwd().readFileAlloc(arena, file_path, ((64 * 1024) * 1024))) catch |__ce_8| { _ = &__ce_8; continue; }); });
             const role = roleForPath(file_path);
             const is_compiled = (!isTypesOnlyPath(file_path));
             if ((is_compiled and (!containsSlice(compiled_files.items, file_path)))) {
-                if (compiled_files.append(file_path)) |_| {} else |__ce_7| { _ = &__ce_7; return global.throwOutOfMemory(); }
+                if (compiled_files.append(file_path)) |_| {} else |__ce_9| { _ = &__ce_9; return global.throwOutOfMemory(); }
             }
             var code_edges = std.array_list.Managed([]const u8).init(arena);
             _ = &code_edges;
             var sites_json = std.array_list.Managed(u8).init(arena);
             _ = &sites_json;
-            if (sites_json.append(91)) |_| {} else |__ce_8| { _ = &__ce_8; return global.throwOutOfMemory(); }
+            if (sites_json.append(91)) |_| {} else |__ce_10| { _ = &__ce_10; return global.throwOutOfMemory(); }
             const loader = loaderForPath(file_path);
             if ((loader != .json)) {
+                _ = ast_memory_allocator.reset();
                 const source = logger.Source.initPathString(file_path, contents);
                 var opts = js_parser.Parser.Options.init(.{}, loader);
                 _ = &opts;
@@ -318,7 +337,7 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                 opts.features.trim_unused_imports = false;
                 opts.transform_only = true;
                 opts.suppress_warnings_about_weird_code = true;
-                const define = (blk_catch_9: { break :blk_catch_9 ((bun.options.Define.init(arena, null, null, false, false)) catch |__ce_9| { _ = &__ce_9; return global.throwOutOfMemory(); }); });
+                opts.macro_context = (&vm.transpiler.macro_context.?);
                 var log = logger.Log.init(arena);
                 _ = &log;
                 const parser_opt = ((js_parser.Parser.init(opts, (&log), (&source), define, arena)) catch null);
@@ -356,88 +375,88 @@ continue;
 },
 }
                                 const spec = rec.path.text;
-                                const answer = (blk_catch_12: { break :blk_catch_12 ((resolveSiteAnswer(vm, arena, file_dir, spec, resolve_kind, (&host_modules), (&code_edges), (&queue))) catch |__ce_12| { _ = &__ce_12; return global.throwOutOfMemory(); }); });
+                                const answer = (blk_catch_13: { break :blk_catch_13 ((resolveSiteAnswer(vm, arena, file_dir, spec, resolve_kind, (&host_modules), (&code_edges), (&queue))) catch |__ce_13| { _ = &__ce_13; return global.throwOutOfMemory(); }); });
                                 if ((!first_site)) {
-                                    if (sites_json.append(44)) |_| {} else |__ce_13| { _ = &__ce_13; return global.throwOutOfMemory(); }
+                                    if (sites_json.append(44)) |_| {} else |__ce_14| { _ = &__ce_14; return global.throwOutOfMemory(); }
                                 }
                                 first_site = false;
-                                if (sites_json.appendSlice("{\"specifier\":")) |_| {} else |__ce_14| { _ = &__ce_14; return global.throwOutOfMemory(); }
-                                if (appendJsonString((&sites_json), spec)) |_| {} else |__ce_15| { _ = &__ce_15; return global.throwOutOfMemory(); }
-                                if (sites_json.appendSlice(",\"kind\":")) |_| {} else |__ce_16| { _ = &__ce_16; return global.throwOutOfMemory(); }
-                                if (appendJsonString((&sites_json), kind_str)) |_| {} else |__ce_17| { _ = &__ce_17; return global.throwOutOfMemory(); }
-                                if (sites_json.appendSlice(",\"answer\":")) |_| {} else |__ce_18| { _ = &__ce_18; return global.throwOutOfMemory(); }
-                                if (appendJsonString((&sites_json), answer)) |_| {} else |__ce_19| { _ = &__ce_19; return global.throwOutOfMemory(); }
-                                if (sites_json.appendSlice(",\"externalKind\":null}")) |_| {} else |__ce_20| { _ = &__ce_20; return global.throwOutOfMemory(); }
+                                if (sites_json.appendSlice("{\"specifier\":")) |_| {} else |__ce_15| { _ = &__ce_15; return global.throwOutOfMemory(); }
+                                if (appendJsonString((&sites_json), spec)) |_| {} else |__ce_16| { _ = &__ce_16; return global.throwOutOfMemory(); }
+                                if (sites_json.appendSlice(",\"kind\":")) |_| {} else |__ce_17| { _ = &__ce_17; return global.throwOutOfMemory(); }
+                                if (appendJsonString((&sites_json), kind_str)) |_| {} else |__ce_18| { _ = &__ce_18; return global.throwOutOfMemory(); }
+                                if (sites_json.appendSlice(",\"answer\":")) |_| {} else |__ce_19| { _ = &__ce_19; return global.throwOutOfMemory(); }
+                                if (appendJsonString((&sites_json), answer)) |_| {} else |__ce_20| { _ = &__ce_20; return global.throwOutOfMemory(); }
+                                if (sites_json.appendSlice(",\"externalKind\":null}")) |_| {} else |__ce_21| { _ = &__ce_21; return global.throwOutOfMemory(); }
                             }
                         }
                     }
                 }
             }
-            if (sites_json.append(93)) |_| {} else |__ce_21| { _ = &__ce_21; return global.throwOutOfMemory(); }
+            if (sites_json.append(93)) |_| {} else |__ce_22| { _ = &__ce_22; return global.throwOutOfMemory(); }
             if ((!first_file)) {
-                if (files_json.append(44)) |_| {} else |__ce_22| { _ = &__ce_22; return global.throwOutOfMemory(); }
+                if (files_json.append(44)) |_| {} else |__ce_23| { _ = &__ce_23; return global.throwOutOfMemory(); }
             }
             first_file = false;
-            if (files_json.appendSlice("{\"path\":")) |_| {} else |__ce_23| { _ = &__ce_23; return global.throwOutOfMemory(); }
-            if (appendJsonString((&files_json), file_path)) |_| {} else |__ce_24| { _ = &__ce_24; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"role\":")) |_| {} else |__ce_25| { _ = &__ce_25; return global.throwOutOfMemory(); }
-            if (appendJsonString((&files_json), role)) |_| {} else |__ce_26| { _ = &__ce_26; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"isLibrary\":false,\"isCompiled\":")) |_| {} else |__ce_27| { _ = &__ce_27; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice((if (is_compiled) "true" else "false"))) |_| {} else |__ce_28| { _ = &__ce_28; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"isInTypesProgram\":true,\"typeEdges\":[],\"codeEdges\":[")) |_| {} else |__ce_29| { _ = &__ce_29; return global.throwOutOfMemory(); }
+            if (files_json.appendSlice("{\"path\":")) |_| {} else |__ce_24| { _ = &__ce_24; return global.throwOutOfMemory(); }
+            if (appendJsonString((&files_json), file_path)) |_| {} else |__ce_25| { _ = &__ce_25; return global.throwOutOfMemory(); }
+            if (files_json.appendSlice(",\"role\":")) |_| {} else |__ce_26| { _ = &__ce_26; return global.throwOutOfMemory(); }
+            if (appendJsonString((&files_json), role)) |_| {} else |__ce_27| { _ = &__ce_27; return global.throwOutOfMemory(); }
+            if (files_json.appendSlice(",\"isLibrary\":false,\"isCompiled\":")) |_| {} else |__ce_28| { _ = &__ce_28; return global.throwOutOfMemory(); }
+            if (files_json.appendSlice((if (is_compiled) "true" else "false"))) |_| {} else |__ce_29| { _ = &__ce_29; return global.throwOutOfMemory(); }
+            if (files_json.appendSlice(",\"isInTypesProgram\":true,\"typeEdges\":[],\"codeEdges\":[")) |_| {} else |__ce_30| { _ = &__ce_30; return global.throwOutOfMemory(); }
             var edge_idx: usize = 0;
             _ = &edge_idx;
             while ((edge_idx < code_edges.items.len)) : (edge_idx = (edge_idx + 1)) {
                 if ((edge_idx > 0)) {
-                    if (files_json.append(44)) |_| {} else |__ce_30| { _ = &__ce_30; return global.throwOutOfMemory(); }
+                    if (files_json.append(44)) |_| {} else |__ce_31| { _ = &__ce_31; return global.throwOutOfMemory(); }
                 }
-                if (appendJsonString((&files_json), code_edges.items[@as(usize, @intCast(edge_idx))])) |_| {} else |__ce_31| { _ = &__ce_31; return global.throwOutOfMemory(); }
+                if (appendJsonString((&files_json), code_edges.items[@as(usize, @intCast(edge_idx))])) |_| {} else |__ce_32| { _ = &__ce_32; return global.throwOutOfMemory(); }
             }
-            if (files_json.appendSlice("],\"loader\":0,\"moduleFormat\":")) |_| {} else |__ce_32| { _ = &__ce_32; return global.throwOutOfMemory(); }
-            if (appendJsonString((&files_json), moduleFormatForPath(file_path))) |_| {} else |__ce_33| { _ = &__ce_33; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"sites\":")) |_| {} else |__ce_34| { _ = &__ce_34; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(sites_json.items)) |_| {} else |__ce_35| { _ = &__ce_35; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"impliedAnswers\":[],\"isAotSource\":false}")) |_| {} else |__ce_36| { _ = &__ce_36; return global.throwOutOfMemory(); }
+            if (files_json.appendSlice("],\"loader\":0,\"moduleFormat\":")) |_| {} else |__ce_33| { _ = &__ce_33; return global.throwOutOfMemory(); }
+            if (appendJsonString((&files_json), moduleFormatForPath(file_path))) |_| {} else |__ce_34| { _ = &__ce_34; return global.throwOutOfMemory(); }
+            if (files_json.appendSlice(",\"sites\":")) |_| {} else |__ce_35| { _ = &__ce_35; return global.throwOutOfMemory(); }
+            if (files_json.appendSlice(sites_json.items)) |_| {} else |__ce_36| { _ = &__ce_36; return global.throwOutOfMemory(); }
+            if (files_json.appendSlice(",\"impliedAnswers\":[],\"isAotSource\":false}")) |_| {} else |__ce_37| { _ = &__ce_37; return global.throwOutOfMemory(); }
         }
-        if (files_json.append(93)) |_| {} else |__ce_37| { _ = &__ce_37; return global.throwOutOfMemory(); }
+        if (files_json.append(93)) |_| {} else |__ce_38| { _ = &__ce_38; return global.throwOutOfMemory(); }
         var out = std.array_list.Managed(u8).init(arena);
         _ = &out;
-        if (out.appendSlice("{\"files\":")) |_| {} else |__ce_38| { _ = &__ce_38; return global.throwOutOfMemory(); }
-        if (out.appendSlice(files_json.items)) |_| {} else |__ce_39| { _ = &__ce_39; return global.throwOutOfMemory(); }
-        if (out.appendSlice(",\"entryPoints\":[")) |_| {} else |__ce_40| { _ = &__ce_40; return global.throwOutOfMemory(); }
+        if (out.appendSlice("{\"files\":")) |_| {} else |__ce_39| { _ = &__ce_39; return global.throwOutOfMemory(); }
+        if (out.appendSlice(files_json.items)) |_| {} else |__ce_40| { _ = &__ce_40; return global.throwOutOfMemory(); }
+        if (out.appendSlice(",\"entryPoints\":[")) |_| {} else |__ce_41| { _ = &__ce_41; return global.throwOutOfMemory(); }
         var i: usize = 0;
         _ = &i;
         while ((i < entry_points.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_41| { _ = &__ce_41; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_42| { _ = &__ce_42; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), entry_points.items[@as(usize, @intCast(i))])) |_| {} else |__ce_42| { _ = &__ce_42; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), entry_points.items[@as(usize, @intCast(i))])) |_| {} else |__ce_43| { _ = &__ce_43; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"compiledFiles\":[")) |_| {} else |__ce_43| { _ = &__ce_43; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"compiledFiles\":[")) |_| {} else |__ce_44| { _ = &__ce_44; return global.throwOutOfMemory(); }
         i = 0;
         while ((i < compiled_files.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_44| { _ = &__ce_44; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_45| { _ = &__ce_45; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), compiled_files.items[@as(usize, @intCast(i))])) |_| {} else |__ce_45| { _ = &__ce_45; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), compiled_files.items[@as(usize, @intCast(i))])) |_| {} else |__ce_46| { _ = &__ce_46; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"hostModules\":[")) |_| {} else |__ce_46| { _ = &__ce_46; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"hostModules\":[")) |_| {} else |__ce_47| { _ = &__ce_47; return global.throwOutOfMemory(); }
         i = 0;
         while ((i < host_modules.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_47| { _ = &__ce_47; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_48| { _ = &__ce_48; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), host_modules.items[@as(usize, @intCast(i))])) |_| {} else |__ce_48| { _ = &__ce_48; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), host_modules.items[@as(usize, @intCast(i))])) |_| {} else |__ce_49| { _ = &__ce_49; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"unresolvedEntryPoints\":[],\"diagnostics\":[")) |_| {} else |__ce_49| { _ = &__ce_49; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"unresolvedEntryPoints\":[],\"diagnostics\":[")) |_| {} else |__ce_50| { _ = &__ce_50; return global.throwOutOfMemory(); }
         i = 0;
         while ((i < diagnostics.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_50| { _ = &__ce_50; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_51| { _ = &__ce_51; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), diagnostics.items[@as(usize, @intCast(i))])) |_| {} else |__ce_51| { _ = &__ce_51; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), diagnostics.items[@as(usize, @intCast(i))])) |_| {} else |__ce_52| { _ = &__ce_52; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("]}")) |_| {} else |__ce_52| { _ = &__ce_52; return global.throwOutOfMemory(); }
+        if (out.appendSlice("]}")) |_| {} else |__ce_53| { _ = &__ce_53; return global.throwOutOfMemory(); }
         return jsc.ZigString.initUTF8(out.items).toJS(global);
 }
 
@@ -463,13 +482,13 @@ pub fn jsResolveComputedSpecifier(global: *jsc.JSGlobalObject, callframe: *jsc.C
         var out = std.array_list.Managed(u8).init(arena);
         _ = &out;
         if (((prefix.len == 0) or ((!std.mem.startsWith(u8, prefix, "./")) and (!std.mem.startsWith(u8, prefix, "../"))))) {
-            if (out.appendSlice("{\"kind\":\"all\",\"cause\":\"NoConstantPrefix\"}")) |_| {} else |__ce_53| { _ = &__ce_53; return global.throwOutOfMemory(); }
+            if (out.appendSlice("{\"kind\":\"all\",\"cause\":\"NoConstantPrefix\"}")) |_| {} else |__ce_54| { _ = &__ce_54; return global.throwOutOfMemory(); }
             return jsc.ZigString.initUTF8(out.items).toJS(global);
         }
         const prefix_dir = ((std.fs.path.dirname(prefix)) orelse (@as([]const u8, ".")));
         const prefix_base = (if (std.mem.endsWith(u8, prefix, "/")) "" else std.fs.path.basename(prefix));
         const resolve_parts: [2][]const u8 = [2][]const u8{ dir_path, prefix_dir };
-        const search_dir = (blk_catch_54: { break :blk_catch_54 ((std.fs.path.resolve(arena, resolve_parts[0..2])) catch |__ce_54| { _ = &__ce_54; return global.throwOutOfMemory(); }); });
+        const search_dir = (blk_catch_55: { break :blk_catch_55 ((std.fs.path.resolve(arena, resolve_parts[0..2])) catch |__ce_55| { _ = &__ce_55; return global.throwOutOfMemory(); }); });
         var candidates = std.array_list.Managed([]const u8).init(arena);
         _ = &candidates;
         const dir_opt = ((std.fs.openDirAbsolute(search_dir, .{ .iterate = true })) catch null);
@@ -493,19 +512,19 @@ pub fn jsResolveComputedSpecifier(global: *jsc.JSGlobalObject, callframe: *jsc.C
                     continue;
                 }
                 const join_parts: [2][]const u8 = [2][]const u8{ search_dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) };
-                const full = (blk_catch_57: { break :blk_catch_57 ((std.fs.path.join(arena, join_parts[0..2])) catch |__ce_57| { _ = &__ce_57; return global.throwOutOfMemory(); }); });
-                if (candidates.append(full)) |_| {} else |__ce_58| { _ = &__ce_58; return global.throwOutOfMemory(); }
+                const full = (blk_catch_58: { break :blk_catch_58 ((std.fs.path.join(arena, join_parts[0..2])) catch |__ce_58| { _ = &__ce_58; return global.throwOutOfMemory(); }); });
+                if (candidates.append(full)) |_| {} else |__ce_59| { _ = &__ce_59; return global.throwOutOfMemory(); }
             }
         }
-        if (out.appendSlice("{\"kind\":\"computed\",\"candidates\":[")) |_| {} else |__ce_59| { _ = &__ce_59; return global.throwOutOfMemory(); }
+        if (out.appendSlice("{\"kind\":\"computed\",\"candidates\":[")) |_| {} else |__ce_60| { _ = &__ce_60; return global.throwOutOfMemory(); }
         var i: usize = 0;
         _ = &i;
         while ((i < candidates.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_60| { _ = &__ce_60; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_61| { _ = &__ce_61; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), candidates.items[@as(usize, @intCast(i))])) |_| {} else |__ce_61| { _ = &__ce_61; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), candidates.items[@as(usize, @intCast(i))])) |_| {} else |__ce_62| { _ = &__ce_62; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("]}")) |_| {} else |__ce_62| { _ = &__ce_62; return global.throwOutOfMemory(); }
+        if (out.appendSlice("]}")) |_| {} else |__ce_63| { _ = &__ce_63; return global.throwOutOfMemory(); }
         return jsc.ZigString.initUTF8(out.items).toJS(global);
 }

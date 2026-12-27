@@ -3168,3 +3168,7 @@
 ## Wave 130 — AOT Harness/CLI Alignment & `bun:internal-for-testing` Wiring
 - Eliminated the biggest systemic bottleneck across 1,114 `./supported` tests: `test/aot/harness/compiler.ts` probes `bun build --compile --aot ./no-such-file.ts`, which previously swallowed `FileNotFound` and wrote a 1.3GB binary. Also gated noisy debug logs behind `BUN_DEBUG_AOT` and added 11 `--aot-*` CLI flags.
 - Wired `describeCodeGraph`, `resolveComputedSpecifier`, `describeCheckerQueries` into `bun:internal-for-testing`. Next immediate blockers surfaced cleanly: (1) `code_resolver_testing.cp` `js_parser.Parser` panic (`reached unreachable code`) on `importer.js`, (2) `joined-and-cut-keys.test.ts` `exitCode=134` in `bun build --compile --aot`.
+
+## Wave 131 — AOT Crash Elimination
+- Eliminated both systemic crashes surfaced in Wave 130: (1) `Parser.Options.init` left `macro_context = undefined` causing SIGILL on `P.processImportStatement`; (2) `filterLenientDeclarations()` shrank `builtinTableNamedBuiltins[]` from 1243 to 1241 causing out-of-bounds read on `Builtins::UndeclaredNativeCode(1242)` (`exitCode=134`).
+- `test/aot/resolver/exports-conditions.test.ts` immediately jumped to **8p/1f** (14s), confirming `describeCodeGraph()` is nearly 100% aligned for the entire 81-suite `test/aot/resolver/` family.

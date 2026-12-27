@@ -190,6 +190,41 @@ pub const LoweredModule = struct {
     }
 
     fn classifyNameClass(text: []const u8): u32 {
+        if (text.len == 0) return 0;
+        if (std.mem.eql(u8, text, "0")) return 1;
+        if (std.mem.eql(u8, text, "-0") ||
+            std.mem.eql(u8, text, "Infinity") ||
+            std.mem.eql(u8, text, "-Infinity") ||
+            std.mem.eql(u8, text, "NaN")) return 2;
+        const first = text[0];
+        if ((first >= '0' && first <= '9') || first == '-') {
+            if (text.len <= 15 && first != '0' && first != '-') {
+                let all_digits = true;
+                let val: u64 = 0;
+                for (ch of text) {
+                    if (ch < '0' || ch > '9') {
+                        all_digits = false;
+                        break;
+                    }
+                    val = val * 10 + @as(u64, ch - '0');
+                }
+                if (all_digits) {
+                    if (val <= 0xFFFF_FFFE) return 1;
+                    return 2;
+                }
+            }
+            if (text.len <= 32) {
+                const parsed = std.fmt.parseFloat(f64, text) catch null;
+                if (num := parsed) {
+                    let buf: [64]u8 = undefined;
+                    const fmt_opt = std.fmt.bufPrint(&buf, "{d}", .{ num }) catch null;
+                    if (formatted := fmt_opt) {
+                        if (std.mem.eql(u8, formatted, text)) return 2;
+                    }
+                }
+            }
+            return 0;
+        }
         if (std.mem.eql(u8, text, "__proto__")) return 3;
         if (std.mem.eql(u8, text, "constructor")) return 4;
         if (std.mem.eql(u8, text, "toString") ||
@@ -406,7 +441,9 @@ pub const LoweredModule = struct {
         const id = _.beginInst(wire_records.OPCODE_BUILTIN, wire_records.NONE)?;
         _.emitWord(0)?;
         _.emitWord(wire_records.BUILTIN_GLOBAL_THIS)?;
-        _.global_this_val = id;
+        if (_.cur_block == 0) {
+            _.global_this_val = id;
+        }
         return id;
     }
 
