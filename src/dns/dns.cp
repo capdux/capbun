@@ -202,7 +202,7 @@ pub struct GetAddrInfoResult {
     static fn fromAddrInfo(addrinfo: *std.c.addrinfo): GetAddrInfoResult? {
         if (addrinfo.addr == null) return null;
         return GetAddrInfoResult{
-            .address = std.net.Address.initPosix(@alignCast(addrinfo.addr.?)),
+            .address = std.net.Address.initPosix(unsafe { @alignCast(addrinfo.addr.?) }),
             .ttl = 0,
         };
     }
@@ -300,6 +300,11 @@ pub const addrInfoToJSArray = options_jsc.addrInfoToJSArray;
 pub fn isValidHostname(name: []const u8): bool {
     if (name.len == 0 || bun.strings.containsChar(name, 0)) return false;
     if ((std.net.Address.parseIp(name, 0) catch null) != null) return true;
+    if (percent := std.mem.indexOfScalar(u8, name, '%')) {
+        if (percent > 0 && percent + 1 < name.len) {
+            if ((std.net.Ip6Address.parse(name[0..percent], 0) catch null) != null) return true;
+        }
+    }
     const trimmed = if (name[name.len - 1] == '.') name[0 .. name.len - 1] else name;
     if (trimmed.len == 0 || trimmed.len > 253) return false;
     let it = std.mem.splitScalar(u8, trimmed, '.');

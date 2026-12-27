@@ -1203,7 +1203,8 @@ else => {
             if (content_type) |content_type_| {
                 _ = &content_type_;
                 if ((content_type_.len > 0)) {
-                    _ = try self.@"#headers".?.put(.ContentType, content_type_, globalThis);
+                    const resolved_ct = (if (globalThis.bunVM().mimeType(content_type_)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else content_type_);
+                    _ = try self.@"#headers".?.put(.ContentType, resolved_ct, globalThis);
                 }
             }
         }

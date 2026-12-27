@@ -434,7 +434,7 @@ pub fn udpSocket(globalThis: *JSGlobalObject, options: JSValue) bun.JSError!JSVa
                     this_ptr.closed = true;
                     if ((err_code != 0)) {
                         const code = @tagName(if (comptime @typeInfo(@TypeOf((bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code)))).?)) == .pointer) (bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code)))).?.* else (bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code)))).?);
-                        const sys_err = jsc.SystemError{ .errno = err_code, .code = bun.String.static(code), .message = bun.handleOom(bun.String.createFormat("bind {s} {f}", .{ code, this_ptr.config.hostname })) };
+                        const sys_err = jsc.SystemError{ .errno = err_code, .code = bun.String.static(code), .message = bun.handleOom(bun.String.createFormat("bind {s} {f}", .{ code, this_ptr.config.hostname })), .syscall = bun.String.static("bind") };
                         const error_value = sys_err.toErrorInstance(globalThis);
                         _ = error_value.put(globalThis, "address", try this_ptr.config.hostname.toJS(globalThis));
                         return globalThis.throwValue(error_value);

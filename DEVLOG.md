@@ -3072,3 +3072,6 @@
 
 ### Wave 96 (2026-12-27): `webkit-upgrade-e8f704815e` 17/0 + `blob` 163p/1f + `udp_socket` 234p/2f + `bun-create` 4/0（`PASS = 1,995`）
 - **关键修复**：`Blob.cp` 新增 `internBlobMimeType`（`blob.test.ts` 163p/1f）；`udp_socket.cp` + `dns/lib.cp` + `bsd.c` + `loop.c`（批上限 16 释放 `setImmediate`）；`create_command.cp` 捕获解压/提取错误避免 Debug symbolizer 6s 超时（`bun-create` 4/4 定向全绿）。
+
+### Wave 97 (2026-12-27): 3/3 大满贯（`PASS = 1,998`）
+- **关键修复**：`Request.cp:1239` 补回 `vm.mimeType` charset（`blob.test.ts` 164/0 全绿）；`create_command.cp:838` 保留 POSIX 绝对路径字面 `\`（`bun-create` 150/0 全绿）；`udp_socket.cp:506` 补 `.syscall = "bind"` + `src/dns/dns.cp:302` 放行 IPv6 `%zone`（`udp_socket` 238/0 全绿）。

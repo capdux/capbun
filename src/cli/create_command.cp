@@ -835,7 +835,7 @@ pub struct CreateCommand {
                 node.name = "Copying files";
                 progress.refresh();
 
-                const abs_template_path = filesystem.abs(&template_parts);
+                const abs_template_path = if (std.fs.path.isAbsolute(template)) template else filesystem.abs(&template_parts);
                 let template_dir = std.fs.openDirAbsolute(abs_template_path, { iterate: true }) catch e => {
                     node.end();
                     progress.refresh();

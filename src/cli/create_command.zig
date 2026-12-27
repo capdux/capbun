@@ -652,7 +652,7 @@ var template_parts: [1][]const u8 = [1][]const u8{ template };
             _ = &template_parts;
             (if (@typeInfo(@TypeOf(node)) == .@"enum" or @typeInfo(@TypeOf(node)) == .@"union") @tagName(node) else if (@typeInfo(@TypeOf(node)) == .pointer and @typeInfo(@TypeOf(node)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"union")) @tagName(node.*) else node.name) = "Copying files";
             _ = progress.refresh();
-            const abs_template_path = filesystem.abs((&template_parts));
+            const abs_template_path = (if (std.fs.path.isAbsolute(template)) template else filesystem.abs((&template_parts)));
             var template_dir = (blk_catch_15: { break :blk_catch_15 ((std.fs.openDirAbsolute(abs_template_path, .{ .iterate = true })) catch |e| { _ = &e; _ = node.end();
             _ = progress.refresh();
             _ = Output.prettyErrorln("<r><red>{s}<r>: opening dir {s}", .{ @errorName(e), template });

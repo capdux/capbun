@@ -1238,7 +1238,8 @@ pub fn ensureFetchHeaders(
 
         if (content_type_ := content_type) {
             if (content_type_.len > 0) {
-                _.#headers.?.put(.ContentType, content_type_, globalThis)?;
+                const resolved_ct = if (mime := globalThis.bunVM().mimeType(content_type_)) mime.value else content_type_;
+                _.#headers.?.put(.ContentType, resolved_ct, globalThis)?;
             }
         }
     }

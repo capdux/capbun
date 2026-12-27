@@ -507,6 +507,7 @@ export class UDPSocket {
                         .errno = err_code,
                         .code = bun.String.static(code),
                         .message = bun.handleOom(bun.String.createFormat("bind {s} {f}", .{ code, this_ptr.config.hostname })),
+                        .syscall = bun.String.static("bind"),
                     };
                     const error_value = sys_err.toErrorInstance(globalThis);
                     error_value.put(globalThis, "address", this_ptr.config.hostname.toJS(globalThis)?);

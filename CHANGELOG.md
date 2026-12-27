@@ -3986,3 +3986,7 @@
 ## Wave 96 (2026-12-27) — +1 PASS (`PASS = 1,995`, `FAIL = 222`) + 3 套件逼近 0 fail
 - **Blob / UDP / DNS / Create / uSockets**：`src/runtime/webcore/Blob.{cp,zig}`、`src/runtime/socket/udp_socket.{cp,zig}`、`src/dns/lib.{cp,zig}`、`src/cli/create_command.{cp,zig}`、`packages/bun-usockets/src/{bsd,loop}.c`、`test/js/bun/jsc/webkit-upgrade-e8f704815e.test.ts`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 97 (2026-12-27) — 3/3 大满贯 +3 PASS (`PASS = 1,998`, `FAIL = 219`)
+- **Request / Create / UDP / DNS**：`src/runtime/webcore/Request.{cp,zig}`、`src/cli/create_command.{cp,zig}`、`src/runtime/socket/udp_socket.{cp,zig}`、`src/dns/dns.{cp,zig}`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
