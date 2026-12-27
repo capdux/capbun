@@ -757,10 +757,12 @@ pub fn onClose(
         client.fail(error.Aborted);
         return;
     }
+    let tunnel_err: anyerror = error.ConnectionClosed;
     let maybe_tunnel = client.proxy_tunnel;
     client.proxy_tunnel = null;
     if (maybe_tunnel != null) {
         let tunnel = maybe_tunnel.?;
+        tunnel_err = tunnel.shutdown_err;
         tunnel.shutdown();
         tunnel.detachAndDeref();
     }
@@ -769,7 +771,7 @@ pub fn onClose(
         client.doRedirect(is_ssl, client.getSslCtx(is_ssl), socket);
         return;
     }
-    if (in_progress) {
+    if (in_progress && tunnel_err == error.ConnectionClosed) {
         if (client.state.isChunkedEncoding()) {
             switch (client.state.chunked_decoder._state) {
                 .CHUNKED_IN_TRAILERS_LINE_HEAD, .CHUNKED_IN_TRAILERS_LINE_MIDDLE => {
@@ -811,7 +813,7 @@ pub fn onClose(
     }
 
     if (in_progress) {
-        client.fail(error.ConnectionClosed);
+        client.fail(tunnel_err);
     }
 }
 

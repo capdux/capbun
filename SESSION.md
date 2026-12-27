@@ -2708,3 +2708,6 @@
 ### 2026-12-27 13:43 | Wave 94 验收完成：`run-eval` 57/0 + `run-cjs` 14/0 + `bad-workspace` 47p/1f（`PASS = 1,992`, `FAIL = 225`）
 - **+2 完整 PASS**：`run-eval.test.ts`（**57 pass, 0 fail**）、`run-cjs.test.ts`（**14 pass, 0 fail**, 5.33s）。
 - **大幅推进**：`bad-workspace.test.ts` 39p/9f → **47p/1f**（8/9 处清零！）；`transpiler-cache.test.ts` 2/0 定向通过。`PASS` 升至 **`1,992 / 4,833`（41.22% / 可执行 84.05%）**，`FAIL` 降至 **`225`**，距 `2,000` **仅差 8 个！**
+
+### 2026-12-27 13:49 | Wave 95 2/2 满分验收：`bad-workspace` 48/0 + `proxy-stress-errors` 83/0（`PASS = 1,994`, `FAIL = 223`）
+- **+2 完整 PASS**：`test/cli/install/bad-workspace.test.ts`（**48 pass, 3 skip, 0 fail, 158 expect()**, 13.99s）、`test/js/bun/http/proxy-stress-errors.test.ts`（**83 pass, 0 fail, 176 expect()**, 8.51s）。`PASS` 升至 **`1,994 / 4,833`（41.26% / 可执行 84.14%）**，`FAIL` 降至 **`223`**，距 `2,000` **仅差 6 个！**

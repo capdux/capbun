@@ -363,7 +363,7 @@ export @root @value struct ProxyTunnel {
                 bun.http.http_thread.scheduleProxyDeref(proxy);
                 return;
             }
-            if (in_progress) {
+            if (in_progress && proxy.shutdown_err == error.ConnectionClosed) {
                 if (client.state.isChunkedEncoding()) {
                     switch (client.state.chunked_decoder._state) {
                         .CHUNKED_IN_TRAILERS_LINE_HEAD, .CHUNKED_IN_TRAILERS_LINE_MIDDLE => {

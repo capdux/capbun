@@ -3066,3 +3066,6 @@
 
 ### Wave 94 (2026-12-27): `run-eval` 57/0 + `run-cjs` 14/0 + `bad-workspace` 47p/1f（`PASS = 1,992`）
 - **关键修复**：`visitStmt.cp:995` 增加 `!p.is_control_flow_dead`（`run-cjs` 14/0 全绿）；`WorkspaceMap.cp`、`PackageManager.cp`、`pm_trusted_command.cp`、`pm_licenses_command.cp` 清掉 `bad-workspace` 8/9 处失败；`cache.cp` + `RuntimeTranspilerCache.cp` 定向 2/0 通过。
+
+### Wave 95 (2026-12-27): `bad-workspace` 48/0 + `proxy-stress-errors` 83/0（`PASS = 1,994`）
+- **关键修复**：`pm_licenses_command.cp` 补齐 6 处 `MAX_PATH_BYTES` 防护（`bad-workspace` 48/0 全绿）；`ProxyTunnel.cp:366` 与 `http.cp:760-776,815-817` 在 `onClose` 中检查 `shutdown_err == error.ConnectionClosed` 避免把解压错误关闭误判为正常结束（`proxy-stress-errors` 83/0 全绿）。

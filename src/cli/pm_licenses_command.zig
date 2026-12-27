@@ -139,8 +139,11 @@ pub fn exec(pm: *PackageManager, positionals: []const []const u8, original_cwd: 
             _ = path.deinit();
             }
             const top_len = path.len();
+            const has_nm = (if ((((top_len + 1) + nm_dir_str.len) < bun.MAX_PATH_BYTES)) blk: {
             _ = path.appendJoin(nm_dir_str);
-            if ((!bun.sys.exists(path.slice()))) {
+            break :blk bun.sys.exists(path.slice());
+} else false);
+            if ((!has_nm)) {
                 if (not_silent) {
                     _ = Output.errGeneric("node_modules not found, nothing to list", .{});
                     _ = Output.note("run 'bun install' first", .{});
@@ -498,17 +501,19 @@ pub fn isIsolatedLinker(load_result: Lockfile.LoadResult, configured: install.Pa
         defer {
         _ = bun_nm_path.deinit();
         }
-        _ = bun_nm_path.appendJoin(nm_dir_str);
-        _ = bun_nm_path.appendJoin(dot_bun_dir_str);
-        switch (bun.sys.openatA(bun.FD.cwd(), bun_nm_path.sliceZ(), (bun.O.RDONLY | bun.O.DIRECTORY), 0)) {
+        if ((((((bun_nm_path.len() + 1) + nm_dir_str.len) + 1) + dot_bun_dir_str.len) < bun.MAX_PATH_BYTES)) {
+            _ = bun_nm_path.appendJoin(nm_dir_str);
+            _ = bun_nm_path.appendJoin(dot_bun_dir_str);
+            switch (bun.sys.openatA(bun.FD.cwd(), bun_nm_path.sliceZ(), (bun.O.RDONLY | bun.O.DIRECTORY), 0)) {
 .result => |fd| {
 _ = fd.close();
-        return true;
+            return true;
 },
 .err => {
 
 },
 }
+        }
         switch (load_result) {
 .ok => |ok| {
 return ((ok.lockfile.saved_config_version != null) and (ok.lockfile.saved_config_version.? == .v1));
@@ -815,21 +820,25 @@ pub fn authorOf(allocator: Allocator, json: Expr) !?[]u8 {
 
 pub fn readStoreInfo(allocator: Allocator, path: *bun.AutoAbsPath, top_len: usize, pkg_name: Semver.String, resolution: *const Resolution, buf: []const u8, log: *logger.Log, store_entries: *?std.array_list.Managed([]u8)) !?PackageInfo {
         if ((store_entries.* == null)) {
-            _ = path.setLength(top_len);
-            _ = path.appendJoin(nm_dir_str);
-            _ = path.appendJoin(dot_bun_dir_str);
-            const dir_items = try listDir(allocator, path.slice());
-            defer {
-            _ = allocator.free(dir_items);
+            if ((((((top_len + 1) + nm_dir_str.len) + 1) + dot_bun_dir_str.len) >= bun.MAX_PATH_BYTES)) {
+                store_entries.* = std.array_list.Managed([]u8).init(allocator);
+            } else {
+                _ = path.setLength(top_len);
+                _ = path.appendJoin(nm_dir_str);
+                _ = path.appendJoin(dot_bun_dir_str);
+                const dir_items = try listDir(allocator, path.slice());
+                defer {
+                _ = allocator.free(dir_items);
+                }
+                var names = try std.array_list.Managed([]u8).initCapacity(allocator, dir_items.len);
+                _ = &names;
+                for (cp_iter_slice(dir_items)) |item| {
+                    _ = &item;
+                    _ = names.appendAssumeCapacity((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name));
+                }
+                _ = path.setLength(top_len);
+                store_entries.* = names;
             }
-            var names = try std.array_list.Managed([]u8).initCapacity(allocator, dir_items.len);
-            _ = &names;
-            for (cp_iter_slice(dir_items)) |item| {
-                _ = &item;
-                _ = names.appendAssumeCapacity((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name));
-            }
-            _ = path.setLength(top_len);
-            store_entries.* = names;
         }
         const entries = store_entries.*.?.items;
         if ((entries.len == 0)) {
@@ -914,10 +923,12 @@ pub fn takeDiskInfo(allocator: Allocator, path: *bun.AutoAbsPath, top_len: usize
         if ((disk_map.* == null)) {
             var map = std.StringHashMap(PackageInfo).init(allocator);
             _ = &map;
-            _ = path.setLength(top_len);
-            _ = path.appendJoin(nm_dir_str);
-            _ = try scanNodeModules(allocator, path, 0, log, (&map));
-            _ = path.setLength(top_len);
+            if ((((top_len + 1) + nm_dir_str.len) < bun.MAX_PATH_BYTES)) {
+                _ = path.setLength(top_len);
+                _ = path.appendJoin(nm_dir_str);
+                _ = try scanNodeModules(allocator, path, 0, log, (&map));
+                _ = path.setLength(top_len);
+            }
             disk_map.* = map;
         }
         const key = try diskKey(allocator, name, version);
@@ -949,6 +960,9 @@ pub fn scanNodeModules(allocator: Allocator, path: *bun.AutoAbsPath, depth: usiz
             if (((((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name).len == 0) or ((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name)[0] == 46)) or ((depth > 0) and (item.kind == .sym_link)))) {
                 continue;
             }
+            if ((((nm_len + 1) + (if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name).len) >= bun.MAX_PATH_BYTES)) {
+                continue;
+            }
             _ = path.appendJoin((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name));
             if (((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name)[0] != 64)) {
                 _ = try scanPackage(allocator, path, depth, log, out);
@@ -967,6 +981,9 @@ pub fn scanNodeModules(allocator: Allocator, path: *bun.AutoAbsPath, depth: usiz
                 for (cp_iter_slice(scoped_items)) |si| {
                     _ = &si;
                     if (((((if (@typeInfo(@TypeOf(si)) == .@"enum" or @typeInfo(@TypeOf(si)) == .@"union") @tagName(si) else if (@typeInfo(@TypeOf(si)) == .pointer and @typeInfo(@TypeOf(si)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(si)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(si)).pointer.child) == .@"union")) @tagName(si.*) else si.name).len == 0) or ((if (@typeInfo(@TypeOf(si)) == .@"enum" or @typeInfo(@TypeOf(si)) == .@"union") @tagName(si) else if (@typeInfo(@TypeOf(si)) == .pointer and @typeInfo(@TypeOf(si)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(si)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(si)).pointer.child) == .@"union")) @tagName(si.*) else si.name)[0] == 46)) or ((depth > 0) and (si.kind == .sym_link)))) {
+                        continue;
+                    }
+                    if ((((scope_len + 1) + (if (@typeInfo(@TypeOf(si)) == .@"enum" or @typeInfo(@TypeOf(si)) == .@"union") @tagName(si) else if (@typeInfo(@TypeOf(si)) == .pointer and @typeInfo(@TypeOf(si)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(si)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(si)).pointer.child) == .@"union")) @tagName(si.*) else si.name).len) >= bun.MAX_PATH_BYTES)) {
                         continue;
                     }
                     _ = path.appendJoin((if (@typeInfo(@TypeOf(si)) == .@"enum" or @typeInfo(@TypeOf(si)) == .@"union") @tagName(si) else if (@typeInfo(@TypeOf(si)) == .pointer and @typeInfo(@TypeOf(si)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(si)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(si)).pointer.child) == .@"union")) @tagName(si.*) else si.name));
@@ -999,7 +1016,7 @@ pub fn scanPackage(allocator: Allocator, path: *bun.AutoAbsPath, depth: usize, l
                 _ = info.deinit();
             }
         }
-        if ((depth < MAX_SCAN_DEPTH)) {
+        if (((depth < MAX_SCAN_DEPTH) and (((pkg_len + 1) + nm_dir_str.len) < bun.MAX_PATH_BYTES))) {
             _ = path.appendJoin(nm_dir_str);
             _ = try scanNodeModules(allocator, path, (depth + 1), log, out);
         }

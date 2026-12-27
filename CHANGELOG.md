@@ -3978,3 +3978,7 @@
 ## Wave 94 (2026-12-27) — +2 PASS (`PASS = 1,992`, `FAIL = 225`) + `bad-workspace` 47p/1f
 - **Parser / Install / Cache / CLI**：`src/js_parser/ast/visitStmt.{cp,zig}`、`src/install/lockfile/Package/WorkspaceMap.{cp,zig}`、`src/install/PackageManager.{cp,zig}`、`src/cli/{pm_trusted_command,pm_licenses_command}.{cp,zig}`、`src/bundler/cache.{cp,zig}`、`src/jsc/RuntimeTranspilerCache.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 95 (2026-12-27) — 2/2 满分 +2 PASS (`PASS = 1,994`, `FAIL = 223`)
+- **CLI / Proxy / HTTP**：`src/cli/pm_licenses_command.{cp,zig}`、`src/http/{ProxyTunnel,http}.{cp,zig}`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

@@ -87,14 +87,16 @@ fn isIsolatedLinker(load_result: Lockfile.LoadResult, configured: install.Packag
     if (configured == .hoisted) return false;
     let bun_nm_path: bun.AutoAbsPath = .initTopLevelDir();
     defer bun_nm_path.deinit();
-    bun_nm_path.appendJoin(nm_dir_str);
-    bun_nm_path.appendJoin(dot_bun_dir_str);
-    switch (bun.sys.openatA(bun.FD.cwd(), bun_nm_path.sliceZ(), bun.O.RDONLY | bun.O.DIRECTORY, 0)) {
-        .result fd => {
-            fd.close();
-            return true;
-        },
-        .err => {},
+    if (bun_nm_path.len() + 1 + nm_dir_str.len + 1 + dot_bun_dir_str.len < bun.MAX_PATH_BYTES) {
+        bun_nm_path.appendJoin(nm_dir_str);
+        bun_nm_path.appendJoin(dot_bun_dir_str);
+        switch (bun.sys.openatA(bun.FD.cwd(), bun_nm_path.sliceZ(), bun.O.RDONLY | bun.O.DIRECTORY, 0)) {
+            .result fd => {
+                fd.close();
+                return true;
+            },
+            .err => {},
+        }
     }
     switch (load_result) {
         .ok ok => {
@@ -151,8 +153,11 @@ pub struct PmLicensesCommand {
         let path: bun.AutoAbsPath = .initTopLevelDir();
         defer path.deinit();
         const top_len = path.len();
-        path.appendJoin(nm_dir_str);
-        if (!bun.sys.exists(path.slice())) {
+        const has_nm = if (top_len + 1 + nm_dir_str.len < bun.MAX_PATH_BYTES) blk: {
+            path.appendJoin(nm_dir_str);
+            break :blk bun.sys.exists(path.slice());
+        } else false;
+        if (!has_nm) {
             if (not_silent) {
                 Output.errGeneric("node_modules not found, nothing to list", .{});
                 Output.note("run 'bun install' first", .{});
@@ -623,17 +628,21 @@ fn readStoreInfo(
     store_entries: *(std.array_list.Managed([]u8)?),
 ): PackageInfo?! {
     if (store_entries.* == null) {
-        path.setLength(top_len);
-        path.appendJoin(nm_dir_str);
-        path.appendJoin(dot_bun_dir_str);
-        const dir_items = listDir(allocator, path.slice())?;
-        defer allocator.free(dir_items);
-        let names = std.array_list.Managed([]u8).initCapacity(allocator, dir_items.len)?;
-        for (item of dir_items) {
-            names.appendAssumeCapacity(item.name);
+        if (top_len + 1 + nm_dir_str.len + 1 + dot_bun_dir_str.len >= bun.MAX_PATH_BYTES) {
+            store_entries.* = std.array_list.Managed([]u8).init(allocator);
+        } else {
+            path.setLength(top_len);
+            path.appendJoin(nm_dir_str);
+            path.appendJoin(dot_bun_dir_str);
+            const dir_items = listDir(allocator, path.slice())?;
+            defer allocator.free(dir_items);
+            let names = std.array_list.Managed([]u8).initCapacity(allocator, dir_items.len)?;
+            for (item of dir_items) {
+                names.appendAssumeCapacity(item.name);
+            }
+            path.setLength(top_len);
+            store_entries.* = names;
         }
-        path.setLength(top_len);
-        store_entries.* = names;
     }
 
     const entries = store_entries.*.?.items;
@@ -709,10 +718,12 @@ fn takeDiskInfo(
 ): PackageInfo?! {
     if (disk_map.* == null) {
         let map = std.StringHashMap(PackageInfo).init(allocator);
-        path.setLength(top_len);
-        path.appendJoin(nm_dir_str);
-        scanNodeModules(allocator, path, 0, log, *map)?;
-        path.setLength(top_len);
+        if (top_len + 1 + nm_dir_str.len < bun.MAX_PATH_BYTES) {
+            path.setLength(top_len);
+            path.appendJoin(nm_dir_str);
+            scanNodeModules(allocator, path, 0, log, *map)?;
+            path.setLength(top_len);
+        }
         disk_map.* = map;
     }
     const key = diskKey(allocator, name, version)?;
@@ -742,6 +753,9 @@ fn scanNodeModules(
         if (item.name.len == 0 || item.name[0] == '.' || (depth > 0 && item.kind == .sym_link)) {
             continue;
         }
+        if (nm_len + 1 + item.name.len >= bun.MAX_PATH_BYTES) {
+            continue;
+        }
         path.appendJoin(item.name);
         if (item.name[0] != '@') {
             scanPackage(allocator, path, depth, log, out)?;
@@ -754,6 +768,9 @@ fn scanNodeModules(
             }
             for (si of scoped_items) {
                 if (si.name.len == 0 || si.name[0] == '.' || (depth > 0 && si.kind == .sym_link)) {
+                    continue;
+                }
+                if (scope_len + 1 + si.name.len >= bun.MAX_PATH_BYTES) {
                     continue;
                 }
                 path.appendJoin(si.name);
@@ -792,7 +809,7 @@ fn scanPackage(
             info.deinit();
         }
     }
-    if (depth < MAX_SCAN_DEPTH) {
+    if (depth < MAX_SCAN_DEPTH && pkg_len + 1 + nm_dir_str.len < bun.MAX_PATH_BYTES) {
         path.appendJoin(nm_dir_str);
         scanNodeModules(allocator, path, depth + 1, log, out)?;
     }

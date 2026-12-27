@@ -3330,12 +3330,15 @@ pub fn onClose(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContex
             _ = client.fail(error.Aborted);
             return;
         }
+        var tunnel_err: anyerror = error.ConnectionClosed;
+        _ = &tunnel_err;
         var maybe_tunnel = client.proxy_tunnel;
         _ = &maybe_tunnel;
         client.proxy_tunnel = null;
         if ((maybe_tunnel != null)) {
             var tunnel = maybe_tunnel.?;
             _ = &tunnel;
+            tunnel_err = tunnel.shutdown_err;
             _ = tunnel.shutdown();
             _ = tunnel.detachAndDeref();
         }
@@ -3344,7 +3347,7 @@ pub fn onClose(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContex
             _ = client.doRedirect(is_ssl, client.getSslCtx(is_ssl), socket);
             return;
         }
-        if (in_progress) {
+        if ((in_progress and (tunnel_err == error.ConnectionClosed))) {
             if (client.state.isChunkedEncoding()) {
                 switch (client.state.chunked_decoder._state) {
 .CHUNKED_IN_TRAILERS_LINE_HEAD, .CHUNKED_IN_TRAILERS_LINE_MIDDLE => {
@@ -3386,7 +3389,7 @@ else => {
             return;
         }
         if (in_progress) {
-            _ = client.fail(error.ConnectionClosed);
+            _ = client.fail(tunnel_err);
         }
 }
 
