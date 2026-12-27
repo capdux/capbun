@@ -1329,11 +1329,11 @@ var input_result = bun.sys.File.readToEnd(.{ .handle = cloned_executable_fd }, b
                 _ = cleanupTempFile(zname, cloned_executable_fd);
                 return bun.invalid_fd;
             }
-            var _guard_input = DeinitGuard(@TypeOf(input_result.bytes)){ .ptr = (&input_result.bytes) };
-            _ = &_guard_input;
-            var ___guard_input_moved = false; _ = &___guard_input_moved;
-            defer if (!___guard_input_moved) { ___guard_input_moved = true; const __T = @TypeOf(_guard_input); if (@typeInfo(__T) == .optional) { if (_guard_input) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_input.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_input; _drop_val.__cp_deinit(); } };
-            var elf_file = (blk_catch_13: { break :blk_catch_13 ((bun.elf.ElfFile.init(input_result.bytes.items)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error initializing ELF file: {}", .{ e });
+            var input_buf = bun.elf.ElfByteBuf{ .ptr = input_result.bytes.items.ptr, .len_val = input_result.bytes.items.len, .cap_val = input_result.bytes.capacity };
+            _ = &input_buf;
+            input_result.bytes.items.len = 0;
+            input_result.bytes.capacity = 0;
+            var elf_file = (blk_catch_13: { break :blk_catch_13 ((bun.elf.ElfFile.initOwned(input_buf)) catch |e| { _ = &e; _ = Output.prettyErrorln("Error initializing ELF file: {}", .{ e });
             _ = cleanupTempFile(zname, cloned_executable_fd);
             return bun.invalid_fd; }); });
             _ = &elf_file;

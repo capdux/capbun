@@ -1130,7 +1130,7 @@ pub struct Pattern {
                         &source,
                         Logger.Loc.Empty,
                         allocator,
-                        "Route is missing a closing bracket]",
+                        "Route is missing a closing bracket \"]\"",
                         .{},
                     ) catch {};
                 }

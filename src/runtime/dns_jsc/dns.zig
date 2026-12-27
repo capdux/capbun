@@ -1917,19 +1917,6 @@ pub fn localhostResults(port: u16) ?[*]InternalResultEntry {
 pub fn getaddrinfo(loop: *bun.uws.Loop, host: ?[:0]const u8, port: u16, is_cache_hit: ?*bool) ?*Request {
             const preload = (is_cache_hit == null);
             const key = Request.Key.init(host, port);
-            if (host) |h| {
-                _ = &h;
-                if (isLocalhostName(h)) {
-                    if (preload) {
-                        return null;
-                    }
-                    _ = internal_log("getaddrinfo({s}) = cache miss (localhost)", .{ h });
-                    var req = Request.new(.{ .key = key.toOwned(), .refcount = 1, .valid = false, .result = .{ .info = localhostResults(port), .err = 0 } });
-                    _ = &req;
-                    (is_cache_hit.?).* = true;
-                    return req;
-                }
-            }
             _ = global_cache.lock.lock();
             getaddrinfo_calls = (getaddrinfo_calls + 1);
             var timestamp_to_store: u32 = 0;

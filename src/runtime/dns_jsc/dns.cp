@@ -1922,26 +1922,6 @@ pub struct internal {
         const preload = is_cache_hit == null;
         const key = Request.Key.init(host, port);
 
-        if (h := host) {
-            if (isLocalhostName(h)) {
-                if (preload) {
-                    return null;
-                }
-                internal_log("getaddrinfo({s}) = cache miss (localhost)", .{h});
-                let req = Request.new(.{
-                    .key = key.toOwned(),
-                    .refcount = 1,
-                    .valid = false,
-                    .result = .{
-                        .info = localhostResults(port),
-                        .err = 0,
-                    },
-                });
-                is_cache_hit.?.* = true;
-                return req;
-            }
-        }
-
         global_cache.lock.lock();
         getaddrinfo_calls += 1;
         let timestamp_to_store: u32 = 0;

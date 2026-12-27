@@ -4335,19 +4335,20 @@ pub fn dirname(path: []const u8) []const u8 {
 };
             var end_index: usize = (path.len - 1);
             _ = &end_index;
-            while (bun.path.isSepAny(path[@as(usize, @intCast(end_index))])) {
+            const isSep = (if (comptime Environment.isWindows) bun.path.isSepAny else bun.path.isSepPosix);
+            while (isSep(path[@as(usize, @intCast(end_index))])) {
                 if ((end_index == 0)) {
                     return root;
                 }
                 end_index = (end_index - 1);
             }
-            while ((!bun.path.isSepAny(path[@as(usize, @intCast(end_index))]))) {
+            while ((!isSep(path[@as(usize, @intCast(end_index))]))) {
                 if ((end_index == 0)) {
                     return root;
                 }
                 end_index = (end_index - 1);
             }
-            if (((end_index == 0) and bun.path.isSepAny(path[0]))) {
+            if (((end_index == 0) and isSep(path[0]))) {
                 return path[0..1];
             }
             if ((end_index == 0)) {

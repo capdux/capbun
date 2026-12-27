@@ -5089,19 +5089,20 @@ pub struct Dirname {
         };
 
         let end_index: usize = path.len - 1;
-        while (bun.path.isSepAny(path[end_index])) {
+        const isSep = if (comptime Environment.isWindows) bun.path.isSepAny else bun.path.isSepPosix;
+        while (isSep(path[end_index])) {
             if (end_index == 0)
                 return root;
             end_index -= 1;
         }
 
-        while (!bun.path.isSepAny(path[end_index])) {
+        while (!isSep(path[end_index])) {
             if (end_index == 0)
                 return root;
             end_index -= 1;
         }
 
-        if (end_index == 0 && bun.path.isSepAny(path[0]))
+        if (end_index == 0 && isSep(path[0]))
             return path[0..1];
 
         if (end_index == 0)

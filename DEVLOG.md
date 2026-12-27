@@ -3039,3 +3039,6 @@
 
 ### Wave 85 (2026-12-27): `values-without-a-profile` 12/0 + `--compile` 2.6GB 双份拷贝根因（`PASS = 1,979`）
 - **系统性性能发现**：`bun-debug` 体积 1.3GB，`StandaloneModuleGraph.cp:1197` 读入后传入 `ElfFile.init(bytes)` 再次 `fromSlice` 克隆，峰值 2.6GB，是 Debug 下 `--compile` 测试普遍超时的核心原因；后续可切零拷贝 `initOwned` 一举提速全部 `--compile` 测试。
+
+### Wave 86 (2026-12-27): 零拷贝 `ElfFile.initOwned` 落地 + `dns-prefetch` 5p/3f
+- **关键修复**：`StandaloneModuleGraph.cp:1203-1215` 改为零拷贝 `ElfFile.initOwned(move input_buf)` 接管 `input_result.bytes` 所有权（峰值 2.6GB → 1.3GB，`bun-debug build --compile` 稳定 `17.16s`）；`dns.cp:1925` 移除绕过 `global_cache` 的 `isLocalhostName(h)` 分支（2 个 `prefetch` 全绿）；`router.cp`/`route_types.cp` 对齐 missing bracket 文案。

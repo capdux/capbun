@@ -2673,3 +2673,7 @@
 ### 2026-12-27 12:40 | Wave 85 验收完成：`values-without-a-profile` 12/0（`PASS = 1,979`, `FAIL = 238`）+ 清理 25GB 残留
 - **+1 完整 PASS**：`test/js/bun/jsc/values-without-a-profile.test.ts`（Debug **12 pass, 0 fail**, 5.30s），`PASS` 升至 **`1,979 / 4,833`（40.95% / 可执行 83.50%）**，`FAIL` 降至 **`238`**，距 `2,000` 仅差 21 个。
 - **系统性发现**：定位 Debug 下 `--compile` 超时根因（`bun-debug` 1.3GB，`StandaloneModuleGraph.cp:1197` + `ElfFile.init` 双份拷贝达 2.6GB 峰值），并清理 ~25GB `.*.bun-build` 历史残留；定位 `process-stdio` 4f（`ProcessObjectInternals.ts` 缺 `stream._handle`）与 `globals.test.js` 4f（`NativeGlobals` 新特性）。
+
+### 2026-12-27 12:47 | Wave 86 验收完成：零拷贝 `ElfFile.initOwned` + `dns-prefetch` 5p/3f + `router` 修复
+- **零拷贝 `--compile`**：`StandaloneModuleGraph.cp:1203-1215` 改为 `ElfFile.initOwned(move input_buf)`（砍掉 1.3GB 冗余拷贝，实测 `bun-debug build --compile` 稳定完成 `17.16s`）。
+- **验证**：`dns-prefetch.test.ts` 3p/5f → **5p/3f**（2 个 prefetch 全绿）；`filesystem_router.test.ts` `invalid route filenames` 通过；`bun bd` `1.5.0-debug` EXIT 0。

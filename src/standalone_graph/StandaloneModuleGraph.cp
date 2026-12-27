@@ -1200,9 +1200,15 @@ pub struct StandaloneModuleGraph {
                     cleanupTempFile(zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 }
-                const _guard_input = DeinitGuard<@TypeOf(input_result.bytes)>{ ptr: &input_result.bytes };
+                let input_buf = bun.elf.ElfByteBuf{
+                    ptr: input_result.bytes.items.ptr,
+                    len_val: input_result.bytes.items.len,
+                    cap_val: input_result.bytes.capacity,
+                };
+                input_result.bytes.items.len = 0;
+                input_result.bytes.capacity = 0;
 
-                let elf_file = bun.elf.ElfFile.init(input_result.bytes.items) catch e => {
+                let elf_file = bun.elf.ElfFile.initOwned(move input_buf) catch e => {
                     Output.prettyErrorln("Error initializing ELF file: {}", [e]);
                     cleanupTempFile(zname, cloned_executable_fd);
                     return bun.invalid_fd;
