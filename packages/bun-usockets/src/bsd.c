@@ -1702,12 +1702,16 @@ int bsd_connect_fd(LIBUS_SOCKET_DESCRIPTOR fd, struct sockaddr_storage *addr) {
     int rc = bsd_do_connect_raw(fd, (struct sockaddr*) addr, addr->ss_family == AF_INET ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6));
 
     if (rc != 0) {
-        bsd_close_socket(fd);
 #ifdef _WIN32
+        bsd_close_socket(fd);
         /* bsd_do_connect_raw returned the WSA error; re-arm it so the caller's
          * WSAGetLastError() observes the connect failure rather than whatever
          * closesocket() left behind. */
         WSASetLastError(rc);
+#else
+        int saved_errno = errno;
+        bsd_close_socket(fd);
+        errno = saved_errno;
 #endif
         return -1;
     }

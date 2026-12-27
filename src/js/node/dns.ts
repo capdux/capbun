@@ -73,6 +73,11 @@ const getRuntimeDefaultResultOrderOption = $newZigFunction(
   "Resolver.getRuntimeDefaultResultOrderOption",
   0,
 );
+const setRuntimeDefaultResultOrderOption = $newZigFunction(
+  "runtime/dns_jsc/dns.zig",
+  "Resolver.setRuntimeDefaultResultOrderOption",
+  1,
+);
 
 function newResolver(options) {
   if (!newResolver.zig) {
@@ -92,6 +97,7 @@ function defaultResultOrder() {
 function setDefaultResultOrder(order) {
   validateOrder(order);
   defaultResultOrder.value = order;
+  setRuntimeDefaultResultOrderOption(order);
 }
 
 function getDefaultResultOrder() {
@@ -316,9 +322,8 @@ function lookup(hostname, options, callback) {
     return;
   }
 
-  dns
-    .lookup(hostname, options)
-    .then(res => {
+  dns.lookup(hostname, options).then(
+    res => {
       throwIfEmpty(res);
 
       if (options.order == "ipv4first") {
@@ -334,10 +339,12 @@ function lookup(hostname, options, callback) {
         const [{ address, family }] = res;
         process.nextTick(callback, null, address, family);
       }
-    }, err => {
+    },
+    err => {
       if (err.code?.startsWith("DNS_")) err.code = err.code.slice(4);
       process.nextTick(callback, err, undefined, undefined);
-    });
+    },
+  );
 }
 
 function lookupService(address, port, callback) {
@@ -652,7 +659,7 @@ class Resolver {
   setServers(servers) {
     return setServersOn(servers, Resolver.#getResolver(this));
   }
-};
+}
 
 var {
   resolve,

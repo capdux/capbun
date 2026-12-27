@@ -742,6 +742,12 @@ static int start_one(struct us_connecting_socket_t *c, struct addrinfo *ai) {
     init_addr_with_port(ai, c->port, &addr);
     LIBUS_SOCKET_DESCRIPTOR connect_socket_fd = bsd_create_connect_socket(&addr, c->options);
     if (connect_socket_fd == LIBUS_SOCKET_ERROR) {
+#ifdef _WIN32
+        int err = WSAGetLastError();
+#else
+        int err = errno;
+#endif
+        if (err && !c->error) c->error = err;
         return 0;
     }
     bsd_socket_nodelay(connect_socket_fd, 1);
@@ -902,7 +908,7 @@ void us_internal_socket_after_resolve(struct us_connecting_socket_t *c) {
         opened = start_connections(c, CONCURRENT_CONNECTIONS);
     }
     if (opened == 0) {
-        c->error = ECONNREFUSED;
+        if (!c->error) c->error = ECONNREFUSED;
         us_connecting_socket_close(c);
     }
 }
@@ -941,13 +947,13 @@ void us_internal_socket_after_open(struct us_socket_t *s, int error) {
             if (c->attempt_delay_ms) {
                 /* A failed attempt starts the next address now rather than at the delay. */
                 if (!start_next_attempt(c) && c->connecting_head == NULL) {
-                    c->error = ECONNREFUSED;
+                    if (!c->error) c->error = ECONNREFUSED;
                     us_connecting_socket_close(c);
                 }
             } else if (c->connecting_head == NULL || c->connecting_head->connect_next == NULL) {
                 int opened = start_connections(c, c->connecting_head == NULL ? CONCURRENT_CONNECTIONS : 1);
                 if (opened == 0 && c->connecting_head == NULL) {
-                    c->error = ECONNREFUSED;
+                    if (!c->error) c->error = ECONNREFUSED;
                     us_connecting_socket_close(c);
                 }
             }

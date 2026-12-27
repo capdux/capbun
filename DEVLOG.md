@@ -3293,3 +3293,5 @@
 - **Wave 160**: `hot_reloader.cp` 消除 FileWatcher `Output.panic`；`PosixSignalHandle.cp` 在 `kill(getpid(), sig)` 前置 `SIG_DFL`；`bun.cp` 与 `BunProcess.cpp` 接通 `willRestartProcess`/`willSendSignalToSelf`。
 
 - **Wave 161**: 4 处补齐 `O.CLOEXEC`；`ipc.cp` 新增 `hasPendingHandle()` 避免无 handle 排队阻塞 `disconnect()`；`Ipc.ts` 补调 `_emitCloseIfDrained()`。
+
+- **Wave 162**: `dns.cp` 新增 `InternalGlobalCache.clear()` 与 `setRuntimeDefaultResultOrderOption()` 并在非 `.verbatim` 下禁用 `getLastAddress`；`bsd.c`/`context.c` 保留 `ENETUNREACH` 错误码。

@@ -4260,3 +4260,5 @@
 - **Wave 160**: `src/jsc/hot_reloader.{cp,zig}`, `src/jsc/PosixSignalHandle.{cp,zig}`, `src/bun.{cp,zig}`, `src/jsc/bindings/BunProcess.cpp`, `test/stats.db`（`watch` 全量完成 10/16；`fs-oom` 11/3；TIMEOUT 142→141）。
 
 - **Wave 161**: `src/watcher/Watcher.{cp,zig}`, `src/bun.{cp,zig}`, `src/bundler/cache.{cp,zig}`, `src/resolver/fs.{cp,zig}`, `src/jsc/ipc.{cp,zig}`, `src/js/builtins/Ipc.ts`, `test/stats.db`（`blob-oom` 21/0 PASS → 2230；TIMEOUT 141→140；`child_process_ipc_handle` 45/9→46/8）。
+
+- **Wave 162**: `src/runtime/dns_jsc/dns.{cp,zig}`, `src/js/node/dns.ts`, `packages/bun-usockets/src/{bsd.c,context.c}`, `test/stats.db`（`dns-interleave.test.ts` 41/9 → **46/4**）。

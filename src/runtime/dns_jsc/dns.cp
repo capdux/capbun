@@ -1497,6 +1497,20 @@ pub struct InternalGlobalCache {
         }
     }
 
+    pub fn clear(_: *This) {
+        let i = _.len;
+        while (i > 0) {
+            i -= 1;
+            let entry = _.cache[i];
+            entry.valid = false;
+            if (entry.refcount == 0) {
+                * = _.deleteEntryAt(_.len, i);
+                entry.deinit();
+            }
+        }
+        dns_cache_size = _.len;
+    }
+
     pub fn tryPush(_: *This, entry: *InternalRequest): bool {
         if (_.len >= _.cache.len) {
             let slice = _.cache[0.._.len];
@@ -1603,7 +1617,7 @@ pub struct internal {
         }
 
         let order: ResolverOrder = .verbatim;
-        if (vm := jsc.VirtualMachine.getOrNull() ?? jsc.VirtualMachine.getMainThreadVM()) {
+        if (vm := jsc.VirtualMachine.getMainThreadVM() ?? jsc.VirtualMachine.getOrNull()) {
             order = vm.dns_result_order;
         }
         let want: i32 = switch (order) {
@@ -2089,6 +2103,9 @@ pub struct internal {
     }
 
     @c static fn getLastAddress(req: *Request, out: *std.c.sockaddr.storage): c_int {
+        if (vm := jsc.VirtualMachine.getMainThreadVM() ?? jsc.VirtualMachine.getOrNull()) {
+            if (vm.dns_result_order != .verbatim) return 0;
+        }
         global_cache.lock.lock();
         const _lock_guard = UnlockGuard<@TypeOf(&global_cache.lock)>{ lock: &global_cache.lock };
         if (addr := req.last_address) {
@@ -3739,6 +3756,27 @@ pub struct Resolver {
 
     pub static fn getRuntimeDefaultResultOrderOption(globalThis: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         return globalThis.bunVM().dns_result_order.toJS(globalThis);
+    }
+
+    pub static fn setRuntimeDefaultResultOrderOption(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        const arguments = callframe.arguments();
+        if (arguments.len < 1) {
+            return globalThis.throwNotEnoughArguments("setRuntimeDefaultResultOrderOption", 1, arguments.len);
+        }
+        let slice = arguments[0].toSlice(globalThis, bun.default_allocator) catch e => return e;
+        const _slice_guard = DeinitGuard<*jsc.ZigString.Slice>{ val: &slice };
+        const order_opt = ResolverOrder.fromString(slice.slice());
+        if (order_opt == null) {
+            return globalThis.throwInvalidArguments("Invalid DNS result order: {s}", .{slice.slice()});
+        }
+        let vm = globalThis.bunVM();
+        vm.dns_result_order = order_opt.?;
+        if (vm.isMainThread()) {
+            global_cache.lock.lock();
+            const _lock_guard = UnlockGuard<@TypeOf(&global_cache.lock)>{ lock: &global_cache.lock };
+            global_cache.clear();
+        }
+        return .js_undefined;
     }
 }
 
