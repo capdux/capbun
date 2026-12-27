@@ -180,6 +180,8 @@ pub const TSConfigJSON = struct {
     preserve_imports_not_used_as_values: ?bool = false,
     emit_decorator_metadata: bool = false,
     experimental_decorators: bool = false,
+    emit_decorator_metadata_set: bool = false,
+    experimental_decorators_set: bool = false,
     has_compiler_options: bool = false,
 
 pub fn hasBaseURL(self: TSConfigJSON) bool {
@@ -324,6 +326,7 @@ pub fn parse(allocator: std.mem.Allocator, log: *logger.Log, source: *const logg
                     if (emit_decorator_metadata_prop.expr.asBool()) |val| {
                         _ = &val;
                         result.emit_decorator_metadata = val;
+                        result.emit_decorator_metadata_set = true;
                     }
                 }
                 if (compiler_opts.expr.asProperty("experimentalDecorators")) |experimental_decorators_prop| {
@@ -331,6 +334,7 @@ pub fn parse(allocator: std.mem.Allocator, log: *logger.Log, source: *const logg
                     if (experimental_decorators_prop.expr.asBool()) |val| {
                         _ = &val;
                         result.experimental_decorators = val;
+                        result.experimental_decorators_set = true;
                     }
                 }
                 if (compiler_opts.expr.asProperty("jsxFactory")) |jsx_prop| {

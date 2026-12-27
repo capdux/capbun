@@ -99,6 +99,8 @@ pub struct TSConfigJSON {
     preserve_imports_not_used_as_values: bool? = false,
     emit_decorator_metadata: bool = false,
     experimental_decorators: bool = false,
+    emit_decorator_metadata_set: bool = false,
+    experimental_decorators_set: bool = false,
     has_compiler_options: bool = false,
 
     pub fn hasBaseURL(): bool {
@@ -250,12 +252,14 @@ pub struct TSConfigJSON {
             if (emit_decorator_metadata_prop := compiler_opts.expr.asProperty("emitDecoratorMetadata")) {
                 if (val := emit_decorator_metadata_prop.expr.asBool()) {
                     result.emit_decorator_metadata = val;
+                    result.emit_decorator_metadata_set = true;
                 }
             }
 
             if (experimental_decorators_prop := compiler_opts.expr.asProperty("experimentalDecorators")) {
                 if (val := experimental_decorators_prop.expr.asBool()) {
                     result.experimental_decorators = val;
+                    result.experimental_decorators_set = true;
                 }
             }
 

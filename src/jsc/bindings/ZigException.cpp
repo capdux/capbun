@@ -313,27 +313,35 @@ public:
         offset = end;
 
         // the proper singular spelling is parenthesis
-        auto openingParentheses = line.reverseFind('(');
-        auto closingParentheses = line.reverseFind(')');
+        size_t openingParentheses = WTF::notFound;
+        size_t closingParentheses = WTF::notFound;
+        StringView lineInner;
+        bool hasFunctionName = false;
 
-        if (openingParentheses > closingParentheses)
-            openingParentheses = WTF::notFound;
-
-        if (openingParentheses == WTF::notFound || closingParentheses == WTF::notFound) {
-            // Special case: "unknown" frames don't have parentheses but are valid
-            // These appear in stack traces from certain error paths
+        if (line.endsWith(')')) {
+            auto spaceParen = line.find(" ("_s);
+            if (spaceParen != WTF::notFound) {
+                openingParentheses = spaceParen + 1;
+                closingParentheses = line.length() - 1;
+                lineInner = StringView_slice(line, openingParentheses + 1, closingParentheses);
+                hasFunctionName = true;
+            } else {
+                lineInner = line;
+            }
+        } else {
+            // Frame without a trailing ')': could be a bare path (possibly containing parentheses,
+            // e.g. "/dir/(group)/throws.js:1:11") or "unknown".
             if (line == "unknown"_s) {
                 frame.sourceURL = line;
                 frame.functionName = StringView();
                 return true;
             }
-
-            // For any other frame without parentheses, terminate parsing as before
-            offset = stack.length();
-            return false;
+            if (line.find(':') == WTF::notFound) {
+                offset = stack.length();
+                return false;
+            }
+            lineInner = line;
         }
-
-        auto lineInner = StringView_slice(line, openingParentheses + 1, closingParentheses);
 
         {
             auto marker1 = 0;
@@ -406,7 +414,7 @@ public:
         }
     done_block:
 
-        StringView functionName = line.substring(0, openingParentheses - 1);
+        StringView functionName = hasFunctionName ? line.substring(0, openingParentheses - 1) : StringView();
 
         if (functionName == "global code"_s) {
             functionName = StringView();

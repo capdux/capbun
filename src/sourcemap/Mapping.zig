@@ -380,31 +380,66 @@ pub fn displaySourceURLIfNeeded(self: Lookup, base_filename: []const u8) ?bun.St
             }
             if ((std.fs.path.isAbsolute(base_filename) and (!strings.contains(src_name, "://")))) {
                 const dir = bun.path.dirname(base_filename, .auto);
-                const needed = (((dir.len + 1) + src_name.len) + 2);
+                var norm_buf: ?[*]u8 = null;
+                _ = &norm_buf;
+                var norm_len: usize = 0;
+                _ = &norm_len;
+                var effective_src = src_name;
+                _ = &effective_src;
+                if (strings.containsChar(src_name, 92)) {
+                    if ((((blk_u_4: {
+                    break :blk_u_4 bun.default_allocator.alloc(u8, src_name.len);
+
+})) catch null)) |allocated| {
+                        _ = &allocated;
+                        var dst = allocated;
+                        _ = &dst;
+                        norm_buf = dst.ptr;
+                        norm_len = dst.len;
+                        var ni: usize = 0;
+                        _ = &ni;
+                        while ((ni < src_name.len)) : (ni = (ni + 1)) {
+                            const ch = src_name[@as(usize, @intCast(ni))];
+                            dst[cp_cast_int(usize, ni)] = (if ((ch == 92)) 47 else ch);
+                        }
+                        effective_src = dst;
+                    }
+                }
+                defer {
+                {
+                    if (norm_buf) |p| {
+                        _ = &p;
+                        {
+                            _ = bun.default_allocator.free(p[0..norm_len]);
+                        }
+                    }
+                }
+                }
+                const needed = (((dir.len + 1) + effective_src.len) + 2);
                 const pool_buf = bun.path_buffer_pool.get();
                 defer {
                 _ = bun.path_buffer_pool.put(pool_buf);
                 }
                 if ((needed <= pool_buf.len)) {
-                    const paths: [1][]const u8 = [1][]const u8{ src_name };
-                    const joined = bun.path.joinAbsStringBuf(dir, pool_buf, (blk_u_4: {
-                    break :blk_u_4 (&paths);
+                    const paths: [1][]const u8 = [1][]const u8{ effective_src };
+                    const joined = bun.path.joinAbsStringBuf(dir, pool_buf, (blk_u_5: {
+                    break :blk_u_5 (&paths);
 
 }), .auto);
                     return bun.String.cloneUTF8(joined);
                 }
-                const alloc_buf = (blk_catch_0: { break :blk_catch_0 (((blk_u_5: {
-                break :blk_u_5 bun.default_allocator.alloc(u8, needed);
+                const alloc_buf = (blk_catch_1: { break :blk_catch_1 (((blk_u_6: {
+                break :blk_u_6 bun.default_allocator.alloc(u8, needed);
 
-})) catch |__ce_0| { _ = &__ce_0; return bun.String.cloneUTF8(src_name); }); });
+})) catch |__ce_1| { _ = &__ce_1; return bun.String.cloneUTF8(effective_src); }); });
                 defer {
                 {
                     _ = bun.default_allocator.free(alloc_buf);
                 }
                 }
-                const paths: [1][]const u8 = [1][]const u8{ src_name };
-                const joined = bun.path.joinAbsStringBuf(dir, alloc_buf, (blk_u_6: {
-                break :blk_u_6 (&paths);
+                const paths: [1][]const u8 = [1][]const u8{ effective_src };
+                const joined = bun.path.joinAbsStringBuf(dir, alloc_buf, (blk_u_7: {
+                break :blk_u_7 (&paths);
 
 }), .auto);
                 return bun.String.cloneUTF8(joined);
@@ -476,16 +511,16 @@ pub fn getSourceCode(self: Lookup, base_filename: []const u8) ?bun.jsc.ZigString
             }
             }
             const buf: []u8 = (if ((needed > pool_buf.len)) blk: {
-            const alloc_buf = (blk_catch_1: { break :blk_catch_1 (((blk_u_7: {
-            break :blk_u_7 bun.default_allocator.alloc(u8, needed);
+            const alloc_buf = (blk_catch_2: { break :blk_catch_2 (((blk_u_8: {
+            break :blk_u_8 bun.default_allocator.alloc(u8, needed);
 
-})) catch |__ce_1| { _ = &__ce_1; return null; }); });
+})) catch |__ce_2| { _ = &__ce_2; return null; }); });
             heap_buf = alloc_buf;
             break :blk alloc_buf;
 } else pool_buf);
             const paths: [1][]const u8 = [1][]const u8{ src_name };
-            const normalized = bun.path.joinAbsStringBufZ(base_dir, buf, (blk_u_8: {
-            break :blk_u_8 (&paths);
+            const normalized = bun.path.joinAbsStringBufZ(base_dir, buf, (blk_u_9: {
+            break :blk_u_9 (&paths);
 
 }), .loose);
             break :bytes (switch (bun.sys.File.readFrom(std.fs.cwd(), normalized, bun.default_allocator)) {
@@ -544,7 +579,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8, estimated_mapping_
         defer if (!__mapping_guard_moved) { __mapping_guard_moved = true; const __T = @TypeOf(mapping_guard); if (@typeInfo(__T) == .optional) { if (mapping_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { mapping_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = mapping_guard; _drop_val.__cp_deinit(); } };
         if (estimated_mapping_count) |count| {
             _ = &count;
-            if (mapping_guard.list.ensureTotalCapacity(allocator, count)) |_| {} else |__ce_2| { _ = &__ce_2; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{} } }; }
+            if (mapping_guard.list.ensureTotalCapacity(allocator, count)) |_| {} else |__ce_3| { _ = &__ce_3; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{} } }; }
         }
         var generated = LineColumnOffset{ .lines = bun.Ordinal.start, .columns = bun.Ordinal.start };
         _ = &generated;
@@ -650,7 +685,7 @@ const c = remain[0];
                     const next_name_idx: i64 = ((if (comptime @typeInfo(@TypeOf(name_index)) == .@"enum") cp_cast_int(i64, @intFromEnum(name_index)) else if (comptime @typeInfo(@TypeOf(name_index)) == .pointer and @typeInfo(@TypeOf(name_index)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(name_index)) else cp_cast_int(i64, name_index)) + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) else cp_cast_int(i64, (if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))));
                     name_index = @as(i32, @truncate(next_name_idx));
                     if ((!has_names)) {
-                        if (mapping_guard.list.ensureWithNames(allocator)) |_| {} else |__ce_3| { _ = &__ce_3; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .pointer and @typeInfo(@TypeOf((bytes.len - remain.len))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } }; }
+                        if (mapping_guard.list.ensureWithNames(allocator)) |_| {} else |__ce_4| { _ = &__ce_4; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .pointer and @typeInfo(@TypeOf((bytes.len - remain.len))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } }; }
                     }
                     has_names = true;
                 }
@@ -670,8 +705,8 @@ else => {
 },
 }
             }
-            if (mapping_guard.list.append(allocator, (blk_u_9: {
-            break :blk_u_9 (&.{ .generated = generated, .original = original, .source_index = source_index, .name_index = name_index });
+            if (mapping_guard.list.append(allocator, (blk_u_10: {
+            break :blk_u_10 (&.{ .generated = generated, .original = original, .source_index = source_index, .name_index = name_index });
 
 }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         }

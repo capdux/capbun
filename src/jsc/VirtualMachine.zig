@@ -3850,6 +3850,17 @@ pub fn printExternallyRemappedZigException(client: *VirtualMachine, zig_exceptio
         _ = try client.printErrorInstance(.zig_exception, zig_exception, null, ((formatter) orelse ((&default_formatter))), Writer, writer, allow_ansi_color, allow_side_effects);
 }
 
+pub fn clampUTF8(text: []const u8, max_len: usize) []const u8 {
+        if ((text.len <= max_len)) {
+            return text;
+        }
+        var end = max_len;
+        _ = &end;
+        while (((end > 0) and ((text[@as(usize, @intCast(end))] & 192) == 128))) : (end = (end - 1)) {
+        }
+        return text[0..end];
+}
+
 pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode, error_instance: switch (mode) {
         .js => JSValue,
         .zig_exception => *ZigException,
@@ -3946,7 +3957,7 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
             last_pad = pad;
             _ = try writer.splatByteAll(32, pad);
             const trimmed = std.mem.trimRight(u8, std.mem.trim(u8, source.text.slice(), "\n"), "\t ");
-            const clamped = trimmed[0..@min(trimmed.len, max_line_length)];
+            const clamped = clampUTF8(trimmed, max_line_length);
             if ((clamped.len != trimmed.len)) {
                 const fmt = (if (comptime allow_ansi_color) "<r><d> | ... truncated <r>\n" else "\n");
                 _ = try writer.print((comptime Output.prettyFmt(("<r><b>{d} |<r> {f}" ++ fmt), allow_ansi_color)), .{ display_line, bun.fmt.fmtJavaScript(clamped, .{ .enable_colors = allow_ansi_color }) });
@@ -4014,7 +4025,7 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
                 var ___src_text_guard_moved = false; _ = &___src_text_guard_moved;
                 defer if (!___src_text_guard_moved) { ___src_text_guard_moved = true; const __T = @TypeOf(_src_text_guard); if (@typeInfo(__T) == .optional) { if (_src_text_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _src_text_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _src_text_guard; _drop_val.__cp_deinit(); } };
                 const trimmed = std.mem.trimRight(u8, std.mem.trim(u8, source.text.slice(), "\n"), "\t ");
-                const text = trimmed[0..@min(trimmed.len, max_line_length)];
+                const text = clampUTF8(trimmed, max_line_length);
                 if ((text.len != trimmed.len)) {
                     const fmt = (if (comptime allow_ansi_color) "<r><d> | ... truncated <r>\n" else "\n");
                     _ = try writer.print((comptime Output.prettyFmt(("<r><b>- |<r> {f}" ++ fmt), allow_ansi_color)), .{ bun.fmt.fmtJavaScript(text, .{ .enable_colors = allow_ansi_color }) });
@@ -4043,7 +4054,7 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
                 defer if (!___src_text_guard_moved) { ___src_text_guard_moved = true; const __T = @TypeOf(_src_text_guard); if (@typeInfo(__T) == .optional) { if (_src_text_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _src_text_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _src_text_guard; _drop_val.__cp_deinit(); } };
                 const text = source.text.slice();
                 const trimmed = std.mem.trimRight(u8, std.mem.trim(u8, text, "\n"), "\t ");
-                const clamped = trimmed[0..@min(trimmed.len, max_line_length)];
+                const clamped = clampUTF8(trimmed, max_line_length);
                 if ((clamped.len != trimmed.len)) {
                     const fmt = (if (comptime allow_ansi_color) "<r><d> | ... truncated <r>\n\n" else "\n\n");
                     _ = try writer.print((comptime Output.prettyFmt(("<r><b>{d} |<r> {f}" ++ fmt), allow_ansi_color)), .{ display_line, bun.fmt.fmtJavaScript(clamped, .{ .enable_colors = allow_ansi_color }) });

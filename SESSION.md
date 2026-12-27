@@ -2680,3 +2680,7 @@
 
 ### 2026-12-27 12:55 | Wave 87 3/3 大满贯验收（`PASS = 1,982`, 41.01% / 可执行 83.63%, `FAIL = 235`）
 - **+3 完整 PASS**：`node-http-pinned-write.test.ts`（**15 pass, 0 fail**, 8.12s）、`commonjs-by-module-require.test.ts`（**14 pass, 0 fail**, 5.27s）、`test/js/bun/test/stack.test.ts`（**12 pass, 1 todo, 0 fail**, 7.67s）。`PASS` 突破 **`1,982 / 4,833`（41.01% / 可执行 83.63%）**，`FAIL` 降至 **`235`**，距 `2,000` 仅差 **18** 个！
+
+### 2026-12-27 13:01 | Wave 88 验收完成：`tsconfig-extends` 76/0（`PASS = 1,983`, `FAIL = 234`）
+- **+1 完整 PASS**：`test/js/bun/resolve/tsconfig-extends.test.ts`（Debug **76 pass, 0 fail**, 7.26s）。
+- **大幅推进**：`inspect-error.test.js` 45p/7f → **48p/4f**；`resolve-error.test.ts` 消除 2 处越界 panic。`PASS` 升至 **`1,983 / 4,833`（41.03% / 可执行 83.67%）**，`FAIL` 降至 **`234`**，距 `2,000` 仅差 **17** 个！

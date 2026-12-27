@@ -3652,6 +3652,9 @@ pub fn loadIndexWithExtension(r: *ThisResolver, dir_info: *DirInfo, ext: []const
             const rfs = (&r.fs.fs);
             var ext_buf = bufs(.extension_path);
             _ = &ext_buf;
+            if ((("index".len + ext.len) > ext_buf.len)) {
+                return null;
+            }
             var base = ext_buf[0..("index".len + ext.len)];
             _ = &base;
             _ = bun.copy(u8, base[0.."index".len], "index");
@@ -4264,7 +4267,7 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                         _ = &current;
                         while ((current.extends.len > 0)) {
                             const ts_dir_name = Dirname.dirname(current.abs_path);
-                            const abs_path = ResolvePath.joinAbsStringBuf(ts_dir_name, bufs(.tsconfig_path_abs), (&.{ ts_dir_name, current.extends }), .auto);
+                            const abs_path = ((ResolvePath.joinAbsStringBufChecked(ts_dir_name, bufs(.tsconfig_path_abs), (&.{ ts_dir_name, current.extends }), .auto)) orelse break);
                             const parent_config_maybe = (blk_catch_114: { break :blk_catch_114 ((r.parseTSConfig(abs_path, bun.invalid_fd)) catch |e| { _ = &e; if (r.log.addDebugFmt(null, logger.Loc.Empty, r.allocator, "{s} loading tsconfig.json extends {f}", .{ @errorName(e), bun.fmt.QuotedFormatter{ .text = abs_path } })) |_| {} else |__ce_115| { _ = &__ce_115;  }
                             break; }); });
                             if (parent_config_maybe) |parent_config| {
@@ -4278,7 +4281,14 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                         var merged_config = (parent_configs.pop()).?;
                         _ = &merged_config;
                         while (parent_configs.pop()) |parent_config| {
-                            merged_config.emit_decorator_metadata = (merged_config.emit_decorator_metadata or parent_config.emit_decorator_metadata);
+                            if (parent_config.emit_decorator_metadata_set) {
+                                merged_config.emit_decorator_metadata = parent_config.emit_decorator_metadata;
+                                merged_config.emit_decorator_metadata_set = true;
+                            }
+                            if (parent_config.experimental_decorators_set) {
+                                merged_config.experimental_decorators = parent_config.experimental_decorators;
+                                merged_config.experimental_decorators_set = true;
+                            }
                             if ((parent_config.base_url.len > 0)) {
                                 merged_config.base_url = parent_config.base_url;
                             }

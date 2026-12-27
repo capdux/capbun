@@ -282,17 +282,38 @@ pub struct Lookup {
 
         if (std.fs.path.isAbsolute(base_filename) && !strings.contains(src_name, "://")) {
             const dir = bun.path.dirname(base_filename, .auto);
-            const needed = dir.len + 1 + src_name.len + 2;
+            let norm_buf: ([*]u8!)? = null;
+            let norm_len: usize = 0;
+            let effective_src = src_name;
+            if (strings.containsChar(src_name, '\\')) {
+                if (allocated := unsafe { bun.default_allocator.alloc(u8, src_name.len) } catch null) {
+                    let dst = allocated;
+                    norm_buf = dst.ptr;
+                    norm_len = dst.len;
+                    let ni: usize = 0;
+                    while (ni < src_name.len) : (ni += 1) {
+                        const ch = src_name[ni];
+                        dst[ni] = if (ch == '\\') '/' else ch;
+                    }
+                    effective_src = dst;
+                }
+            }
+            defer {
+                if (p := norm_buf) {
+                    unsafe { bun.default_allocator.free(p[0..norm_len]); }
+                }
+            }
+            const needed = dir.len + 1 + effective_src.len + 2;
             const pool_buf = bun.path_buffer_pool.get();
             defer bun.path_buffer_pool.put(pool_buf);
             if (needed <= pool_buf.len) {
-                const paths: [1]string = [src_name];
+                const paths: [1]string = [effective_src];
                 const joined = bun.path.joinAbsStringBuf(dir, pool_buf, unsafe { &paths }, .auto);
                 return bun.String.cloneUTF8(joined);
             }
-            const alloc_buf = unsafe { bun.default_allocator.alloc(u8, needed) } catch return bun.String.cloneUTF8(src_name);
+            const alloc_buf = unsafe { bun.default_allocator.alloc(u8, needed) } catch return bun.String.cloneUTF8(effective_src);
             defer unsafe { bun.default_allocator.free(alloc_buf); }
-            const paths: [1]string = [src_name];
+            const paths: [1]string = [effective_src];
             const joined = bun.path.joinAbsStringBuf(dir, alloc_buf, unsafe { &paths }, .auto);
             return bun.String.cloneUTF8(joined);
         }

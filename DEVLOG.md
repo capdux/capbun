@@ -3045,3 +3045,6 @@
 
 ### Wave 87 (2026-12-27): 3/3 大满贯（`PASS = 1,982`）
 - **关键修复**：`_http_server.ts` `clonePipelineChunk` + `bindings.cpp:3575` 统一 `pinStorage()` 返回 `PinKind::Pinned`（`node-http-pinned-write` 15/0）；`maybe.cp:127` 非打包模式 `module.require` 补 `recordUsage(require_ref)`（`commonjs-by-module-require` 14/0）；`ZigException.cpp` / `ErrorStackTrace.cpp` / `CallSite.cpp` / `FormatStackTraceForJS.cpp` 恢复 suspended async frame 与 `code_type`（`stack.test.ts` 12/0）。
+
+### Wave 88 (2026-12-27): `tsconfig-extends` 76/0 + `inspect-error` 48p/4f（`PASS = 1,983`）
+- **关键修复**：`tsconfig_json.cp` + `resolver.cp` 新增 `_set` 标志位按子配置覆盖 `experimentalDecorators` / `emitDecoratorMetadata`（`tsconfig-extends` 76/0）；`resolver.cp` 修复 2 处 4096 路径越界 panic；`VirtualMachine.cp` `clampUTF8`、`Mapping.cp` 外部 sourcemap `\` 规范化（`inspect-error` 48p/4f）。

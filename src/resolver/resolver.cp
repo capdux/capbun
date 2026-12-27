@@ -4252,6 +4252,7 @@ pub struct Resolver {
         const rfs = &r.fs.fs;
 
         let ext_buf = bufs(.extension_path);
+        if ("index".len + ext.len > ext_buf.len) return null;
 
         let base = ext_buf[0 .. "index".len + ext.len];
         bun.copy(u8, base[0.."index".len], "index");
@@ -4994,7 +4995,7 @@ pub struct Resolver {
                     let current = tsconfig_json;
                     while (current.extends.len > 0) {
                         const ts_dir_name = Dirname.dirname(current.abs_path);
-                        const abs_path = ResolvePath.joinAbsStringBuf(ts_dir_name, bufs(.tsconfig_path_abs), &[ts_dir_name, current.extends], .auto);
+                        const abs_path = ResolvePath.joinAbsStringBufChecked(ts_dir_name, bufs(.tsconfig_path_abs), &[ts_dir_name, current.extends], .auto) ?? break;
                         const parent_config_maybe = r.parseTSConfig(abs_path, bun.invalid_fd) catch e => {
                             r.log.addDebugFmt(null, logger.Loc.Empty, r.allocator, "{s} loading tsconfig.json extends {f}", .{
                                 @errorName(e),
@@ -5016,7 +5017,14 @@ pub struct Resolver {
                     // starting from the base config (end of the list)
                     // successively apply the inheritable attributes to the next config
                     while (parent_config := parent_configs.pop()) {
-                        merged_config.emit_decorator_metadata = merged_config.emit_decorator_metadata || parent_config.emit_decorator_metadata;
+                        if (parent_config.emit_decorator_metadata_set) {
+                            merged_config.emit_decorator_metadata = parent_config.emit_decorator_metadata;
+                            merged_config.emit_decorator_metadata_set = true;
+                        }
+                        if (parent_config.experimental_decorators_set) {
+                            merged_config.experimental_decorators = parent_config.experimental_decorators;
+                            merged_config.experimental_decorators_set = true;
+                        }
                         if (parent_config.base_url.len > 0) {
                             merged_config.base_url = parent_config.base_url;
                         }

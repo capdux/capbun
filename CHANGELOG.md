@@ -3950,3 +3950,7 @@
 ## Wave 87 (2026-12-27) — 3/3 大满贯 +3 PASS (`PASS = 1,982`, `FAIL = 235`)
 - **HTTP / Parser / StackTrace**：`src/js/node/_http_server.ts`、`src/jsc/bindings/{bindings,ZigException,ErrorStackTrace,CallSite,FormatStackTraceForJS}.cpp`、`src/js_parser/ast/maybe.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 88 (2026-12-27) — +1 PASS (`PASS = 1,983`, `FAIL = 234`)
+- **Resolver / SourceMap / VM / Stack**：`src/resolver/{tsconfig_json,resolver}.{cp,zig}`、`src/jsc/VirtualMachine.{cp,zig}`、`src/sourcemap/Mapping.{cp,zig}`、`src/jsc/bindings/ZigException.cpp`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

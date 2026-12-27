@@ -3992,6 +3992,14 @@ pub fn printExternallyRemappedZigException(
 
 enum PrintErrorMode { js, zig_exception }
 
+// Step back from UTF-8 continuation bytes so truncation never splits a character.
+fn clampUTF8(text: []const u8, max_len: usize): []const u8 {
+    if (text.len <= max_len) return text;
+    let end = max_len;
+    while (end > 0 && (text[end] & 0xC0) == 0x80) : (end -= 1) {}
+    return text[0..end];
+}
+
 fn printErrorInstance(
     client: *VirtualMachine,
     comptime mode: PrintErrorMode,
@@ -4092,7 +4100,7 @@ fn printErrorInstance(
         writer.splatByteAll(' ', pad)?;
 
         const trimmed = std.mem.trimRight(u8, std.mem.trim(u8, source.text.slice(), "\n"), "\t ");
-        const clamped = trimmed[0..@min(trimmed.len, max_line_length)];
+        const clamped = clampUTF8(trimmed, max_line_length);
 
         if (clamped.len != trimmed.len) {
             const fmt = if (comptime allow_ansi_color) "<r><d> | ... truncated <r>\n" else "\n";
@@ -4163,7 +4171,7 @@ fn printErrorInstance(
             const _src_text_guard = DeinitGuard<@TypeOf(src_text)>{ val: src_text };
             const trimmed = std.mem.trimRight(u8, std.mem.trim(u8, source.text.slice(), "\n"), "\t ");
 
-            const text = trimmed[0..@min(trimmed.len, max_line_length)];
+            const text = clampUTF8(trimmed, max_line_length);
 
             if (text.len != trimmed.len) {
                 const fmt = if (comptime allow_ansi_color) "<r><d> | ... truncated <r>\n" else "\n";
@@ -4198,7 +4206,7 @@ fn printErrorInstance(
             const trimmed = std.mem.trimRight(u8, std.mem.trim(u8, text, "\n"), "\t ");
 
             // TODO: preserve the divot position and possibly use stringWidth() to figure out where to put the divot
-            const clamped = trimmed[0..@min(trimmed.len, max_line_length)];
+            const clamped = clampUTF8(trimmed, max_line_length);
 
             if (clamped.len != trimmed.len) {
                 const fmt = if (comptime allow_ansi_color) "<r><d> | ... truncated <r>\n\n" else "\n\n";
