@@ -648,6 +648,9 @@ pub fn init(_: std.mem.Allocator, resolver: *Resolver, input_specifier: []const 
 });
         _ = &vm;
         _ = vm.enableMacroMode();
+        defer {
+        _ = vm.disableMacroMode();
+        }
         _ = vm.eventLoop().ensureWaker();
         var load_wrapper = MacroLoadWrapper{ .vm = vm, .input_specifier = input_specifier, .function_name = function_name, .specifier = specifier, .hash = hash, .err = null };
         _ = &load_wrapper;
@@ -669,7 +672,8 @@ pub const MacroLoadWrapper = struct {
     err: ?anyerror,
 
 pub fn call(self: *MacroLoadWrapper) void {
-            const loaded_result = (blk_catch_23: { break :blk_catch_23 ((self.vm.loadMacroEntryPoint(self.input_specifier, self.function_name, self.specifier, self.hash)) catch |e| { _ = &e; self.err = e;
+            const loaded_result = (blk_catch_23: { break :blk_catch_23 ((self.vm.loadMacroEntryPoint(self.input_specifier, self.function_name, self.specifier, self.hash)) catch |e| { _ = &e; _ = self.vm.disableMacroMode();
+            self.err = e;
             return; }); });
             switch (loaded_result.unwrap(self.vm.jsc_vm, .leave_unhandled)) {
 .rejected => |result| {

@@ -682,6 +682,7 @@ export struct Runner {
         };
 
         vm.enableMacroMode();
+        defer vm.disableMacroMode();
         vm.eventLoop().ensureWaker();
 
         let load_wrapper = MacroLoadWrapper{
@@ -714,6 +715,7 @@ struct MacroLoadWrapper {
 
     pub fn call(*_) {
         const loaded_result = _.vm.loadMacroEntryPoint(_.input_specifier, _.function_name, _.specifier, _.hash) catch e => {
+            _.vm.disableMacroMode();
             _.err = e;
             return;
         };
