@@ -3085,3 +3085,7 @@
 
 ### Wave 101 (2026-12-27): DNS Prefetch + CSS 大数百分比全绿（`PASS = 2,003`）
 - **关键修复**：`packages/bun-usockets/src/context.c:639` 移除单地址缓存命中提前 `freeRequest` 的捷径，使异步 `ECONNREFUSED` 正确上报 `err=1` 驱逐缓存（`dns-prefetch.test.ts` 8/0）；`src/css/properties/custom.cp` 为 `.percentage` 补上 `numericTokenNeedsRaw`（`21907.test.ts` 1/0）；`ZigException.cpp:419` 补 `!hasFunctionName` 修复括号目录栈帧格式；`cares_jsc.cp:606` 修正 `.EBADNAME => "DNS_EBADNAME"`。
+
+### Wave 102 (2026-12-27): AOT Phase 2C 解码 `InternalErrorRecord` & WebP 容器校验
+- **AOT Phase 2C**：`smoke_wire.cp` 严格按 `AOTWire.h` 构造 768B 最小程序（`Module=148B`/`Function=120B`/`Type=72B`/`Code=48B`/`Entries=12B`），`build_command.cp` 解码打印出 `kind=25 msg="module 0 is not a valid module record"`，进入精准逐字段对齐 `image > 0B` 阶段。
+- **WebP**：`codec_webp.cp` 用零拷贝 RIFF/VP8X `ICCP` 遍历替代 `WebPDemuxInternal`，并在 `codec_webp.cp`/`codecs.cp` 补齐 `u64` 防溢出 `validateRiffChunks`（`webp-rules.test.ts` 64p/4f）。

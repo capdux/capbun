@@ -50,6 +50,34 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -57,17 +85,6 @@ pub const codecs = @import("./codecs.zig");
 const WebPData = extern struct {
     bytes: ?[*]const u8 = null,
     size: usize = 0,
-};
-
-const WebPChunkIterator = extern struct {
-    chunk_num: c_int,
-    num_chunks: c_int,
-    chunk: WebPData,
-    pad: [6]u32,
-    private_: ?*anyopaque,
-};
-
-pub const WebPDemuxer = opaque {
 };
 
 pub const WebPMux = opaque {
@@ -87,20 +104,6 @@ pub fn __cp_deinit(self: *WebPFreeGuard) void {
     }
 };
 
-pub const WebPDemuxGuard = struct {
-    ptr: ?*WebPDemuxer = null,
-    __cp_dropped: bool = false,
-
-pub fn __cp_deinit(self: *WebPDemuxGuard) void {
-        if (self.__cp_dropped) return;
-        self.__cp_dropped = true;
-            if (self.ptr) |p| {
-                _ = &p;
-                _ = WebPDemuxDelete(p);
-            }
-    }
-};
-
 pub const WebPMuxGuard = struct {
     ptr: ?*WebPMux = null,
     __cp_dropped: bool = false,
@@ -115,25 +118,9 @@ pub fn __cp_deinit(self: *WebPMuxGuard) void {
     }
 };
 
-pub const ChunkIterGuard = struct {
-    iter: WebPChunkIterator = std.mem.zeroes(WebPChunkIterator),
-    active: bool = false,
-    __cp_dropped: bool = false,
-
-pub fn __cp_deinit(self: *ChunkIterGuard) void {
-        if (self.__cp_dropped) return;
-        self.__cp_dropped = true;
-            if (self.active) {
-                _ = WebPDemuxReleaseChunkIterator((&self.iter));
-            }
-    }
-};
-
 const OptU8MultiPtr = ?[*]u8;
-const WEBP_DEMUX_ABI_VERSION: c_int = 263;
 const WEBP_MUX_ABI_VERSION: c_int = 265;
-const WEBP_FF_FORMAT_FLAGS: c_int = 0;
-const ICCP_FLAG: u32 = 32;
+const ICCP_FLAG: u8 = 32;
 const WEBP_MUX_OK: c_int = 1;
 
 pub extern "c" fn WebPGetInfo(data: [*]const u8, len: usize, w: *c_int, h: *c_int) callconv(.c) c_int;
@@ -146,16 +133,6 @@ extern "c" fn WebPEncodeLosslessRGBA(rgba: [*]const u8, w: c_int, h: c_int, stri
 
 pub extern "c" fn WebPFree(ptr: ?*anyopaque) callconv(.c) void;
 
-extern "c" fn WebPDemuxInternal(data: *const WebPData, allow_partial: c_int, state: ?*c_int, version: c_int) callconv(.c) ?*WebPDemuxer;
-
-extern "c" fn WebPDemuxDelete(dmux: ?*WebPDemuxer) callconv(.c) void;
-
-extern "c" fn WebPDemuxGetI(dmux: *const WebPDemuxer, feature: c_int) callconv(.c) u32;
-
-extern "c" fn WebPDemuxGetChunk(dmux: *const WebPDemuxer, fourcc: [*]const u8, chunk_number: c_int, iter: *WebPChunkIterator) callconv(.c) c_int;
-
-extern "c" fn WebPDemuxReleaseChunkIterator(iter: *WebPChunkIterator) callconv(.c) void;
-
 extern "c" fn WebPNewInternal(version: c_int) callconv(.c) ?*WebPMux;
 
 extern "c" fn WebPMuxDelete(mux: ?*WebPMux) callconv(.c) void;
@@ -166,11 +143,105 @@ extern "c" fn WebPMuxSetChunk(mux: *WebPMux, fourcc: [*]const u8, chunk_data: *c
 
 extern "c" fn WebPMuxAssemble(mux: *WebPMux, assembled_data: *WebPData) callconv(.c) c_int;
 
+pub fn readU32LE(b: []const u8) u32 {
+        return ((((if (comptime @typeInfo(@TypeOf(b[0])) == .@"enum") cp_cast_int(u32, @intFromEnum(b[0])) else if (comptime @typeInfo(@TypeOf(b[0])) == .pointer and @typeInfo(@TypeOf(b[0])).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(b[0])) else cp_cast_int(u32, b[0])) | cp_shl((if (comptime @typeInfo(@TypeOf(b[1])) == .@"enum") cp_cast_int(u32, @intFromEnum(b[1])) else if (comptime @typeInfo(@TypeOf(b[1])) == .pointer and @typeInfo(@TypeOf(b[1])).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(b[1])) else cp_cast_int(u32, b[1])), 8)) | cp_shl((if (comptime @typeInfo(@TypeOf(b[2])) == .@"enum") cp_cast_int(u32, @intFromEnum(b[2])) else if (comptime @typeInfo(@TypeOf(b[2])) == .pointer and @typeInfo(@TypeOf(b[2])).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(b[2])) else cp_cast_int(u32, b[2])), 16)) | cp_shl((if (comptime @typeInfo(@TypeOf(b[3])) == .@"enum") cp_cast_int(u32, @intFromEnum(b[3])) else if (comptime @typeInfo(@TypeOf(b[3])) == .pointer and @typeInfo(@TypeOf(b[3])).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(b[3])) else cp_cast_int(u32, b[3])), 24));
+}
+
+pub fn tagEq(b: []const u8, tag: *const [4]u8) bool {
+        return ((((b[0] == tag[0]) and (b[1] == tag[1])) and (b[2] == tag[2])) and (b[3] == tag[3]));
+}
+
+pub fn validateRiffChunks(bytes: []const u8) bool {
+        if ((bytes.len < 12)) {
+            return true;
+        }
+        if (((!tagEq(bytes[0..4], "RIFF")) or (!tagEq(bytes[8..12], "WEBP")))) {
+            return false;
+        }
+        const riff_end: u64 = (8 + (if (comptime @typeInfo(@TypeOf(readU32LE(bytes[4..8]))) == .@"enum") cp_cast_int(u64, @intFromEnum(readU32LE(bytes[4..8]))) else if (comptime @typeInfo(@TypeOf(readU32LE(bytes[4..8]))) == .pointer and @typeInfo(@TypeOf(readU32LE(bytes[4..8]))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(readU32LE(bytes[4..8]))) else cp_cast_int(u64, readU32LE(bytes[4..8]))));
+        var pos: u64 = 12;
+        _ = &pos;
+        var saw_vp8x = false;
+        _ = &saw_vp8x;
+        while (((pos + 8) <= (if (comptime @typeInfo(@TypeOf(bytes.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(bytes.len)) else if (comptime @typeInfo(@TypeOf(bytes.len)) == .pointer and @typeInfo(@TypeOf(bytes.len)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(bytes.len)) else cp_cast_int(u64, bytes.len)))) {
+            const upos: usize = @intCast(pos);
+            const is_vp8x = ((pos == 12) and tagEq(bytes[upos..(upos + 4)], "VP8X"));
+            const chunk_len: u64 = (if (comptime @typeInfo(@TypeOf(readU32LE(bytes[(upos + 4)..(upos + 8)]))) == .@"enum") cp_cast_int(u64, @intFromEnum(readU32LE(bytes[(upos + 4)..(upos + 8)]))) else if (comptime @typeInfo(@TypeOf(readU32LE(bytes[(upos + 4)..(upos + 8)]))) == .pointer and @typeInfo(@TypeOf(readU32LE(bytes[(upos + 4)..(upos + 8)]))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(readU32LE(bytes[(upos + 4)..(upos + 8)]))) else cp_cast_int(u64, readU32LE(bytes[(upos + 4)..(upos + 8)])));
+            const next_pos: u64 = (((pos + 8) + chunk_len) + (chunk_len & 1));
+            if ((is_vp8x and (chunk_len == 10))) {
+                if (((pos + 8) > riff_end)) {
+                    return false;
+                }
+                saw_vp8x = true;
+                pos = next_pos;
+                continue;
+            }
+            const is_image = (tagEq(bytes[upos..(upos + 4)], "VP8 ") or tagEq(bytes[upos..(upos + 4)], "VP8L"));
+            if ((((pos == 12) and (!is_vp8x)) and (!is_image))) {
+                return true;
+            }
+            if ((next_pos > riff_end)) {
+                return false;
+            }
+            if (is_image) {
+                return true;
+            }
+            if ((!saw_vp8x)) {
+                return false;
+            }
+            pos = next_pos;
+        }
+        return true;
+}
+
+pub fn extractIccProfile(bytes: []const u8) codecs.Error!?[]u8 {
+        if ((((bytes.len < 30) or (!tagEq(bytes[0..4], "RIFF"))) or (!tagEq(bytes[8..12], "WEBP")))) {
+            return null;
+        }
+        if (((!tagEq(bytes[12..16], "VP8X")) or (readU32LE(bytes[16..20]) != 10))) {
+            return null;
+        }
+        if (((bytes[20] & ICCP_FLAG) == 0)) {
+            return null;
+        }
+        const riff_end: u64 = @min((if (comptime @typeInfo(@TypeOf(bytes.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(bytes.len)) else if (comptime @typeInfo(@TypeOf(bytes.len)) == .pointer and @typeInfo(@TypeOf(bytes.len)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(bytes.len)) else cp_cast_int(u64, bytes.len)), (8 + (if (comptime @typeInfo(@TypeOf(readU32LE(bytes[4..8]))) == .@"enum") cp_cast_int(u64, @intFromEnum(readU32LE(bytes[4..8]))) else if (comptime @typeInfo(@TypeOf(readU32LE(bytes[4..8]))) == .pointer and @typeInfo(@TypeOf(readU32LE(bytes[4..8]))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(readU32LE(bytes[4..8]))) else cp_cast_int(u64, readU32LE(bytes[4..8])))));
+        var pos: u64 = 30;
+        _ = &pos;
+        while (((pos + 8) <= riff_end)) {
+            const upos: usize = @intCast(pos);
+            const chunk_len: u64 = (if (comptime @typeInfo(@TypeOf(readU32LE(bytes[(upos + 4)..(upos + 8)]))) == .@"enum") cp_cast_int(u64, @intFromEnum(readU32LE(bytes[(upos + 4)..(upos + 8)]))) else if (comptime @typeInfo(@TypeOf(readU32LE(bytes[(upos + 4)..(upos + 8)]))) == .pointer and @typeInfo(@TypeOf(readU32LE(bytes[(upos + 4)..(upos + 8)]))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(readU32LE(bytes[(upos + 4)..(upos + 8)]))) else cp_cast_int(u64, readU32LE(bytes[(upos + 4)..(upos + 8)])));
+            const payload_start: u64 = (pos + 8);
+            const payload_end: u64 = (payload_start + chunk_len);
+            if ((payload_end > riff_end)) {
+                return null;
+            }
+            if (tagEq(bytes[upos..(upos + 4)], "ICCP")) {
+                if ((chunk_len == 0)) {
+                    return null;
+                }
+                const ps: usize = @intCast(payload_start);
+                const pe: usize = @intCast(payload_end);
+                var icc_list = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, (pe - ps));
+                _ = &icc_list;
+                errdefer {
+                _ = icc_list.deinit();
+                }
+                _ = icc_list.appendSliceAssumeCapacity(bytes[ps..pe]);
+                return try icc_list.toOwnedSlice();
+            }
+            pos = (payload_end + (chunk_len & 1));
+        }
+        return null;
+}
+
 pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
         var cw: c_int = 0;
         _ = &cw;
         var ch: c_int = 0;
         _ = &ch;
+        if ((!validateRiffChunks(bytes))) {
+            return error.DecodeFailed;
+        }
         if ((((WebPGetInfo(bytes.ptr, bytes.len, (&cw), (&ch)) == 0) or (cw <= 0)) or (ch <= 0))) {
             return error.DecodeFailed;
         }
@@ -199,53 +270,7 @@ pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
         break :blk_u_0 ptr[0..len];
 
 }));
-        const icc: ?[]u8 = icc_blk: {
-        var demux_buf = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, bytes.len);
-        _ = &demux_buf;
-        defer {
-        _ = demux_buf.deinit();
-        }
-        _ = demux_buf.appendSliceAssumeCapacity(bytes);
-        const data: WebPData = .{ .bytes = demux_buf.items.ptr, .size = demux_buf.items.len };
-        var dmux_val = WebPDemuxInternal((&data), 0, null, WEBP_DEMUX_ABI_VERSION);
-        _ = &dmux_val;
-        if ((dmux_val == null)) {
-            break :icc_blk null;
-        }
-        const dmux = dmux_val.?;
-        var dmux_guard = WebPDemuxGuard{ .ptr = dmux };
-        _ = &dmux_guard;
-        var __dmux_guard_moved = false; _ = &__dmux_guard_moved;
-        defer if (!__dmux_guard_moved) { __dmux_guard_moved = true; const __T = @TypeOf(dmux_guard); if (@typeInfo(__T) == .optional) { if (dmux_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { dmux_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = dmux_guard; _drop_val.__cp_deinit(); } };
-        if (((WebPDemuxGetI(dmux, WEBP_FF_FORMAT_FLAGS) & ICCP_FLAG) == 0)) {
-            break :icc_blk null;
-        }
-        var iter_guard = ChunkIterGuard{  };
-        _ = &iter_guard;
-        var __iter_guard_moved = false; _ = &__iter_guard_moved;
-        defer if (!__iter_guard_moved) { __iter_guard_moved = true; const __T = @TypeOf(iter_guard); if (@typeInfo(__T) == .optional) { if (iter_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { iter_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = iter_guard; _drop_val.__cp_deinit(); } };
-        if ((WebPDemuxGetChunk(dmux, "ICCP", 1, (&iter_guard.iter)) == 0)) {
-            break :icc_blk null;
-        }
-        iter_guard.active = true;
-        if ((iter_guard.iter.chunk.size == 0)) {
-            break :icc_blk null;
-        }
-        if (iter_guard.iter.chunk.bytes) |p| {
-            _ = &p;
-            var icc_list = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, iter_guard.iter.chunk.size);
-            _ = &icc_list;
-            errdefer {
-            _ = icc_list.deinit();
-            }
-            _ = icc_list.appendSliceAssumeCapacity((blk_u_1: {
-            break :blk_u_1 p[0..iter_guard.iter.chunk.size];
-
-}));
-            break :icc_blk try icc_list.toOwnedSlice();
-        }
-        break :icc_blk null;
-};
+        const icc = try extractIccProfile(bytes);
         return .{ .rgba = try out_list.toOwnedSlice(), .width = w, .height = h, .icc_profile = icc };
 }
 
@@ -257,8 +282,8 @@ pub fn encode(rgba: []const u8, w: u32, h: u32, quality: u8, lossless: bool, icc
         if (((len == 0) or (out == null))) {
             return error.EncodeFailed;
         }
-        const bitstream = (blk_u_2: {
-        break :blk_u_2 out.?[0..len];
+        const bitstream = (blk_u_1: {
+        break :blk_u_1 out.?[0..len];
 
 });
         if ((icc_profile == null)) {
@@ -292,8 +317,8 @@ pub fn encode(rgba: []const u8, w: u32, h: u32, quality: u8, lossless: bool, icc
         var assembled: WebPData = .{};
         _ = &assembled;
         if ((WebPMuxAssemble(mux, (&assembled)) != WEBP_MUX_OK)) {
-            _ = WebPFree((blk_u_3: {
-            break :blk_u_3 @constCast(assembled.bytes);
+            _ = WebPFree((blk_u_2: {
+            break :blk_u_2 @constCast(assembled.bytes);
 
 }));
             return error.EncodeFailed;
@@ -301,12 +326,12 @@ pub fn encode(rgba: []const u8, w: u32, h: u32, quality: u8, lossless: bool, icc
         if ((assembled.bytes == null)) {
             return error.EncodeFailed;
         }
-        const assembled_ptr = (blk_u_4: {
-        break :blk_u_4 @constCast(assembled.bytes.?);
+        const assembled_ptr = (blk_u_3: {
+        break :blk_u_3 @constCast(assembled.bytes.?);
 
 });
-        return .{ .bytes = (blk_u_5: {
-        break :blk_u_5 assembled_ptr[0..assembled.size];
+        return .{ .bytes = (blk_u_4: {
+        break :blk_u_4 assembled_ptr[0..assembled.size];
 
 }), .free = codecs.Encoded.wrap(WebPFree) };
 }

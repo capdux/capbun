@@ -2734,3 +2734,7 @@
 - **主智能体回应**：如实说明已打通的是 AOT 后端桥接与 41 段 wire 往返通道（`bun-debug build --compile --aot` 退出 0），但目前 `image=0B`（`load/bind/lower/link` 4 阶段尚未统一、`lower_stage.cp:719` 返回空 `LoweredFile.init()`），故 1,837 个 `test/aot/` 仍需等待 Phase 2C 打通 `image > 0B` 后再解冻。
 - **+2 完整 PASS**：`test/js/bun/dns/dns-prefetch.test.ts`（**8 pass, 0 fail, 44 expect()**, 8.92s）、`test/regression/issue/21907.test.ts`（**1 pass, 0 fail, 1 snapshot, 4 expect()**, 4.70s）。
 - **推进**：`test/js/bun/util/inspect-error.test.js` 48p/4f → **49 pass, 3 fail**。
+
+### 2026-12-27 14:51 | Wave 102：AOT Phase 2C 解码真实 `InternalErrorRecord` + WebP 容器 +2 修复
+- **AOT 里程碑**：新建 `src/aot/smoke_wire.{cp,zig}`（768B 最小 1 模块/1 函数/1 入口 wire 程序），`build_command.cp` 解码打印真实 JSC 校验报错：`wire=768B image=0B internal_errs=44B text=37B msg="module 0 is not a valid module record"`，正式打通与 `JSC::AOT::compileProgram` 的语义交互反馈。
+- **WebP**：`webp-rules.test.ts` 62p/6f → **64 pass, 4 fail**（零拷贝 `extractIccProfile` + `validateRiffChunks`）。

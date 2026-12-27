@@ -4002,3 +4002,8 @@
 ## Wave 101 (2026-12-27) — `PASS = 2,003 / 4,833` (`FAIL = 200`)
 - **DNS / CSS / Stack / c-ares**：`packages/bun-usockets/src/context.c`、`src/css/properties/custom.{cp,zig}`、`src/jsc/bindings/ZigException.cpp`、`src/runtime/dns_jsc/cares_jsc.{cp,zig}`。
 - **数据与文档**：`test/stats.db`（新增 `dns-prefetch.test.ts` 8/0 与 `21907.test.ts` 1/0 PASS，`inspect-error.test.js` 49p/3f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 102 (2026-12-27) — AOT Phase 2C Wire 交互打通 & WebP 容器修复
+- **AOT Phase 2C**：新增 `src/aot/smoke_wire.{cp,zig}`，更新 `src/cli/build_command.{cp,zig}` 解码 `InternalErrorRecord` 与 `Text` 段。
+- **WebP**：`src/runtime/image/codec_webp.{cp,zig}`、`src/runtime/image/codecs.{cp,zig}`。
+- **数据与文档**：`test/stats.db`（`webp-rules.test.ts` 64p/4f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

@@ -388,7 +388,10 @@ const handle_opt = jpeg.tj3Init(1);
         h = @intCast(rh);
 },
 .webp => {
-var cw: c_int = 0;
+if ((!webp.validateRiffChunks(bytes))) {
+            return error.DecodeFailed;
+        }
+        var cw: c_int = 0;
         _ = &cw;
         var ch: c_int = 0;
         _ = &ch;

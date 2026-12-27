@@ -283,6 +283,7 @@ pub fn probe(bytes: []const u8, max_pixels: u64): Error!ProbeResult {
             h = @intCast(rh);
         },
         .webp => {
+            if (!webp.validateRiffChunks(bytes)) return error.DecodeFailed;
             let cw: c_int = 0;
             let ch: c_int = 0;
             if (webp.WebPGetInfo(bytes.ptr, bytes.len, &cw, &ch) == 0 || cw <= 0 || ch <= 0)

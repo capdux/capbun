@@ -18,22 +18,18 @@ pub extern fn WebPFree(ptr: *!?) ;
 // demux/mux APIs, which operate on the whole RIFF file. Both are
 // statically linked from the same libwebp checkout.
 //
-// ABI version constants below are pinned to the libwebp commit in
+// ABI version constant below is pinned to the libwebp commit in
 // `scripts/build/deps/libwebp.ts` (v1.6.0). If that commit is bumped, check
-// `src/webp/mux.h` / `demux.h` for `WEBP_{MUX,DEMUX}_ABI_VERSION` — the
-// *Internal entry points reject a caller with a different major byte.
-const WEBP_DEMUX_ABI_VERSION: c_int = 0x0107;
+// `src/webp/mux.h` for `WEBP_MUX_ABI_VERSION` — the *Internal entry point
+// rejects a caller with a different major byte.
 const WEBP_MUX_ABI_VERSION: c_int = 0x0109;
-/// `WebPFormatFeature.WEBP_FF_FORMAT_FLAGS` — selector for `WebPDemuxGetI`
-/// that returns the VP8X feature bitmask.
-const WEBP_FF_FORMAT_FLAGS: c_int = 0;
 /// `WebPFeatureFlags.ICCP_FLAG` — set when an ICCP chunk is present in the
 /// VP8X container.
-const ICCP_FLAG: u32 = 0x20;
+const ICCP_FLAG: u8 = 0x20;
 /// `WebPMuxError.WEBP_MUX_OK` — the only non-error return from mux calls.
 const WEBP_MUX_OK: c_int = 1;
 
-/// `struct WebPData` — borrowed-bytes view used by both mux and demux.
+/// `struct WebPData` — borrowed-bytes view used by mux.
 /// Memory is `WebPMalloc`-owned when libwebp writes to it (e.g.
 /// `WebPMuxAssemble` output) and caller-owned when libwebp reads it.
 @c struct WebPData {
@@ -41,29 +37,10 @@ const WEBP_MUX_OK: c_int = 1;
     size: usize = 0,
 }
 
-/// `struct WebPChunkIterator` — cursor into a VP8X chunk list. Only `chunk`
-/// is read; `pad`/`private_` are libwebp-internal bookkeeping that
-/// `WebPDemuxReleaseChunkIterator` walks. `chunk.bytes` is a borrowed view
-/// INTO the original input buffer — dupe it out before `WebPDemuxDelete`.
-@c struct WebPChunkIterator {
-    chunk_num: c_int,
-    num_chunks: c_int,
-    chunk: WebPData,
-    pad: [6]u32,
-    private_: *!?,
-}
-
-@opaque struct WebPDemuxer {}
 @opaque struct WebPMux {}
 
-// `WebPDemux()` and `WebPMuxNew()` are `static inline` in the headers and
-// just forward to these version-checked entry points with the ABI constant.
-extern fn WebPDemuxInternal(data: *const WebPData, allow_partial: c_int, state: (*c_int)?, version: c_int): (*WebPDemuxer)? ;
-extern fn WebPDemuxDelete(dmux: (*WebPDemuxer)?) ;
-extern fn WebPDemuxGetI(dmux: *const WebPDemuxer, feature: c_int): u32 ;
-extern fn WebPDemuxGetChunk(dmux: *const WebPDemuxer, fourcc: [*]const u8, chunk_number: c_int, iter: *WebPChunkIterator): c_int ;
-extern fn WebPDemuxReleaseChunkIterator(iter: *WebPChunkIterator) ;
-
+// `WebPMuxNew()` is `static inline` in the header and just forwards to this
+// version-checked entry point with the ABI constant.
 extern fn WebPNewInternal(version: c_int): (*WebPMux)? ;
 extern fn WebPMuxDelete(mux: (*WebPMux)?) ;
 extern fn WebPMuxSetImage(mux: *WebPMux, bitstream: *const WebPData, copy_data: c_int): c_int ;
@@ -71,12 +48,69 @@ extern fn WebPMuxSetChunk(mux: *WebPMux, fourcc: [*]const u8, chunk_data: *const
 extern fn WebPMuxAssemble(mux: *WebPMux, assembled_data: *WebPData): c_int ;
 
 struct WebPFreeGuard { ptr: *!? = null, ~init() { if (p := _.ptr) WebPFree(p); } }
-struct WebPDemuxGuard { ptr: (*WebPDemuxer)? = null, ~init() { if (p := _.ptr) WebPDemuxDelete(p); } }
 struct WebPMuxGuard { ptr: (*WebPMux)? = null, ~init() { if (p := _.ptr) WebPMuxDelete(p); } }
-struct ChunkIterGuard {
-    iter: WebPChunkIterator = std.mem.zeroes(WebPChunkIterator),
-    active: bool = false,
-    ~init() { if (_.active) WebPDemuxReleaseChunkIterator(&_.iter); }
+
+fn readU32LE(b: []const u8): u32 {
+    return @as(u32, b[0]) | (@as(u32, b[1]) << 8) | (@as(u32, b[2]) << 16) | (@as(u32, b[3]) << 24);
+}
+
+fn tagEq(b: []const u8, tag: *const [4]u8): bool {
+    return b[0] == tag[0] && b[1] == tag[1] && b[2] == tag[2] && b[3] == tag[3];
+}
+
+/// Validates RIFF container bounds for chunks up to the image chunk.
+/// Allows a lone VP8X chunk whose header fits inside the RIFF chunk.
+pub fn validateRiffChunks(bytes: []const u8): bool {
+    if (bytes.len < 12) return true;
+    if (!tagEq(bytes[0..4], "RIFF") || !tagEq(bytes[8..12], "WEBP")) return false;
+    const riff_end: u64 = 8 + @as(u64, readU32LE(bytes[4..8]));
+    let pos: u64 = 12;
+    let saw_vp8x = false;
+    while (pos + 8 <= @as(u64, bytes.len)) {
+        const upos: usize = @intCast(pos);
+        const is_vp8x = pos == 12 && tagEq(bytes[upos .. upos + 4], "VP8X");
+        const chunk_len: u64 = @as(u64, readU32LE(bytes[upos + 4 .. upos + 8]));
+        const next_pos: u64 = pos + 8 + chunk_len + (chunk_len & 1);
+        if (is_vp8x && chunk_len == 10) {
+            if (pos + 8 > riff_end) return false;
+            saw_vp8x = true;
+            pos = next_pos;
+            continue;
+        }
+        const is_image = tagEq(bytes[upos .. upos + 4], "VP8 ") || tagEq(bytes[upos .. upos + 4], "VP8L");
+        if (pos == 12 && !is_vp8x && !is_image) return true;
+        if (next_pos > riff_end) return false;
+        if (is_image) return true;
+        if (!saw_vp8x) return false;
+        pos = next_pos;
+    }
+    return true;
+}
+
+fn extractIccProfile(bytes: []const u8): codecs.Error!([]u8)? {
+    if (bytes.len < 30 || !tagEq(bytes[0..4], "RIFF") || !tagEq(bytes[8..12], "WEBP")) return null;
+    if (!tagEq(bytes[12..16], "VP8X") || readU32LE(bytes[16..20]) != 10) return null;
+    if ((bytes[20] & ICCP_FLAG) == 0) return null;
+    const riff_end: u64 = @min(@as(u64, bytes.len), 8 + @as(u64, readU32LE(bytes[4..8])));
+    let pos: u64 = 30;
+    while (pos + 8 <= riff_end) {
+        const upos: usize = @intCast(pos);
+        const chunk_len: u64 = @as(u64, readU32LE(bytes[upos + 4 .. upos + 8]));
+        const payload_start: u64 = pos + 8;
+        const payload_end: u64 = payload_start + chunk_len;
+        if (payload_end > riff_end) return null;
+        if (tagEq(bytes[upos .. upos + 4], "ICCP")) {
+            if (chunk_len == 0) return null;
+            const ps: usize = @intCast(payload_start);
+            const pe: usize = @intCast(payload_end);
+            let icc_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, pe - ps)?;
+            errdefer icc_list.deinit();
+            icc_list.appendSliceAssumeCapacity(bytes[ps..pe]);
+            return icc_list.toOwnedSlice()?;
+        }
+        pos = payload_end + (chunk_len & 1);
+    }
+    return null;
 }
 
 pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
@@ -85,6 +119,7 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
     // Header-only probe first so the pixel guard fires before libwebp
     // allocates the full canvas internally. WebPGetInfo can hand back
     // non-positive on a malformed header; reject before @intCast traps.
+    if (!validateRiffChunks(bytes)) return error.DecodeFailed;
     if (WebPGetInfo(bytes.ptr, bytes.len, &cw, &ch) == 0 || cw <= 0 || ch <= 0)
         return error.DecodeFailed;
     const w: u32 = @intCast(cw);
@@ -106,30 +141,7 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
     errdefer out_list.deinit();
     out_list.appendSliceAssumeCapacity(unsafe { ptr[0..len] });
 
-    const icc: ([]u8)? = icc_blk: {
-        // Snapshot `bytes` so concurrent JS writes to a borrowed ArrayBuffer
-        // cannot race with libwebp's two-pass ChunkCount/GetChunk demux walk.
-        let demux_buf = std.array_list.Managed(u8).initCapacity(bun.default_allocator, bytes.len)?;
-        defer demux_buf.deinit();
-        demux_buf.appendSliceAssumeCapacity(bytes);
-        const data: WebPData = { bytes: demux_buf.items.ptr, size: demux_buf.items.len };
-        let dmux_val = WebPDemuxInternal(&data, 0, null, WEBP_DEMUX_ABI_VERSION);
-        if (dmux_val == null) break :icc_blk null;
-        const dmux = dmux_val.?;
-        const dmux_guard = WebPDemuxGuard{ ptr: dmux };
-        if ((WebPDemuxGetI(dmux, WEBP_FF_FORMAT_FLAGS) & ICCP_FLAG) == 0) break :icc_blk null;
-        let iter_guard = ChunkIterGuard{};
-        if (WebPDemuxGetChunk(dmux, "ICCP", 1, &iter_guard.iter) == 0) break :icc_blk null;
-        iter_guard.active = true;
-        if (iter_guard.iter.chunk.size == 0) break :icc_blk null;
-        if (p := iter_guard.iter.chunk.bytes) {
-            let icc_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, iter_guard.iter.chunk.size)?;
-            errdefer icc_list.deinit();
-            icc_list.appendSliceAssumeCapacity(unsafe { p[0..iter_guard.iter.chunk.size] });
-            break :icc_blk icc_list.toOwnedSlice()?;
-        }
-        break :icc_blk null;
-    };
+    const icc = extractIccProfile(bytes)?;
     return { rgba: out_list.toOwnedSlice()?, width: w, height: h, icc_profile: icc };
 }
 

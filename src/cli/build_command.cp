@@ -149,16 +149,17 @@ pub struct BuildCommand {
                 Global.exit(1);
                 return;
             }
-            // Minimal end-to-end runtime round-trip against Bun__AOT__compile
-            let wire_bytes: [344]u8 = undefined;
-            @memset(wire_bytes[0..], 0);
-            std.mem.writeInt(u32, wire_bytes[0..4], 0x5249_5442, .little);
-            std.mem.writeInt(u64, wire_bytes[4..12], 0x06077cc1f3cffd85, .little);
-            std.mem.writeInt(u32, wire_bytes[12..16], 344, .little);
+            // Minimal 1-module / 1-function / 1-entry wire program round-trip against Bun__AOT__compile
+            const wire_bytes = aot_smoke_wire.buildMinimalProgram(ctx.allocator) catch {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> AOT minimal wire program build failed", {});
+                Global.exit(1);
+                return;
+            };
+            defer ctx.allocator.free(wire_bytes);
 
             let opts = aot_engine.defaultRecord();
-            let res = aot_engine.compileProgram(ctx.allocator, wire_bytes[0..], &opts, "") catch {
-                Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", []);
+            let res = aot_engine.compileProgram(ctx.allocator, wire_bytes, &opts, "") catch {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", {});
                 Global.exit(1);
                 return;
             };
@@ -167,11 +168,58 @@ pub struct BuildCommand {
                 img_len = img.len;
             }
             const diag_len = res.userDiagnosticsBytes().len;
-            const err_len = res.internalErrorsBytes().len;
+            const err_bytes = res.internalErrorsBytes();
+            const text_bytes = res.sectionBytes(.Text);
             Output.prettyErrorln(
-                "aot round-trip ok: image={d}B user_diags={d}B internal_errs={d}B",
-                [img_len, diag_len, err_len],
+                "aot round-trip ok: wire={d}B image={d}B user_diags={d}B internal_errs={d}B text={d}B",
+                .{ wire_bytes.len, img_len, diag_len, err_bytes.len, text_bytes.len },
             );
+            if (err_bytes.len > 0 || img_len == 0) {
+                let off: usize = 0;
+                let rec_idx: usize = 0;
+                while (off + 44 <= err_bytes.len) : (off += 44) {
+                    const kind = std.mem.readInt(u32, err_bytes[off..][0..4], .little);
+                    const func_id = std.mem.readInt(u32, err_bytes[off + 4 ..][0..4], .little);
+                    const blk_id = std.mem.readInt(u32, err_bytes[off + 8 ..][0..4], .little);
+                    const val_id = std.mem.readInt(u32, err_bytes[off + 12 ..][0..4], .little);
+                    const layout_id = std.mem.readInt(u32, err_bytes[off + 16 ..][0..4], .little);
+                    const limit_id = std.mem.readInt(u32, err_bytes[off + 20 ..][0..4], .little);
+                    const count = std.mem.readInt(u32, err_bytes[off + 24 ..][0..4], .little);
+                    const loc_mod = std.mem.readInt(u32, err_bytes[off + 28 ..][0..4], .little);
+                    const loc_pos = std.mem.readInt(u32, err_bytes[off + 32 ..][0..4], .little);
+                    const msg_off = std.mem.readInt(u32, err_bytes[off + 36 ..][0..4], .little);
+                    const msg_len = std.mem.readInt(u32, err_bytes[off + 40 ..][0..4], .little);
+                    const msg_start = @as(usize, msg_off);
+                    const msg_end = msg_start +| @as(usize, msg_len);
+                    const msg_text = if (msg_end <= text_bytes.len) text_bytes[msg_start..msg_end] else "";
+                    Output.prettyErrorln(
+                        "aot internal_err[{d}]: kind={d} fn={d} blk={d} val={d} layout={d} limit={d} count={d} loc=({d},{d}) msg=\"{s}\"",
+                        .{ rec_idx, kind, func_id, blk_id, val_id, layout_id, limit_id, count, loc_mod, loc_pos, msg_text },
+                    );
+                    rec_idx += 1;
+                }
+                if (err_bytes.len > 0) {
+                    const dump_len = @min(err_bytes.len, @as(usize, 128));
+                    let hex_buf: [256]u8 = undefined;
+                    let asc_buf: [128]u8 = undefined;
+                    const hex_chars = "0123456789abcdef";
+                    let i: usize = 0;
+                    while (i < dump_len) : (i += 1) {
+                        const b = err_bytes[i];
+                        hex_buf[i * 2] = hex_chars[b >> 4];
+                        hex_buf[i * 2 + 1] = hex_chars[b & 0x0F];
+                        asc_buf[i] = if (b >= 32 && b < 127) b else '.';
+                    }
+                    Output.prettyErrorln(
+                        "aot internal_errs hex[{d}]: {s} | ascii: {s}",
+                        .{ dump_len, hex_buf[0 .. dump_len * 2], asc_buf[0..dump_len] },
+                    );
+                }
+                if (text_bytes.len > 0) {
+                    const tlen = @min(text_bytes.len, @as(usize, 512));
+                    Output.prettyErrorln("aot text[{d}]: {s}", .{ tlen, text_bytes[0..tlen] });
+                }
+            }
             res.~init();
             Global.exit(0);
             return;
@@ -901,6 +949,7 @@ type string = []const u8;
 
 import MetafileBuilder from "../bundler/linker_context/MetafileBuilder.zig";
 import aot_engine from "../aot/engine.cp";
+import aot_smoke_wire from "../aot/smoke_wire.cp";
 import fs from "../resolver/fs.zig";
 import options from "../bundler/options.zig";
 import resolve_path from "../paths/resolve_path.zig";
