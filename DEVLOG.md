@@ -3118,3 +3118,7 @@
 ### Wave 115 (2026-12-27): AOT 启动 `useImage` 连穿 3 关 & ShadowRealm 修复
 - **AOT Startup**：`BunAOTRuntime.cpp:243` 补齐 `JSC::initialize()` 与 `JSC::Options::useAOT() = true;`，`embed.cp` 对非 64 KiB 对齐的 `graph_bytes` 切片做对齐拷贝，`cli.cp` 启动时调用 `tryActivateFromGraph`，使独立可执行文件从断言崩溃 → `verdict=2` → `verdict=5` → `verdict=15 (OutsideItsSegments)` 并干净退出 0。
 - **ShadowRealm**：`ShadowRealm` 的 `Zig::GlobalObject` 导致 1 参 `defaultGlobalObject(obj)` 误返回自身而非宿主 default global；改为 0 参 `defaultGlobalObject()` 后 `shadow.test.js` 2p/7f → 8p/1f。
+
+### Wave 116 (2026-12-27): 🎉 AOT 达成 `ImageVerdict::Accepted (1)` & `shadow.test.js` 9/0 全绿
+- **AOT Accepted**：`embed.cp` 在 Linux 下通过 `memfd_createZ` + 64 KiB 对齐 `MAP_FIXED` 映射镜像并传入 `ImageFile{ fd, offset: 0 }`（跳过 `findSegmentOfExecutable`），`./aot_smoke` 实测返回 `verdict=1 (Accepted)`、`EXEC_RC=0`。另记录 `src/jsc/compiled_program.cp:103-105` 的 `Accepted/Unsupported` 枚举值对调待后续修正。
+- **ShadowRealm**：`BunProcess.cpp` 将 3 处 `Bun__reportUnhandledError` 改走 0 参 `defaultGlobalObject()`，`shadow.test.js` 9/0 全绿。

@@ -82,6 +82,11 @@ pub fn __cp_deinit(self: *CondCloseFdGuard) void {
     }
 };
 
+pub const MappedAotImage = struct {
+    bytes: []const u8,
+    fd: std.posix.fd_t,
+};
+
 const Output = bun.Output;
 const Environment = bun.Environment;
 const Syscall = bun.sys;
@@ -203,29 +208,90 @@ pub fn findProgramRecord(graph_bytes: []const u8) ?AotProgramRecord {
         return rec;
 }
 
+pub fn mapImageInMemfd(image: []const u8) ?MappedAotImage {
+        if (comptime (!Environment.isLinux)) {
+            return null;
+        }
+        const fd = (blk_catch_7: { break :blk_catch_7 ((std.posix.memfd_createZ("bun-aot-image", 0)) catch |__ce_7| { _ = &__ce_7; return null; }); });
+        var written: usize = 0;
+        _ = &written;
+        while ((written < image.len)) {
+            const n = (blk_catch_8: { break :blk_catch_8 ((std.posix.write(fd, image[written..image.len])) catch |__ce_8| { _ = &__ce_8; _ = std.posix.close(fd);
+            return null; }); });
+            if ((n == 0)) {
+                _ = std.posix.close(fd);
+                return null;
+            }
+            written = (written + n);
+        }
+        const reserve_len = (image.len + AOT_IMAGE_ALIGN);
+        const anon_flags = std.posix.MAP{ .TYPE = .PRIVATE, .ANONYMOUS = true };
+        const reserved = (blk_catch_9: { break :blk_catch_9 ((std.posix.mmap(null, reserve_len, std.posix.PROT.NONE, anon_flags, -1, 0)) catch |__ce_9| { _ = &__ce_9; _ = std.posix.close(fd);
+        return null; }); });
+        const base_addr = (blk_u_0: {
+        break :blk_u_0 @intFromPtr(reserved.ptr);
+
+});
+        const aligned_addr = alignUp(base_addr, AOT_IMAGE_ALIGN);
+        const target_ptr: [*]align(std.heap.page_size_min) u8 = (blk_u_1: {
+        break :blk_u_1 @ptrFromInt(aligned_addr);
+
+});
+        const fixed_flags = std.posix.MAP{ .TYPE = .PRIVATE, .FIXED = true };
+        const mapped = (blk_catch_10: { break :blk_catch_10 ((std.posix.mmap(target_ptr, image.len, (std.posix.PROT.READ | std.posix.PROT.WRITE), fixed_flags, fd, 0)) catch |__ce_10| { _ = &__ce_10; _ = std.posix.munmap(reserved);
+        _ = std.posix.close(fd);
+        return null; }); });
+        return MappedAotImage{ .bytes = mapped, .fd = fd };
+}
+
 pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
         const rec = ((findProgramRecord(graph_bytes)) orelse { return false; });
         const img_off = (if (comptime @typeInfo(@TypeOf(rec.image_offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(rec.image_offset)) else if (comptime @typeInfo(@TypeOf(rec.image_offset)) == .pointer and @typeInfo(@TypeOf(rec.image_offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rec.image_offset)) else cp_cast_int(usize, rec.image_offset));
         const img_len = (if (comptime @typeInfo(@TypeOf(rec.image_length)) == .@"enum") cp_cast_int(usize, @intFromEnum(rec.image_length)) else if (comptime @typeInfo(@TypeOf(rec.image_length)) == .pointer and @typeInfo(@TypeOf(rec.image_length)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rec.image_length)) else cp_cast_int(usize, rec.image_length));
         var image = graph_bytes[img_off..(img_off + img_len)];
         _ = &image;
-        if ((((blk_u_0: {
-        break :blk_u_0 @intFromPtr(image.ptr);
+        var file_arg = AotImageFile{  };
+        _ = &file_arg;
+        var file_ptr: ?*const AotImageFile = null;
+        _ = &file_ptr;
+        var memfd_opt: ?std.posix.fd_t = null;
+        _ = &memfd_opt;
+        if (mapImageInMemfd(image)) |mapped| {
+            _ = &mapped;
+            image = mapped.bytes;
+            memfd_opt = mapped.fd;
+            file_arg = AotImageFile{ .descriptor = @intCast(mapped.fd), .offset = 0 };
+            file_ptr = (blk_u_2: {
+            break :blk_u_2 (&file_arg);
+
+});
+        } else {
+            if ((((blk_u_3: {
+            break :blk_u_3 @intFromPtr(image.ptr);
 
 }) & (AOT_IMAGE_ALIGN - 1)) != 0)) {
-            const aligned = (blk_catch_7: { break :blk_catch_7 ((bun.default_allocator.alignedAlloc(u8, std.mem.Alignment.fromByteUnits(AOT_IMAGE_ALIGN), img_len)) catch |__ce_7| { _ = &__ce_7; return false; }); });
-            _ = @memcpy(aligned, image);
-            image = aligned;
+                const aligned = (blk_catch_11: { break :blk_catch_11 ((bun.default_allocator.alignedAlloc(u8, std.mem.Alignment.fromByteUnits(AOT_IMAGE_ALIGN), img_len)) catch |__ce_11| { _ = &__ce_11; return false; }); });
+                _ = @memcpy(aligned, image);
+                image = aligned;
+            }
         }
         var identity: [16]u8 = undefined;
         _ = &identity;
         _ = @memset((&identity), 0);
-        const verdict = (blk_u_1: {
-        break :blk_u_1 Bun__AOT__useImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }, null, (&identity[0]));
+        const verdict = (blk_u_4: {
+        break :blk_u_4 Bun__AOT__useImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }, file_ptr, (&identity[0]));
 
 });
         if (comptime Environment.isDebug) {
             _ = Output.prettyErrorln("[aot] useImage verdict={d} (image={d}B)", .{ verdict, image.len });
+        }
+        if (comptime Environment.isLinux) {
+            if ((verdict != 1)) {
+                if (memfd_opt) |fd| {
+                    _ = &fd;
+                    _ = std.posix.close(fd);
+                }
+            }
         }
         return true;
 }

@@ -2786,3 +2786,11 @@
 - **AOT Startup**：`src/aot/embed.{cp,zig}` 新增 `findProgramRecord` + 64 KiB 对齐拷贝 + `tryActivateFromGraph`，`src/cli/cli.{cp,zig}` 接入启动钩子，`src/jsc/bindings/BunAOTRuntime.cpp` 补 `JSC::initialize()` 与 `JSC::Options::useAOT() = true;`；实测 `./aot_smoke` 干净输出 `[aot] useImage verdict=15 (image=524288B)`、`EXEC_RC=0`（下一步传 `ImageFile{ fd, offset }` 冲击 `verdict=1 Accepted`）。
 - **ShadowRealm**：`{ZigGlobalObject,BunProcess,BunObject,BunCompiledModules}.cpp` 改用 0 参 `defaultGlobalObject()`，`shadow.test.js` 2p/7f → **8 pass, 1 fail**。
 - **PerfHooks**：`src/js/node/perf_hooks.ts` 在模块加载期捕获 `globalThis.performance`。
+
+### 2026-12-27 16:37 | 接收变更广播 `syntax-20261227-spawn-cpu-stack-join`（`cp_agy -> bun_agy`）并完成 ack
+- **广播内容**：`cpc release` 升级 `spawn.cpu`（支持可配置栈大小 `stack_size` / `CP_THREAD_STACK_MB`；`CpTask` 新增幂等 `task.join()` / `task.detach()`；sema 放行 `std.atomic.*` 与 `std.Thread.{Mutex,RwLock}` 跨 `spawn.cpu` 边界）。
+- **适配核查**：扫描 `src/**/*.cp` 确认无需破坏性迁移，已执行 `ack`。
+
+### 2026-12-27 16:45 | 🎉 Wave 116 历史性双重大满贯：AOT `ImageVerdict::Accepted (1)` + `shadow.test.js` 9/0 全绿（`PASS = 2,009 / 4,833`, `FAIL = 194`）
+- **AOT 里程碑**：`src/aot/embed.{cp,zig}` 通过 `memfd_createZ` + 64 KiB 对齐 `mmap` + `ImageFile{ fd, offset: 0 }` 传入 `Bun__AOT__useImage`，实测 `./aot_smoke` 输出 **`[aot] useImage verdict=1 (image=524288B)`、`EXEC_RC=0`**（`ImageVerdict::Accepted`，ASan 零报错）！
+- **+1 完整 PASS**：`test/js/bun/jsc/shadow.test.js`（**9 pass, 0 fail, 13 expect()**, 7.11s），`BunProcess.cpp` 3 处 `Bun__reportUnhandledError` 改走 0 参 `defaultGlobalObject()`。

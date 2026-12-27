@@ -189,15 +189,77 @@ pub fn findProgramRecord(graph_bytes: []const u8): AotProgramRecord? {
     return rec;
 }
 
-/// Zero-panic startup hook: if `graph_bytes` carries an embedded AOT image, pass it to
-/// `Bun__AOT__useImage` with `file_or_null = null` and a zeroed 16-byte identity.
+struct MappedAotImage {
+    bytes: []const u8,
+    fd: std.posix.fd_t,
+}
+
+fn mapImageInMemfd(image: []const u8): MappedAotImage? {
+    if (comptime !Environment.isLinux) return null;
+    const fd = std.posix.memfd_createZ("bun-aot-image", 0) catch return null;
+    let written: usize = 0;
+    while (written < image.len) {
+        const n = std.posix.write(fd, image[written..image.len]) catch {
+            std.posix.close(fd);
+            return null;
+        };
+        if (n == 0) {
+            std.posix.close(fd);
+            return null;
+        }
+        written += n;
+    }
+    const reserve_len = image.len + AOT_IMAGE_ALIGN;
+    const anon_flags = std.posix.MAP{ .TYPE = .PRIVATE, .ANONYMOUS = true };
+    const reserved = std.posix.mmap(
+        null,
+        reserve_len,
+        std.posix.PROT.NONE,
+        anon_flags,
+        -1,
+        0,
+    ) catch {
+        std.posix.close(fd);
+        return null;
+    };
+    const base_addr = unsafe { @intFromPtr(reserved.ptr) };
+    const aligned_addr = alignUp(base_addr, AOT_IMAGE_ALIGN);
+    const target_ptr: [*]align(std.heap.page_size_min) u8 = unsafe { @ptrFromInt(aligned_addr) };
+    const fixed_flags = std.posix.MAP{ .TYPE = .PRIVATE, .FIXED = true };
+    const mapped = std.posix.mmap(
+        target_ptr,
+        image.len,
+        std.posix.PROT.READ | std.posix.PROT.WRITE,
+        fixed_flags,
+        fd,
+        0,
+    ) catch {
+        std.posix.munmap(reserved);
+        std.posix.close(fd);
+        return null;
+    };
+    return MappedAotImage{ bytes: mapped, fd: fd };
+}
+
+/// Zero-panic startup hook: if `graph_bytes` carries an embedded AOT image, map it
+/// into a 64 KiB-aligned memfd (on Linux) and pass it with `ImageFile{ descriptor, 0 }`
+/// to `Bun__AOT__useImage` so the engine does not require the bytes to reside in an
+/// executable `PT_LOAD` segment.
 /// Returns `true` when an `AotProgramRecord` was found and `Bun__AOT__useImage` was called.
 pub fn tryActivateFromGraph(graph_bytes: []const u8): bool {
     const rec = findProgramRecord(graph_bytes) ?? return false;
     const img_off = usize(rec.image_offset);
     const img_len = usize(rec.image_length);
     let image = graph_bytes[img_off .. img_off + img_len];
-    if ((unsafe { @intFromPtr(image.ptr) } & (AOT_IMAGE_ALIGN - 1)) != 0) {
+    let file_arg = AotImageFile{};
+    let file_ptr: (*const AotImageFile!)? = null;
+    let memfd_opt: std.posix.fd_t? = null;
+    if (mapped := mapImageInMemfd(image)) {
+        image = mapped.bytes;
+        memfd_opt = mapped.fd;
+        file_arg = AotImageFile{ descriptor: @intCast(mapped.fd), offset: 0 };
+        file_ptr = unsafe { &file_arg };
+    } else if ((unsafe { @intFromPtr(image.ptr) } & (AOT_IMAGE_ALIGN - 1)) != 0) {
         const aligned = bun.default_allocator.alignedAlloc(
             u8,
             std.mem.Alignment.fromByteUnits(AOT_IMAGE_ALIGN),
@@ -211,12 +273,19 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8): bool {
     const verdict = unsafe {
         Bun__AOT__useImage(
             AotFfiSlice{ ptr: image.ptr, len: image.len },
-            null,
+            file_ptr,
             &identity[0],
         )
     };
     if (comptime Environment.isDebug) {
         Output.prettyErrorln("[aot] useImage verdict={d} (image={d}B)", .{ verdict, image.len });
+    }
+    if (comptime Environment.isLinux) {
+        if (verdict != 1) {
+            if (fd := memfd_opt) {
+                std.posix.close(fd);
+            }
+        }
     }
     return true;
 }

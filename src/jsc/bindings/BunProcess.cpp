@@ -4590,7 +4590,9 @@ static JSValue constructMemoryUsage(VM& vm, JSObject* processObject)
 JSC_DEFINE_HOST_FUNCTION(jsFunctionReportUncaughtException, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
     JSValue arg0 = callFrame->argument(0);
-    Bun__reportUnhandledError(globalObject, JSValue::encode(arg0));
+    // Route ShadowRealm/non-default realms through the host defaultGlobalObject
+    // so uncaughtException reaches host process listeners (matching promiseRejectionTracker).
+    Bun__reportUnhandledError(defaultGlobalObject(), JSValue::encode(arg0));
     return JSValue::encode(jsUndefined());
 }
 
@@ -4611,7 +4613,7 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionCallNextTickCallback, (JSC::JSGlobalObject * 
                 JSValue elem = array->getIndex(globalObject, i);
                 if (JSC::Exception* exception = scope.exception()) [[unlikely]] {
                     (void)scope.tryClearException();
-                    Bun__reportUnhandledError(globalObject, JSValue::encode(exception));
+                    Bun__reportUnhandledError(defaultGlobalObject(), JSValue::encode(exception));
                     RELEASE_AND_RETURN(scope, JSValue::encode(jsUndefined()));
                 }
                 args.append(elem);
@@ -4623,7 +4625,7 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionCallNextTickCallback, (JSC::JSGlobalObject * 
     JSC::profiledCall(globalObject, ProfilingReason::API, callback, callData, jsUndefined(), args);
     if (JSC::Exception* exception = scope.exception()) [[unlikely]] {
         (void)scope.tryClearException();
-        Bun__reportUnhandledError(globalObject, JSValue::encode(exception));
+        Bun__reportUnhandledError(defaultGlobalObject(), JSValue::encode(exception));
     }
 
     RELEASE_AND_RETURN(scope, JSValue::encode(jsUndefined()));

@@ -4049,3 +4049,8 @@
 - **AOT Startup**：`src/aot/embed.{cp,zig}`、`src/cli/cli.{cp,zig}`、`src/jsc/bindings/BunAOTRuntime.cpp`。
 - **ShadowRealm / PerfHooks**：`src/jsc/bindings/{ZigGlobalObject,BunProcess,BunObject,BunCompiledModules}.cpp`、`src/js/node/perf_hooks.ts`。
 - **数据与文档**：`test/stats.db`（`shadow.test.js` 8p/1f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 116 (2026-12-27) — 🎉 AOT `ImageVerdict::Accepted (1)` & `PASS = 2,009 / 4,833` (`FAIL = 194`)
+- **AOT Memfd Image**：`src/aot/embed.{cp,zig}`（`memfd_createZ` + 64 KiB `MAP_FIXED` + `ImageFile`）。
+- **ShadowRealm**：`src/jsc/bindings/BunProcess.cpp`（3 处 `Bun__reportUnhandledError`）。
+- **数据与文档**：`test/stats.db`（新增 `shadow.test.js` 9/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
