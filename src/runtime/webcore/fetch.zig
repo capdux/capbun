@@ -1360,30 +1360,35 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             }
             if (try obj.get(globalThis, "unix")) |socket_path| {
                 _ = &socket_path;
-                if ((socket_path.isString() and (try socket_path.getLength(globalThis) > 0))) {
-                    var raw_slice = try socket_path.toSliceCloneWithAllocator(globalThis, allocator);
-                    _ = &raw_slice;
-                    const raw = raw_slice.slice();
-                    if ((((raw.len > 0) and (raw[0] != 0)) and (!std.fs.path.isAbsolute(raw)))) {
-                        defer {
-                        _ = raw_slice.deinit();
-                        }
-                        var cwd_buf: bun.PathBuffer = undefined;
-                        _ = &cwd_buf;
-                        const cwd = (blk_catch_29: { break :blk_catch_29 ((bun.getcwd((&cwd_buf))) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve unix socket path"); }); });
-                        var path_buf: bun.PathBuffer = undefined;
-                        _ = &path_buf;
-                        var parts: [1][]const u8 = [1][]const u8{ raw };
-                        _ = &parts;
-                        const resolved = bun.path.joinAbsStringBuf(cwd, (&path_buf), (&parts), .auto);
-                        unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_19: {
-                        break :blk_u_19 allocator.dupe(u8, resolved);
+                if ((!socket_path.isUndefinedOrNull())) {
+                    if ((!socket_path.isString())) {
+                        return globalThis.ERR(.INVALID_ARG_TYPE, "fetch: 'unix' must be a string", .{}).throw();
+                    }
+                    if ((try socket_path.getLength(globalThis) > 0)) {
+                        var raw_slice = try socket_path.toSliceCloneWithAllocator(globalThis, allocator);
+                        _ = &raw_slice;
+                        const raw = raw_slice.slice();
+                        if ((((raw.len > 0) and (raw[0] != 0)) and (!std.fs.path.isAbsolute(raw)))) {
+                            defer {
+                            _ = raw_slice.deinit();
+                            }
+                            var cwd_buf: bun.PathBuffer = undefined;
+                            _ = &cwd_buf;
+                            const cwd = (blk_catch_29: { break :blk_catch_29 ((bun.getcwd((&cwd_buf))) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to resolve unix socket path"); }); });
+                            var path_buf: bun.PathBuffer = undefined;
+                            _ = &path_buf;
+                            var parts: [1][]const u8 = [1][]const u8{ raw };
+                            _ = &parts;
+                            const resolved = bun.path.joinAbsStringBuf(cwd, (&path_buf), (&parts), .auto);
+                            unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_19: {
+                            break :blk_u_19 allocator.dupe(u8, resolved);
 
 })));
-                    } else {
-                        unix_socket_path = raw_slice;
+                        } else {
+                            unix_socket_path = raw_slice;
+                        }
+                        break;
                     }
-                    break;
                 }
             }
             if (globalThis.hasException()) {

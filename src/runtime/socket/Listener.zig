@@ -977,7 +977,8 @@ const hostz = dupeZManaged(host.host);
         }
 },
 .unix => |u| {
-if ((std.mem.indexOfScalar(u8, u, 0) != null)) {
+const is_abstract_linux = ((Environment.isLinux and (u.len > 0)) and (u[0] == 0));
+        if (((!is_abstract_linux) and (std.mem.indexOfScalar(u8, u, 0) != null))) {
             errno = @intFromEnum(bun.sys.SystemErrno.EINVAL);
         } else {
             const pathz = dupeZManaged(u);

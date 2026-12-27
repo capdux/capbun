@@ -1293,8 +1293,6 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         if (_.state.original_request_body == .stream) {
             _.flags.is_streaming_request_body = false;
         }
-        _.unix_socket_path.deinit();
-        _.unix_socket_path = jsc.ZigString.Slice.empty;
         let request_body: HTTPRequestBody = .{ .bytes = "" };
         if (_.state.flags.resend_request_body_on_redirect) {
             switch (_.state.original_request_body) {
@@ -1324,6 +1322,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         if (_.state.flags.clear_hostname_on_redirect) {
             _.state.flags.clear_hostname_on_redirect = false;
             _.hostname = null;
+            _.unix_socket_path.deinit();
+            _.unix_socket_path = jsc.ZigString.Slice.empty;
         }
         if (_.remaining_redirect_count == 0) {
             _.fail(error.TooManyRedirects);
@@ -2889,8 +2889,6 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             } else {
                 NewHTTPContext(is_ssl).closeSocket(socket);
             }
-            _.unix_socket_path.deinit();
-            _.unix_socket_path = jsc.ZigString.Slice.empty;
             _.connected_url = bun.URL{};
             if (_.prev_redirect.len > 0) {
                 bun.default_allocator.free(_.prev_redirect);
@@ -2901,6 +2899,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             if (_.state.flags.clear_hostname_on_redirect) {
                 _.state.flags.clear_hostname_on_redirect = false;
                 _.hostname = null;
+                _.unix_socket_path.deinit();
+                _.unix_socket_path = jsc.ZigString.Slice.empty;
             }
 
             if (_.remaining_redirect_count == 0) {

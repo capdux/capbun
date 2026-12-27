@@ -511,7 +511,8 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
             if (maybe_ls != null) connection.host.port = @intCast(maybe_ls.?.getLocalPort());
         },
         .unix => |u| {
-            if (std.mem.indexOfScalar(u8, u, 0) != null) {
+            const is_abstract_linux = Environment.isLinux && u.len > 0 && u[0] == 0;
+            if (!is_abstract_linux && std.mem.indexOfScalar(u8, u, 0) != null) {
                 errno = @intFromEnum(bun.sys.SystemErrno.EINVAL);
             } else {
                 const pathz = dupeZManaged(u);

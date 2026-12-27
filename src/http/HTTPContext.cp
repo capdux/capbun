@@ -58,6 +58,7 @@ pub struct _PooledSocket<const ssl: bool> {
     park_seq: u64 = 0,
     pool_id: u64 = 0,
     idle_timeout_seconds: u32 = 0,
+    parked_at_ns: u64 = 0,
 
     fn isTunnel(): bool {
         return _.proxy_tunnel != null;
@@ -79,6 +80,7 @@ pub struct _PooledUnixSocket<const ssl: bool> {
     park_seq: u64 = 0,
     pool_id: u64 = 0,
     idle_timeout_seconds: u32 = 0,
+    parked_at_ns: u64 = 0,
 }
 
 pub struct _ExistingSocket<const ssl: bool> {
@@ -356,6 +358,10 @@ pub struct _Handler<const ssl: bool> {
             HTTPContext(ssl).markSocketAsDead(socket);
             session.onTimeout();
         }
+        if (tagged.is(_PooledSocket(ssl)) || tagged.is(_PooledUnixSocket(ssl))) {
+            HTTPContext(ssl).closeSocket(socket);
+            return;
+        }
 
         HTTPContext(ssl).terminateSocket(socket);
     }
@@ -613,6 +619,14 @@ export class HTTPContext<const ssl: bool> {
                     continue;
                 }
 
+                if (socket.idle_timeout_seconds > 0) {
+                    const elapsed_ns = bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns;
+                    if (elapsed_ns >= @as(u64, socket.idle_timeout_seconds) * std.time.ns_per_s) {
+                        @This().closeSocket(http_socket);
+                        continue;
+                    }
+                }
+
                 if (*s := socket.ssl_config) s.deinit();
                 socket.ssl_config = null;
                 let tunnel: (*ProxyTunnel)? = if (socket.proxy_tunnel != null) socket.proxy_tunnel.?.leak() else null;
@@ -666,7 +680,9 @@ export class HTTPContext<const ssl: bool> {
             }
 
             const http_socket = socket.http_socket;
-            if (http_socket.isClosed() || http_socket.isShutdown() || http_socket.getError() != 0) {
+            const is_expired = socket.idle_timeout_seconds > 0 &&
+                (bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns) >= @as(u64, socket.idle_timeout_seconds) * std.time.ns_per_s;
+            if (is_expired || http_socket.isClosed() || http_socket.isShutdown() || http_socket.getError() != 0) {
                 if (*s := socket.ssl_config) s.deinit();
                 socket.ssl_config = null;
                 if (socket.unix_path.len > 0) {
@@ -1115,6 +1131,7 @@ export class HTTPContext<const ssl: bool> {
                     pending.park_seq = _.park_seq;
                     pending.pool_id = pool.id;
                     pending.idle_timeout_seconds = pool.idle_timeout_seconds;
+                    pending.parked_at_ns = if (pool.idle_timeout_seconds > 0) bun.timespec.now(.force_real_time).ns() else 0;
                     return;
                 }
             }
@@ -1188,6 +1205,7 @@ export class HTTPContext<const ssl: bool> {
                 pending.h2_session = h2_session;
                 pending.pool_id = pool.id;
                 pending.idle_timeout_seconds = pool.idle_timeout_seconds;
+                pending.parked_at_ns = if (pool.idle_timeout_seconds > 0) bun.timespec.now(.force_real_time).ns() else 0;
                 return;
             }
         }

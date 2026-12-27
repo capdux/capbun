@@ -444,6 +444,11 @@ const SocketHandlers: SocketHandler = {
       if (cert) {
         verifyError = checkServerIdentity.$call(checkServerIdentityThis, hostname, cert);
       }
+    } else if (verifyError?.code === "ERR_TLS_CERT_ALTNAME_INVALID" && !verifyError.cert) {
+      const cert = self.getPeerCertificate(true);
+      if (cert) {
+        verifyError.cert = cert;
+      }
     }
     if (verifyError) {
       self.authorized = false;
@@ -681,7 +686,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     self._securePending = false;
     self.secureConnecting = false;
     self._secureEstablished = !!success;
-    self.servername = socket.getServername();
+    self.servername = socket.getServername() || false;
     const server = self.server!;
     self.alpnProtocol = socket.alpnProtocol;
     if (!success && (socket.getCipher()?.name == null || isFatalTlsAlert(verifyError))) {
@@ -952,6 +957,11 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       const cert = self.getPeerCertificate(true);
       if (cert) {
         verifyError = checkServerIdentity.$call(checkServerIdentityThis, hostname, cert);
+      }
+    } else if (verifyError?.code === "ERR_TLS_CERT_ALTNAME_INVALID" && !verifyError.cert) {
+      const cert = self.getPeerCertificate(true);
+      if (cert) {
+        verifyError.cert = cert;
       }
     }
     if (verifyError) {
@@ -1588,7 +1598,7 @@ Socket.prototype.connect = function connect(...args) {
         }
         tls.requestCert = true;
         tls.session = session || tls.session;
-        this.servername = tls.servername;
+        this.servername = tls.servername || false;
         if (checkServerIdentity) {
           tls.checkServerIdentity = checkServerIdentity;
           tls.checkServerIdentityThis = options;
@@ -2441,7 +2451,7 @@ function internalConnect(self, options, address, port, addressType, localAddress
       }
       tls.requestCert = true;
       tls.session = session || tls.session;
-      self.servername = tls.servername;
+      self.servername = tls.servername || false;
       if (checkServerIdentity) {
         tls.checkServerIdentity = checkServerIdentity;
         tls.checkServerIdentityThis = options;
@@ -2579,7 +2589,7 @@ function internalConnectMultiple(context, canceled?) {
       }
       tls.requestCert = true;
       tls.session = session || tls.session;
-      self.servername = tls.servername;
+      self.servername = tls.servername || false;
       if (checkServerIdentity) {
         tls.checkServerIdentity = checkServerIdentity;
         tls.checkServerIdentityThis = context.options;

@@ -698,8 +698,6 @@ pub fn doRedirectMultiplexed(self: *HTTPClient) void {
         if ((self.state.original_request_body == .stream)) {
             self.flags.is_streaming_request_body = false;
         }
-        _ = self.unix_socket_path.deinit();
-        self.unix_socket_path = jsc.ZigString.Slice.empty;
         var request_body: HTTPRequestBody = .{ .bytes = "" };
         _ = &request_body;
         if (self.state.flags.resend_request_body_on_redirect) {
@@ -732,6 +730,8 @@ _ = sf.rewind();
         if (self.state.flags.clear_hostname_on_redirect) {
             self.state.flags.clear_hostname_on_redirect = false;
             self.hostname = null;
+            _ = self.unix_socket_path.deinit();
+            self.unix_socket_path = jsc.ZigString.Slice.empty;
         }
         if ((self.remaining_redirect_count == 0)) {
             _ = self.fail(error.TooManyRedirects);
@@ -2128,8 +2128,6 @@ _ = sf.rewind();
                 _ = NewHTTPContext(is_ssl).closeSocket(socket);
             }
         }
-        _ = self.unix_socket_path.deinit();
-        self.unix_socket_path = jsc.ZigString.Slice.empty;
         self.connected_url = bun.URL{  };
         if ((self.prev_redirect.len > 0)) {
             _ = bun.default_allocator.free(self.prev_redirect);
@@ -2140,6 +2138,8 @@ _ = sf.rewind();
         if (self.state.flags.clear_hostname_on_redirect) {
             self.state.flags.clear_hostname_on_redirect = false;
             self.hostname = null;
+            _ = self.unix_socket_path.deinit();
+            self.unix_socket_path = jsc.ZigString.Slice.empty;
         }
         if ((self.remaining_redirect_count == 0)) {
             _ = self.fail(error.TooManyRedirects);

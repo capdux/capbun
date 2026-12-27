@@ -3966,3 +3966,7 @@
 ## Wave 91 (2026-12-27) — +1 PASS (`PASS = 1,987`, `FAIL = 230`) + `FormData-multipart` 5p/1f + `blob` 158p/6f
 - **Blob / Headers / URL / Parser**：`src/runtime/webcore/Blob.{cp,zig}`、`src/http/Headers.{cp,zig}`、`src/jsc/bindings/{JSDOMFile.cpp,webcore/JSDOMURL.cpp,webcore/JSURLSearchParams.cpp}`、`src/js_parser/ast/parse.{cp,zig}`、`test/js/web/fetch/fetch-redirect.test.ts`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 92 (2026-12-27) — +1 PASS (`PASS = 1,988`, `FAIL = 229`) + `fetch.unix` 21p/2f + `fetch-session` 33p/3f
+- **TLS / Net / HTTP / Fetch / Socket**：`src/js/node/{tls,net}.ts`、`src/http/{HTTPContext,http}.{cp,zig}`、`src/runtime/webcore/fetch.{cp,zig}`、`src/runtime/socket/Listener.{cp,zig}`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

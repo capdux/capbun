@@ -2696,3 +2696,7 @@
 ### 2026-12-27 13:22 | Wave 91 验收完成：`URLSearchParams` 45/0 + `FormData-multipart` 5p/1f + `blob` 158p/6f（`PASS = 1,987`, `FAIL = 230`）
 - **+1 完整 PASS**：`test/js/web/html/URLSearchParams.test.ts`（**45 pass, 0 fail, 477 expect()**, 9.65s）。
 - **大幅推进**：`FormData-multipart-serialization.test.ts` 3p/3f → **5p/1f**；`blob.test.ts` 155p/9f → **158p/6f**（修复 133MB 泄漏 + 空 Content-Type + `new.target.prototype`）；`fetch-redirect.test.ts` 3/0 定向通过。`PASS` 升至 **`1,987 / 4,833`（41.11% / 可执行 83.84%）**，`FAIL` 降至 **`230`**，距 `2,000` 仅差 **13** 个！
+
+### 2026-12-27 13:28 | Wave 92 验收完成：`node-tls-hostname` 27/0 + `fetch.unix` 21p/2f + `fetch-session` 33p/3f（`PASS = 1,988`, `FAIL = 229`）
+- **+1 完整 PASS**：`test/js/node/tls/node-tls-connect-hostname-verification.test.ts`（**27 pass, 0 fail**, 8.43s）。
+- **大幅推进**：`fetch.unix.test.ts` 15p/8f → **21p/2f**（6 个 redirect 全绿！）；`fetch-session.test.ts` 26p/10f → **33p/3f**（7/10 处清零！）。`PASS` 升至 **`1,988 / 4,833`（41.13% / 可执行 83.88%）**，`FAIL` 降至 **`229`**，距 `2,000` 仅差 **12** 个！

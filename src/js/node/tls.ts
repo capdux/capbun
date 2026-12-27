@@ -829,7 +829,7 @@ function TLSSocket(socket?, options?) {
             self.secureConnecting = false;
             self._secureEstablished = !!success || Boolean(self.isServer && !self._rejectUnauthorized && verifyError);
             const origServername = self.servername;
-            self.servername = s.getServername();
+            self.servername = s.getServername() || false;
             self.alpnProtocol = s.alpnProtocol;
             if (!verifyError && !self.isServer && self._rejectUnauthorized && typeof origServername === "string" && StringPrototypeIndexOf.$call(origServername, "\0") !== -1) {
               verifyError = self[kcheckServerIdentity]?.(origServername, self.getPeerCertificate(true));
@@ -1066,6 +1066,8 @@ TLSSocket.prototype[buntls] = function (port, host) {
   if (servername == null) {
     servername = host && !net.isIP(host) ? host : "";
   }
+  const hasExplicitServername = servername !== "";
+  const isIPHost = !hasExplicitServername && Boolean(host && net.isIP(host));
   const sniNulIdx = typeof servername === "string" ? StringPrototypeIndexOf.$call(servername, "\0") : -1;
   if (sniNulIdx !== -1) {
     this[kOrigServername] = servername;
@@ -1074,10 +1076,12 @@ TLSSocket.prototype[buntls] = function (port, host) {
   const sniServername = sniNulIdx !== -1 ? StringPrototypeSlice.$call(servername, 0, sniNulIdx) : servername;
   const checkServerIdentityBase = this[kcheckServerIdentity];
   const customCheckServerIdentity =
-    checkServerIdentityBase !== checkServerIdentity || sniNulIdx !== -1
+    checkServerIdentityBase !== checkServerIdentity || sniNulIdx !== -1 || isIPHost
       ? sniNulIdx !== -1
         ? (_hostname: string, cert: any) => checkServerIdentityBase(servername, cert)
-        : checkServerIdentityBase
+        : isIPHost
+          ? (_hostname: string, cert: any) => checkServerIdentityBase(host, cert)
+          : checkServerIdentityBase
       : undefined;
   return {
     socket: this._handle,

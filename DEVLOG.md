@@ -3057,3 +3057,6 @@
 
 ### Wave 91 (2026-12-27): `URLSearchParams` 45/0 + `FormData-multipart` 5p/1f + `blob` 158p/6f（`PASS = 1,987`）
 - **关键修复**：`JSDOMURL.cpp` + `JSURLSearchParams.cpp` 补齐 `exceedsStringLimit`（`URLSearchParams` 45/0 全绿）；`Blob.cp` 补回 `mimeType` interning / `FreeGuard<u8>` 释放 133MB 缓冲 / `calculateEstimatedByteSize()`（`FormData-multipart` 5p/1f、`blob` 158p/6f）；`parse.cp` 移除 `"use strict"` 的 `skip = true`。
+
+### Wave 92 (2026-12-27): `node-tls-hostname` 27/0 + `fetch.unix` 21p/2f + `fetch-session` 33p/3f（`PASS = 1,988`）
+- **关键修复**：`tls.ts` + `net.ts` 补齐 IP SAN 校验、`servername || false` 与 `err.cert`（`node-tls-hostname` 27/0 全绿）；`http.cp` 同源重定向保留 `unix_socket_path`（`fetch.unix` 21p/2f）；`HTTPContext.cp` `onLongTimeout` 池化 socket 发 FIN + `parked_at_ns` 过期校验（`fetch-session` 33p/3f）。
