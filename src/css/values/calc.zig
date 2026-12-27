@@ -412,6 +412,9 @@ pub fn makeQuotient(allocator: Allocator, dividend: V, divisor: f32) ?This {
                 return null;
             }
             if (std.math.isInf((1.0 / divisor))) {
+                if ((dividend == .calc)) {
+                    return null;
+                }
                 return This{ .quotient = .{ .dividend = bun.create(allocator, V, mulValueF32(dividend, allocator, calcSignOfF32(divisor))), .divisor = @abs(divisor) } };
             }
             if ((@abs(divisor) <= 1.0)) {
@@ -1818,13 +1821,17 @@ pub fn isSignNegative(self: @This()) bool {
     }
 
 pub fn mulF32(self: *const @This(), allocator: Allocator, other: f32) This {
+            return self.mulF32WithDepth(allocator, other, 0);
+    }
+
+pub fn mulF32WithDepth(self: *const @This(), allocator: Allocator, other: f32, depth: usize) This {
             if ((other == 1.0)) {
                 return self.*;
             }
             return (switch (self.*) {
 .value => This{ .value = bun.create(allocator, V, mulValueF32(self.value.*, allocator, other)) },
 .number => This{ .number = (self.number * other) },
-.sum => This{ .sum = .{ .left = bun.create(allocator, This, self.sum.left.mulF32(allocator, other)), .right = bun.create(allocator, This, self.sum.right.mulF32(allocator, other)) } },
+.sum => (if ((depth >= 128)) This{ .product = .{ .number = other, .expression = bun.create(allocator, This, self.*) } } else This{ .sum = .{ .left = bun.create(allocator, This, self.sum.left.mulF32WithDepth(allocator, other, (depth + 1))), .right = bun.create(allocator, This, self.sum.right.mulF32WithDepth(allocator, other, (depth + 1))) } }),
 .quotient => |*q| ((This.makeQuotient(allocator, mulValueF32((if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*), allocator, other), q.divisor)) orelse (This{ .value = bun.create(allocator, V, mulValueF32(mulValueF32(q.dividend.*, allocator, (1.0 / q.divisor)), allocator, other)) })),
 .product => {
 const num = (self.product.number * other);
@@ -1834,7 +1841,7 @@ const num = (self.product.number * other);
             return This{ .product = .{ .number = num, .expression = self.product.expression } };
 },
 .function => (switch (self.function.*) {
-.calc => This{ .function = bun.create(allocator, MathFunction(V), MathFunction(V){ .calc = self.function.calc.mulF32(allocator, other) }) },
+.calc => (if ((depth >= 128)) This{ .product = .{ .number = other, .expression = bun.create(allocator, This, self.*) } } else This{ .function = bun.create(allocator, MathFunction(V), MathFunction(V){ .calc = self.function.calc.mulF32WithDepth(allocator, other, (depth + 1)) }) }),
 else => This{ .product = .{ .number = other, .expression = bun.create(allocator, This, self.*) } },
 }),
 });

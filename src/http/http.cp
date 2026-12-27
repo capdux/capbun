@@ -3230,6 +3230,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             const is_connect_reply = _.flags.proxy_tunneling && _.proxy_tunnel == null;
             let location: string = "";
             let content_range_value: string = "";
+            let content_range_i: usize = std.math.maxInt(usize);
             let pretend_304 = false;
             let is_server_sent_events = false;
             let has_keep_alive_token = false;
@@ -3300,6 +3301,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     }
                 } else if (header_hash == content_range_header_hash) {
                     content_range_value = header.value;
+                    content_range_i = header_i;
                 } else if (header_hash == transfer_encoding_header_hash) {
                     if (_.flags.proxy_tunneling && _.proxy_tunnel == null && response.status_code == 200) {
                         continue;
@@ -3386,6 +3388,14 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             const range_total = std.fmt.parseInt(u64, spec[slash_i + 1 ..], 10) catch 0;
                             if (range_start == 0 && range_total > 0 && range_end < range_total && range_end + 1 == range_total) {
                                 response.status_code = 200;
+                                if (content_range_i < response.headers.list.len) {
+                                    let mutable_headers: std.ArrayListUnmanaged(picohttp.Header) = .{ .items = response.headers.list, .capacity = response.headers.list.len };
+                                    * = mutable_headers.orderedRemove(content_range_i);
+                                    response.headers = .{ .list = mutable_headers.items };
+                                    if (content_range_i < _.state.content_encoding_i && _.state.content_encoding_i < std.math.maxInt(u8)) {
+                                        _.state.content_encoding_i -= 1;
+                                    }
+                                }
                             }
                         }
                     }

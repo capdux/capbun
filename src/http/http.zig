@@ -2418,6 +2418,8 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
         _ = &location;
         var content_range_value: []const u8 = "";
         _ = &content_range_value;
+        var content_range_i: usize = std.math.maxInt(usize);
+        _ = &content_range_i;
         var pretend_304 = false;
         _ = &pretend_304;
         var is_server_sent_events = false;
@@ -2508,6 +2510,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                     } else {
                         if ((header_hash == content_range_header_hash)) {
                             content_range_value = (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value);
+                            content_range_i = header_i;
                         } else {
                             if ((header_hash == transfer_encoding_header_hash)) {
                                 if (((self.flags.proxy_tunneling and (self.proxy_tunnel == null)) and (response.status_code == 200))) {
@@ -2621,6 +2624,15 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                         const range_total = (blk_catch_30: { break :blk_catch_30 ((std.fmt.parseInt(u64, spec[(slash_i + 1)..], 10)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 0; }); });
                         if (((((range_start == 0) and (range_total > 0)) and (range_end < range_total)) and ((range_end + 1) == range_total))) {
                             response.status_code = 200;
+                            if ((content_range_i < response.headers.list.len)) {
+                                var mutable_headers: std.ArrayListUnmanaged(picohttp.Header) = .{ .items = response.headers.list, .capacity = response.headers.list.len };
+                                _ = &mutable_headers;
+                                _ = mutable_headers.orderedRemove(content_range_i);
+                                response.headers = .{ .list = mutable_headers.items };
+                                if (((content_range_i < self.state.content_encoding_i) and (self.state.content_encoding_i < std.math.maxInt(u8)))) {
+                                    self.state.content_encoding_i = (self.state.content_encoding_i - 1);
+                                }
+                            }
                         }
                     }
                 }

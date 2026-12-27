@@ -253,6 +253,7 @@ pub fn Calc(comptime V: type): type {
         pub static fn makeQuotient(allocator: Allocator, dividend: V, divisor: f32): This? {
             if (!can_hold_calc || divisor == 0.0) return null;
             if (std.math.isInf(1.0 / divisor)) {
+                if (dividend == .calc) return null;
                 return This{
                     .quotient = .{
                         .dividend = bun.create(allocator, V, mulValueF32(dividend, allocator, calcSignOfF32(divisor))),
@@ -1765,6 +1766,10 @@ pub fn Calc(comptime V: type): type {
         }
 
         pub fn mulF32( allocator: Allocator, other: f32): This {
+            return _.mulF32WithDepth(allocator, other, 0);
+        }
+
+        fn mulF32WithDepth( allocator: Allocator, other: f32, depth: usize): This {
             if (other == 1.0) {
                 return _.*;
             }
@@ -1774,18 +1779,13 @@ pub fn Calc(comptime V: type): type {
                 .value => This{ .value = bun.create(allocator, V, mulValueF32(_.value.*, allocator, other)) },
                 .number => This{ .number = _.number * other },
                 // PERF: why not reuse the allocation here?
-                .sum => This{ .sum = .{
-                    .left = bun.create(
-                        allocator,
-                        This,
-                        _.sum.left.mulF32(allocator, other),
-                    ),
-                    .right = bun.create(
-                        allocator,
-                        This,
-                        _.sum.right.mulF32(allocator, other),
-                    ),
-                } },
+                .sum => if (depth >= 128)
+                    This{ .product = .{ .number = other, .expression = bun.create(allocator, This, _.*) } }
+                else
+                    This{ .sum = .{
+                        .left = bun.create(allocator, This, _.sum.left.mulF32WithDepth(allocator, other, depth + 1)),
+                        .right = bun.create(allocator, This, _.sum.right.mulF32WithDepth(allocator, other, depth + 1)),
+                    } },
                 .quotient => |q| This.makeQuotient(allocator, mulValueF32(if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*, allocator, other), q.divisor) ?? This{
                     .value = bun.create(allocator, V, mulValueF32(mulValueF32(q.dividend.*, allocator, 1.0 / q.divisor), allocator, other)),
                 },
@@ -1803,15 +1803,16 @@ pub fn Calc(comptime V: type): type {
                 },
                 .function => switch (_.function.*) {
                     // PERF: why not reuse the allocation here?
-                    .calc => This{
-                        .function = bun.create(
-                            allocator,
-                            MathFunction(V),
-                            MathFunction(V){
-                                .calc = _.function.calc.mulF32(allocator, other),
-                            },
-                        ),
-                    },
+                    .calc => if (depth >= 128)
+                        This{ .product = .{ .number = other, .expression = bun.create(allocator, This, _.*) } }
+                    else
+                        This{
+                            .function = bun.create(
+                                allocator,
+                                MathFunction(V),
+                                MathFunction(V){ .calc = _.function.calc.mulF32WithDepth(allocator, other, depth + 1) },
+                            ),
+                        },
                     else => This{
                         .product = .{
                             .number = other,

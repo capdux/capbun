@@ -3181,3 +3181,8 @@
 - 单次合并编译（`1.5.0-debug`，1m9s）并完成 2 套件验收：
   - **`test/js/bun/http/bun-serve-routes.test.ts`**: `72/20` → `74/18` → `81/11` → **`83/9`（累计 +11 PASS / -11 FAIL，2 项裸非 ASCII UTF-8 参数字节均已 PASS）**。
   - **`test/js/bun/test/jest-each.test.ts`**: `25/10` → `29/6` → **`30/5`（累计 +5 PASS / -5 FAIL，`%s` 与 `%d/%i/%f` 均已 PASS）**。
+
+## Wave 193 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m6s）并完成 2 套件验收：
+  - **`test/js/bun/http/bun-serve-headers.test.ts`**: `25/32` → `27/30` → `38/19` → `44/13` → `47/10` → `51/6` → **`52/5`（累计 +27 PASS / -27 FAIL！`206 -> 200` 已 PASS）**。
+  - `test/js/bun/css/css.test.ts`: 保持 `CRASH 86/31`（`makeQuotient` 与 `mulF32WithDepth` 已加防护，进一步定位 `rc=-11` 所在测试）。

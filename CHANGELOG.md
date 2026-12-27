@@ -4372,3 +4372,8 @@
 - `packages/bun-uws/src/HttpParser.h`: SWAR 放行 `0x80..0xff` 裸 UTF-8 字节（保留 `< 33` 与 `0x7f` 拦截，`bun-serve-routes` **`83/9`**）。
 - `src/test_runner/jest.{cp,zig}`: `%s` 跳过 `Date.prototype.toString`、`$variable` UTF-8 解码、`%i` 去除 radix `10`、`%j` 补 `undefined`/`[Circular]`/`BigInt`（`jest-each` **`30/5`**）。
 - `test/stats.db`: 同步 `bun-serve-routes` (`83/9`) 与 `jest-each` (`30/5`)。
+
+### Wave 193
+- `src/http/http.{cp,zig}`: `handleResponseMetadata` 在 `206 -> 200` 时 `orderedRemove(content_range_i)` 并同步修正 `content_encoding_i`（`bun-serve-headers` **`52/5`**）。
+- `src/css/values/calc.{cp,zig}`: `makeQuotient` 阻止将 `.calc` 包进 `.quotient`；`mulF32WithDepth` 限制递归深度 128。
+- `test/stats.db`: 同步 `bun-serve-headers` (`52/5`)。
