@@ -8,7 +8,7 @@ import { TransactionStatusIndicator } from "./TransactionStatusIndicator.zig";
 
     pub fn decodeInternal(*_, comptime Container: type, reader: NewReader(Container)): void! {
         const length = reader.length()?;
-        bun.assert(length >= 4);
+        if (length < 5) return err.InvalidMessage;
 
         const status = reader.int(u8)?;
         unsafe {

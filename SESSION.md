@@ -2963,3 +2963,9 @@
   - **多模块 AOT 4 阶段管线**：`src/aot/compile.{cp,zig}` 实现字符串与 PropertyKey 跨模块去重（`str_remap`/`pk_remap`）与 11-opcode 重定位；`BUN_AOT_PIPELINE=1` 双入口实测 `mods=2 fns=2 wire=2816B image=524288B internal_errs=0B`，产物实跑输出 `mod-a 12`（`RC=0`）。
   - **gzip EOF 20s 死锁清零**：`src/zlib/zlib.{cp,zig}:456,544` + `src/http/InternalState.{cp,zig}:346` 彻底消除 `fetch.stream.test.ts` 两个 gzip 多分片 20s 超时（132/5 35.4s → **133/4 26.6s**）。
   - **安全与安装**：`src/http/AsyncHTTP.{cp,zig}` 修复共享 `header_entries` 浅拷贝破坏；`src/install/TarballStream.{cp,zig}:901` 补 `bun.O.NOFOLLOW`（`symlink-path-traversal.test.ts` 6/12 TIMEOUT → **21/72**，`TIMEOUT` 降至 **158**）。
+
+- **[2026-12-28 04:50 AEDT] Wave 149 里程碑提交（PASS=2,225 / 4,833，+12；TIMEOUT=157，-14）**：
+  - `test/js/sql/postgres-invalid-message-length.test.ts`：8/1 TIMEOUT → **`14/0 PASS`**（5.7s，`ReadyForQuery.cp:11` `err.InvalidMessage` + `Authentication.cp:84`）。
+  - `test/js/valkey/reliability/resp-nesting-depth.test.ts`：12/5 TIMEOUT → **`13/6`**（21.3s，不再超时；`valkey.cp:658,1053` + `ValkeyCommand.cp:46`）；`connection-failures.test.ts` 的 `rejects commands in flight` 通过。
+  - `src/js/node/net.ts:201,945-949` + `src/js/node/http2.ts:482,4145,5183,5209` 落地 `kHasHTTP2` H2 RST 守卫（待 W150 构建验真）。
+  - `test/stats.db` 已 checkpoint 并推送。

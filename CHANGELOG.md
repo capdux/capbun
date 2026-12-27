@@ -4228,3 +4228,9 @@
 - `src/aot/compile.{cp,zig}`
 - `src/http/{AsyncHTTP,InternalState}.{cp,zig}`、`src/zlib/zlib.{cp,zig}`、`src/install/TarballStream.{cp,zig}`
 - `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`
+
+## [2026-12-28] Wave 149 (PASS=2,225 +1, TIMEOUT=157 -1)
+- `src/sql/postgres/protocol/ReadyForQuery.{cp,zig}`
+- `src/runtime/valkey_jsc/{valkey,ValkeyCommand}.{cp,zig}`
+- `src/js/node/{net,http2}.ts`
+- `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`

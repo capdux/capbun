@@ -3262,3 +3262,8 @@
 ## [2026-12-28] Wave 148 (Multi-module AOT live + gzip EOF deadlocks cleared)
 - `compile.cp` 完成跨模块字符串/PropertyKey 去重与重定位（`mods=2` `internal_errs=0B` `mod-a 12` `RC=0`）。
 - `zlib.cp` 在 `needs_reset` 路径清零 `has_pending_output` + `InternalState.cp` 传 `_.isDone()`，双杀 `fetch.stream.test.ts` 最后 2 个 gzip 20s 超时（133/4, 26.6s）。
+
+## [2026-12-28] Wave 149 (PASS=2,225, TIMEOUT=157)
+- `ReadyForQuery.cp:11` 改为 `err.InvalidMessage`，`postgres-invalid-message-length.test.ts` 达成 14/0 PASS。
+- `valkey.cp` 重连拒绝 `in_flight` + `ValkeyCommand.cp` 修拼写 `PUNSUBSCRIBE` 并补 `SSUBSCRIBE`/`SUNSUBSCRIBE`/`SPSUBSCRIBE`，`resp-nesting-depth.test.ts` 不再超时（13/6）。
+- `net.ts` + `http2.ts` 新增 `kHasHTTP2` 符号守卫，避免普通 `net.Socket` 契约回归。

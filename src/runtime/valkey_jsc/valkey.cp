@@ -658,6 +658,29 @@ pub struct ValkeyClient {
 
         debug("reconnect in {d}ms (attempt {d}/{d})", .{ delay_ms, _.retry_attempts, _.max_retries });
 
+        // Reject any in-flight commands from the closed connection so their promises
+        // are not mismatched with replies arriving on the reconnected socket.
+        if (_.in_flight.readableLength() > 0) {
+            let pending = _.in_flight;
+            _.in_flight = .init(_.allocator);
+            const pending_guard = DeinitGuard<Command.PromisePair.Queue>{ ptr: &pending };
+            * = &pending_guard;
+
+            if (!_.flags.finalized) {
+                const globalThis: *jsc.JSGlobalObject! = unsafe { _.globalObject() };
+                const object = protocol.valkeyErrorToJS(globalThis, "Connection closed", protocol.RedisError.ConnectionClosed);
+                for (pair of pending.readableSlice(0)) {
+                    let pair_ = pair;
+                    pair_.rejectCommand(globalThis, object) catch {}; // TODO: properly propagate exception upwards
+                }
+            } else {
+                for (pair of pending.readableSlice(0)) {
+                    let pair_ = pair;
+                    pair_.promise.deinit();
+                }
+            }
+        }
+
         _.flags.is_reconnecting = true;
         _.flags.is_authenticated = false;
         _.flags.is_selecting_db_internal = false;
@@ -1029,7 +1052,8 @@ pub struct ValkeyClient {
                         if (!std.mem.eql(u8, push.kind, "psubscribe") &&
                             !std.mem.eql(u8, push.kind, "punsubscribe") &&
                             !std.mem.eql(u8, push.kind, "ssubscribe") &&
-                            !std.mem.eql(u8, push.kind, "sunsubscribe"))
+                            !std.mem.eql(u8, push.kind, "sunsubscribe") &&
+                            !std.mem.eql(u8, push.kind, "spsubscribe"))
                         {
                             // Ignore out-of-band push frames (e.g. pmessage, smessage, invalidate) outside subscriber mode
                             return;

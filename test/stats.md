@@ -1,13 +1,13 @@
 # CP-Bun 多版本测试进度账本（由 `test/stats.db` 自动生成）
 
-> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:45:42Z
+> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:49:45Z
 > 请勿手工编辑本文件；使用 `python3 scripts/stats_db.py run|record|report` 更新。
 
 ## 一、版本总览
 
 | 版本 | 上游 Ref | CP Commit | 总文件 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2224 | 348 | 1647 | 0 |
+| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2225 | 347 | 1647 | 0 |
 | `1.4.5` | `bun-v1.4.5` | `99632f2ebbc` | 2348 | 2342 | 0 | 6 | 0 |
 
 ## 二、v1.5.0 目录分布（按失败/待测排序）
@@ -20,8 +20,8 @@
 | `test/js/web/` | 199 | 164 | 34 | 0 | 0 |
 | `test/bundler/` | 112 | 31 | 11 | 32 | 0 |
 | `test/bundler/transpiler/` | 28 | 16 | 10 | 0 | 0 |
-| `test/js/sql/` | 90 | 82 | 7 | 0 | 0 |
 | `test/cli/test/` | 25 | 16 | 6 | 3 | 0 |
+| `test/js/sql/` | 90 | 83 | 6 | 0 | 0 |
 | `test/cli/run/` | 46 | 37 | 5 | 2 | 0 |
 | `test/js/valkey/` | 15 | 9 | 5 | 0 | 0 |
 | `test/bake/` | 6 | 2 | 3 | 0 | 0 |
@@ -274,10 +274,10 @@
 | `FAIL` | `test/js/node/zlib/zlib-golden/zlib-golden-whole.test.ts` | 2/20 |  |
 | `FAIL` | `test/js/node/zlib/zlib-handle-bounds-check.test.ts` | 95/39 |  |
 | `FAIL` | `test/js/node/zlib/zlib.test.js` | 653/62 |  |
-| `FAIL` | `test/js/sql/postgres-invalid-message-length.test.ts` | 13/1 |  |
 | `FAIL` | `test/js/sql/sql-handles.test.ts` | 262/4 |  |
 | `FAIL` | `test/js/sql/sql-options.test.ts` | 141/77 |  |
 | `FAIL` | `test/js/valkey/reliability/error-handling.test.ts` | 150/125 |  |
+| `FAIL` | `test/js/valkey/reliability/resp-nesting-depth.test.ts` | 13/6 |  |
 | `FAIL` | `test/js/valkey/valkey-tls-verify.test.ts` | 19/25 |  |
 | `FAIL` | `test/js/web/encoding/text-decoder.test.js` | 141/13 |  |
 | `FAIL` | `test/js/web/fetch/body.test.ts` | 843/61 |  |
@@ -426,7 +426,6 @@
 | `TIMEOUT` | `test/js/sql/sql-pool.test.ts` | 16/21 |  |
 | `TIMEOUT` | `test/js/valkey/reliability/connection-failures.test.ts` | 5/10 |  |
 | `TIMEOUT` | `test/js/valkey/reliability/protocol-handling.test.ts` | 0/2 |  |
-| `TIMEOUT` | `test/js/valkey/reliability/resp-nesting-depth.test.ts` | 12/5 |  |
 | `TIMEOUT` | `test/js/web/abort/abort.test.ts` | 16/2 |  |
 | `TIMEOUT` | `test/js/web/broadcastchannel/broadcast-channel.test.ts` | 12/2 |  |
 | `TIMEOUT` | `test/js/web/encoding/text-encoder.test.js` | 58/1 |  |

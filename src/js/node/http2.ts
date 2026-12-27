@@ -478,6 +478,7 @@ const sensitiveHeaders = Symbol.for("nodejs.http2.sensitiveHeaders");
 const bunHTTP2Native = Symbol.for("::bunhttp2native::");
 
 const bunHTTP2Socket = Symbol.for("::bunhttp2socket::");
+const kHasHTTP2 = Symbol.for("::bunhttp2socketbound::");
 const bunHTTP2OriginSet = Symbol("::bunhttp2originset::");
 const bunHTTP2StreamFinal = Symbol.for("::bunHTTP2StreamFinal::");
 const bunHTTP2WaitForTrailers = Symbol("::bunhttp2waitfortrailers::");
@@ -3459,8 +3460,8 @@ function emitStreamErrorNT(self, stream, error, destroy, destroy_self) {
     }
     let error_instance: Error | number | undefined = undefined;
     if (stream.listenerCount("error") > 0) {
-    if (typeof error === "number") {
-      stream.rstCode = error;
+      if (typeof error === "number") {
+        stream.rstCode = error;
         if (error !== NGHTTP2_NO_ERROR && error !== NGHTTP2_CANCEL) {
           error_instance = streamErrorFromCode(error);
         }
@@ -3470,7 +3471,12 @@ function emitStreamErrorNT(self, stream, error, destroy, destroy_self) {
     }
     if (stream.readable) {
       stream.resume(); // we have a error we consume and close
-      if (error === NGHTTP2_NO_ERROR || error === NGHTTP2_CANCEL) {
+      if (
+        error === NGHTTP2_NO_ERROR ||
+        (error === NGHTTP2_CANCEL &&
+          ((stream[bunHTTP2StreamStatus] & (StreamState.StreamResponded | StreamState.RemoteEnded)) !== 0 ||
+            Boolean(stream._readableState?.ended)))
+      ) {
         pushToStream(stream, null);
       }
     }
@@ -4136,6 +4142,7 @@ class ServerHttp2Session extends Http2Session {
       this.#alpnProtocol = "h2c";
     }
     this[bunHTTP2Socket] = socket;
+    socket[kHasHTTP2] = true;
     const nativeSocket = socket._handle;
     this.#encrypted = socket instanceof TLSSocket;
 
@@ -4615,6 +4622,9 @@ class ClientHttp2Session extends Http2Session {
           // destroy until the consumer drains it ('end'), so a late-attaching reader does not
           // lose data.
           stream.once("end", destroySelfOnEnd);
+          if (stream.readableFlowing === null) {
+            stream.resume();
+          }
         } else if (!stream.destroyed) {
           stream.destroy();
         }
@@ -4686,7 +4696,7 @@ class ClientHttp2Session extends Http2Session {
           // clobbered by a stale read-modify-write (see the server-side note
           // at the stream handler above).
           stream[kNeverAnnounced] = false;
-        stream[bunHTTP2StreamStatus] |= StreamState.StreamResponded;
+          stream[bunHTTP2StreamStatus] |= StreamState.StreamResponded;
           if (header_status === 421) {
             // 421 Misdirected Request
             removeOriginFromSet(self, stream);
@@ -5170,6 +5180,7 @@ class ClientHttp2Session extends Http2Session {
     if (typeof options?.createConnection === "function") {
       socket = options.createConnection(url, options);
       this[bunHTTP2Socket] = socket;
+      socket[kHasHTTP2] = true;
 
       if (socket.connecting || socket.secureConnecting) {
         const connectEvent = socket instanceof tls.TLSSocket ? "secureConnect" : "connect";
@@ -5195,6 +5206,7 @@ class ClientHttp2Session extends Http2Session {
         onConnect.bind(this),
       );
       this[bunHTTP2Socket] = socket;
+      socket[kHasHTTP2] = true;
     }
     this.#encrypted = socket instanceof TLSSocket;
     const nativeSocket = socket._handle;

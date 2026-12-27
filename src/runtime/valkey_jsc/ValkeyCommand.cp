@@ -44,7 +44,10 @@ const not_allowed_autopipeline_commands = bun.ComptimeStringMap(void, .{
     .{"SUBSCRIBE"},
     .{"PSUBSCRIBE"},
     .{"UNSUBSCRIBE"},
-    .{"UNPSUBSCRIBE"},
+    .{"PUNSUBSCRIBE"},
+    .{"SSUBSCRIBE"},
+    .{"SUNSUBSCRIBE"},
+    .{"SPSUBSCRIBE"},
 });
 
 @packed(u8) pub struct Meta {

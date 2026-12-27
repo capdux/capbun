@@ -708,6 +708,36 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
                 return;
             }
             _ = debug("reconnect in {d}ms (attempt {d}/{d})", .{ delay_ms, self.retry_attempts, self.max_retries });
+            if ((self.in_flight.readableLength() > 0)) {
+                var pending = self.in_flight;
+                _ = &pending;
+                self.in_flight = .init(self.allocator);
+                var pending_guard = DeinitGuard(Command.PromisePair.Queue){ .ptr = (&pending) };
+                _ = &pending_guard;
+                var __pending_guard_moved = false; _ = &__pending_guard_moved;
+                defer if (!__pending_guard_moved) { __pending_guard_moved = true; const __T = @TypeOf(pending_guard); if (@typeInfo(__T) == .optional) { if (pending_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { pending_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = pending_guard; _drop_val.__cp_deinit(); } };
+                _ = (&pending_guard);
+                if ((!self.flags.finalized)) {
+                    const globalThis: *jsc.JSGlobalObject = (blk_u_11: {
+                    break :blk_u_11 self.globalObject();
+
+});
+                    const object = protocol.valkeyErrorToJS(globalThis, "Connection closed", protocol.RedisError.ConnectionClosed);
+                    for (cp_iter_slice(pending.readableSlice(0))) |pair| {
+                        _ = &pair;
+                        var pair_ = pair;
+                        _ = &pair_;
+                        if (pair_.rejectCommand(globalThis, object)) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                    }
+                } else {
+                    for (cp_iter_slice(pending.readableSlice(0))) |pair| {
+                        _ = &pair;
+                        var pair_ = pair;
+                        _ = &pair_;
+                        _ = pair_.promise.deinit();
+                    }
+                }
+            }
             self.flags.is_reconnecting = true;
             self.flags.is_authenticated = false;
             self.flags.is_selecting_db_internal = false;
@@ -742,13 +772,13 @@ pub fn onData(self: *ValkeyClient, data: []const u8) bun.JSTerminated!void {
             _ = debug("Low-level onData called with {d} bytes: {s}", .{ data.len, data });
             const old_socket = self.socket;
             if ((self.read_buffer.remaining().len > 0)) {
-                if (self.read_buffer.write(self.allocator, data)) |_| {} else |__ce_5| { _ = &__ce_5; @panic("failed to write to read buffer"); }
+                if (self.read_buffer.write(self.allocator, data)) |_| {} else |__ce_6| { _ = &__ce_6; @panic("failed to write to read buffer"); }
                 while (true) {
                     const remaining_buffer = self.read_buffer.remaining();
                     if ((remaining_buffer.len == 0)) {
                         break;
                     }
-                    const scan_res = (blk_catch_6: { break :blk_catch_6 ((self.reply_scanner.scan(remaining_buffer, self.allocator)) catch |e| { _ = &e; _ = self.reply_scanner.reset();
+                    const scan_res = (blk_catch_7: { break :blk_catch_7 ((self.reply_scanner.scan(remaining_buffer, self.allocator)) catch |e| { _ = &e; _ = self.reply_scanner.reset();
                     _ = try self.fail("Failed to read data (buffer path)", e);
                     return; }); });
                     if ((scan_res == .need_more_data)) {
@@ -761,7 +791,7 @@ pub fn onData(self: *ValkeyClient, data: []const u8) bun.JSTerminated!void {
                     var reader = protocol.ValkeyReader.init(remaining_buffer);
                     _ = &reader;
                     const before_read_pos = reader.pos;
-                    var value = (blk_catch_7: { break :blk_catch_7 ((reader.readValue(self.allocator)) catch |e| { _ = &e; _ = try self.fail("Failed to read data (buffer path)", e);
+                    var value = (blk_catch_8: { break :blk_catch_8 ((reader.readValue(self.allocator)) catch |e| { _ = &e; _ = try self.fail("Failed to read data (buffer path)", e);
                     return; }); });
                     _ = &value;
                     var value_guard = DeinitWithAllocGuard(protocol.RESPValue){ .ptr = (&value), .allocator = self.allocator };
@@ -792,11 +822,11 @@ pub fn onData(self: *ValkeyClient, data: []const u8) bun.JSTerminated!void {
                 var reader = protocol.ValkeyReader.init(current_data_slice);
                 _ = &reader;
                 const before_read_pos = reader.pos;
-                var value = (blk_catch_9: { break :blk_catch_9 ((reader.readValue(self.allocator)) catch |e| { _ = &e; if ((e == error.InvalidResponse)) {
+                var value = (blk_catch_10: { break :blk_catch_10 ((reader.readValue(self.allocator)) catch |e| { _ = &e; if ((e == error.InvalidResponse)) {
                     if (comptime bun.Environment.allow_assert) {
                         _ = debug("read_buffer: partial message on stack ({d} bytes), switching to buffer", .{ (current_data_slice.len - before_read_pos) });
                     }
-                    if (self.read_buffer.write(self.allocator, current_data_slice[before_read_pos..])) |_| {} else |__ce_10| { _ = &__ce_10; @panic("failed to write remaining stack data to buffer"); }
+                    if (self.read_buffer.write(self.allocator, current_data_slice[before_read_pos..])) |_| {} else |__ce_11| { _ = &__ce_11; @panic("failed to write remaining stack data to buffer"); }
                     return;
                 } else {
                     _ = try self.fail("Failed to read data (stack path)", e);
@@ -946,13 +976,13 @@ pub fn handleResponse(self: *ValkeyClient, value: *protocol.RESPValue) !void {
                 self.flags.is_selecting_db_internal = false;
                 return (switch (value.*) {
 .Error => |err_str| try self.fail(err_str, protocol.RedisError.InvalidCommand),
-.SimpleString => |ok_str| blk_sw_arm_12: {
+.SimpleString => |ok_str| blk_sw_arm_15: {
 if ((!std.mem.eql(u8, ok_str, "OK"))) {
                     _ = try self.fail("SELECT command failed with non-OK response", protocol.RedisError.InvalidResponse);
                     return;
                 }
                 _ = debug("SELECT {d} successful", .{ self.database });
-                break :blk_sw_arm_12 self.sendNextCommand();
+                break :blk_sw_arm_15 self.sendNextCommand();
 },
 else => try self.fail("Received non-SELECT response while in the SELECT state.", protocol.RedisError.InvalidResponse),
 });
@@ -998,7 +1028,7 @@ if (((self.in_flight.readableLength() == 0) or (!self.in_flight.peekItem(0).meta
 },
 }
                 } else {
-                    if (((((!std.mem.eql(u8, push.kind, "psubscribe")) and (!std.mem.eql(u8, push.kind, "punsubscribe"))) and (!std.mem.eql(u8, push.kind, "ssubscribe"))) and (!std.mem.eql(u8, push.kind, "sunsubscribe")))) {
+                    if ((((((!std.mem.eql(u8, push.kind, "psubscribe")) and (!std.mem.eql(u8, push.kind, "punsubscribe"))) and (!std.mem.eql(u8, push.kind, "ssubscribe"))) and (!std.mem.eql(u8, push.kind, "sunsubscribe"))) and (!std.mem.eql(u8, push.kind, "spsubscribe")))) {
                         return;
                     }
                 }
@@ -1020,8 +1050,8 @@ else => {
                 _ = debug("This client is a subscriber. Handling as subscriber...", .{});
                 switch (value.*) {
 .Error => |err_str| {
-const globalThis: *jsc.JSGlobalObject = (blk_u_13: {
-                break :blk_u_13 self.globalObject();
+const globalThis: *jsc.JSGlobalObject = (blk_u_16: {
+                break :blk_u_16 self.globalObject();
 
 });
                 const err_val = protocol.valkeyErrorToJS(globalThis, err_str, protocol.RedisError.ServerError);
@@ -1074,7 +1104,7 @@ else => {
             _ = loop.exit();
             }
             if ((value.* == .Error)) {
-                _ = try promise_ptr.reject(globalThis, (blk_catch_12: { break :blk_catch_12 ((value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_12 globalThis.takeError(e); }); }));
+                _ = try promise_ptr.reject(globalThis, (blk_catch_13: { break :blk_catch_13 ((value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_13 globalThis.takeError(e); }); }));
             } else {
                 _ = try promise_ptr.resolve(globalThis, value);
             }
@@ -1192,7 +1222,7 @@ pub fn enqueue(self: *ValkeyClient, command: *const Command, promise: *Command.P
             }
             switch (self.status) {
 .connecting, .connected => {
-if (command.write(self.writer())) |_| {} else |__ce_17| { _ = &__ce_17; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
+if (command.write(self.writer())) |_| {} else |__ce_18| { _ = &__ce_18; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
             return; }
 },
 else => {
@@ -1323,8 +1353,8 @@ pub fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8) ![]u8 {
 
 pub fn freeConstBytes(alloc: std.mem.Allocator, slice: []const u8) void {
         if ((slice.len > 0)) {
-            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_14: {
-            break :blk_u_14 @constCast(slice);
+            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_17: {
+            break :blk_u_17 @constCast(slice);
 
 }));
             _ = &buf;

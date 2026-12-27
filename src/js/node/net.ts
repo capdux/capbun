@@ -198,6 +198,7 @@ function deliverOnread(self: any) {
 const kUpgradeServerTLS = Symbol.for("::bunUpgradeServerTLS::");
 const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
 const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
+const kHasHTTP2 = Symbol.for("::bunhttp2socketbound::");
 
 function endNT(self, callback, err) {
   self._handle?.shutdown?.();
@@ -941,6 +942,10 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
           self._hadError = true;
           callback(writeErr);
           if (!self.destroyed) process.nextTick(destroyNT, self, writeErr);
+        } else if (self[kHasHTTP2]) {
+          const pendingErr = self[kPendingError];
+          self[kPendingError] = undefined;
+          self.destroy(pendingErr ?? err);
         }
       } else if (err || self._hadError || self.secureConnecting) {
         const pendingErr = self[kPendingError];
