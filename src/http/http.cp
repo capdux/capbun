@@ -1658,7 +1658,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         fn start_(*_, comptime is_ssl: bool)  {
             if (_.flags.pool_bypass != .off) {
                 _.flags.pool_bypass = if (comptime is_ssl)
-                    (if (_.http_proxy != null) .this_hop else .not_this_hop)
+                    (if (_.http_proxy == null) .this_hop else .not_this_hop)
                 else
                     .not_this_hop;
             }
@@ -1739,7 +1739,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     return;
                 }
                 const ctx = maybe_ctx.?;
-                if (!ctx.connect(_, _.url.hostname, _.url.getPortAuto())) {
+                if (!ctx.connect(_, getTlsHostname(&_, false), _.url.getPortAuto())) {
                     _.fail(error.ConnectionRefused);
                 }
                 return;

@@ -1058,7 +1058,7 @@ pub fn start(self: *HTTPClient, body: HTTPRequestBody, body_out_str: *MutableStr
 
 pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
         if ((self.flags.pool_bypass != .off)) {
-            self.flags.pool_bypass = (if (comptime is_ssl) (if ((self.http_proxy != null)) .this_hop else .not_this_hop) else .not_this_hop);
+            self.flags.pool_bypass = (if (comptime is_ssl) (if ((self.http_proxy == null)) .this_hop else .not_this_hop) else .not_this_hop);
         }
         _ = self.unregisterAbortTracker();
         var skip_complete_connecting = false;
@@ -1121,7 +1121,7 @@ pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
                 return;
             }
             const ctx = maybe_ctx.?;
-            if ((!ctx.connect(self, self.url.hostname, self.url.getPortAuto()))) {
+            if ((!ctx.connect(self, getTlsHostname((&self), false), self.url.getPortAuto()))) {
                 _ = self.fail(error.ConnectionRefused);
             }
             return;

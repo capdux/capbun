@@ -4317,3 +4317,8 @@
 - `src/runtime/node/zlib/NativeZlib.{cp,zig}`, `src/runtime/node/zlib/NativeBrotli.{cp,zig}`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`: 重新 `init()` 时同步更新 `this_value._writeState`（`zlib-handle-bounds-check` 全量 **121/0 PASS**）。
 - `packages/bun-uws/src/HttpContext.h`, `src/runtime/server/ServerConfig.{cp,zig}`: `!selectedRouter->route(...)` 返回 `501 Not Implemented`、`validateRouteName` 精确区分 `/test/:123` 与 `/:a:0`（`bun-serve-routes` **`81/11`**）。
 - `test/stats.db`: 同步 2 套件结果（`PASS` → **2,236**，`FAIL` → **82**）。
+
+### Wave 177
+- `src/runtime/server/RequestContext.{cp,zig}`, `src/runtime/server/StaticRoute.{cp,zig}`, `src/runtime/api/html_rewriter.{cp,zig}`: `contentEncodingMatchesDecoded` 逗号切分兼容 `x-gzip`/`identity`、`HTMLRewriter.transform()` 透传 `decoded_content_encoding`、`doRenderHeadResponse` 已剥离 CE 时跳过编码后 `content-length`（`bun-serve-headers` **`44/13`**）。
+- `src/http/http.{cp,zig}`, `src/jsc/bindings/bindings.cpp`, `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`: 修复 `pool_bypass` 反转条件 `!= null`→`== null` 并导出 `Bun__JSValue__isFromRetiredTestIsolationRealm`（`fetch.tls` **`61/7`**）。
+- `test/stats.db`: 同步 `bun-serve-headers` (`44/13`) 与 `fetch.tls` (`61/7`)。

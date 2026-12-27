@@ -2187,19 +2187,30 @@ else => true,
                             return;
                         }
                     }
-                    if (headers.fastGet(.ContentLength)) |content_length| {
-                        _ = &content_length;
-                        const content_length_str = content_length.toSlice(req_ctx.server.?.allocator);
-                        const parsed: ?usize = ((std.fmt.parseInt(usize, content_length_str.slice(), 10)) catch null);
-                        _ = content_length_str.deinit();
-                        if (parsed) |len| {
-                            _ = &len;
-                            _ = req_ctx.renderMetadata();
-                            _ = App.Response.writeHeaderInt(resp, "content-length", len);
-                            _ = App.Response.writeMark(resp);
-                            _ = cancelUnreadBody(response, globalThis);
-                            _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
-                            return;
+                    var ce_stripped = false;
+                    _ = &ce_stripped;
+                    const decoded_enc = response.decodedContentEncoding();
+                    if ((decoded_enc != .identity)) {
+                        if (headers.fastGet(.ContentEncoding)) |ce| {
+                            _ = &ce;
+                            ce_stripped = contentEncodingMatchesDecoded(ce.slice(), decoded_enc);
+                        }
+                    }
+                    if ((!ce_stripped)) {
+                        if (headers.fastGet(.ContentLength)) |content_length| {
+                            _ = &content_length;
+                            const content_length_str = content_length.toSlice(req_ctx.server.?.allocator);
+                            const parsed: ?usize = ((std.fmt.parseInt(usize, content_length_str.slice(), 10)) catch null);
+                            _ = content_length_str.deinit();
+                            if (parsed) |len| {
+                                _ = &len;
+                                _ = req_ctx.renderMetadata();
+                                _ = App.Response.writeHeaderInt(resp, "content-length", len);
+                                _ = App.Response.writeMark(resp);
+                                _ = cancelUnreadBody(response, globalThis);
+                                _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
+                                return;
+                            }
                         }
                     }
                 }
@@ -3464,15 +3475,7 @@ pub fn doWriteHeaders(self: *@This(), headers: *WebCore.FetchHeaders) void {
                 if ((decoded_enc != .identity)) {
                     if (headers.fastGet(.ContentEncoding)) |ce| {
                         _ = &ce;
-                        const trimmed = std.mem.trim(u8, ce.slice(), " \t");
-                        const matches = (switch (decoded_enc) {
-.gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "gzip"),
-.deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "deflate"),
-.brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "br"),
-.zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "zstd"),
-else => false,
-});
-                        if (matches) {
+                        if (contentEncodingMatchesDecoded(ce.slice(), decoded_enc)) {
                             _ = headers.fastRemove(.ContentEncoding);
                         }
                     }
@@ -3943,6 +3946,37 @@ pub fn setTimeout(self: *@This(), seconds: c_uint) bool {
                 }
             }
 };
+}
+
+pub fn contentEncodingMatchesDecoded(val: []const u8, decoded_enc: bun.http.Encoding) bool {
+        if ((decoded_enc == .identity)) {
+            return false;
+        }
+        var matched = false;
+        _ = &matched;
+        var it = std.mem.splitScalar(u8, val, 44);
+        _ = &it;
+        while (it.next()) |part| {
+            const token = std.mem.trim(u8, part, " \t");
+            if (((token.len == 0) or bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "identity"))) {
+                continue;
+            }
+            if (matched) {
+                return false;
+            }
+            const enc_match = (switch (decoded_enc) {
+.gzip => (bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "gzip") or bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "x-gzip")),
+.deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "deflate"),
+.brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "br"),
+.zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "zstd"),
+else => false,
+});
+            if ((!enc_match)) {
+                return false;
+            }
+            matched = true;
+        }
+        return matched;
 }
 
 pub fn cancelUnreadBody(response: *Response, globalThis: *jsc.JSGlobalObject) void {

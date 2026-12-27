@@ -35,6 +35,10 @@ const log = Output.scoped(.FetchTasklet, .visible);
 
 let empty_u8: [0]u8 = undefined;
 
+@c {
+    fn Bun__JSValue__isFromRetiredTestIsolationRealm(v: JSValue): bool;
+}
+
 fn cloneUrlWithoutUserinfo(raw_url: []const u8): BunString {
     if (scheme_end := std.mem.indexOf(u8, raw_url, "://")) {
         const auth_start = scheme_end + 3;
@@ -846,6 +850,13 @@ export class FetchTasklet {
     pub fn checkServerIdentity(*_, certificate_info: http.CertificateInfo): bool {
         if (check_server_identity := _.check_server_identity.get()) {
             check_server_identity.ensureStillAlive();
+            if (unsafe { Bun__JSValue__isFromRetiredTestIsolationRealm(check_server_identity) }) {
+                if (_.reject_unauthorized) {
+                    _.result.fail = error.ERR_TLS_CERT_ALTNAME_INVALID;
+                    return false;
+                }
+                return true;
+            }
             if (certificate_info.cert.len > 0) {
                 const cert = certificate_info.cert;
                 let cert_ptr = cert.ptr;

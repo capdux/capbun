@@ -3125,3 +3125,9 @@
 - 单次合并编译（`1.5.0-debug`，1m8s）并完成 2 套件验收：
   - **`test/js/node/zlib/zlib-handle-bounds-check.test.ts`**: `94/27` → `106/15` → `119/2` → `120/1` → **`PASS 121/0`（`PASS` 升至 2,236，`FAIL` 降至 82）**。
   - **`test/js/bun/http/bun-serve-routes.test.ts`**: `72/20` → `74/18` → **`81/11`（单波 +7 PASS / -7 FAIL，`501 Not Implemented` 与全部参数校验测试均已 PASS）**。
+
+## Wave 177 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m11s）并完成 2 套件验收：
+  - **`test/js/bun/http/bun-serve-headers.test.ts`**: `25/32` → `27/30` → `38/19` → **`44/13`（累计 +19 PASS / -19 FAIL）**。
+  - **`test/js/web/fetch/fetch.tls.test.ts`**: `58/10` → **`61/7`（+3 PASS / -3 FAIL，全部 3 项 per-request `checkServerIdentity` 连接池隔离均已 PASS）**。
+  - 捕获 `bun-serve-routes` `decodes raw` 实测：`HTTP/1.1 400 Bad Request`（HTTP 解析器拒绝裸非 ASCII 字节，未进入路由）。

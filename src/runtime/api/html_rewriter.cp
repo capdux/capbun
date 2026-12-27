@@ -317,6 +317,7 @@ pub struct BufferOutputSinkImpl {
         let result = bun.new(Response, Response.init(
             {
                 status_code: 200,
+                decoded_content_encoding: original.decodedContentEncoding(),
             },
             {
                 value: {

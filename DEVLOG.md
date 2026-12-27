@@ -3338,3 +3338,7 @@
 ### Wave 176 技术要点
 - `zlib-handle-bounds-check.test.ts` 最后 1 项根因：重新 `init()` 传入新 `state` 后未同步更新 JS 属性 `_writeState`，导致 `updateWriteState()` 写入 `createDeflate()` 旧数组，补齐 1 行 `this_value.put(globalThis, "_writeState", ...)` 后全量 **121/0 PASS**。
 - `bun-serve-routes.test.ts` 仅余 11 项（9 项 `/*` 方法回退 + 2 项裸非 ASCII UTF-8 参数字节）。
+
+### Wave 177 技术要点
+- `http.cp:1661` `pool_bypass` 直连 HTTPS 判断写反（`_.http_proxy != null`），改为 `== null` 后 3 项 per-request `checkServerIdentity` 连接池隔离测试一次全绿。
+- `bun-serve-headers.test.ts` 剩余 13 项集中在 `GET 304`（`doRenderNullBodyStatusCorked`）、`{ status, headers }` / `new Headers(res.headers)` 与 `206 -> 200`。

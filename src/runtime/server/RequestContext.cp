@@ -1606,7 +1606,14 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                     return;
                 }
-                if (content_length := headers.fastGet(.ContentLength)) {
+                let ce_stripped = false;
+                const decoded_enc = response.decodedContentEncoding();
+                if (decoded_enc != .identity) {
+                    if (ce := headers.fastGet(.ContentEncoding)) {
+                        ce_stripped = contentEncodingMatchesDecoded(ce.slice(), decoded_enc);
+                    }
+                }
+                if (!ce_stripped) if (content_length := headers.fastGet(.ContentLength)) {
                     const content_length_str = content_length.toSlice(req_ctx.server.?.allocator);
                     const parsed: usize? = std.fmt.parseInt(usize, content_length_str.slice(), 10) catch null;
                     content_length_str.deinit();
@@ -2729,15 +2736,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 const decoded_enc = response.decodedContentEncoding();
                 if (decoded_enc != .identity) {
                     if (ce := headers.fastGet(.ContentEncoding)) {
-                        const trimmed = std.mem.trim(u8, ce.slice(), " \t");
-                        const matches = switch (decoded_enc) {
-                            .gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "gzip"),
-                            .deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "deflate"),
-                            .brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "br"),
-                            .zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "zstd"),
-                            else => false,
-                        };
-                        if (matches) {
+                        if (contentEncodingMatchesDecoded(ce.slice(), decoded_enc)) {
                             headers.fastRemove(.ContentEncoding);
                         }
                     }
@@ -3122,6 +3121,27 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         }
     };
 }
+fn contentEncodingMatchesDecoded(val: []const u8, decoded_enc: bun.http.Encoding): bool {
+    if (decoded_enc == .identity) return false;
+    let matched = false;
+    let it = std.mem.splitScalar(u8, val, ',');
+    while (part := it.next()) {
+        const token = std.mem.trim(u8, part, " \t");
+        if (token.len == 0 || bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "identity")) continue;
+        if (matched) return false;
+        const enc_match = switch (decoded_enc) {
+            .gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "gzip") || bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "x-gzip"),
+            .deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "deflate"),
+            .brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "br"),
+            .zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "zstd"),
+            else => false,
+        };
+        if (!enc_match) return false;
+        matched = true;
+    }
+    return matched;
+}
+
 fn cancelUnreadBody(response: *Response, globalThis: *jsc.JSGlobalObject) {
     const bv = response.getBodyValue();
     if (bv.* == .Locked) {

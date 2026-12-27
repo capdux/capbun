@@ -360,6 +360,27 @@ pub struct InitFromBytesOptions {
         }
     }
 
+    static fn contentEncodingMatchesDecoded(val: []const u8, decoded_enc: bun.http.Encoding): bool {
+        if (decoded_enc == .identity) return false;
+        let matched = false;
+        let it = std.mem.splitScalar(u8, val, ',');
+        while (part := it.next()) {
+            const token = std.mem.trim(u8, part, " \t");
+            if (token.len == 0 || bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "identity")) continue;
+            if (matched) return false;
+            const enc_match = switch (decoded_enc) {
+                .gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "gzip") || bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "x-gzip"),
+                .deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "deflate"),
+                .brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "br"),
+                .zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "zstd"),
+                else => false,
+            };
+            if (!enc_match) return false;
+            matched = true;
+        }
+        return matched;
+    }
+
     static fn writeHeadersTo(headers: *Headers, server: AnyServer?, decoded_content_encoding: bun.http.Encoding, comptime is_h3: bool, s: auto) {
         const entries = headers.entries.slice();
         const names: []const api.StringPointer = entries.items(.name);
@@ -374,15 +395,7 @@ pub struct InitFromBytesOptions {
             {
                 const val = values[i].slice(buf);
                 if (decoded_content_encoding != .identity && bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-encoding")) {
-                    const trimmed = std.mem.trim(u8, val, " \t");
-                    const matches = switch (decoded_content_encoding) {
-                        .gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "gzip"),
-                        .deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "deflate"),
-                        .brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "br"),
-                        .zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "zstd"),
-                        else => false,
-                    };
-                    if (matches) continue;
+                    if (StaticRoute.contentEncodingMatchesDecoded(val, decoded_content_encoding)) continue;
                 }
                 s.writeHeader(key, val);
             }

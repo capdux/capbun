@@ -3101,6 +3101,11 @@ extern "C" bool Bun__JSValue__isAsyncContextFrame(JSC::EncodedJSValue value)
     return dynamicDowncast<AsyncContextFrame>(JSValue::decode(value)) != nullptr;
 }
 
+extern "C" bool Bun__JSValue__isFromRetiredTestIsolationRealm(JSC::EncodedJSValue v)
+{
+    return Bun::isFromRetiredTestIsolationRealm(JSC::JSValue::decode(v));
+}
+
 extern "C" JSC::EncodedJSValue Bun__JSValue__call(JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue object,
     JSC::EncodedJSValue thisObject, size_t argumentCount,
     const JSC::EncodedJSValue* arguments)

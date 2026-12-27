@@ -410,6 +410,37 @@ var b: [16]u8 = undefined;
 }
 }
 
+pub fn contentEncodingMatchesDecoded(val: []const u8, decoded_enc: bun.http.Encoding) bool {
+        if ((decoded_enc == .identity)) {
+            return false;
+        }
+        var matched = false;
+        _ = &matched;
+        var it = std.mem.splitScalar(u8, val, 44);
+        _ = &it;
+        while (it.next()) |part| {
+            const token = std.mem.trim(u8, part, " \t");
+            if (((token.len == 0) or bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "identity"))) {
+                continue;
+            }
+            if (matched) {
+                return false;
+            }
+            const enc_match = (switch (decoded_enc) {
+.gzip => (bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "gzip") or bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "x-gzip")),
+.deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "deflate"),
+.brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "br"),
+.zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(token, "zstd"),
+else => false,
+});
+            if ((!enc_match)) {
+                return false;
+            }
+            matched = true;
+        }
+        return matched;
+}
+
 pub fn writeHeadersTo(headers: *Headers, server: ?AnyServer, decoded_content_encoding: bun.http.Encoding, comptime is_h3: bool, s: anytype) void {
         const entries = headers.entries.slice();
         const names: []const api.StringPointer = entries.items(.name);
@@ -422,15 +453,7 @@ pub fn writeHeadersTo(headers: *Headers, server: ?AnyServer, decoded_content_enc
             if (((!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length")) and (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding")))) {
                 const val = values[@as(usize, @intCast(i))].slice(buf);
                 if (((decoded_content_encoding != .identity) and bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-encoding"))) {
-                    const trimmed = std.mem.trim(u8, val, " \t");
-                    const matches = (switch (decoded_content_encoding) {
-.gzip => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "gzip"),
-.deflate => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "deflate"),
-.brotli => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "br"),
-.zstd => bun.strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "zstd"),
-else => false,
-});
-                    if (matches) {
+                    if (StaticRoute.contentEncodingMatchesDecoded(val, decoded_content_encoding)) {
                         continue;
                     }
                 }
