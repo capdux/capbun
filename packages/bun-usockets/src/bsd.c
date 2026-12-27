@@ -1079,7 +1079,22 @@ LIBUS_SOCKET_DESCRIPTOR bsd_create_listen_socket(const char *host, int port, int
     char port_string[16];
     snprintf(port_string, 16, "%d", port);
 
-    if (getaddrinfo(host, port_string, &hints, &result)) {
+    errno = 0;
+    int gai_result = getaddrinfo(host, port_string, &hints, &result);
+    if (gai_result != 0) {
+        if (error != NULL) {
+#ifndef _WIN32
+            if (gai_result == EAI_SYSTEM || errno == EMFILE || errno == ENFILE) {
+                *error = errno;
+            } else if (gai_result == EAI_NONAME && host != NULL && strchr(host, '%') != NULL) {
+                *error = EINVAL;
+            } else {
+                *error = -gai_result;
+            }
+#else
+            *error = -gai_result;
+#endif
+        }
         return LIBUS_SOCKET_ERROR;
     }
 

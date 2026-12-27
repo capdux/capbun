@@ -1077,6 +1077,9 @@ bool NodeVMGlobalObject::put(JSCell* cell, JSGlobalObject* globalObject, Propert
         return true;
     }
 
+    if (!thisValue || thisValue.isUndefined()) {
+        thisValue = thisObject->globalThis();
+    }
     slot.setThisValue(thisValue);
     RELEASE_AND_RETURN(scope, Base::put(cell, globalObject, propertyName, value, slot));
 }
