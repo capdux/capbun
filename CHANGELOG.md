@@ -4129,3 +4129,6 @@
 - `src/resolver/resolver.{cp,zig}`: Checked `package.json` `exports` before fallback in `NODE_PATH`; removed bogus `longest_match.suffix` segment in `matchTSConfigPaths`; added `<dir>/tsconfig.json` fallback for `--tsconfig-override`; allowed `.mjs`/`.cjs` rewriting inside `node_modules` under `--conditions aot`; allowed `#/` prefix in `loadPackageImports`; added `last_esm_failure_reason` tracking.
 - `src/runtime/code_resolver_testing.{cp,zig}`: Surfaced `vm.transpiler.resolver.last_esm_failure_reason` on `error.ModuleNotFound`.
 - `test/stats.db`: Recorded 6/6 newly passing suites (`exports-conditions` 9/0, `self-reference-and-node-path` 8/0, `tsconfig-paths` 10/0, `typescript-extensions` 5/0, `package-imports` 1/0, `loader/failed-imports` 2/0).
+
+### Wave 133 — `test/aot/` Harvest Batch 5 (+6 PASS, `PASS = 2,057`)
+- `test/stats.db`: Recorded 6 newly passing standalone `test/aot/` suites (`text-that-a-test-compiles-into-a-module-requires-what-it-names`, `import-behind-describe`, `a-program-of-thousands-of-files-loads-any-of-them-by-name`, `a-file-that-a-test-has-rewritten-uses-what-nothing-else-in-the-run-uses`, `ci-lists`, `the-variables-of-a-file-that-may-run-again-hang-on-its-scope-in-a-heap-snapshot`).

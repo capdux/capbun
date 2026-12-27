@@ -3182,3 +3182,6 @@
 
 ## Wave 133 — `test/aot/resolver/` & `loader/` 6/6 Full PASS
 - All 6 targeted resolver/loader compliance fixes passed 6/6 on the first `bun bd` run (`35/35` assertions green), pushing `PASS` to `2,051 / 4,833` and dropping `FROZEN_WEBKIT` below 1,800 (`1,797`).
+
+## Wave 133 — `test/aot/` Harvest Batch 5
+- Sequential 40-file `test/aot/` probe yielded 6 more real PASSes (`PASS = 2,057`, `FROZEN_WEBKIT = 1,791`). Next high-leverage target: closing the remaining 14 `test/aot/loader/` suites (which share `describeCodeGraph` with the now 100%-green `test/aot/resolver/`).
