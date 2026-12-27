@@ -193,6 +193,7 @@ ExceptionOr<void> FetchHeaders::fill(const FetchHeaders& otherHeaders)
         headers.uncommonHeaders().appendVector(otherHeaders.m_headers.uncommonHeaders());
         headers.getSetCookieHeaders().appendVector(otherHeaders.m_headers.getSetCookieHeaders());
         setInternalHeaders(WTF::move(headers));
+        m_decodedContentEncoding = otherHeaders.m_decodedContentEncoding;
         m_updateCounter++;
         return {};
     }
@@ -209,7 +210,13 @@ ExceptionOr<void> FetchHeaders::fill(const FetchHeaders& otherHeaders)
 ExceptionOr<void> FetchHeaders::append(const String& name, const String& value)
 {
     ++m_updateCounter;
-    return appendToHeaderMap(name, value, m_headers, m_guard);
+    auto result = appendToHeaderMap(name, value, m_headers, m_guard);
+    if (!result.hasException()) {
+        HTTPHeaderName headerName;
+        if (findHTTPHeaderName(name, headerName) && (headerName == HTTPHeaderName::ContentEncoding || headerName == HTTPHeaderName::ContentLength))
+            m_decodedContentEncoding = 0;
+    }
+    return result;
 }
 
 // https://fetch.spec.whatwg.org/#dom-headers-delete
@@ -220,6 +227,8 @@ ExceptionOr<void> FetchHeaders::remove(const StringView name)
     HTTPHeaderName headerName;
     if (findHTTPHeaderName(name, headerName)) {
         ++m_updateCounter;
+        if (headerName == HTTPHeaderName::ContentEncoding || headerName == HTTPHeaderName::ContentLength)
+            m_decodedContentEncoding = 0;
         m_headers.remove(headerName);
         return {};
     }
@@ -281,6 +290,8 @@ ExceptionOr<void> FetchHeaders::set(const HTTPHeaderName name, const String& val
 
     ++m_updateCounter;
     m_headers.set(name, normalizedValue);
+    if (name == HTTPHeaderName::ContentEncoding || name == HTTPHeaderName::ContentLength)
+        m_decodedContentEncoding = 0;
 
     if (m_guard == FetchHeaders::Guard::RequestNoCors)
         removePrivilegedNoCORSRequestHeaders(m_headers);
@@ -299,6 +310,9 @@ ExceptionOr<void> FetchHeaders::set(const String& name, const String& value)
 
     ++m_updateCounter;
     m_headers.set(name, normalizedValue);
+    HTTPHeaderName headerName;
+    if (findHTTPHeaderName(name, headerName) && (headerName == HTTPHeaderName::ContentEncoding || headerName == HTTPHeaderName::ContentLength))
+        m_decodedContentEncoding = 0;
 
     if (m_guard == FetchHeaders::Guard::RequestNoCors)
         removePrivilegedNoCORSRequestHeaders(m_headers);
@@ -415,3 +429,14 @@ FetchHeaders::Iterator::Iterator(FetchHeaders& headers, bool lowerCaseKeys = tru
 }
 
 } // namespace WebCore
+
+extern "C" uint8_t Bun__FetchHeaders__getDecodedContentEncoding(WebCore::FetchHeaders* headers)
+{
+    return headers ? headers->decodedContentEncoding() : 0;
+}
+
+extern "C" void Bun__FetchHeaders__setDecodedContentEncoding(WebCore::FetchHeaders* headers, uint8_t encoding)
+{
+    if (headers)
+        headers->setDecodedContentEncoding(encoding);
+}

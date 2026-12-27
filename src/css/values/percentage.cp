@@ -278,6 +278,13 @@ pub fn DimensionPercentage(comptime D: type): type {
             return _.addImpl(allocator, other);
         }
 
+        static fn wrapCalcResult(allocator: std.mem.Allocator, res: Calc(This)): This {
+            return switch (res) {
+                .value => |v| v.*,
+                else => This{ .calc = bun.create(allocator, Calc(This), res) },
+            };
+        }
+
         fn addRecursive(allocator: std.mem.Allocator, other: *const This): This? {
             if (_ == .dimension && other.* == .dimension) {
                 if (res := _.dimension.tryAdd(allocator, &other.dimension)) {
@@ -288,6 +295,36 @@ pub fn DimensionPercentage(comptime D: type): type {
             } else if (_ == .calc) {
                 switch (_.calc.*) {
                     .value => |v| return v.addRecursive(allocator, other),
+                    .quotient => |q| {
+                        if (other.* == .calc) {
+                            switch (other.calc.*) {
+                                .quotient => |oq| {
+                                    if (res := Calc(This).tryAddQuotient(allocator, q.dividend, q.divisor, oq.dividend, oq.divisor)) {
+                                        return This.wrapCalcResult(allocator, res);
+                                    }
+                                },
+                                .value => |v| {
+                                    if (res := Calc(This).tryAddQuotient(allocator, q.dividend, q.divisor, v, 1.0)) {
+                                        return This.wrapCalcResult(allocator, res);
+                                    }
+                                },
+                                .sum => |sum| {
+                                    const left_calc = This{ .calc = sum.left };
+                                    if (res := _.addRecursive(allocator, &left_calc)) {
+                                        return res.addImpl(allocator, This{ .calc = sum.right });
+                                    }
+
+                                    const right_calc = This{ .calc = sum.right };
+                                    if (res := _.addRecursive(allocator, &right_calc)) {
+                                        return (This{ .calc = sum.left }).addImpl(allocator, res);
+                                    }
+                                },
+                                else => {},
+                            }
+                        } else if (res := Calc(This).tryAddQuotient(allocator, q.dividend, q.divisor, other, 1.0)) {
+                            return This.wrapCalcResult(allocator, res);
+                        }
+                    },
                     .sum => |sum| {
                         const left_calc = This{ .calc = sum.left };
                         if (res := left_calc.addRecursive(allocator, other)) {
@@ -304,6 +341,11 @@ pub fn DimensionPercentage(comptime D: type): type {
             } else if (other.* == .calc) {
                 switch (other.calc.*) {
                     .value => |v| return _.addRecursive(allocator, v),
+                    .quotient => |q| {
+                        if (res := Calc(This).tryAddQuotient(allocator, _, 1.0, q.dividend, q.divisor)) {
+                            return This.wrapCalcResult(allocator, res);
+                        }
+                    },
                     .sum => |sum| {
                         const left_calc = This{ .calc = sum.left };
                         if (res := _.addRecursive(allocator, &left_calc)) {

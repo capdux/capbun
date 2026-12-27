@@ -1225,11 +1225,6 @@ pub fn connectUnixGroup(g: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.Ss
                 const opts: c_int = (if (allow_half_open) bun.uws.LIBUS_SOCKET_ALLOW_HALF_OPEN else 0);
                 const s_opt = g.connectUnix(kind, ssl_ctx, path, opts, @sizeOf(OwnerPtr));
                 if ((s_opt == null)) {
-                    if (bun.Environment.isLinux) {
-                        if ((bun.sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1))) == .NOSPC)) {
-                            return error.ENOSPC;
-                        }
-                    }
                     return error.FailedToOpenSocket;
                 }
                 const s = s_opt.?;

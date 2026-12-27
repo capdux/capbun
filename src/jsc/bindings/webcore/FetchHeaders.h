@@ -144,11 +144,15 @@ public:
     void setGuard(Guard);
     Guard guard() const { return m_guard; }
 
+    uint8_t decodedContentEncoding() const { return m_decodedContentEncoding; }
+    void setDecodedContentEncoding(uint8_t encoding) { m_decodedContentEncoding = encoding; }
+
     FetchHeaders(Guard, HTTPHeaderMap&&);
     explicit FetchHeaders(const FetchHeaders&);
 
     uint64_t m_updateCounter { 0 };
     uint16_t m_nativeRemovals { 0 };
+    uint8_t m_decodedContentEncoding { 0 };
 
 private:
     Guard m_guard;
@@ -163,6 +167,7 @@ inline FetchHeaders::FetchHeaders(Guard guard, HTTPHeaderMap&& headers)
 
 inline FetchHeaders::FetchHeaders(const FetchHeaders& other)
     : RefCounted<FetchHeaders>()
+    , m_decodedContentEncoding(other.m_decodedContentEncoding)
     , m_guard(other.m_guard)
     , m_headers(other.m_headers)
 {

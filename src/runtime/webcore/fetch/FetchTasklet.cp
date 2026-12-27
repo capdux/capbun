@@ -1291,9 +1291,11 @@ export class FetchTasklet {
             body_value = _.toBodyValue();
         }
         const url_without_fragment = if (hash := std.mem.indexOfScalar(u8, metadata.url, '#')) metadata.url[0..hash] else metadata.url;
+        let headers = FetchHeaders.createFromPicoHeaders(http_response.headers);
+        headers.setDecodedContentEncoding(metadata.decoded_content_encoding);
         let response = Response.init(
             .{
-                .headers = FetchHeaders.createFromPicoHeaders(http_response.headers),
+                .headers = headers,
                 .status_code = status_code,
                 .status_text = BunString.createAtomIfPossible(http_response.status),
                 .decoded_content_encoding = metadata.decoded_content_encoding,

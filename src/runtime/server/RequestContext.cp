@@ -1621,7 +1621,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     return;
                 }
                 let ce_stripped = false;
-                const decoded_enc = response.decodedContentEncoding();
+                let decoded_enc = response.decodedContentEncoding();
+                if (decoded_enc == .identity) decoded_enc = headers.decodedContentEncoding();
                 if (decoded_enc != .identity) {
                     if (ce := headers.fastGet(.ContentEncoding)) {
                         ce_stripped = contentEncodingMatchesDecoded(ce.slice(), decoded_enc);
@@ -2415,7 +2416,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 if (status == 304) {
                     if (headers := response.getInitHeaders()) {
                         let ce_stripped = false;
-                        const decoded_enc = response.decodedContentEncoding();
+                        let decoded_enc = response.decodedContentEncoding();
+                        if (decoded_enc == .identity) decoded_enc = headers.decodedContentEncoding();
                         if (decoded_enc != .identity) {
                             if (ce := headers.fastGet(.ContentEncoding)) {
                                 ce_stripped = contentEncodingMatchesDecoded(ce.slice(), decoded_enc);
@@ -2754,7 +2756,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             headers.fastRemove(.ContentLength);
             headers.fastRemove(.TransferEncoding);
             if (response := _.response_weakref.get()) {
-                const decoded_enc = response.decodedContentEncoding();
+                let decoded_enc = response.decodedContentEncoding();
+                if (decoded_enc == .identity) decoded_enc = headers.decodedContentEncoding();
                 if (decoded_enc != .identity) {
                     if (ce := headers.fastGet(.ContentEncoding)) {
                         if (contentEncodingMatchesDecoded(ce.slice(), decoded_enc)) {

@@ -345,6 +345,13 @@ pub fn addInternal(self: *const @This(), allocator: std.mem.Allocator, other: Th
             return self.addImpl(allocator, other);
     }
 
+pub fn wrapCalcResult(allocator: std.mem.Allocator, res: Calc(This)) This {
+            return (switch (res) {
+.value => |v| v.*,
+else => This{ .calc = bun.create(allocator, Calc(This), res) },
+});
+    }
+
 pub fn addRecursive(self: *const @This(), allocator: std.mem.Allocator, other: *const This) ?This {
             if (((self.* == .dimension) and (other.* == .dimension))) {
                 if (self.dimension.tryAdd(allocator, (&other.dimension))) |res| {
@@ -359,6 +366,44 @@ pub fn addRecursive(self: *const @This(), allocator: std.mem.Allocator, other: *
                         switch (self.calc.*) {
 .value => |v| {
 return v.addRecursive(allocator, other);
+},
+.quotient => |q| {
+if ((other.* == .calc)) {
+                            switch (other.calc.*) {
+.quotient => |oq| {
+if (Calc(This).tryAddQuotient(allocator, q.dividend, q.divisor, oq.dividend, oq.divisor)) |res| {
+                                _ = &res;
+                                return This.wrapCalcResult(allocator, res);
+                            }
+},
+.value => |v| {
+if (Calc(This).tryAddQuotient(allocator, q.dividend, q.divisor, v, 1.0)) |res| {
+                                _ = &res;
+                                return This.wrapCalcResult(allocator, res);
+                            }
+},
+.sum => |sum| {
+const left_calc = This{ .calc = sum.left };
+                            if (self.addRecursive(allocator, (&left_calc))) |res| {
+                                _ = &res;
+                                return res.addImpl(allocator, This{ .calc = sum.right });
+                            }
+                            const right_calc = This{ .calc = sum.right };
+                            if (self.addRecursive(allocator, (&right_calc))) |res| {
+                                _ = &res;
+                                return (This{ .calc = sum.left }).addImpl(allocator, res);
+                            }
+},
+else => {
+
+},
+}
+                        } else {
+                            if (Calc(This).tryAddQuotient(allocator, q.dividend, q.divisor, other, 1.0)) |res| {
+                                _ = &res;
+                                return This.wrapCalcResult(allocator, res);
+                            }
+                        }
 },
 .sum => |sum| {
 const left_calc = This{ .calc = sum.left };
@@ -381,6 +426,12 @@ else => {
                             switch (other.calc.*) {
 .value => |v| {
 return self.addRecursive(allocator, v);
+},
+.quotient => |q| {
+if (Calc(This).tryAddQuotient(allocator, self, 1.0, q.dividend, q.divisor)) |res| {
+                                _ = &res;
+                                return This.wrapCalcResult(allocator, res);
+                            }
 },
 .sum => |sum| {
 const left_calc = This{ .calc = sum.left };

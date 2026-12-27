@@ -2204,7 +2204,11 @@ else => true,
                     }
                     var ce_stripped = false;
                     _ = &ce_stripped;
-                    const decoded_enc = response.decodedContentEncoding();
+                    var decoded_enc = response.decodedContentEncoding();
+                    _ = &decoded_enc;
+                    if ((decoded_enc == .identity)) {
+                        decoded_enc = headers.decodedContentEncoding();
+                    }
                     if ((decoded_enc != .identity)) {
                         if (headers.fastGet(.ContentEncoding)) |ce| {
                             _ = &ce;
@@ -3121,7 +3125,11 @@ pub fn doRenderNullBodyStatusCorked(self: *@This()) void {
                         _ = &headers;
                         var ce_stripped = false;
                         _ = &ce_stripped;
-                        const decoded_enc = response.decodedContentEncoding();
+                        var decoded_enc = response.decodedContentEncoding();
+                        _ = &decoded_enc;
+                        if ((decoded_enc == .identity)) {
+                            decoded_enc = headers.decodedContentEncoding();
+                        }
                         if ((decoded_enc != .identity)) {
                             if (headers.fastGet(.ContentEncoding)) |ce| {
                                 _ = &ce;
@@ -3497,7 +3505,11 @@ pub fn doWriteHeaders(self: *@This(), headers: *WebCore.FetchHeaders) void {
             _ = headers.fastRemove(.TransferEncoding);
             if (self.response_weakref.get()) |response| {
                 _ = &response;
-                const decoded_enc = response.decodedContentEncoding();
+                var decoded_enc = response.decodedContentEncoding();
+                _ = &decoded_enc;
+                if ((decoded_enc == .identity)) {
+                    decoded_enc = headers.decodedContentEncoding();
+                }
                 if ((decoded_enc != .identity)) {
                     if (headers.fastGet(.ContentEncoding)) |ce| {
                         _ = &ce;

@@ -763,9 +763,6 @@ export class SocketHandler<const is_ssl: bool> {
         const opts: c_int = if (allow_half_open) bun.uws.LIBUS_SOCKET_ALLOW_HALF_OPEN else 0;
         const s_opt = g.connectUnix(kind, ssl_ctx, path, opts, @sizeOf(OwnerPtr));
         if (s_opt == null) {
-            if (bun.Environment.isLinux) {
-                if (bun.sys.getErrno(@as(i32, -1)) == .NOSPC) return error.ENOSPC;
-            }
             return error.FailedToOpenSocket;
         }
         const s = s_opt.?;

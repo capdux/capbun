@@ -323,6 +323,23 @@ pub fn calcSignOfF32(v: f32) f32 {
         return (if (std.math.signbit(v)) -1.0 else 1.0);
 }
 
+pub fn calcSameUnitFn(_: void, _: f32, _: f32) bool {
+        return true;
+}
+
+pub fn calcGcd(a_in: u64, b_in: u64) u64 {
+        var a = a_in;
+        _ = &a;
+        var b = b_in;
+        _ = &b;
+        while ((b != 0)) {
+            const t = (a % b);
+            a = b;
+            b = t;
+        }
+        return a;
+}
+
 pub fn calcSignMapFn(s: f32) f32 {
         return std.math.sign(s);
 }
@@ -391,7 +408,13 @@ pub fn hasExtremeNumber(self: @This()) bool {
     }
 
 pub fn makeQuotient(allocator: Allocator, dividend: V, divisor: f32) ?This {
-            if (((!can_hold_calc) or (@abs(divisor) <= 1.0))) {
+            if (((!can_hold_calc) or (divisor == 0.0))) {
+                return null;
+            }
+            if (std.math.isInf((1.0 / divisor))) {
+                return This{ .quotient = .{ .dividend = bun.create(allocator, V, mulValueF32(dividend, allocator, calcSignOfF32(divisor))), .divisor = @abs(divisor) } };
+            }
+            if ((@abs(divisor) <= 1.0)) {
                 return null;
             }
             const is_kept = ((css.generic.tryOpTo(V, bool, (&dividend), (&dividend), divisor, calcQuotientIsMoreExactFn)) orelse { return null; });
@@ -401,21 +424,81 @@ pub fn makeQuotient(allocator: Allocator, dividend: V, divisor: f32) ?This {
             return This{ .quotient = .{ .dividend = bun.create(allocator, V, mulValueF32(dividend, allocator, calcSignOfF32(divisor))), .divisor = @abs(divisor) } };
     }
 
+pub fn tryAddQuotient(allocator: Allocator, a: *const V, d1: f32, b: *const V, d2: f32) ?This {
+            if ((((((!can_hold_calc) or (d1 == 0.0)) or (d2 == 0.0)) or (!std.math.isFinite(d1))) or (!std.math.isFinite(d2)))) {
+                return null;
+            }
+            if ((((isExtreme(d1) or isExtreme(d2)) or std.math.isInf((1.0 / d1))) or std.math.isInf((1.0 / d2)))) {
+                return null;
+            }
+            if ((!((css.generic.tryOpTo(V, bool, a, b, @as(void, undefined), calcSameUnitFn)) orelse (false)))) {
+                return null;
+            }
+            var m1: f32 = 1.0;
+            _ = &m1;
+            var m2: f32 = 1.0;
+            _ = &m2;
+            var den: f32 = d1;
+            _ = &den;
+            if ((d1 != d2)) {
+                const d1_abs: f64 = @abs(cp_cast_float(f64, d1));
+                const d2_abs: f64 = @abs(cp_cast_float(f64, d2));
+                if (((((d1_abs == @trunc(d1_abs)) and (d2_abs == @trunc(d2_abs))) and (d1_abs <= 1000000000.0)) and (d2_abs <= 1000000000.0))) {
+                    const __cp_v_u1 = @as(u64, @intFromFloat(d1_abs));
+                    const __cp_v_u2 = @as(u64, @intFromFloat(d2_abs));
+                    const g = calcGcd(__cp_v_u1, __cp_v_u2);
+                    m1 = (@as(f32, @floatFromInt((__cp_v_u2 / g))) * calcSignOfF32(d1));
+                    m2 = (@as(f32, @floatFromInt((__cp_v_u1 / g))) * calcSignOfF32(d2));
+                    den = @as(f32, @floatFromInt(((__cp_v_u1 / g) * __cp_v_u2)));
+                } else {
+                    m1 = d2;
+                    m2 = d1;
+                    den = (d1 * d2);
+                }
+            }
+            if ((((!std.math.isFinite(den)) or (den == 0.0)) or isExtreme(den))) {
+                return null;
+            }
+            const lhs_v = (if (needs_deepclone) a.deepClone(allocator) else a.*);
+            const rhs_v = (if (needs_deepclone) b.deepClone(allocator) else b.*);
+            const num = addValue(allocator, mulValueF32(lhs_v, allocator, m1), mulValueF32(rhs_v, allocator, m2));
+            if (((css.generic.tryOpTo(V, bool, (&num), (&num), @as(void, undefined), calcIsExtremeOpToFn)) orelse (false))) {
+                return null;
+            }
+            if (This.makeQuotient(allocator, num, den)) |q| {
+                _ = &q;
+                return q;
+            }
+            return This{ .value = bun.create(allocator, V, mulValueF32(num, allocator, (1.0 / den))) };
+    }
+
 pub fn divF32(self: *const @This(), allocator: Allocator, other: f32) This {
             if (can_hold_calc) {
-                if ((self.* == .value)) {
-                    if (This.makeQuotient(allocator, (if (needs_deepclone) self.value.deepClone(allocator) else self.value.*), other)) |q| {
-                        _ = &q;
-                        return q;
-                    }
-                } else {
-                    if ((self.* == .quotient)) {
-                        if (This.makeQuotient(allocator, (if (needs_deepclone) self.quotient.dividend.deepClone(allocator) else self.quotient.dividend.*), (self.quotient.divisor * other))) |q| {
-                            _ = &q;
-                            return q;
-                        }
-                    }
+                switch (self.*) {
+.value => |v| {
+if (This.makeQuotient(allocator, (if (needs_deepclone) v.deepClone(allocator) else v.*), other)) |q| {
+                    _ = &q;
+                    return q;
                 }
+},
+.quotient => |*q| {
+if (This.makeQuotient(allocator, (if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*), (q.divisor * other))) |res| {
+                    _ = &res;
+                    return res;
+                }
+},
+.sum => |*s| {
+return This{ .sum = .{ .left = bun.create(allocator, This, s.left.divF32(allocator, other)), .right = bun.create(allocator, This, s.right.divF32(allocator, other)) } };
+},
+.function => |f| {
+if ((f.* == .calc)) {
+                    return This{ .function = bun.create(allocator, MathFunction(V), MathFunction(V){ .calc = f.calc.divF32(allocator, other) }) };
+                }
+},
+else => {
+
+},
+}
             }
             return self.mulF32(allocator, (1.0 / other));
     }
@@ -571,43 +654,67 @@ pub fn add(self: @This(), allocator: std.mem.Allocator, rhs: @This()) Result(@Th
                 if (((self == .number) and (rhs == .number))) {
                     return .{ .result = .{ .number = (self.number + rhs.number) } };
                 } else {
-                    if ((self == .value)) {
-                        const rhs_value = (switch (intoValue(rhs, allocator)) {
-.result => |v| v,
-.err => |e| {
-return .{ .err = e };
-},
-});
-                        return .{ .result = intoCalc(addValue(allocator, self.value.*, rhs_value), allocator) };
+                    if (((can_hold_calc and (self == .quotient)) and (rhs == .quotient))) {
+                        if (This.tryAddQuotient(allocator, self.quotient.dividend, self.quotient.divisor, rhs.quotient.dividend, rhs.quotient.divisor)) |q| {
+                            _ = &q;
+                            return .{ .result = q };
+                        }
+                        return .{ .result = This{ .sum = .{ .left = bun.create(allocator, This, self), .right = bun.create(allocator, This, rhs) } } };
                     } else {
-                        if ((rhs == .value)) {
-                            const this_value = (switch (intoValue(self, allocator)) {
-.result => |v| v,
-.err => |e| {
-return .{ .err = e };
-},
-});
-                            return .{ .result = intoCalc(addValue(allocator, this_value, rhs.value.*), allocator) };
+                        if (((can_hold_calc and (self == .quotient)) and (rhs == .value))) {
+                            if (This.tryAddQuotient(allocator, self.quotient.dividend, self.quotient.divisor, rhs.value, 1.0)) |q| {
+                                _ = &q;
+                                return .{ .result = q };
+                            }
+                            return .{ .result = This{ .sum = .{ .left = bun.create(allocator, This, self), .right = bun.create(allocator, This, rhs) } } };
                         } else {
-                            if ((self == .function)) {
+                            if (((can_hold_calc and (self == .value)) and (rhs == .quotient))) {
+                                if (This.tryAddQuotient(allocator, self.value, 1.0, rhs.quotient.dividend, rhs.quotient.divisor)) |q| {
+                                    _ = &q;
+                                    return .{ .result = q };
+                                }
                                 return .{ .result = This{ .sum = .{ .left = bun.create(allocator, This, self), .right = bun.create(allocator, This, rhs) } } };
                             } else {
-                                if ((rhs == .function)) {
-                                    return .{ .result = This{ .sum = .{ .left = bun.create(allocator, This, self), .right = bun.create(allocator, This, rhs) } } };
-                                } else {
-                                    const this_value = (switch (intoValue(self, allocator)) {
-.result => |v| v,
-.err => |e| {
-return .{ .err = e };
-},
-});
+                                if ((self == .value)) {
                                     const rhs_value = (switch (intoValue(rhs, allocator)) {
 .result => |v| v,
 .err => |e| {
 return .{ .err = e };
 },
 });
-                                    return .{ .result = intoCalc(addValue(allocator, this_value, rhs_value), allocator) };
+                                    return .{ .result = intoCalc(addValue(allocator, self.value.*, rhs_value), allocator) };
+                                } else {
+                                    if ((rhs == .value)) {
+                                        const this_value = (switch (intoValue(self, allocator)) {
+.result => |v| v,
+.err => |e| {
+return .{ .err = e };
+},
+});
+                                        return .{ .result = intoCalc(addValue(allocator, this_value, rhs.value.*), allocator) };
+                                    } else {
+                                        if ((self == .function)) {
+                                            return .{ .result = This{ .sum = .{ .left = bun.create(allocator, This, self), .right = bun.create(allocator, This, rhs) } } };
+                                        } else {
+                                            if ((rhs == .function)) {
+                                                return .{ .result = This{ .sum = .{ .left = bun.create(allocator, This, self), .right = bun.create(allocator, This, rhs) } } };
+                                            } else {
+                                                const this_value = (switch (intoValue(self, allocator)) {
+.result => |v| v,
+.err => |e| {
+return .{ .err = e };
+},
+});
+                                                const rhs_value = (switch (intoValue(rhs, allocator)) {
+.result => |v| v,
+.err => |e| {
+return .{ .err = e };
+},
+});
+                                                return .{ .result = intoCalc(addValue(allocator, this_value, rhs_value), allocator) };
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

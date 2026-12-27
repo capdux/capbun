@@ -137,6 +137,8 @@ pub enum _HTTPHeaderName: u8 {
     fn WebCore__FetchHeaders__createFromH3(arg0: *!): *FetchHeaders;
     fn WebCore__FetchHeaders__createFromJS(arg0: *jsc.JSGlobalObject, arg1: JSValue): (*FetchHeaders)?;
     fn WebCore__FetchHeaders__put(arg0: *FetchHeaders, name_: _HTTPHeaderName, value: *const ZigString, global: *JSGlobalObject);
+    fn Bun__FetchHeaders__getDecodedContentEncoding(arg0: *FetchHeaders): u8;
+    fn Bun__FetchHeaders__setDecodedContentEncoding(arg0: *FetchHeaders, encoding: u8);
 }
 
 @opaque pub struct FetchHeaders {
@@ -392,6 +394,14 @@ pub enum _HTTPHeaderName: u8 {
             _,
             header,
         );
+    }
+
+    fn decodedContentEncoding(*_): bun.http.Encoding {
+        return @enumFromInt(Bun__FetchHeaders__getDecodedContentEncoding(_));
+    }
+
+    fn setDecodedContentEncoding(*_, encoding: bun.http.Encoding) {
+        Bun__FetchHeaders__setDecodedContentEncoding(_, @intFromEnum(encoding));
     }
 
     fn remove(

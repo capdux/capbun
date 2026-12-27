@@ -109,6 +109,21 @@ fn calcSignOfF32(v: f32): f32 {
     return if (std.math.signbit(v)) -1.0 else 1.0;
 }
 
+fn calcSameUnitFn(_: void, _: f32, _: f32): bool {
+    return true;
+}
+
+fn calcGcd(a_in: u64, b_in: u64): u64 {
+    let a = a_in;
+    let b = b_in;
+    while (b != 0) {
+        const t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
 enum Tag_: u8 {
     /// A literal value.
     value = 1,
@@ -236,7 +251,16 @@ pub fn Calc(comptime V: type): type {
 
         /// `null` unless the division prints more exactly than its result.
         pub static fn makeQuotient(allocator: Allocator, dividend: V, divisor: f32): This? {
-            if (!can_hold_calc || @abs(divisor) <= 1.0) return null;
+            if (!can_hold_calc || divisor == 0.0) return null;
+            if (std.math.isInf(1.0 / divisor)) {
+                return This{
+                    .quotient = .{
+                        .dividend = bun.create(allocator, V, mulValueF32(dividend, allocator, calcSignOfF32(divisor))),
+                        .divisor = @abs(divisor),
+                    },
+                };
+            }
+            if (@abs(divisor) <= 1.0) return null;
             const is_kept = css.generic.tryOpTo(V, bool, &dividend, &dividend, divisor, calcQuotientIsMoreExactFn) ?? return null;
             if (!is_kept) return null;
             return This{
@@ -247,16 +271,78 @@ pub fn Calc(comptime V: type): type {
             };
         }
 
+        /// Adds two values where at least one is a `.quotient`, combining same-unit terms.
+        pub static fn tryAddQuotient(allocator: Allocator, a: *const V, d1: f32, b: *const V, d2: f32): This? {
+            if (!can_hold_calc || d1 == 0.0 || d2 == 0.0 || !std.math.isFinite(d1) || !std.math.isFinite(d2)) return null;
+            if (isExtreme(d1) || isExtreme(d2) || std.math.isInf(1.0 / d1) || std.math.isInf(1.0 / d2)) return null;
+            if (!(css.generic.tryOpTo(V, bool, a, b, @as(void, undefined), calcSameUnitFn) ?? false)) return null;
+
+            let m1: f32 = 1.0;
+            let m2: f32 = 1.0;
+            let den: f32 = d1;
+            if (d1 != d2) {
+                const d1_abs: f64 = @abs(@as(f64, d1));
+                const d2_abs: f64 = @abs(@as(f64, d2));
+                if (d1_abs == @trunc(d1_abs) && d2_abs == @trunc(d2_abs) && d1_abs <= 1.0e9 && d2_abs <= 1.0e9) {
+                    const u1 = @as(u64, @intFromFloat(d1_abs));
+                    const u2 = @as(u64, @intFromFloat(d2_abs));
+                    const g = calcGcd(u1, u2);
+                    m1 = @as(f32, @floatFromInt(u2 / g)) * calcSignOfF32(d1);
+                    m2 = @as(f32, @floatFromInt(u1 / g)) * calcSignOfF32(d2);
+                    den = @as(f32, @floatFromInt((u1 / g) * u2));
+                } else {
+                    m1 = d2;
+                    m2 = d1;
+                    den = d1 * d2;
+                }
+            }
+            if (!std.math.isFinite(den) || den == 0.0 || isExtreme(den)) return null;
+
+            const lhs_v = if (needs_deepclone) a.deepClone(allocator) else a.*;
+            const rhs_v = if (needs_deepclone) b.deepClone(allocator) else b.*;
+            const num = addValue(allocator, mulValueF32(lhs_v, allocator, m1), mulValueF32(rhs_v, allocator, m2));
+            if (css.generic.tryOpTo(V, bool, &num, &num, @as(void, undefined), calcIsExtremeOpToFn) ?? false) {
+                return null;
+            }
+            if (q := This.makeQuotient(allocator, num, den)) {
+                return q;
+            }
+            return This{ .value = bun.create(allocator, V, mulValueF32(num, allocator, 1.0 / den)) };
+        }
+
         pub fn divF32(allocator: Allocator, other: f32): This {
             if (can_hold_calc) {
-                if (_ == .value) {
-                    if (q := This.makeQuotient(allocator, if (needs_deepclone) _.value.deepClone(allocator) else _.value.*, other)) {
-                        return q;
-                    }
-                } else if (_ == .quotient) {
-                    if (q := This.makeQuotient(allocator, if (needs_deepclone) _.quotient.dividend.deepClone(allocator) else _.quotient.dividend.*, _.quotient.divisor * other)) {
-                        return q;
-                    }
+                switch (_) {
+                    .value => |v| {
+                        if (q := This.makeQuotient(allocator, if (needs_deepclone) v.deepClone(allocator) else v.*, other)) {
+                            return q;
+                        }
+                    },
+                    .quotient => |q| {
+                        if (res := This.makeQuotient(allocator, if (needs_deepclone) q.dividend.deepClone(allocator) else q.dividend.*, q.divisor * other)) {
+                            return res;
+                        }
+                    },
+                    .sum => |s| {
+                        return This{
+                            .sum = .{
+                                .left = bun.create(allocator, This, s.left.divF32(allocator, other)),
+                                .right = bun.create(allocator, This, s.right.divF32(allocator, other)),
+                            },
+                        };
+                    },
+                    .function => |f| {
+                        if (f.* == .calc) {
+                            return This{
+                                .function = bun.create(
+                                    allocator,
+                                    MathFunction(V),
+                                    MathFunction(V){ .calc = f.calc.divF32(allocator, other) },
+                                ),
+                            };
+                        }
+                    },
+                    else => {},
                 }
             }
             return _.mulF32(allocator, 1.0 / other);
@@ -451,6 +537,36 @@ pub fn Calc(comptime V: type): type {
                 return .{ .result = intoCalc(addValue(allocator, _.value.*, rhs.value.*), allocator) };
             } else if (_ == .number && rhs == .number) {
                 return .{ .result = .{ .number = _.number + rhs.number } };
+            } else if (can_hold_calc && _ == .quotient && rhs == .quotient) {
+                if (q := This.tryAddQuotient(allocator, _.quotient.dividend, _.quotient.divisor, rhs.quotient.dividend, rhs.quotient.divisor)) {
+                    return .{ .result = q };
+                }
+                return .{ .result = This{
+                    .sum = .{
+                        .left = bun.create(allocator, This, _),
+                        .right = bun.create(allocator, This, rhs),
+                    },
+                } };
+            } else if (can_hold_calc && _ == .quotient && rhs == .value) {
+                if (q := This.tryAddQuotient(allocator, _.quotient.dividend, _.quotient.divisor, rhs.value, 1.0)) {
+                    return .{ .result = q };
+                }
+                return .{ .result = This{
+                    .sum = .{
+                        .left = bun.create(allocator, This, _),
+                        .right = bun.create(allocator, This, rhs),
+                    },
+                } };
+            } else if (can_hold_calc && _ == .value && rhs == .quotient) {
+                if (q := This.tryAddQuotient(allocator, _.value, 1.0, rhs.quotient.dividend, rhs.quotient.divisor)) {
+                    return .{ .result = q };
+                }
+                return .{ .result = This{
+                    .sum = .{
+                        .left = bun.create(allocator, This, _),
+                        .right = bun.create(allocator, This, rhs),
+                    },
+                } };
             } else if (_ == .value) {
                 // PERF: we can reuse the allocation here
                 const rhs_value = switch (intoValue(rhs, allocator)) {

@@ -4361,3 +4361,9 @@
 ### Wave 189
 - `src/js_printer/js_printer.{cp,zig}`, `src/runtime/api/TOMLObject.{cp,zig}`: `printJSON` 初始化 `printer.stack_check` 并传播 `error.StackOverflow` 至 `throwStackOverflow()`，根治 `toml.test.ts` `SIGSEGV`。
 - `test/stats.db`: 同步 `toml.test.ts` (`CRASH` → `TIMEOUT 34/22`)，`CRASH` → **5**。
+
+### Wave 191
+- `src/jsc/bindings/webcore/FetchHeaders.{h,cpp}`, `src/jsc/FetchHeaders.{cp,zig}`, `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`: `FetchHeaders` 透传 `m_decodedContentEncoding` 并在 `set`/`append`/`remove` 触及 CE/CL 时清零（`bun-serve-headers` **`51/6`**）。
+- `src/css/values/calc.{cp,zig}`, `src/css/values/percentage.{cp,zig}`: `divF32` 递归处理 `.sum`/`.function.calc` 并补同单位 `.quotient` 通分合并（`css.test.ts` **`86/31`**）。
+- `src/uws_sys/socket.{cp,zig}`: 移除 `connectUnixGroup` 多余 `getErrno(-1)` 分支。
+- `test/stats.db`: 同步 `bun-serve-headers` (`51/6`) 与 `css.test.ts` (`CRASH 86/31`)。
