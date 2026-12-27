@@ -3267,3 +3267,7 @@
 - `ReadyForQuery.cp:11` 改为 `err.InvalidMessage`，`postgres-invalid-message-length.test.ts` 达成 14/0 PASS。
 - `valkey.cp` 重连拒绝 `in_flight` + `ValkeyCommand.cp` 修拼写 `PUNSUBSCRIBE` 并补 `SSUBSCRIBE`/`SUNSUBSCRIBE`/`SPSUBSCRIBE`，`resp-nesting-depth.test.ts` 不再超时（13/6）。
 - `net.ts` + `http2.ts` 新增 `kHasHTTP2` 符号守卫，避免普通 `net.Socket` 契约回归。
+
+## [2026-12-28] Wave 150 (PASS=2,226, TIMEOUT=156)
+- `kHasHTTP2` 符号守卫让 `node-http2-reset-behind-end.test.ts` 达成 12/0 PASS（7.4s）。
+- AOT 4 阶段管线实现跨文件 DFS 相对依赖发现（`mods=2 fns=3 internal_errs=0B`），下一步打通运行时 `b.js` 前置执行即实现跨模块输出 `CROSS_MOD 42`。

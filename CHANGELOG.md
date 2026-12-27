@@ -4234,3 +4234,7 @@
 - `src/runtime/valkey_jsc/{valkey,ValkeyCommand}.{cp,zig}`
 - `src/js/node/{net,http2}.ts`
 - `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`
+
+## [2026-12-28] Wave 150 (node-http2-reset-behind-end 12/0 PASS -> 2,226, TIMEOUT=156, AOT DFS live)
+- `src/aot/compile.{cp,zig}`、`src/aot/emit/ast_lower.{cp,zig}`
+- `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`

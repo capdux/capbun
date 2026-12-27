@@ -1,21 +1,21 @@
 # CP-Bun 多版本测试进度账本（由 `test/stats.db` 自动生成）
 
-> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:49:45Z
+> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:52:58Z
 > 请勿手工编辑本文件；使用 `python3 scripts/stats_db.py run|record|report` 更新。
 
 ## 一、版本总览
 
 | 版本 | 上游 Ref | CP Commit | 总文件 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2225 | 347 | 1647 | 0 |
+| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2226 | 346 | 1647 | 0 |
 | `1.4.5` | `bun-v1.4.5` | `99632f2ebbc` | 2348 | 2342 | 0 | 6 | 0 |
 
 ## 二、v1.5.0 目录分布（按失败/待测排序）
 
 | 目录 | 总数 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `test/js/node/` | 441 | 305 | 106 | 3 | 0 |
 | `test/js/bun/` | 677 | 511 | 105 | 4 | 0 |
+| `test/js/node/` | 441 | 306 | 105 | 3 | 0 |
 | `test/cli/install/` | 115 | 73 | 36 | 0 | 0 |
 | `test/js/web/` | 199 | 164 | 34 | 0 | 0 |
 | `test/bundler/` | 112 | 31 | 11 | 32 | 0 |
@@ -397,7 +397,6 @@
 | `TIMEOUT` | `test/js/node/http/probes/node-http-probes.test.ts` | 0/1 |  |
 | `TIMEOUT` | `test/js/node/http2/h2-conformance.test.ts` | 9/11 |  |
 | `TIMEOUT` | `test/js/node/http2/node-http2-client-close.test.ts` | 6/9 |  |
-| `TIMEOUT` | `test/js/node/http2/node-http2-reset-behind-end.test.ts` | 9/2 |  |
 | `TIMEOUT` | `test/js/node/http2/node-http2-streams-rehash.test.ts` | 5/5 |  |
 | `TIMEOUT` | `test/js/node/http2/node-http2.test.js` | 237/43 |  |
 | `TIMEOUT` | `test/js/node/net/node-net-reset-behind-end.test.ts` | 0/1 |  |

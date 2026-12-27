@@ -2969,3 +2969,8 @@
   - `test/js/valkey/reliability/resp-nesting-depth.test.ts`：12/5 TIMEOUT → **`13/6`**（21.3s，不再超时；`valkey.cp:658,1053` + `ValkeyCommand.cp:46`）；`connection-failures.test.ts` 的 `rejects commands in flight` 通过。
   - `src/js/node/net.ts:201,945-949` + `src/js/node/http2.ts:482,4145,5183,5209` 落地 `kHasHTTP2` H2 RST 守卫（待 W150 构建验真）。
   - `test/stats.db` 已 checkpoint 并推送。
+
+- **[2026-12-28 04:53 AEDT] Wave 150 里程碑提交（PASS=2,226 / 4,833，+13；TIMEOUT=156，-15；AOT 跨文件 DFS 发现跑通）**：
+  - **`test/js/node/http2/node-http2-reset-behind-end.test.ts`**：9/2 TIMEOUT → **`12/0 PASS`**（7.4s，`kHasHTTP2` H2 RST 守卫一次全绿！）。
+  - **AOT 跨文件 `import`/`export`**：`src/aot/compile.{cp,zig}` DFS 自动发现 `./b.js`（`mods=2 fns=3 wire=3136B image=524288B internal_errs=0B`），`src/aot/emit/ast_lower.{cp,zig}` 落地 `export function` 与 `import { x, add }` 槽位绑定；产物执行时仅差运行入口前置初始化（`Cannot load '.../b.js': this executable can't load a module from a dynamic path`），待 Wave 151 收尾。
+  - `test/stats.db` 已 checkpoint 并推送；孤儿 `bun-debug` 进程 0 残留。

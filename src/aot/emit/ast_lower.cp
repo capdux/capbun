@@ -4550,6 +4550,22 @@ pub const LoweredModule = struct {
                 _.skipImportOrExportClause();
                 return;
             }
+            if (_.peekKeyword("function")) {
+                const saved_fn = _.pos;
+                const fkw = _.readIdent();
+                * = fkw;
+                _.skipWsAndComments();
+                const fn_name = _.readIdent();
+                _.pos = saved_fn;
+                if (fn_name.len > 0) {
+                    if (fidx := _.findFunction(fn_name)) {
+                        const cls = _.emitNewClosure(_.functions.items[fidx].fn_id)?;
+                        _.bindModuleVar(fn_name, cls)?;
+                    }
+                }
+                _.skipFuncDecl();
+                return;
+            }
             _.parseStatement()?;
             return;
         }
@@ -4560,6 +4576,39 @@ pub const LoweredModule = struct {
             * = ikw;
             _.skipWsAndComments();
             if (_.peek() != '(' && _.peek() != '.') {
+                if (_.matchByte('{')) {
+                    let key_buf = std.array_list.Managed(u8).init(_.allocator);
+                    defer key_buf.deinit();
+                    while (true) {
+                        _.skipWsAndComments();
+                        if (_.atEnd() || _.matchByte('}')) break;
+                        const imported = _.readIdent();
+                        if (imported.len == 0) {
+                            _.skipImportOrExportClause();
+                            return;
+                        }
+                        _.skipWsAndComments();
+                        let local = imported;
+                        if (_.peekKeyword("as")) {
+                            const akw = _.readIdent();
+                            * = akw;
+                            _.skipWsAndComments();
+                            const alias = _.readIdent();
+                            if (alias.len > 0) {
+                                local = alias;
+                            }
+                            _.skipWsAndComments();
+                        }
+                        key_buf.clearRetainingCapacity();
+                        key_buf.appendSlice("__bun_aot_m_")?;
+                        key_buf.appendSlice(imported)?;
+                        const slot_pk = _.internPropKey(key_buf.items)?;
+                        _.module_bindings.append(ModuleBinding{ name: local, slot_pk: slot_pk })?;
+                        * = _.matchByte(',');
+                    }
+                    _.skipImportOrExportClause();
+                    return;
+                }
                 _.skipImportOrExportClause();
                 return;
             }

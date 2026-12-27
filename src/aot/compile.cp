@@ -727,25 +727,30 @@ pub struct Build {
 
         let entry_paths = std.array_list.Managed([]const u8).init(_.allocator);
         defer entry_paths.deinit();
-        let entry_sources = std.array_list.Managed([]const u8).init(_.allocator);
-        defer {
-            for (src of entry_sources.items) {
-                if (src.len > 0) _.allocator.free(src);
-            }
-            entry_sources.deinit();
-        }
         let ext_pkgs = std.array_list.Managed([]const u8).init(_.allocator);
         defer ext_pkgs.deinit();
         let ep_i: usize = 0;
         const raw_entries = unsafe { _.options.entry_points.items };
         while (ep_i < raw_entries.len) : (ep_i += 1) {
-            const ep_slice = raw_entries[ep_i].items;
-            entry_paths.append(ep_slice) catch {};
-            const src_slice = if (ep_slice.len > 0) ast_lower.readEntrySource(_.allocator, ep_slice) else "";
-            entry_sources.append(src_slice) catch {
-                if (src_slice.len > 0) _.allocator.free(src_slice);
-            };
+            entry_paths.append(raw_entries[ep_i].items) catch {};
         }
+        let all_paths = std.array_list.Managed([]const u8).init(_.allocator);
+        defer all_paths.deinit();
+        let all_sources = std.array_list.Managed([]const u8).init(_.allocator);
+        defer {
+            for (src of all_sources.items) {
+                if (src.len > 0) _.allocator.free(src);
+            }
+            all_sources.deinit();
+        }
+        let owned_paths = std.array_list.Managed([]u8).init(_.allocator);
+        defer {
+            for (p of owned_paths.items) {
+                _.allocator.free(p);
+            }
+            owned_paths.deinit();
+        }
+        discoverModulesDFS(_.allocator, entry_paths.items, *all_paths, *all_sources, *owned_paths);
         const raw_exts = unsafe { _.options.load.externals.packages.items };
         let ex_i: usize = 0;
         while (ex_i < raw_exts.len) : (ex_i += 1) {
@@ -820,9 +825,9 @@ pub struct Build {
 
         let real_entry_count: usize = 0;
         let fi: usize = 0;
-        while (fi < entry_paths.items.len && fi < entry_sources.items.len) : (fi += 1) {
-            const ep_path = entry_paths.items[fi];
-            const ep_src = entry_sources.items[fi];
+        while (fi < all_paths.items.len && fi < all_sources.items.len) : (fi += 1) {
+            const ep_path = all_paths.items[fi];
+            const ep_src = all_sources.items[fi];
             const fid = @as(stage_types.FileId, @intCast(fi));
             const mod_paths = stage_types.ModulePaths{
                 display_path: ep_path,
@@ -930,7 +935,7 @@ pub struct Build {
             aot: load_aot,
             load: load_opts,
             code: load_stage.CodeOptions.bun_run(root_dir),
-            entry_points: entry_paths.items,
+            entry_points: all_paths.items,
             root_directory: root_dir,
         };
         const load_provider = load_stage.SourceProvider{
@@ -988,7 +993,7 @@ pub struct Build {
             explain: explains,
             project_root: proj_root,
             root_directory: root_dir,
-            entry_point_count: entry_paths.items.len,
+            entry_point_count: all_paths.items.len,
         };
         let bind_provider = bind_stage.SourceProvider.init(_.allocator);
         let bind_build = bind_stage.Build.init(_.allocator, &bind_opts, &bind_provider, stage_platform);
@@ -1125,7 +1130,7 @@ pub struct Build {
                 is_facade: false,
                 shape: .EsModule,
             }) catch {};
-            const path_slice: []const u8 = if (usize(unit.file) < entry_paths.items.len) entry_paths.items[usize(unit.file)] else "";
+            const path_slice: []const u8 = if (usize(unit.file) < all_paths.items.len) all_paths.items[usize(unit.file)] else "";
             if (sid := link_program.intern_string(path_slice) catch null) {
                 link_program.modules.append(link_stage.ModuleRecord{
                     path: sid,
@@ -1166,9 +1171,9 @@ pub struct Build {
             const unit_file_idx: usize = if (mod_i < lowered_units.items.len) usize(lowered_units.items[mod_i].file) else mod_i;
             let body_fn_val: u32? = null;
             let lowered_mod: ast_lower.LoweredModule? = null;
-            if (unit_file_idx < entry_sources.items.len && entry_sources.items[unit_file_idx].len > 0) {
+            if (unit_file_idx < all_sources.items.len && all_sources.items[unit_file_idx].len > 0) {
                 const resolved_path = if (path_slice.len > 0) path_slice else "main.js";
-                const lower_res = ast_lower.lowerSource(_.allocator, resolved_path, entry_sources.items[unit_file_idx]) catch null;
+                const lower_res = ast_lower.lowerSource(_.allocator, resolved_path, all_sources.items[unit_file_idx]) catch null;
                 if (lm := lower_res) {
                     const extra_fns = lm.functions.items.len;
                     const fn_base = @as(u32, @intCast(output.program.function_count));
@@ -1551,6 +1556,284 @@ fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32
     }
 }
 
+fn isIdentChar(ch: u8): bool {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$';
+}
+
+fn isWs(ch: u8): bool {
+    return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
+}
+
+fn isRelativeSpec(spec: []const u8): bool {
+    return std.mem.startsWith(u8, spec, "./") || std.mem.startsWith(u8, spec, "../");
+}
+
+fn skipWsAndComments(source: []const u8, start: usize): usize {
+    let i = start;
+    while (i < source.len) {
+        const ch = source[i];
+        if (isWs(ch)) {
+            i += 1;
+            continue;
+        }
+        if (ch == '/' && i + 1 < source.len) {
+            if (source[i + 1] == '/') {
+                i += 2;
+                while (i < source.len && source[i] != '\n') : (i += 1) {}
+                continue;
+            }
+            if (source[i + 1] == '*') {
+                i += 2;
+                while (i + 1 < source.len && !(source[i] == '*' && source[i + 1] == '/')) : (i += 1) {}
+                if (i + 1 < source.len) {
+                    i += 2;
+                } else {
+                    i = source.len;
+                }
+                continue;
+            }
+        }
+        break;
+    }
+    return i;
+}
+
+fn scanQuotedString(source: []const u8, quote_pos: usize): usize? {
+    if (quote_pos >= source.len) return null;
+    const q = source[quote_pos];
+    if (q != '"' && q != '\'') return null;
+    let i = quote_pos + 1;
+    while (i < source.len) : (i += 1) {
+        const ch = source[i];
+        if (ch == '\\' && i + 1 < source.len) {
+            i += 1;
+            continue;
+        }
+        if (ch == q) return i;
+        if (ch == '\n' || ch == '\r') return null;
+    }
+    return null;
+}
+
+fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.array_list.Managed([]const u8)! {
+    let specs = std.array_list.Managed([]const u8).init(allocator);
+    errdefer specs.deinit();
+
+    let i: usize = 0;
+    while (i < source.len) {
+        const ch = source[i];
+        if (ch == '/' && i + 1 < source.len) {
+            if (source[i + 1] == '/') {
+                i += 2;
+                while (i < source.len && source[i] != '\n') : (i += 1) {}
+                continue;
+            }
+            if (source[i + 1] == '*') {
+                i += 2;
+                while (i + 1 < source.len && !(source[i] == '*' && source[i + 1] == '/')) : (i += 1) {}
+                i = if (i + 1 < source.len) i + 2 else source.len;
+                continue;
+            }
+        }
+        if (ch == '"' || ch == '\'') {
+            if (end_q := scanQuotedString(source, i)) {
+                i = end_q + 1;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if (ch == '`') {
+            i += 1;
+            while (i < source.len) : (i += 1) {
+                if (source[i] == '\\' && i + 1 < source.len) {
+                    i += 1;
+                    continue;
+                }
+                if (source[i] == '`') {
+                    i += 1;
+                    break;
+                }
+            }
+            continue;
+        }
+        if (isIdentChar(ch)) {
+            const word_start = i;
+            let prev_is_dot = false;
+            if (word_start > 0) {
+                let p = word_start;
+                while (p > 0 && isWs(source[p - 1])) : (p -= 1) {}
+                if (p > 0 && source[p - 1] == '.') prev_is_dot = true;
+            }
+            while (i < source.len && isIdentChar(source[i])) : (i += 1) {}
+            const word = source[word_start..i];
+            if (!prev_is_dot && (std.mem.eql(u8, word, "import") || std.mem.eql(u8, word, "export"))) {
+                let j = skipWsAndComments(source, i);
+                if (std.mem.eql(u8, word, "import") && j < source.len && (source[j] == '"' || source[j] == '\'')) {
+                    if (end_q := scanQuotedString(source, j)) {
+                        const spec = source[j + 1 .. end_q];
+                        if (isRelativeSpec(spec)) specs.append(spec)?;
+                        i = end_q + 1;
+                        continue;
+                    }
+                }
+                let brace_depth: usize = 0;
+                while (j < source.len) {
+                    const cj = source[j];
+                    if (isWs(cj) || cj == '/') {
+                        const next_j = skipWsAndComments(source, j);
+                        if (next_j > j) {
+                            j = next_j;
+                            continue;
+                        }
+                    }
+                    if (cj == '{') {
+                        brace_depth += 1;
+                        j += 1;
+                        continue;
+                    }
+                    if (cj == '}') {
+                        if (brace_depth > 0) brace_depth -= 1;
+                        j += 1;
+                        continue;
+                    }
+                    if (cj == '"' || cj == '\'') {
+                        if (end_q := scanQuotedString(source, j)) {
+                            j = end_q + 1;
+                        } else {
+                            j += 1;
+                        }
+                        continue;
+                    }
+                    if (brace_depth == 0 && (cj == ';' || cj == '(' || cj == '=')) {
+                        i = j + 1;
+                        break;
+                    }
+                    if (isIdentChar(cj)) {
+                        const kw_start = j;
+                        while (j < source.len && isIdentChar(source[j])) : (j += 1) {}
+                        const kw = source[kw_start..j];
+                        if (brace_depth == 0 && std.mem.eql(u8, kw, "from")) {
+                            const q_pos = skipWsAndComments(source, j);
+                            if (end_q := scanQuotedString(source, q_pos)) {
+                                const spec = source[q_pos + 1 .. end_q];
+                                if (isRelativeSpec(spec)) specs.append(spec)?;
+                                i = end_q + 1;
+                                break;
+                            }
+                            i = q_pos;
+                            break;
+                        }
+                        if (brace_depth == 0 && (std.mem.eql(u8, kw, "const") || std.mem.eql(u8, kw, "let") || std.mem.eql(u8, kw, "function") || std.mem.eql(u8, kw, "class") || std.mem.eql(u8, kw, "default") || std.mem.eql(u8, kw, "async"))) {
+                            i = j;
+                            break;
+                        }
+                        continue;
+                    }
+                    j += 1;
+                }
+                if (j >= source.len) i = j;
+            }
+            continue;
+        }
+        i += 1;
+    }
+
+    return move specs;
+}
+
+fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec: []const u8): ([]u8)? {
+    const base_dir = std.fs.path.dirname(base_file) ?? ".";
+    const parts: [2][]const u8 = [ base_dir, spec ];
+    const resolved = std.fs.path.resolve(allocator, parts[0..2]) catch return null;
+
+    const direct_src = ast_lower.readEntrySource(allocator, resolved);
+    if (direct_src.len > 0) {
+        allocator.free(direct_src);
+        return resolved;
+    }
+
+    if (std.fs.path.extension(resolved).len == 0) {
+        const exts: [3][]const u8 = [ ".js", ".ts", ".mjs" ];
+        for (ext of exts) {
+            const cand_parts: [2][]const u8 = [ resolved, ext ];
+            const candidate = std.mem.concat(allocator, u8, cand_parts[0..2]) catch continue;
+            const cand_src = ast_lower.readEntrySource(allocator, candidate);
+            if (cand_src.len > 0) {
+                allocator.free(cand_src);
+                allocator.free(resolved);
+                return candidate;
+            }
+            allocator.free(candidate);
+        }
+    }
+
+    allocator.free(resolved);
+    return null;
+}
+
+fn discoverModulesDFS(
+    allocator: std.mem.Allocator,
+    entry_paths: []const []const u8,
+    all_paths: *std.array_list.Managed([]const u8),
+    all_sources: *std.array_list.Managed([]const u8),
+    owned_paths: *std.array_list.Managed([]u8),
+) {
+    let visited = std.StringHashMap(void).init(allocator);
+    defer visited.deinit();
+
+    let ei: usize = 0;
+    while (ei < entry_paths.len) : (ei += 1) {
+        const ep = entry_paths[ei];
+        if (ep.len == 0) {
+            all_paths.append(ep) catch {};
+            all_sources.append("") catch {};
+            continue;
+        }
+        discoverVisitDFS(allocator, ep, *visited, all_paths, all_sources, owned_paths);
+    }
+}
+
+fn discoverVisitDFS(
+    allocator: std.mem.Allocator,
+    file_path: []const u8,
+    visited: *std.StringHashMap(void),
+    all_paths: *std.array_list.Managed([]const u8),
+    all_sources: *std.array_list.Managed([]const u8),
+    owned_paths: *std.array_list.Managed([]u8),
+) {
+    if (visited.contains(file_path)) return;
+    const empty_void: void = undefined;
+    visited.put(file_path, empty_void) catch return;
+
+    const src = ast_lower.readEntrySource(allocator, file_path);
+    if (src.len > 0) {
+        if (specs_res := scanRelativeImports(allocator, src) catch null) {
+            let specs = move specs_res;
+            defer specs.deinit();
+
+            for (spec of specs.items) {
+                if (resolved := resolveRelativePath(allocator, file_path, spec)) {
+                    if (visited.contains(resolved)) {
+                        allocator.free(resolved);
+                        continue;
+                    }
+                    owned_paths.append(resolved) catch {
+                        allocator.free(resolved);
+                        continue;
+                    };
+                    discoverVisitDFS(allocator, resolved, visited, all_paths, all_sources, owned_paths);
+                }
+            }
+        }
+    }
+
+    all_paths.append(file_path) catch {};
+    all_sources.append(src) catch {
+        if (src.len > 0) allocator.free(src);
+    };
+}
+
 pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEndOutput): ProgramBytes! {
     const mod_count = output.program.modules.items.len;
     let string_map = std.StringHashMap(u32).init(allocator);
@@ -1763,7 +2046,18 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     let ei: usize = 0;
     const entry_count_usize = @as(usize, @intCast(entry_count));
     while (ei < entry_count_usize) : (ei += 1) {
-        const entry_rec = wire_records.EntryRecord.init(@as(u32, @intCast(ei)), 0, 0);
+        let mod_idx: u32 = @as(u32, @intCast(ei));
+        if (ei < output.entry_points.items.len) {
+            const ep_src_path = output.entry_points.items[ei].source_path.items;
+            let mi_find: usize = 0;
+            while (mi_find < mod_count) : (mi_find += 1) {
+                if (std.mem.eql(u8, output.program.modules.items[mi_find].path.items, ep_src_path)) {
+                    mod_idx = @as(u32, @intCast(mi_find));
+                    break;
+                }
+            }
+        }
+        const entry_rec = wire_records.EntryRecord.init(mod_idx, 0, 0);
         sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1)?;
     }
 

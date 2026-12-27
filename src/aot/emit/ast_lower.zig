@@ -5065,6 +5065,23 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                     _ = self.skipImportOrExportClause();
                     return;
                 }
+                if (self.peekKeyword("function")) {
+                    const saved_fn = self.pos;
+                    const fkw = self.readIdent();
+                    _ = &fkw;
+                    _ = self.skipWsAndComments();
+                    const fn_name = self.readIdent();
+                    self.pos = saved_fn;
+                    if ((fn_name.len > 0)) {
+                        if (self.findFunction(fn_name)) |fidx| {
+                            _ = &fidx;
+                            const cls = try self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id);
+                            _ = try self.bindModuleVar(fn_name, cls);
+                        }
+                    }
+                    _ = self.skipFuncDecl();
+                    return;
+                }
                 _ = try self.parseStatement();
                 return;
             }
@@ -5074,6 +5091,45 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                 _ = &ikw;
                 _ = self.skipWsAndComments();
                 if (((self.peek() != 40) and (self.peek() != 46))) {
+                    if (self.matchByte(123)) {
+                        var key_buf = std.array_list.Managed(u8).init(self.allocator);
+                        _ = &key_buf;
+                        defer {
+                        _ = key_buf.deinit();
+                        }
+                        while (true) {
+                            _ = self.skipWsAndComments();
+                            if ((self.atEnd() or self.matchByte(125))) {
+                                break;
+                            }
+                            const imported = self.readIdent();
+                            if ((imported.len == 0)) {
+                                _ = self.skipImportOrExportClause();
+                                return;
+                            }
+                            _ = self.skipWsAndComments();
+                            var local = imported;
+                            _ = &local;
+                            if (self.peekKeyword("as")) {
+                                const akw = self.readIdent();
+                                _ = &akw;
+                                _ = self.skipWsAndComments();
+                                const alias = self.readIdent();
+                                if ((alias.len > 0)) {
+                                    local = alias;
+                                }
+                                _ = self.skipWsAndComments();
+                            }
+                            _ = key_buf.clearRetainingCapacity();
+                            _ = try key_buf.appendSlice("__bun_aot_m_");
+                            _ = try key_buf.appendSlice(imported);
+                            const slot_pk = try self.internPropKey(key_buf.items);
+                            _ = try self.module_bindings.append(ModuleBinding{ .name = local, .slot_pk = slot_pk });
+                            _ = self.matchByte(44);
+                        }
+                        _ = self.skipImportOrExportClause();
+                        return;
+                    }
                     _ = self.skipImportOrExportClause();
                     return;
                 }
