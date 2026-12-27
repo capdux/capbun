@@ -19,6 +19,10 @@ import { HTTPContext } from "./HTTPContext.cp";
 import { InitError } from "./InitError.cp";
 import { ProxyTunnel } from "./ProxyTunnel.cp";
 
+@c {
+    fn us_internal_ssl_detach(s: *void);
+}
+
 struct DeinitShallowGuard<T> {
     ptr: *T,
     ~init() {
@@ -712,6 +716,21 @@ export @root @value struct HTTPThread {
         for (tl of _.in_flight.items()) {
             let client = &tl.async_http.client;
             const release = client.result_callback;
+            if (socket_ptr := bun.http.socket_async_http_abort_tracker.fetchSwapRemove(client.async_http_id)) {
+                switch (socket_ptr.value) {
+                    .SocketTLS(socket) => {
+                        switch (socket.socket) {
+                            .connected(raw) => {
+                                if (!raw.isClosed()) {
+                                    unsafe { us_internal_ssl_detach(@ptrCast(raw)); }
+                                }
+                            },
+                            else => {},
+                        }
+                    },
+                    .SocketTCP => {},
+                }
+            }
             if (client.redirect.len > 0) {
                 unsafe { bun.http.default_allocator.free(client.redirect); }
                 client.redirect = "";

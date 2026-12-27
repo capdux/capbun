@@ -3958,3 +3958,7 @@
 ## Wave 89 (2026-12-27) — +2 PASS (`PASS = 1,985`, `FAIL = 232`)
 - **DNS / URL / Fetch / HTTP / Errno**：`src/runtime/node/node.classes.ts`、`src/runtime/dns_jsc/dns.{cp,zig}`、`src/url/url.{cp,zig}`、`src/runtime/webcore/fetch.{cp,zig}`、`src/http/http.{cp,zig}`、`src/errno/linux_errno.{cp,zig}`、`src/sys/Error.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 90 (2026-12-27) — +1 PASS (`PASS = 1,986`, `FAIL = 231`) + `URLSearchParams` 44p/1f
+- **Diff / URLSearchParams / Record / Inspect / HTTP**：`src/runtime/api/DiffObject.{cp,zig}`、`src/jsc/bindings/webcore/{JSDOMConvertRecord.h,JSURLSearchParams.cpp,JSPerformanceEntry.cpp}`、`src/jsc/bindings/bindings.cpp`、`src/jsc/ConsoleObject.{cp,zig}`、`src/http/HTTPThread.{cp,zig}`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

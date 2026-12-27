@@ -1618,19 +1618,29 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
                 auto urlSearchParams2 = dynamicDowncast<JSURLSearchParams>(c2);
                 if (urlSearchParams1 && urlSearchParams2) {
                     auto& wrapped1 = urlSearchParams1->wrapped();
-                    const auto& wrapped2 = urlSearchParams2->wrapped();
+                    auto& wrapped2 = urlSearchParams2->wrapped();
                     if (wrapped1.size() != wrapped2.size()) {
                         return false;
                     }
 
+                    WTF::HashMap<WTF::String, std::pair<WTF::Vector<WTF::String, 1>, size_t>> pairsByKey;
                     auto iter1 = wrapped1.createIterator();
                     while (const auto& maybePair = iter1.next()) {
-                        const auto& key = maybePair->key;
-                        const auto& value = maybePair->value;
-                        const auto& maybeValue = wrapped2.get(key);
-                        if (!maybeValue || maybeValue != value) {
+                        auto addResult = pairsByKey.add(maybePair->key, std::pair<WTF::Vector<WTF::String, 1>, size_t> {});
+                        addResult.iterator->value.first.append(maybePair->value);
+                    }
+
+                    auto iter2 = wrapped2.createIterator();
+                    while (const auto& maybePair = iter2.next()) {
+                        auto it = pairsByKey.find(maybePair->key);
+                        if (it == pairsByKey.end()) {
                             return false;
                         }
+                        auto& [values, nextIndex] = it->value;
+                        if (nextIndex >= values.size() || values[nextIndex] != maybePair->value) {
+                            return false;
+                        }
+                        ++nextIndex;
                     }
 
                     goto compareAsNormalValue;

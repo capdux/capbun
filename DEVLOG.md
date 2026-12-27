@@ -3051,3 +3051,6 @@
 
 ### Wave 89 (2026-12-27): `import-query` 22/0 + `dns-resolver-class` 16/0 + `fetch-preconnect` 21p/1f（`PASS = 1,985`）
 - **关键修复**：`node.classes.ts` + `dns.cp` 补齐 `queryA`/`queryAny`/`getHostByAddr`（`dns-resolver-class` 16/0）；`url.cp` `hasValidPort()` 默认端口放行 + `fetch.cp` 拒绝 `s3://` + `http.cp` `skip_complete_connecting` 消除 ASan use-after-poison（`fetch-preconnect` 12p/10f → 21p/1f）；`linux_errno.cp` + `Error.cp` 保留 raw errno `-524`。
+
+### Wave 90 (2026-12-27): `diff.test.ts` 484/0 + `URLSearchParams` 44p/1f（`PASS = 1,986`）
+- **关键修复**：`DiffObject.cp:1050` 对齐 `ERR_STRING_TOO_LONG`（`diff.test.ts` 484/0）；`JSDOMConvertRecord.h`、`JSURLSearchParams.cpp`、`bindings.cpp` $O(N)$ `HashMap` 与 `ConsoleObject.cp` `writeJSONString` 一次性清掉 `URLSearchParams.test.ts` 9/10 处失败；`HTTPThread.cp` `deallocInFlightForExit()` 调用 `us_internal_ssl_detach` 释放 TLS session sink。

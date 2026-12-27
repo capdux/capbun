@@ -2688,3 +2688,7 @@
 ### 2026-12-27 13:07 | Wave 89 验收完成：`import-query` 22/0 + `dns-resolver-class` 16/0（`PASS = 1,985`, `FAIL = 232`）
 - **+2 完整 PASS**：`import-query.test.ts`（**22 pass, 0 fail**）、`dns-resolver-class.test.ts`（**16 pass, 0 fail**, 4.00s）。
 - **大幅推进**：`fetch-preconnect.test.ts` 12p/10f → **21p/1f**（消除 9 处失败及 `http.cp` ASan use-after-poison！）；`fs-stat-seccomp-linux.test.ts` 20p/8f → **22p/6f**（保留 raw errno `-524`）。`PASS` 升至 **`1,985 / 4,833`（41.07% / 可执行 83.76%）**，`FAIL` 降至 **`232`**，距 `2,000` 仅差 **15** 个！
+
+### 2026-12-27 13:14 | Wave 90 验收完成：`diff.test.ts` 484/0 + `URLSearchParams` 44p/1f（`PASS = 1,986`, `FAIL = 231`）
+- **+1 完整 PASS**：`test/js/bun/diff/diff.test.ts`（**484 pass, 29 skip, 0 fail**，`DiffObject.cp:1050` 对齐 `ERR_STRING_TOO_LONG`）。
+- **大幅推进**：`test/js/web/html/URLSearchParams.test.ts` 35p/10f → **44p/1f**（9/10 处失败一次性清零！）。`PASS` 升至 **`1,986 / 4,833`（41.09% / 可执行 83.80%）**，`FAIL` 降至 **`231`**，距 `2,000` 仅差 **14** 个！

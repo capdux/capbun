@@ -23,6 +23,7 @@
 
 #include "ActiveDOMObject.h"
 #include "ErrorCode.h"
+#include "StringSizeLimit.h"
 #include <wtf/text/StringBuilder.h>
 #include "ExtendedDOMClientIsoSubspaces.h"
 #include "ExtendedDOMIsoSubspaces.h"
@@ -442,7 +443,12 @@ static inline JSC::EncodedJSValue jsURLSearchParamsPrototypeFunction_toStringBod
     UNUSED_PARAM(throwScope);
     UNUSED_PARAM(callFrame);
     auto& impl = castedThis->wrapped();
-    RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLDOMString>(*lexicalGlobalObject, throwScope, impl.toString())));
+    auto serialized = impl.toString();
+    if (Bun::exceedsStringLimit(serialized.length())) [[unlikely]] {
+        throwScope.throwException(lexicalGlobalObject, createOutOfMemoryError(lexicalGlobalObject));
+        return {};
+    }
+    RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLDOMString>(*lexicalGlobalObject, throwScope, serialized)));
 }
 
 JSC_DEFINE_HOST_FUNCTION(jsURLSearchParamsPrototypeFunction_toString, (JSGlobalObject * lexicalGlobalObject, CallFrame* callFrame))
@@ -489,7 +495,7 @@ static void putIntoObject(JSC::VM& vm, JSC::JSGlobalObject* lexicalGlobalObject,
             }
         } else if (jsValue.isCell() && jsValue.asCell()->type() == ArrayType) {
             JSC::JSArray* array = uncheckedDowncast<JSC::JSArray>(jsValue.getObject());
-            array->push(lexicalGlobalObject, stringValue);
+            array->putDirectIndex(lexicalGlobalObject, array->length(), stringValue);
             RETURN_IF_EXCEPTION(throwScope, );
         } else {
             RELEASE_ASSERT_NOT_REACHED();

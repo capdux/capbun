@@ -861,6 +861,28 @@ pub fn deallocInFlightForExit(self: *HTTPThread) void {
             var client = (&tl.async_http.client);
             _ = &client;
             const release = client.result_callback;
+            if (bun.http.socket_async_http_abort_tracker.fetchSwapRemove(client.async_http_id)) |socket_ptr| {
+                _ = &socket_ptr;
+                switch ((if (@typeInfo(@TypeOf(socket_ptr)) == .@"enum") @intFromEnum(socket_ptr) else socket_ptr.value)) {
+.SocketTLS => |socket| {
+switch (socket.socket) {
+.connected => |raw| {
+if ((!raw.isClosed())) {
+                    {
+                        _ = us_internal_ssl_detach(@ptrCast(raw));
+                    }
+                }
+},
+else => {
+
+},
+}
+},
+.SocketTCP => {
+
+},
+}
+            }
             if ((client.redirect.len > 0)) {
                 {
                     _ = bun.http.default_allocator.free(client.redirect);
@@ -1104,6 +1126,8 @@ var shutdown_done_cond = std.Thread.Condition{  };
 var shutdown_done = false;
 var shutdown_reclaims_mutex = std.Thread.Mutex{  };
 var shutdown_reclaims: bun.collections.ArrayListDefault(ShutdownReclaim) = bun.collections.ArrayListDefault(ShutdownReclaim).init();
+
+extern "c" fn us_internal_ssl_detach(s: *void) callconv(.c) void;
 
 pub fn requestBodySendBufferCapacity(estimated_size: usize) usize {
         if ((estimated_size >= request_body_send_stack_buffer_size)) {

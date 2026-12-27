@@ -3682,20 +3682,13 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key: *ZigStrin
                         _ = writer.print((comptime Output.prettyFmt("<r>{f}<d>:<r> ", enable_ansi_colors)), .{ key });
                     } else {
                         if (key.is16Bit()) {
-                            var utf16Slice = key.utf16SliceAligned();
-                            _ = &utf16Slice;
+                            const utf16Slice = key.utf16SliceAligned();
                             _ = fmt.addForNewLine((utf16Slice.len + 2));
                             if (comptime enable_ansi_colors) {
                                 _ = writer.writeAll((comptime Output.prettyFmt("<r><green>", true)));
                             }
-                            _ = writer.writeAll("\"");
-                            while (strings.indexOfAny16(utf16Slice, "\"")) |j| {
-                                _ = writer.write16Bit(utf16Slice[0..j]);
-                                _ = writer.writeAll("\"");
-                                utf16Slice = utf16Slice[(j + 1)..];
-                            }
-                            _ = writer.write16Bit(utf16Slice);
-                            _ = writer.print((comptime Output.prettyFmt("\"<r><d>:<r> ", enable_ansi_colors)), .{});
+                            if (JSPrinter.writeJSONString(std.mem.sliceAsBytes(utf16Slice), Writer, writer_, .utf16)) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                            _ = writer.print((comptime Output.prettyFmt("<r><d>:<r> ", enable_ansi_colors)), .{});
                         } else {
                             _ = fmt.addForNewLine((key.len + 2));
                             _ = writer.print((comptime Output.prettyFmt("<r><green>{f}<r><d>:<r> ", enable_ansi_colors)), .{ bun.fmt.formatJSONStringLatin1(key.slice()) });
@@ -3716,7 +3709,7 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key: *ZigStrin
                     _ = writer.writeAll((comptime Output.prettyFmt("<r><green>", true)));
                 }
             }
-            if (fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors)) |_| {} else |__ce_7| { _ = &__ce_7; _ = writer.writeAll("[threw while printing]"); }
+            if (fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors)) |_| {} else |__ce_8| { _ = &__ce_8; _ = writer.writeAll("[threw while printing]"); }
             if (tag.cell.isStringLike()) {
                 if (comptime enable_ansi_colors) {
                     _ = writer.writeAll((comptime Output.prettyFmt("<r>", true)));

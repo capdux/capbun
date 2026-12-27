@@ -1047,7 +1047,7 @@ fn applyPatchHunksArray(global: *JSGlobalObject, source_s: bun.String, hunks_val
                 lv.~init();
                 freeOwnedLinesVecs(&line_vecs);
                 derefBunStringVec(&owned_strings);
-                return global.throwOutOfMemory();
+                return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than 0x7fffffff characters", .{}).throw();
             }
             if (ls.isUTF16()) any_utf16 = true;
             owned_strings.push(ls);

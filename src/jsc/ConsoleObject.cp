@@ -1556,7 +1556,7 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                             [ key ],
                         );
                     } else if (key.is16Bit()) {
-                        let utf16Slice = key.utf16SliceAligned();
+                        const utf16Slice = key.utf16SliceAligned();
 
                         fmt.addForNewLine(utf16Slice.len + 2);
 
@@ -1564,18 +1564,10 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                             writer.writeAll(comptime Output.prettyFmt("<r><green>", true));
                         }
 
-                        writer.writeAll("\"");
-
-                        while (j := strings.indexOfAny16(utf16Slice, "\"")) {
-                            writer.write16Bit(utf16Slice[0..j]);
-                            writer.writeAll("\"");
-                            utf16Slice = utf16Slice[j + 1 ..];
-                        }
-
-                        writer.write16Bit(utf16Slice);
+                        JSPrinter.writeJSONString(std.mem.sliceAsBytes(utf16Slice), Writer, writer_, .utf16) catch {};
 
                         writer.print(
-                            comptime Output.prettyFmt("\"<r><d>:<r> ", enable_ansi_colors), .{});
+                            comptime Output.prettyFmt("<r><d>:<r> ", enable_ansi_colors), .{});
                     } else {
                         fmt.addForNewLine(key.len + 2);
 
