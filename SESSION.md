@@ -3154,3 +3154,8 @@
 - 单次合并编译（`1.5.0-debug`，1m7s）并完成 2 套件验收：
   - `test/js/bun/http/serve-pending-promise-abort-leak.test.ts`: `30/10` → **`31/9`**（`endWithoutBody` 安全清理 `_.sink` + `detachResponse` 补清 `onWritable`）。
   - `test/js/node/child_process/child_process_ipc_handle.test.ts`: 保持 `46/8`（`onFd` 覆盖前 `close()` 旧 fd + `doSend` 重入复检连接态，并记录全部 8 条精确失败用例名）。
+
+## Wave 186 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m20s，含 `ZigGeneratedClasses.cpp` 重生成）并完成 2 套件验收：
+  - **`test/js/node/timers/node-timers.test.ts`**: `36/5` → **`PASS 41/0`（14.8s，`PASS` 升至 2,239，`FAIL` 降至 79！）**。
+  - `test/js/node/perf_hooks/perf_hooks.test.ts`: 修复 `JSNodePerformanceHooksHistogram.cpp:89` `visitChildrenImpl` 取反条件，保持 `18/8`（记录 8 条精确失败用例名）。

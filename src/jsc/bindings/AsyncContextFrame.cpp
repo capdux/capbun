@@ -96,6 +96,15 @@ extern "C" JSC::EncodedJSValue AsyncContextFrame__withAsyncContextIfNeeded(JSGlo
     return JSValue::encode(AsyncContextFrame::withAsyncContextIfNeeded(globalObject, JSValue::decode(callback)));
 }
 
+extern "C" JSC::EncodedJSValue AsyncContextFrame__unwrapCallback(JSC::EncodedJSValue v)
+{
+    JSValue val = JSValue::decode(v);
+    if (auto* wrapper = dynamicDowncast<AsyncContextFrame>(val)) {
+        return JSValue::encode(wrapper->callback.get());
+    }
+    return v;
+}
+
 #define ASYNCCONTEXTFRAME_CALL_IMPL(...)                                            \
     if (!functionObject.isCell())                                                   \
         return jsUndefined();                                                       \

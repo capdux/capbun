@@ -170,6 +170,7 @@ export default [
       },
       ["@@toPrimitive"]: {
         fn: "toPrimitive",
+        name: "",
         length: 0,
         invalidThisBehavior: InvalidThisBehavior.NoOp,
       },
@@ -203,6 +204,7 @@ export default [
       },
       ["@@dispose"]: {
         fn: "dispose",
+        name: "",
         length: 0,
         invalidThisBehavior: InvalidThisBehavior.NoOp,
       },
@@ -234,6 +236,7 @@ export default [
       },
       ["@@toPrimitive"]: {
         fn: "toPrimitive",
+        name: "",
         length: 0,
         invalidThisBehavior: InvalidThisBehavior.NoOp,
       },
@@ -242,6 +245,7 @@ export default [
       },
       ["@@dispose"]: {
         fn: "dispose",
+        name: "",
         length: 0,
         invalidThisBehavior: InvalidThisBehavior.NoOp,
       },

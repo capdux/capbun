@@ -132,7 +132,7 @@ pub fn close(self: *TimeoutObject, globalThis: *JSGlobalObject, callFrame: *jsc.
 pub fn get_onTimeout(self: *TimeoutObject, thisValue: JSValue, globalObject: *JSGlobalObject) JSValue {
     _ = self;
         _ = &globalObject;
-        return (Self.js.callbackGetCached(thisValue)).?;
+        return AsyncContextFrame__unwrapCallback((Self.js.callbackGetCached(thisValue)).?);
 }
 
 pub fn set_onTimeout(self: *TimeoutObject, thisValue: JSValue, globalThis: *JSGlobalObject, value: JSValue) void {
@@ -198,3 +198,5 @@ const TimerObjectInternals = bun.api.Timer.TimerObjectInternals.TimerObjectInter
 const jsc = bun.jsc;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
+
+extern "c" fn AsyncContextFrame__unwrapCallback(v: JSValue) callconv(.c) JSValue;

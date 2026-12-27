@@ -13,6 +13,8 @@ const jsc = bun.jsc;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
 
+extern fn AsyncContextFrame__unwrapCallback(v: JSValue): JSValue;
+
 @root struct TimeoutObject {
     const Self = @This();
 
@@ -115,7 +117,7 @@ const JSValue = jsc.JSValue;
 
     fn get_onTimeout(*_, thisValue: JSValue, globalObject: *JSGlobalObject): JSValue {
         * = globalObject;
-        return Self.js.callbackGetCached(thisValue).?;
+        return AsyncContextFrame__unwrapCallback(Self.js.callbackGetCached(thisValue).?);
     }
 
     fn set_onTimeout(*_, thisValue: JSValue, globalThis: *JSGlobalObject, value: JSValue) {

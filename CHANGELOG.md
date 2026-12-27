@@ -4346,3 +4346,8 @@
 - `src/jsc/ipc.{cp,zig}`: `onFd` 覆盖 `incoming_fd` 前关闭旧 fd；`doSend` 在 `ipcSerialize` 后复检 `ipc_data.isConnected()`。
 - `src/runtime/server/RequestContext.{cp,zig}`: `endWithoutBody` 安全清理 `_.sink`（覆盖 `413` 路径）；`detachResponse` 补齐 `resp.clearOnWritable()`。
 - `test/stats.db`: 同步 `serve-pending-promise-abort-leak` (`31/9`) 与 `child_process_ipc_handle` (`46/8`)。
+
+### Wave 186
+- `src/codegen/generate-classes.ts`, `src/runtime/node/node.classes.ts`, `src/jsc/bindings/AsyncContextFrame.cpp`, `src/runtime/timer/TimeoutObject.{cp,zig}`: 支持 Symbol 方法 `name: ""` 与 `get_onTimeout` 解包 `AsyncContextFrame`（`node-timers` 全量 **41/0 PASS**）。
+- `src/jsc/bindings/JSNodePerformanceHooksHistogram.cpp`: 修复 `visitChildrenImpl` 取反条件 `if (!histogram)` → `if (histogram)`。
+- `test/stats.db`: 同步 `node-timers` (`PASS 41/0`) 与 `perf_hooks` (`18/8`)，`PASS` → **2,239**，`FAIL` → **79**。

@@ -491,9 +491,10 @@ JSC_DECLARE_CUSTOM_GETTER(js${typeName}Constructor);
 
     const symbol = name.slice(2);
     const symLen = protoFields[name].length ?? 0;
+    const symName = protoFields[name].name ?? `[Symbol.${symbol}]`;
 
     specialSymbols += `
-    this->putDirect(vm, vm.propertyNames->${symbol}Symbol, JSFunction::create(vm, globalObject, ${symLen}, "[Symbol.${symbol}]"_s, ${protoSymbolName(
+    this->putDirect(vm, vm.propertyNames->${symbol}Symbol, JSFunction::create(vm, globalObject, ${symLen}, "${symName}"_s, ${protoSymbolName(
       typeName,
       symbol,
     )}Callback, ImplementationVisibility::Public), PropertyAttribute::DontEnum | 0);`;

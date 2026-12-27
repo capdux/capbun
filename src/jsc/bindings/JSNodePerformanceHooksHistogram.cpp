@@ -86,7 +86,7 @@ void JSNodePerformanceHooksHistogram::visitChildrenImpl(JSCell* cell, Visitor& v
     ASSERT_GC_OBJECT_INHERITS(thisObject, info());
     Base::visitChildren(thisObject, visitor);
 
-    if (!thisObject->m_histogramData.histogram) {
+    if (thisObject->m_histogramData.histogram) {
         visitor.reportExtraMemoryVisited(thisObject->m_extraMemorySizeForGC);
     }
 }
