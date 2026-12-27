@@ -6467,7 +6467,9 @@ pub fn printJSON(
     printer.binary_expression_stack = std.array_list.Managed(PrinterType.BinaryExpressionVisitor).init(bin_stack_heap.get());
     const _bin_stack_guard = ClearAndFreeGuard<@TypeOf(printer.binary_expression_stack)>{ ptr: unsafe { &printer.binary_expression_stack } };
 
+    printer.stack_check = bun.StackCheck.init();
     printer.printExpr(expr, Level.lowest, ExprFlag.Set.initEmpty());
+    if (printer.stack_overflow) return error.StackOverflow;
     printer.writer.getError()?;
     printer.writer.done()?;
 

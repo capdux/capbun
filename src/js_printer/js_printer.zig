@@ -6172,7 +6172,11 @@ pub fn printJSON(comptime Writer: type, _writer: Writer, expr: Expr, source: *co
         _ = &_bin_stack_guard;
         var ___bin_stack_guard_moved = false; _ = &___bin_stack_guard_moved;
         defer if (!___bin_stack_guard_moved) { ___bin_stack_guard_moved = true; const __T = @TypeOf(_bin_stack_guard); if (@typeInfo(__T) == .optional) { if (_bin_stack_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _bin_stack_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _bin_stack_guard; _drop_val.__cp_deinit(); } };
+        printer.stack_check = bun.StackCheck.init();
         _ = printer.printExpr(expr, Level.lowest, ExprFlag.Set.initEmpty());
+        if (printer.stack_overflow) {
+            return error.StackOverflow;
+        }
         _ = try printer.writer.getError();
         _ = try printer.writer.done();
         return @as(usize, @intCast(@max(printer.writer.written, 0)));

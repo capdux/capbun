@@ -756,7 +756,10 @@ pub fn parse(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSE
         const buffer_writer = js_printer.BufferWriter.init(allocator);
         var writer = js_printer.BufferPrinter.init(buffer_writer);
         _ = &writer;
-        if (js_printer.printJSON(*js_printer.BufferPrinter, (&writer), parse_result, source, .{ .mangled_props = null })) |_| {} else |__ce_2| { _ = &__ce_2; return globalThis.throwValue(try log.toJS(globalThis, default_allocator, "Failed to print toml")); }
+        if (js_printer.printJSON(*js_printer.BufferPrinter, (&writer), parse_result, source, .{ .mangled_props = null })) |_| {} else |e| { _ = &e; if ((e == error.StackOverflow)) {
+            return globalThis.throwStackOverflow();
+        }
+        return globalThis.throwValue(try log.toJS(globalThis, default_allocator, "Failed to print toml")); }
         const slice = writer.ctx.buffer.slice();
         var out = bun.String.borrowUTF8(slice);
         _ = &out;

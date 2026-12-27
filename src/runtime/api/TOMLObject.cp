@@ -537,7 +537,10 @@ pub fn parse(
         {
             mangled_props: null,
         },
-    ) catch {
+    ) catch e => {
+        if (e == error.StackOverflow) {
+            return globalThis.throwStackOverflow();
+        }
         return globalThis.throwValue((log.toJS(globalThis, default_allocator, "Failed to print toml"))?);
     };
 

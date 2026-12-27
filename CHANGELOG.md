@@ -4357,3 +4357,7 @@
 - `src/test_runner/jest.{cp,zig}`: 增强 `formatLabel`/`consumeArg`（`%#`/`%$`/`%%` 移出参数门控、`$#`、单行 `%o/%O/%p`、`%i`/`%f`/`%d`/`%s` 异常传播，`jest-each` **`29/6`**）。
 - `src/install/postinstall_optimizer.{cp,zig}`: `isNativeBinlinkEnabled` 在 `dynamic.count() == 0 && disable_default_native_binlinks` 时返回 `false`。
 - `test/stats.db`: 同步 5 套件实测结果（`jest-each` **`29/6`**，更新 `toml` 与 `sql-options` 为 `CRASH` 待修）。
+
+### Wave 189
+- `src/js_printer/js_printer.{cp,zig}`, `src/runtime/api/TOMLObject.{cp,zig}`: `printJSON` 初始化 `printer.stack_check` 并传播 `error.StackOverflow` 至 `throwStackOverflow()`，根治 `toml.test.ts` `SIGSEGV`。
+- `test/stats.db`: 同步 `toml.test.ts` (`CRASH` → `TIMEOUT 34/22`)，`CRASH` → **5**。

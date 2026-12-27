@@ -3166,3 +3166,7 @@
   - `test/js/node/fs/fs-stat-seccomp-linux.test.ts`: 保持 `22/6`（`sys.cp` `faccessat` 已补 `EINTR` 重试）。
   - `test/cli/install/bun-install-native-binlink.test.ts`: 保持 `22/9`（`postinstall_optimizer.cp:61` 修正）。
   - **新暴露 2 个真实 CRASH**（此前为 stale `0/0 FAIL`）：`toml.test.ts`（`CRASH 34/21, rc=-11`）与 `sql-options.test.ts`（`CRASH 139/75, rc=-4`）。
+
+## Wave 189 (2026-12-28)
+- 增量编译（`1.5.0-debug`，1m11s）并验收：
+  - **`test/js/bun/toml/toml.test.ts`**: `CRASH 34/21 (rc=-11 SIGSEGV)` → **`TIMEOUT 34/22 (0 CRASH)`**（全仓 `CRASH` 降至 **5**）。
