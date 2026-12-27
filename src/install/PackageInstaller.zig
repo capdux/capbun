@@ -369,6 +369,7 @@ const target_cpu = manager.options.cpu;
                             _ = Output.prettyErrorln("<d>[Bin Linker]<r> {s} -> {s} retrying without native bin link", .{ package_name_.slice(), target_package_name.slice() });
                         }
                         target_package_name = package_name_;
+                        target_node_modules_path_opt = null;
                         continue;
                     }
                     if (bin_linker.err) |e| {

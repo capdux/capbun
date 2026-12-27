@@ -1130,6 +1130,8 @@ return Yield.failure(.{ .link_package = e });
                     if (self.installer.manager.options.log_level.isVerbose()) {
                         _ = Output.prettyErrorln("<d>[Bin Linker]<r> {s} -> {s} retrying without native bin link", .{ dep_name, bin_linker.target_package_name.slice() });
                     }
+                    bin_linker.err = null;
+                    bin_linker.skipped_due_to_missing_bin = false;
                     _ = bin_linker.link(false);
                 }
                 if (bin_linker.err) |err| {
@@ -2025,6 +2027,8 @@ pub fn linkDependencyBins(self: Installer, parent_entry_id: Store.Entry.Id) !voi
                     if (self.manager.options.log_level.isVerbose()) {
                         _ = Output.prettyErrorln("<d>[Bin Linker]<r> {s} -> {s} retrying without native bin link", .{ package_name.slice(), target_package_name.slice() });
                     }
+                    bin_linker.err = null;
+                    bin_linker.skipped_due_to_missing_bin = false;
                     _ = bin_linker.link(global);
                 }
                 if (bin_linker.err) |err| {

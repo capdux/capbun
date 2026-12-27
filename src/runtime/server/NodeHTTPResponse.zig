@@ -1655,9 +1655,11 @@ pub fn activatePipeline(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *j
 }
 
 pub fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
-        if (client.raw_response) |raw_response| {
-            _ = &raw_response;
-            _ = raw_response.clearOnWritable();
+        if (((!client.flags.socket_closed) and (!client.flags.upgraded))) {
+            if (client.raw_response) |raw_response| {
+                _ = &raw_response;
+                _ = raw_response.clearOnWritable();
+            }
         }
         client.flags.socket_closed = true;
         _ = client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
@@ -1796,10 +1798,6 @@ pub fn Bun__NodeHTTPResponse_onClose(response: *NodeHTTPResponse, js_value: jsc.
 }
 
 pub fn Bun__NodeHTTPResponse_setClosed(response: *NodeHTTPResponse) callconv(.c) void {
-        if (response.raw_response) |raw_response| {
-            _ = &raw_response;
-            _ = raw_response.clearOnWritable();
-        }
         response.flags.socket_closed = true;
         response.raw_response = null;
         if (response.body_read_ref.has) {
@@ -1827,9 +1825,11 @@ pub fn markDisplacedCommon(response: *NodeHTTPResponse) void {
 }
 
 pub fn Bun__NodeHTTPResponse_markDisplaced(response: *NodeHTTPResponse) callconv(.c) void {
-        if (response.raw_response) |raw_response| {
-            _ = &raw_response;
-            _ = raw_response.clearOnWritable();
+        if (((!response.flags.socket_closed) and (!response.flags.upgraded))) {
+            if (response.raw_response) |raw_response| {
+                _ = &raw_response;
+                _ = raw_response.clearOnWritable();
+            }
         }
         const globalObject = jsc.VirtualMachine.get().global;
         if ((!response.is_queued)) {

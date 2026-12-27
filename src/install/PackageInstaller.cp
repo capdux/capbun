@@ -279,6 +279,7 @@ pub struct PackageInstaller {
                         });
                     }
                     target_package_name = package_name_;
+                    target_node_modules_path_opt = null;
                     continue;
                 }
 

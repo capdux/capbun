@@ -1041,6 +1041,7 @@ pub struct TopTask {
                         });
                     }
 
+                    bin_linker.err = null; bin_linker.skipped_due_to_missing_bin = false;
                     bin_linker.link(false);
                 }
 
@@ -2108,6 +2109,7 @@ pub struct Installer {
                     });
                 }
 
+                bin_linker.err = null; bin_linker.skipped_due_to_missing_bin = false;
                 bin_linker.link(global);
             }
 

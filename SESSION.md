@@ -3063,3 +3063,9 @@
 - `child_process_ipc_handle.test.ts`：恢复至 **46/8 (18.24s)**；`globals.test.js`：消除 `URL.createObjectURL` 崩溃（**20/4, 12.34s**）。
 - `scripts/build.ts --help` 消除 `USAGE` TDZ（exit 0）。
 - 统计：`PASS=2233` / `CRASH=6`（**-2**） / `FAIL=81` / `TIMEOUT=246`。
+
+### Wave 167 批修验证 (2026-12-28)
+- 单次编译合入 6 文件（`RequestContext.cp`、`NodeHTTPResponse.cp`、`PackageInstaller.cp`、`isolated_install/Installer.cp`、`CryptoGenRsaKeyPair.cpp`、`JSCipher.cpp`）。
+- `serve-pending-promise-abort-leak.test.ts`：**ASan `heap-use-after-free` (`clearOnWritable`) 彻底消除**（**0/0 → 30/10 FAIL, 18.96s, 0 ASan, 0 CRASH**）！
+- `crypto-rsa.test.js`：**31/14 (4.56s)**（`rsa-pss` `ERR_INVALID_ARG_VALUE` + `JSCipher.cpp` 补 `return {}`）；`bun-install-native-binlink.test.ts`：**22/9 (7.81s)**。
+- 统计：`PASS=2233` / **`CRASH=5`（-3）** / `FAIL=83` / `TIMEOUT=245`。

@@ -1529,6 +1529,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         }
         fn detachResponse(*_) {
             _.request_body_buf.clearAndFree();
+            if (wrapper := _.sink) {
+                wrapper.sink.res = null;
+            }
             if (resp := _.resp) {
                 _.resp = null;
                 if (_.flags.request_body_paused) {
@@ -2349,6 +2352,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
             bs.pipe_paused = false;
             bs.signalDrained();
+            if (_.isAbortedOrEnded() || _.resp != resp) {
+                return false;
+            }
             if (bs.has_received_last_chunk) {
                 _.byte_stream = null;
                 bs.unpipeWithoutDeref();

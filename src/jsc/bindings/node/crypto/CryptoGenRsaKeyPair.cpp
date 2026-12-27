@@ -178,32 +178,12 @@ std::optional<RsaKeyPairJobCtx> RsaKeyPairJobCtx::fromJS(JSC::JSGlobalObject* gl
         RETURN_IF_EXCEPTION(scope, std::nullopt);
     }
     if (!hashValue.isUndefined()) {
-        Bun::Process::emitWarning(globalObject, jsString(vm, makeString("\"options.hash\" is deprecated, use \"options.hashAlgorithm\" instead."_s)), jsString(vm, makeString("DeprecationWarning"_s)), jsString(vm, makeString("DEP0154"_s)), jsUndefined());
-        RETURN_IF_EXCEPTION(scope, std::nullopt);
-        V::validateString(scope, globalObject, hashValue, "options.hash"_s);
-        RETURN_IF_EXCEPTION(scope, std::nullopt);
-        hashString = hashValue.toString(globalObject);
-        RETURN_IF_EXCEPTION(scope, std::nullopt);
-        hashView = hashString->view(globalObject);
-        RETURN_IF_EXCEPTION(scope, std::nullopt);
-        if (!hashAlgorithmView->isNull() && hashAlgorithmView != hashView) {
-            ERR::INVALID_ARG_VALUE(scope, globalObject, "options.hash"_s, hashValue);
-            return std::nullopt;
-        }
+        ERR::INVALID_ARG_VALUE(scope, globalObject, "options.hash"_s, hashValue, "is no longer supported"_s);
+        return std::nullopt;
     }
     if (!mgf1HashValue.isUndefined()) {
-        Bun::Process::emitWarning(globalObject, jsString(vm, makeString("\"options.mgf1Hash\" is deprecated, use \"options.mgf1HashAlgorithm\" instead."_s)), jsString(vm, makeString("DeprecationWarning"_s)), jsString(vm, makeString("DEP0154"_s)), jsUndefined());
-        RETURN_IF_EXCEPTION(scope, std::nullopt);
-        V::validateString(scope, globalObject, mgf1HashValue, "options.mgf1Hash"_s);
-        RETURN_IF_EXCEPTION(scope, std::nullopt);
-        mgf1HashString = mgf1HashValue.toString(globalObject);
-        RETURN_IF_EXCEPTION(scope, std::nullopt);
-        mgf1HashView = mgf1HashString->view(globalObject);
-        RETURN_IF_EXCEPTION(scope, std::nullopt);
-        if (!mgf1HashAlgorithmView->isNull() && mgf1HashAlgorithmView != mgf1HashView) {
-            ERR::INVALID_ARG_VALUE(scope, globalObject, "options.mgf1Hash"_s, mgf1HashValue);
-            return std::nullopt;
-        }
+        ERR::INVALID_ARG_VALUE(scope, globalObject, "options.mgf1Hash"_s, mgf1HashValue, "is no longer supported"_s);
+        return std::nullopt;
     }
 
     GCOwnedDataScope<WTF::StringView> hash = hashAlgorithmView->isNull() ? hashView : hashAlgorithmView;

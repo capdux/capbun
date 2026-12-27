@@ -2090,6 +2090,10 @@ pub fn endRequestStreaming(self: *@This()) bun.JSTerminated!bool {
 
 pub fn detachResponse(self: *@This()) void {
             _ = self.request_body_buf.clearAndFree();
+            if (self.sink) |wrapper| {
+                _ = &wrapper;
+                wrapper.sink.res = null;
+            }
             if (self.resp) |resp| {
                 _ = &resp;
                 self.resp = null;
@@ -3038,6 +3042,9 @@ pub fn onWritablePipe(self: *@This(), _: u64, resp: *App.Response) bool {
             }
             bs.pipe_paused = false;
             _ = bs.signalDrained();
+            if ((self.isAbortedOrEnded() or (self.resp != resp))) {
+                return false;
+            }
             if (bs.has_received_last_chunk) {
                 self.byte_stream = null;
                 _ = bs.unpipeWithoutDeref();

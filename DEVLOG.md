@@ -3301,3 +3301,5 @@
 - **Wave 165**: `ServerRouteList.cpp` 补齐 `canHaveShape`/段首 `:`/`uint32_t start` 根治 `!JSC::isValidOffset`；`server.cp`/`RequestContext.cp` 补齐 `reclaimPromiseCell()` 与 413 `DerefGuard`；`html_rewriter.cp` 调整 `rewriter.deinit()` 先于 `context.deref()`。
 
 - **Wave 166**: `html_rewriter.cp` 延迟 `in_input_write` 期间的 `sink.destroy()` 根治 `Sink.zig:301` UAF；`RequestContext.cp` 为 `204/304` `cancelUnreadBody` 加 `DerefGuard` 与 `isAbortedOrEnded()`；`ipc.cp` 将 `teardownForReconnect` 迁至 `onAckNack`/序列化失败分支。
+
+- **Wave 167**: `RequestContext.cp` 在 `onWritablePipe`/`detachResponse` 补齐 `clearOnWritable` UAF 守卫；`NodeHTTPResponse.cp` 对齐 `NodeHTTPResponse_.zig`；`PackageInstaller.cp`/`Installer.cp` 重置重试状态；`CryptoGenRsaKeyPair.cpp` 与 `JSCipher.cpp` 补齐 `ERR_INVALID_ARG_VALUE` 与 `return {}`。

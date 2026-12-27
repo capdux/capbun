@@ -4268,3 +4268,5 @@
 - **Wave 165**: `src/runtime/server/{server,RequestContext}.{cp,zig}`, `src/jsc/bindings/ServerRouteList.cpp`, `src/runtime/api/html_rewriter.{cp,zig}`, `src/jsc/ipc.{cp,zig}`, `test/stats.db`（`bun-serve-routes` 消除 CRASH → 73/19；`serve-pending-promise-abort-leak` 0/0 → 30/10）。
 
 - **Wave 166**: `NodeVM*.cpp`, `src/interchange/toml.{cp,zig}`, `src/js/node/worker_threads.ts`, `src/runtime/api/html_rewriter.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`, `src/jsc/ipc.{cp,zig}`, `scripts/build.ts`, `test/stats.db`（`CRASH` 8→6）。
+
+- **Wave 167**: `src/runtime/server/{RequestContext,NodeHTTPResponse}.{cp,zig}`, `src/install/PackageInstaller.{cp,zig}`, `src/install/isolated_install/Installer.{cp,zig}`, `src/jsc/bindings/node/crypto/{CryptoGenRsaKeyPair,JSCipher}.cpp`, `test/stats.db`（`CRASH` 6→5，三大 HTTP/HTMLRewriter ASan 崩溃清零）。
