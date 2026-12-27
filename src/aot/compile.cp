@@ -1156,6 +1156,8 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
     const str_count = lowered.strings.items.len;
     const pk_count = lowered.prop_keys.items.len;
     const code_count = lowered.code.items.len;
+    const dt_count = @as(usize, lowered.declared_type_count);
+    const fn_count = 1 + lowered.functions.items.len;
 
     let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
     totals[@intFromEnum(emit_layout.ProgramList.Bytes)] = @as(u64, @intCast(bytes_total));
@@ -1164,9 +1166,9 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
     totals[@intFromEnum(emit_layout.ProgramList.PropertyKeys)] = @as(u64, @intCast(pk_count));
     totals[@intFromEnum(emit_layout.ProgramList.Types)] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
     totals[@intFromEnum(emit_layout.ProgramList.ClassParts)] = 1;
-    totals[@intFromEnum(emit_layout.ProgramList.DeclaredTypes)] = 1;
+    totals[@intFromEnum(emit_layout.ProgramList.DeclaredTypes)] = @as(u64, @intCast(dt_count));
     totals[@intFromEnum(emit_layout.ProgramList.Modules)] = 1;
-    totals[@intFromEnum(emit_layout.ProgramList.Functions)] = 1;
+    totals[@intFromEnum(emit_layout.ProgramList.Functions)] = @as(u64, @intCast(fn_count));
     totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(code_count));
     totals[@intFromEnum(emit_layout.ProgramList.Entries)] = 1;
 
@@ -1180,7 +1182,10 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
     wire_records.writeWellKnownTypes(*sections)?;
 
     const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
-    sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1)?;
+    let dti: usize = 0;
+    while (dti < dt_count) : (dti += 1) {
+        sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1)?;
+    }
 
     // Strings emitted by ast_lower (String[0] is always resolved_path)
     for (se of lowered.strings.items) {
@@ -1194,7 +1199,7 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
         sections.pushRecords(.PropertyKeys, pk.words[0..wire_records.PROPERTY_KEY_WORDS], 1)?;
     }
 
-    // Module[0], Function[0], dynamic Code from ast_lower, Entry[0]
+    // Module[0], Function[0] (module body), Function[1..] (user functions), Code, Entry[0]
     const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1);
     sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
     const fn_rec = wire_records.FunctionWireRecord.moduleBody(
@@ -1202,11 +1207,26 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
         0,
         1,
         0,
-        @as(u32, @intCast(code_count)),
-        lowered.block_count,
-        lowered.next_val,
+        lowered.module_code_count,
+        lowered.module_block_count,
+        lowered.module_value_count,
     );
     sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
+    for (fdef of lowered.functions.items) {
+        const user_fn = wire_records.FunctionWireRecord.plain(
+            fdef.name_str_id,
+            0,
+            fdef.params_first,
+            fdef.param_count,
+            0,
+            1,
+            fdef.code_start,
+            fdef.code_count,
+            fdef.block_count,
+            fdef.value_count,
+        );
+        sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
+    }
     sections.pushRecords(.Code, lowered.code.items, code_count)?;
     const entry_rec = wire_records.EntryRecord.init(0, 0, 0);
     sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1)?;

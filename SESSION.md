@@ -2833,3 +2833,8 @@
 - **AOT Batch 3A**：`BunAOTCompile.{h,cpp}` 导出 `Bun__AOT__lookupBuiltinName`（二分查表覆盖 5,256 项 `builtinTableTextNames`）；`wire_records.cp` / `ast_lower.cp` 新增数组/对象字面量与读写（`NewArray`、`NewDictionary`、`PropDefine`/`PropSet`、`ElemGet`/`ElemSet`/`ElemDefine`）；实测 **`ok 10 99 30 42 99`**、`image=557056B`、`verdict=1`、**`EXEC_RC=0`**！
 - **全仓 Bug 修复**：`src/string/wtf.cp:47` `isStatic()` 修正 `s_refCountIncrement (0x2)` → `s_refCountFlagIsStaticString (0x1)`。
 - **+1 完整 PASS**：`test/js/bun/jsc/webkit-upgrade-fc50d56f0c.test.ts`（**9 pass, 0 fail, 13 expect()**, 8.63s），`ZigSourceProvider.cpp` 传入 `JSC::OptimizeBytecode::Yes`。
+
+### 2026-12-27 18:36 | 🎉🎉🎉 Wave 123：AOT Batch 3B 用户函数 / `CallDirect` / `NewClosure` / 递归 **`fact(6) === 720`** 一次通过（`EXEC_RC=0`）
+- **AOT Batch 3B**：`wire_records.cp`、`ast_lower.cp`、`compile.cp` 新增 3 遍 lowering（提升顶层 `function` 声明、`FUNCTION_KIND_PLAIN`、`OPCODE_NEW_CLOSURE`、`OPCODE_CALL_DIRECT`）；实测 `add(20, 22)`、`fact(6)` 与 `const f = add; f(10, 5)` 一次通过并输出 **`ok 42 720 15`**、`image=524288B`、`verdict=1`、**`EXEC_RC=0`**（ASan 零报错）！
+- **JITPolicy**：`src/runtime/api/UnsafeObject.{cp,zig}` 补齐 `Bun.unsafe.setJITPolicy` 完整参数校验。
+- **回滚记录**：`evalMode` 禁并发 JIT 导致 `webkit-upgrade-2a7d2c3b26` 另一条 `-e` Worker 测试回退，已精确回滚保持基线稳定。

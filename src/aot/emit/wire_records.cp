@@ -12,6 +12,7 @@ import tables from "./tables.cp";
 pub const NONE: u32 = 0xFFFF_FFFF;
 
 pub const MODULE_KIND_SOURCE_TEXT: u32 = 0;
+pub const FUNCTION_KIND_PLAIN: u32 = 0;
 pub const FUNCTION_KIND_MODULE: u32 = 8;
 pub const FUNCTION_ROLE_SOURCE: u32 = 0;
 
@@ -49,6 +50,7 @@ pub const OPCODE_INTEGER: u32 = 4;
 pub const OPCODE_DOUBLE: u32 = 5;
 pub const OPCODE_STRING: u32 = 6;
 pub const OPCODE_BUILTIN: u32 = 8;
+pub const OPCODE_NEW_CLOSURE: u32 = 11;
 pub const OPCODE_NEW_DICTIONARY: u32 = 18;
 pub const OPCODE_FINISH_OBJECT: u32 = 19;
 pub const OPCODE_NEW_ARRAY: u32 = 20;
@@ -72,6 +74,7 @@ pub const OPCODE_EQ: u32 = 75;
 pub const OPCODE_STRICT_EQ: u32 = 76;
 pub const OPCODE_LOGICAL_NOT: u32 = 79;
 pub const OPCODE_CALL: u32 = 96;
+pub const OPCODE_CALL_DIRECT: u32 = 100;
 pub const OPCODE_LOOP_HINT: u32 = 105;
 pub const TERMINATOR_JUMP: u32 = 0;
 pub const TERMINATOR_BRANCH: u32 = 1;
@@ -186,6 +189,39 @@ pub struct FunctionWireRecord {
         w[13] = TYPE_ANYTHING;       // thisType.ty (byte 52, non-optional TypeId)
         w[14] = NONE;                // thisType.site (byte 56)
         w[15] = 0;                   // thisType.flags (byte 60)
+        w[18] = results_first;       // results.first (byte 72)
+        w[19] = results_count;       // results.count (byte 76)
+        w[20] = code_start;          // body.code.start (byte 80)
+        w[21] = code_count;          // body.code.count (byte 84)
+        w[22] = block_count;         // body.blockCount (byte 88)
+        w[23] = value_count;         // body.valueCount (byte 92)
+        return FunctionWireRecord{ words: w };
+    }
+
+    static fn plain(
+        name_string_id: u32,
+        module_index: u32,
+        params_first: u32,
+        params_count: u32,
+        results_first: u32,
+        results_count: u32,
+        code_start: u32,
+        code_count: u32,
+        block_count: u32,
+        value_count: u32,
+    ): FunctionWireRecord {
+        let w: [30]u32 = @splat(@as(u32, 0));
+        w[0] = name_string_id;       // name (byte 0)
+        w[1] = module_index;         // module (byte 4)
+        w[5] = FUNCTION_KIND_PLAIN;  // kind (byte 20)
+        w[6] = FUNCTION_ROLE_SOURCE; // role (byte 24)
+        w[8] = params_count;         // length (byte 32)
+        w[10] = NONE;                // enclosingRuntimeFunction (byte 40)
+        w[13] = TYPE_ANYTHING;       // thisType.ty (byte 52)
+        w[14] = NONE;                // thisType.site (byte 56)
+        w[15] = 0;                   // thisType.flags (byte 60)
+        w[16] = params_first;        // parameters.first (byte 64)
+        w[17] = params_count;        // parameters.count (byte 68)
         w[18] = results_first;       // results.first (byte 72)
         w[19] = results_count;       // results.count (byte 76)
         w[20] = code_start;          // body.code.start (byte 80)

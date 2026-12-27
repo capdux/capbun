@@ -169,6 +169,29 @@ pub fn moduleBody(module_index: u32, results_first: u32, results_count: u32, cod
             w[cp_cast_int(usize, 23)] = value_count;
             return FunctionWireRecord{ .words = w };
     }
+
+pub fn plain(name_string_id: u32, module_index: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32) FunctionWireRecord {
+            var w: [30]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            _ = &w;
+            w[cp_cast_int(usize, 0)] = name_string_id;
+            w[cp_cast_int(usize, 1)] = module_index;
+            w[cp_cast_int(usize, 5)] = FUNCTION_KIND_PLAIN;
+            w[cp_cast_int(usize, 6)] = FUNCTION_ROLE_SOURCE;
+            w[cp_cast_int(usize, 8)] = params_count;
+            w[cp_cast_int(usize, 10)] = NONE;
+            w[cp_cast_int(usize, 13)] = TYPE_ANYTHING;
+            w[cp_cast_int(usize, 14)] = NONE;
+            w[cp_cast_int(usize, 15)] = 0;
+            w[cp_cast_int(usize, 16)] = params_first;
+            w[cp_cast_int(usize, 17)] = params_count;
+            w[cp_cast_int(usize, 18)] = results_first;
+            w[cp_cast_int(usize, 19)] = results_count;
+            w[cp_cast_int(usize, 20)] = code_start;
+            w[cp_cast_int(usize, 21)] = code_count;
+            w[cp_cast_int(usize, 22)] = block_count;
+            w[cp_cast_int(usize, 23)] = value_count;
+            return FunctionWireRecord{ .words = w };
+    }
 };
 
 pub const EntryRecord = struct {
@@ -193,6 +216,7 @@ pub fn text(string_id: u32) PropertyKeyRecord {
 
 pub const NONE: u32 = 4294967295;
 pub const MODULE_KIND_SOURCE_TEXT: u32 = 0;
+pub const FUNCTION_KIND_PLAIN: u32 = 0;
 pub const FUNCTION_KIND_MODULE: u32 = 8;
 pub const FUNCTION_ROLE_SOURCE: u32 = 0;
 pub const PRIMITIVE_UNDEFINED: u32 = cp_shl(1, 0);
@@ -225,6 +249,7 @@ pub const OPCODE_INTEGER: u32 = 4;
 pub const OPCODE_DOUBLE: u32 = 5;
 pub const OPCODE_STRING: u32 = 6;
 pub const OPCODE_BUILTIN: u32 = 8;
+pub const OPCODE_NEW_CLOSURE: u32 = 11;
 pub const OPCODE_NEW_DICTIONARY: u32 = 18;
 pub const OPCODE_FINISH_OBJECT: u32 = 19;
 pub const OPCODE_NEW_ARRAY: u32 = 20;
@@ -248,6 +273,7 @@ pub const OPCODE_EQ: u32 = 75;
 pub const OPCODE_STRICT_EQ: u32 = 76;
 pub const OPCODE_LOGICAL_NOT: u32 = 79;
 pub const OPCODE_CALL: u32 = 96;
+pub const OPCODE_CALL_DIRECT: u32 = 100;
 pub const OPCODE_LOOP_HINT: u32 = 105;
 pub const TERMINATOR_JUMP: u32 = 0;
 pub const TERMINATOR_BRANCH: u32 = 1;

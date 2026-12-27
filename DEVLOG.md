@@ -3137,3 +3137,6 @@
 
 ### Wave 122 (2026-12-27): 🎉 AOT Batch 3A（5,256 内置名查表 + 数组/对象）+ `isStatic()` + `OptimizeBytecode::Yes`
 - **关键修复**：`BunAOTCompile.cpp` 导出零分配二分查表 `Bun__AOT__lookupBuiltinName`（5,256 项 `builtinTableTextNames`）；`ast_lower.cp` 新增数组/对象字面量与读写（`NewDictionary` 本身即已完成对象，移除多余 `FinishObject`）；`src/string/wtf.cp:47` `isStatic()` 修正掩码为 `s_refCountFlagIsStaticString (0x1)`；`ZigSourceProvider.cpp` 传入 `JSC::OptimizeBytecode::Yes`（`webkit-upgrade-fc50d56f0c.test.ts` 9/0 全绿）。实测输出 **`ok 10 99 30 42 99`**（`EXEC_RC=0`，ASan 零报错）。
+
+### Wave 123 (2026-12-27): 🎉 AOT Batch 3B 用户函数 / `CallDirect` / `NewClosure` / 递归
+- **核心交付**：`ast_lower.cp` 升级为 3 遍 lowering（提升顶层 `function` 声明 → 降级 `Function[0]` 模块体 → 降级 `Function[1..N]` 用户函数），支持 `CallDirect`（含递归）与 `NewClosure`（一等函数值），`compile.cp` 写出全部 `DeclaredTypes` 与 `FunctionWireRecord.plain`。实测输出 **`ok 42 720 15`**（`wire=3048B image=524288B`，`EXEC_RC=0`，ASan 零报错）。`UnsafeObject.cp` 补齐 `setJITPolicy` 校验。

@@ -15,6 +15,21 @@ pub const LocalBinding = struct {
     val_id: u32,
 };
 
+pub const FuncDef = struct {
+    name: []const u8,
+    name_str_id: u32,
+    fn_id: u32,
+    param_count: u32,
+    params_first: u32,
+    code_start: u32,
+    code_count: u32,
+    block_count: u32,
+    value_count: u32,
+    decl_params_pos: usize,
+    decl_body_pos: usize,
+    decl_body_end: usize,
+};
+
 pub const EdgeTarget = struct {
     block_id: u32,
     args: std.array_list.Managed(u32),
@@ -73,6 +88,11 @@ pub const LoweredModule = struct {
     code: std.array_list.Managed(u32),
     blocks: std.array_list.Managed(IRBlock),
     locals: std.array_list.Managed(LocalBinding),
+    functions: std.array_list.Managed(FuncDef),
+    declared_type_count: u32,
+    module_code_count: u32,
+    module_block_count: u32,
+    module_value_count: u32,
     cur_block: u32,
     cur_terminated: bool,
     block_count: u32,
@@ -93,6 +113,11 @@ pub const LoweredModule = struct {
             code: std.array_list.Managed(u32).init(allocator),
             blocks: std.array_list.Managed(IRBlock).init(allocator),
             locals: std.array_list.Managed(LocalBinding).init(allocator),
+            functions: std.array_list.Managed(FuncDef).init(allocator),
+            declared_type_count: 1,
+            module_code_count: 0,
+            module_block_count: 0,
+            module_value_count: 0,
             cur_block: 0,
             cur_terminated: false,
             block_count: 0,
@@ -117,6 +142,7 @@ pub const LoweredModule = struct {
         _.prop_keys.deinit();
         _.code.deinit();
         _.locals.deinit();
+        _.functions.deinit();
     }
 
     fn stringSlice(idx: u32): []const u8 {
@@ -399,6 +425,33 @@ pub const LoweredModule = struct {
         return id;
     }
 
+    fn emitNewClosure(*_, fn_id: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_NEW_CLOSURE, 0)?;
+        _.emitWord(fn_id)?;
+        _.emitWord(0)?;
+        return id;
+    }
+
+    fn emitCallDirect(*_, fn_id: u32, args: []const u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_CALL_DIRECT, 0)?;
+        _.emitWord(fn_id)?;
+        _.emitWord(@as(u32, @intCast(args.len)))?;
+        for (arg of args) {
+            _.emitWord(arg)?;
+        }
+        return id;
+    }
+
+    fn findFunction(name: []const u8): usize? {
+        let i: usize = 0;
+        while (i < _.functions.items.len) : (i += 1) {
+            if (std.mem.eql(u8, _.functions.items[i].name, name)) {
+                return i;
+            }
+        }
+        return null;
+    }
+
     fn findLocal(name: []const u8): u32? {
         let i = _.locals.items.len;
         while (i > 0) {
@@ -639,6 +692,9 @@ pub const LoweredModule = struct {
             if (val := _.findLocal(name)) {
                 return val;
             }
+            if (fidx := _.findFunction(name)) {
+                return _.emitNewClosure(_.functions.items[fidx].fn_id);
+            }
             const g = _.emitGlobalThis()?;
             const pk = _.internPropKey(name)?;
             return _.emitPropGet(g, pk);
@@ -784,9 +840,64 @@ pub const LoweredModule = struct {
     }
 
     fn parsePostfix(*_): u32!anyerror {
-        let obj = _.parsePrimary()?;
+        let obj = wire_records.NONE;
         let last_this = wire_records.NONE;
         let last_key = wire_records.NONE;
+        _.skipWsAndComments();
+        if (isIdentStart(_.peek())) {
+            const saved_pos = _.pos;
+            const ident = _.readIdent();
+            _.skipWsAndComments();
+            if (_.peek() == '(' && _.findLocal(ident) == null) {
+                if (fidx := _.findFunction(ident)) {
+                    const fn_id = _.functions.items[fidx].fn_id;
+                    const expected_argc = @as(usize, _.functions.items[fidx].param_count);
+                    _.pos += 1;
+                    let args = _.parseCallArgs()?;
+                    defer args.deinit();
+                    while (args.items.len < expected_argc) {
+                        args.append(_.emitUndefined()?)?;
+                    }
+                    const call_args = if (args.items.len > expected_argc) args.items[0..expected_argc] else args.items;
+                    obj = _.emitCallDirect(fn_id, call_args)?;
+                    while (true) {
+                        _.skipWsAndComments();
+                        if (_.peek() == '.' && _.peekAt(1) != '.') {
+                            _.pos += 1;
+                            const prop = _.readIdent();
+                            if (prop.len == 0) break;
+                            const pk = _.internPropKey(prop)?;
+                            last_this = obj;
+                            last_key = pk;
+                            obj = _.emitPropGet(obj, pk)?;
+                            continue;
+                        }
+                        if (_.peek() == '[') {
+                            _.pos += 1;
+                            const idx = _.parseExpr()?;
+                            * = _.matchByte(']');
+                            last_this = obj;
+                            last_key = wire_records.NONE;
+                            obj = _.emitElemGet(obj, idx)?;
+                            continue;
+                        }
+                        if (_.peek() == '(') {
+                            _.pos += 1;
+                            let next_args = _.parseCallArgs()?;
+                            defer next_args.deinit();
+                            obj = _.emitCall(obj, last_this, next_args.items, last_key)?;
+                            last_this = wire_records.NONE;
+                            last_key = wire_records.NONE;
+                            continue;
+                        }
+                        break;
+                    }
+                    return obj;
+                }
+            }
+            _.pos = saved_pos;
+        }
+        obj = _.parsePrimary()?;
         while (true) {
             _.skipWsAndComments();
             if (_.peek() == '.' && _.peekAt(1) != '.') {
@@ -1570,6 +1681,12 @@ pub const LoweredModule = struct {
             return;
         }
 
+        // Skip hoisted function declarations during module body pass.
+        if (_.peekKeyword("function")) {
+            _.skipFuncDecl();
+            return;
+        }
+
         // Ignore empty export/import lines lightly in Phase 2G Batch 2
         if (_.peekKeyword("export")) {
             const kw = _.readIdent();
@@ -1582,29 +1699,118 @@ pub const LoweredModule = struct {
         * = _.matchByte(';');
     }
 
-    fn lowerAll(*_, entry_path: []const u8)! {
-        // String[0] is always the module path.
-        * = _.internString(entry_path)?;
-
-        // Create entry block (block 0) and emit globalThis so it dominates every block.
-        const entry_id = _.createBlock()?;
-        _.setCurrentBlock(entry_id);
-        * = _.emitGlobalThis()?;
-
-        while (!_.atEnd() && !_.cur_terminated) {
-            const before = _.pos;
-            _.parseStatement()?;
-            if (_.pos == before) {
+    fn skipFuncDecl(*_) {
+        const kw = _.readIdent();
+        * = kw;
+        _.skipWsAndComments();
+        const name = _.readIdent();
+        * = name;
+        _.skipWsAndComments();
+        if (_.matchByte('(')) {
+            let pdepth: usize = 1;
+            while (_.pos < _.source.len && pdepth > 0) {
+                const c = _.source[_.pos];
+                if (c == '(') {
+                    pdepth += 1;
+                } else if (c == ')') {
+                    pdepth -= 1;
+                }
                 _.pos += 1;
             }
         }
-
-        if (!_.cur_terminated) {
-            const ret_val = _.emitUndefined()?;
-            _.setReturn(_.cur_block, ret_val);
+        _.skipWsAndComments();
+        if (_.peek() == ':') {
+            while (_.pos < _.source.len && _.source[_.pos] != '{') {
+                _.pos += 1;
+            }
         }
+        if (_.matchByte('{')) {
+            _.skipRemainingBlock();
+        }
+    }
 
-        // Flatten all IRBlocks into _.code
+    fn hoistFunctionDecl(*_)! {
+        const kw = _.readIdent();
+        * = kw;
+        _.skipWsAndComments();
+        const name = _.readIdent();
+        if (name.len == 0) {
+            return;
+        }
+        _.skipWsAndComments();
+        if (!_.matchByte('(')) {
+            return;
+        }
+        const params_pos = _.pos;
+        let param_count: u32 = 0;
+        let saw_param_token = false;
+        let pdepth: usize = 1;
+        while (_.pos < _.source.len && pdepth > 0) {
+            const c = _.source[_.pos];
+            if (c == '(') {
+                pdepth += 1;
+            } else if (c == ')') {
+                pdepth -= 1;
+                if (pdepth == 0) {
+                    if (saw_param_token) {
+                        param_count += 1;
+                    }
+                    _.pos += 1;
+                    break;
+                }
+            } else if (pdepth == 1 && c == ',') {
+                if (saw_param_token) {
+                    param_count += 1;
+                    saw_param_token = false;
+                }
+            } else if (pdepth == 1 && c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+                saw_param_token = true;
+            }
+            _.pos += 1;
+        }
+        _.skipWsAndComments();
+        if (_.peek() == ':') {
+            while (_.pos < _.source.len && _.source[_.pos] != '{') {
+                _.pos += 1;
+            }
+        }
+        if (!_.matchByte('{')) {
+            return;
+        }
+        const body_pos = _.pos;
+        _.skipRemainingBlock();
+        const body_end = if (_.pos > 0 && _.source[_.pos - 1] == '}') _.pos - 1 else _.pos;
+
+        const name_sid = _.internString(name)?;
+        const fn_id = @as(u32, @intCast(1 + _.functions.items.len));
+        const params_first = _.declared_type_count;
+        _.declared_type_count += param_count;
+        _.functions.append(FuncDef{
+            name: name,
+            name_str_id: name_sid,
+            fn_id: fn_id,
+            param_count: param_count,
+            params_first: params_first,
+            code_start: 0,
+            code_count: 0,
+            block_count: 0,
+            value_count: 0,
+            decl_params_pos: params_pos,
+            decl_body_pos: body_pos,
+            decl_body_end: body_end,
+        })?;
+    }
+
+    fn clearBlocks(*_) {
+        let bi: usize = 0;
+        while (bi < _.blocks.items.len) : (bi += 1) {
+            _.blocks.items[bi].~init();
+        }
+        _.blocks.clearRetainingCapacity();
+    }
+
+    fn flattenCurrentBlocks(*_): u32! {
+        const code_start = _.code.items.len;
         _.block_count = @as(u32, @intCast(_.blocks.items.len));
         let bi: usize = 0;
         while (bi < _.blocks.items.len) : (bi += 1) {
@@ -1652,6 +1858,150 @@ pub const LoweredModule = struct {
                 _.code.append(b.term_val)?;
             }
         }
+        return @as(u32, @intCast(_.code.items.len - code_start));
+    }
+
+    fn lowerAll(*_, entry_path: []const u8)! {
+        // String[0] is always the module path.
+        * = _.internString(entry_path)?;
+
+        const orig_source = _.source;
+
+        // Pass 1: Hoist top-level function declarations so recursion & forward calls work.
+        let brace_depth: usize = 0;
+        _.pos = 0;
+        while (!_.atEnd()) {
+            _.skipWsAndComments();
+            if (_.atEnd()) break;
+            const c = _.peek();
+            if (c == '"' || c == '\'' || c == '`') {
+                const quote = c;
+                _.pos += 1;
+                while (_.pos < _.source.len) {
+                    const sc = _.source[_.pos];
+                    _.pos += 1;
+                    if (sc == '\\' && _.pos < _.source.len) {
+                        _.pos += 1;
+                    } else if (sc == quote) {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (brace_depth == 0 && _.peekKeyword("function")) {
+                _.hoistFunctionDecl()?;
+                continue;
+            }
+            if (c == '{') {
+                brace_depth += 1;
+            } else if (c == '}' && brace_depth > 0) {
+                brace_depth -= 1;
+            }
+            _.pos += 1;
+        }
+
+        // Pass 2: Lower module body (Function[0]).
+        _.source = orig_source;
+        _.pos = 0;
+        const entry_id = _.createBlock()?;
+        _.setCurrentBlock(entry_id);
+        * = _.emitGlobalThis()?;
+
+        while (!_.atEnd() && !_.cur_terminated) {
+            const before = _.pos;
+            _.parseStatement()?;
+            if (_.pos == before) {
+                _.pos += 1;
+            }
+        }
+
+        if (!_.cur_terminated) {
+            const ret_val = _.emitUndefined()?;
+            _.setReturn(_.cur_block, ret_val);
+        }
+
+        _.module_code_count = _.flattenCurrentBlocks()?;
+        _.module_block_count = _.block_count;
+        _.module_value_count = _.next_val;
+
+        // Pass 3: Lower each hoisted user function (Function[1..]).
+        let fi: usize = 0;
+        while (fi < _.functions.items.len) : (fi += 1) {
+            const params_pos = _.functions.items[fi].decl_params_pos;
+            const body_pos = _.functions.items[fi].decl_body_pos;
+            const body_end = _.functions.items[fi].decl_body_end;
+
+            _.clearBlocks();
+            _.locals.clearRetainingCapacity();
+            _.next_val = 0;
+            _.inst_count = 0;
+            _.global_this_val = wire_records.NONE;
+            _.cur_block = 0;
+            _.cur_terminated = false;
+
+            const fn_entry = _.createBlock()?;
+            _.setCurrentBlock(fn_entry);
+
+            // Bind entry block parameters.
+            _.source = orig_source;
+            _.pos = params_pos;
+            while (!_.atEnd()) {
+                _.skipWsAndComments();
+                if (_.matchByte(')')) break;
+                const pname = _.readIdent();
+                if (pname.len > 0) {
+                    const pid = _.addBlockParam(fn_entry);
+                    _.setLocal(pname, pid)?;
+                }
+                _.skipWsAndComments();
+                if (_.peek() == ':') {
+                    let td: usize = 0;
+                    while (_.pos < _.source.len) {
+                        const tc = _.source[_.pos];
+                        if (tc == '<' || tc == '(' || tc == '[' || tc == '{') {
+                            td += 1;
+                        } else if (tc == '>' || tc == ')' || tc == ']' || tc == '}') {
+                            if (td == 0) break;
+                            td -= 1;
+                        } else if (td == 0 && tc == ',') {
+                            break;
+                        }
+                        _.pos += 1;
+                    }
+                }
+                _.skipWsAndComments();
+                if (_.matchByte(',')) continue;
+                if (_.matchByte(')')) break;
+                _.pos += 1;
+            }
+
+            // Lower function body.
+            _.source = orig_source[0..body_end];
+            _.pos = body_pos;
+            while (!_.atEnd() && !_.cur_terminated) {
+                const before = _.pos;
+                _.parseStatement()?;
+                if (_.pos == before) {
+                    _.pos += 1;
+                }
+            }
+
+            if (!_.cur_terminated) {
+                const ret_val = _.emitUndefined()?;
+                _.setReturn(_.cur_block, ret_val);
+            }
+
+            const fn_code_start = @as(u32, @intCast(_.code.items.len));
+            const fn_code_count = _.flattenCurrentBlocks()?;
+            _.functions.items[fi].code_start = fn_code_start;
+            _.functions.items[fi].code_count = fn_code_count;
+            _.functions.items[fi].block_count = _.block_count;
+            _.functions.items[fi].value_count = _.next_val;
+        }
+
+        _.source = orig_source;
+        _.block_count = _.module_block_count;
+        _.next_val = _.module_value_count;
     }
 };
 

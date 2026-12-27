@@ -4075,3 +4075,8 @@
 ## Wave 122 (2026-12-27) — 🎉 AOT Batch 3A（5,256 内置名 + 数组/对象）& `PASS = 2,011 / 4,833` (`FAIL = 192`)
 - **AOT / WTF / BytecodeOpt**：`src/jsc/bindings/{BunAOTCompile.h,BunAOTCompile.cpp,ZigSourceProvider.cpp}`、`src/aot/emit/{wire_records,ast_lower}.{cp,zig}`、`src/string/wtf.{cp,zig}`。
 - **数据与文档**：`test/stats.db`（新增 `webkit-upgrade-fc50d56f0c.test.ts` 9/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 123 (2026-12-27) — 🎉 AOT Batch 3B 用户函数 / 递归 (`ok 42 720 15`, `EXEC_RC=0`)
+- **AOT Functions**：`src/aot/emit/{wire_records,ast_lower}.{cp,zig}`、`src/aot/compile.{cp,zig}`。
+- **UnsafeObject**：`src/runtime/api/UnsafeObject.{cp,zig}`（`setJITPolicy` 参数校验）。
+- **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

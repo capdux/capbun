@@ -36,7 +36,24 @@ fn memoryFootprint(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): jsc.JSValue ! bun
     return .js_undefined;
 }
 
-fn setJITPolicy(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): jsc.JSValue ! bun.JSError {
+fn setJITPolicy(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): jsc.JSValue ! bun.JSError {
+    const args = callframe.arguments_old(1).slice();
+    if (args.len < 1 || !args[0].isNumber()) {
+        return globalThis.ERR(.INVALID_ARG_TYPE, "scale must be a number", {}).throw();
+    }
+    const scale = args[0].asNumber();
+    if (std.math.isNan(scale)) {
+        return globalThis.ERR(.OUT_OF_RANGE, "The value of \"scale\" is out of range. It must be a finite number >= 1. Received NaN", {}).throw();
+    }
+    if (std.math.isInf(scale)) {
+        if (scale > 0.0) {
+            return globalThis.ERR(.OUT_OF_RANGE, "The value of \"scale\" is out of range. It must be a finite number >= 1. Received Infinity", {}).throw();
+        }
+        return globalThis.ERR(.OUT_OF_RANGE, "The value of \"scale\" is out of range. It must be a finite number >= 1. Received -Infinity", {}).throw();
+    }
+    if (scale < 1.0) {
+        return globalThis.ERR(.OUT_OF_RANGE, "The value of \"scale\" is out of range. It must be a finite number >= 1. Received {d}", .{scale}).throw();
+    }
     return .js_undefined;
 }
 
