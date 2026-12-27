@@ -3005,3 +3005,8 @@
 - `src/js/builtins/DecompressionStream.ts:191`：添加 `if (isZstd && input.byteLength === 0) return;` 消除 zstd 连续 20 个空 chunk 报错，`compression.test.ts` 由 8/0 TIMEOUT 跃升至 22+ PASS（仅剩 `deflate: nothing may follow` 5s 超时）。
 - `src/http/http.cp:785-805`：`onClose` 补充 `isReceivePaused()` 守卫，防止暂停态持满 256KB 时多解压一次。
 - 统计：`PASS=2228` / `TIMEOUT=149`（**-22**，正式跌破 150！） / `FAIL=193` / `FROZEN_WEBKIT=1640`。
+
+### Wave 156 (2026-12-28)
+- `src/js/builtins/DecompressionStream.ts:32,140`：trailing junk 零进展保护扩展至 `deflate`/`deflate-raw`，`compression.test.ts` 由 **8/0 TIMEOUT** 暴涨至 **90 pass / 9 fail (33.60s, 1105 expect() calls)**。
+- `src/runtime/api/crash_handler_jsc.cp` + `src/jsc/bindings/c-bindings.cpp:311`：补齐 `segfaultHoldingThreadSuspendLock()`（4 门禁 `ratio=1.152` PASS），`restart-after-crash.test.ts` 由 **0/0 TIMEOUT** 收敛至 **0/1 FAIL (10.60s)**（ASan 拦截了预期 SIGSEGV）。
+- 统计：`PASS=2228` / `TIMEOUT=147`（**-24**） / `FAIL=195` / `FROZEN_WEBKIT=1640` / `CRASH=0`。

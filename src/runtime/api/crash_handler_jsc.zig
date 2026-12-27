@@ -58,8 +58,8 @@ pub const bun = @import("bun");
 pub const js_bindings = struct {
 
 pub fn generate(global: *jsc.JSGlobalObject) jsc.JSValue {
-            const obj = jsc.JSValue.createEmptyObject(global, 10);
-            inline for (.{ .{ "getMachOImageZeroOffset", jsGetMachOImageZeroOffset }, .{ "getFeaturesAsVLQ", jsGetFeaturesAsVLQ }, .{ "getFeatureData", jsGetFeatureData }, .{ "segfault", jsSegfault }, .{ "panic", jsPanic }, .{ "rootError", jsRootError }, .{ "outOfMemory", jsOutOfMemory }, .{ "fastfail", jsFastfail }, .{ "raiseIgnoringPanicHandler", jsRaiseIgnoringPanicHandler }, .{ "stackTraceStartsAtSignedReturnAddress", jsStackTraceStartsAtSignedReturnAddress } }) |tuple| {
+            const obj = jsc.JSValue.createEmptyObject(global, 11);
+            inline for (.{ .{ "getMachOImageZeroOffset", jsGetMachOImageZeroOffset }, .{ "getFeaturesAsVLQ", jsGetFeaturesAsVLQ }, .{ "getFeatureData", jsGetFeatureData }, .{ "segfault", jsSegfault }, .{ "segfaultHoldingThreadSuspendLock", jsSegfaultHoldingThreadSuspendLock }, .{ "panic", jsPanic }, .{ "rootError", jsRootError }, .{ "outOfMemory", jsOutOfMemory }, .{ "fastfail", jsFastfail }, .{ "raiseIgnoringPanicHandler", jsRaiseIgnoringPanicHandler }, .{ "stackTraceStartsAtSignedReturnAddress", jsStackTraceStartsAtSignedReturnAddress } }) |tuple| {
                 const name = jsc.ZigString.static(tuple[0]);
                 _ = obj.put(global, name, jsc.JSFunction.create(global, tuple[0], tuple[1], 1, .{}));
             }
@@ -84,6 +84,14 @@ pub fn jsSegfault(_: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSV
                 _ = &ptr;
                 ptr[cp_cast_int(usize, 0)] = 222;
                 _ = std.mem.doNotOptimizeAway((&ptr));
+            }
+            return jsc.JSValue.js_undefined;
+    }
+
+pub fn jsSegfaultHoldingThreadSuspendLock(_: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            _ = crash_handler.suppressCoreDumpsIfNecessary();
+            {
+                _ = Bun__crash_segfaultHoldingThreadSuspendLock();
             }
             return jsc.JSValue.js_undefined;
     }
@@ -157,3 +165,5 @@ pub fn jsGetFeatureData(global: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSEr
 
 const Global = bun.Global;
 const crash_handler = bun.crash_handler;
+
+extern "c" fn Bun__crash_segfaultHoldingThreadSuspendLock() callconv(.c) void;

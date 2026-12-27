@@ -308,6 +308,15 @@ extern "C" void on_before_reload_process_linux()
 
 #endif
 
+extern "C" void Bun__crash_segfaultHoldingThreadSuspendLock()
+{
+#if OS(LINUX)
+    WTF::ThreadSuspendLocker suspendLocker;
+#endif
+    volatile uint8_t* ptr = reinterpret_cast<volatile uint8_t*>(0xDEADBEEF);
+    *ptr = 0xDE;
+}
+
 #define LSHPACK_MAX_HEADER_SIZE 65536
 // ls-hpack is built with the same width, see lsxpackDefines in scripts/build/deps/lshpack.ts.
 static_assert(sizeof(lsxpack_strlen_t) == 4 && offsetof(lsxpack_header_t, chain_next_idx) == sizeof(char*) + 24,

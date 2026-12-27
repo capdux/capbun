@@ -4248,3 +4248,5 @@
 - **Wave 154**: `src/test_runner/bun_test.{cp,zig}`, `src/cli/init_command.{cp,zig}`, `src/runtime/dns_jsc/dns.{cp,zig}`, `test/stats.db`（TIMEOUT 151→150；`dns-interleave` 0/1→41/9）。
 
 - **Wave 155**: `src/runtime/api/bun/js_bun_spawn_bindings.{cp,zig}`, `src/js/builtins/DecompressionStream.ts`, `src/http/http.{cp,zig}`, `test/stats.db`（`spawn-maxbuf` 23/0 PASS → 2228；TIMEOUT 150→149）。
+
+- **Wave 156**: `src/js/builtins/DecompressionStream.ts`, `src/runtime/api/crash_handler_jsc.{cp,zig}`, `src/jsc/bindings/c-bindings.cpp`, `test/stats.db`（`compression` 8/0 TIMEOUT→90/9；`restart-after-crash` 0/0 TIMEOUT→0/1；TIMEOUT 149→147）。

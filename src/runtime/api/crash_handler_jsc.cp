@@ -7,12 +7,13 @@ pub struct js_bindings {
     const JSValue = jsc.JSValue;
 
     static fn generate(global: *jsc.JSGlobalObject): jsc.JSValue {
-        const obj = jsc.JSValue.createEmptyObject(global, 10);
+        const obj = jsc.JSValue.createEmptyObject(global, 11);
         inline for (tuple of [ 
             [ "getMachOImageZeroOffset", jsGetMachOImageZeroOffset ],
             [ "getFeaturesAsVLQ", jsGetFeaturesAsVLQ ],
             [ "getFeatureData", jsGetFeatureData ],
             [ "segfault", jsSegfault ],
+            [ "segfaultHoldingThreadSuspendLock", jsSegfaultHoldingThreadSuspendLock ],
             [ "panic", jsPanic ],
             [ "rootError", jsRootError ],
             [ "outOfMemory", jsOutOfMemory ],
@@ -43,32 +44,30 @@ pub struct js_bindings {
         return jsc.JSValue.js_undefined;
     }
 
+    static fn jsSegfaultHoldingThreadSuspendLock(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        crash_handler.suppressCoreDumpsIfNecessary();
+        unsafe { Bun__crash_segfaultHoldingThreadSuspendLock(); }
+        return jsc.JSValue.js_undefined;
+    }
+
     static fn jsPanic(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         crash_handler.suppressCoreDumpsIfNecessary();
         bun.crash_handler.panicImpl("invoked crashByPanic() handler", null, null);
     }
-
     static fn jsRootError(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         bun.crash_handler.handleRootError(error.Test, null);
     }
-
     static fn jsOutOfMemory(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         crash_handler.suppressCoreDumpsIfNecessary();
         bun.outOfMemory();
     }
-
     static fn jsRaiseIgnoringPanicHandler(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         crash_handler.suppressCoreDumpsIfNecessary();
         bun.Global.raiseIgnoringPanicHandler(.SIGSEGV);
     }
-
     static fn jsFastfail(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         crash_handler.suppressCoreDumpsIfNecessary();
-        if (bun.Environment.isWindows) {
-            std.process.abort();
-        } else {
-            bun.Global.raiseIgnoringPanicHandler(.SIGABRT);
-        }
+        if (bun.Environment.isWindows) std.process.abort() else bun.Global.raiseIgnoringPanicHandler(.SIGABRT);
     }
 
     static fn jsStackTraceStartsAtSignedReturnAddress(_: *bun.jsc.JSGlobalObject, _: *bun.jsc.CallFrame): bun.JSError!jsc.JSValue { return jsc.JSValue.js_undefined; }
@@ -109,6 +108,7 @@ pub struct js_bindings {
 }
 
 
+@c { fn Bun__crash_segfaultHoldingThreadSuspendLock(); }
 import bun from "bun";
 const Global = bun.Global;
 const crash_handler = bun.crash_handler;
