@@ -73,11 +73,18 @@ public:
         if (constructor != newTarget) {
             auto scope = DECLARE_THROW_SCOPE(vm);
 
-            // ShadowRealm functions belong to a different global object.
-            auto* functionGlobalObject = defaultGlobalObject(getFunctionRealm(lexicalGlobalObject, newTarget));
+            // Per ECMA-262 GetPrototypeFromConstructor, read newTarget.prototype
+            // before calling getFunctionRealm(newTarget) (which throws on revoked proxies).
+            JSValue proto = newTarget->get(lexicalGlobalObject, vm.propertyNames->prototype);
             RETURN_IF_EXCEPTION(scope, {});
-            structure = InternalFunction::createSubclassStructure(lexicalGlobalObject, newTarget, functionGlobalObject->JSBlobStructure());
-            RETURN_IF_EXCEPTION(scope, {});
+            if (proto.isObject()) {
+                structure = WebCore::JSBlob::createStructure(vm, globalObject, asObject(proto));
+            } else {
+                // ShadowRealm functions belong to a different global object.
+                auto* functionGlobalObject = defaultGlobalObject(getFunctionRealm(lexicalGlobalObject, newTarget));
+                RETURN_IF_EXCEPTION(scope, {});
+                structure = functionGlobalObject->JSBlobStructure();
+            }
         }
 
         void* ptr = JSDOMFile__construct(lexicalGlobalObject, callFrame);

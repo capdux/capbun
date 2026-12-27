@@ -203,7 +203,7 @@ pub fn from(fetch_headers_ref: ?*bun.webcore.FetchHeaders, allocator: std.mem.Al
             _ = &b;
             const has_ct = (if (fetch_headers_ref) |hr| hr.fastHas(.ContentType) else false);
             const req_body: *const bun.webcore.Blob.BlobAny = b;
-            if ((req_body.hasContentTypeFromUser() and (!has_ct))) {
+            if (((req_body.hasContentTypeFromUser() and (req_body.contentType().len > 0)) and (!has_ct))) {
                 header_count = (header_count + 1);
                 buf_len = (buf_len + (if (comptime @typeInfo(@TypeOf((req_body.contentType().len + "Content-Type".len))) == .@"enum") cp_cast_int(u32, @intFromEnum((req_body.contentType().len + "Content-Type".len))) else if (comptime @typeInfo(@TypeOf((req_body.contentType().len + "Content-Type".len))) == .pointer and @typeInfo(@TypeOf((req_body.contentType().len + "Content-Type".len))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((req_body.contentType().len + "Content-Type".len))) else cp_cast_int(u32, (req_body.contentType().len + "Content-Type".len))));
                 needs_content_type = true;
@@ -250,7 +250,7 @@ pub fn fromFetchHeaders(global: *bun.jsc.JSGlobalObject, fetch_headers_ref: ?*bu
             if (options.body) |b| {
                 _ = &b;
                 const has_ct = (if (fetch_headers_ref) |hr| hr.fastHas(.ContentType) else false);
-                if ((b.hasContentTypeFromUser() and (!has_ct))) {
+                if (((b.hasContentTypeFromUser() and (b.contentType().len > 0)) and (!has_ct))) {
                     const ct_len = std.math.cast(u32, ("Content-Type".len + b.contentType().len));
                     ok = (((ct_len != null) and (header_count < std.math.maxInt(u32))) and (buf_len <= (std.math.maxInt(u32) - ct_len.?)));
                 }

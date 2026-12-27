@@ -3054,3 +3054,6 @@
 
 ### Wave 90 (2026-12-27): `diff.test.ts` 484/0 + `URLSearchParams` 44p/1f（`PASS = 1,986`）
 - **关键修复**：`DiffObject.cp:1050` 对齐 `ERR_STRING_TOO_LONG`（`diff.test.ts` 484/0）；`JSDOMConvertRecord.h`、`JSURLSearchParams.cpp`、`bindings.cpp` $O(N)$ `HashMap` 与 `ConsoleObject.cp` `writeJSONString` 一次性清掉 `URLSearchParams.test.ts` 9/10 处失败；`HTTPThread.cp` `deallocInFlightForExit()` 调用 `us_internal_ssl_detach` 释放 TLS session sink。
+
+### Wave 91 (2026-12-27): `URLSearchParams` 45/0 + `FormData-multipart` 5p/1f + `blob` 158p/6f（`PASS = 1,987`）
+- **关键修复**：`JSDOMURL.cpp` + `JSURLSearchParams.cpp` 补齐 `exceedsStringLimit`（`URLSearchParams` 45/0 全绿）；`Blob.cp` 补回 `mimeType` interning / `FreeGuard<u8>` 释放 133MB 缓冲 / `calculateEstimatedByteSize()`（`FormData-multipart` 5p/1f、`blob` 158p/6f）；`parse.cp` 移除 `"use strict"` 的 `skip = true`。

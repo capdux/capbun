@@ -21,6 +21,7 @@
 #include "config.h"
 #include "JSDOMURL.h"
 #include "ErrorCode.h"
+#include "StringSizeLimit.h"
 
 #include "ActiveDOMObject.h"
 #include "ExtendedDOMClientIsoSubspaces.h"
@@ -389,7 +390,12 @@ static inline JSValue jsDOMURL_hrefGetter(JSGlobalObject& lexicalGlobalObject, J
     auto& vm = JSC::getVM(&lexicalGlobalObject);
     auto throwScope = DECLARE_THROW_SCOPE(vm);
     auto& impl = thisObject.wrapped();
-    RELEASE_AND_RETURN(throwScope, (toJS<IDLUSVString>(lexicalGlobalObject, throwScope, impl.href())));
+    const auto& href = impl.href();
+    if (Bun::exceedsStringLimit(href.string().length())) [[unlikely]] {
+        throwScope.throwException(&lexicalGlobalObject, createOutOfMemoryError(&lexicalGlobalObject));
+        return {};
+    }
+    RELEASE_AND_RETURN(throwScope, (toJS<IDLUSVString>(lexicalGlobalObject, throwScope, href)));
 }
 
 JSC_DEFINE_CUSTOM_GETTER(jsDOMURL_href, (JSGlobalObject * lexicalGlobalObject, EncodedJSValue thisValue, PropertyName attributeName))
@@ -714,6 +720,17 @@ static inline bool setJSDOMURL_searchSetter(JSGlobalObject& lexicalGlobalObject,
     auto& impl = thisObject.wrapped();
     auto nativeValue = convert<IDLUSVString>(lexicalGlobalObject, value);
     RETURN_IF_EXCEPTION(throwScope, false);
+    if (!nativeValue.isEmpty()) {
+        size_t extra = 0;
+        for (unsigned i = 0; i < nativeValue.length(); ++i) {
+            if (nativeValue[i] == '#')
+                extra += 2;
+        }
+        if (Bun::exceedsStringLimit(nativeValue.length() + extra)) [[unlikely]] {
+            throwScope.throwException(&lexicalGlobalObject, createOutOfMemoryError(&lexicalGlobalObject));
+            return false;
+        }
+    }
     invokeFunctorPropagatingExceptionIfNecessary(lexicalGlobalObject, throwScope, [&] {
         return impl.setSearch(WTF::move(nativeValue));
     });
@@ -880,7 +897,12 @@ static inline JSC::EncodedJSValue jsDOMURLPrototypeFunction_toStringBody(JSC::JS
     UNUSED_PARAM(throwScope);
     UNUSED_PARAM(callFrame);
     auto& impl = castedThis->wrapped();
-    RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUSVString>(*lexicalGlobalObject, throwScope, impl.href())));
+    const auto& href = impl.href();
+    if (Bun::exceedsStringLimit(href.string().length())) [[unlikely]] {
+        throwScope.throwException(lexicalGlobalObject, createOutOfMemoryError(lexicalGlobalObject));
+        return {};
+    }
+    RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUSVString>(*lexicalGlobalObject, throwScope, href)));
 }
 
 JSC_DEFINE_HOST_FUNCTION(jsDOMURLPrototypeFunction_toString, (JSGlobalObject * lexicalGlobalObject, CallFrame* callFrame))

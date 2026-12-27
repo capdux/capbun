@@ -172,7 +172,7 @@ export @root @value struct Headers {
         if (b := options.body) {
             const has_ct = if (hr := fetch_headers_ref) hr.fastHas(.ContentType) else false;
             const req_body: *const bun.webcore.Blob.BlobAny = b;
-            if (req_body.hasContentTypeFromUser() && !has_ct) {
+            if (req_body.hasContentTypeFromUser() && req_body.contentType().len > 0 && !has_ct) {
                 header_count += 1;
                 buf_len += (req_body.contentType().len + "Content-Type".len) as u32;
                 needs_content_type = true;
@@ -209,7 +209,7 @@ export @root @value struct Headers {
         if (ok) {
             if (b := options.body) {
                 const has_ct = if (hr := fetch_headers_ref) hr.fastHas(.ContentType) else false;
-                if (b.hasContentTypeFromUser() && !has_ct) {
+                if (b.hasContentTypeFromUser() && b.contentType().len > 0 && !has_ct) {
                     const ct_len = std.math.cast(u32, "Content-Type".len + b.contentType().len);
                     ok = ct_len != null && header_count < std.math.maxInt(u32) && buf_len <= std.math.maxInt(u32) - ct_len.?;
                 }

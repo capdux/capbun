@@ -2789,9 +2789,13 @@ pub struct BlobExternalSharedDescriptor {
                             }
                             blob.content_type_was_set = true;
                             if (slice.len > 0) {
-                                const buf = bun.handleOom(unsafe { default_allocator.alloc(u8, slice.len) });
-                                blob.content_type = strings.copyLowercase(slice, buf);
-                                blob.content_type_allocated = true;
+                                if (mime := vm.mimeType(slice)) {
+                                    blob.content_type = mime.value;
+                                } else {
+                                    const buf = bun.handleOom(unsafe { default_allocator.alloc(u8, slice.len) });
+                                    blob.content_type = strings.copyLowercase(slice, buf);
+                                    blob.content_type_allocated = true;
+                                }
                             } else {
                                 blob.content_type = "";
                             }
@@ -2978,9 +2982,13 @@ pub struct BlobExternalSharedDescriptor {
                                     blob.content_type_was_set = true;
 
                                     if (slice.len > 0) {
-                                        const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
-                                        blob.content_type = strings.copyLowercase(slice, content_type_buf);
-                                        blob.content_type_allocated = true;
+                                        if (mime := globalThis.bunVM().mimeType(slice)) {
+                                            blob.content_type = mime.value;
+                                        } else {
+                                            const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
+                                            blob.content_type = strings.copyLowercase(slice, content_type_buf);
+                                            blob.content_type_allocated = true;
+                                        }
                                     } else {
                                         blob.content_type = "";
                                     }
@@ -3075,7 +3083,8 @@ pub struct BlobExternalSharedDescriptor {
         return JSPromise.wrap(globalThis, lifetimeWrap(toFormData, .temporary), .{ _, globalThis });
     }
 
-    static fn toFormDataWithBytes(blob: *Blob, global: *JSGlobalObject, buf: []u8, comptime _: webcore.Lifetime): JSValue {
+    static fn toFormDataWithBytes(blob: *Blob, global: *JSGlobalObject, buf: []u8, comptime lifetime: webcore.Lifetime): JSValue {
+        const _guard_buf = FreeGuard<u8>{ alloc: default_allocator, slice: if (comptime lifetime == .temporary) buf else null };
         const encoder = blob.getFormDataEncoding() ?? return ZigString.init("Invalid encoding").toErrorInstance(global);
         defer encoder.deinit();
 
@@ -3102,7 +3111,7 @@ pub struct BlobExternalSharedDescriptor {
             return jsc.DOMFormData.create(global);
         }
 
-        return toFormDataWithBytes(blob, global, unsafe { @constCast(view_) }, lifetime);
+        return toFormDataWithBytes(blob, global, unsafe { @constCast(view_) }, if (comptime lifetime == .temporary) .clone else lifetime);
     }
 
     fn doImage(*_, global: *JSGlobalObject, cf: *CallFrame): JSError!JSValue {
@@ -4347,7 +4356,7 @@ pub struct BlobExternalSharedDescriptor {
             blob.content_type = content_type;
         }
         blob.content_type_allocated = content_type_was_allocated;
-        blob.content_type_was_set = _.content_type_was_set || content_type_was_allocated;
+        blob.content_type_was_set = blob.content_type.len > 0 && (_.content_type_was_set || content_type_was_allocated);
 
         let blob_ = Blob.new(blob);
         return blob_.toJS(globalThis);
@@ -4832,9 +4841,13 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                         blob.content_type_was_set = true;
 
                         if (slice.len > 0) {
-                            const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
-                            blob.content_type = strings.copyLowercase(slice, content_type_buf);
-                            blob.content_type_allocated = true;
+                            if (mime := globalThis.bunVM().mimeType(slice)) {
+                                blob.content_type = mime.value;
+                            } else {
+                                const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
+                                blob.content_type = strings.copyLowercase(slice, content_type_buf);
+                                blob.content_type_allocated = true;
+                            }
                         } else {
                             blob.content_type = "";
                         }
@@ -4861,6 +4874,7 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
         blob.content_type_was_set = false;
     }
 
+    blob.calculateEstimatedByteSize();
     let blob_ = Blob.new(blob);
     blob_.is_jsdom_file = true;
     return blob_;

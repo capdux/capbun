@@ -2692,3 +2692,7 @@
 ### 2026-12-27 13:14 | Wave 90 验收完成：`diff.test.ts` 484/0 + `URLSearchParams` 44p/1f（`PASS = 1,986`, `FAIL = 231`）
 - **+1 完整 PASS**：`test/js/bun/diff/diff.test.ts`（**484 pass, 29 skip, 0 fail**，`DiffObject.cp:1050` 对齐 `ERR_STRING_TOO_LONG`）。
 - **大幅推进**：`test/js/web/html/URLSearchParams.test.ts` 35p/10f → **44p/1f**（9/10 处失败一次性清零！）。`PASS` 升至 **`1,986 / 4,833`（41.09% / 可执行 83.80%）**，`FAIL` 降至 **`231`**，距 `2,000` 仅差 **14** 个！
+
+### 2026-12-27 13:22 | Wave 91 验收完成：`URLSearchParams` 45/0 + `FormData-multipart` 5p/1f + `blob` 158p/6f（`PASS = 1,987`, `FAIL = 230`）
+- **+1 完整 PASS**：`test/js/web/html/URLSearchParams.test.ts`（**45 pass, 0 fail, 477 expect()**, 9.65s）。
+- **大幅推进**：`FormData-multipart-serialization.test.ts` 3p/3f → **5p/1f**；`blob.test.ts` 155p/9f → **158p/6f**（修复 133MB 泄漏 + 空 Content-Type + `new.target.prototype`）；`fetch-redirect.test.ts` 3/0 定向通过。`PASS` 升至 **`1,987 / 4,833`（41.11% / 可执行 83.84%）**，`FAIL` 降至 **`230`**，距 `2,000` 仅差 **13** 个！

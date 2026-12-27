@@ -3962,3 +3962,7 @@
 ## Wave 90 (2026-12-27) — +1 PASS (`PASS = 1,986`, `FAIL = 231`) + `URLSearchParams` 44p/1f
 - **Diff / URLSearchParams / Record / Inspect / HTTP**：`src/runtime/api/DiffObject.{cp,zig}`、`src/jsc/bindings/webcore/{JSDOMConvertRecord.h,JSURLSearchParams.cpp,JSPerformanceEntry.cpp}`、`src/jsc/bindings/bindings.cpp`、`src/jsc/ConsoleObject.{cp,zig}`、`src/http/HTTPThread.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 91 (2026-12-27) — +1 PASS (`PASS = 1,987`, `FAIL = 230`) + `FormData-multipart` 5p/1f + `blob` 158p/6f
+- **Blob / Headers / URL / Parser**：`src/runtime/webcore/Blob.{cp,zig}`、`src/http/Headers.{cp,zig}`、`src/jsc/bindings/{JSDOMFile.cpp,webcore/JSDOMURL.cpp,webcore/JSURLSearchParams.cpp}`、`src/js_parser/ast/parse.{cp,zig}`、`test/js/web/fetch/fetch-redirect.test.ts`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

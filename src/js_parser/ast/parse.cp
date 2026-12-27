@@ -1224,11 +1224,14 @@ pub fn Parse(
                                         isDirectivePrologue = true;
 
                                         if (str.eqlComptime("use strict")) {
-                                            skip = true;
-                                            // Track "use strict" directives
+                                            // Track "use strict" directives and keep them in the prologue so
+                                            // eval (-e/-p/stdin) and CJS wrappers preserve source order.
                                             p.current_scope.strict_mode = .explicit_strict_mode;
                                             if (p.current_scope == p.module_scope)
                                                 p.module_scope_directive_loc = stmt.loc;
+                                            stmt = Stmt.alloc(S.Directive, S.Directive{
+                                                value: str.slice(p.allocator),
+                                            }, stmt.loc);
                                         } else if (str.eqlComptime("use asm")) {
                                             skip = true;
                                             stmt.data = Prefill.Data.SEmpty;

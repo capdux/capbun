@@ -219,6 +219,10 @@ JSC_DEFINE_HOST_FUNCTION(jsURLSearchParamsPrototype_inspectCustom, (JSC::JSGloba
         builder.append('\'');
     }
     builder.append(" }"_s);
+    if (builder.hasOverflowed() || Bun::exceedsStringLimit(builder.length())) [[unlikely]] {
+        throwScope.throwException(lexicalGlobalObject, createOutOfMemoryError(lexicalGlobalObject));
+        return {};
+    }
     return JSValue::encode(jsString(vm, builder.toString()));
 }
 
