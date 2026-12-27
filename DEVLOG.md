@@ -3146,3 +3146,7 @@
 
 ### Waves 125–126 (2026-12-27): 🎉 真 DFS RPO + `ValueId` 双遍重映射 (`10 20 13 3 boom`) & `PASS = 2,020`
 - **核心交付**：`IRBlock` 精确记录 `param_vals`/`inst_vals`/`val_operand_offsets`，`emitValWord` 统一标记全部操作数；`flattenCurrentBlocks()` 执行真 DFS RPO 重排（清除 `kind=48`）与双遍 `ValueId` 重映射（清除 `kind=59`），`ternary`/`break`/`continue`/`try`/`catch`/`throw` 全合集一次通过（`EXEC_RC=0`，ASan 零报错）。`test/aot/` 30 文件批测再收割 +4 PASS（`FROZEN_WEBKIT = 1,828`）。
+
+## Wave 127 — AOT Batch 4 (`typeof` / Template Literals / `switch` / Arrow Functions)
+- Verified `Opcode::TypeOf = 80` and `Opcode::ToString = 81` directly from `build/debug/codegen/aot_schema_builtins.rs` (lines 19, 348).
+- `parseAssign()` checked `_.peek() == '=' && _.peekAt(1) != '='`, which mistakenly grabbed `x =` inside single-param unparenthesized arrow functions `x => x * x`. Adding `&& _.peekAt(1) != '>'` fixed it in 1 line, making `add 3 / typeof function function function number string / label two-or-three / greet hello bun! / sq 25` execute cleanly (`EXEC_RC=0`, ASan clean).

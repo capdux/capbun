@@ -110,6 +110,13 @@ pub const FuncDef = struct {
     decl_params_pos: usize,
     decl_body_pos: usize,
     decl_body_end: usize,
+    is_expr_body: bool,
+};
+pub const SwitchClause = struct {
+    is_default: bool,
+    test_pos: usize,
+    body_pos: usize,
+    body_end: usize,
 };
 pub const EdgeTarget = struct {
     block_id: u32,
@@ -744,6 +751,361 @@ pub fn parseStringLiteral(self: *@This(), quote: u8) !u32 {
             return self.emitString(buf.items);
     }
 
+pub fn parseTemplateLiteral(self: *@This()) anyerror!u32 {
+            var buf = std.array_list.Managed(u8).init(self.allocator);
+            _ = &buf;
+            defer {
+            _ = buf.deinit();
+            }
+            var has_result = false;
+            _ = &has_result;
+            var result_val: u32 = 0;
+            _ = &result_val;
+            self.pos = (self.pos + 1);
+            while ((self.pos < self.source.len)) {
+                const c = self.source[@as(usize, @intCast(self.pos))];
+                if ((c == 96)) {
+                    self.pos = (self.pos + 1);
+                    break;
+                }
+                if ((((c == 36) and ((self.pos + 1) < self.source.len)) and (self.source[@as(usize, @intCast((self.pos + 1)))] == 123))) {
+                    if ((buf.items.len > 0)) {
+                        const part = try self.emitString(buf.items);
+                        _ = buf.clearRetainingCapacity();
+                        if ((!has_result)) {
+                            result_val = part;
+                            has_result = true;
+                        } else {
+                            result_val = try self.emitBinary(wire_records.OPCODE_ADD, 0, result_val, part);
+                        }
+                    }
+                    self.pos = (self.pos + 2);
+                    const expr_val = try self.parseExpr();
+                    const str_val = try self.emitUnary(wire_records.OPCODE_TO_STRING, 0, expr_val);
+                    _ = self.skipWsAndComments();
+                    _ = self.matchByte(125);
+                    if ((!has_result)) {
+                        result_val = str_val;
+                        has_result = true;
+                    } else {
+                        result_val = try self.emitBinary(wire_records.OPCODE_ADD, 0, result_val, str_val);
+                    }
+                    continue;
+                }
+                self.pos = (self.pos + 1);
+                if (((c == 92) and (self.pos < self.source.len))) {
+                    const esc = self.source[@as(usize, @intCast(self.pos))];
+                    self.pos = (self.pos + 1);
+                    if ((esc == 110)) {
+                        _ = try buf.append(10);
+                    } else {
+                        if ((esc == 114)) {
+                            _ = try buf.append(13);
+                        } else {
+                            if ((esc == 116)) {
+                                _ = try buf.append(9);
+                            } else {
+                                if ((esc == 48)) {
+                                    _ = try buf.append(0);
+                                } else {
+                                    if ((esc == 92)) {
+                                        _ = try buf.append(92);
+                                    } else {
+                                        if ((esc == 34)) {
+                                            _ = try buf.append(34);
+                                        } else {
+                                            if ((esc == 39)) {
+                                                _ = try buf.append(39);
+                                            } else {
+                                                if ((esc == 96)) {
+                                                    _ = try buf.append(96);
+                                                } else {
+                                                    if ((esc == 36)) {
+                                                        _ = try buf.append(36);
+                                                    } else {
+                                                        _ = try buf.append(esc);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    _ = try buf.append(c);
+                }
+            }
+            if ((buf.items.len > 0)) {
+                const tail = try self.emitString(buf.items);
+                if ((!has_result)) {
+                    result_val = tail;
+                    has_result = true;
+                } else {
+                    result_val = try self.emitBinary(wire_records.OPCODE_ADD, 0, result_val, tail);
+                }
+            }
+            if ((!has_result)) {
+                return self.emitString("");
+            }
+            return result_val;
+    }
+
+pub fn isArrowFuncParen(self: *@This()) bool {
+            var p = self.pos;
+            _ = &p;
+            if (((p >= self.source.len) or (self.source[@as(usize, @intCast(p))] != 40))) {
+                return false;
+            }
+            var depth: usize = 1;
+            _ = &depth;
+            p = (p + 1);
+            while (((p < self.source.len) and (depth > 0))) {
+                const c = self.source[@as(usize, @intCast(p))];
+                if ((((c == 34) or (c == 39)) or (c == 96))) {
+                    const q = c;
+                    p = (p + 1);
+                    while ((p < self.source.len)) {
+                        const sc = self.source[@as(usize, @intCast(p))];
+                        p = (p + 1);
+                        if (((sc == 92) and (p < self.source.len))) {
+                            p = (p + 1);
+                        } else {
+                            if ((sc == q)) {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if ((c == 40)) {
+                    depth = (depth + 1);
+                } else {
+                    if ((c == 41)) {
+                        depth = (depth - 1);
+                    }
+                }
+                p = (p + 1);
+            }
+            if ((depth != 0)) {
+                return false;
+            }
+            while (((p < self.source.len) and ((((self.source[@as(usize, @intCast(p))] == 32) or (self.source[@as(usize, @intCast(p))] == 9)) or (self.source[@as(usize, @intCast(p))] == 13)) or (self.source[@as(usize, @intCast(p))] == 10)))) {
+                p = (p + 1);
+            }
+            if (((p < self.source.len) and (self.source[@as(usize, @intCast(p))] == 58))) {
+                p = (p + 1);
+                var td: usize = 0;
+                _ = &td;
+                while ((p < self.source.len)) {
+                    const tc = self.source[@as(usize, @intCast(p))];
+                    if (((((tc == 61) and ((p + 1) < self.source.len)) and (self.source[@as(usize, @intCast((p + 1)))] == 62)) and (td == 0))) {
+                        return true;
+                    }
+                    if (((((tc == 60) or (tc == 40)) or (tc == 91)) or (tc == 123))) {
+                        td = (td + 1);
+                    } else {
+                        if (((((tc == 62) or (tc == 41)) or (tc == 93)) or (tc == 125))) {
+                            if ((td == 0)) {
+                                return false;
+                            }
+                            td = (td - 1);
+                        } else {
+                            if (((td == 0) and ((tc == 59) or (tc == 44)))) {
+                                return false;
+                            }
+                        }
+                    }
+                    p = (p + 1);
+                }
+                return false;
+            }
+            return ((((p + 1) < self.source.len) and (self.source[@as(usize, @intCast(p))] == 61)) and (self.source[@as(usize, @intCast((p + 1)))] == 62));
+    }
+
+pub fn skipArrowExprBody(self: *@This()) void {
+            var pdepth: usize = 0;
+            _ = &pdepth;
+            var bdepth: usize = 0;
+            _ = &bdepth;
+            var kdepth: usize = 0;
+            _ = &kdepth;
+            while ((self.pos < self.source.len)) {
+                const c = self.source[@as(usize, @intCast(self.pos))];
+                if ((((c == 34) or (c == 39)) or (c == 96))) {
+                    const q = c;
+                    self.pos = (self.pos + 1);
+                    while ((self.pos < self.source.len)) {
+                        const sc = self.source[@as(usize, @intCast(self.pos))];
+                        self.pos = (self.pos + 1);
+                        if (((sc == 92) and (self.pos < self.source.len))) {
+                            self.pos = (self.pos + 1);
+                        } else {
+                            if ((sc == q)) {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if ((((c == 47) and ((self.pos + 1) < self.source.len)) and (self.source[@as(usize, @intCast((self.pos + 1)))] == 47))) {
+                    while (((self.pos < self.source.len) and (self.source[@as(usize, @intCast(self.pos))] != 10))) {
+                        self.pos = (self.pos + 1);
+                    }
+                    continue;
+                }
+                if ((((c == 47) and ((self.pos + 1) < self.source.len)) and (self.source[@as(usize, @intCast((self.pos + 1)))] == 42))) {
+                    self.pos = (self.pos + 2);
+                    while ((((self.pos + 1) < self.source.len) and (!((self.source[@as(usize, @intCast(self.pos))] == 42) and (self.source[@as(usize, @intCast((self.pos + 1)))] == 47))))) {
+                        self.pos = (self.pos + 1);
+                    }
+                    if (((self.pos + 1) < self.source.len)) {
+                        self.pos = (self.pos + 2);
+                    }
+                    continue;
+                }
+                if ((c == 40)) {
+                    pdepth = (pdepth + 1);
+                } else {
+                    if ((c == 41)) {
+                        if ((((pdepth == 0) and (bdepth == 0)) and (kdepth == 0))) {
+                            break;
+                        }
+                        if ((pdepth > 0)) {
+                            pdepth = (pdepth - 1);
+                        }
+                    } else {
+                        if ((c == 123)) {
+                            bdepth = (bdepth + 1);
+                        } else {
+                            if ((c == 125)) {
+                                if ((((pdepth == 0) and (bdepth == 0)) and (kdepth == 0))) {
+                                    break;
+                                }
+                                if ((bdepth > 0)) {
+                                    bdepth = (bdepth - 1);
+                                }
+                            } else {
+                                if ((c == 91)) {
+                                    kdepth = (kdepth + 1);
+                                } else {
+                                    if ((c == 93)) {
+                                        if ((((pdepth == 0) and (bdepth == 0)) and (kdepth == 0))) {
+                                            break;
+                                        }
+                                        if ((kdepth > 0)) {
+                                            kdepth = (kdepth - 1);
+                                        }
+                                    } else {
+                                        if (((((pdepth == 0) and (bdepth == 0)) and (kdepth == 0)) and ((c == 44) or (c == 59)))) {
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                self.pos = (self.pos + 1);
+            }
+    }
+
+pub fn parseArrowFunc(self: *@This(), has_parens: bool) anyerror!u32 {
+            var params_pos = self.pos;
+            _ = &params_pos;
+            var param_count: u32 = 0;
+            _ = &param_count;
+            if (has_parens) {
+                _ = self.matchByte(40);
+                params_pos = self.pos;
+                var saw_param_token = false;
+                _ = &saw_param_token;
+                var pdepth: usize = 1;
+                _ = &pdepth;
+                while (((self.pos < self.source.len) and (pdepth > 0))) {
+                    const c = self.source[@as(usize, @intCast(self.pos))];
+                    if ((c == 40)) {
+                        pdepth = (pdepth + 1);
+                    } else {
+                        if ((c == 41)) {
+                            pdepth = (pdepth - 1);
+                            if ((pdepth == 0)) {
+                                if (saw_param_token) {
+                                    param_count = (param_count + 1);
+                                }
+                                self.pos = (self.pos + 1);
+                                break;
+                            }
+                        } else {
+                            if (((pdepth == 1) and (c == 44))) {
+                                if (saw_param_token) {
+                                    param_count = (param_count + 1);
+                                    saw_param_token = false;
+                                }
+                            } else {
+                                if ((((((pdepth == 1) and (c != 32)) and (c != 9)) and (c != 13)) and (c != 10))) {
+                                    saw_param_token = true;
+                                }
+                            }
+                        }
+                    }
+                    self.pos = (self.pos + 1);
+                }
+            } else {
+                params_pos = self.pos;
+                const pname = self.readIdent();
+                _ = &pname;
+                param_count = 1;
+            }
+            _ = self.skipWsAndComments();
+            if ((self.peek() == 58)) {
+                self.pos = (self.pos + 1);
+                var td: usize = 0;
+                _ = &td;
+                while ((self.pos < self.source.len)) {
+                    const tc = self.source[@as(usize, @intCast(self.pos))];
+                    if (((((tc == 61) and ((self.pos + 1) < self.source.len)) and (self.source[@as(usize, @intCast((self.pos + 1)))] == 62)) and (td == 0))) {
+                        break;
+                    }
+                    if (((((tc == 60) or (tc == 40)) or (tc == 91)) or (tc == 123))) {
+                        td = (td + 1);
+                    } else {
+                        if (((((tc == 62) or (tc == 41)) or (tc == 93)) or (tc == 125))) {
+                            if ((td > 0)) {
+                                td = (td - 1);
+                            }
+                        }
+                    }
+                    self.pos = (self.pos + 1);
+                }
+            }
+            _ = self.matchStr("=>");
+            _ = self.skipWsAndComments();
+            var is_expr_body = false;
+            _ = &is_expr_body;
+            var body_pos = self.pos;
+            _ = &body_pos;
+            var body_end = self.pos;
+            _ = &body_end;
+            if (self.matchByte(123)) {
+                body_pos = self.pos;
+                _ = self.skipRemainingBlock();
+                body_end = (if (((self.pos > 0) and (self.source[@as(usize, @intCast((self.pos - 1)))] == 125))) (self.pos - 1) else self.pos);
+            } else {
+                is_expr_body = true;
+                body_pos = self.pos;
+                _ = self.skipArrowExprBody();
+                body_end = self.pos;
+            }
+            const name_sid = try self.internString("<arrow>");
+            const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
+            const params_first = self.declared_type_count;
+            self.declared_type_count = (self.declared_type_count + param_count);
+            _ = try self.functions.append(FuncDef{ .name = "<arrow>", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = is_expr_body });
+            return self.emitNewClosure(fn_id);
+    }
+
 pub fn parseNumberLiteral(self: *@This()) !u32 {
             const start = self.pos;
             var is_float = false;
@@ -821,13 +1183,19 @@ pub fn parsePrimary(self: *@This()) anyerror!u32 {
                 return self.emitUndefined();
             }
             const c = self.peek();
-            if ((((c == 34) or (c == 39)) or (c == 96))) {
+            if (((c == 34) or (c == 39))) {
                 return self.parseStringLiteral(c);
+            }
+            if ((c == 96)) {
+                return self.parseTemplateLiteral();
             }
             if (((c >= 48) and (c <= 57))) {
                 return self.parseNumberLiteral();
             }
             if ((c == 40)) {
+                if (self.isArrowFuncParen()) {
+                    return self.parseArrowFunc(true);
+                }
                 self.pos = (self.pos + 1);
                 const inner = try self.parseExpr();
                 _ = self.matchByte(41);
@@ -840,7 +1208,15 @@ pub fn parsePrimary(self: *@This()) anyerror!u32 {
                 return self.parseObjectLiteral();
             }
             if (isIdentStart(c)) {
+                const ident_start = self.pos;
                 const name = self.readIdent();
+                const after_ident = self.pos;
+                _ = self.skipWsAndComments();
+                if (((self.peek() == 61) and (self.peekAt(1) == 62))) {
+                    self.pos = ident_start;
+                    return self.parseArrowFunc(false);
+                }
+                self.pos = after_ident;
                 if (std.mem.eql(u8, name, "undefined")) {
                     return self.emitUndefined();
                 }
@@ -1199,7 +1575,13 @@ pub fn parseUnary(self: *@This()) anyerror!u32 {
             if (((self.peek() == 33) and (self.peekAt(1) != 61))) {
                 self.pos = (self.pos + 1);
                 const operand = try self.parseUnary();
-                return self.emitUnary(wire_records.OPCODE_LOGICAL_NOT, wire_records.NONE, operand);
+                return self.emitUnary(wire_records.OPCODE_LOGICAL_NOT, 0, operand);
+            }
+            if (self.peekKeyword("typeof")) {
+                const kw = self.readIdent();
+                _ = &kw;
+                const operand = try self.parseUnary();
+                return self.emitUnary(wire_records.OPCODE_TYPE_OF, 0, operand);
             }
             return self.parsePostfix();
     }
@@ -1534,7 +1916,7 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                         self.pos = saved;
                         return self.parseConditional();
                     }
-                    if (((self.peek() == 61) and (self.peekAt(1) != 61))) {
+                    if ((((self.peek() == 61) and (self.peekAt(1) != 61)) and (self.peekAt(1) != 62))) {
                         self.pos = (self.pos + 1);
                         const rhs = try self.parseAssign();
                         _ = try self.setLocal(name, rhs);
@@ -2118,6 +2500,273 @@ pub fn parseTry(self: *@This()) anyerror!void {
             _ = self.setCurrentBlock(merge_id);
     }
 
+pub fn parseSwitch(self: *@This()) anyerror!void {
+            const kw = self.readIdent();
+            _ = &kw;
+            _ = self.matchByte(40);
+            const disc = try self.parseExpr();
+            _ = self.matchByte(41);
+            _ = self.skipWsAndComments();
+            if ((!self.matchByte(123))) {
+                return;
+            }
+            const orig_source = self.source;
+            const switch_body_start = self.pos;
+            var clauses = std.array_list.Managed(SwitchClause).init(self.allocator);
+            _ = &clauses;
+            defer {
+            _ = clauses.deinit();
+            }
+            var bdepth: usize = 0;
+            _ = &bdepth;
+            var pdepth: usize = 0;
+            _ = &pdepth;
+            var kdepth: usize = 0;
+            _ = &kdepth;
+            var default_idx: ?usize = null;
+            _ = &default_idx;
+            while ((self.pos < self.source.len)) {
+                _ = self.skipWsAndComments();
+                if ((self.pos >= self.source.len)) {
+                    break;
+                }
+                const c = self.source[@as(usize, @intCast(self.pos))];
+                if ((((c == 34) or (c == 39)) or (c == 96))) {
+                    const q = c;
+                    self.pos = (self.pos + 1);
+                    while ((self.pos < self.source.len)) {
+                        const sc = self.source[@as(usize, @intCast(self.pos))];
+                        self.pos = (self.pos + 1);
+                        if (((sc == 92) and (self.pos < self.source.len))) {
+                            self.pos = (self.pos + 1);
+                        } else {
+                            if ((sc == q)) {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if ((((bdepth == 0) and (pdepth == 0)) and (kdepth == 0))) {
+                    if ((c == 125)) {
+                        if ((clauses.items.len > 0)) {
+                            clauses.items[@as(usize, @intCast((clauses.items.len - 1)))].body_end = self.pos;
+                        }
+                        self.pos = (self.pos + 1);
+                        break;
+                    }
+                    if (self.peekKeyword("case")) {
+                        const clause_start = self.pos;
+                        if ((clauses.items.len > 0)) {
+                            clauses.items[@as(usize, @intCast((clauses.items.len - 1)))].body_end = clause_start;
+                        }
+                        const ckw = self.readIdent();
+                        _ = &ckw;
+                        _ = self.skipWsAndComments();
+                        const test_pos = self.pos;
+                        var cp: usize = 0;
+                        _ = &cp;
+                        var cb: usize = 0;
+                        _ = &cb;
+                        var ck: usize = 0;
+                        _ = &ck;
+                        while ((self.pos < self.source.len)) {
+                            const tc = self.source[@as(usize, @intCast(self.pos))];
+                            if ((((tc == 34) or (tc == 39)) or (tc == 96))) {
+                                const q = tc;
+                                self.pos = (self.pos + 1);
+                                while ((self.pos < self.source.len)) {
+                                    const sc = self.source[@as(usize, @intCast(self.pos))];
+                                    self.pos = (self.pos + 1);
+                                    if (((sc == 92) and (self.pos < self.source.len))) {
+                                        self.pos = (self.pos + 1);
+                                    } else {
+                                        if ((sc == q)) {
+                                            break;
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                            if ((tc == 40)) {
+                                cp = (cp + 1);
+                            } else {
+                                if (((tc == 41) and (cp > 0))) {
+                                    cp = (cp - 1);
+                                } else {
+                                    if ((tc == 123)) {
+                                        cb = (cb + 1);
+                                    } else {
+                                        if (((tc == 125) and (cb > 0))) {
+                                            cb = (cb - 1);
+                                        } else {
+                                            if ((tc == 91)) {
+                                                ck = (ck + 1);
+                                            } else {
+                                                if (((tc == 93) and (ck > 0))) {
+                                                    ck = (ck - 1);
+                                                } else {
+                                                    if (((((tc == 58) and (cp == 0)) and (cb == 0)) and (ck == 0))) {
+                                                        self.pos = (self.pos + 1);
+                                                        break;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            self.pos = (self.pos + 1);
+                        }
+                        _ = try clauses.append(SwitchClause{ .is_default = false, .test_pos = test_pos, .body_pos = self.pos, .body_end = self.pos });
+                        continue;
+                    }
+                    if (self.peekKeyword("default")) {
+                        const clause_start = self.pos;
+                        if ((clauses.items.len > 0)) {
+                            clauses.items[@as(usize, @intCast((clauses.items.len - 1)))].body_end = clause_start;
+                        }
+                        const dkw = self.readIdent();
+                        _ = &dkw;
+                        _ = self.skipWsAndComments();
+                        _ = self.matchByte(58);
+                        default_idx = clauses.items.len;
+                        _ = try clauses.append(SwitchClause{ .is_default = true, .test_pos = 0, .body_pos = self.pos, .body_end = self.pos });
+                        continue;
+                    }
+                }
+                if ((c == 123)) {
+                    bdepth = (bdepth + 1);
+                } else {
+                    if (((c == 125) and (bdepth > 0))) {
+                        bdepth = (bdepth - 1);
+                    } else {
+                        if ((c == 40)) {
+                            pdepth = (pdepth + 1);
+                        } else {
+                            if (((c == 41) and (pdepth > 0))) {
+                                pdepth = (pdepth - 1);
+                            } else {
+                                if ((c == 91)) {
+                                    kdepth = (kdepth + 1);
+                                } else {
+                                    if (((c == 93) and (kdepth > 0))) {
+                                        kdepth = (kdepth - 1);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                self.pos = (self.pos + 1);
+            }
+            const switch_end_pos = self.pos;
+            _ = &switch_body_start;
+            if ((clauses.items.len == 0)) {
+                self.pos = switch_end_pos;
+                return;
+            }
+            const snap_len = self.locals.items.len;
+            var entry_vals = try self.snapshotLocalVals(snap_len);
+            _ = &entry_vals;
+            defer {
+            _ = entry_vals.deinit();
+            }
+            const exit_id = try self.createBlock();
+            var exit_vals = std.array_list.Managed(u32).init(self.allocator);
+            _ = &exit_vals;
+            defer {
+            _ = exit_vals.deinit();
+            }
+            var ek: usize = 0;
+            _ = &ek;
+            while ((ek < snap_len)) : (ek = (ek + 1)) {
+                _ = try exit_vals.append(self.addBlockParam(exit_id));
+            }
+            var body_ids = std.array_list.Managed(u32).init(self.allocator);
+            _ = &body_ids;
+            defer {
+            _ = body_ids.deinit();
+            }
+            var body_params = std.array_list.Managed(u32).init(self.allocator);
+            _ = &body_params;
+            defer {
+            _ = body_params.deinit();
+            }
+            var ci: usize = 0;
+            _ = &ci;
+            while ((ci < clauses.items.len)) : (ci = (ci + 1)) {
+                const bid = try self.createBlock();
+                _ = try body_ids.append(bid);
+                var pk: usize = 0;
+                _ = &pk;
+                while ((pk < snap_len)) : (pk = (pk + 1)) {
+                    _ = try body_params.append(self.addBlockParam(bid));
+                }
+            }
+            var ti: usize = 0;
+            _ = &ti;
+            while ((ti < clauses.items.len)) : (ti = (ti + 1)) {
+                if (clauses.items[@as(usize, @intCast(ti))].is_default) {
+                    continue;
+                }
+                self.source = orig_source;
+                self.pos = clauses.items[@as(usize, @intCast(ti))].test_pos;
+                const case_val = try self.parseExpr();
+                _ = self.matchByte(58);
+                const eq_val = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, disc, case_val);
+                const next_test_id = try self.createBlock();
+                _ = try self.setBranch(self.cur_block, eq_val, body_ids.items[@as(usize, @intCast(ti))], next_test_id);
+                _ = try self.setTarget0(self.cur_block, body_ids.items[@as(usize, @intCast(ti))], entry_vals.items);
+                _ = self.setCurrentBlock(next_test_id);
+            }
+            if (default_idx) |didx| {
+                _ = &didx;
+                _ = try self.setJump(self.cur_block, body_ids.items[@as(usize, @intCast(didx))], entry_vals.items);
+            } else {
+                _ = try self.setJump(self.cur_block, exit_id, entry_vals.items);
+            }
+            var prev_continue: u32 = exit_id;
+            _ = &prev_continue;
+            if ((self.loop_stack.items.len > 0)) {
+                prev_continue = self.loop_stack.items[@as(usize, @intCast((self.loop_stack.items.len - 1)))].continue_block;
+            }
+            _ = try self.loop_stack.append(LoopContext{ .continue_block = prev_continue, .break_block = exit_id, .snap_len = snap_len, .has_for_step = false, .step_pos = 0, .step_end_pos = 0 });
+            var bi: usize = 0;
+            _ = &bi;
+            while ((bi < clauses.items.len)) : (bi = (bi + 1)) {
+                const pstart = (bi * snap_len);
+                _ = self.restoreLocalVals(body_params.items[pstart..(pstart + snap_len)]);
+                _ = self.setCurrentBlock(body_ids.items[@as(usize, @intCast(bi))]);
+                self.source = orig_source[0..clauses.items[@as(usize, @intCast(bi))].body_end];
+                self.pos = clauses.items[@as(usize, @intCast(bi))].body_pos;
+                while (((!self.atEnd()) and (!self.cur_terminated))) {
+                    const before = self.pos;
+                    _ = try self.parseStatement();
+                    if ((self.pos == before)) {
+                        self.pos = (self.pos + 1);
+                    }
+                }
+                if ((!self.cur_terminated)) {
+                    var fall_vals = try self.snapshotLocalVals(snap_len);
+                    _ = &fall_vals;
+                    defer {
+                    _ = fall_vals.deinit();
+                    }
+                    if (((bi + 1) < clauses.items.len)) {
+                        _ = try self.setJump(self.cur_block, body_ids.items[@as(usize, @intCast((bi + 1)))], fall_vals.items);
+                    } else {
+                        _ = try self.setJump(self.cur_block, exit_id, fall_vals.items);
+                    }
+                }
+            }
+            _ = self.loop_stack.pop();
+            self.source = orig_source;
+            self.pos = switch_end_pos;
+            _ = self.restoreLocalVals(exit_vals.items);
+            _ = self.setCurrentBlock(exit_id);
+    }
+
 pub fn parseStatement(self: *@This()) anyerror!void {
             _ = self.skipWsAndComments();
             if (self.atEnd()) {
@@ -2144,6 +2793,10 @@ pub fn parseStatement(self: *@This()) anyerror!void {
             }
             if (self.peekKeyword("try")) {
                 _ = try self.parseTry();
+                return;
+            }
+            if (self.peekKeyword("switch")) {
+                _ = try self.parseSwitch();
                 return;
             }
             if (self.peekKeyword("break")) {
@@ -2317,7 +2970,7 @@ pub fn hoistFunctionDecl(self: *@This()) !void {
             const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
-            _ = try self.functions.append(FuncDef{ .name = name, .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end });
+            _ = try self.functions.append(FuncDef{ .name = name, .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false });
     }
 
 pub fn clearBlocks(self: *@This()) void {
@@ -2597,6 +3250,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 const params_pos = self.functions.items[@as(usize, @intCast(fi))].decl_params_pos;
                 const body_pos = self.functions.items[@as(usize, @intCast(fi))].decl_body_pos;
                 const body_end = self.functions.items[@as(usize, @intCast(fi))].decl_body_end;
+                const is_expr_body = self.functions.items[@as(usize, @intCast(fi))].is_expr_body;
                 _ = self.clearBlocks();
                 _ = self.locals.clearRetainingCapacity();
                 _ = self.loop_stack.clearRetainingCapacity();
@@ -2612,7 +3266,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 self.pos = params_pos;
                 while ((!self.atEnd())) {
                     _ = self.skipWsAndComments();
-                    if (self.matchByte(41)) {
+                    if ((self.matchByte(41) or self.matchStr("=>"))) {
                         break;
                     }
                     const pname = self.readIdent();
@@ -2626,6 +3280,9 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                         _ = &td;
                         while ((self.pos < self.source.len)) {
                             const tc = self.source[@as(usize, @intCast(self.pos))];
+                            if (((((tc == 61) and ((self.pos + 1) < self.source.len)) and (self.source[@as(usize, @intCast((self.pos + 1)))] == 62)) and (td == 0))) {
+                                break;
+                            }
                             if (((((tc == 60) or (tc == 40)) or (tc == 91)) or (tc == 123))) {
                                 td = (td + 1);
                             } else {
@@ -2647,23 +3304,28 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                     if (self.matchByte(44)) {
                         continue;
                     }
-                    if (self.matchByte(41)) {
+                    if ((self.matchByte(41) or self.matchStr("=>"))) {
                         break;
                     }
                     self.pos = (self.pos + 1);
                 }
                 self.source = orig_source[0..body_end];
                 self.pos = body_pos;
-                while (((!self.atEnd()) and (!self.cur_terminated))) {
-                    const before = self.pos;
-                    _ = try self.parseStatement();
-                    if ((self.pos == before)) {
-                        self.pos = (self.pos + 1);
-                    }
-                }
-                if ((!self.cur_terminated)) {
-                    const ret_val = try self.emitUndefined();
+                if (is_expr_body) {
+                    const ret_val = try self.parseExpr();
                     _ = self.setReturn(self.cur_block, ret_val);
+                } else {
+                    while (((!self.atEnd()) and (!self.cur_terminated))) {
+                        const before = self.pos;
+                        _ = try self.parseStatement();
+                        if ((self.pos == before)) {
+                            self.pos = (self.pos + 1);
+                        }
+                    }
+                    if ((!self.cur_terminated)) {
+                        const ret_val = try self.emitUndefined();
+                        _ = self.setReturn(self.cur_block, ret_val);
+                    }
                 }
                 const fn_code_start = @as(u32, @intCast(self.code.items.len));
                 const fn_code_count = try self.flattenCurrentBlocks();

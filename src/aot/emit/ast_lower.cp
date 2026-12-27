@@ -28,6 +28,14 @@ pub const FuncDef = struct {
     decl_params_pos: usize,
     decl_body_pos: usize,
     decl_body_end: usize,
+    is_expr_body: bool,
+};
+
+pub const SwitchClause = struct {
+    is_default: bool,
+    test_pos: usize,
+    body_pos: usize,
+    body_end: usize,
 };
 
 pub const EdgeTarget = struct {
@@ -652,6 +660,286 @@ pub const LoweredModule = struct {
         return _.emitString(buf.items);
     }
 
+    fn parseTemplateLiteral(*_): u32!anyerror {
+        let buf = std.array_list.Managed(u8).init(_.allocator);
+        defer buf.deinit();
+        let has_result = false;
+        let result_val: u32 = 0;
+        _.pos += 1;
+        while (_.pos < _.source.len) {
+            const c = _.source[_.pos];
+            if (c == '`') {
+                _.pos += 1;
+                break;
+            }
+            if (c == '$' && _.pos + 1 < _.source.len && _.source[_.pos + 1] == '{') {
+                if (buf.items.len > 0) {
+                    const part = _.emitString(buf.items)?;
+                    buf.clearRetainingCapacity();
+                    if (!has_result) {
+                        result_val = part;
+                        has_result = true;
+                    } else {
+                        result_val = _.emitBinary(wire_records.OPCODE_ADD, 0, result_val, part)?;
+                    }
+                }
+                _.pos += 2;
+                const expr_val = _.parseExpr()?;
+                const str_val = _.emitUnary(wire_records.OPCODE_TO_STRING, 0, expr_val)?;
+                _.skipWsAndComments();
+                * = _.matchByte('}');
+                if (!has_result) {
+                    result_val = str_val;
+                    has_result = true;
+                } else {
+                    result_val = _.emitBinary(wire_records.OPCODE_ADD, 0, result_val, str_val)?;
+                }
+                continue;
+            }
+            _.pos += 1;
+            if (c == '\\' && _.pos < _.source.len) {
+                const esc = _.source[_.pos];
+                _.pos += 1;
+                if (esc == 'n') {
+                    buf.append('\n')?;
+                } else if (esc == 'r') {
+                    buf.append('\r')?;
+                } else if (esc == 't') {
+                    buf.append('\t')?;
+                } else if (esc == '0') {
+                    buf.append(0)?;
+                } else if (esc == '\\') {
+                    buf.append('\\')?;
+                } else if (esc == '"') {
+                    buf.append('"')?;
+                } else if (esc == '\'') {
+                    buf.append('\'')?;
+                } else if (esc == '`') {
+                    buf.append('`')?;
+                } else if (esc == '$') {
+                    buf.append('$')?;
+                } else {
+                    buf.append(esc)?;
+                }
+            } else {
+                buf.append(c)?;
+            }
+        }
+        if (buf.items.len > 0) {
+            const tail = _.emitString(buf.items)?;
+            if (!has_result) {
+                result_val = tail;
+                has_result = true;
+            } else {
+                result_val = _.emitBinary(wire_records.OPCODE_ADD, 0, result_val, tail)?;
+            }
+        }
+        if (!has_result) {
+            return _.emitString("");
+        }
+        return result_val;
+    }
+
+    fn isArrowFuncParen(*_): bool {
+        let p = _.pos;
+        if (p >= _.source.len || _.source[p] != '(') return false;
+        let depth: usize = 1;
+        p += 1;
+        while (p < _.source.len && depth > 0) {
+            const c = _.source[p];
+            if (c == '"' || c == '\'' || c == '`') {
+                const q = c;
+                p += 1;
+                while (p < _.source.len) {
+                    const sc = _.source[p];
+                    p += 1;
+                    if (sc == '\\' && p < _.source.len) {
+                        p += 1;
+                    } else if (sc == q) {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (c == '(') {
+                depth += 1;
+            } else if (c == ')') {
+                depth -= 1;
+            }
+            p += 1;
+        }
+        if (depth != 0) return false;
+        while (p < _.source.len && (_.source[p] == ' ' || _.source[p] == '\t' || _.source[p] == '\r' || _.source[p] == '\n')) {
+            p += 1;
+        }
+        if (p < _.source.len && _.source[p] == ':') {
+            p += 1;
+            let td: usize = 0;
+            while (p < _.source.len) {
+                const tc = _.source[p];
+                if (tc == '=' && p + 1 < _.source.len && _.source[p + 1] == '>' && td == 0) {
+                    return true;
+                }
+                if (tc == '<' || tc == '(' || tc == '[' || tc == '{') {
+                    td += 1;
+                } else if (tc == '>' || tc == ')' || tc == ']' || tc == '}') {
+                    if (td == 0) return false;
+                    td -= 1;
+                } else if (td == 0 && (tc == ';' || tc == ',')) {
+                    return false;
+                }
+                p += 1;
+            }
+            return false;
+        }
+        return p + 1 < _.source.len && _.source[p] == '=' && _.source[p + 1] == '>';
+    }
+
+    fn skipArrowExprBody(*_) {
+        let pdepth: usize = 0;
+        let bdepth: usize = 0;
+        let kdepth: usize = 0;
+        while (_.pos < _.source.len) {
+            const c = _.source[_.pos];
+            if (c == '"' || c == '\'' || c == '`') {
+                const q = c;
+                _.pos += 1;
+                while (_.pos < _.source.len) {
+                    const sc = _.source[_.pos];
+                    _.pos += 1;
+                    if (sc == '\\' && _.pos < _.source.len) {
+                        _.pos += 1;
+                    } else if (sc == q) {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (c == '/' && _.pos + 1 < _.source.len && _.source[_.pos + 1] == '/') {
+                while (_.pos < _.source.len && _.source[_.pos] != '\n') {
+                    _.pos += 1;
+                }
+                continue;
+            }
+            if (c == '/' && _.pos + 1 < _.source.len && _.source[_.pos + 1] == '*') {
+                _.pos += 2;
+                while (_.pos + 1 < _.source.len && !(_.source[_.pos] == '*' && _.source[_.pos + 1] == '/')) {
+                    _.pos += 1;
+                }
+                if (_.pos + 1 < _.source.len) _.pos += 2;
+                continue;
+            }
+            if (c == '(') {
+                pdepth += 1;
+            } else if (c == ')') {
+                if (pdepth == 0 && bdepth == 0 && kdepth == 0) break;
+                if (pdepth > 0) pdepth -= 1;
+            } else if (c == '{') {
+                bdepth += 1;
+            } else if (c == '}') {
+                if (pdepth == 0 && bdepth == 0 && kdepth == 0) break;
+                if (bdepth > 0) bdepth -= 1;
+            } else if (c == '[') {
+                kdepth += 1;
+            } else if (c == ']') {
+                if (pdepth == 0 && bdepth == 0 && kdepth == 0) break;
+                if (kdepth > 0) kdepth -= 1;
+            } else if (pdepth == 0 && bdepth == 0 && kdepth == 0 && (c == ',' || c == ';')) {
+                break;
+            }
+            _.pos += 1;
+        }
+    }
+
+    fn parseArrowFunc(*_, has_parens: bool): u32!anyerror {
+        let params_pos = _.pos;
+        let param_count: u32 = 0;
+        if (has_parens) {
+            * = _.matchByte('(');
+            params_pos = _.pos;
+            let saw_param_token = false;
+            let pdepth: usize = 1;
+            while (_.pos < _.source.len && pdepth > 0) {
+                const c = _.source[_.pos];
+                if (c == '(') {
+                    pdepth += 1;
+                } else if (c == ')') {
+                    pdepth -= 1;
+                    if (pdepth == 0) {
+                        if (saw_param_token) param_count += 1;
+                        _.pos += 1;
+                        break;
+                    }
+                } else if (pdepth == 1 && c == ',') {
+                    if (saw_param_token) {
+                        param_count += 1;
+                        saw_param_token = false;
+                    }
+                } else if (pdepth == 1 && c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+                    saw_param_token = true;
+                }
+                _.pos += 1;
+            }
+        } else {
+            params_pos = _.pos;
+            const pname = _.readIdent();
+            * = pname;
+            param_count = 1;
+        }
+        _.skipWsAndComments();
+        if (_.peek() == ':') {
+            _.pos += 1;
+            let td: usize = 0;
+            while (_.pos < _.source.len) {
+                const tc = _.source[_.pos];
+                if (tc == '=' && _.pos + 1 < _.source.len && _.source[_.pos + 1] == '>' && td == 0) {
+                    break;
+                }
+                if (tc == '<' || tc == '(' || tc == '[' || tc == '{') {
+                    td += 1;
+                } else if (tc == '>' || tc == ')' || tc == ']' || tc == '}') {
+                    if (td > 0) td -= 1;
+                }
+                _.pos += 1;
+            }
+        }
+        * = _.matchStr("=>");
+        _.skipWsAndComments();
+        let is_expr_body = false;
+        let body_pos = _.pos;
+        let body_end = _.pos;
+        if (_.matchByte('{')) {
+            body_pos = _.pos;
+            _.skipRemainingBlock();
+            body_end = if (_.pos > 0 && _.source[_.pos - 1] == '}') _.pos - 1 else _.pos;
+        } else {
+            is_expr_body = true;
+            body_pos = _.pos;
+            _.skipArrowExprBody();
+            body_end = _.pos;
+        }
+        const name_sid = _.internString("<arrow>")?;
+        const fn_id = @as(u32, @intCast(1 + _.functions.items.len));
+        const params_first = _.declared_type_count;
+        _.declared_type_count += param_count;
+        _.functions.append(FuncDef{
+            name: "<arrow>",
+            name_str_id: name_sid,
+            fn_id: fn_id,
+            param_count: param_count,
+            params_first: params_first,
+            code_start: 0,
+            code_count: 0,
+            block_count: 0,
+            value_count: 0,
+            decl_params_pos: params_pos,
+            decl_body_pos: body_pos,
+            decl_body_end: body_end,
+            is_expr_body: is_expr_body,
+        })?;
+        return _.emitNewClosure(fn_id);
+    }
+
     fn parseNumberLiteral(*_): u32! {
         const start = _.pos;
         let is_float = false;
@@ -723,13 +1011,19 @@ pub const LoweredModule = struct {
         _.skipWsAndComments();
         if (_.atEnd()) return _.emitUndefined();
         const c = _.peek();
-        if (c == '"' || c == '\'' || c == '`') {
+        if (c == '"' || c == '\'') {
             return _.parseStringLiteral(c);
+        }
+        if (c == '`') {
+            return _.parseTemplateLiteral();
         }
         if (c >= '0' && c <= '9') {
             return _.parseNumberLiteral();
         }
         if (c == '(') {
+            if (_.isArrowFuncParen()) {
+                return _.parseArrowFunc(true);
+            }
             _.pos += 1;
             const inner = _.parseExpr()?;
             * = _.matchByte(')');
@@ -742,7 +1036,15 @@ pub const LoweredModule = struct {
             return _.parseObjectLiteral();
         }
         if (isIdentStart(c)) {
+            const ident_start = _.pos;
             const name = _.readIdent();
+            const after_ident = _.pos;
+            _.skipWsAndComments();
+            if (_.peek() == '=' && _.peekAt(1) == '>') {
+                _.pos = ident_start;
+                return _.parseArrowFunc(false);
+            }
+            _.pos = after_ident;
             if (std.mem.eql(u8, name, "undefined")) return _.emitUndefined();
             if (std.mem.eql(u8, name, "null")) return _.emitNull();
             if (std.mem.eql(u8, name, "true")) return _.emitBoolean(true);
@@ -1039,7 +1341,13 @@ pub const LoweredModule = struct {
         if (_.peek() == '!' && _.peekAt(1) != '=') {
             _.pos += 1;
             const operand = _.parseUnary()?;
-            return _.emitUnary(wire_records.OPCODE_LOGICAL_NOT, wire_records.NONE, operand);
+            return _.emitUnary(wire_records.OPCODE_LOGICAL_NOT, 0, operand);
+        }
+        if (_.peekKeyword("typeof")) {
+            const kw = _.readIdent();
+            * = kw;
+            const operand = _.parseUnary()?;
+            return _.emitUnary(wire_records.OPCODE_TYPE_OF, 0, operand);
         }
         return _.parsePostfix();
     }
@@ -1348,7 +1656,7 @@ pub const LoweredModule = struct {
                     _.pos = saved;
                     return _.parseConditional();
                 }
-                if (_.peek() == '=' && _.peekAt(1) != '=') {
+                if (_.peek() == '=' && _.peekAt(1) != '=' && _.peekAt(1) != '>') {
                     _.pos += 1;
                     const rhs = _.parseAssign()?;
                     _.setLocal(name, rhs)?;
@@ -1869,6 +2177,239 @@ pub const LoweredModule = struct {
         _.setCurrentBlock(merge_id);
     }
 
+    fn parseSwitch(*_): void!anyerror {
+        const kw = _.readIdent();
+        * = kw;
+        * = _.matchByte('(');
+        const disc = _.parseExpr()?;
+        * = _.matchByte(')');
+        _.skipWsAndComments();
+        if (!_.matchByte('{')) {
+            return;
+        }
+
+        const orig_source = _.source;
+        const switch_body_start = _.pos;
+        let clauses = std.array_list.Managed(SwitchClause).init(_.allocator);
+        defer clauses.deinit();
+
+        let bdepth: usize = 0;
+        let pdepth: usize = 0;
+        let kdepth: usize = 0;
+        let default_idx: usize? = null;
+        while (_.pos < _.source.len) {
+            _.skipWsAndComments();
+            if (_.pos >= _.source.len) break;
+            const c = _.source[_.pos];
+            if (c == '"' || c == '\'' || c == '`') {
+                const q = c;
+                _.pos += 1;
+                while (_.pos < _.source.len) {
+                    const sc = _.source[_.pos];
+                    _.pos += 1;
+                    if (sc == '\\' && _.pos < _.source.len) {
+                        _.pos += 1;
+                    } else if (sc == q) {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (bdepth == 0 && pdepth == 0 && kdepth == 0) {
+                if (c == '}') {
+                    if (clauses.items.len > 0) {
+                        clauses.items[clauses.items.len - 1].body_end = _.pos;
+                    }
+                    _.pos += 1;
+                    break;
+                }
+                if (_.peekKeyword("case")) {
+                    const clause_start = _.pos;
+                    if (clauses.items.len > 0) {
+                        clauses.items[clauses.items.len - 1].body_end = clause_start;
+                    }
+                    const ckw = _.readIdent();
+                    * = ckw;
+                    _.skipWsAndComments();
+                    const test_pos = _.pos;
+                    let cp: usize = 0;
+                    let cb: usize = 0;
+                    let ck: usize = 0;
+                    while (_.pos < _.source.len) {
+                        const tc = _.source[_.pos];
+                        if (tc == '"' || tc == '\'' || tc == '`') {
+                            const q = tc;
+                            _.pos += 1;
+                            while (_.pos < _.source.len) {
+                                const sc = _.source[_.pos];
+                                _.pos += 1;
+                                if (sc == '\\' && _.pos < _.source.len) {
+                                    _.pos += 1;
+                                } else if (sc == q) {
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
+                        if (tc == '(') {
+                            cp += 1;
+                        } else if (tc == ')' && cp > 0) {
+                            cp -= 1;
+                        } else if (tc == '{') {
+                            cb += 1;
+                        } else if (tc == '}' && cb > 0) {
+                            cb -= 1;
+                        } else if (tc == '[') {
+                            ck += 1;
+                        } else if (tc == ']' && ck > 0) {
+                            ck -= 1;
+                        } else if (tc == ':' && cp == 0 && cb == 0 && ck == 0) {
+                            _.pos += 1;
+                            break;
+                        }
+                        _.pos += 1;
+                    }
+                    clauses.append(SwitchClause{
+                        is_default: false,
+                        test_pos: test_pos,
+                        body_pos: _.pos,
+                        body_end: _.pos,
+                    })?;
+                    continue;
+                }
+                if (_.peekKeyword("default")) {
+                    const clause_start = _.pos;
+                    if (clauses.items.len > 0) {
+                        clauses.items[clauses.items.len - 1].body_end = clause_start;
+                    }
+                    const dkw = _.readIdent();
+                    * = dkw;
+                    _.skipWsAndComments();
+                    * = _.matchByte(':');
+                    default_idx = clauses.items.len;
+                    clauses.append(SwitchClause{
+                        is_default: true,
+                        test_pos: 0,
+                        body_pos: _.pos,
+                        body_end: _.pos,
+                    })?;
+                    continue;
+                }
+            }
+            if (c == '{') {
+                bdepth += 1;
+            } else if (c == '}' && bdepth > 0) {
+                bdepth -= 1;
+            } else if (c == '(') {
+                pdepth += 1;
+            } else if (c == ')' && pdepth > 0) {
+                pdepth -= 1;
+            } else if (c == '[') {
+                kdepth += 1;
+            } else if (c == ']' && kdepth > 0) {
+                kdepth -= 1;
+            }
+            _.pos += 1;
+        }
+        const switch_end_pos = _.pos;
+        * = switch_body_start;
+        if (clauses.items.len == 0) {
+            _.pos = switch_end_pos;
+            return;
+        }
+
+        const snap_len = _.locals.items.len;
+        let entry_vals = _.snapshotLocalVals(snap_len)?;
+        defer entry_vals.deinit();
+
+        const exit_id = _.createBlock()?;
+        let exit_vals = std.array_list.Managed(u32).init(_.allocator);
+        defer exit_vals.deinit();
+        let ek: usize = 0;
+        while (ek < snap_len) : (ek += 1) {
+            exit_vals.append(_.addBlockParam(exit_id))?;
+        }
+
+        let body_ids = std.array_list.Managed(u32).init(_.allocator);
+        defer body_ids.deinit();
+        let body_params = std.array_list.Managed(u32).init(_.allocator);
+        defer body_params.deinit();
+        let ci: usize = 0;
+        while (ci < clauses.items.len) : (ci += 1) {
+            const bid = _.createBlock()?;
+            body_ids.append(bid)?;
+            let pk: usize = 0;
+            while (pk < snap_len) : (pk += 1) {
+                body_params.append(_.addBlockParam(bid))?;
+            }
+        }
+
+        // Emit chained StrictEq + Branch dispatch blocks.
+        let ti: usize = 0;
+        while (ti < clauses.items.len) : (ti += 1) {
+            if (clauses.items[ti].is_default) continue;
+            _.source = orig_source;
+            _.pos = clauses.items[ti].test_pos;
+            const case_val = _.parseExpr()?;
+            * = _.matchByte(':');
+            const eq_val = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, disc, case_val)?;
+            const next_test_id = _.createBlock()?;
+            _.setBranch(_.cur_block, eq_val, body_ids.items[ti], next_test_id)?;
+            _.setTarget0(_.cur_block, body_ids.items[ti], entry_vals.items)?;
+            _.setCurrentBlock(next_test_id);
+        }
+        if (didx := default_idx) {
+            _.setJump(_.cur_block, body_ids.items[didx], entry_vals.items)?;
+        } else {
+            _.setJump(_.cur_block, exit_id, entry_vals.items)?;
+        }
+
+        let prev_continue: u32 = exit_id;
+        if (_.loop_stack.items.len > 0) {
+            prev_continue = _.loop_stack.items[_.loop_stack.items.len - 1].continue_block;
+        }
+        _.loop_stack.append(LoopContext{
+            continue_block: prev_continue,
+            break_block: exit_id,
+            snap_len: snap_len,
+            has_for_step: false,
+            step_pos: 0,
+            step_end_pos: 0,
+        })?;
+
+        // Emit clause bodies with fallthrough to the next clause (or exit).
+        let bi: usize = 0;
+        while (bi < clauses.items.len) : (bi += 1) {
+            const pstart = bi * snap_len;
+            _.restoreLocalVals(body_params.items[pstart..(pstart + snap_len)]);
+            _.setCurrentBlock(body_ids.items[bi]);
+            _.source = orig_source[0..clauses.items[bi].body_end];
+            _.pos = clauses.items[bi].body_pos;
+            while (!_.atEnd() && !_.cur_terminated) {
+                const before = _.pos;
+                _.parseStatement()?;
+                if (_.pos == before) {
+                    _.pos += 1;
+                }
+            }
+            if (!_.cur_terminated) {
+                let fall_vals = _.snapshotLocalVals(snap_len)?;
+                defer fall_vals.deinit();
+                if (bi + 1 < clauses.items.len) {
+                    _.setJump(_.cur_block, body_ids.items[bi + 1], fall_vals.items)?;
+                } else {
+                    _.setJump(_.cur_block, exit_id, fall_vals.items)?;
+                }
+            }
+        }
+
+        * = _.loop_stack.pop();
+        _.source = orig_source;
+        _.pos = switch_end_pos;
+        _.restoreLocalVals(exit_vals.items);
+        _.setCurrentBlock(exit_id);
+    }
+
     fn parseStatement(*_): void!anyerror {
         _.skipWsAndComments();
         if (_.atEnd()) return;
@@ -1896,6 +2437,11 @@ pub const LoweredModule = struct {
 
         if (_.peekKeyword("try")) {
             _.parseTry()?;
+            return;
+        }
+
+        if (_.peekKeyword("switch")) {
+            _.parseSwitch()?;
             return;
         }
 
@@ -2075,6 +2621,7 @@ pub const LoweredModule = struct {
             decl_params_pos: params_pos,
             decl_body_pos: body_pos,
             decl_body_end: body_end,
+            is_expr_body: false,
         })?;
     }
 
@@ -2334,6 +2881,7 @@ pub const LoweredModule = struct {
             const params_pos = _.functions.items[fi].decl_params_pos;
             const body_pos = _.functions.items[fi].decl_body_pos;
             const body_end = _.functions.items[fi].decl_body_end;
+            const is_expr_body = _.functions.items[fi].is_expr_body;
 
             _.clearBlocks();
             _.locals.clearRetainingCapacity();
@@ -2353,7 +2901,7 @@ pub const LoweredModule = struct {
             _.pos = params_pos;
             while (!_.atEnd()) {
                 _.skipWsAndComments();
-                if (_.matchByte(')')) break;
+                if (_.matchByte(')') || _.matchStr("=>")) break;
                 const pname = _.readIdent();
                 if (pname.len > 0) {
                     const pid = _.addBlockParam(fn_entry);
@@ -2364,6 +2912,9 @@ pub const LoweredModule = struct {
                     let td: usize = 0;
                     while (_.pos < _.source.len) {
                         const tc = _.source[_.pos];
+                        if (tc == '=' && _.pos + 1 < _.source.len && _.source[_.pos + 1] == '>' && td == 0) {
+                            break;
+                        }
                         if (tc == '<' || tc == '(' || tc == '[' || tc == '{') {
                             td += 1;
                         } else if (tc == '>' || tc == ')' || tc == ']' || tc == '}') {
@@ -2377,24 +2928,29 @@ pub const LoweredModule = struct {
                 }
                 _.skipWsAndComments();
                 if (_.matchByte(',')) continue;
-                if (_.matchByte(')')) break;
+                if (_.matchByte(')') || _.matchStr("=>")) break;
                 _.pos += 1;
             }
 
             // Lower function body.
             _.source = orig_source[0..body_end];
             _.pos = body_pos;
-            while (!_.atEnd() && !_.cur_terminated) {
-                const before = _.pos;
-                _.parseStatement()?;
-                if (_.pos == before) {
-                    _.pos += 1;
-                }
-            }
-
-            if (!_.cur_terminated) {
-                const ret_val = _.emitUndefined()?;
+            if (is_expr_body) {
+                const ret_val = _.parseExpr()?;
                 _.setReturn(_.cur_block, ret_val);
+            } else {
+                while (!_.atEnd() && !_.cur_terminated) {
+                    const before = _.pos;
+                    _.parseStatement()?;
+                    if (_.pos == before) {
+                        _.pos += 1;
+                    }
+                }
+
+                if (!_.cur_terminated) {
+                    const ret_val = _.emitUndefined()?;
+                    _.setReturn(_.cur_block, ret_val);
+                }
             }
 
             const fn_code_start = @as(u32, @intCast(_.code.items.len));

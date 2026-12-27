@@ -4088,3 +4088,7 @@
 ## Waves 125–126 (2026-12-27) — 🎉 AOT RPO + `ValueId` 重映射 (`10 20 13 3 boom`) & `PASS = 2,020 / 4,833`
 - **AOT RPO + ValueId Remap**：`src/aot/emit/ast_lower.{cp,zig}`。
 - **数据与文档**：`test/stats.db`（新增 4 个 `test/aot/` PASS，`FROZEN_WEBKIT` 降至 1,828）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+### Wave 127 — AOT Batch 4 (`typeof` / Template Literals / `switch` / Arrow Functions)
+- `src/aot/emit/wire_records.{cp,zig}`: Added `OPCODE_TYPE_OF = 80` and `OPCODE_TO_STRING = 81` (verified against `build/debug/codegen/aot_schema_builtins.rs`).
+- `src/aot/emit/ast_lower.{cp,zig}`: Implemented `typeof expr`, `` `hello ${x}` `` template literals, `switch`/`case`/`default` with fallthrough & `break`, arrow functions `(a, b) => expr` / `(a, b) => { ... }` / `x => expr`, and fixed `parseAssign()` to exclude `=>` (so single-param unparenthesized arrows parse cleanly). Verified end-to-end: `wire=4736B image=524288B verdict=1`, `EXEC_RC=0`.
