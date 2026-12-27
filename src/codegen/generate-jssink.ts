@@ -704,7 +704,7 @@ void JS${controllerName}::detach(JSC::JSValue reason) {
 
 ${constructor}* ${constructor}::create(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::Structure* structure, JSObject* prototype)
 {
-    ${constructor}* ptr = new (NotNull, JSC::allocateCell<${constructor}>(vm)) ${constructor}(vm, structure, ${name}__construct);
+    ${constructor}* ptr = new (NotNull, JSC::allocateCell<${constructor}>(vm)) ${constructor}(vm, structure, ${constructor}::construct);
     ptr->finishCreation(vm, globalObject, prototype);
     return ptr;
 }
@@ -731,7 +731,28 @@ void ${constructor}::finishCreation(VM& vm, JSC::JSGlobalObject* globalObject, J
 }
 
 JSC::EncodedJSValue JSC_HOST_CALL_ATTRIBUTES ${constructor}::construct(JSC::JSGlobalObject* globalObject, JSC::CallFrame* callFrame) {
-    return ${name}__construct(globalObject, callFrame);
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::JSObject* newTarget = callFrame->newTarget().getObject();
+    JSC::JSObject* constructor = callFrame->jsCallee();
+    JSC::Structure* subclassStructure = nullptr;
+    if (newTarget && newTarget != constructor) {
+        if (!newTarget->isCallable()) [[unlikely]]
+            newTarget = constructor;
+        auto* functionGlobalObject = JSC::getFunctionRealm(globalObject, newTarget);
+        RETURN_IF_EXCEPTION(scope, {});
+        auto* zigGlobal = defaultGlobalObject(functionGlobalObject);
+        subclassStructure = JSC::InternalFunction::createSubclassStructure(globalObject, newTarget, zigGlobal->${name}Structure());
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+    JSC::EncodedJSValue encoded = ${name}__construct(globalObject, callFrame);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (subclassStructure) {
+        if (auto* obj = JSC::JSValue::decode(encoded).getObject()) {
+            obj->setStructure(vm, subclassStructure);
+        }
+    }
+    return encoded;
 }
 
 
@@ -741,6 +762,7 @@ void ${constructor}::initializeProperties(VM& vm, JSC::JSGlobalObject* globalObj
     JSString* nameString = jsNontrivialString(vm, "${name}"_s);
     m_originalName.set(vm, this, nameString);
     putDirect(vm, vm.propertyNames->name, nameString, JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontEnum);
+    putDirectWithoutTransition(vm, vm.propertyNames->prototype, prototype, JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::DontDelete | JSC::PropertyAttribute::ReadOnly);
 }
 
 void ${prototypeName}::finishCreation(JSC::VM& vm, JSC::JSGlobalObject* globalObject)

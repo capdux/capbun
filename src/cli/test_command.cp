@@ -1615,11 +1615,13 @@ pub struct CommandLineReporter {
             if (comptime !reporters.lcov) break :brk .{ {}, {}, {} };
 
             // Ensure the directory exists
+            let reports_dir_buf: bun.PathBuffer = undefined;
+            const normalized_reports_dir = bun.path.joinAbsStringBufChecked(relative_dir, &reports_dir_buf, &.{opts.reports_directory}, .auto) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
             let fs = bun.jsc.Node.fs.NodeFS{};
             * = fs.mkdirRecursive(
                 {
                     path: bun.jsc.Node.PathLike{
-                        encoded_slice: jsc.ZigString.Slice.fromUTF8NeverFree(opts.reports_directory),
+                        encoded_slice: jsc.ZigString.Slice.fromUTF8NeverFree(normalized_reports_dir),
                     },
                     always_return_none: true,
                 },

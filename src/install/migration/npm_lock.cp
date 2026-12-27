@@ -237,8 +237,7 @@ struct Migrator {
         if (strings.eqlLong(wksp_entry.name, pkg_name, true)) return;
         const pkg_name_hash = stringHash(pkg_name);
         if (_.lockfile.workspace_paths.contains(pkg_name_hash)) return;
-        let sb = _.lockfile.stringBuilder();
-        const appended = sb.append(String, resolved);
+        const appended = appendLockString(_.lockfile, resolved);
         _.lockfile.workspace_paths.put(_.lockfile.allocator, pkg_name_hash, appended)?;
         if (ver_str := wksp_entry.version) {
             const parsed = Semver.Version.parse(SlicedString.init(ver_str, ver_str));
@@ -268,8 +267,7 @@ struct Migrator {
             packageNameFromPath(key);
 
         const name_hash = stringHash(name);
-        let sb_name = _.lockfile.stringBuilder();
-        const name_string = sb_name.append(String, name);
+        const name_string = appendLockString(_.lockfile, name);
 
         if (!_.silent) {
             if (p := pkg.get("patched")) {
@@ -393,8 +391,7 @@ struct Migrator {
     ): Resolution! {
         if (j == 0) return Resolution.init(.root);
         if (is_workspace) {
-            let sb_path = _.lockfile.stringBuilder();
-            const path = sb_path.append(String, key);
+            const path = appendLockString(_.lockfile, key);
             return Resolution.init(.{ .workspace = path });
         }
 
@@ -405,8 +402,7 @@ struct Migrator {
                 return _.gitResolution(r, tag, name_string, name_hash, hint);
             }
             if (local := strings.withoutPrefixIfPossibleComptime(r, "file:")) {
-                let sb_local = _.lockfile.stringBuilder();
-                const path = sb_local.append(String, local);
+                const path = appendLockString(_.lockfile, local);
                 return Resolution.init(.{ .local_tarball = path });
             }
             let version_opt: string? = null;
@@ -418,8 +414,7 @@ struct Migrator {
             if (ver := version_opt) {
                 return npmResolution(_.lockfile, r, ver);
             }
-            let sb_tar = _.lockfile.stringBuilder();
-            const tarball_url = sb_tar.append(String, r);
+            const tarball_url = appendLockString(_.lockfile, r);
             return Resolution.init(.{ .remote_tarball = tarball_url });
         }
 
@@ -432,8 +427,7 @@ struct Migrator {
             }
         }
 
-        let sb_path2 = _.lockfile.stringBuilder();
-        const path = sb_path2.append(String, key);
+        const path = appendLockString(_.lockfile, key);
         return Resolution.init(.{ .folder = path });
     }
 
@@ -447,6 +441,9 @@ struct Migrator {
         const href = _.manager.scopeForPackageName(name).url.href;
         _.url.clearRetainingCapacity();
         _.url.appendSlice(href)?;
+        if (href.len == 0 || href[href.len - 1] != '/') {
+            _.url.append('/')?;
+        }
         _.url.appendSlice(name)?;
         _.url.appendSlice("/-/")?;
         _.url.appendSlice(unscoped)?;
@@ -472,8 +469,7 @@ struct Migrator {
 
         let github_repo: Repository? = null;
         if (use_github) {
-            let sb = _.lockfile.stringBuilder();
-            const appended = sb.append(String, r);
+            const appended = appendLockString(_.lockfile, r);
             const sliced = appended.sliced(_.lockfile.buffers.string_bytes.items);
             if (dep_ver := Dependency.parseWithTag(
                 _.allocator,
@@ -546,8 +542,12 @@ struct Migrator {
                 const name_hash = stringHash(name);
 
                 let sb = _.lockfile.stringBuilder();
+                sb.count(name);
+                sb.count(spec);
+                bun.handleOom(sb.allocate());
                 const dep_name = sb.appendWithHash(String, name, name_hash);
                 const dep_version = sb.append(String, spec);
+                sb.clamp();
                 const sliced = dep_version.sliced(_.lockfile.buffers.string_bytes.items);
                 const ver_opt = Dependency.parse(
                     _.allocator,
@@ -675,8 +675,12 @@ struct Migrator {
             const wid = _.buildOrGet(t, false, .workspace)?;
             const name_hash = stringHash(ws.name);
             let sb = _.lockfile.stringBuilder();
+            sb.count(ws.name);
+            sb.count(path);
+            bun.handleOom(sb.allocate());
             const wksp_name = sb.append(String, ws.name);
             const wksp_path = sb.append(String, path);
+            sb.clamp();
             _.lockfile.buffers.dependencies.append(_.lockfile.allocator, Dependency{
                 name: wksp_name,
                 name_hash: name_hash,
@@ -811,10 +815,23 @@ struct Migrator {
     }
 }
 
+fn appendLockString(lockfile: *Lockfile, slice: string): String {
+    let sb = lockfile.stringBuilder();
+    sb.count(slice);
+    bun.handleOom(sb.allocate());
+    const out = sb.append(String, slice);
+    sb.clamp();
+    return out;
+}
+
 fn npmResolution(lockfile: *Lockfile, url: string, version: string): Resolution {
     let sb = lockfile.stringBuilder();
+    sb.count(version);
+    sb.count(url);
+    bun.handleOom(sb.allocate());
     const version_string = sb.append(String, version);
     const url_string = sb.append(String, url);
+    sb.clamp();
     const ver = Semver.Version.parse(version_string.sliced(lockfile.buffers.string_bytes.items)).version.min();
     return Resolution.init(.{
         .npm = .{
@@ -828,7 +845,6 @@ fn parseBin(allocator: Allocator, lockfile: *Lockfile, pkg: *const E.Object, nam
     const bin_expr = pkg.get("bin") ?? return Bin.init();
     if (bin_expr.data != .e_object) return error.InvalidNPMLockfile;
     const bin_props = bin_expr.data.e_object.properties.slice();
-    let sb = lockfile.stringBuilder();
 
     if (bin_props.len == 0) return Bin.init();
     if (bin_props.len == 1) {
@@ -838,14 +854,30 @@ fn parseBin(allocator: Allocator, lockfile: *Lockfile, pkg: *const E.Object, nam
         if (strings.eql(key, name)) {
             return Bin{
                 tag: .file,
-                value: .{ file: sb.append(String, script_val) },
+                value: .{ file: appendLockString(lockfile, script_val) },
             };
         }
+        let sb = lockfile.stringBuilder();
+        sb.count(key);
+        sb.count(script_val);
+        bun.handleOom(sb.allocate());
+        const k_str = sb.append(String, key);
+        const v_str = sb.append(String, script_val);
+        sb.clamp();
         return Bin{
             tag: .named_file,
-            value: .{ named_file: [ sb.append(String, key), sb.append(String, script_val) ] },
+            value: .{ named_file: [ k_str, v_str ] },
         };
     }
+
+    let sb = lockfile.stringBuilder();
+    for (bin_entry of bin_props) {
+        const key = bin_entry.key.?.asString(allocator) ?? return error.InvalidNPMLockfile;
+        const script_val = bin_entry.value.?.asString(allocator) ?? return error.InvalidNPMLockfile;
+        sb.count(key);
+        sb.count(script_val);
+    }
+    bun.handleOom(sb.allocate());
 
     const off: u32 = @intCast(lockfile.buffers.extern_strings.items.len);
     const len: u32 = @intCast(bin_props.len * 2);
@@ -858,6 +890,7 @@ fn parseBin(allocator: Allocator, lockfile: *Lockfile, pkg: *const E.Object, nam
         lockfile.buffers.extern_strings.appendAssumeCapacity(ek);
         lockfile.buffers.extern_strings.appendAssumeCapacity(ev);
     }
+    sb.clamp();
     return Bin{
         tag: .map,
         value: .{ map: ExternalStringList{ off: off, len: len } },

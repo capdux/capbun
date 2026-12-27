@@ -186,9 +186,7 @@ pub fn registerRenamedWorkspaceLink(self: *Migrator, key: []const u8, link: JSAs
             if (self.lockfile.workspace_paths.contains(pkg_name_hash)) {
                 return;
             }
-            var sb = self.lockfile.stringBuilder();
-            _ = &sb;
-            const appended = sb.append(String, resolved);
+            const appended = appendLockString(self.lockfile, resolved);
             _ = try self.lockfile.workspace_paths.put(self.lockfile.allocator, pkg_name_hash, appended);
             if (wksp_entry.version) |ver_str| {
                 _ = &ver_str;
@@ -214,9 +212,7 @@ pub fn buildPackage(self: *Migrator, j: u32, via_link: bool, hint: Dependency.Ve
             const workspace_entry = (if ((j == 0)) null else (if (self.workspace_map) |wm| wm.map.get(key) else null));
             const name: []const u8 = (if (workspace_entry) |ws| (if (@typeInfo(@TypeOf(ws)) == .@"enum" or @typeInfo(@TypeOf(ws)) == .@"union") @tagName(ws) else if (@typeInfo(@TypeOf(ws)) == .pointer and @typeInfo(@TypeOf(ws)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ws)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ws)).pointer.child) == .@"union")) @tagName(ws.*) else ws.name) else (if (pkg.get("name")) |set_name| ((set_name.asString(self.allocator)) orelse (packageNameFromPath(key))) else packageNameFromPath(key)));
             const name_hash = stringHash(name);
-            var sb_name = self.lockfile.stringBuilder();
-            _ = &sb_name;
-            const name_string = sb_name.append(String, name);
+            const name_string = appendLockString(self.lockfile, name);
             if ((!self.silent)) {
                 if (pkg.get("patched")) |p| {
                     _ = &p;
@@ -328,9 +324,7 @@ pub fn entryResolution(self: *Migrator, j: u32, pkg: *const E.Object, key: []con
                 return Resolution.init(.root);
             }
             if (is_workspace) {
-                var sb_path = self.lockfile.stringBuilder();
-                _ = &sb_path;
-                const path = sb_path.append(String, key);
+                const path = appendLockString(self.lockfile, key);
                 return Resolution.init(.{ .workspace = path });
             }
             if (pkg.get("resolved")) |resolved| {
@@ -342,9 +336,7 @@ pub fn entryResolution(self: *Migrator, j: u32, pkg: *const E.Object, key: []con
                 }
                 if (strings.withoutPrefixIfPossibleComptime(r, "file:")) |local| {
                     _ = &local;
-                    var sb_local = self.lockfile.stringBuilder();
-                    _ = &sb_local;
-                    const path = sb_local.append(String, local);
+                    const path = appendLockString(self.lockfile, local);
                     return Resolution.init(.{ .local_tarball = path });
                 }
                 var version_opt: ?[]const u8 = null;
@@ -359,9 +351,7 @@ pub fn entryResolution(self: *Migrator, j: u32, pkg: *const E.Object, key: []con
                     _ = &ver;
                     return npmResolution(self.lockfile, r, ver);
                 }
-                var sb_tar = self.lockfile.stringBuilder();
-                _ = &sb_tar;
-                const tarball_url = sb_tar.append(String, r);
+                const tarball_url = appendLockString(self.lockfile, r);
                 return Resolution.init(.{ .remote_tarball = tarball_url });
             }
             if ((((!via_link) and (strings.indexOf(key, "node_modules/") != null)) and (name.len > 0))) {
@@ -374,9 +364,7 @@ pub fn entryResolution(self: *Migrator, j: u32, pkg: *const E.Object, key: []con
                     }
                 }
             }
-            var sb_path2 = self.lockfile.stringBuilder();
-            _ = &sb_path2;
-            const path = sb_path2.append(String, key);
+            const path = appendLockString(self.lockfile, key);
             return Resolution.init(.{ .folder = path });
     }
 
@@ -393,6 +381,9 @@ pub fn synthesizeRegistryUrl(self: *Migrator, name: []const u8, version: []const
             const href = self.manager.scopeForPackageName(name).url.href;
             _ = self.url.clearRetainingCapacity();
             _ = try self.url.appendSlice(href);
+            if (((href.len == 0) or (href[@as(usize, @intCast((href.len - 1)))] != 47))) {
+                _ = try self.url.append(47);
+            }
             _ = try self.url.appendSlice(name);
             _ = try self.url.appendSlice("/-/");
             _ = try self.url.appendSlice(unscoped);
@@ -413,9 +404,7 @@ pub fn gitResolution(self: *Migrator, r: []const u8, tag: Dependency.Version.Tag
             var github_repo: ?Repository = null;
             _ = &github_repo;
             if (use_github) {
-                var sb = self.lockfile.stringBuilder();
-                _ = &sb;
-                const appended = sb.append(String, r);
+                const appended = appendLockString(self.lockfile, r);
                 const sliced = appended.sliced(self.lockfile.buffers.string_bytes.items);
                 if (Dependency.parseWithTag(self.allocator, name_string, name_hash, sliced.slice, .github, (&sliced), null, self.manager)) |dep_ver| {
                     _ = &dep_ver;
@@ -477,8 +466,12 @@ pub fn linkPackage(self: *Migrator, j: u32, id: PackageID) !void {
                     const name_hash = stringHash(name);
                     var sb = self.lockfile.stringBuilder();
                     _ = &sb;
+                    _ = sb.count(name);
+                    _ = sb.count(spec);
+                    _ = bun.handleOom(sb.allocate());
                     const dep_name = sb.appendWithHash(String, name, name_hash);
                     const dep_version = sb.append(String, spec);
+                    _ = sb.clamp();
                     const sliced = dep_version.sliced(self.lockfile.buffers.string_bytes.items);
                     const ver_opt = Dependency.parse(self.allocator, dep_name, name_hash, sliced.slice, (&sliced), null, self.manager);
                     if (((ver_opt == null) or (ver_opt.?.tag == .catalog))) {
@@ -598,8 +591,12 @@ pub fn linkWorkspaces(self: *Migrator) !void {
                     const name_hash = stringHash((if (@typeInfo(@TypeOf(ws)) == .@"enum" or @typeInfo(@TypeOf(ws)) == .@"union") @tagName(ws) else if (@typeInfo(@TypeOf(ws)) == .pointer and @typeInfo(@TypeOf(ws)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ws)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ws)).pointer.child) == .@"union")) @tagName(ws.*) else ws.name));
                     var sb = self.lockfile.stringBuilder();
                     _ = &sb;
+                    _ = sb.count((if (@typeInfo(@TypeOf(ws)) == .@"enum" or @typeInfo(@TypeOf(ws)) == .@"union") @tagName(ws) else if (@typeInfo(@TypeOf(ws)) == .pointer and @typeInfo(@TypeOf(ws)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ws)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ws)).pointer.child) == .@"union")) @tagName(ws.*) else ws.name));
+                    _ = sb.count(path);
+                    _ = bun.handleOom(sb.allocate());
                     const wksp_name = sb.append(String, (if (@typeInfo(@TypeOf(ws)) == .@"enum" or @typeInfo(@TypeOf(ws)) == .@"union") @tagName(ws) else if (@typeInfo(@TypeOf(ws)) == .pointer and @typeInfo(@TypeOf(ws)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ws)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ws)).pointer.child) == .@"union")) @tagName(ws.*) else ws.name));
                     const wksp_path = sb.append(String, path);
+                    _ = sb.clamp();
                     _ = try self.lockfile.buffers.dependencies.append(self.lockfile.allocator, Dependency{ .name = wksp_name, .name_hash = name_hash, .version = .{ .tag = .workspace, .literal = wksp_path, .value = .{ .workspace = wksp_path } }, .behavior = .{ .workspace = true } });
                     _ = try self.lockfile.buffers.resolutions.append(self.lockfile.allocator, wid);
                 }
@@ -939,11 +936,25 @@ pub fn binTargetEscapesPackageDir(target: []const u8) bool {
         return false;
 }
 
+pub fn appendLockString(lockfile: *Lockfile, slice: []const u8) String {
+        var sb = lockfile.stringBuilder();
+        _ = &sb;
+        _ = sb.count(slice);
+        _ = bun.handleOom(sb.allocate());
+        const out = sb.append(String, slice);
+        _ = sb.clamp();
+        return out;
+}
+
 pub fn npmResolution(lockfile: *Lockfile, url: []const u8, version: []const u8) Resolution {
         var sb = lockfile.stringBuilder();
         _ = &sb;
+        _ = sb.count(version);
+        _ = sb.count(url);
+        _ = bun.handleOom(sb.allocate());
         const version_string = sb.append(String, version);
         const url_string = sb.append(String, url);
+        _ = sb.clamp();
         const ver = Semver.Version.parse(version_string.sliced(lockfile.buffers.string_bytes.items)).version.min();
         return Resolution.init(.{ .npm = .{ .url = url_string, .version = ver } });
 }
@@ -954,8 +965,6 @@ pub fn parseBin(allocator: Allocator, lockfile: *Lockfile, pkg: *const E.Object,
             return error.InvalidNPMLockfile;
         }
         const bin_props = bin_expr.data.e_object.properties.slice();
-        var sb = lockfile.stringBuilder();
-        _ = &sb;
         if ((bin_props.len == 0)) {
             return Bin.init();
         }
@@ -964,10 +973,28 @@ pub fn parseBin(allocator: Allocator, lockfile: *Lockfile, pkg: *const E.Object,
             const key = ((prop.key.?.asString(allocator)) orelse { return error.InvalidNPMLockfile; });
             const script_val = (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?.asString(allocator)) orelse { return error.InvalidNPMLockfile; });
             if (strings.eql(key, name)) {
-                return Bin{ .tag = .file, .value = .{ .file = sb.append(String, script_val) } };
+                return Bin{ .tag = .file, .value = .{ .file = appendLockString(lockfile, script_val) } };
             }
-            return Bin{ .tag = .named_file, .value = .{ .named_file = .{ sb.append(String, key), sb.append(String, script_val) } } };
+            var sb = lockfile.stringBuilder();
+            _ = &sb;
+            _ = sb.count(key);
+            _ = sb.count(script_val);
+            _ = bun.handleOom(sb.allocate());
+            const k_str = sb.append(String, key);
+            const v_str = sb.append(String, script_val);
+            _ = sb.clamp();
+            return Bin{ .tag = .named_file, .value = .{ .named_file = .{ k_str, v_str } } };
         }
+        var sb = lockfile.stringBuilder();
+        _ = &sb;
+        for (cp_iter_slice(bin_props)) |bin_entry| {
+            _ = &bin_entry;
+            const key = ((bin_entry.key.?.asString(allocator)) orelse { return error.InvalidNPMLockfile; });
+            const script_val = (((if (@typeInfo(@TypeOf(bin_entry)) == .@"enum") @intFromEnum(bin_entry) else bin_entry.value).?.asString(allocator)) orelse { return error.InvalidNPMLockfile; });
+            _ = sb.count(key);
+            _ = sb.count(script_val);
+        }
+        _ = bun.handleOom(sb.allocate());
         const off: u32 = @intCast(lockfile.buffers.extern_strings.items.len);
         const len: u32 = @intCast((bin_props.len * 2));
         _ = try lockfile.buffers.extern_strings.ensureUnusedCapacity(lockfile.allocator, len);
@@ -980,6 +1007,7 @@ pub fn parseBin(allocator: Allocator, lockfile: *Lockfile, pkg: *const E.Object,
             _ = lockfile.buffers.extern_strings.appendAssumeCapacity(ek);
             _ = lockfile.buffers.extern_strings.appendAssumeCapacity(ev);
         }
+        _ = sb.clamp();
         return Bin{ .tag = .map, .value = .{ .map = ExternalStringList{ .off = off, .len = len } } };
 }
 
@@ -990,8 +1018,8 @@ pub fn migratePackages(lockfile: *Lockfile, manager: *PackageManager, allocator:
         var index = IndexMap{  };
         _ = &index;
         _ = try index.ensureTotalCapacity(allocator, @as(u32, @intCast(entry_count)));
-        const entry_package_ids = bun.handleOom((blk_u_9: {
-        break :blk_u_9 allocator.alloc(PackageID, entry_count);
+        const entry_package_ids = bun.handleOom((blk_u_10: {
+        break :blk_u_10 allocator.alloc(PackageID, entry_count);
 
 }));
         _ = @memset(entry_package_ids, invalid_package_id);

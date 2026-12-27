@@ -3216,3 +3216,7 @@
 
 ## Wave 139 — `test/aot/` Harvest Batch 9 (+28 PASS, `PASS = 2,154`)
 - Sequential 80-file `<6KB` `test/aot/` probe yielded 28 real PASSes (`PASS = 2,154 / 4,833` = 44.57%, `FROZEN_WEBKIT = 1,694`, 143 total `test/aot/` PASSes harvested, 0 crashes).
+
+## Wave 140 — `FAIL=192` Targeted Fixes (`PASS = 2,155`, `FAIL = 191`)
+- Fixed `JS*SinkConstructor` missing `prototype` + subclassing (`LazyClassStructure::Initializer::setConstructor` already sets `prototype.constructor`, so only `constructor.prototype` is added in `initializeProperties`), flipping `arraybuffersink.test.ts` to 16/0 PASS.
+- Fixed `npm_lock.cp` `StringBuilder` `count`/`allocate`/`clamp` across all 10 call sites, eliminating the `migrate.test.ts` panic.

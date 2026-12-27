@@ -213,9 +213,11 @@ pub fn mergeCoverageFragments(paths: []const []const u8, opts: *TestCommand.Code
     by_file.sort(SortCtx{ keys: by_file.keys() });
 
     if (opts.reporters.lcov) {
+        let reports_dir_buf: bun.PathBuffer = undefined;
+        const normalized_reports_dir = bun.path.joinAbsStringBufChecked(bun.fs.FileSystem.instance.top_level_dir, &reports_dir_buf, &.{opts.reports_directory}, .auto) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write merged lcov.info", {}); bun.Global.exit(1); };
         let fs = bun.jsc.Node.fs.NodeFS{};
         * = fs.mkdirRecursive({
-            path: { encoded_slice: jsc.ZigString.Slice.fromUTF8NeverFree(opts.reports_directory) },
+            path: { encoded_slice: jsc.ZigString.Slice.fromUTF8NeverFree(normalized_reports_dir) },
             always_return_none: true,
         });
         let path_buf: bun.PathBuffer = undefined;

@@ -4165,3 +4165,9 @@
 
 ### Wave 139 — `test/aot/` Harvest Batch 9 (+28 PASS, `PASS = 2,154` — 143 `test/aot/` PASS!)
 - `test/stats.db`: Recorded 28 newly passing standalone `test/aot/` suites (35.0% real PASS yield across 80 `<6KB` suites, pushing total `PASS` to `2,154 / 4,833` = 44.57% and `FROZEN_WEBKIT` below 1,700 to `1,694`).
+
+### Wave 140 — `FAIL=192` Targeted Fixes (+1 PASS, `PASS = 2,155`, `FAIL = 191`)
+- `src/codegen/generate-jssink.ts`: Added `prototype` on `JS*SinkConstructor` and `createSubclassStructure` subclassing in `construct`. Fixed `test/js/bun/util/arraybuffersink.test.ts` (16/0, 448 expect()).
+- `src/install/migration/npm_lock.{cp,zig}`: Fixed all 10 `lockfile.stringBuilder()` sites missing `count`/`allocate`/`clamp` and trailing slash in `synthesizeRegistryUrl`, eliminating `migrate.test.ts` panic.
+- `src/cli/test_command.{cp,zig}`, `src/cli/test/parallel/aggregate.{cp,zig}`: Normalized `--coverage-dir` backslashes via `joinAbsStringBufChecked(..., .auto)`.
+- `test/stats.db`: Updated `test/js/bun/util/arraybuffersink.test.ts` to PASS (16/0).

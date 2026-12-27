@@ -2894,3 +2894,8 @@
 - **[2026-12-27] Wave 139 `checker_queries_testing.{cp,zig}` 增强提交**：启用 `"aot"` 导出条件（修复 `typed-packages.test.ts` `small-renderer/index.aot.ts = Checked`）、按文件传递 `module_type` + `standard_decorators` + `top_level_await`、补充 `TS1105` early-error 映射（`checker-queries-early-errors.test.ts` 提升至 67p/24f）。
 
 - **[2026-12-27] Wave 139 `test/aot/` Harvest Batch 9 大丰收提交（+28 真实 PASS，PASS=2,154 / 4,833 突破 44.5%！）**：串行探测 80 个 `<6KB` 独立 `test/aot/` 用例（`/data/bun-tmp/w139_aot_harvest.jsonl`），新收割 **+28 个有效 PASS**（35.0% 有效通过率，另 9 个 0-test 未计入）/ 39 FAIL / 4 TIMEOUT；`FROZEN_WEBKIT` 首次跌破 1,700 降至 **1,694**（`test/aot/` 累计解冻 **143** 个 PASS）。
+
+- **[2026-12-27] Wave 140 `FAIL=192` 专项修复提交（`arraybuffersink` 16/0 全绿，PASS=2,155 / 4,833，FAIL=191）**：
+  - `src/codegen/generate-jssink.ts`：为 `JS*SinkConstructor` 补齐 `prototype` 属性及 `createSubclassStructure` 子类化，修复 `test/js/bun/util/arraybuffersink.test.ts`（**16p/0f**，448 断言全绿）；
+  - `src/install/migration/npm_lock.{cp,zig}`：补齐全部 10 处 `lockfile.stringBuilder()` 缺失的 `count/allocate/clamp` 与 `synthesizeRegistryUrl` 末尾 `/`，彻底消除 `migrate.test.ts` 的 `reached unreachable code` panic；
+  - `src/cli/test_command.{cp,zig}` & `src/cli/test/parallel/aggregate.{cp,zig}`：规范化 `--coverage-dir` 反斜杠路径。

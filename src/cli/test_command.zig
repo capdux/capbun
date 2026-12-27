@@ -1673,9 +1673,16 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             if (comptime (!reporters.lcov)) {
                 break :brk .{ .{}, .{}, .{} };
             }
+            var reports_dir_buf: bun.PathBuffer = undefined;
+            _ = &reports_dir_buf;
+            const normalized_reports_dir = ((bun.path.joinAbsStringBufChecked(relative_dir, (&reports_dir_buf), (&.{ opts.reports_directory }), .auto)) orelse (err_blk: {
+            _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", .{});
+            break :err_blk Global.exit(1);
+
+}));
             var fs = bun.jsc.Node.fs.NodeFS{  };
             _ = &fs;
-            _ = fs.mkdirRecursive(.{ .path = bun.jsc.Node.PathLike{ .encoded_slice = jsc.ZigString.Slice.fromUTF8NeverFree(opts.reports_directory) }, .always_return_none = true });
+            _ = fs.mkdirRecursive(.{ .path = bun.jsc.Node.PathLike{ .encoded_slice = jsc.ZigString.Slice.fromUTF8NeverFree(normalized_reports_dir) }, .always_return_none = true });
             var base64_bytes: [8]u8 = undefined;
             _ = &base64_bytes;
             var shortname_buf: [512]u8 = undefined;
