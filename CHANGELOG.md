@@ -4119,3 +4119,7 @@
 
 ### Wave 132 — `test/aot/resolver/` Harvest (+6 PASS, `PASS = 2,045`)
 - `test/stats.db`: Recorded 6 newly passing `test/aot/resolver/` suites (`exports-patterns`, `extension-order`, `file-name-case`, `main-fields`, `malformed-manifests`, `symlinks`).
+
+### Wave 132 — AOT Batch 7 (RegExp / `this` / `class` / Function Expressions / `try...finally`)
+- `src/aot/emit/wire_records.{cp,zig}`: Added `OPCODE_NEW_REG_EXP = 24`, `OPCODE_TO_THIS = 85`, `FUNCTION_FLAG_HAS_THIS = 1 << 4` (set in `FunctionWireRecord.plain`).
+- `src/aot/emit/ast_lower.{cp,zig}`: Implemented RegExp literals `/pattern/flags`, `this` binding via entry param 0 + `CallDirect` `this` arg, anonymous/named `function` expressions & object method shorthand `{ m(x) {} }`, basic `class` declarations/expressions (`constructor`, instance & static methods, `new`, `instanceof`), and `try/catch/finally` + `try/finally`. Verified end-to-end: `re: A:1;B:2;C:3; true true / cls: 15 3 7 7 true / fin: ok caught 3:err`, `EXEC_RC=0` (clean stderr).

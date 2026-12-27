@@ -2868,3 +2868,5 @@
   - `src/aot/emit/ast_lower.{cp,zig}`：补齐 `classifyNameClass()` 的 `Index(1)`/`CanonicalNumericString(2)`，并限定 `emitGlobalThis()` 仅在入口块 `cur_block == 0` 缓存以消除 `kind=59` SSA 支配错误。
 
 - **[2026-12-27] Wave 132 `test/aot/resolver/` 收割提交（+6 真实 PASS，PASS=2,045 / 4,833）**：全量串行探测 `test/aot/resolver/` 与 `test/aot/loader/`（26 文件），收割 **+6 个 FULL PASS**（`exports-patterns`/`extension-order`/`file-name-case`/`main-fields`/`malformed-manifests`/`symlinks`，共 24 断言全绿），另有 10 个 Near-PASS（`fail<=2`）已派发 `W133 Polish CodeResolver Near-PASS` 定点收尾。`FROZEN_WEBKIT` 降至 1,803（`test/aot/` 累计解冻 34 个 PASS）。
+
+- **[2026-12-27] Wave 132 AOT Batch 7 验收提交（RegExp/`this`/`class`/匿名函数/`try...finally` 全绿，EXEC_RC=0）**：`src/aot/emit/wire_records.{cp,zig}` 新增 `OPCODE_NEW_REG_EXP=24`、`OPCODE_TO_THIS=85`、`FUNCTION_FLAG_HAS_THIS=1<<4`；`src/aot/emit/ast_lower.{cp,zig}` 实现正则字面量 `/pattern/flags`、`this` 入口参数绑定、匿名/具名 `function` 表达式、对象方法简写 `{ m(x) {} }`、基础 `class` 声明/表达式（`constructor`/实例/静态方法/`instanceof`）与 `try/catch/finally`；实测输出 `re: A:1;B:2;C:3; true true / cls: 15 3 7 7 true / fin: ok caught 3:err`，`EXEC_RC=0`（ASan clean，无 stderr 杂讯）。

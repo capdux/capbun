@@ -3175,3 +3175,7 @@
 
 ## Wave 132 — `test/aot/resolver/` & `loader/` Harvest
 - Full sequential scan of 26 `resolver/` & `loader/` suites yielded 6 immediate PASSes (`PASS = 2,045`) + 10 near-PASS suites (`1 <= fail <= 2`, including `exports-conditions` 8p/1f, `self-reference-and-node-path` 7p/1f, `tsconfig-paths` 8p/2f) with 0 crashes.
+
+## Wave 132 — AOT Batch 7 (RegExp / `this` / `class` / Function Expressions / `try...finally`)
+- Verified `Opcode::NewRegExp = 24`, `RegExpFlags` bitmask (`dgimsuvy`), and `FunctionFlags::HAS_THIS = 1 << 4` from `aot_schema_builtins.rs` / `aot_schema.rs` / `entry_parameters.cp`.
+- End-to-end AOT compilation & execution succeeded with `EXEC_RC=0`, ASan clean, and clean stderr (`re: A:1;B:2;C:3; true true / cls: 15 3 7 7 true / fin: ok caught 3:err`). Noted next high-value feature for Batch 8: module-level closure variable capture (`let`/`const` referenced from inner functions/methods).
