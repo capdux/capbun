@@ -723,6 +723,14 @@ export namespace JSC {
        */
       endColumn: number;
       /**
+       * Identifier of the execution context where the script was parsed.
+       */
+      executionContextId?: Runtime.ExecutionContextId | undefined;
+      /**
+       * The type of script parsed.
+       */
+      scriptType?: "program" | "module" | undefined;
+      /**
        * Determines whether this script is a user extension script.
        */
       isContentScript?: boolean | undefined;

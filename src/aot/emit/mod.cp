@@ -5,12 +5,21 @@ import functions_mod from "./functions.cp";
 import layout from "./layout.cp";
 import positions from "./positions.cp";
 import tables from "./tables.cp";
+import wire_records from "./wire_records.cp";
 
 pub const ExternalBodies = external_bodies.ExternalBodies;
 pub const ExternalFunctionBodies = external_bodies.ExternalFunctionBodies;
 pub const sourcePositions = positions.sourcePositions;
 pub const LinkedFunctions = tables.LinkedFunctions;
 pub const ProgramTables = tables.ProgramTables;
+pub const TypeRecord = wire_records.TypeRecord;
+pub const ClassPartRecord = wire_records.ClassPartRecord;
+pub const DeclaredTypeRecord = wire_records.DeclaredTypeRecord;
+pub const ModuleRecord = wire_records.ModuleRecord;
+pub const FunctionWireRecord = wire_records.FunctionWireRecord;
+pub const EntryRecord = wire_records.EntryRecord;
+pub const writeWellKnownTypes = wire_records.writeWellKnownTypes;
+pub const WELL_KNOWN_TYPE_COUNT = wire_records.WELL_KNOWN_TYPE_COUNT;
 
 pub err EmitErr {
     ProgramTooLarge,

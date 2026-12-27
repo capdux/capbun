@@ -683,13 +683,9 @@ pub struct _RealFSLimit {
                     existing.need_stat = existing.need_stat ||
                         found_kind == null ||
                         existing.cache.kind != found_kind;
-                    // TODO: is it right?
-                    if (existing.cache.kind != found_kind) {
-                        // if found_kind is null, we have set need_stat above, so we
-                        // store an arbitrary kind
-                        const resolved_kind: Entry.Kind = found_kind ?? .file;
-                    existing.cache.kind = resolved_kind;
-
+                    if (fk := found_kind) {
+                        // Known regular file or directory: never a symlink.
+                        existing.cache.kind = fk;
                         existing.cache.symlink = PathString.empty;
                     }
                     existing_entry = existing;

@@ -1,0 +1,218 @@
+// Typed AOT wire record builders matching JSC AOTWire.h / aot_schema.rs.
+// Sizes:
+//   Types         = 72B  (18 words)
+//   ClassParts    = 12B  (3 words)
+//   DeclaredTypes = 12B  (3 words)
+//   Modules       = 148B (37 words)
+//   Functions     = 120B (30 words)
+//   Entries       = 12B  (3 words)
+
+import tables from "./tables.cp";
+
+pub const NONE: u32 = 0xFFFF_FFFF;
+
+pub const MODULE_KIND_SOURCE_TEXT: u32 = 0;
+pub const FUNCTION_KIND_MODULE: u32 = 8;
+pub const FUNCTION_ROLE_SOURCE: u32 = 0;
+
+pub const PRIMITIVE_UNDEFINED: u32 = 1 << 0;
+pub const PRIMITIVE_NULL: u32 = 1 << 1;
+pub const PRIMITIVE_BOOLEAN: u32 = (1 << 2) | (1 << 3);
+pub const PRIMITIVE_NULLISH: u32 = PRIMITIVE_UNDEFINED | PRIMITIVE_NULL;
+pub const PRIMITIVE_NUMBER: u32 = 1 << 4;
+pub const PRIMITIVE_STRING: u32 = 1 << 5;
+pub const PRIMITIVE_SYMBOL: u32 = 1 << 6;
+pub const PRIMITIVE_BIG_INT: u32 = 1 << 7;
+pub const PRIMITIVE_ABSENT: u32 = 1 << 8;
+pub const PRIMITIVE_OBSERVABLE: u32 = 0xFF;
+pub const PRIMITIVE_ALL: u32 = 0x1FF;
+
+pub const TYPE_FLAG_HAS_INTEGERS: u32 = 1 << 0;
+pub const TYPE_FLAG_ANY_OBJECT: u32 = 1 << 1;
+pub const TYPE_FLAG_ANY_FUNCTION: u32 = 1 << 2;
+pub const TYPE_FLAG_ANY_OBJ_OR_FN: u32 = TYPE_FLAG_ANY_OBJECT | TYPE_FLAG_ANY_FUNCTION;
+
+pub const BUILTIN_CLASS_ARRAY: u32 = 8;
+
+pub const WELL_KNOWN_TYPE_COUNT: usize = 17;
+pub const TYPE_UNDEFINED: u32 = 1;
+pub const TYPE_ANYTHING: u32 = 13;
+pub const TYPE_ARRAY: u32 = 15;
+
+pub const BLOCK_ROLE_ORDINARY: u32 = 0;
+pub const BLOCK_FREQUENCY_NORMAL: u32 = 0;
+pub const OPCODE_UNDEFINED: u32 = 0;
+pub const TERMINATOR_RETURN: u32 = 4;
+
+pub const TYPE_WORDS: usize = 18;
+pub const CLASS_PART_WORDS: usize = 3;
+pub const DECLARED_TYPE_WORDS: usize = 3;
+pub const MODULE_WORDS: usize = 37;
+pub const FUNCTION_WORDS: usize = 30;
+pub const ENTRY_WORDS: usize = 3;
+pub const MINIMAL_BODY_CODE_WORDS: usize = 12;
+
+pub struct TypeRecord {
+    words: [18]u32,
+
+    static fn init(
+        primitives: u32,
+        flags: u32,
+        min_u64: u64,
+        max_u64: u64,
+        classes_first: u32,
+        classes_count: u32,
+    ): TypeRecord {
+        let w: [18]u32 = @splat(@as(u32, 0));
+        w[0] = primitives;
+        w[1] = flags;
+        w[2] = NONE;
+        w[3] = NONE;
+        w[4] = @as(u32, @truncate(min_u64));
+        w[5] = @as(u32, @truncate(min_u64 >> 32));
+        w[6] = @as(u32, @truncate(max_u64));
+        w[7] = @as(u32, @truncate(max_u64 >> 32));
+        w[12] = classes_first;
+        w[13] = classes_count;
+        return TypeRecord{ words: w };
+    }
+}
+
+pub struct ClassPartRecord {
+    words: [3]u32,
+
+    static fn init(builtin_class: u32, contents_first: u32, contents_count: u32): ClassPartRecord {
+        let w: [3]u32 = [ builtin_class, contents_first, contents_count ];
+        return ClassPartRecord{ words: w };
+    }
+}
+
+pub struct DeclaredTypeRecord {
+    words: [3]u32,
+
+    static fn init(ty: u32, site: u32, flags: u32): DeclaredTypeRecord {
+        let w: [3]u32 = [ ty, site, flags ];
+        return DeclaredTypeRecord{ words: w };
+    }
+
+    static fn untyped(): DeclaredTypeRecord {
+        return DeclaredTypeRecord.init(TYPE_ANYTHING, NONE, 0);
+    }
+}
+
+pub struct ModuleRecord {
+    words: [37]u32,
+
+    static fn sourceText(
+        path_string_id: u32,
+        display_path_string_id: u32,
+        body_fn: u32,
+        line_starts_first: u32,
+        line_starts_count: u32,
+    ): ModuleRecord {
+        let w: [37]u32 = @splat(@as(u32, 0));
+        w[0] = path_string_id;
+        w[1] = display_path_string_id;
+        w[2] = MODULE_KIND_SOURCE_TEXT;
+        w[7] = NONE;  // typeAttribute (byte 28)
+        w[8] = NONE;  // runtimeModule (byte 32)
+        w[9] = NONE;  // referrer (byte 36)
+        w[10] = body_fn; // body (byte 40)
+        w[11] = NONE; // exportsVariable (byte 44)
+        w[12] = NONE; // data (byte 48)
+        w[27] = line_starts_first; // positions.line_starts.first (byte 108)
+        w[28] = line_starts_count; // positions.line_starts.count (byte 112)
+        return ModuleRecord{ words: w };
+    }
+}
+
+pub struct FunctionWireRecord {
+    words: [30]u32,
+
+    static fn moduleBody(
+        module_index: u32,
+        results_first: u32,
+        results_count: u32,
+        code_start: u32,
+        code_count: u32,
+        block_count: u32,
+        value_count: u32,
+    ): FunctionWireRecord {
+        let w: [30]u32 = @splat(@as(u32, 0));
+        w[0] = NONE;                 // name (byte 0)
+        w[1] = module_index;         // module (byte 4)
+        w[5] = FUNCTION_KIND_MODULE; // kind (byte 20)
+        w[6] = FUNCTION_ROLE_SOURCE; // role (byte 24)
+        w[10] = NONE;                // enclosingRuntimeFunction (byte 40)
+        w[13] = TYPE_ANYTHING;       // thisType.ty (byte 52, non-optional TypeId)
+        w[14] = NONE;                // thisType.site (byte 56)
+        w[15] = 0;                   // thisType.flags (byte 60)
+        w[18] = results_first;       // results.first (byte 72)
+        w[19] = results_count;       // results.count (byte 76)
+        w[20] = code_start;          // body.code.start (byte 80)
+        w[21] = code_count;          // body.code.count (byte 84)
+        w[22] = block_count;         // body.blockCount (byte 88)
+        w[23] = value_count;         // body.valueCount (byte 92)
+        return FunctionWireRecord{ words: w };
+    }
+}
+
+pub struct EntryRecord {
+    words: [3]u32,
+
+    static fn init(module_index: u32, host_reads_first: u32, host_reads_count: u32): EntryRecord {
+        let w: [3]u32 = [ module_index, host_reads_first, host_reads_count ];
+        return EntryRecord{ words: w };
+    }
+}
+
+pub fn writeWellKnownTypes(sections: *tables.SectionWriter)! {
+    const i32_min: u64 = (@as(u64, 0xFFFF_FFFF) << 32) | 0x8000_0000;
+    const types: [17]TypeRecord = [
+        TypeRecord.init(0, 0, 0, 0, 0, 0),
+        TypeRecord.init(PRIMITIVE_UNDEFINED, 0, 0, 0, 0, 0),
+        TypeRecord.init(PRIMITIVE_NULL, 0, 0, 0, 0, 0),
+        TypeRecord.init(PRIMITIVE_NULLISH, 0, 0, 0, 0, 0),
+        TypeRecord.init(PRIMITIVE_BOOLEAN, 0, 0, 0, 0, 0),
+        TypeRecord.init(PRIMITIVE_NUMBER, 0, 0, 0, 0, 0),
+        TypeRecord.init(0, TYPE_FLAG_HAS_INTEGERS, i32_min, 0x7FFF_FFFF, 0, 0),
+        TypeRecord.init(0, TYPE_FLAG_HAS_INTEGERS, 0, 0xFFFF_FFFF, 0, 0),
+        TypeRecord.init(PRIMITIVE_STRING, 0, 0, 0, 0, 0),
+        TypeRecord.init(PRIMITIVE_SYMBOL, 0, 0, 0, 0, 0),
+        TypeRecord.init(PRIMITIVE_BIG_INT, 0, 0, 0, 0, 0),
+        TypeRecord.init(0, TYPE_FLAG_ANY_OBJECT, 0, 0, 0, 0),
+        TypeRecord.init(0, TYPE_FLAG_ANY_FUNCTION, 0, 0, 0, 0),
+        TypeRecord.init(PRIMITIVE_OBSERVABLE, TYPE_FLAG_ANY_OBJ_OR_FN, 0, 0, 0, 0),
+        TypeRecord.init(PRIMITIVE_ABSENT, 0, 0, 0, 0, 0),
+        TypeRecord.init(0, 0, 0, 0, 0, 1),
+        TypeRecord.init(PRIMITIVE_ALL, TYPE_FLAG_ANY_OBJ_OR_FN, 0, 0, 0, 0),
+    ];
+    for (rec of types) {
+        sections.pushRecords(.Types, rec.words[0..TYPE_WORDS], 1)?;
+    }
+    const array_part = ClassPartRecord.init(BUILTIN_CLASS_ARRAY, 1, 1);
+    sections.pushRecords(.ClassParts, array_part.words[0..CLASS_PART_WORDS], 1)?;
+}
+
+pub fn writeMinimalUndefinedBody(sections: *tables.SectionWriter)! {
+    const code: [12]u32 = [
+        0, 1, BLOCK_ROLE_ORDINARY, NONE, 0, BLOCK_FREQUENCY_NORMAL,
+        OPCODE_UNDEFINED, NONE,
+        TERMINATOR_RETURN, NONE, 0, 0,
+    ];
+    sections.pushRecords(.Code, code[0..MINIMAL_BODY_CODE_WORDS], MINIMAL_BODY_CODE_WORDS)?;
+}
+
+pub fn writeU32LE(buf: []u8, offset: usize, value: u32) {
+    buf[offset] = @as(u8, @truncate(value));
+    buf[offset + 1] = @as(u8, @truncate(value >> 8));
+    buf[offset + 2] = @as(u8, @truncate(value >> 16));
+    buf[offset + 3] = @as(u8, @truncate(value >> 24));
+}
+
+pub fn writeWordsLE(buf: []u8, base_offset: usize, words: []const u32) {
+    let i: usize = 0;
+    while (i < words.len) : (i += 1) {
+        writeU32LE(buf, base_offset + i * 4, words[i]);
+    }
+}

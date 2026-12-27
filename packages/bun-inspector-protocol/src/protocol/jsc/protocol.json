@@ -1431,6 +1431,19 @@
               "description": "Length of the last line of the script."
             },
             {
+              "name": "executionContextId",
+              "$ref": "Runtime.ExecutionContextId",
+              "optional": true,
+              "description": "Identifier of the execution context where the script was parsed."
+            },
+            {
+              "name": "scriptType",
+              "type": "string",
+              "enum": ["program", "module"],
+              "optional": true,
+              "description": "The type of script parsed."
+            },
+            {
               "name": "isContentScript",
               "type": "boolean",
               "optional": true,

@@ -928,9 +928,9 @@ else => null,
                     _ = &mutex_guard;
                     existing.dir = self.dir;
                     existing.need_stat = ((existing.need_stat or (found_kind == null)) or (existing.cache.kind != found_kind));
-                    if ((existing.cache.kind != found_kind)) {
-                        const resolved_kind: Entry.Kind = ((found_kind) orelse (.file));
-                        existing.cache.kind = resolved_kind;
+                    if (found_kind) |fk| {
+                        _ = &fk;
+                        existing.cache.kind = fk;
                         existing.cache.symlink = PathString.empty;
                     }
                     existing_entry = existing;

@@ -54,6 +54,7 @@ pub const functions_mod = @import("./functions.zig");
 pub const layout = @import("./layout.zig");
 pub const positions = @import("./positions.zig");
 pub const tables = @import("./tables.zig");
+pub const wire_records = @import("./wire_records.zig");
 pub const EmitErr = error{
     ProgramTooLarge,
 };
@@ -139,6 +140,14 @@ pub const ExternalFunctionBodies = external_bodies.ExternalFunctionBodies;
 pub const sourcePositions = positions.sourcePositions;
 pub const LinkedFunctions = tables.LinkedFunctions;
 pub const ProgramTables = tables.ProgramTables;
+pub const TypeRecord = wire_records.TypeRecord;
+pub const ClassPartRecord = wire_records.ClassPartRecord;
+pub const DeclaredTypeRecord = wire_records.DeclaredTypeRecord;
+pub const ModuleRecord = wire_records.ModuleRecord;
+pub const FunctionWireRecord = wire_records.FunctionWireRecord;
+pub const EntryRecord = wire_records.EntryRecord;
+pub const writeWellKnownTypes = wire_records.writeWellKnownTypes;
+pub const WELL_KNOWN_TYPE_COUNT = wire_records.WELL_KNOWN_TYPE_COUNT;
 
 pub fn emitWithExternalBodies(allocator: std.mem.Allocator, program: *const ProgramTables, functions: FunctionsWithoutCode) !ProgramBytes {
     var __functions_moved = false; _ = &__functions_moved;

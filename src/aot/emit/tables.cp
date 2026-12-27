@@ -107,7 +107,7 @@ pub struct StringsOfTask {
 }
 
 pub struct FunctionRecord {
-    words: [8]u32,
+    words: [30]u32,
     body_code: std.array_list.Managed(u32),
 
     ~init() { _.body_code.deinit(); }

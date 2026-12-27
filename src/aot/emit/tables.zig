@@ -228,7 +228,7 @@ pub fn byteLen(self: StringsOfTask) usize {
 };
 
 pub const FunctionRecord = struct {
-    words: [8]u32,
+    words: [30]u32,
     body_code: std.array_list.Managed(u32),
     __cp_dropped: bool = false,
 

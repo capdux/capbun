@@ -2760,3 +2760,8 @@
 - **+1 完整 PASS**：`test/cli/run/as-node.test.ts`（**17 pass, 0 fail, 24 expect()**, 16.16s），`FAIL` 正式跌破 200（**199**）！
 - **AOT Phase 2D**：`src/aot/compile.{cp,zig}` 新增 `Build.runFrontEnd()` 完整串联 `load_stage` → `bind_stage` → `lower_stage` → `link_stage` 并替换两处空 `FrontEndOutput.init` stub。
 - **Resolver / Router / Clap / CLI**：`src/resolver/fs.{cp,zig}`、`src/runtime/api/filesystem_router.{cp,zig}`、`src/cli/Arguments.{cp,zig}`、`src/clap/clap.{cp,zig}`（`computed_max_spacing` 跳过无 help 文本的隐藏参数）。
+
+### 2026-12-27 15:49 | Wave 110：`bun-inspector-protocol` 1/0 全绿（`PASS = 2,005 / 4,833`, `FAIL = 198`）+ AOT `wire_records` + `toMatchObject` 修复
+- **+1 完整 PASS**：`test/cli/inspect/bun-inspector-protocol.test.ts`（**1 pass, 0 fail, 9 expect()**）；`filesystem_router.test.ts` 53p/5f → **54 pass, 4 fail**（`reload() stores neither...` 1.37s 通过）。
+- **核心修复**：`toMatchObject.cp` 改为先用 `replace=false` 校验（杜绝通过断言原地篡改 `received`）；`src/resolver/fs.cp` 在 `found_kind == null` 时保留 `existing.cache.symlink` 消除 14MB 泄漏。
+- **AOT Wire Upgrade**：新增 `src/aot/emit/wire_records.{cp,zig}`，升级 `tables.cp` `FunctionRecord.words` 为 `[30]u32` 并接入 `compile.cp:emitProgram`；AOT smoke 回归稳定 `image=524288B`。

@@ -3102,3 +3102,6 @@
 
 ### Wave 109 (2026-12-27): `as-node` 17/0 全绿（`FAIL` 跌破 200 → `199`）& AOT 4 阶段串联
 - **关键修复**：`Arguments.cp` 补齐 `--network-family-autoselection-attempt-timeout` 与 `--tls-keylog`；`clap.cp:500` 在 `computed_max_spacing` 中跳过 `desc_text.len == 0` 的隐藏参数以保持 `bun --help` 30 列对齐（`as-node.test.ts` 17/0 PASS）；`compile.cp` 新增 `Build.runFrontEnd()` 串联 `load/bind/lower/link` 4 阶段；`filesystem_router.cp`/`fs.cp` 改为就地刷新目录缓存并复用未变 symlink 目标。
+
+### Wave 110 (2026-12-27): `toMatchObject` 防篡改 + `bun-inspector-protocol` 全绿 + AOT `wire_records`
+- **关键修复**：`toMatchObject.cp` 先调用 `jestDeepMatch(..., false)` 避免 asymmetric matcher 原地修改通过的 `received` 对象；`src/resolver/fs.cp:686` 仅在 `found_kind != null` 时更新 `kind` 与清空 `symlink`（消除 14MB 泄漏）；`packages/bun-inspector-protocol` 补齐 `Debugger.scriptParsed` 的 `executionContextId` 与 `scriptType`；`src/aot/emit/wire_records.cp` 将已验证通过的 `AOTWire.h` 定长记录正式合入 `emit/` 并接入 `compile.cp:emitProgram`。
