@@ -146,7 +146,7 @@ const String = @import("bun").String;
 const sys = @import("bun").sys;
 const JSError = @import("bun").JSError;
 const analytics = @import("bun").analytics;
-const Method = @import("../../http_types/Method.zig").Method;
+pub const MethodMod = @import("../../http_types/Method.zig");
 const DataURL = @import("../../resolver/data_url.zig").DataURL;
 pub const FetchTaskletMod = @import("./fetch/FetchTasklet.zig");
 pub const fetch_compress_body = @import("./fetch/compress_body.zig");
@@ -346,6 +346,7 @@ const Blob = webcore.Blob;
 const Body = webcore.Body;
 const Request = webcore.Request;
 const Response = webcore.Response;
+const Method = MethodMod.Method;
 pub const FetchTasklet = FetchTaskletMod.FetchTasklet;
 const FetchSession = FetchSessionMod.FetchSession;
 const SessionHold = FetchSessionMod.SessionHold;
@@ -987,6 +988,17 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         _ = &headers;
         var method = Method.GET;
         _ = &method;
+        var custom_method: []const u8 = "";
+        _ = &custom_method;
+        defer {
+        {
+            if ((custom_method.len > 0)) {
+                {
+                    _ = default_allocator.free(custom_method);
+                }
+            }
+        }
+        }
         var args = CallFrame.ArgumentsSlice.init(vm, arguments.slice());
         _ = &args;
         var url = ZigURL{  };
@@ -1110,14 +1122,18 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         _ = &url_str;
         var __url_str_moved = false; _ = &__url_str_moved;
         defer if (!__url_str_moved) { __url_str_moved = true; const __T = @TypeOf(url_str); if (@typeInfo(__T) == .optional) { if (url_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { url_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = url_str; _drop_val.__cp_deinit(); } };
+        var has_url_str = false;
+        _ = &has_url_str;
         if (url_str_optional) |str| {
             _ = &str;
             url_str.val = str;
+            has_url_str = true;
         } else {
             if (request) |req| {
                 _ = &req;
                 _ = bun.handleOom(req.ensureURL());
                 url_str.val = req.url.dupeRef();
+                has_url_str = true;
             } else {
                 if (request_init_object) |req_init| {
                     _ = &req_init;
@@ -1125,6 +1141,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                         _ = &u;
                         if ((!u.isUndefined())) {
                             url_str.val = try String.fromJS(u, globalThis);
+                            has_url_str = true;
                         }
                     }
                 }
@@ -1132,6 +1149,11 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         }
         if (globalThis.hasException()) {
             return JSValue.zero;
+        }
+        if ((!has_url_str)) {
+            var err = globalThis.toTypeError(.INVALID_URL, "fetch() URL is invalid", .{});
+            _ = &err;
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
         }
         if (url_str.val.isEmpty()) {
             var err = globalThis.toTypeError(.INVALID_URL, fetch_error_blank_url, .{});
@@ -1202,13 +1224,42 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             _ = &opts;
             if (try opts.getTruthyComptime(globalThis, "method")) |m| {
                 _ = &m;
-                found_method = ((try Method.fromJS(globalThis, m)) orelse (Method.GET));
+                if (try Method.fromJS(globalThis, m)) |known| {
+                    _ = &known;
+                    found_method = known;
+                } else {
+                    if (m.isString()) {
+                        var method_str = try m.toBunString(globalThis);
+                        _ = &method_str;
+                        defer {
+                        _ = method_str.deref();
+                        }
+                        const utf8 = method_str.toUTF8(default_allocator);
+                        defer {
+                        _ = utf8.deinit();
+                        }
+                        if (MethodMod.isToken(utf8.slice())) {
+                            custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+                        }
+                        found_method = Method.GET;
+                    } else {
+                        found_method = Method.GET;
+                    }
+                }
             }
         }
         if ((found_method == null)) {
             if (request) |req| {
                 _ = &req;
                 found_method = req.method;
+                const req_cm = req.customMethod();
+                if ((!req_cm.isEmpty())) {
+                    const utf8 = req_cm.toUTF8(default_allocator);
+                    defer {
+                    _ = utf8.deinit();
+                    }
+                    custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+                }
             }
         }
         if ((found_method == null)) {
@@ -1216,7 +1267,28 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 _ = &req_init;
                 if (try req_init.getTruthyComptime(globalThis, "method")) |m| {
                     _ = &m;
-                    found_method = ((try Method.fromJS(globalThis, m)) orelse (Method.GET));
+                    if (try Method.fromJS(globalThis, m)) |known| {
+                        _ = &known;
+                        found_method = known;
+                    } else {
+                        if (m.isString()) {
+                            var method_str = try m.toBunString(globalThis);
+                            _ = &method_str;
+                            defer {
+                            _ = method_str.deref();
+                            }
+                            const utf8 = method_str.toUTF8(default_allocator);
+                            defer {
+                            _ = utf8.deinit();
+                            }
+                            if (MethodMod.isToken(utf8.slice())) {
+                                custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+                            }
+                            found_method = Method.GET;
+                        } else {
+                            found_method = Method.GET;
+                        }
+                    }
                 }
             }
         }
@@ -2081,7 +2153,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 return JSPromise.rejectedPromise(globalThis, e).toJS();
             }
         }
-        if (((((!allow_get_body) and (!method.hasRequestBody())) and body.hasBody()) and (!upgraded_connection))) {
+        if ((((((!allow_get_body) and (custom_method.len == 0)) and (!method.hasRequestBody())) and body.hasBody()) and (!upgraded_connection))) {
             var err = globalThis.toTypeError(.INVALID_ARG_VALUE, fetch_error_unexpected_body, .{});
             _ = &err;
             return JSPromise.rejectedPromise(globalThis, err).toJS();
@@ -2371,7 +2443,7 @@ _ = body.detach();
         }
         break :brk 0;
 };
-        if (FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .timeout_seconds = timeout_seconds, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .max_redirects = max_redirects, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path, .pool = (if (session_hold) |hold| hold.pool() else .{}), .bypass_pool = bypass_pool, .has_per_request_check_server_identity = has_per_request_check_server_identity, .fetch_session = session_hold }), promise)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+        if (FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .custom_method = custom_method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .timeout_seconds = timeout_seconds, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .max_redirects = max_redirects, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path, .pool = (if (session_hold) |hold| hold.pool() else .{}), .bypass_pool = bypass_pool, .has_per_request_check_server_identity = has_per_request_check_server_identity, .fetch_session = session_hold }), promise)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         if (Environment.isDebug) {
             if (body.store()) |store| {
                 _ = &store;
@@ -2390,6 +2462,7 @@ _ = body.detach();
         }
         proxy = null;
         url_proxy_buffer = "";
+        custom_method = "";
         signal = null;
         ssl_config = null;
         hostname = null;

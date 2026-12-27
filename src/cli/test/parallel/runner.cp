@@ -387,9 +387,8 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
         while (i < loaders.extensions.len) {
             defer i += 1;
             const ext = loaders.extensions[i];
-            const loader = loaders.loaders[i];
             argv.append(arena_alloc, "--loader")?;
-            argv.append(arena_alloc, printZ(arena_alloc, "{s}:{s}", .{ ext, @tagName(loader) })?)?;
+            argv.append(arena_alloc, printZ(arena_alloc, "{s}:{s}", .{ ext, @tagName(loaders.loaders[i]) })?)?;
         }
     }
     if (tsconfig := ctx.args.tsconfig_override) {
@@ -431,6 +430,25 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
     }
     if (ctx.runtime_options.experimental_http3_fetch) {
         argv.append(arena_alloc, "--experimental-http3-fetch")?;
+    }
+    if (ctx.runtime_options.cpu_prof.enabled) {
+        if (ctx.runtime_options.cpu_prof.json_format) {
+            argv.append(arena_alloc, "--cpu-prof")?;
+        }
+        if (ctx.runtime_options.cpu_prof.md_format) {
+            argv.append(arena_alloc, "--cpu-prof-md")?;
+        }
+        if (ctx.runtime_options.cpu_prof.name.len > 0) {
+            argv.append(arena_alloc, "--cpu-prof-name")?;
+            argv.append(arena_alloc, dupeZPtr(arena_alloc, ctx.runtime_options.cpu_prof.name)?)?;
+        }
+        if (ctx.runtime_options.cpu_prof.dir.len > 0) {
+            argv.append(arena_alloc, "--cpu-prof-dir")?;
+            argv.append(arena_alloc, dupeZPtr(arena_alloc, ctx.runtime_options.cpu_prof.dir)?)?;
+        }
+        if (ctx.runtime_options.cpu_prof.interval != 1000) {
+            argv.append(arena_alloc, printZ(arena_alloc, "--cpu-prof-interval={d}", .{ctx.runtime_options.cpu_prof.interval})?)?;
+        }
     }
     if (ctx.args.allow_addons == false) {
         argv.append(arena_alloc, "--no-addons")?;
@@ -495,6 +513,7 @@ pub fn runAsWorker(
         if (!loop.cmds.channel.hasPendingWrites() || loop.cmds.channel.done) break;
         vm.eventLoop().autoTick();
     }
+    TestCommand.flushCPUProfilerIfNeeded(vm);
     bun.Global.exit(0);
 }
 

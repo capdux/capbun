@@ -516,6 +516,10 @@ pub fn getSignal(client: *Request, globalThis: *jsc.JSGlobalObject) jsc.JSValue 
         }
 }
 
+pub fn customMethod(self: Request) bun.String {
+        return self.@"#custom_method";
+}
+
 pub fn getMethod(self: *Request, globalThis: *jsc.JSGlobalObject) jsc.JSValue {
         if ((!self.@"#custom_method".isEmpty())) {
             return (blk_catch_6: { break :blk_catch_6 ((self.@"#custom_method".toJS(globalThis)) catch |__ce_6| { _ = &__ce_6; return .js_undefined; }); });

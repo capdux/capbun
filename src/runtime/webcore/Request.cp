@@ -497,6 +497,10 @@ pub static fn getSignal(client: *Request, globalThis: *jsc.JSGlobalObject): jsc.
     }
 }
 
+pub fn customMethod(): bun.String {
+    return _.#custom_method;
+}
+
 pub fn getMethod(
     *_,
     globalThis: *jsc.JSGlobalObject,

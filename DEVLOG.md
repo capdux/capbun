@@ -3240,3 +3240,7 @@
 - `W142` (`w142_aot_harvest.jsonl`, 100/100 completed pre-restart) returned `PASS real=0, PASS zero=5, FAIL=16, TIMEOUT=79`, confirming the `<6KB` lightweight `test/aot/` pool is exhausted.
 - Recorded all reusable rules, pitfalls, and dead ends in `GEMINI.md` Section 12 (Item 20) and `PROGRESS.md` (old `PROGRESS.md` preserved as `PROGRESS_H2.md`).
 - Left Wave 144 Batch E uncommitted cleanly so the next session immediately builds and verifies those 14 `.cp`/`.zig` files first.
+
+## [2026-12-28] Wave 144 Batch E 验收（PASS=2,216, FAIL=185）
+- `bun test --cpu-prof*` 启停与 worker 转发通过 `cpu-prof.test.ts`（2/0）；自定义 HTTP 方法与 301/302/303/307/308 重定向通过 `fetch-redirect.test.ts`（82/0）；`not-iterable-messages.test.ts`（6/0）入库。
+- `fetch-args.test.ts` 剩余 13 项（119p/13f）主要为 `"Put"`/`"pOsT"`/`"Delete"` 未转大写、`CONNECT`/`TRACE`/`TRACK` 未做大小写无关拦截、未知方法无 body 误发 `Content-Length`。

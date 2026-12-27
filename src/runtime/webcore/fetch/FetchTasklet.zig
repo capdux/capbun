@@ -297,6 +297,7 @@ pub fn reject(self: *ProgressHolder) JSTerminated!void {
 
 pub const FetchTaskletOptions = struct {
     method: Method,
+    custom_method: []const u8 = "",
     headers: Headers,
     body: FetchHTTPRequestBody,
     disable_timeout: bool,
@@ -664,6 +665,7 @@ pub const FetchTasklet = struct {
     poll_ref: Async.KeepAlive = .{},
     body_size: http.HTTPClientResult.BodySize = .unknown,
     url_proxy_buffer: []const u8 = "",
+    custom_method: []const u8 = "",
     signal: ?*jsc.WebCore.AbortSignal = null,
     signal_pending_activity: bool = false,
     signals: http.Signals = .{},
@@ -682,7 +684,7 @@ pub const FetchTasklet = struct {
     tracker: jsc.Debugger.AsyncTaskTracker,
     ref_count: AtomicValue(u32) = AtomicValue(u32).init(1),
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.ticket = null; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.expected_request_body_len = null; self_ptr.streamed_request_bytes_written = 0; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.byte_stream_ptr = null; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.signal = null; self_ptr.signal_pending_activity = false; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.fetch_session = null; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.ticket = null; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.expected_request_body_len = null; self_ptr.streamed_request_bytes_written = 0; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.byte_stream_ptr = null; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.custom_method = ""; self_ptr.signal = null; self_ptr.signal_pending_activity = false; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.fetch_session = null; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
 
 pub fn ref(self: *FetchTasklet) void {
             const count = self.ref_count.fetchAdd(1, .monotonic);
@@ -745,6 +747,12 @@ pub fn clearData(self: *FetchTasklet, skip_jsc: bool) void {
                     _ = allocator.free(self.url_proxy_buffer);
                 }
                 self.url_proxy_buffer.len = 0;
+            }
+            if ((self.custom_method.len > 0)) {
+                {
+                    _ = allocator.free(self.custom_method);
+                }
+                self.custom_method = "";
             }
             if (self.hostname) |hostname| {
                 _ = &hostname;
@@ -1688,7 +1696,7 @@ pub fn get(allocator: Allocator, globalThis: *jsc.JSGlobalObject, fetch_options:
             fetch_tasklet.* = .{ .mutex = .{}, .scheduled_response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }, .response_buffer = MutableString{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }, .http = try (blk_u_5: {
             break :blk_u_5 allocator.create(HttpAsyncHTTP);
 
-}), .javascript_vm = jsc_vm, .request_body = fetch_options.body, .global_this = globalThis, .promise = promise, .request_headers = fetch_options.headers, .url_proxy_buffer = fetch_options.url_proxy_buffer, .signal = fetch_options.signal, .hostname = fetch_options.hostname, .tracker = jsc.Debugger.AsyncTaskTracker.init(jsc_vm), .check_server_identity = fetch_options.check_server_identity, .fetch_session = fetch_options.fetch_session, .reject_unauthorized = fetch_options.reject_unauthorized, .upgraded_connection = fetch_options.upgraded_connection };
+}), .javascript_vm = jsc_vm, .request_body = fetch_options.body, .global_this = globalThis, .promise = promise, .request_headers = fetch_options.headers, .url_proxy_buffer = fetch_options.url_proxy_buffer, .custom_method = fetch_options.custom_method, .signal = fetch_options.signal, .hostname = fetch_options.hostname, .tracker = jsc.Debugger.AsyncTaskTracker.init(jsc_vm), .check_server_identity = fetch_options.check_server_identity, .fetch_session = fetch_options.fetch_session, .reject_unauthorized = fetch_options.reject_unauthorized, .upgraded_connection = fetch_options.upgraded_connection };
             errdefer {
             if (fetch_tasklet.http) |h| {
                 _ = &h;
@@ -1743,6 +1751,8 @@ pub fn get(allocator: Allocator, globalThis: *jsc.JSGlobalObject, fetch_options:
             }
             (fetch_tasklet.http.?).* = HttpAsyncHTTP.init(default_allocator, fetch_options.method, url, fetch_options.headers.entries, fetch_options.headers.buf.slice(), (&fetch_tasklet.response_buffer), fetch_tasklet.request_body.slice(), HttpHTTPClientResult.Callback.New(*FetchTasklet, FetchTasklet.callback).init(fetch_tasklet), fetch_options.redirect_type, .{ .http_proxy = proxy, .proxy_headers = fetch_options.proxy_headers, .hostname = fetch_options.hostname, .signals = fetch_tasklet.signals, .unix_socket_path = fetch_options.unix_socket_path, .disable_timeout = fetch_options.disable_timeout, .timeout_seconds = fetch_options.timeout_seconds, .disable_keepalive = fetch_options.disable_keepalive, .disable_decompression = fetch_options.disable_decompression, .reject_unauthorized = fetch_options.reject_unauthorized, .verbose = fetch_options.verbose, .tls_props = fetch_options.ssl_config, .compress = fetch_options.compress, .pool = fetch_options.pool, .bypass_pool = fetch_options.bypass_pool });
             const isStream = (fetch_tasklet.request_body == .ReadableStream);
+            fetch_tasklet.http.?.custom_method = fetch_options.custom_method;
+            fetch_tasklet.http.?.client.custom_method = fetch_options.custom_method;
             if (fetch_options.has_per_request_check_server_identity) {
                 fetch_tasklet.http.?.client.flags.pool_bypass = .not_this_hop;
             }

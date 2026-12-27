@@ -91,6 +91,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const ChangedFilesFilter = @import("./test/ChangedFilesFilter.zig");
+pub const CPUProfiler = @import("../jsc/BunCPUProfiler.zig");
 pub const DotEnv = @import("../dotenv/env_loader.zig");
 pub const ParallelRunner = @import("./test/ParallelRunner.zig");
 pub const Scanner = @import("./test/Scanner.zig");
@@ -1964,6 +1965,9 @@ pub fn exec(ctx: Command.Context) !void {
                 if ((vm.transpiler.env.get("BUN_TEST_WORKER_JUNIT") != null)) {
                     ctx.test_options.reporters.junit = true;
                 }
+                if (ctx.runtime_options.cpu_prof.enabled) {
+                    _ = startCPUProfiler(vm, ctx.runtime_options.cpu_prof);
+                }
                 _ = try ParallelRunner.runAsWorker(reporter, vm, ctx);
             }
             _ = try vm.ensureDebugger(false);
@@ -2310,6 +2314,10 @@ else => {
                     _ = &rand;
                     _ = rand.shuffle(PathString, test_files);
                 }
+                const will_spawn_parallel_workers = ((ctx.test_options.parallel > 1) and (test_files.len > 1));
+                if ((ctx.runtime_options.cpu_prof.enabled and (!will_spawn_parallel_workers))) {
+                    _ = startCPUProfiler(vm, ctx.runtime_options.cpu_prof);
+                }
                 if ((ctx.test_options.parallel > 0)) {
                     ran_parallel = try ParallelRunner.runAsCoordinator(reporter, vm, test_files, ctx, (&coverage_options));
                 } else {
@@ -2522,8 +2530,24 @@ else => {
             if (shouldDrainEventLoop(reporter.jest.has_node_test)) {
                 _ = vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
             }
+            _ = flushCPUProfilerIfNeeded(vm);
             vm.is_shutting_down = true;
             _ = vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
+    }
+
+pub fn startCPUProfiler(vm: *jsc.VirtualMachine, cpu_prof_opts: anytype) void {
+            vm.cpu_profiler_config = CPUProfiler.CPUProfilerConfig{ .name = (if (@typeInfo(@TypeOf(cpu_prof_opts)) == .@"enum" or @typeInfo(@TypeOf(cpu_prof_opts)) == .@"union") @tagName(cpu_prof_opts) else if (@typeInfo(@TypeOf(cpu_prof_opts)) == .pointer and @typeInfo(@TypeOf(cpu_prof_opts)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(cpu_prof_opts)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(cpu_prof_opts)).pointer.child) == .@"union")) @tagName(cpu_prof_opts.*) else cpu_prof_opts.name), .dir = cpu_prof_opts.dir, .md_format = cpu_prof_opts.md_format, .json_format = cpu_prof_opts.json_format, .interval = cpu_prof_opts.interval };
+            _ = CPUProfiler.setSamplingInterval(cpu_prof_opts.interval);
+            _ = CPUProfiler.startCPUProfiler(vm.jsc_vm);
+            bun.analytics.Features.cpu_profile = (bun.analytics.Features.cpu_profile + 1);
+    }
+
+pub fn flushCPUProfilerIfNeeded(vm: *jsc.VirtualMachine) void {
+            if (vm.cpu_profiler_config) |config| {
+                _ = &config;
+                vm.cpu_profiler_config = null;
+                if (CPUProfiler.stopAndWriteProfile(vm.jsc_vm, config)) |_| {} else |e| { _ = &e; _ = Output.err(e, "Failed to write CPU profile", .{}); }
+            }
     }
 
 pub fn shouldDrainEventLoop(has_node_test: bool) bool {

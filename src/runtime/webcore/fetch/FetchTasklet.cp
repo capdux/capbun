@@ -73,6 +73,7 @@ struct ProgressHolder {
 
 pub struct FetchTaskletOptions {
     method: Method,
+    custom_method: []const u8 = "",
     headers: Headers,
     body: FetchHTTPRequestBody,
     disable_timeout: bool,
@@ -344,6 +345,7 @@ export class FetchTasklet {
     poll_ref: Async.KeepAlive = .{};
     body_size: http.HTTPClientResult.BodySize = .unknown;
     url_proxy_buffer: []const u8 = "";
+    custom_method: []const u8 = "";
     signal: (*jsc.WebCore.AbortSignal)? = null;
     signal_pending_activity: bool = false;
     signals: http.Signals = .{};
@@ -413,6 +415,10 @@ export class FetchTasklet {
         if (_.url_proxy_buffer.len > 0) {
             unsafe { allocator.free(_.url_proxy_buffer); }
             _.url_proxy_buffer.len = 0;
+        }
+        if (_.custom_method.len > 0) {
+            unsafe { allocator.free(_.custom_method); }
+            _.custom_method = "";
         }
         if (hostname := _.hostname) {
             unsafe { allocator.free(hostname); }
@@ -1392,6 +1398,7 @@ export class FetchTasklet {
             .promise = promise,
             .request_headers = fetch_options.headers,
             .url_proxy_buffer = fetch_options.url_proxy_buffer,
+            .custom_method = fetch_options.custom_method,
             .signal = fetch_options.signal,
             .hostname = fetch_options.hostname,
             .tracker = jsc.Debugger.AsyncTaskTracker.init(jsc_vm),
@@ -1468,6 +1475,8 @@ export class FetchTasklet {
             },
         );
         const isStream = fetch_tasklet.request_body == .ReadableStream;
+        fetch_tasklet.http.?.custom_method = fetch_options.custom_method;
+        fetch_tasklet.http.?.client.custom_method = fetch_options.custom_method;
         if (fetch_options.has_per_request_check_server_identity) {
             fetch_tasklet.http.?.client.flags.pool_bypass = .not_this_hop;
         }

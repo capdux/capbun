@@ -2010,6 +2010,9 @@ pub struct TestCommand {
             if (vm.transpiler.env.get("BUN_TEST_WORKER_JUNIT") != null) {
                 ctx.test_options.reporters.junit = true;
             }
+            if (ctx.runtime_options.cpu_prof.enabled) {
+                startCPUProfiler(vm, ctx.runtime_options.cpu_prof);
+            }
             // Worker mode: skip discovery; files arrive over stdin and
             // results go out over fd 3. Never returns.
             ParallelRunner.runAsWorker(reporter, vm, ctx)?;
@@ -2377,6 +2380,11 @@ pub struct TestCommand {
                 rand.shuffle(PathString, test_files);
             }
 
+            const will_spawn_parallel_workers = ctx.test_options.parallel > 1 && test_files.len > 1;
+            if (ctx.runtime_options.cpu_prof.enabled && !will_spawn_parallel_workers) {
+                startCPUProfiler(vm, ctx.runtime_options.cpu_prof);
+            }
+
             if (ctx.test_options.parallel > 0) {
                 ran_parallel = ParallelRunner.runAsCoordinator(reporter, vm, test_files, ctx, &coverage_options)?;
             } else {
@@ -2640,8 +2648,31 @@ pub struct TestCommand {
             vm.exit_handler.exit_code = 1;
         }
         if (shouldDrainEventLoop(reporter.jest.has_node_test)) vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
+        flushCPUProfilerIfNeeded(vm);
         vm.is_shutting_down = true;
         vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
+    }
+
+    static fn startCPUProfiler(vm: *jsc.VirtualMachine, cpu_prof_opts: auto) {
+        vm.cpu_profiler_config = CPUProfiler.CPUProfilerConfig{
+            name: cpu_prof_opts.name,
+            dir: cpu_prof_opts.dir,
+            md_format: cpu_prof_opts.md_format,
+            json_format: cpu_prof_opts.json_format,
+            interval: cpu_prof_opts.interval,
+        };
+        CPUProfiler.setSamplingInterval(cpu_prof_opts.interval);
+        CPUProfiler.startCPUProfiler(vm.jsc_vm);
+        bun.analytics.Features.cpu_profile += 1;
+    }
+
+    pub static fn flushCPUProfilerIfNeeded(vm: *jsc.VirtualMachine) {
+        if (config := vm.cpu_profiler_config) {
+            vm.cpu_profiler_config = null;
+            CPUProfiler.stopAndWriteProfile(vm.jsc_vm, config) catch e => {
+                Output.err(e, "Failed to write CPU profile", {});
+            };
+        }
     }
 
     static fn shouldDrainEventLoop(has_node_test: bool): bool {
@@ -2853,6 +2884,7 @@ pub fn @"export"() {
 }
 
 import ChangedFilesFilter from "./test/ChangedFilesFilter.zig";
+import CPUProfiler from "../jsc/BunCPUProfiler.cp";
 import DotEnv from "../dotenv/env_loader.zig";
 import ParallelRunner from "./test/ParallelRunner.zig";
 import Scanner from "./test/Scanner.zig";

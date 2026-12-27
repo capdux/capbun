@@ -186,6 +186,7 @@ request_body: HTTPClient.HTTPRequestBody = .{ .bytes = "" },
 allocator: std.mem.Allocator,
 request_header_buf: []const u8 = "",
 method: HTTPClient.Method = .GET,
+custom_method: []const u8 = "",
 url: bun.URL,
 http_proxy: ?bun.URL = null,
 real: ?*AsyncHTTP = null,
@@ -349,6 +350,7 @@ pub fn initSync(allocator: std.mem.Allocator, method: HTTPClient.Method, url: bu
 pub fn reset(self: *AsyncHTTP) !void {
         const aborted = self.client.aborted;
         self.client = try HTTPClient.init(self.allocator, self.method, self.client.url, self.client.header_entries, self.client.header_buf, aborted);
+        self.client.custom_method = self.custom_method;
         self.client.http_proxy = self.http_proxy;
         if (self.http_proxy) |proxy| {
             _ = &proxy;
@@ -447,6 +449,7 @@ pub fn onAsyncHTTPCallback(self: *AsyncHTTP, async_http: *AsyncHTTP, result: HTT
                 self.client.url = self.url;
                 self.client.connected_url = .{};
                 self.client.method = self.method;
+                self.client.custom_method = self.custom_method;
                 _ = self.client.deinit();
                 const threadlocal_http: *bun.http.ThreadlocalAsyncHTTP = @fieldParentPtr("async_http", async_http);
                 if (std.mem.indexOfScalar(*bun.http.ThreadlocalAsyncHTTP, bun.http.http_thread.in_flight.items(), threadlocal_http)) |idx| {

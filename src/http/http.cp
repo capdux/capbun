@@ -967,6 +967,7 @@ let single_packet_small_buffer: [16384]u8 = undefined;
 
 export @root @value struct HTTPClient {
     method: Method,
+    custom_method: []const u8 = "",
     header_entries: Headers.Entry.List,
     header_buf: string,
     url: bun.URL,
@@ -1083,7 +1084,7 @@ export @root @value struct HTTPClient {
     pub fn retriesOnClose(): bool {
         return !_.state.flags.is_redirect_pending &&
             _.allow_retry &&
-            _.method.isIdempotent() &&
+            (_.custom_method.len == 0 && _.method.isIdempotent()) &&
             _.state.original_request_body == .bytes &&
             _.state.response_stage != .body &&
             _.state.response_stage != .body_chunk;
@@ -1615,7 +1616,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 header_count += 1;
             }
 
-            if (body_len > 0 || _.method.hasRequestBody()) {
+            if (body_len > 0 || _.custom_method.len > 0 || _.method.hasRequestBody()) {
                 if (_.flags.is_streaming_request_body) {
                     if (te := original_transfer_encoding) {
                         if (_.flags.upgrade_state == .none) {
@@ -1642,7 +1643,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             }
 
             return picohttp.Request{
-                .method = @tagName(_.method),
+                .method = if (_.custom_method.len > 0) _.custom_method else @tagName(_.method),
                 .path = _.url.pathname,
                 .minor_version = 1,
                 .headers = request_headers_buf[0..header_count],
@@ -3234,7 +3235,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     const content_length = std.fmt.parseInt(usize, header.value, 10) catch {
                         return error.InvalidContentLength;
                     };
-                    if (_.method.hasBody()) {
+                    if (_.custom_method.len > 0 || _.method.hasBody()) {
                         if (_.state.content_length != null && _.state.content_length.? != content_length) {
                             return error.InvalidContentLength;
                         }
@@ -3471,11 +3472,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             // - internalResponse’s status is 301 or 302 and request’s method is `POST`
                             // - internalResponse’s status is 303 and request’s method is not `GET` or `HEAD`
                             // then:
-                            if (((status_code == 301 || status_code == 302) && _.method == .POST) ||
-                                (status_code == 303 && _.method != .GET && _.method != .HEAD))
+                            if (((status_code == 301 || status_code == 302) && _.custom_method.len == 0 && _.method == .POST) ||
+                                (status_code == 303 && (_.custom_method.len > 0 || (_.method != .GET && _.method != .HEAD))))
                             {
                                 // - Set request’s method to `GET` and request’s body to null.
                                 _.method = .GET;
+                                _.custom_method = "";
 
                                 // https://github.com/oven-sh/bun/issues/6053
                                 if (_.header_entries.len > 0) {
@@ -3549,7 +3551,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                                 }
                             }
                             _.state.flags.is_redirect_pending = true;
-                            if (_.method.hasRequestBody()) {
+                            if (_.custom_method.len > 0 || _.method.hasRequestBody()) {
                                 _.state.flags.resend_request_body_on_redirect = true;
                             }
                         },
@@ -3574,7 +3576,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 return ShouldContinue.continue_streaming;
             }
 
-            if (_.method.hasBody() && (content_length == null || content_length.? > 0 || _.state.transfer_encoding == .chunked || is_server_sent_events)) {
+            if ((_.custom_method.len > 0 || _.method.hasBody()) && (content_length == null || content_length.? > 0 || _.state.transfer_encoding == .chunked || is_server_sent_events)) {
                 if (_.state.flags.is_redirect_pending) {
                     _.state.flags.allow_keepalive = false;
                     return ShouldContinue.finished;

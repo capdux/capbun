@@ -2942,3 +2942,7 @@
 
 7. **用户**：`会话交接审计指令（1~4 条：暂停开发、审计 SESSION.md/SESSION_H.md、更新文档并 git commit && push、按 4.1~4.6 生成 PROGRESS.md 并将未记录规则/经验写入 GEMINI.md）`（2026-12-28 02:32 AEDT）
    - **主智能体回应**：已完成 `SESSION.md` 交互审计补录、归档旧版 `PROGRESS.md` → `PROGRESS_H2.md`、生成新版 `PROGRESS.md`（严格 4.1~4.6 结构）、向 `GEMINI.md` 固化第十二节第 20 条 (a)–(g)，并完成本次交接提交与 `git push origin main`。
+
+- **[2026-12-28 03:54 AEDT] Wave 144 Batch E 验收提交（+3 真实 PASS，PASS=2,216 / 4,833，FAIL=185）**：
+  - **用户指令**：读取 `PROGRESS.md` 4.4 先构建验收 Wave 144 Batch E，保持 2 路子智能体并行推进 AOT 4 阶段管线桥接与 FAIL/TIMEOUT 根因清零，严格回收防 OOM。
+  - **主智能体回应**：`TMPDIR=/data/bun-tmp BUN_TMPDIR=/data/bun-tmp BUN_ENABLE_AOT_CODEGEN=1 bun bd --version` 一次通过（`1.5.0-debug`，1m55s）；串行验收 4 套件：`cpu-prof.test.ts` **2/0 PASS**（10.8s）、`fetch-redirect.test.ts` **82/0 PASS**（14.9s）、`not-iterable-messages.test.ts` **6/0 PASS**（14.1s）、`fetch-args.test.ts` 119/13 FAIL（剩余 13 项集中为标准 HTTP 方法大小写规范化/禁用方法拦截/custom method Content-Length）。`test/stats.db` 已 `wal_checkpoint(TRUNCATE)` 并生成 `test/stats.md`；已提交推送。

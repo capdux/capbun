@@ -161,6 +161,7 @@ export @root @value struct AsyncHTTP {
     allocator: std.mem.Allocator,
     request_header_buf: string = "",
     method: HTTPClient.Method = .GET,
+    custom_method: []const u8 = "",
     url: bun.URL,
     http_proxy: bun.URL? = null,
     real: *AsyncHTTP? = null,
@@ -400,6 +401,7 @@ export @root @value struct AsyncHTTP {
     fn reset(*_): !void {
         const aborted = _.client.aborted;
         _.client = HTTPClient.init(_.allocator, _.method, _.client.url, _.client.header_entries, _.client.header_buf, aborted)?;
+        _.client.custom_method = _.custom_method;
         _.client.http_proxy = _.http_proxy;
 
         if (proxy := _.http_proxy) {
@@ -495,6 +497,7 @@ export @root @value struct AsyncHTTP {
                 _.client.url = _.url;
                 _.client.connected_url = .{};
                 _.client.method = _.method;
+                _.client.custom_method = _.custom_method;
                 _.client.deinit();
                 const threadlocal_http: *bun.http.ThreadlocalAsyncHTTP = @fieldParentPtr("async_http", async_http);
                 if (idx := std.mem.indexOfScalar(*bun.http.ThreadlocalAsyncHTTP, bun.http.http_thread.in_flight.items(), threadlocal_http)) {

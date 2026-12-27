@@ -15,7 +15,8 @@ const Blob = webcore.Blob;
 const Body = webcore.Body;
 const Request = webcore.Request;
 const Response = webcore.Response;
-import { Method } from "../../http_types/Method.zig";
+import * as MethodMod from "../../http_types/Method.cp";
+const Method = MethodMod.Method;
 import { DataURL } from "../../resolver/data_url.zig";
 import FetchTaskletMod from "./fetch/FetchTasklet.zig";
 pub const FetchTasklet = FetchTaskletMod.FetchTasklet;
@@ -745,6 +746,12 @@ fn fetchImpl(
 
     let headers: Headers? = null;
     let method = Method.GET;
+    let custom_method: []const u8 = "";
+    defer {
+        if (custom_method.len > 0) {
+            unsafe { default_allocator.free(custom_method); }
+        }
+    }
     let args = CallFrame.ArgumentsSlice.init(vm, arguments.slice());
 
     let url = ZigURL {};
@@ -822,20 +829,29 @@ fn fetchImpl(
     let request_init_object: JSValue? = if (request == null && url_str_optional == null && first_arg.isObject()) first_arg else null;
 
     let url_str = DerefGuard<String>{ val: String.empty };
+    let has_url_str = false;
     if (str := url_str_optional) {
         url_str.val = str;
+        has_url_str = true;
     } else if (req := request) {
         bun.handleOom(req.ensureURL());
         url_str.val = req.url.dupeRef();
+        has_url_str = true;
     } else if (req_init := request_init_object) {
         if (u := req_init.fastGet(globalThis, .url)?) {
             if (!u.isUndefined()) {
                 url_str.val = String.fromJS(u, globalThis)?;
+                has_url_str = true;
             }
         }
     }
 
     if (globalThis.hasException()) return JSValue.zero;
+
+    if (!has_url_str) {
+        let err = globalThis.toTypeError(.INVALID_URL, "fetch() URL is invalid", .{});
+        return JSPromise.rejectedPromise(globalThis, err).toJS();
+    }
 
     if (url_str.val.isEmpty()) {
         let err = globalThis.toTypeError(.INVALID_URL, fetch_error_blank_url, .{});
@@ -899,18 +915,50 @@ fn fetchImpl(
     let found_method: Method? = null;
     if (opts := options_object) {
         if (m := opts.getTruthyComptime(globalThis, "method")?) {
-            found_method = Method.fromJS(globalThis, m)? ?? Method.GET;
+            if (known := Method.fromJS(globalThis, m)?) {
+                found_method = known;
+            } else if (m.isString()) {
+                let method_str = m.toBunString(globalThis)?;
+                defer method_str.deref();
+                const utf8 = method_str.toUTF8(default_allocator);
+                defer utf8.deinit();
+                if (MethodMod.isToken(utf8.slice())) {
+                    custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+                }
+                found_method = Method.GET;
+            } else {
+                found_method = Method.GET;
+            }
         }
     }
     if (found_method == null) {
         if (req := request) {
             found_method = req.method;
+            const req_cm = req.customMethod();
+            if (!req_cm.isEmpty()) {
+                const utf8 = req_cm.toUTF8(default_allocator);
+                defer utf8.deinit();
+                custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+            }
         }
     }
     if (found_method == null) {
         if (req_init := request_init_object) {
             if (m := req_init.getTruthyComptime(globalThis, "method")?) {
-                found_method = Method.fromJS(globalThis, m)? ?? Method.GET;
+                if (known := Method.fromJS(globalThis, m)?) {
+                    found_method = known;
+                } else if (m.isString()) {
+                    let method_str = m.toBunString(globalThis)?;
+                    defer method_str.deref();
+                    const utf8 = method_str.toUTF8(default_allocator);
+                    defer utf8.deinit();
+                    if (MethodMod.isToken(utf8.slice())) {
+                        custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+                    }
+                    found_method = Method.GET;
+                } else {
+                    found_method = Method.GET;
+                }
             }
         }
     }
@@ -1604,7 +1652,7 @@ fn fetchImpl(
         }
     }
 
-    if (!allow_get_body && !method.hasRequestBody() && body.hasBody() && !upgraded_connection) {
+    if (!allow_get_body && custom_method.len == 0 && !method.hasRequestBody() && body.hasBody() && !upgraded_connection) {
         let err = globalThis.toTypeError(.INVALID_ARG_VALUE, fetch_error_unexpected_body, .{});
         return JSPromise.rejectedPromise(globalThis, err).toJS();
     }
@@ -1942,6 +1990,7 @@ fn fetchImpl(
         globalThis,
         &.{
             .method = method,
+            .custom_method = custom_method,
             .url = url,
             .headers = headers ?? Headers { .allocator = allocator },
             .body = http_body,
@@ -1993,6 +2042,7 @@ fn fetchImpl(
     }
     proxy = null;
     url_proxy_buffer = "";
+    custom_method = "";
     signal = null;
     ssl_config = null;
     hostname = null;

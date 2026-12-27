@@ -327,6 +327,7 @@ pub const RedirectUrlResult = struct {
 pub const HTTPClient = @This();
 
 method: Method,
+custom_method: []const u8 = "",
 header_entries: Headers.Entry.List,
 header_buf: []const u8,
 url: bun.URL,
@@ -454,7 +455,7 @@ pub fn isKeepAlivePossible(self: HTTPClient) bool {
 }
 
 pub fn retriesOnClose(self: HTTPClient) bool {
-        return ((((((!self.state.flags.is_redirect_pending) and self.allow_retry) and self.method.isIdempotent()) and (self.state.original_request_body == .bytes)) and (self.state.response_stage != .body)) and (self.state.response_stage != .body_chunk));
+        return ((((((!self.state.flags.is_redirect_pending) and self.allow_retry) and ((self.custom_method.len == 0) and self.method.isIdempotent())) and (self.state.original_request_body == .bytes)) and (self.state.response_stage != .body)) and (self.state.response_stage != .body_chunk));
 }
 
 pub fn hasConnectionToken(self: HTTPClient, value: []const u8, token: []const u8) bool {
@@ -1016,7 +1017,7 @@ pub fn buildRequest(self: *HTTPClient, body_len: usize) picohttp.Request {
             request_headers_buf[cp_cast_int(usize, header_count)] = accept_encoding_header;
             header_count = (header_count + 1);
         }
-        if (((body_len > 0) or self.method.hasRequestBody())) {
+        if ((((body_len > 0) or (self.custom_method.len > 0)) or self.method.hasRequestBody())) {
             if (self.flags.is_streaming_request_body) {
                 if (original_transfer_encoding) |te| {
                     _ = &te;
@@ -1041,7 +1042,7 @@ pub fn buildRequest(self: *HTTPClient, body_len: usize) picohttp.Request {
                 header_count = (header_count + 1);
             }
         }
-        return picohttp.Request{ .method = @tagName(if (comptime @typeInfo(@TypeOf(self.method)) == .pointer) self.method.* else self.method), .path = self.url.pathname, .minor_version = 1, .headers = request_headers_buf[0..header_count] };
+        return picohttp.Request{ .method = (if ((self.custom_method.len > 0)) self.custom_method else @tagName(if (comptime @typeInfo(@TypeOf(self.method)) == .pointer) self.method.* else self.method)), .path = self.url.pathname, .minor_version = 1, .headers = request_headers_buf[0..header_count] };
 }
 
 pub fn start(self: *HTTPClient, body: HTTPRequestBody, body_out_str: *MutableString) void {
@@ -2419,7 +2420,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                     }
                 }
                 const content_length = (blk_catch_27: { break :blk_catch_27 ((std.fmt.parseInt(usize, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), 10)) catch |__ce_27| { _ = &__ce_27; return error.InvalidContentLength; }); });
-                if (self.method.hasBody()) {
+                if (((self.custom_method.len > 0) or self.method.hasBody())) {
                     if (((self.state.content_length != null) and (self.state.content_length.? != content_length))) {
                         return error.InvalidContentLength;
                     }
@@ -2641,8 +2642,9 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                     self.prev_redirect = self.redirect;
                     self.redirect = resolved_redirect.owned_str;
                 }
-                if (((((status_code == 301) or (status_code == 302)) and (self.method == .POST)) or (((status_code == 303) and (self.method != .GET)) and (self.method != .HEAD)))) {
+                if ((((((status_code == 301) or (status_code == 302)) and (self.custom_method.len == 0)) and (self.method == .POST)) or ((status_code == 303) and ((self.custom_method.len > 0) or ((self.method != .GET) and (self.method != .HEAD)))))) {
                     self.method = .GET;
+                    self.custom_method = "";
                     if ((self.header_entries.len > 0)) {
                         const request_body_headers = (&.{ "Content-Encoding", "Content-Language", "Content-Location" });
                         var i: usize = 0;
@@ -2696,7 +2698,7 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                     }
                 }
                 self.state.flags.is_redirect_pending = true;
-                if (self.method.hasRequestBody()) {
+                if (((self.custom_method.len > 0) or self.method.hasRequestBody())) {
                     self.state.flags.resend_request_body_on_redirect = true;
                 }
 },
@@ -2723,7 +2725,7 @@ else => {
             self.state.flags.allow_keepalive = false;
             return ShouldContinue.continue_streaming;
         }
-        if ((self.method.hasBody() and ((((content_length == null) or (content_length.? > 0)) or (self.state.transfer_encoding == .chunked)) or is_server_sent_events))) {
+        if ((((self.custom_method.len > 0) or self.method.hasBody()) and ((((content_length == null) or (content_length.? > 0)) or (self.state.transfer_encoding == .chunked)) or is_server_sent_events))) {
             if (self.state.flags.is_redirect_pending) {
                 self.state.flags.allow_keepalive = false;
                 return ShouldContinue.finished;

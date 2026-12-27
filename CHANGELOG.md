@@ -4196,3 +4196,9 @@
 - Updated `GEMINI.md` Section 12 (Item 20 a–g) with session rules and pitfalls.
 - Audited `SESSION.md` with paired verbatim user <-> agent interaction records.
 - Note: Wave 144 Batch E (14 `.cp`/`.zig` files: `test_command`, `runner`, `Request`, `fetch`, `FetchTasklet`, `AsyncHTTP`, `http`) remains intentionally uncommitted pending `bun bd` verification in the next session.
+
+## [2026-12-28] Wave 144 Batch E (`cpu-prof` / `fetch-redirect` / `not-iterable-messages` +3 PASS)
+- `src/cli/test_command.{cp,zig}`、`src/cli/test/parallel/runner.{cp,zig}`
+- `src/runtime/webcore/Request.{cp,zig}`、`src/runtime/webcore/fetch.{cp,zig}`、`src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`
+- `src/http/AsyncHTTP.{cp,zig}`、`src/http/http.{cp,zig}`
+- `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`
