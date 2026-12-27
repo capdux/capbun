@@ -3198,3 +3198,6 @@
 
 ## Wave 136 — AOT Batch 9 (`class` get/set, `extends`/`super`, `for...in`, `export`)
 - Verified end-to-end on first try (`15 shelf shelf 1 12 ok:12 1 a1b2c3`, `EXEC_RC=0`, ASan clean, zero stderr noise).
+
+## Wave 136 — `test/aot/` Harvest Batch 7 (+19 PASS, `PASS = 2,097`)
+- Sequential 60-file `<6KB` `test/aot/` probe yielded 19 real PASSes (`PASS = 2,097 / 4,833` = 43.39%, `FROZEN_WEBKIT = 1,751`, 86 total `test/aot/` PASSes harvested, 0 crashes).

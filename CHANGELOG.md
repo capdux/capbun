@@ -4146,3 +4146,6 @@
 
 ### Wave 136 — AOT Batch 9 (`class` get/set, `extends`/`super`, `for...in`, `export`)
 - `src/aot/emit/ast_lower.{cp,zig}`: Implemented instance & static `get`/`set` accessors via `Object.defineProperty`, `class Sub extends Base` (`Object.setPrototypeOf` + `super(...)` + default derived constructor), `for (const k in obj)` via `Object.keys`, and top-level `export`/`import` handling. Verified end-to-end on first try: `15 shelf shelf 1 12 ok:12 1 a1b2c3`, `EXEC_RC=0`.
+
+### Wave 136 — `test/aot/` Harvest Batch 7 (+19 PASS, `PASS = 2,097`)
+- `test/stats.db`: Recorded 19 newly passing standalone `test/aot/` suites (31.7% real PASS yield across 60 `<6KB` suites, including `natives-find-what-tests-replace` 84/0).
