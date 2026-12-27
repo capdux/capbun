@@ -1515,7 +1515,7 @@ pub fn modKey(fs: *RealFS, path: []const u8) anyerror!ModKey {
 
 pub fn openDir(self: *RealFS, unsafe_dir_string: []const u8) !std.fs.Dir {
         _ = self;
-            const dirfd = (if (Environment.isWindows) bun.sys.openDirAtWindowsA(bun.invalid_fd, unsafe_dir_string, .{ .iterable = true, .no_follow = false, .read_only = true }) else bun.sys.openA(unsafe_dir_string, bun.O.DIRECTORY, 0));
+            const dirfd = (if (Environment.isWindows) bun.sys.openDirAtWindowsA(bun.invalid_fd, unsafe_dir_string, .{ .iterable = true, .no_follow = false, .read_only = true }) else bun.sys.openA(unsafe_dir_string, (bun.O.DIRECTORY | bun.O.CLOEXEC), 0));
             const fd = try dirfd.unwrap();
             return fd.stdDir();
     }

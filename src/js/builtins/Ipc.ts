@@ -166,6 +166,9 @@ export function serialize(message, handle, options) {
       new_message.key = handle.server._connectionKey;
       if (!options?.keepOpen) {
         handle.server._connections--;
+        if (handle.server._emitCloseIfDrained) {
+          handle.server._emitCloseIfDrained();
+        }
       }
     }
     const internal_handle = handle._handle;

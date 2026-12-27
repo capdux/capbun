@@ -780,7 +780,7 @@ pub const requires_file_descriptors = (switch (Environment.os) {
 .mac, .freebsd => true,
 else => false,
 });
-pub const watch_open_flags: i32 = (if (Environment.isMac) bun.c.O_EVTONLY else bun.O.RDONLY);
+pub const watch_open_flags: i32 = ((if (Environment.isMac) bun.c.O_EVTONLY else bun.O.RDONLY) | bun.O.CLOEXEC);
 pub const Event = WatchEvent;
 pub const Item = WatchItem;
 pub const ItemList = WatchList;

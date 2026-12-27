@@ -185,7 +185,7 @@ pub struct Fs {
             file_handle.seekTo(0)?;
         } else {
             if (FeatureFlags.store_file_descriptors && dirname_fd.isValid()) {
-                const fd_res = bun.sys.openatA(dirname_fd, std.fs.path.basename(path), bun.O.RDONLY, 0).unwrap() catch e => brk: {
+                const fd_res = bun.sys.openatA(dirname_fd, std.fs.path.basename(path), bun.O.RDONLY | bun.O.CLOEXEC, 0).unwrap() catch e => brk: {
                     if (e == error.ENOENT) {
                         const handle = bun.openFile(path, { mode: .read_only })?;
                         Output.prettyErrorln(

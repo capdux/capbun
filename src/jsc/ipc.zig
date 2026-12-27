@@ -890,11 +890,24 @@ pub fn closeSocketNextTick(self: *SendQueue, nextTick: bool) void {
             _ = jsc.VirtualMachine.get().enqueueTask(self.close_next_tick.?);
     }
 
+pub fn hasPendingHandle(self: *SendQueue) bool {
+            if ((self.waiting_for_ack != null)) {
+                return true;
+            }
+            for (self.queue.items) |item| {
+                _ = &item;
+                if ((item.handle != null)) {
+                    return true;
+                }
+            }
+            return false;
+    }
+
 pub fn _closeSocketTask(self: *SendQueue) void {
             _ = log("SendQueue#closeSocketTask", .{});
             _ = bun.assert((self.close_next_tick != null));
             self.close_next_tick = null;
-            if ((((self.waiting_for_ack != null) or (self.queue.items.len > 0)) or self.write_in_progress)) {
+            if (self.hasPendingHandle()) {
                 self.pending_close = true;
                 return;
             }
@@ -1203,8 +1216,8 @@ pub fn _windowsOnWriteComplete(write_req: *WindowsWrite, status: uv.ReturnCode) 
             _ = log("SendQueue#_windowsOnWriteComplete", .{});
             const write_len = write_req.write_slice.len;
             const q: *SendQueue = write_blk: {
-            var _g_req = DestroyGuard(WindowsWrite){ .ptr = (blk_u_9: {
-            break :blk_u_9 write_req;
+            var _g_req = DestroyGuard(WindowsWrite){ .ptr = (blk_u_10: {
+            break :blk_u_10 write_req;
 
 }) };
             _ = &_g_req;
@@ -1689,8 +1702,8 @@ pub fn handleIPCMessage(send_queue: *SendQueue, message: DecodedIPCMessage, glob
         if (comptime Environment.isDebug) {
             var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalThis };
             _ = &formatter;
-            var _g_fmt = DeinitGuard(jsc.ConsoleObject.Formatter){ .ptr = (blk_u_10: {
-            break :blk_u_10 (&formatter);
+            var _g_fmt = DeinitGuard(jsc.ConsoleObject.Formatter){ .ptr = (blk_u_11: {
+            break :blk_u_11 (&formatter);
 
 }) };
             _ = &_g_fmt;

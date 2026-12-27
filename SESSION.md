@@ -3032,3 +3032,9 @@
 - `src/jsc/PosixSignalHandle.cp:135`（`SIG_DFL` 重置防重入）+ `src/bun.cp:1691,1770`（接入 `Bun__willRestartProcess()`）+ `src/jsc/bindings/BunProcess.cpp:4976`（接入 `Bun__willSendSignalToSelf()`）。
 - `test/cli/watch/watch.test.ts` 全量 27 用例跑完（**10 pass / 16 fail / 1 skip, 72.30s**）；`test/js/node/fs/fs-oom.test.ts` 由 `TIMEOUT` 转为 **11 pass / 3 fail**。
 - 统计：`PASS=2229`（**+16**） / `TIMEOUT=141`（**-30**） / `FAIL=198` / `FROZEN_UNIMPLEMENTED=467` / `FROZEN_WEBKIT=1640` / `CRASH=0`。
+
+### Wave 161 (2026-12-28)
+- `test/js/web/fetch/blob-oom.test.ts`：确认 **21 pass / 0 fail**（含 4GiB `2^32`/`2^32+1` 边界测试），**PASS +1 → 2230**、**TIMEOUT -1 → 140**（累计 **-31**）。
+- 4 处 `O.CLOEXEC` 安全修复：`src/watcher/Watcher.cp:26`、`src/bun.cp:942`、`src/bundler/cache.cp:188`、`src/resolver/fs.cp:1441`（4 门禁全部 PASS，`0.955x`~`1.186x`）。
+- `src/jsc/ipc.cp:773-790`（`hasPendingHandle()`）+ `src/js/builtins/Ipc.ts:167-172`（`_emitCloseIfDrained()`）：`child_process_ipc_handle.test.ts` 由 **45/9 (37.3s)** 提升至 **46 pass / 8 fail (15.87s)**。
+- 统计：`PASS=2230`（**+17**） / `TIMEOUT=140`（**-31**） / `FAIL=198` / `FROZEN_UNIMPLEMENTED=467` / `FROZEN_WEBKIT=1640` / `CRASH=0`。

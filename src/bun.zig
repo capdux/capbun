@@ -1960,7 +1960,7 @@ pub fn rangeOfSliceInBuffer(slice: []const u8, buffer: []const u8) ?[2]u32 {
 }
 
 pub fn openFileZ(pathZ: [:0]const u8, open_flags: std.fs.File.OpenFlags) !std.fs.File {
-        var flags: i32 = 0;
+        var flags: i32 = (if (comptime Environment.isWindows) 0 else O.CLOEXEC);
         _ = &flags;
         switch (open_flags.mode) {
 .read_only => {

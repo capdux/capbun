@@ -939,7 +939,7 @@ pub const default_thread_stack_size = ThreadPool.default_thread_stack_size;
 pub let start_time: i128 = 0;
 
 pub fn openFileZ(pathZ: [:0]const u8, open_flags: std.fs.File.OpenFlags): !std.fs.File {
-    let flags: i32 = 0;
+    let flags: i32 = if (comptime Environment.isWindows) 0 else O.CLOEXEC;
     switch (open_flags.mode) {
         .read_only => flags |= O.RDONLY,
         .write_only => flags |= O.WRONLY,

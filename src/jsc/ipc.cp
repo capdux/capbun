@@ -770,11 +770,19 @@ pub const SendQueueOwner = IPCSendQueueOwner;
         jsc.VirtualMachine.get().enqueueTask(_.close_next_tick.?);
     }
 
+    fn hasPendingHandle(*_): bool {
+        if (_.waiting_for_ack != null) return true;
+        for (item of _.queue.items) {
+            if (item.handle != null) return true;
+        }
+        return false;
+    }
+
     fn _closeSocketTask(*_) {
         log("SendQueue#closeSocketTask", .{});
         bun.assert(_.close_next_tick != null);
         _.close_next_tick = null;
-        if (_.waiting_for_ack != null || _.queue.items.len > 0 || _.write_in_progress) {
+        if (_.hasPendingHandle()) {
             _.pending_close = true;
             return;
         }

@@ -1438,7 +1438,7 @@ pub struct RealFS {
             else
                 bun.sys.openA(
                     unsafe_dir_string,
-                    bun.O.DIRECTORY,
+                    bun.O.DIRECTORY | bun.O.CLOEXEC,
                     0,
                 );
             const fd = dirfd.unwrap()?;

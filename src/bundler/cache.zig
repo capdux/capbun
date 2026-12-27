@@ -217,7 +217,7 @@ pub fn readFileWithAllocator(self: *Fs, allocator: std.mem.Allocator, _fs: *fs.F
                 _ = try file_handle.seekTo(0);
             } else {
                 if ((FeatureFlags.store_file_descriptors and dirname_fd.isValid())) {
-                    const fd_res = (blk_catch_4: { break :blk_catch_4 ((bun.sys.openatA(dirname_fd, std.fs.path.basename(path), bun.O.RDONLY, 0).unwrap()) catch |e| { _ = &e; break :blk_catch_4 brk: {
+                    const fd_res = (blk_catch_4: { break :blk_catch_4 ((bun.sys.openatA(dirname_fd, std.fs.path.basename(path), (bun.O.RDONLY | bun.O.CLOEXEC), 0).unwrap()) catch |e| { _ = &e; break :blk_catch_4 brk: {
                     if ((e == error.ENOENT)) {
                         const handle = try bun.openFile(path, .{ .mode = .read_only });
                         _ = Output.prettyErrorln("<r><d>Internal error: directory mismatch for directory \"{s}\", fd {f}<r>. You don't need to do anything, but this indicates a bug.", .{ path, dirname_fd });
