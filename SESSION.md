@@ -2711,3 +2711,7 @@
 
 ### 2026-12-27 13:49 | Wave 95 2/2 满分验收：`bad-workspace` 48/0 + `proxy-stress-errors` 83/0（`PASS = 1,994`, `FAIL = 223`）
 - **+2 完整 PASS**：`test/cli/install/bad-workspace.test.ts`（**48 pass, 3 skip, 0 fail, 158 expect()**, 13.99s）、`test/js/bun/http/proxy-stress-errors.test.ts`（**83 pass, 0 fail, 176 expect()**, 8.51s）。`PASS` 升至 **`1,994 / 4,833`（41.26% / 可执行 84.14%）**，`FAIL` 降至 **`223`**，距 `2,000` **仅差 6 个！**
+
+### 2026-12-27 13:58 | Wave 96 验收完成：`webkit-upgrade-e8f704815e` 17/0 + `blob` 163p/1f + `udp_socket` 234p/2f + `bun-create` 4/0 定向（`PASS = 1,995`, `FAIL = 222`）
+- **+1 完整 PASS**：`webkit-upgrade-e8f704815e.test.ts`（**17 pass, 0 fail, 593 expect()**）。
+- **全面逼近 0 fail**：`blob.test.ts` 158p/6f → **163p/1f**；`udp_socket.test.ts` 233p/5f → **234p/2f**；`bun-create.test.ts` 4/4 超时全清零。`PASS` 升至 **`1,995 / 4,833`（41.28% / 可执行 84.18%）**，`FAIL` 降至 **`222`**，距 `2,000` **仅差 5 个！**

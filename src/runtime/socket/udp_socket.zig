@@ -857,11 +857,15 @@ pub fn send(self: *UDPSocket, globalThis: *JSGlobalObject, callframe: *CallFrame
             var dst: ?UDPSocketDestination = null;
             _ = &dst;
             if ((self.connect_info != null)) {
-                if ((arguments.len == 3)) {
-                    return globalThis.throwInvalidArguments("Cannot specify destination on connected socket", .{});
-                }
-                if ((arguments.len != 1)) {
-                    return globalThis.throwInvalidArguments("Expected 1 argument, got {}", .{ arguments.len });
+                if ((((arguments.len >= 3) and arguments.ptr[1].isUndefined()) and arguments.ptr[2].isUndefined())) {
+                } else {
+                    if ((arguments.len >= 2)) {
+                        return globalThis.throwInvalidArguments("Cannot specify destination on connected socket", .{});
+                    } else {
+                        if ((arguments.len != 1)) {
+                            return globalThis.throwInvalidArguments("Expected 1 argument, got {}", .{ arguments.len });
+                        }
+                    }
                 }
             } else {
                 if ((arguments.len != 3)) {

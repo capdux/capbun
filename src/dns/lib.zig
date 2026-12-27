@@ -901,6 +901,16 @@ pub fn isIpLiteral(name: []const u8) bool {
             _ = &v6;
             return true;
         }
+        if (std.mem.indexOfScalar(u8, name, 37)) |percent| {
+            _ = &percent;
+            if (((percent > 0) and ((percent + 1) < name.len))) {
+                if (((std.net.Ip6Address.parse(name[0..percent], 0)) catch null)) |v6| {
+                    _ = &v6;
+                    _ = &v6;
+                    return true;
+                }
+            }
+        }
         return false;
 }
 

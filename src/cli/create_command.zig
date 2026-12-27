@@ -567,7 +567,10 @@ else => unreachable,
             _ = &_guard_gunzip;
             var ___guard_gunzip_moved = false; _ = &___guard_gunzip_moved;
             defer if (!___guard_gunzip_moved) { ___guard_gunzip_moved = true; const __T = @TypeOf(_guard_gunzip); if (@typeInfo(__T) == .optional) { if (_guard_gunzip) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_gunzip.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_gunzip; _drop_val.__cp_deinit(); } };
-            _ = try gunzip.readAll(true);
+            if (gunzip.readAll(true)) |_| {} else |e| { _ = &e; _ = node.end();
+            _ = progress.refresh();
+            _ = Output.errGeneric("Failed to decompress template tarball: {s}", .{ @errorName(e) });
+            _ = Global.exit(1); }
             (if (@typeInfo(@TypeOf(node)) == .@"enum" or @typeInfo(@TypeOf(node)) == .@"union") @tagName(node) else if (@typeInfo(@TypeOf(node)) == .pointer and @typeInfo(@TypeOf(node)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"union")) @tagName(node.*) else node.name) = try ProgressBuf.print("Extracting {s}", .{ template });
             _ = node.setCompletedItems(0);
             _ = node.setEstimatedTotalItems(0);
@@ -627,7 +630,10 @@ else => unreachable,
                 }
             }
             const empty_extract_ctx: void = undefined;
-            _ = try Archiver.extractToDisk(tarball_buf_list.items, destination, (&archive_context), void, empty_extract_ctx, .{ .depth_to_skip = 1 });
+            if (Archiver.extractToDisk(tarball_buf_list.items, destination, (&archive_context), void, empty_extract_ctx, .{ .depth_to_skip = 1 })) |_| {} else |e| { _ = &e; _ = node.end();
+            _ = progress.refresh();
+            _ = Output.errGeneric("An unknown error occurred ({s})", .{ @errorName(e) });
+            _ = Global.exit(1); }
             template_has_dot_gitignore = archive_context.has_dot_gitignore;
             template_has_gitignore = archive_context.has_gitignore;
             template_has_npmignore = archive_context.has_npmignore;
@@ -647,10 +653,10 @@ var template_parts: [1][]const u8 = [1][]const u8{ template };
             (if (@typeInfo(@TypeOf(node)) == .@"enum" or @typeInfo(@TypeOf(node)) == .@"union") @tagName(node) else if (@typeInfo(@TypeOf(node)) == .pointer and @typeInfo(@TypeOf(node)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"union")) @tagName(node.*) else node.name) = "Copying files";
             _ = progress.refresh();
             const abs_template_path = filesystem.abs((&template_parts));
-            var template_dir = (blk_catch_13: { break :blk_catch_13 ((std.fs.openDirAbsolute(abs_template_path, .{ .iterate = true })) catch |e| { _ = &e; _ = node.end();
+            var template_dir = (blk_catch_15: { break :blk_catch_15 ((std.fs.openDirAbsolute(abs_template_path, .{ .iterate = true })) catch |e| { _ = &e; _ = node.end();
             _ = progress.refresh();
             _ = Output.prettyErrorln("<r><red>{s}<r>: opening dir {s}", .{ @errorName(e), template });
-            break :blk_catch_13 Global.exit(1); }); });
+            break :blk_catch_15 Global.exit(1); }); });
             _ = &template_dir;
             errdefer {
             _ = template_dir.close();
@@ -686,7 +692,7 @@ var template_parts: [1][]const u8 = [1][]const u8{ template };
                     }
                     const base = std.fs.path.basename(check_path);
                     if ((base.len > 0)) {
-                        if (tail_parts.append(ctx.allocator, base)) |_| {} else |__ce_17| { _ = &__ce_17;  }
+                        if (tail_parts.append(ctx.allocator, base)) |_| {} else |__ce_19| { _ = &__ce_19;  }
                     }
                     const parent = ((std.fs.path.dirname(check_path)) orelse break);
                     if (strings.eql(parent, check_path)) {
@@ -725,20 +731,20 @@ var template_parts: [1][]const u8 = [1][]const u8{ template };
             template_has_dot_gitignore = (((template_dir.statFile(".gitignore")) catch null) != null);
             template_has_gitignore = (((template_dir.statFile("gitignore")) catch null) != null);
             template_has_npmignore = (((template_dir.statFile(".npmignore")) catch null) != null);
-            var destination_dir__ = (blk_catch_22: { break :blk_catch_22 ((std.fs.cwd().makeOpenPath(destination, .{})) catch |e| { _ = &e; _ = node.end();
+            var destination_dir__ = (blk_catch_24: { break :blk_catch_24 ((std.fs.cwd().makeOpenPath(destination, .{})) catch |e| { _ = &e; _ = node.end();
             _ = progress.refresh();
             _ = Output.prettyErrorln("<r><red>{s}<r>: creating dir {s}", .{ @errorName(e), destination });
-            break :blk_catch_22 Global.exit(1); }); });
+            break :blk_catch_24 Global.exit(1); }); });
             _ = &destination_dir__;
             defer {
             _ = destination_dir__.close();
             }
             const destination_dir = destination_dir__;
             if ((!create_options.overwrite)) {
-                var check_template_dir = (blk_catch_23: { break :blk_catch_23 ((std.fs.openDirAbsolute(abs_template_path, .{ .iterate = true })) catch |e| { _ = &e; _ = node.end();
+                var check_template_dir = (blk_catch_25: { break :blk_catch_25 ((std.fs.openDirAbsolute(abs_template_path, .{ .iterate = true })) catch |e| { _ = &e; _ = node.end();
                 _ = progress.refresh();
                 _ = Output.prettyErrorln("<r><red>{s}<r>: opening dir {s}", .{ @errorName(e), template });
-                break :blk_catch_23 Global.exit(1); }); });
+                break :blk_catch_25 Global.exit(1); }); });
                 _ = &check_template_dir;
                 defer {
                 _ = check_template_dir.close();
@@ -874,13 +880,13 @@ var template_parts: [1][]const u8 = [1][]const u8{ template };
                 }
                 var stat_ok = true;
                 _ = &stat_ok;
-                const stat = (blk_catch_25: { break :blk_catch_25 ((pkg.stat()) catch |e| { _ = &e; _ = node.end();
+                const stat = (blk_catch_27: { break :blk_catch_27 ((pkg.stat()) catch |e| { _ = &e; _ = node.end();
                 _ = progress.refresh();
                 _ = package_json_file.?.close();
                 package_json_file = null;
                 _ = Output.prettyErrorln("Error reading package.json: <r><red>{s}", .{ @errorName(e) });
                 stat_ok = false;
-                break :blk_catch_25 std.mem.zeroes(std.fs.File.Stat); }); });
+                break :blk_catch_27 std.mem.zeroes(std.fs.File.Stat); }); });
                 if ((!stat_ok)) {
                     break :read_package_json;
                 }
@@ -911,7 +917,7 @@ var template_parts: [1][]const u8 = [1][]const u8{ template };
                 if (comptime Environment.isWindows) {
                     _ = try pkg.seekTo(prev_file_pos);
                 }
-                if (std.posix.ftruncate(pkg.handle, 0)) |_| {} else |__ce_27| { _ = &__ce_27;  }
+                if (std.posix.ftruncate(pkg.handle, 0)) |_| {} else |__ce_29| { _ = &__ce_29;  }
                 _ = initializeStore();
             }
 };
@@ -987,10 +993,10 @@ _ = unreachable;
                     if (rename_err) {
                         _ = Global.exit(1);
                     }
-                    if (std.posix.unlinkat(parent_dir.fd, "gitignore", 0)) |_| {} else |__ce_33| { _ = &__ce_33;  }
+                    if (std.posix.unlinkat(parent_dir.fd, "gitignore", 0)) |_| {} else |__ce_35| { _ = &__ce_35;  }
                 }
                 if (template_has_npmignore) {
-                    if (std.posix.unlinkat(parent_dir.fd, ".npmignore", 0)) |_| {} else |__ce_34| { _ = &__ce_34;  }
+                    if (std.posix.unlinkat(parent_dir.fd, ".npmignore", 0)) |_| {} else |__ce_36| { _ = &__ce_36;  }
                 }
             }
             var start_command: []const u8 = "bun dev";
@@ -1008,10 +1014,10 @@ _ = unreachable;
                 const source = (&logger.Source.initPathString("package.json", package_json_contents.list.items));
                 var parse_ok = true;
                 _ = &parse_ok;
-                var package_json_result = (blk_catch_35: { break :blk_catch_35 ((bun.json.parsePackageJSONUTF8WithOpts(source, ctx.log, ctx.allocator, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_35| { _ = &__ce_35; _ = package_json_file.?.close();
+                var package_json_result = (blk_catch_37: { break :blk_catch_37 ((bun.json.parsePackageJSONUTF8WithOpts(source, ctx.log, ctx.allocator, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_37| { _ = &__ce_37; _ = package_json_file.?.close();
                 package_json_file = null;
                 parse_ok = false;
-                break :blk_catch_35 undefined; }); });
+                break :blk_catch_37 undefined; }); });
                 _ = &package_json_result;
                 if ((!parse_ok)) {
                     break :process_package_json;
@@ -1227,7 +1233,7 @@ else => {
                     }
                     var has_git = true;
                     _ = &has_git;
-                    if (d.access(".git", .{})) |_| {} else |__ce_40| { _ = &__ce_40; has_git = false; }
+                    if (d.access(".git", .{})) |_| {} else |__ce_42| { _ = &__ce_42; has_git = false; }
                     if (has_git) {
                         create_options.skip_git = true;
                     }
@@ -1235,9 +1241,9 @@ else => {
             }
             if ((!create_options.skip_git)) {
                 if (create_options.verbose) {
-                    create_options.skip_git = (!(blk_catch_41: { break :blk_catch_41 ((GitHandler.run(destination, PATH, true)) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 @as(bool, false); }); }));
+                    create_options.skip_git = (!(blk_catch_43: { break :blk_catch_43 ((GitHandler.run(destination, PATH, true)) catch |__ce_43| { _ = &__ce_43; break :blk_catch_43 @as(bool, false); }); }));
                 } else {
-                    create_options.skip_git = (!(blk_catch_42: { break :blk_catch_42 ((GitHandler.run(destination, PATH, false)) catch |__ce_42| { _ = &__ce_42; break :blk_catch_42 @as(bool, false); }); }));
+                    create_options.skip_git = (!(blk_catch_44: { break :blk_catch_44 ((GitHandler.run(destination, PATH, false)) catch |__ce_44| { _ = &__ce_44; break :blk_catch_44 @as(bool, false); }); }));
                 }
             }
             if ((!create_options.skip_install)) {
@@ -1367,7 +1373,7 @@ else => {
                     child.stderr_behavior = .Inherit;
                     _ = open.openURL("http://localhost:3000/");
                     _ = try child.spawn();
-                    if (child.wait()) |_| {} else |__ce_43| { _ = &__ce_43;  }
+                    if (child.wait()) |_| {} else |__ce_45| { _ = &__ce_45;  }
                 }
             }
     }
@@ -1671,7 +1677,7 @@ pub fn fetchAllLocalAndRemote(ctx: Command.Context, node: ?*Progress.Node, env_l
                     _ = &parts;
                     if (filesystem.absBufChecked((&parts), (&home_dir_buf))) |outdir_path| {
                         _ = &outdir_path;
-                        folders[cp_cast_int(usize, 0)] = (blk_catch_45: { break :blk_catch_45 ((std.fs.cwd().openDir(outdir_path, .{})) catch |__ce_45| { _ = &__ce_45; break :blk_catch_45 bun.invalid_fd.stdDir(); }); });
+                        folders[cp_cast_int(usize, 0)] = (blk_catch_47: { break :blk_catch_47 ((std.fs.cwd().openDir(outdir_path, .{})) catch |__ce_47| { _ = &__ce_47; break :blk_catch_47 bun.invalid_fd.stdDir(); }); });
                     }
                 }
                 {
@@ -1679,7 +1685,7 @@ pub fn fetchAllLocalAndRemote(ctx: Command.Context, node: ?*Progress.Node, env_l
                     _ = &parts;
                     if (filesystem.absBufChecked((&parts), (&home_dir_buf))) |outdir_path| {
                         _ = &outdir_path;
-                        folders[cp_cast_int(usize, 1)] = (blk_catch_46: { break :blk_catch_46 ((std.fs.cwd().openDir(outdir_path, .{})) catch |__ce_46| { _ = &__ce_46; break :blk_catch_46 bun.invalid_fd.stdDir(); }); });
+                        folders[cp_cast_int(usize, 1)] = (blk_catch_48: { break :blk_catch_48 ((std.fs.cwd().openDir(outdir_path, .{})) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 bun.invalid_fd.stdDir(); }); });
                     }
                 }
                 if (env_loader.map.get(bun.env_var.HOME.key())) |home_dir| {
@@ -1688,7 +1694,7 @@ pub fn fetchAllLocalAndRemote(ctx: Command.Context, node: ?*Progress.Node, env_l
                     _ = &parts;
                     if (filesystem.absBufChecked((&parts), (&home_dir_buf))) |outdir_path| {
                         _ = &outdir_path;
-                        folders[cp_cast_int(usize, 2)] = (blk_catch_47: { break :blk_catch_47 ((std.fs.cwd().openDir(outdir_path, .{})) catch |__ce_47| { _ = &__ce_47; break :blk_catch_47 bun.invalid_fd.stdDir(); }); });
+                        folders[cp_cast_int(usize, 2)] = (blk_catch_49: { break :blk_catch_49 ((std.fs.cwd().openDir(outdir_path, .{})) catch |__ce_49| { _ = &__ce_49; break :blk_catch_49 bun.invalid_fd.stdDir(); }); });
                     }
                 }
                 for (cp_iter_slice(folders)) |folder| {
@@ -1710,7 +1716,7 @@ inline for (skip_dirs) |skip_dir| {
                             _ = bun.copy(u8, home_dir_buf[((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len + 1)..], "package.json");
                             home_dir_buf[cp_cast_int(usize, (((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len + 1) + "package.json".len))] = 0;
                             const path: [:0]u8 = home_dir_buf[0..(((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len + 1) + "package.json".len) :0];
-                            if (folder.accessZ(path, .{ .mode = .read_only })) |_| {} else |__ce_49| { _ = &__ce_49; continue; }
+                            if (folder.accessZ(path, .{ .mode = .read_only })) |_| {} else |__ce_51| { _ = &__ce_51; continue; }
                             _ = try examples.append(Example{ .name = try filesystem.filename_store.append(@TypeOf((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name)), (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name)), .version = "", .local = true, .description = "" });
                             continue :loop;
 },
@@ -1861,7 +1867,7 @@ return error.HTTPError;
             _ = refresher.refresh();
             _ = initializeStore();
             const source = (&logger.Source.initPathString("package.json", mutable.list.items));
-            var expr = (blk_catch_52: { break :blk_catch_52 ((bun.json.parseUTF8(source, ctx.log, ctx.allocator)) catch |e| { _ = &e; _ = progress.end();
+            var expr = (blk_catch_54: { break :blk_catch_54 ((bun.json.parseUTF8(source, ctx.log, ctx.allocator)) catch |e| { _ = &e; _ = progress.end();
             _ = refresher.refresh();
             if ((ctx.log.errors > 0)) {
                 _ = try ctx.log.print(Output.errorWriter());
@@ -1929,7 +1935,7 @@ pub fn fetchAll(ctx: Command.Context, env_loader: *DotEnv.Loader, progress_node:
             if (Output.enable_ansi_colors_stderr) {
                 async_http.client.progress_node = progress_node;
             }
-            const response = (blk_catch_55: { break :blk_catch_55 ((async_http.sendSync()) catch |e| { _ = &e; if ((e == error.WouldBlock)) {
+            const response = (blk_catch_57: { break :blk_catch_57 ((async_http.sendSync()) catch |e| { _ = &e; if ((e == error.WouldBlock)) {
                 _ = Output.prettyErrorln("Request timed out while trying to fetch examples list. Please try again", .{});
                 _ = Global.exit(1);
             } else {
@@ -1942,7 +1948,7 @@ pub fn fetchAll(ctx: Command.Context, env_loader: *DotEnv.Loader, progress_node:
             }
             _ = initializeStore();
             const source = (&logger.Source.initPathString("examples.json", mutable.list.items));
-            const examples_object = (blk_catch_56: { break :blk_catch_56 ((bun.json.parseUTF8(source, ctx.log, ctx.allocator)) catch |e| { _ = &e; if ((ctx.log.errors > 0)) {
+            const examples_object = (blk_catch_58: { break :blk_catch_58 ((bun.json.parseUTF8(source, ctx.log, ctx.allocator)) catch |e| { _ = &e; if ((ctx.log.errors > 0)) {
                 _ = try ctx.log.print(Output.errorWriter());
                 _ = Global.exit(1);
             } else {
@@ -2022,8 +2028,8 @@ pub const GitHandler = struct {
 
 pub fn spawn(destination: []const u8, PATH: []const u8, verbose: bool) void {
             git_success = std.atomic.Value(u32).init(0);
-            git_thread = (blk_catch_57: { break :blk_catch_57 ((std.Thread.spawn(.{}, spawnThread, .{ destination, PATH, verbose })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r>", .{ @errorName(e) });
-            break :blk_catch_57 Global.exit(1); }); });
+            git_thread = (blk_catch_59: { break :blk_catch_59 ((std.Thread.spawn(.{}, spawnThread, .{ destination, PATH, verbose })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r>", .{ @errorName(e) });
+            break :blk_catch_59 Global.exit(1); }); });
     }
 
 pub fn spawnThread(destination: []const u8, PATH: []const u8, verbose: bool) void {
@@ -2031,14 +2037,14 @@ pub fn spawnThread(destination: []const u8, PATH: []const u8, verbose: bool) voi
             defer {
             _ = Output.flush();
             }
-            const outcome = (if (verbose) (blk_catch_58: { break :blk_catch_58 ((run(destination, PATH, true)) catch |__ce_58| { _ = &__ce_58; break :blk_catch_58 @as(bool, false); }); }) else (blk_catch_59: { break :blk_catch_59 ((run(destination, PATH, false)) catch |__ce_59| { _ = &__ce_59; break :blk_catch_59 @as(bool, false); }); }));
+            const outcome = (if (verbose) (blk_catch_60: { break :blk_catch_60 ((run(destination, PATH, true)) catch |__ce_60| { _ = &__ce_60; break :blk_catch_60 @as(bool, false); }); }) else (blk_catch_61: { break :blk_catch_61 ((run(destination, PATH, false)) catch |__ce_61| { _ = &__ce_61; break :blk_catch_61 @as(bool, false); }); }));
             _ = git_success.store((if (outcome) 1 else 2), .release);
             _ = Futex.wake((&git_success), 1);
     }
 
 pub fn wait() bool {
             while ((git_success.load(.acquire) == 0)) {
-                if (Futex.wait((&git_success), 0, 1000)) |_| {} else |__ce_60| { _ = &__ce_60; continue; }
+                if (Futex.wait((&git_success), 0, 1000)) |_| {} else |__ce_62| { _ = &__ce_62; continue; }
             }
             const outcome = (git_success.load(.acquire) == 1);
             _ = git_thread.join();
@@ -2073,13 +2079,13 @@ pub fn run(destination: []const u8, PATH: []const u8, comptime verbose: bool) !b
                         _ = &stderr_bytes;
                         if (process.stderr) |stderr_file| {
                             _ = &stderr_file;
-                            stderr_bytes = (blk_catch_61: { break :blk_catch_61 ((stderr_file.readToEndAlloc(default_allocator, (64 * 1024))) catch |__ce_61| { _ = &__ce_61; break :blk_catch_61 &.{}; }); });
+                            stderr_bytes = (blk_catch_63: { break :blk_catch_63 ((stderr_file.readToEndAlloc(default_allocator, (64 * 1024))) catch |__ce_63| { _ = &__ce_63; break :blk_catch_63 &.{}; }); });
                         }
                         defer {
                         _ = default_allocator.free(stderr_bytes);
                         }
                         const term = try process.wait();
-                        if (process.kill()) |_| {} else |__ce_62| { _ = &__ce_62;  }
+                        if (process.kill()) |_| {} else |__ce_64| { _ = &__ce_64;  }
                         switch (term) {
 .Exited => |code| {
 if ((code != 0)) {
@@ -2102,7 +2108,7 @@ if ((stderr_bytes.len > 0)) {
 }
                     } else {
                         const term = try process.spawnAndWait();
-                        if (process.kill()) |_| {} else |__ce_63| { _ = &__ce_63;  }
+                        if (process.kill()) |_| {} else |__ce_65| { _ = &__ce_65;  }
                         switch (term) {
 .Exited => |code| {
 if ((code != 0)) {
@@ -2232,5 +2238,5 @@ pub fn execTask(ctx: Command.Context, task_: []const u8, lifecycle_event: []cons
         _ = bun.handleOom(env_loader.map.put("PATH", original_path));
         }
         const empty_passthrough: [0][]const u8 = undefined;
-        if (RunCommand.runPackageScriptForeground(ctx, ctx.allocator, cmd, lifecycle_event, cwd, env_loader, empty_passthrough[0..0], false, ctx.debug.use_system_shell, original_path)) |_| {} else |__ce_64| { _ = &__ce_64;  }
+        if (RunCommand.runPackageScriptForeground(ctx, ctx.allocator, cmd, lifecycle_event, cwd, env_loader, empty_passthrough[0..0], false, ctx.debug.use_system_shell, original_path)) |_| {} else |__ce_66| { _ = &__ce_66;  }
 }

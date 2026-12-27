@@ -849,6 +849,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
 
             if ((events & LIBUS_SOCKET_READABLE) && !u->closed) {
 
+                int batches = 0;
                 do {
                     struct udp_recvbuf recvbuf;
                     bsd_udp_setup_recvbuf(&recvbuf, u->loop->data.recv_buf, LIBUS_RECV_BUFFER_LENGTH);
@@ -883,7 +884,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
 
                         break;
                     }
-                } while (!u->closed);
+                } while (!u->closed && ++batches < 16);
             }
 
             if (events & LIBUS_SOCKET_WRITABLE && !u->closed) {

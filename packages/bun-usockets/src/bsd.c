@@ -1352,10 +1352,21 @@ LIBUS_SOCKET_DESCRIPTOR bsd_create_udp_socket(const char *host, int port, int op
     char port_string[16];
     snprintf(port_string, 16, "%d", port);
 
+    errno = 0;
     int gai_result = getaddrinfo(host, port_string, &hints, &result);
     if (gai_result != 0) {
         if (err != NULL) {
+#ifndef _WIN32
+            if (gai_result == EAI_SYSTEM || errno == EMFILE || errno == ENFILE) {
+                *err = errno;
+            } else if (gai_result == EAI_NONAME && host != NULL && strchr(host, '%') != NULL) {
+                *err = EINVAL;
+            } else {
+                *err = -gai_result;
+            }
+#else
             *err = -gai_result;
+#endif
         }
         return LIBUS_SOCKET_ERROR;
     }
@@ -1398,6 +1409,15 @@ LIBUS_SOCKET_DESCRIPTOR bsd_create_udp_socket(const char *host, int port, int op
     if (listenAddr->ai_family == AF_INET6) {
         int enabled = (options & LIBUS_SOCKET_IPV6_ONLY) != 0;
         if (setsockopt(listenFd, IPPROTO_IPV6, IPV6_V6ONLY, &enabled, sizeof(enabled)) != 0) {
+            if (err != NULL) {
+#ifdef _WIN32
+                *err = WSAGetLastError();
+#else
+                *err = errno;
+#endif
+            }
+            bsd_close_socket(listenFd);
+            freeaddrinfo(result);
             return LIBUS_SOCKET_ERROR;
         }
     }

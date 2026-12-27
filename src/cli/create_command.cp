@@ -713,7 +713,12 @@ pub struct CreateCommand {
                 let tarball_buf_list = std.ArrayListUnmanaged(u8).fromOwnedSlice(file_buf);
                 let gunzip = Zlib.ZlibReaderArrayList.init(tarball_bytes.list.items, &tarball_buf_list, ctx.allocator)?;
                 const _guard_gunzip = DeinitGuard<Zlib.ZlibReaderArrayList>{ ptr: gunzip };
-                gunzip.readAll(true)?;
+                gunzip.readAll(true) catch e => {
+                    node.end();
+                    progress.refresh();
+                    Output.errGeneric("Failed to decompress template tarball: {s}", .{ @errorName(e) });
+                    Global.exit(1);
+                };
 
                 node.name = ProgressBuf.print("Extracting {s}", .{ template})?;
                 node.setCompletedItems(0);
@@ -802,7 +807,12 @@ pub struct CreateCommand {
                     {
                         depth_to_skip: 1,
                     },
-                )?;
+                ) catch e => {
+                    node.end();
+                    progress.refresh();
+                    Output.errGeneric("An unknown error occurred ({s})", .{ @errorName(e) });
+                    Global.exit(1);
+                };
                 template_has_dot_gitignore = archive_context.has_dot_gitignore;
                 template_has_gitignore = archive_context.has_gitignore;
                 template_has_npmignore = archive_context.has_npmignore;

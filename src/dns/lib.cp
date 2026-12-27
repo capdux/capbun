@@ -633,6 +633,14 @@ fn isIpLiteral(name: []const u8): bool {
         * = v6;
         return true;
     }
+    if (percent := std.mem.indexOfScalar(u8, name, '%')) {
+        if (percent > 0 && percent + 1 < name.len) {
+            if (v6 := std.net.Ip6Address.parse(name[0..percent], 0) catch null) {
+                * = v6;
+                return true;
+            }
+        }
+    }
     return false;
 }
 

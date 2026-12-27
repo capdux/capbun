@@ -908,10 +908,11 @@ export class UDPSocket {
         const arguments = callframe.arguments_old(3);
         let dst: UDPSocketDestination? = null;
         if (_.connect_info != null) {
-            if (arguments.len == 3) {
+            if (arguments.len >= 3 && arguments.ptr[1].isUndefined() && arguments.ptr[2].isUndefined()) {
+                // Allow explicit undefined port/address on connected sockets (ignoring trailing args)
+            } else if (arguments.len >= 2) {
                 return globalThis.throwInvalidArguments("Cannot specify destination on connected socket", .{});
-            }
-            if (arguments.len != 1) {
+            } else if (arguments.len != 1) {
                 return globalThis.throwInvalidArguments("Expected 1 argument, got {}", .{arguments.len});
             }
         } else {

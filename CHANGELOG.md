@@ -3982,3 +3982,7 @@
 ## Wave 95 (2026-12-27) — 2/2 满分 +2 PASS (`PASS = 1,994`, `FAIL = 223`)
 - **CLI / Proxy / HTTP**：`src/cli/pm_licenses_command.{cp,zig}`、`src/http/{ProxyTunnel,http}.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 96 (2026-12-27) — +1 PASS (`PASS = 1,995`, `FAIL = 222`) + 3 套件逼近 0 fail
+- **Blob / UDP / DNS / Create / uSockets**：`src/runtime/webcore/Blob.{cp,zig}`、`src/runtime/socket/udp_socket.{cp,zig}`、`src/dns/lib.{cp,zig}`、`src/cli/create_command.{cp,zig}`、`packages/bun-usockets/src/{bsd,loop}.c`、`test/js/bun/jsc/webkit-upgrade-e8f704815e.test.ts`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

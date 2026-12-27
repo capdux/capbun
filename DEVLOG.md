@@ -3069,3 +3069,6 @@
 
 ### Wave 95 (2026-12-27): `bad-workspace` 48/0 + `proxy-stress-errors` 83/0（`PASS = 1,994`）
 - **关键修复**：`pm_licenses_command.cp` 补齐 6 处 `MAX_PATH_BYTES` 防护（`bad-workspace` 48/0 全绿）；`ProxyTunnel.cp:366` 与 `http.cp:760-776,815-817` 在 `onClose` 中检查 `shutdown_err == error.ConnectionClosed` 避免把解压错误关闭误判为正常结束（`proxy-stress-errors` 83/0 全绿）。
+
+### Wave 96 (2026-12-27): `webkit-upgrade-e8f704815e` 17/0 + `blob` 163p/1f + `udp_socket` 234p/2f + `bun-create` 4/0（`PASS = 1,995`）
+- **关键修复**：`Blob.cp` 新增 `internBlobMimeType`（`blob.test.ts` 163p/1f）；`udp_socket.cp` + `dns/lib.cp` + `bsd.c` + `loop.c`（批上限 16 释放 `setImmediate`）；`create_command.cp` 捕获解压/提取错误避免 Debug symbolizer 6s 超时（`bun-create` 4/4 定向全绿）。

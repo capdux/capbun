@@ -476,6 +476,17 @@ pub noinline fn mkdirIfNotExists(ctx: auto, e: bun.sys.Error, path_string: [:0]c
     return .no;
 }
 
+fn internBlobMimeType(vm: *VirtualMachine, str: []const u8): ([]const u8)? {
+    let rare = vm.rareData();
+    if (rare.mime_types == null) {
+        rare.mime_types = bun.http.MimeType.createHashTable(vm.allocator) catch e => bun.handleOom(e);
+    }
+    if (entry := rare.mime_types.?.get(str)) {
+        return entry.slice();
+    }
+    return null;
+}
+
 fn isValidBlobType(s: []const u8): bool {
     for (c of s) {
         if (c < 0x20 || c > 0x7E) return false;
@@ -2789,8 +2800,8 @@ pub struct BlobExternalSharedDescriptor {
                             }
                             blob.content_type_was_set = true;
                             if (slice.len > 0) {
-                                if (mime := vm.mimeType(slice)) {
-                                    blob.content_type = mime.value;
+                                if (mime := internBlobMimeType(vm, slice)) {
+                                    blob.content_type = mime;
                                 } else {
                                     const buf = bun.handleOom(unsafe { default_allocator.alloc(u8, slice.len) });
                                     blob.content_type = strings.copyLowercase(slice, buf);
@@ -2982,8 +2993,8 @@ pub struct BlobExternalSharedDescriptor {
                                     blob.content_type_was_set = true;
 
                                     if (slice.len > 0) {
-                                        if (mime := globalThis.bunVM().mimeType(slice)) {
-                                            blob.content_type = mime.value;
+                                        if (mime := internBlobMimeType(globalThis.bunVM(), slice)) {
+                                            blob.content_type = mime;
                                         } else {
                                             const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
                                             blob.content_type = strings.copyLowercase(slice, content_type_buf);
@@ -4841,8 +4852,8 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                         blob.content_type_was_set = true;
 
                         if (slice.len > 0) {
-                            if (mime := globalThis.bunVM().mimeType(slice)) {
-                                blob.content_type = mime.value;
+                            if (mime := internBlobMimeType(globalThis.bunVM(), slice)) {
+                                blob.content_type = mime;
                             } else {
                                 const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
                                 blob.content_type = strings.copyLowercase(slice, content_type_buf);
