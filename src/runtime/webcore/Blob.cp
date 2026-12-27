@@ -3236,6 +3236,11 @@ pub struct BlobExternalSharedDescriptor {
 
         switch (comptime lifetime) {
             .clone, .share => {
+                if (blob.store.?.data != .bytes) {
+                    let out = String.cloneLatin1(buf);
+                    const _guard_out = DerefGuard<String>{ ptr: &out };
+                    return out.toJS(global);
+                }
                 blob.store.?.ref();
                 return ZigString.init(buf).external(global, blob.store.?, BlobStore.external);
             },

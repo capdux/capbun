@@ -4181,3 +4181,9 @@
 
 ### Wave 141 — `test/aot/` Harvest Batch 11 (+30 PASS, `PASS = 2,210` — Crossed 2,200!)
 - `test/stats.db`: Recorded 30 newly passing standalone `test/aot/` suites (pushing total `PASS` past 2,200 to `2,210 / 4,833` = 45.73%, `FROZEN_WEBKIT` to `1,639`, and total `test/aot/` PASSes to 198).
+
+### Wave 142 — Pure CP Memory-Safety & EventLoop Fixes (+3 PASS, `PASS = 2,213`, `FAIL = 188`)
+- `src/runtime/webcore/Blob.{cp,zig}`: Cloned non-`.bytes` store buffers in `toStringWithBytes` (`.clone`/`.share`), fixing S3 `file.text()` ASan `use-after-poison` (`test/packages/s3-server/test/object.test.ts` 237/0 PASS).
+- `src/runtime/webcore/blob/Store.{cp,zig}`: Fixed `StoreS3.deinit()` freeing `pathlike` directly instead of via borrowed `ByteList` (`s3-list-encode-overflow.test.ts` panic eliminated).
+- `src/jsc/event_loop.{cp,zig}`: Bracketed `JSC__JSGlobalObject__drainMicrotasks` with `entered_event_loop_count` increment/decrement (`test/js/web/timers/microtask.test.js` 4/0 PASS).
+- `test/stats.db`: Recorded 3 PASS suites (`microtask.test.js` 4/0, `s3-server/test/object.test.ts` 237/0, `node-http-frozen-socket.test.ts` 1/0).

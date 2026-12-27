@@ -3229,3 +3229,6 @@
 
 ## Wave 141 — `test/aot/` Harvest Batch 11 (+30 PASS, `PASS = 2,210` / 45.73%)
 - Sequential 100-file `<6KB` `test/aot/` probe yielded 30 real PASSes (`PASS = 2,210 / 4,833` = 45.73%, `FROZEN_WEBKIT = 1,639`, 198 total `test/aot/` PASSes harvested, 0 crashes).
+
+## Wave 142 — Pure CP Memory-Safety & EventLoop Fixes (+3 PASS, `FAIL = 188`)
+- Fixed 3 pure Safe CP memory/concurrency bugs in `Blob.cp` (S3 `use-after-poison`), `Store.cp` (`StoreS3.deinit` `BabyList` panic), and `event_loop.cp` (re-entrant microtask drain), flipping `object.test.ts` (237/0), `microtask.test.js` (4/0), and `node-http-frozen-socket.test.ts` (1/0) to PASS (`PASS = 2,213 / 4,833` = 45.79%, `FAIL = 188`).

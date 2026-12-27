@@ -292,8 +292,10 @@ pub struct StoreS3 {
     fn deinit(*_, allocator: Allocator) {
         switch (_.pathlike) {
             .string => {
-                let bl = bun.ByteList.fromBorrowedSliceDangerous(unsafe { @constCast(_.pathlike.slice()) });
-                bl.deinit(allocator);
+                const s = _.pathlike.slice();
+                if (s.len > 0) {
+                    unsafe { allocator.free(@constCast(s)); }
+                }
             },
             else => _.pathlike.deinit(),
         }

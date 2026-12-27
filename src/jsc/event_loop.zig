@@ -233,7 +233,12 @@ pub fn drainMicrotasksWithGlobal(self: *EventLoop, globalObject: *jsc.JSGlobalOb
             self.debug.drain_microtasks_count_outside_tick_queue = (self.debug.drain_microtasks_count_outside_tick_queue + (if (comptime @typeInfo(@TypeOf(@intFromBool((!self.debug.is_inside_tick_queue)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((!self.debug.is_inside_tick_queue)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((!self.debug.is_inside_tick_queue)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((!self.debug.is_inside_tick_queue)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((!self.debug.is_inside_tick_queue)))) else cp_cast_int(usize, @intFromBool((!self.debug.is_inside_tick_queue)))));
         }
         }
-        switch (JSC__JSGlobalObject__drainMicrotasks(globalObject)) {
+        {
+            self.entered_event_loop_count = (self.entered_event_loop_count + 1);
+            defer {
+            self.entered_event_loop_count = (self.entered_event_loop_count - 1);
+            }
+            switch (JSC__JSGlobalObject__drainMicrotasks(globalObject)) {
 .success => {
 
 },
@@ -241,6 +246,7 @@ pub fn drainMicrotasksWithGlobal(self: *EventLoop, globalObject: *jsc.JSGlobalOb
 return error.JSTerminated;
 },
 }
+        }
         self.virtual_machine.is_inside_deferred_task_queue = true;
         _ = self.deferred_tasks.run();
         self.virtual_machine.is_inside_deferred_task_queue = false;

@@ -159,9 +159,13 @@ pub struct EventLoopEnterGuard {
             _.debug.drain_microtasks_count_outside_tick_queue += @as(usize, @intFromBool(!_.debug.is_inside_tick_queue));
         }
 
-        switch (JSC__JSGlobalObject__drainMicrotasks(globalObject)) {
-            .success => {},
-            .JSTerminated => return error.JSTerminated,
+        {
+            _.entered_event_loop_count += 1;
+            defer _.entered_event_loop_count -= 1;
+            switch (JSC__JSGlobalObject__drainMicrotasks(globalObject)) {
+                .success => {},
+                .JSTerminated => return error.JSTerminated,
+            }
         }
 
         _.virtual_machine.is_inside_deferred_task_queue = true;

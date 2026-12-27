@@ -362,12 +362,12 @@ pub fn estimatedSize(self: StoreS3) usize {
 pub fn deinit(self: *StoreS3, allocator: Allocator) void {
             switch (self.pathlike) {
 .string => {
-var bl = bun.ByteList.fromBorrowedSliceDangerous((blk_u_4: {
-            break :blk_u_4 @constCast(self.pathlike.slice());
-
-}));
-            _ = &bl;
-            _ = bl.deinit(allocator);
+const s = self.pathlike.slice();
+            if ((s.len > 0)) {
+                {
+                    _ = allocator.free(@constCast(s));
+                }
+            }
 },
 else => {
 _ = self.pathlike.deinit();
@@ -406,8 +406,8 @@ pub fn toInternalBlob(self: *StoreBytes) Blob.Internal {
             }
             var ptr = self.ptr.?;
             _ = &ptr;
-            var result: Blob.Internal = .{ .bytes = .{ .items = (blk_u_5: {
-            break :blk_u_5 ptr[0..self.len];
+            var result: Blob.Internal = .{ .bytes = .{ .items = (blk_u_4: {
+            break :blk_u_4 ptr[0..self.len];
 
 }), .capacity = self.cap, .allocator = self.allocator } };
             _ = &result;
@@ -419,8 +419,8 @@ pub fn toInternalBlob(self: *StoreBytes) Blob.Internal {
 
 pub fn slice(self: *const StoreBytes) []u8 {
             if ((self.ptr != null)) {
-                return (blk_u_6: {
-                break :blk_u_6 self.ptr.?[0..self.len];
+                return (blk_u_5: {
+                break :blk_u_5 self.ptr.?[0..self.len];
 
 });
             }
@@ -429,8 +429,8 @@ pub fn slice(self: *const StoreBytes) []u8 {
 
 pub fn allocatedSlice(self: *const StoreBytes) []u8 {
             if ((self.ptr != null)) {
-                return (blk_u_7: {
-                break :blk_u_7 self.ptr.?[0..self.cap];
+                return (blk_u_6: {
+                break :blk_u_6 self.ptr.?[0..self.cap];
 
 });
             }
@@ -462,8 +462,8 @@ pub fn asArrayList(self: StoreBytes) ManagedList(u8) {
     }
 
 pub fn asArrayListLeak(self: StoreBytes) ManagedList(u8) {
-            return .{ .items = (if ((self.ptr != null)) (blk_u_8: {
-            break :blk_u_8 self.ptr.?[0..self.len];
+            return .{ .items = (if ((self.ptr != null)) (blk_u_7: {
+            break :blk_u_7 self.ptr.?[0..self.len];
 
 }) else (&.{})), .capacity = self.cap, .allocator = self.allocator };
     }

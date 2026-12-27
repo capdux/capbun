@@ -2907,3 +2907,8 @@
   - `src/js/builtins/ProcessObjectInternals.ts` & `src/jsc/bindings/BunProcess.cpp`：为 `process.stdout`/`stderr` 的 TTY/pipe/socket 流补齐 `_handle`（`fd`/`ref`/`unref`/`hasRef`/`setBlocking`，修复 `handleVal && handleVal.isObject()` 空值守卫），`process-stdio.test.ts` 跃升至 54p/2f（109 skip）。
 
 - **[2026-12-27] Wave 141 `test/aot/` Harvest Batch 11 大丰收提交（+30 真实 PASS，PASS=2,210 / 4,833 正式突破 2,200 大关！）**：串行探测 100 个 `<6KB` 独立 `test/aot/` 用例（`/data/bun-tmp/w141_aot_harvest.jsonl`），新收割 **+30 个有效 PASS**（另 5 个 0-test 未计入）/ 45 FAIL / 20 TIMEOUT；`FROZEN_WEBKIT` 降至 **1,639**（`test/aot/` 累计解冻 **198** 个 PASS，全仓通过率达 **45.73%**）。
+
+- **[2026-12-27] Wave 142 Batch C 纯 CP 内存安全/事件循环修复提交（+3 全绿 PASS，PASS=2,213 / 4,833，FAIL=188）**：
+  - `src/runtime/webcore/Blob.{cp,zig}`：修复 S3 `file.text()` 包装已释放 `response.body` 导致的 ASan `use-after-poison`，`test/packages/s3-server/test/object.test.ts`（**237p/0f**）一次全绿；
+  - `src/runtime/webcore/blob/Store.{cp,zig}`：修复 `StoreS3.deinit()` 误用 `fromBorrowedSliceDangerous` 触发 `BabyList` panic（`s3-list-encode-overflow.test.ts` 消除崩溃，升至 37p/25f）；
+  - `src/jsc/event_loop.{cp,zig}`：`drainMicrotasksWithGlobal` 加 `entered_event_loop_count` 计数防重入，`test/js/web/timers/microtask.test.js`（**4p/0f**）全绿；另确认 `test/js/node/http/node-http-frozen-socket.test.ts`（**1p/0f**）全绿。
