@@ -814,7 +814,7 @@ function Brotli(opts, mode) {
 
   this._writeState = new Uint32Array(2);
   handle._writeState = this._writeState;
-  if (!handle.init(brotliInitParamsArray, this._writeState, processCallback)) {
+  if (!handle.init(brotliInitParamsArray, this._writeState, processCallback, opts?.dictionary)) {
     throw $ERR_ZLIB_INITIALIZATION_FAILED();
   }
 

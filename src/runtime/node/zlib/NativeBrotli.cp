@@ -319,8 +319,7 @@ pub struct Context {
             if (dict_ab.byte_len > (1 << 30)) {
                 const msg = if (_.stream.mode == .BROTLI_ENCODE) "Failed to prepare brotli dictionary" else "Failed to attach brotli dictionary";
                 StreamImpl.emitError(_, globalThis, this_value, unsafe { Error.init(@constCast(msg), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED")) });
-                _.stream.close();
-                _.closed = true;
+                _.stream.deinitState();
                 return jsc.JSValue.false;
             }
         }

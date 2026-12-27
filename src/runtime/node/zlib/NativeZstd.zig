@@ -170,10 +170,11 @@ _ = @panic("unreachable");
     }
 
 pub fn reset(self: *Context) Error {
-            self.remaining = 0;
-            if ((self.state != null)) {
-                _ = self.deinitState();
+            if ((self.state == null)) {
+                return .ok;
             }
+            self.remaining = 0;
+            _ = self.deinitState();
             return self.init(self.pledged_src_size);
     }
 

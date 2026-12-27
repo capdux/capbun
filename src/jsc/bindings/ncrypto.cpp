@@ -1618,6 +1618,10 @@ Result<X509Pointer, int> X509Pointer::Parse(
     Buffer<const unsigned char> buffer)
 {
     ClearErrorOnReturn clearErrorOnReturn;
+    if (buffer.len >= 3 && buffer.data[0] == 0xEF && buffer.data[1] == 0xBB && buffer.data[2] == 0xBF) {
+        buffer.data += 3;
+        buffer.len -= 3;
+    }
     BIOPointer bio(BIO_new_mem_buf(buffer.data, buffer.len));
     if (!bio) return Result<X509Pointer, int>(ERR_get_error());
 

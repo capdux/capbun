@@ -358,7 +358,7 @@ pub struct Context {
         const arguments = callframe.argumentsUndef(7).slice();
         const this_value = callframe.this();
 
-        if (arguments.len != 7) {
+        if (arguments.len < 6) {
             return globalThis.ERR(.MISSING_ARGS, "init(windowBits, level, memLevel, strategy, writeResult, writeCallback, dictionary)", {}).throw();
         }
         StreamImpl.throwUnlessIdle(_, globalThis)?;
@@ -379,7 +379,7 @@ pub struct Context {
         const writeResult = writeResult_slice.ptr;
         const writeCallback = validators.validateFunction(globalThis, "writeCallback", arguments[5])?;
         let dictionary: ([]u8)? = null;
-        if (!arguments[6].isUndefined()) {
+        if (arguments.len >= 7 && !arguments[6].isUndefined()) {
             const dict_ab = arguments[6].asArrayBuffer(globalThis) ?? return globalThis.throwInvalidArgumentTypeValue("dictionary", "Buffer, TypedArray, or DataView", arguments[6]);
             if (dict_ab.byte_len > std.math.maxInt(u32)) {
                 return globalThis.throwRangeError(@as(i64, @intCast(dict_ab.byte_len)), .{

@@ -174,30 +174,36 @@ pub fn CompressionStream(comptime T: type): type {
             throwUnlessIdle(stream, globalThis)?;
 
             // Pin out first, then pin or copy in (WasmMemory input is copied to avoid UAF on grow).
-            if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) } == 0) return globalThis.throwOutOfMemory();
+            if (out_len > 0) {
+                if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) } == 0) return globalThis.throwOutOfMemory();
+            }
             if (!arguments[1].isNull()) {
                 if (unsafe { JSC__JSValue__isWasmMemory(arguments[1]) }) {
                     const in_buf = arguments[1].asArrayBuffer(globalThis).?;
                     const wasm_copy = unsafe { bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]) } catch {
-                        unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
+                        if (out_len > 0) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
                         return globalThis.throwOutOfMemory();
                     };
                     stream.wasm_in_buf = wasm_copy;
                     in_slice = wasm_copy;
                 } else {
                     if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[1]) } == 0) {
-                        unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
+                        if (out_len > 0) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
                         return globalThis.throwOutOfMemory();
                     }
                     in_slice = arguments[1].asArrayBuffer(globalThis).?.byteSlice()[in_off..][0..in_len];
                     T.js.pendingInputSetCached(this_value, globalThis, arguments[1]);
                 }
             }
-            out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
+            if (out_len > 0) {
+                out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
+            }
 
             stream.write_in_progress = true;
             stream.ref();
-            T.js.pendingOutputSetCached(this_value, globalThis, arguments[4]);
+            if (out_len > 0) {
+                T.js.pendingOutputSetCached(this_value, globalThis, arguments[4]);
+            }
 
             stream.stream.setBuffers(in_slice, out);
             stream.stream.setFlush(i32(flush));
@@ -314,17 +320,20 @@ pub fn CompressionStream(comptime T: type): type {
                 return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ @as(usize, out_off) + @as(usize, out_len), out_buf.byte_len }).throw();
             }
             if (in_len > 0 && out_len > 0) checkNotOverlapping(in_start, in_end, out_buf, out_off, out_len, globalThis)?;
-            out = out_buf.byteSlice()[out_off..][0..out_len];
 
             throwUnlessIdle(stream, globalThis)?;
-            if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) } == 0) return globalThis.throwOutOfMemory();
-            defer unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
+            if (out_len > 0) {
+                if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) } == 0) return globalThis.throwOutOfMemory();
+            }
+            defer if (out_len > 0) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
             if (!arguments[1].isNull()) {
                 if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[1]) } == 0) return globalThis.throwOutOfMemory();
                 in_slice = arguments[1].asArrayBuffer(globalThis).?.byteSlice()[in_off..][0..in_len];
             }
             defer if (!arguments[1].isNull()) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[1]); }
-            out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
+            if (out_len > 0) {
+                out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
+            }
 
             stream.write_in_progress = true;
             stream.ref();

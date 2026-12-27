@@ -4291,3 +4291,8 @@
 ### Wave 171
 - `packages/bun-uws/src/HttpResponse.h`, `src/uws_sys/libuwsockets.cpp`, `src/uws_sys/Response.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`: 暴露 `isAncientRequest()` 跳过 HTTP/1.0 `HEAD` 的 `transfer-encoding: chunked`；`shouldCloseConnection()` 与 `internalEnd` / `uws_res_end_without_body` 补检 `HTTP_CLOSE_WHEN_IDLE`。
 - `test/stats.db`: 同步 `bun-serve-headers`、`bun-serve-routes` 验收结果。
+
+### Wave 172
+- `src/jsc/bindings/ncrypto.cpp`, `src/jsc/bindings/JSX509CertificatePrototype.cpp`, `src/jsc/bindings/JSX509Certificate.cpp`: `x509.test.ts` 全量 **62/0 PASS**（UTF-8 BOM 剥离、`ERR::INVALID_ARG_TYPE_INSTANCE`、legacy `infoAccess` 直读 `AUTHORITY_INFO_ACCESS`）。
+- `src/runtime/node/zlib/NativeZstd.{cp,zig}`, `src/runtime/node/zlib/NativeBrotli.{cp,zig}`, `src/runtime/node/zlib/NativeZlib.{cp,zig}`, `src/runtime/node/node_zlib_binding.{cp,zig}`, `src/js/node/zlib.ts`: `zstd reset()` 空状态早退、`brotli` 超长字典保留 handle 并透传 `opts?.dictionary`、`out_len == 0` 跳过 `pinArrayBuffer`、`NativeZlib.init` 参数下限改为 6。
+- `test/stats.db`: 同步 `x509` (`PASS 62/0`) 与 `zlib-handle-bounds-check` (`FAIL 119/2`)。

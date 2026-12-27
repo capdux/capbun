@@ -370,8 +370,7 @@ JSC_DEFINE_HOST_FUNCTION(jsX509CertificateProtoFuncCheckIssued, (JSGlobalObject 
 
     JSX509Certificate* issuer = dynamicDowncast<JSX509Certificate>(callFrame->argument(0));
     if (!issuer) {
-        Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "issuer must be a JSX509Certificate"_s);
-        return {};
+        return ERR::INVALID_ARG_TYPE_INSTANCE(scope, globalObject, "otherCert"_s, "X509Certificate"_s, callFrame->argument(0));
     }
 
     auto check = thisObject->checkIssued(globalObject, issuer);
@@ -392,7 +391,7 @@ JSC_DEFINE_HOST_FUNCTION(jsX509CertificateProtoFuncCheckPrivateKey, (JSGlobalObj
 
     JSKeyObject* keyObject = dynamicDowncast<JSKeyObject>(pkeyValue);
     if (!keyObject) {
-        return ERR::INVALID_ARG_TYPE(scope, globalObject, "pkey"_s, "KeyObject"_s, pkeyValue);
+        return ERR::INVALID_ARG_TYPE_INSTANCE(scope, globalObject, "pkey"_s, "KeyObject"_s, pkeyValue);
     }
 
     auto& handle = keyObject->handle();
@@ -465,7 +464,7 @@ JSC_DEFINE_HOST_FUNCTION(jsX509CertificateProtoFuncVerify, (JSGlobalObject * glo
 
     JSKeyObject* keyObject = dynamicDowncast<JSKeyObject>(pkeyValue);
     if (!keyObject) {
-        return ERR::INVALID_ARG_TYPE(scope, globalObject, "pkey"_s, "KeyObject"_s, pkeyValue);
+        return ERR::INVALID_ARG_TYPE_INSTANCE(scope, globalObject, "pkey"_s, "KeyObject"_s, pkeyValue);
     }
 
     const auto& handle = keyObject->handle();

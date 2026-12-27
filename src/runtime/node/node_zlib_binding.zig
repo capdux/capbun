@@ -349,11 +349,13 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                 _ = try checkNotOverlapping(in_start, in_end, out_buf, out_off, out_len, globalThis);
             }
             _ = try throwUnlessIdle(stream, globalThis);
-            if (((blk_u_3: {
-            break :blk_u_3 JSC__JSValue__pinArrayBuffer(arguments[4]);
+            if ((out_len > 0)) {
+                if (((blk_u_3: {
+                break :blk_u_3 JSC__JSValue__pinArrayBuffer(arguments[4]);
 
 }) == 0)) {
-                return globalThis.throwOutOfMemory();
+                    return globalThis.throwOutOfMemory();
+                }
             }
             if ((!arguments[1].isNull())) {
                 if ((blk_u_4: {
@@ -364,8 +366,10 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                     const wasm_copy = (blk_catch_1: { break :blk_catch_1 (((blk_u_5: {
                     break :blk_u_5 bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]);
 
-})) catch |__ce_1| { _ = &__ce_1; {
-                        _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
+})) catch |__ce_1| { _ = &__ce_1; if ((out_len > 0)) {
+                        {
+                            _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
+                        }
                     }
                     return globalThis.throwOutOfMemory(); }); });
                     stream.wasm_in_buf = wasm_copy;
@@ -375,8 +379,10 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                     break :blk_u_6 JSC__JSValue__pinArrayBuffer(arguments[1]);
 
 }) == 0)) {
-                        {
-                            _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
+                        if ((out_len > 0)) {
+                            {
+                                _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
+                            }
                         }
                         return globalThis.throwOutOfMemory();
                     }
@@ -384,10 +390,14 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                     _ = T.js.pendingInputSetCached(this_value, globalThis, arguments[1]);
                 }
             }
-            out = (arguments[4].asArrayBuffer(globalThis)).?.byteSlice()[out_off..][0..out_len];
+            if ((out_len > 0)) {
+                out = (arguments[4].asArrayBuffer(globalThis)).?.byteSlice()[out_off..][0..out_len];
+            }
             stream.write_in_progress = true;
             _ = stream.ref();
-            _ = T.js.pendingOutputSetCached(this_value, globalThis, arguments[4]);
+            if ((out_len > 0)) {
+                _ = T.js.pendingOutputSetCached(this_value, globalThis, arguments[4]);
+            }
             _ = stream.stream.setBuffers(in_slice, out);
             _ = stream.stream.setFlush((if (comptime @typeInfo(@TypeOf(flush)) == .@"enum") cp_cast_int(i32, @intFromEnum(flush)) else if (comptime @typeInfo(@TypeOf(flush)) == .pointer and @typeInfo(@TypeOf(flush)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(flush)) else cp_cast_int(i32, flush)));
             _ = stream.this_value.set(globalThis, this_value);
@@ -535,17 +545,20 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             if (((in_len > 0) and (out_len > 0))) {
                 _ = try checkNotOverlapping(in_start, in_end, out_buf, out_off, out_len, globalThis);
             }
-            out = out_buf.byteSlice()[out_off..][0..out_len];
             _ = try throwUnlessIdle(stream, globalThis);
-            if (((blk_u_10: {
-            break :blk_u_10 JSC__JSValue__pinArrayBuffer(arguments[4]);
+            if ((out_len > 0)) {
+                if (((blk_u_10: {
+                break :blk_u_10 JSC__JSValue__pinArrayBuffer(arguments[4]);
 
 }) == 0)) {
-                return globalThis.throwOutOfMemory();
+                    return globalThis.throwOutOfMemory();
+                }
             }
             defer {
-            {
-                _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
+            if ((out_len > 0)) {
+                {
+                    _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
+                }
             }
             }
             if ((!arguments[1].isNull())) {
@@ -564,7 +577,9 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                 }
             }
             }
-            out = (arguments[4].asArrayBuffer(globalThis)).?.byteSlice()[out_off..][0..out_len];
+            if ((out_len > 0)) {
+                out = (arguments[4].asArrayBuffer(globalThis)).?.byteSlice()[out_off..][0..out_len];
+            }
             stream.write_in_progress = true;
             _ = stream.ref();
             _ = stream.stream.setBuffers(in_slice, out);

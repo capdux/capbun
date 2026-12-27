@@ -3318,3 +3318,7 @@
 ### Wave 171 技术要点
 - `bun-serve-headers` 的 graceful `stop()` 根因在于 `Response.cp` 的 `shouldCloseConnection()` 与 `HttpResponse.h` 的 `internalEnd` 仅检查 `HTTP_CONNECTION_CLOSE` 而遗漏 `HTTP_CLOSE_WHEN_IDLE`（`1 << 17`）。
 - 暴露 `isAncientRequest()`（`HttpResponseData.fromAncientRequest`）彻底清除了 `RequestContext.cp` 中的 HTTP/1.0 `HEAD` `TODO`。
+
+### Wave 172 技术要点
+- `x509.test.ts` legacy `infoAccess`：直接遍历 `AUTHORITY_INFO_ACCESS` 读取原始 `ASN1_IA5STRING` 字节拼装 `"<method> - <type>"` 数组，避免反解析 `SafeX509InfoAccessPrint` 转义文本。
+- `zlib-handle-bounds-check.test.ts` 收敛至 `119/2`，仅余 `zstd broke its pledge` 与 `write() treats a detached output as empty`。

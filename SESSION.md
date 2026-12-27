@@ -3098,3 +3098,8 @@
 - 单次合并编译（`1.5.0-debug`，1m6s）并完成 2 个 HTTP 套件验收：
   - `test/js/bun/http/bun-serve-headers.test.ts`: `25/32` → **`27/30`**（`HEAD` chunked 与 graceful `stop()` `Connection: close` 均已修复）。
   - `test/js/bun/http/bun-serve-routes.test.ts`: `71/21` → **`72/20`**（`handles unicode parameters` 已修复）。
+
+## Wave 172 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m18s）并完成 2 套件验收：
+  - **`test/js/node/crypto/x509.test.ts`**: `38/24` → `58/4` → **`PASS 62/0`（5.3s，`PASS` 增至 2,234）**。
+  - **`test/js/node/zlib/zlib-handle-bounds-check.test.ts`**: `94/27` → `106/15` → **`119/2`（累计 +25 PASS / -25 FAIL，仅剩 2 项）**。

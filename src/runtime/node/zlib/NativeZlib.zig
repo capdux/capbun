@@ -457,7 +457,7 @@ pub fn estimatedSize(self: *NativeZlib) usize {
 pub fn init(self: *NativeZlib, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         const arguments = callframe.argumentsUndef(7).slice();
         const this_value = callframe.this();
-        if ((arguments.len != 7)) {
+        if ((arguments.len < 6)) {
             return globalThis.ERR(.MISSING_ARGS, "init(windowBits, level, memLevel, strategy, writeResult, writeCallback, dictionary)", .{}).throw();
         }
         _ = try StreamImpl.throwUnlessIdle(self, globalThis);
@@ -478,7 +478,7 @@ pub fn init(self: *NativeZlib, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
         const writeCallback = try validators.validateFunction(globalThis, "writeCallback", arguments[5]);
         var dictionary: ?[]u8 = null;
         _ = &dictionary;
-        if ((!arguments[6].isUndefined())) {
+        if (((arguments.len >= 7) and (!arguments[6].isUndefined()))) {
             const dict_ab = ((arguments[6].asArrayBuffer(globalThis)) orelse { return globalThis.throwInvalidArgumentTypeValue("dictionary", "Buffer, TypedArray, or DataView", arguments[6]); });
             if ((dict_ab.byte_len > std.math.maxInt(u32))) {
                 return globalThis.throwRangeError(@as(i64, @intCast(dict_ab.byte_len)), .{ .field_name = "dictionary.byteLength", .max = std.math.maxInt(u32) });

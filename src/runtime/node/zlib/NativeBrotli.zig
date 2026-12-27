@@ -478,8 +478,7 @@ pub fn init(self: *NativeBrotli, globalThis: *jsc.JSGlobalObject, callframe: *js
                 break :blk_u_17 Error.init(@constCast(msg), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED"));
 
 }));
-                _ = self.stream.close();
-                self.closed = true;
+                _ = self.stream.deinitState();
                 return jsc.JSValue.@"false";
             }
         }

@@ -67,10 +67,9 @@ pub struct Context {
     }
 
     pub fn reset(*_): Error {
+        if (_.state == null) return .ok;
         _.remaining = 0;
-        if (_.state != null) {
-            _.deinitState();
-        }
+        _.deinitState();
         return _.init(_.pledged_src_size);
     }
 

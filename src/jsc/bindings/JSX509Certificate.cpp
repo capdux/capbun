@@ -5,6 +5,7 @@
 
 #include "ncrypto.h"
 #include "openssl/x509.h"
+#include "openssl/x509v3.h"
 #include "JavaScriptCore/InternalFunction.h"
 #include "ErrorCode.h"
 #include "JSX509Certificate.h"
@@ -1088,53 +1089,105 @@ JSValue JSX509Certificate::computeInfoAccess(ncrypto::X509View view, JSGlobalObj
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    auto bio = view.getInfoAccess();
-    if (!bio) {
-        return jsEmptyString(vm);
-    }
-    String info = toWTFString(bio);
     if (!legacy) {
-        return jsString(vm, info);
+        auto bio = view.getInfoAccess();
+        if (!bio) {
+            return jsEmptyString(vm);
+        }
+        return jsString(vm, toWTFString(bio));
+    }
+
+    AUTHORITY_INFO_ACCESS* aia = static_cast<AUTHORITY_INFO_ACCESS*>(
+        X509_get_ext_d2i(view.get(), NID_info_access, nullptr, nullptr));
+    if (!aia) {
+        return jsEmptyString(vm);
     }
 
     // InfoAccess is always an array, even when a single element is present.
     JSObject* object = constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
 
-    // Go through each newline
-    unsigned substring_start = 0;
-    while (substring_start < info.length()) {
-        auto key_index = info.find(':', substring_start);
+    for (size_t i = 0; i < sk_ACCESS_DESCRIPTION_num(aia); i++) {
+        ACCESS_DESCRIPTION* desc = sk_ACCESS_DESCRIPTION_value(aia, i);
+        if (!desc || !desc->method || !desc->location)
+            continue;
 
-        if (key_index == notFound) {
+        char objtmp[80];
+        int methodLen = i2t_ASN1_OBJECT(objtmp, sizeof(objtmp), desc->method);
+        if (methodLen <= 0)
+            continue;
+        size_t safeMethodLen = std::min<size_t>(static_cast<size_t>(methodLen), sizeof(objtmp) - 1);
+        String methodStr = WTF::String::fromUTF8({ reinterpret_cast<const Latin1Character*>(objtmp), safeMethodLen });
+
+        String key;
+        String value;
+        const GENERAL_NAME* gen = desc->location;
+        switch (gen->type) {
+        case GEN_DNS: {
+            const ASN1_IA5STRING* name = gen->d.dNSName;
+            if (!name)
+                continue;
+            key = makeString(methodStr, " - DNS"_s);
+            value = WTF::String::fromUTF8({ reinterpret_cast<const Latin1Character*>(name->data), static_cast<size_t>(name->length) });
             break;
         }
-        auto line_end = info.find('\n', key_index);
-        unsigned value_start = key_index + 1;
-        String key = info.substringSharingImpl(substring_start, key_index - substring_start);
-        String value = line_end == notFound ? info.substringSharingImpl(value_start) : info.substringSharingImpl(value_start, line_end - value_start);
-        Identifier identifier = Identifier::fromString(vm, key);
-
-        if (identifier.isNull()) {
-            continue;
+        case GEN_EMAIL: {
+            const ASN1_IA5STRING* name = gen->d.rfc822Name;
+            if (!name)
+                continue;
+            key = makeString(methodStr, " - email"_s);
+            value = WTF::String::fromUTF8({ reinterpret_cast<const Latin1Character*>(name->data), static_cast<size_t>(name->length) });
+            break;
         }
+        case GEN_URI: {
+            const ASN1_IA5STRING* name = gen->d.uniformResourceIdentifier;
+            if (!name)
+                continue;
+            key = makeString(methodStr, " - URI"_s);
+            value = WTF::String::fromUTF8({ reinterpret_cast<const Latin1Character*>(name->data), static_cast<size_t>(name->length) });
+            break;
+        }
+        default: {
+            ncrypto::BIOPointer out(BIO_new(BIO_s_mem()));
+            if (!out || GENERAL_NAME_print(out.get(), const_cast<GENERAL_NAME*>(gen)) <= 0)
+                continue;
+            String printed = toWTFString(out);
+            auto colonIdx = printed.find(':');
+            if (colonIdx == notFound)
+                continue;
+            key = makeString(methodStr, " - "_s, printed.substringSharingImpl(0, colonIdx));
+            value = printed.substringSharingImpl(colonIdx + 1);
+            break;
+        }
+        }
+
+        Identifier identifier = Identifier::fromString(vm, key);
+        if (identifier.isNull())
+            continue;
+
         JSValue existingValue = object->getIfPropertyExists(globalObject, identifier);
-        RETURN_IF_EXCEPTION(scope, {});
+        if (scope.exception()) [[unlikely]] {
+            AUTHORITY_INFO_ACCESS_free(aia);
+            return {};
+        }
         if (existingValue) {
             JSArray* array = uncheckedDowncast<JSArray>(existingValue);
             array->push(globalObject, jsString(vm, value));
+            if (scope.exception()) [[unlikely]] {
+                AUTHORITY_INFO_ACCESS_free(aia);
+                return {};
+            }
         } else {
             JSArray* array = constructEmptyArray(globalObject, static_cast<ArrayAllocationProfile*>(nullptr), 1);
-            RETURN_IF_EXCEPTION(scope, {});
+            if (scope.exception()) [[unlikely]] {
+                AUTHORITY_INFO_ACCESS_free(aia);
+                return {};
+            }
             array->putDirectIndex(globalObject, 0, jsString(vm, value));
             object->putDirect(vm, identifier, array);
         }
-
-        if (line_end == notFound) {
-            break;
-        }
-        substring_start = line_end + 1;
     }
 
+    AUTHORITY_INFO_ACCESS_free(aia);
     return object;
 }
 
