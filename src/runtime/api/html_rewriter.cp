@@ -1003,11 +1003,12 @@ pub struct BufferOutputSinkImpl {
         if (*bufferer := _.bodyValueBufferer) {
             bufferer.deinit();
         }
-        _.context.deref();
-        _.response_value.deinit();
         if (rewriter := _.rewriter) {
+            _.rewriter = null;
             rewriter.deinit();
         }
+        _.context.deref();
+        _.response_value.deinit();
         bun.destroy(_);
     }
 }

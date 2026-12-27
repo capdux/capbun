@@ -1667,9 +1667,6 @@ _ = &namedPipe;
                         const fd = tcp_socket.socket.fd();
                         if ((fd != bun.invalid_fd)) {
                             zig_handle = Handle.init(fd, handle);
-                            if (((zig_handle != null) and (!keep_open))) {
-                                _ = tcp_socket.teardownForReconnect(globalObject.bunVM());
-                            }
                         }
                     } else {
                         if (bun.jsc.API.UDPSocket.fromJS(handle)) |udp_socket| {

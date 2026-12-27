@@ -2295,6 +2295,7 @@ pub fn doUpgradeCorked(c: *UpgradeCorkCtx) void {
             _ = resp.clearOnData();
             _ = resp.clearOnWritable();
             _ = resp.clearTimeout();
+            _ = upgrader.reclaimPromiseCell();
             _ = upgrader.deref();
             const upgraded_socket = resp.upgrade(_Ptrs.ServerWebSocketPtr, ws, c.sec_websocket_key, c.sec_websocket_protocol, c.sec_websocket_extensions, c.ctx);
             c.upgraded = (upgraded_socket != null);

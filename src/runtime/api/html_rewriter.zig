@@ -1258,12 +1258,13 @@ pub fn deinit(self: *BufferOutputSinkImpl) void {
                 _ = &bufferer;
                 _ = (bufferer.*).deinit();
             }
-            _ = self.context.deref();
-            _ = self.response_value.deinit();
             if (self.rewriter) |rewriter| {
                 _ = &rewriter;
+                self.rewriter = null;
                 _ = rewriter.deinit();
             }
+            _ = self.context.deref();
+            _ = self.response_value.deinit();
             _ = bun.destroy(self);
     }
     const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});

@@ -623,6 +623,16 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (bs := _.byte_stream) {
                 _.byte_stream = null;
                 bs.unpipeWithoutDeref();
+                if (srv := _.server) {
+                    if (stream := _.response_body_readable_stream_ref.get(srv.globalThis)) {
+                        const _guard_stream = EnsureStillAliveGuard<@TypeOf(stream.value)>{ val: stream.value };
+                        stream.abort(srv.globalThis);
+                    } else {
+                        bs.parent().cancel();
+                    }
+                } else {
+                    bs.parent().cancel();
+                }
                 _.response_body_readable_stream_ref.deinit();
                 _.deref();
             }
@@ -634,8 +644,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.detachResponse();
                 resp.endWithoutBody(closeConnection);
                 _.endRequestStreamingAndDrain();
-                _.reclaimPromiseCell();
             }
+            _.reclaimPromiseCell();
         }
         fn forceClose(*_) {
             if (resp := _.resp) {
@@ -2798,6 +2808,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (readable := _.request_body_readable_stream_ref.get(globalThis)) {
                 assert(_.request_body_buf.items.len == 0);
                 if (new_received_len > _.server.?.config.max_request_body_size) {
+                    _.ref();
+                    const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
                     resp.clearOnData();
                     _.flags.is_waiting_for_request_body = false;
                     let loop = vm.eventLoop();
@@ -2836,7 +2848,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         _.flags.has_written_status = true;
                         resp.writeStatus("413 Payload Too Large");
                     }
-                    _.endWithoutBody(comptime !http3);
+                    if (_.resp != null) {
+                        _.endWithoutBody(comptime !http3);
+                    } else {
+                        _.reclaimPromiseCell();
+                    }
                     return;
                 }
                 _.request_body_received_len = new_received_len;
@@ -2880,6 +2896,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (_.request_body != null) {
                 let body = _.request_body.?;
                 if (new_received_len > _.server.?.config.max_request_body_size) {
+                    _.ref();
+                    const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
                     _.request_body_buf.clearAndFree();
                     resp.clearOnData();
                     _.flags.is_waiting_for_request_body = false;
@@ -2900,7 +2918,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         _.flags.has_written_status = true;
                         resp.writeStatus("413 Payload Too Large");
                     }
-                    _.endWithoutBody(comptime !http3);
+                    if (_.resp != null) {
+                        _.endWithoutBody(comptime !http3);
+                    } else {
+                        _.reclaimPromiseCell();
+                    }
                     return;
                 }
                 if (last) {

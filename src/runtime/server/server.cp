@@ -1495,6 +1495,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             resp.clearOnWritable();
             resp.clearTimeout();
 
+            upgrader.reclaimPromiseCell();
             upgrader.deref();
 
             const upgraded_socket = resp.upgrade(

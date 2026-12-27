@@ -4264,3 +4264,5 @@
 - **Wave 162**: `src/runtime/dns_jsc/dns.{cp,zig}`, `src/js/node/dns.ts`, `packages/bun-usockets/src/{bsd.c,context.c}`, `test/stats.db`（`dns-interleave.test.ts` 41/9 → **46/4**）。
 
 - **Wave 163–164**: 完成 338/338 活跃套件全量无锁分片重扫，刷新 `test/stats.db` 与 `test/stats.md`（`PASS`→2233，`CRASH=8` 分类建档）。
+
+- **Wave 165**: `src/runtime/server/{server,RequestContext}.{cp,zig}`, `src/jsc/bindings/ServerRouteList.cpp`, `src/runtime/api/html_rewriter.{cp,zig}`, `src/jsc/ipc.{cp,zig}`, `test/stats.db`（`bun-serve-routes` 消除 CRASH → 73/19；`serve-pending-promise-abort-leak` 0/0 → 30/10）。

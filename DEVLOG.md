@@ -3297,3 +3297,5 @@
 - **Wave 162**: `dns.cp` 新增 `InternalGlobalCache.clear()` 与 `setRuntimeDefaultResultOrderOption()` 并在非 `.verbatim` 下禁用 `getLastAddress`；`bsd.c`/`context.c` 保留 `ENETUNREACH` 错误码。
 
 - **Wave 163–164**: 全扫发现 `serve-pending-promise-abort-leak` (UAF)、`html-rewriter-leak` (use-after-poison)、`bun-serve-routes` (`!JSC::isValidOffset`)、`bundler_files` (`ThreadLock`)、`macro-test` (`!m_topGCOwnedDataScope`)、`vm` (`!source || is<Target>(*source)`)，转入分类批量修复 + 单次编译阶段。
+
+- **Wave 165**: `ServerRouteList.cpp` 补齐 `canHaveShape`/段首 `:`/`uint32_t start` 根治 `!JSC::isValidOffset`；`server.cp`/`RequestContext.cp` 补齐 `reclaimPromiseCell()` 与 413 `DerefGuard`；`html_rewriter.cp` 调整 `rewriter.deinit()` 先于 `context.deref()`。

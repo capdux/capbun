@@ -39,7 +39,7 @@ class ServerRouteList final : public JSC::JSDestructibleObject {
 public:
     using Base = JSC::JSDestructibleObject;
     struct IdentifierRange {
-        uint16_t start;
+        uint32_t start;
         uint16_t count;
     };
 
@@ -126,35 +126,28 @@ private:
             ZigString rawPath = paths[i];
             WTF::String path = Zig::toString(rawPath);
             uint32_t originalIdentifierIndex = m_pathIdentifiers.size();
-            size_t startOfIdentifier = 0;
             size_t identifierCount = 0;
-            for (size_t j = 0; j < path.length(); j++) {
-                switch (path[j]) {
-                case '/': {
-                    if (startOfIdentifier && startOfIdentifier < j) {
-                        WTF::String&& identifier = path.substring(startOfIdentifier, j - startOfIdentifier);
-                        m_pathIdentifiers.append(JSC::Identifier::fromString(vm, identifier));
-                        identifierCount++;
+            size_t segmentStart = 0;
+            while (segmentStart <= path.length()) {
+                size_t segmentEnd = path.find('/', segmentStart);
+                if (segmentEnd == WTF::notFound)
+                    segmentEnd = path.length();
+                if (segmentStart < segmentEnd && path[segmentStart] == ':') {
+                    size_t lastColon = segmentStart;
+                    for (size_t j = segmentStart + 1; j < segmentEnd; j++) {
+                        if (path[j] == ':')
+                            lastColon = j;
                     }
-                    startOfIdentifier = 0;
+                    WTF::String identifier = path.substring(lastColon + 1, segmentEnd - (lastColon + 1));
+                    m_pathIdentifiers.append(identifier.isEmpty() ? vm.propertyNames->emptyIdentifier : JSC::Identifier::fromString(vm, identifier));
+                    identifierCount++;
+                }
+                if (segmentEnd == path.length())
                     break;
-                }
-                case ':': {
-                    startOfIdentifier = j + 1;
-                    break;
-                }
-                default: {
-                    break;
-                }
-                }
-            }
-            if (startOfIdentifier && startOfIdentifier < path.length()) {
-                WTF::String&& identifier = path.substring(startOfIdentifier, path.length() - startOfIdentifier);
-                m_pathIdentifiers.append(JSC::Identifier::fromString(vm, identifier));
-                identifierCount++;
+                segmentStart = segmentEnd + 1;
             }
 
-            pathIdentifierRanges[0] = { static_cast<uint16_t>(originalIdentifierIndex), static_cast<uint16_t>(identifierCount) };
+            pathIdentifierRanges[0] = { originalIdentifierIndex, static_cast<uint16_t>(identifierCount) };
             pathIdentifierRanges = pathIdentifierRanges.subspan(1);
         }
     }
@@ -185,10 +178,25 @@ Structure* ServerRouteList::structureForParamsObject(JSC::VM& vm, JSC::JSGlobalO
     if (!m_paramsObjectStructures.at(index)) {
         auto* zigGlobalObject = defaultGlobalObject(globalObject);
         auto* prototype = zigGlobalObject->m_JSBunRequestParamsPrototype.get(zigGlobalObject);
-        unsigned inlineCapacity = std::min(identifiers.size(), static_cast<size_t>(JSC::JSFinalObject::maxInlineCapacity));
+        bool canHaveShape = identifiers.size() < JSC::JSFinalObject::maxInlineCapacity;
+        if (canHaveShape) {
+            for (size_t i = 0; i < identifiers.size() && canHaveShape; i++) {
+                if (parseIndex(identifiers[i])) {
+                    canHaveShape = false;
+                    break;
+                }
+                for (size_t j = 0; j < i; j++) {
+                    if (identifiers[i] == identifiers[j]) {
+                        canHaveShape = false;
+                        break;
+                    }
+                }
+            }
+        }
+        unsigned inlineCapacity = canHaveShape ? static_cast<unsigned>(identifiers.size()) : 0;
         auto* structure = Structure::create(vm, globalObject, prototype, TypeInfo(FinalObjectType, StructureFlags), JSFinalObject::info(), NonArray, inlineCapacity);
 
-        if (identifiers.size() < JSC::JSFinalObject::maxInlineCapacity) {
+        if (canHaveShape) {
             PropertyOffset offset;
             for (const auto& identifier : identifiers) {
                 structure = structure->addPropertyTransition(vm, structure, identifier, JSC::PropertyAttribute::DontDelete | 0, offset);
@@ -241,13 +249,13 @@ JSObject* ServerRouteList::paramsObjectForRoute(JSC::VM& vm, JSC::JSGlobalObject
     auto* structure = structureForParamsObject(vm, globalObject, index, identifiers);
     JSObject* object = constructEmptyObject(vm, structure);
 
-    if (identifierCount < JSC::JSFinalObject::maxInlineCapacity) {
+    if (identifierCount > 0 && identifierCount < JSC::JSFinalObject::maxInlineCapacity && structure->inlineCapacity() == identifierCount) {
         for (size_t i = 0; i < identifierCount; i++) {
             object->putDirectOffset(vm, i, args.at(i));
         }
     } else {
         for (size_t i = 0; i < identifierCount; i++) {
-            object->putDirect(vm, identifiers[i], args.at(i));
+            object->putDirectMayBeIndex(globalObject, identifiers[i], args.at(i));
         }
     }
 

@@ -3048,3 +3048,10 @@
 ### Wave 163–164 全量无锁分片扫描完成 (2026-12-28)
 - 按 `/goal` 策略完成全部 **338/338** 活跃 `FAIL`+`TIMEOUT` 套件 3 路 `systemd-run` 无锁分片扫描（只扫不修，已入库 `test/stats.db` 并重新生成 `test/stats.md`）。
 - 统计：`PASS=2233`（新增 3：`isolation-one-module-fetched-twice` 11/0、`polymorphic-loads-of-constants` 16/0、`import-below-a-refused-require` 8/0） / `CRASH=8`（已暴露全部隐藏崩溃：`serve-pending-promise-abort-leak` UAF、`html-rewriter-leak` use-after-poison、`bun-serve-routes` `!JSC::isValidOffset`、`bundler_files` `ThreadLock`、`macro-test` `!m_topGCOwnedDataScope`、`vm` `!source || is<Target>(*source)`、`bun-file-fd-read` unreachable、`restart-after-crash` ASan 拦截预期 SIGSEGV） / `FAIL=79` / `TIMEOUT=246`（多数 `pass>0` 触及 25-35s 墙超时） / `FROZEN_DEP=152` / `FROZEN_ENV=8` / `FROZEN_UNIMPLEMENTED=467` / `FROZEN_WEBKIT=1640`。
+
+### Wave 165 批修验证 (2026-12-28)
+- 单次编译合入 5 文件（`server.cp`、`RequestContext.cp`、`ServerRouteList.cpp`、`html_rewriter.cp`、`ipc.cp`）。
+- `bun-serve-routes.test.ts`：**CRASH_ASSERT → 73/19 FAIL (12.50s, 0 CRASH)**。
+- `serve-pending-promise-abort-leak.test.ts`：**0/0 UAF → 30/10 (25.65s)**，仅剩 204/304 `cancel()` 时 `server.stop(true)` 命中 `RequestContext.zig:769:54`。
+- `html-rewriter-leak.test.ts` 精确暴露 `Sink.zig:301:50` (`writeBytes`)；`child_process_ipc_handle.test.ts` 44/10（已确认需将 `teardownForReconnect` 迁至 `onAckNack`/序列化失败分支）。
+- 统计：`PASS=2233` / `CRASH=7`（-1） / `FAIL=80` / `TIMEOUT=246`。

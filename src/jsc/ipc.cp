@@ -1282,9 +1282,6 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
                 const fd = tcp_socket.socket.fd();
                 if (fd != bun.invalid_fd) {
                     zig_handle = Handle.init(fd, handle);
-                    if (zig_handle != null && !keep_open) {
-                        tcp_socket.teardownForReconnect(globalObject.bunVM());
-                    }
                 }
             } else if (udp_socket := bun.jsc.API.UDPSocket.fromJS(handle)) {
                 if (udp_sock := udp_socket.socket) {
