@@ -1600,8 +1600,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (!body_decides_framing) if (headers := response.getFetchHeaders()) {
                 if (comptime !http3) if (headers.fastHas(.TransferEncoding)) {
                     req_ctx.renderMetadata();
-                    // TODO: skip transfer-encoding: chunked for HTTP/1.0 once Response exposes request HTTP version.
-                    App.Response.writeHeader(resp, "transfer-encoding", "chunked");
+                    if (!App.Response.isAncientRequest(resp)) App.Response.writeHeader(resp, "transfer-encoding", "chunked");
                     App.Response.writeMark(resp);
                     cancelUnreadBody(response, globalThis);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
@@ -1648,8 +1647,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 },
                 .Locked => {
                     req_ctx.renderMetadata();
-                    // TODO: skip transfer-encoding: chunked for HTTP/1.0 once Response exposes request HTTP version.
-                    if (comptime !http3) App.Response.writeHeader(resp, "transfer-encoding", "chunked");
+                    if (comptime !http3) if (!App.Response.isAncientRequest(resp)) App.Response.writeHeader(resp, "transfer-encoding", "chunked");
                     App.Response.writeMark(resp);
                     cancelUnreadBody(response, globalThis);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());

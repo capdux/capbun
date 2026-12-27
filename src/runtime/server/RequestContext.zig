@@ -2178,7 +2178,9 @@ else => true,
                     if (comptime (!http3)) {
                         if (headers.fastHas(.TransferEncoding)) {
                             _ = req_ctx.renderMetadata();
-                            _ = App.Response.writeHeader(resp, "transfer-encoding", "chunked");
+                            if ((!App.Response.isAncientRequest(resp))) {
+                                _ = App.Response.writeHeader(resp, "transfer-encoding", "chunked");
+                            }
                             _ = App.Response.writeMark(resp);
                             _ = cancelUnreadBody(response, globalThis);
                             _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
@@ -2234,7 +2236,9 @@ _ = req_ctx.renderMetadata();
 .Locked => {
 _ = req_ctx.renderMetadata();
             if (comptime (!http3)) {
-                _ = App.Response.writeHeader(resp, "transfer-encoding", "chunked");
+                if ((!App.Response.isAncientRequest(resp))) {
+                    _ = App.Response.writeHeader(resp, "transfer-encoding", "chunked");
+                }
             }
             _ = App.Response.writeMark(resp);
             _ = cancelUnreadBody(response, globalThis);

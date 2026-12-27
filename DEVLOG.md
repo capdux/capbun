@@ -3314,3 +3314,7 @@
 ### Wave 170 技术要点
 - `decodeURIComponentSIMD.cpp` 踩坑：原 `(byte == 0xF0 && (value & 0x040000) == 0)` 因 `byte` 已被续字节覆写而长期为死代码，改为 `leadByte` 激活后误杀 `U+10000..U+3FFFF`（含常见 emoji）；因前置 `value < 0x10000 || value > 0x10FFFF` 已精确覆盖，直接删除冗余掩码。
 - `VirtualMachine.cp` 剥离 `?query` 时通过 `readDirInfoIgnoreError(raw_dir)` 区分真实含 `?` 目录与查询参数，兼顾 `what?/main.js` 与 `x.cjs?a/b`。
+
+### Wave 171 技术要点
+- `bun-serve-headers` 的 graceful `stop()` 根因在于 `Response.cp` 的 `shouldCloseConnection()` 与 `HttpResponse.h` 的 `internalEnd` 仅检查 `HTTP_CONNECTION_CLOSE` 而遗漏 `HTTP_CLOSE_WHEN_IDLE`（`1 << 17`）。
+- 暴露 `isAncientRequest()`（`HttpResponseData.fromAncientRequest`）彻底清除了 `RequestContext.cp` 中的 HTTP/1.0 `HEAD` `TODO`。

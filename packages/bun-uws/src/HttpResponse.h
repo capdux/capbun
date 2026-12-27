@@ -235,7 +235,7 @@ public:
                 /* Write mark, this propagates to WebSockets too */
                 writeMark();
 
-                if ((closeConnection || httpResponseData->closeDelimited || (httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE)) &&
+                if ((closeConnection || httpResponseData->closeDelimited || (httpResponseData->state & (HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE | HttpResponseData<SSL>::HTTP_CLOSE_WHEN_IDLE))) &&
                     !(httpResponseData->state & (HttpResponseData<SSL>::HTTP_WRITE_CALLED)) &&
                     !httpResponseData->wroteConnectionHeader) {
                     writeHeader("Connection", "close");
@@ -990,6 +990,10 @@ public:
     bool isConnectRequest() {
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
         return httpResponseData->isConnectRequest;
+    }
+    bool isAncientRequest() {
+        HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
+        return httpResponseData->fromAncientRequest;
     }
 
     void setWriteOffset(uint64_t offset) {

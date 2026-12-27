@@ -144,6 +144,7 @@ pub const State = enum(u32) {
     HTTP_REQUEST_BODY_TOO_LARGE = 128,
     HTTP_BODY_MASK = cp_shl(3, 9),
     HTTP_NODE_RECEIVED_FIN = cp_shl(1, 15),
+    HTTP_CLOSE_WHEN_IDLE = cp_shl(1, 17),
     HTTP_NODE_CLOSE_AFTER_MESSAGE = cp_shl(1, 20),
     HTTP_WROTE_CONNECTION_HEADER = cp_shl(1, 27),
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -189,6 +190,10 @@ pub fn wroteConnectionHeader(self: State) bool {
 
 pub fn isNodeReceivedFin(self: State) bool {
             return ((@intFromEnum(self) & @intFromEnum(State.HTTP_NODE_RECEIVED_FIN)) != 0);
+    }
+
+pub fn isCloseWhenIdle(self: State) bool {
+            return ((@intFromEnum(self) & @intFromEnum(State.HTTP_CLOSE_WHEN_IDLE)) != 0);
     }
 
 pub fn isNodeCloseAfterMessage(self: State) bool {
@@ -1029,6 +1034,14 @@ pub fn isConnectRequest(self: AnyResponse) bool {
 });
     }
 
+pub fn isAncientRequest(self: AnyResponse) bool {
+            return (switch (self) {
+.TCP => |r| r.isAncientRequest(),
+.SSL => |r| r.isAncientRequest(),
+.H3 => false,
+});
+    }
+
 pub fn endStream(self: AnyResponse, close_connection: bool) void {
             switch (self) {
 .TCP => |r| {
@@ -1112,6 +1125,8 @@ extern "c" fn uws_res_request_writable(res: *uws_res) callconv(.c) void;
 extern "c" fn uws_res_state(ssl: i32, res: *const uws_res) callconv(.c) State;
 
 extern "c" fn uws_res_is_connect_request(ssl: i32, res: *uws_res) callconv(.c) bool;
+
+extern "c" fn uws_res_is_ancient_request(ssl: i32, res: *uws_res) callconv(.c) bool;
 
 extern "c" fn uws_res_get_remote_address_info(res: *uws_res, dest: *[*]const u8, port: *i32, is_ipv6: *bool) callconv(.c) usize;
 
@@ -1247,6 +1262,10 @@ pub fn isConnectRequest(self: *@This()) bool {
             return uws_res_is_connect_request(ssl_flag, self.downcast());
     }
 
+pub fn isAncientRequest(self: *@This()) bool {
+            return uws_res_is_ancient_request(ssl_flag, self.downcast());
+    }
+
 pub fn flushHeaders(self: *@This(), flushImmediately: bool) void {
             _ = uws_res_flush_headers(ssl_flag, self.downcast(), flushImmediately);
     }
@@ -1260,7 +1279,8 @@ pub fn state(self: *@This()) State {
     }
 
 pub fn shouldCloseConnection(self: *@This()) bool {
-            return self.state().isHttpConnectionClose();
+            const s = self.state();
+            return (s.isHttpConnectionClose() or s.isCloseWhenIdle());
     }
 
 pub fn isClosed(self: *@This()) bool {

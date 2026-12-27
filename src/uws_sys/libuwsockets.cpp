@@ -1461,7 +1461,7 @@ extern "C"
     {
       uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;
       auto *data = uwsRes->getHttpResponseData();
-      if (close_connection)
+      if (close_connection || (data->state & (uWS::HttpResponseData<true>::HTTP_CONNECTION_CLOSE | uWS::HttpResponseData<true>::HTTP_CLOSE_WHEN_IDLE)))
       {
         if (!data->wroteConnectionHeader)
         {
@@ -1484,7 +1484,7 @@ extern "C"
     {
       uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
       auto *data = uwsRes->getHttpResponseData();
-      if (close_connection)
+      if (close_connection || (data->state & (uWS::HttpResponseData<false>::HTTP_CONNECTION_CLOSE | uWS::HttpResponseData<false>::HTTP_CLOSE_WHEN_IDLE)))
       {
         if (!data->wroteConnectionHeader)
         {
@@ -2074,6 +2074,16 @@ __attribute__((callback (corker, ctx)))
     } else {
       uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
       return uwsRes->isConnectRequest();
+    }
+  }
+  bool uws_res_is_ancient_request(int ssl, uws_res_r res)
+  {
+    if (ssl) {
+      uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;
+      return uwsRes->isAncientRequest();
+    } else {
+      uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
+      return uwsRes->isAncientRequest();
     }
   }
   void *uws_res_get_native_handle(int ssl, uws_res_r res)

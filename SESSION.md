@@ -3093,3 +3093,8 @@
   - `test/js/web/fetch/fetch.tls.test.ts`: 握手期 `close_notify` 断连已修复，余 `58/10`。
   - `test/js/web/fetch/fetch.tls.wildcard.test.ts`: `0177.0.0.1` / `127.1.` IP 简写绕过已修复，余 `218/29`。
   - `test/js/bun/http/bun-serve-routes.test.ts`: `73/19` → `71/21`（定位到 `decodeURIComponentSIMD.cpp` 原死代码 `leadByte == 0xF0 && (value & 0x040000) == 0` 误拒 4 字节 UTF-8 `U+10000..U+3FFFF`，已删除冗余掩码合入 Wave 171）。
+
+## Wave 171 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m6s）并完成 2 个 HTTP 套件验收：
+  - `test/js/bun/http/bun-serve-headers.test.ts`: `25/32` → **`27/30`**（`HEAD` chunked 与 graceful `stop()` `Connection: close` 均已修复）。
+  - `test/js/bun/http/bun-serve-routes.test.ts`: `71/21` → **`72/20`**（`handles unicode parameters` 已修复）。

@@ -36,6 +36,7 @@ export enum State : u32 {
     HTTP_REQUEST_BODY_TOO_LARGE = 128,
     HTTP_BODY_MASK = 3 << 9,
     HTTP_NODE_RECEIVED_FIN = 1 << 15,
+    HTTP_CLOSE_WHEN_IDLE = 1 << 17,
     HTTP_NODE_CLOSE_AFTER_MESSAGE = 1 << 20,
     HTTP_WROTE_CONNECTION_HEADER = 1 << 27,
 
@@ -49,6 +50,7 @@ export enum State : u32 {
     fn isHttpConnectionClose(): bool { return (@intFromEnum(_) & @intFromEnum(State.HTTP_CONNECTION_CLOSE)) != 0; }
     fn wroteConnectionHeader(): bool { return (@intFromEnum(_) & @intFromEnum(State.HTTP_WROTE_CONNECTION_HEADER)) != 0; }
     fn isNodeReceivedFin(): bool { return (@intFromEnum(_) & @intFromEnum(State.HTTP_NODE_RECEIVED_FIN)) != 0; }
+    fn isCloseWhenIdle(): bool { return (@intFromEnum(_) & @intFromEnum(State.HTTP_CLOSE_WHEN_IDLE)) != 0; }
     fn isNodeCloseAfterMessage(): bool { return (@intFromEnum(_) & @intFromEnum(State.HTTP_NODE_CLOSE_AFTER_MESSAGE)) != 0; }
 }
 
@@ -68,6 +70,7 @@ export @opaque struct uws_res {}
     fn uws_res_request_writable(res: *uws_res);
     fn uws_res_state(ssl: i32, res: *const uws_res): State;
     fn uws_res_is_connect_request(ssl: i32, res: *uws_res): bool;
+    fn uws_res_is_ancient_request(ssl: i32, res: *uws_res): bool;
     fn uws_res_get_remote_address_info(res: *uws_res, dest: *[*]const u8!, port: *i32, is_ipv6: *bool): usize;
     fn uws_res_uncork(ssl: i32, res: *uws_res);
     fn uws_res_send_corked(ssl: i32, res: *uws_res);
@@ -130,10 +133,14 @@ pub fn NewResponse(comptime ssl_flag: i32): type {
         fn tryEnd(*_, data: string, total: usize, close_: bool): bool { return uws_res_try_end(ssl_flag, _.downcast(), data.ptr, data.len, total, close_); }
         fn getSocketData(*_): *!? { return uws_res_get_socket_data(ssl_flag, _.downcast()); }
         fn isConnectRequest(*_): bool { return uws_res_is_connect_request(ssl_flag, _.downcast()); }
+        fn isAncientRequest(*_): bool { return uws_res_is_ancient_request(ssl_flag, _.downcast()); }
         fn flushHeaders(*_, flushImmediately: bool) { uws_res_flush_headers(ssl_flag, _.downcast(), flushImmediately); }
         fn isCorked(*_): bool { return uws_res_is_corked(ssl_flag, _.downcast()); }
         fn state(*_): State { return uws_res_state(ssl_flag, _.downcast()); }
-        fn shouldCloseConnection(*_): bool { return _.state().isHttpConnectionClose(); }
+        fn shouldCloseConnection(*_): bool {
+            const s = _.state();
+            return s.isHttpConnectionClose() || s.isCloseWhenIdle();
+        }
         fn isClosed(*_): bool { return _.downcastSocket().isClosed(); }
         fn canUpgrade(*_): bool {
             const sock = _.downcastSocket();
@@ -478,6 +485,7 @@ export enum AnyResponse {
     fn clearOnWritable() { switch (_) { .TCP(r) => r.clearOnWritable(), .SSL(r) => r.clearOnWritable(), .H3(r) => r.clearOnWritable() } }
     fn clearOnData() { switch (_) { .TCP(r) => r.clearOnData(), .SSL(r) => r.clearOnData(), .H3(r) => r.clearOnData() } }
     fn isConnectRequest(): bool { return switch (_) { .TCP(r) => r.isConnectRequest(), .SSL(r) => r.isConnectRequest(), .H3(r) => r.isConnectRequest() }; }
+    fn isAncientRequest(): bool { return switch (_) { .TCP(r) => r.isAncientRequest(), .SSL(r) => r.isAncientRequest(), .H3 => false }; }
     fn endStream(close_connection: bool) { switch (_) { .TCP(r) => r.endStream(close_connection), .SSL(r) => r.endStream(close_connection), .H3(r) => r.endStream(close_connection) } }
 }
 

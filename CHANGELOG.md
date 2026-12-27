@@ -4287,3 +4287,7 @@
 - `src/js/node/tls.ts`, `src/boringssl/boringssl.{cp,zig}`: 拦截非规范 IPv4 简写/前导零/末尾点号绕过 DNS 匹配。
 - `packages/bun-usockets/src/crypto/openssl.c`: 握手期 `SSL_RECEIVED_SHUTDOWN` 补发 `ssl_trigger_handshake_econnreset`。
 - `src/runtime/server/ServerConfig.{cp,zig}`, `src/jsc/bindings/decodeURIComponentSIMD.cpp`: `validateRouteName` 按段首 `:` 校验；清理 `decodeURIComponentSIMD.cpp` 过长编码冗余掩码（合入 Wave 171 验证）。
+
+### Wave 171
+- `packages/bun-uws/src/HttpResponse.h`, `src/uws_sys/libuwsockets.cpp`, `src/uws_sys/Response.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`: 暴露 `isAncientRequest()` 跳过 HTTP/1.0 `HEAD` 的 `transfer-encoding: chunked`；`shouldCloseConnection()` 与 `internalEnd` / `uws_res_end_without_body` 补检 `HTTP_CLOSE_WHEN_IDLE`。
+- `test/stats.db`: 同步 `bun-serve-headers`、`bun-serve-routes` 验收结果。
