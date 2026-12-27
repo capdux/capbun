@@ -1596,7 +1596,17 @@ pub fn processResults(info: *std.c.addrinfo) []InternalResultEntry {
                 i = (i + 1);
                 info_ = ai.next;
             }
-            var want: i32 = (if ((count > 0)) results[0].info.family else std.c.AF.INET6);
+            var order: ResolverOrder = .verbatim;
+            _ = &order;
+            if (((jsc.VirtualMachine.getOrNull()) orelse (jsc.VirtualMachine.getMainThreadVM()))) |vm| {
+                _ = &vm;
+                order = vm.dns_result_order;
+            }
+            var want: i32 = (switch (order) {
+.ipv4first => std.c.AF.INET,
+.ipv6first => std.c.AF.INET6,
+.verbatim => (if ((count > 0)) results[0].info.family else std.c.AF.INET6),
+});
             _ = &want;
             {
                 var idx: usize = 0;

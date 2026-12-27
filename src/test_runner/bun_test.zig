@@ -920,6 +920,7 @@ pub fn runNextTick(weak: BunTestPtr.Weak, globalThis: *jsc.JSGlobalObject, phase
             const done_callback_test = bun.new(BunTestRunTestsTask, BunTestRunTestsTask{ .weak = weak.clone(), .globalThis = globalThis, .phase = phase });
             const _destroy_guard = ErrDestroyGuard(BunTestRunTestsTask){ .ptr = done_callback_test };
             _ = &_destroy_guard;
+            const task = jsc.ManagedTask.New(BunTestRunTestsTask, BunTestRunTestsTask.call).init(done_callback_test);
             const vm = globalThis.bunVM();
             const strong_opt = weak.upgrade();
             if ((strong_opt == null)) {
@@ -935,7 +936,7 @@ pub fn runNextTick(weak: BunTestPtr.Weak, globalThis: *jsc.JSGlobalObject, phase
             var ___strong_guard_moved = false; _ = &___strong_guard_moved;
             defer if (!___strong_guard_moved) { ___strong_guard_moved = true; const __T = @TypeOf(_strong_guard); if (@typeInfo(__T) == .optional) { if (_strong_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _strong_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _strong_guard; _drop_val.__cp_deinit(); } };
             strong.get().wants_wakeup = true;
-            _ = vm.eventLoop().deferred_tasks.postTask(done_callback_test, BunTestRunTestsTask.callDeferred);
+            _ = vm.enqueueTask(task);
     }
 
 pub fn addResult(self: *BunTest, result: BunTestRefDataValue) void {

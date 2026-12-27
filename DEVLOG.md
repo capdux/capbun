@@ -3277,3 +3277,5 @@
 - **Wave 152**: `Blob.cp` `getSize`/`getSizeForBindings` 提前返回漏调 `resolveSize()` 导致 `_.size` 停留在 `Blob.max_size`（引发 FIFO/silent-FIFO 全挂）；`web_worker.cp:313` 缺 `_: *const WebWorker` 被降级为按值拷贝；`unicode.cp:1805` 补齐 `remaining.len` 限长。
 
 - **Wave 153**: `NodeHTTPServerSocket` 缺 `net.Socket.prototype` 原型链；`NodeHTTPResponse.promise`（`Strong.Optional`）→ reaction → `strong_self` 形成 GC 强根环，于 `markDisplacedCommon` 调 `deinit()` 解除。
+
+- **Wave 154**: `bun_test.cp` `runNextTick` 误投 `deferred_tasks` 改为 `vm.enqueueTask(task)`；`init_command.cp` 补齐 `!std.fs.File.stdin().isTty()`；`dns.cp` 接入 `vm.dns_result_order`。

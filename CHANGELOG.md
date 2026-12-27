@@ -4244,3 +4244,5 @@
 - **Wave 152**: `src/runtime/webcore/Blob.{cp,zig}`, `src/runtime/webcore/blob/read_file.{cp,zig}`, `src/jsc/web_worker.{cp,zig}`, `src/string/immutable/unicode.{cp,zig}`, `src/js/node/_http_server.ts`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `test/stats.db`（TIMEOUT 154→151）。
 
 - **Wave 153**: `src/js/node/_http_server.ts`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `src/runtime.js`, `test/stats.db`（`node-http-net-socket-replaced` 1/0 PASS → 2227；`draining` TCP/TLS PASS；`runtime-transpiler`→`FROZEN_WEBKIT`）。
+
+- **Wave 154**: `src/test_runner/bun_test.{cp,zig}`, `src/cli/init_command.{cp,zig}`, `src/runtime/dns_jsc/dns.{cp,zig}`, `test/stats.db`（TIMEOUT 151→150；`dns-interleave` 0/1→41/9）。

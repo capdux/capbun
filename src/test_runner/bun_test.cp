@@ -682,6 +682,7 @@ pub struct BunTest {
             phase: phase,
         });
         const _destroy_guard = ErrDestroyGuard<BunTestRunTestsTask>{ ptr: done_callback_test };
+        const task = jsc.ManagedTask.New(BunTestRunTestsTask, BunTestRunTestsTask.call).init(done_callback_test);
         const vm = globalThis.bunVM();
         const strong_opt = weak.upgrade();
         if (strong_opt == null) {
@@ -691,7 +692,7 @@ pub struct BunTest {
         let strong = strong_opt.?;
         const _strong_guard = DeinitGuard<BunTestPtr>{ ptr: &strong };
         strong.get().wants_wakeup = true; // we need to wake up the event loop so autoTick() doesn't wait for 16-100ms because we just enqueued a task
-        * = vm.eventLoop().deferred_tasks.postTask(done_callback_test, BunTestRunTestsTask.callDeferred);
+        vm.enqueueTask(task);
     }
 
     fn addResult(*_, result: BunTestRefDataValue) {

@@ -522,7 +522,7 @@ pub struct InitCommand {
             process_package_json: {
                 const source = &logger.Source.initPathString("package.json", package_json_contents.list.items);
                 let log = logger.Log.init(alloc);
-                const maybe_json_expr = JSON.parsePackageJSONUTF8(source, &log, alloc) catch null;
+                const maybe_json_expr = bun.json.parsePackageJSONUTF8(source, &log, alloc) catch null;
                 if (maybe_json_expr == null) {
                     if (pkg := package_json_file) pkg.close();
                     package_json_file = null;
@@ -606,6 +606,10 @@ pub struct InitCommand {
                 {},
                 logger.Loc.Empty,
             ).data.e_object;
+        }
+
+        if (!auto_yes && !std.fs.File.stdin().isTty()) {
+            auto_yes = true;
         }
 
         if (!auto_yes) {
@@ -1349,7 +1353,6 @@ const initializeStore = create_command.initializeStore;
 import bun from "bun";
 const Environment = bun.Environment;
 const Global = bun.Global;
-const JSON = bun.json;
 const JSPrinter = bun.js_printer;
 const MutableString = bun.MutableString;
 const Output = bun.Output;

@@ -1602,7 +1602,15 @@ pub struct internal {
             info_ = ai.next;
         }
 
-        let want: i32 = if (count > 0) results[0].info.family else std.c.AF.INET6;
+        let order: ResolverOrder = .verbatim;
+        if (vm := jsc.VirtualMachine.getOrNull() ?? jsc.VirtualMachine.getMainThreadVM()) {
+            order = vm.dns_result_order;
+        }
+        let want: i32 = switch (order) {
+            .ipv4first => std.c.AF.INET,
+            .ipv6first => std.c.AF.INET6,
+            .verbatim => if (count > 0) results[0].info.family else std.c.AF.INET6,
+        };
         for (idx of 0..count) {
             if (results[idx].info.family == want) {
                 want = if (want == std.c.AF.INET6) std.c.AF.INET else std.c.AF.INET6;

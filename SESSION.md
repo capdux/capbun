@@ -2993,3 +2993,9 @@
 - `src/runtime.js`：对齐 Bun 1.5 `__esm`（错误缓存）与 `__promiseAll`（惰性执行）。
 - `test/bundler/transpiler/runtime-transpiler.test.ts`（22/1）确认预编译 WebKit/JSC Annex B 行为，标记 `FROZEN_WEBKIT`。
 - 统计：`PASS=2227` / `TIMEOUT=151` / `FAIL=192` / `FROZEN_WEBKIT=1640`。
+
+### Wave 154 (2026-12-28)
+- `src/test_runner/bun_test.cp:684-696`：`runNextTick` 恢复原版 `vm.enqueueTask(task)`（修复误用 `deferred_tasks.postTask` 导致 `tick`/`autoTick` 漏检查的调度缺陷）；`bun_test.test.ts` 由 6/1 TEST_TIMEOUT 收敛至 **6/1 FAIL (16.34s)**（fixture 46 用例仅 2.85s 跑完）。
+- `src/cli/init_command.cp:611-613`：非 TTY stdin 自动回退 `--yes`（并解决 `JSON` 内置冲突），`bun init falls back to --yes when stdin is not a TTY` **PASS (837.44ms)**。
+- `src/runtime/dns_jsc/dns.cp:1605-1613`：`processResults` 补齐 `dns_result_order`（`.ipv4first`/`.ipv6first`/`.verbatim`）；`dns-interleave.test.ts` 由 0/1 提升至 **41/9 FAIL (11.76s)**。
+- 统计：`PASS=2227` / `TIMEOUT=150`（**-21**） / `FAIL=193` / `FROZEN_WEBKIT=1640`。
