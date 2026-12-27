@@ -3108,3 +3108,6 @@
 
 ### Wave 111 (2026-12-27): `filesystem_router` 58/0 全绿（`FAIL = 197`）
 - **关键修复**：`src/resolver/fs.cp` 刷新 `Entry` 时清空 `cache.fd` / `abs_path` 但保留 `found_kind == null` 的 `cache.symlink`；`filesystem_router.cp` / `router.cp` 改用 `joinAbsString(..., .auto)` 避免 POSIX 把 `\` 当分隔符。`compile.cp` 抽出 `emitWireProgram` / `emitProgramFromEntry`，并定位 `ir/keys.cp:5-8` 引用缺失的 `../../sema/{check/aot,hir,program}.zig`。
+
+### Wave 112 (2026-12-27): 🎉 完整 `src/aot/` 管线正式并入全量构建（`wire=1976B image=524288B`）
+- **关键修复**：`src/aot/ir/keys.cp` 修正 4 个 `sema/*` 路径（`check/aot/queries.cp`、`bind/runtime.cp`、`check/aot/class_shape.cp`），`spans.cp` 改引 `program/code_file.cp`；`build_command.cp` 切回 `aot_compile.emitProgramFromEntry` 后全量 `bun bd build --compile --aot` 一次通过（EXIT 0，ASan 干净，`image=524288B`）。

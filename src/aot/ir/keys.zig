@@ -90,10 +90,10 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 
 pub const builtins = @import("../builtins/mod.zig");
 pub const modules = @import("../modules/mod.zig");
-pub const sema_aot = @import("../../sema/check/aot.zig");
-pub const sema_bind = @import("../../sema/bind.zig");
-pub const sema_hir = @import("../../sema/hir.zig");
-pub const sema_program = @import("../../sema/program.zig");
+pub const sema_aot = @import("../../sema/check/aot/queries.zig");
+pub const sema_bind = @import("../../sema/bind/runtime.zig");
+pub const sema_hir = @import("../../sema/check/aot/queries.zig");
+pub const sema_program = @import("../../sema/check/aot/class_shape.zig");
 pub const PrivateStatePart = enum(u8) {
     Collection,
     Token,

@@ -149,13 +149,15 @@ pub struct BuildCommand {
                 Global.exit(1);
                 return;
             }
-            // Minimal 1-module / 1-function / 1-entry wire program round-trip against Bun__AOT__compile
-            const wire_bytes = aot_smoke_wire.buildMinimalProgram(ctx.allocator) catch {
-                Output.prettyErrorln("<r><red>error<r><d>:<r> AOT minimal wire program build failed", {});
+            // 1-module / 1-function / 1-entry wire program via compile.emitProgramFromEntry
+            const entry_path = if (this_transpiler.options.entry_points.len > 0) this_transpiler.options.entry_points[0] else "main.js";
+            let program = aot_compile.emitProgramFromEntry(ctx.allocator, entry_path) catch {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", {});
                 Global.exit(1);
                 return;
             };
-            defer ctx.allocator.free(wire_bytes);
+            defer program.~init();
+            const wire_bytes = program.asSlice();
 
             let opts = aot_engine.defaultRecord();
             let res = aot_engine.compileProgram(ctx.allocator, wire_bytes, &opts, "") catch {
@@ -949,7 +951,7 @@ type string = []const u8;
 
 import MetafileBuilder from "../bundler/linker_context/MetafileBuilder.zig";
 import aot_engine from "../aot/engine.cp";
-import aot_smoke_wire from "../aot/smoke_wire.cp";
+import aot_compile from "../aot/compile.cp";
 import fs from "../resolver/fs.zig";
 import options from "../bundler/options.zig";
 import resolve_path from "../paths/resolve_path.zig";

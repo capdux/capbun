@@ -4,5 +4,5 @@
 const std = @import("std");
 const string = []const u8;
 
-pub const program = @import("../../sema/program/mod.zig");
+pub const program = @import("../../sema/program/code_file.zig");
 pub const rangeOfNode = program.byteRangeOfNode;

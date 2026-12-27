@@ -2,10 +2,10 @@
 
 import builtins from "../builtins/mod.cp";
 import modules from "../modules/mod.cp";
-import sema_aot from "../../sema/check/aot.cp";
-import sema_bind from "../../sema/bind.cp";
-import sema_hir from "../../sema/hir.cp";
-import sema_program from "../../sema/program.cp";
+import sema_aot from "../../sema/check/aot/queries.cp";
+import sema_bind from "../../sema/bind/runtime.cp";
+import sema_hir from "../../sema/check/aot/queries.cp";
+import sema_program from "../../sema/check/aot/class_shape.cp";
 
 pub const CommonJsVariable = sema_bind.CommonJsVariable;
 pub const ClassDeclaration = sema_aot.ClassDeclaration;

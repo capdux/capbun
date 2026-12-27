@@ -112,7 +112,7 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 
 pub const MetafileBuilder = @import("../bundler/linker_context/MetafileBuilder.zig");
 pub const aot_engine = @import("../aot/engine.zig");
-pub const aot_smoke_wire = @import("../aot/smoke_wire.zig");
+pub const aot_compile = @import("../aot/compile.zig");
 pub const fs = @import("../resolver/fs.zig");
 pub const options = @import("../bundler/options.zig");
 pub const resolve_path = @import("../paths/resolve_path.zig");
@@ -278,12 +278,15 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = Global.exit(1);
                     return;
                 }
-                const wire_bytes = (blk_catch_0: { break :blk_catch_0 ((aot_smoke_wire.buildMinimalProgram(ctx.allocator)) catch |__ce_0| { _ = &__ce_0; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT minimal wire program build failed", .{});
+                const entry_path = (if ((this_transpiler.options.entry_points.len > 0)) this_transpiler.options.entry_points[0] else "main.js");
+                var program = (blk_catch_0: { break :blk_catch_0 ((aot_compile.emitProgramFromEntry(ctx.allocator, entry_path)) catch |__ce_0| { _ = &__ce_0; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
                 _ = Global.exit(1);
                 return; }); });
+                _ = &program;
                 defer {
-                _ = ctx.allocator.free(wire_bytes);
+                _ = program.__cp_deinit();
                 }
+                const wire_bytes = program.asSlice();
                 var opts = aot_engine.defaultRecord();
                 _ = &opts;
                 var res = (blk_catch_1: { break :blk_catch_1 ((aot_engine.compileProgram(ctx.allocator, wire_bytes, (&opts), "")) catch |__ce_1| { _ = &__ce_1; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", .{});

@@ -4035,3 +4035,7 @@
 - **Router / FS**：`src/resolver/fs.{cp,zig}`、`src/runtime/api/filesystem_router.{cp,zig}`、`src/router/router.{cp,zig}`。
 - **AOT Compile**：`src/aot/compile.{cp,zig}`（`emitWireProgram`、`emitProgramFromEntry`）。
 - **数据与文档**：`test/stats.db`（新增 `filesystem_router.test.ts` 58/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 112 (2026-12-27) — 🎉 完整 `src/aot/compile.cp` 并入 `bun-debug` (`wire=1976B image=524288B`) & `PASS = 2,007 / 4,833`
+- **AOT / CLI**：`src/aot/ir/keys.{cp,zig}`、`src/aot/diagnostics/spans.{cp,zig}`、`src/cli/build_command.{cp,zig}`。
+- **数据与文档**：`test/stats.db`（新增 `arguments-of-tail-calls.test.ts` 8/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

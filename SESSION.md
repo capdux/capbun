@@ -2770,3 +2770,8 @@
 - **+1 完整 PASS**：`test/js/bun/util/filesystem_router.test.ts`（**58 pass, 0 fail, 1,621 expect()**, 62.73s）。
 - **核心修复**：`src/resolver/fs.cp` 在 `DirEntry.addEntry` 刷新时清空 `cache.fd` / `abs_path` 但保留 `found_kind == null` 的 `cache.symlink`（兼顾 3 项 reload symlink 用例与 14MB 泄漏防线）；`filesystem_router.cp` / `router.cp` 改用 `joinAbsString(..., .auto)` 修复 POSIX 字面反斜杠路径。
 - **AOT 进度**：`compile.cp` 新增 `emitWireProgram` 与 `emitProgramFromEntry`（`cpc --lib` + `ast-check` OK）；`build_command.cp` 暂留 `smoke_wire.cp`，记录下一步先修复 `src/aot/ir/keys.cp:5-8` 的 3 个 `src/sema/*.zig` 缺失引用即可接入全量构建。
+
+### 2026-12-27 16:02 | 🎉 Wave 112：完整 `src/aot/compile.cp` 正式并入 `bun-debug` 全量构建（`wire=1976B image=524288B`, 0 错误）+ `PASS = 2,007 / 4,833` (`FAIL = 196`)
+- **AOT 全量接线验证**：修复 `src/aot/ir/keys.cp` 与 `src/aot/diagnostics/spans.cp` 全部 `src/sema/*` 导入路径，`build_command.cp` 正式切回 `aot_compile.emitProgramFromEntry`；`BUN_ENABLE_AOT_CODEGEN=1 bun bd build --compile --aot /data/bun-tmp/aot_hello.ts --outfile /data/bun-tmp/aot_hello_bin` 输出 **`aot round-trip ok: wire=1976B image=524288B user_diags=0B internal_errs=0B text=0B`**（EXIT 0，ASan 干净）！
+- **+1 完整 PASS**：`test/js/bun/jsc/arguments-of-tail-calls.test.ts`（**8 pass, 0 fail, 16 expect()**, 6.45s）。
+- **归因记录**：`compile-interrupted.test.ts`（2p/1s/5f，缺 temp 文件放 `out/` 与 SIGINT 清理）；`png-rules-image.test.ts`（24p/5f，依赖 Bun 1.5 纯 Rust/Highway PNG 解码器而非 `libspng`）。
