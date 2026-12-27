@@ -280,7 +280,7 @@ var properties_slice = expr.data.e_object.properties.slice();
             for (cp_iter_slice(properties_slice)) |spread| {
                 _ = &spread;
                 end = 0;
-                if ((spread.kind == .spread)) {
+                if (((spread.kind == .spread) or spread.flags.contains(.is_computed))) {
                     for (cp_iter_slice(properties_slice)) |prop_| {
                         _ = &prop_;
                         var prop = prop_;

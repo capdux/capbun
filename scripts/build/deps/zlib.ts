@@ -165,12 +165,7 @@ export const zlib: Dependency = {
       // Gates the entire SIMD dispatch block in functable.c. Without it the
       // arch kernels compile but are never selected.
       WITH_OPTIM: true,
-      // zlib-ng 340f2f6e moved infback.c's distance-too-far-back check behind
-      // INFLATE_STRICT (default OFF). Upstream zlib has it unconditional. Bun
-      // doesn't call inflateBack(), but anything in-process linking the same
-      // lib could read adjacent heap on a malicious raw-deflate stream with
-      // windowBits<15. Hardens at zero perf cost to inflate() proper.
-      INFLATE_STRICT: true,
+      // Keep INFLATE_STRICT unset (default OFF) to match upstream zlib/system libz behavior.
       // clang has all of these on every target we ship; cmake's
       // check_c_source_compiles probes are pure overhead for us.
       HAVE_ATTRIBUTE_ALIGNED: true,

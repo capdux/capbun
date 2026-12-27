@@ -1587,6 +1587,9 @@ pub fn canBeInlinedFromPropertyAccess(client: Expr) bool {
 .e_dot => |e| (e.optional_chain == null),
 .e_index => |e| (e.optional_chain == null),
 .e_call => |e| (e.optional_chain == null),
+.e_arrow => false,
+.e_function => |func| ((if (@typeInfo(@TypeOf(func.func)) == .@"enum" or @typeInfo(@TypeOf(func.func)) == .@"union") @tagName(func.func) else if (@typeInfo(@TypeOf(func.func)) == .pointer and @typeInfo(@TypeOf(func.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(func.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(func.func)).pointer.child) == .@"union")) @tagName(func.func.*) else func.func.name) != null),
+.e_class => |cls| (cls.class_name != null),
 else => true,
 });
 }

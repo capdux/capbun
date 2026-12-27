@@ -3430,7 +3430,7 @@ pub fn valueForThis(p: *P, loc: logger.Loc) ?Expr {
 
 pub fn isValidAssignmentTarget(p: *P, expr: Expr) bool {
             return (switch (expr.data) {
-.e_identifier => |ident| (!isEvalOrArguments(p.loadNameFromRef(ident.ref))),
+.e_identifier => |ident| ((!p.isStrictMode()) or (!isEvalOrArguments(p.loadNameFromRef(ident.ref)))),
 .e_dot => |e| (e.optional_chain == null),
 .e_index => |e| (e.optional_chain == null),
 .e_array => |e| (!e.is_parenthesized),

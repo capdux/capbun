@@ -368,6 +368,8 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
             JSC::Options::useAsyncStackTrace() = true;
             JSC::Options::useExplicitResourceManagement() = true;
             JSC::Options::useTemporal() = true;
+            // Match Node.js (where --js-nonextensible-applies-to-private is off by default).
+            JSC::Options::useNonExtensibleAppliesToPrivate() = false;
             JSC::dangerouslyOverrideJSCBytecodeCacheVersion(getWebKitBytecodeCacheVersion());
 
 #ifdef BUN_DEBUG

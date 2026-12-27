@@ -58,7 +58,10 @@ pub fn Visit(
             let func = _func;
             const old_fn_or_arrow_data = p.fn_or_arrow_data_visit;
             const old_fn_only_data = p.fn_only_data_visit;
-            p.fn_or_arrow_data_visit = FnOrArrowDataVisit{ is_async: func.flags.contains(.is_async) };
+            p.fn_or_arrow_data_visit = FnOrArrowDataVisit{
+                is_async: func.flags.contains(.is_async),
+                is_generator: func.flags.contains(.is_generator),
+            };
             p.fn_only_data_visit = FnOnlyDataVisit{ is_this_nested: true, arguments_ref: func.arguments_ref };
 
             if (name := func.name) {
@@ -1138,7 +1141,7 @@ pub fn Visit(
                                 // means neither identifier can be renamed to something else. So in that
                                 // case we give up and do not preserve the semantics of the original code.
                                 const name_ref = data.func.name.?.ref.?;
-                                if (p.current_scope.contains_direct_eval) {
+                                if (p.current_scope.contains_direct_eval || !p.willUseRenamer()) {
                                     if (hoisted_ref := p.hoisted_ref_for_sloppy_mode_block_fn.get(name_ref)) {
                                         // Merge the two identifiers back into a single one
                                         p.symbols.items[hoisted_ref.innerIndex()].link = name_ref;
@@ -1295,7 +1298,7 @@ pub fn Visit(
                 // encounter the constant because we haven't encountered the eval() yet.
                 // Inlined constants are not removed if they are in a top-level scope or
                 // if they are exported (which could be in a nested TypeScript namespace).
-                if (p.const_values.count() > 0) {
+                if (kind != .switch_stmt && p.const_values.count() > 0) {
                     const items: []Stmt = stmts.items;
                     for (stmt_i of 0..items.len) {
                         const stmt = &items[stmt_i];
@@ -1399,7 +1402,7 @@ pub fn Visit(
                                 // "using" / "await using" declarations have disposal
                                 // side-effects on scope exit, so they must not be
                                 // removed by inlining their initializer into the use.
-                                if (local.decls.len == 0 || local.kind == .k_var || local.kind.isUsing() || local.is_export) {
+                                if (local.decls.len == 0 || local.kind == .k_var || local.kind.isUsing() || local.is_export || kind == .switch_stmt) {
                                     break;
                                 }
 

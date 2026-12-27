@@ -108,6 +108,12 @@ pub fn canBeInlinedFromPropertyAccess(client: Expr): bool {
         .e_dot => |e| e.optional_chain == null,
         .e_index => |e| e.optional_chain == null,
         .e_call => |e| e.optional_chain == null,
+        // An anonymous function or class takes its `.name` from its enclosing
+        // property or gets "" in an array; inlining it out lets an outer binding
+        // or default parameter assign a different name.
+        .e_arrow => false,
+        .e_function => |func| func.func.name != null,
+        .e_class => |cls| cls.class_name != null,
         else => true,
     };
 }

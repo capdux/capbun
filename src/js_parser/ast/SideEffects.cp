@@ -280,8 +280,9 @@ pub enum SideEffects: u1 {
                 let end: usize = 0;
                 for (spread of properties_slice) {
                     end = 0;
-                    if (spread.kind == .spread) {
-                        // Spread properties must always be evaluated
+                    if (spread.kind == .spread || spread.flags.contains(.is_computed)) {
+                        // Spread properties and computed keys must stay in an object literal so
+                        // getters / ToPropertyKey (including Symbol keys) preserve exact semantics.
                         for (prop_ of properties_slice) {
                             let prop = prop_;
                             if (prop_.kind != .spread) {

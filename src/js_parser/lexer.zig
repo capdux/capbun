@@ -911,8 +911,7 @@ if ((lexer.code_point >= 128)) {
                                     _ = &interesting_idx;
                                     lexer.current = (lexer.current + interesting_idx);
                                 } else {
-                                    _ = lexer.step();
-                                    continue;
+                                    lexer.current = lexer.source.contents.len;
                                 }
                                 lexer.end = (lexer.current -| 1);
                                 _ = lexer.step();

@@ -703,6 +703,7 @@ pub struct FnOrArrowDataVisit {
 
     is_arrow: bool = false,
     is_async: bool = false,
+    is_generator: bool = false,
     is_inside_loop: bool = false,
     is_inside_switch: bool = false,
     is_outside_fn_or_arrow: bool = false,

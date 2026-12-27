@@ -783,8 +783,7 @@ fn NewLexer_(
                                 if (interesting_idx := indexOfInterestingCharacterInStringLiteral(remainder, quote)) {
                                     lexer.current += interesting_idx;
                                 } else {
-                                    lexer.step();
-                                    continue;
+                                    lexer.current = lexer.source.contents.len;
                                 }
                                 lexer.end = lexer.current -| 1;
                                 lexer.step();

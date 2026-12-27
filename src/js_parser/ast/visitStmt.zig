@@ -923,7 +923,7 @@ pub fn s_return(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Return) 
             if ((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)) |val| {
                 _ = &val;
                 (if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value) = p.visitExpr(val);
-                if ((((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value) != null) and (std.meta.activeTag((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value).?.data) == .e_undefined))) {
+                if ((((!(p.fn_or_arrow_data_visit.is_async and p.fn_or_arrow_data_visit.is_generator)) and ((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value) != null)) and (std.meta.activeTag((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value).?.data) == .e_undefined))) {
                     (if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value) = null;
                 }
             }
@@ -1271,7 +1271,7 @@ pub fn s_switch(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Switch) 
                     }
                     var _stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, case.body);
                     _ = &_stmts;
-                    _ = (p.visitStmts((&_stmts), StmtsKind.none)) catch unreachable;
+                    _ = (p.visitStmts((&_stmts), StmtsKind.switch_stmt)) catch unreachable;
                     data.cases[@as(usize, @intCast(i))].body = _stmts.items;
                 }
             }

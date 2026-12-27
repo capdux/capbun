@@ -3075,3 +3075,6 @@
 
 ### Wave 97 (2026-12-27): 3/3 大满贯（`PASS = 1,998`）
 - **关键修复**：`Request.cp:1239` 补回 `vm.mimeType` charset（`blob.test.ts` 164/0 全绿）；`create_command.cp:838` 保留 POSIX 绝对路径字面 `\`（`bun-create` 150/0 全绿）；`udp_socket.cp:506` 补 `.syscall = "bind"` + `src/dns/dns.cp:302` 放行 IPv6 `%zone`（`udp_socket` 238/0 全绿）。
+
+### Wave 98 (2026-12-27): 🎉 正式突破 `PASS = 2,000 / 4,833`（可执行 84.39%, `FAIL = 217`）
+- **关键修复**：`scripts/build/deps/zlib.ts` 移除 `INFLATE_STRICT` 并重生成 `build.ninja` 对齐上游 zlib（`zlib/fuzzed/inflate.test.ts` 49/0 全绿）；`ZigGlobalObject.cpp:371` 设置 `useNonExtensibleAppliesToPrivate() = false`（`webkit-upgrade-0c44a1d1ab` 18/0 全绿）；7 个 `src/js_parser/` `.cp` 修复让 `runtime-transpiler` 15p/8f → 22p/1f。

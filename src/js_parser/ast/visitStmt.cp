@@ -1000,8 +1000,9 @@ fn VisitStmtVisitors(
             if (val := data.value) {
                 data.value = p.visitExpr(val);
 
-                // "return undefined;" can safely just always be "return;"
-                if (data.value != null && std.meta.activeTag(data.value.?.data) == .e_undefined) {
+                // "return undefined;" can safely just always be "return;",
+                // except in async generators where `return undefined;` awaits Promise.resolve(undefined).
+                if (!(p.fn_or_arrow_data_visit.is_async && p.fn_or_arrow_data_visit.is_generator) && data.value != null && std.meta.activeTag(data.value.?.data) == .e_undefined) {
                     // Returning undefined is implicit
                     data.value = null;
                 }
@@ -1383,7 +1384,7 @@ fn VisitStmtVisitors(
                         //                 p.warnAboutTypeofAndString(s.Test, *c.Value)
                     }
                     let _stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, case.body);
-                    p.visitStmts(&_stmts, StmtsKind.none) catch unreachable;
+                    p.visitStmts(&_stmts, StmtsKind.switch_stmt) catch unreachable;
                     data.cases[i].body = _stmts.items;
                 }
             }

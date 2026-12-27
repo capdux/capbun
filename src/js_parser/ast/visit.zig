@@ -215,7 +215,7 @@ pub fn visitFunc(p: *P, _func: G.Fn, open_parens_loc: logger.Loc) G.Fn {
             _ = &func;
             const old_fn_or_arrow_data = p.fn_or_arrow_data_visit;
             const old_fn_only_data = p.fn_only_data_visit;
-            p.fn_or_arrow_data_visit = FnOrArrowDataVisit{ .is_async = func.flags.contains(.is_async) };
+            p.fn_or_arrow_data_visit = FnOrArrowDataVisit{ .is_async = func.flags.contains(.is_async), .is_generator = func.flags.contains(.is_generator) };
             p.fn_only_data_visit = FnOnlyDataVisit{ .is_this_nested = true, .arguments_ref = func.arguments_ref };
             if ((if (@typeInfo(@TypeOf(func)) == .@"enum" or @typeInfo(@TypeOf(func)) == .@"union") @tagName(func) else if (@typeInfo(@TypeOf(func)) == .pointer and @typeInfo(@TypeOf(func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(func)).pointer.child) == .@"union")) @tagName(func.*) else func.name)) |name| {
                 _ = &name;
@@ -1168,7 +1168,7 @@ else => {
                         switch (stmt.data) {
 .s_function => |data| {
 const name_ref = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.ref.?;
-                        if (p.current_scope.contains_direct_eval) {
+                        if ((p.current_scope.contains_direct_eval or (!p.willUseRenamer()))) {
                             if (p.hoisted_ref_for_sloppy_mode_block_fn.get(name_ref)) |hoisted_ref| {
                                 _ = &hoisted_ref;
                                 p.symbols.items[@as(usize, @intCast(hoisted_ref.innerIndex()))].link = name_ref;
@@ -1279,7 +1279,7 @@ _ = (non_fn_stmts.append(stmt)) catch unreachable;
                 return;
             }
             if (((p.current_scope.parent != null) and (!p.current_scope.contains_direct_eval))) {
-                if ((p.const_values.count() > 0)) {
+                if (((kind != .switch_stmt) and (p.const_values.count() > 0))) {
                     const items: []Stmt = stmts.items;
                     {
                         var stmt_i: usize = 0;
@@ -1351,7 +1351,7 @@ else => {
 .s_local => {
 var local = prev_statement.data.s_local;
                         _ = &local;
-                        if (((((local.decls.len == 0) or (local.kind == .k_var)) or local.kind.isUsing()) or local.is_export)) {
+                        if ((((((local.decls.len == 0) or (local.kind == .k_var)) or local.kind.isUsing()) or local.is_export) or (kind == .switch_stmt))) {
                             break;
                         }
                         const last: *Decl = (local.decls.last()).?;

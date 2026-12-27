@@ -3990,3 +3990,7 @@
 ## Wave 97 (2026-12-27) — 3/3 大满贯 +3 PASS (`PASS = 1,998`, `FAIL = 219`)
 - **Request / Create / UDP / DNS**：`src/runtime/webcore/Request.{cp,zig}`、`src/cli/create_command.{cp,zig}`、`src/runtime/socket/udp_socket.{cp,zig}`、`src/dns/dns.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 98 (2026-12-27) — 🎉 突破 `PASS = 2,000 / 4,833` (`FAIL = 217`)
+- **Zlib / JSC / Parser**：`scripts/build/deps/zlib.ts`（移除 `INFLATE_STRICT`）、`src/jsc/bindings/ZigGlobalObject.cpp`（`useNonExtensibleAppliesToPrivate() = false`）、`src/js_parser/{lexer,parser}.{cp,zig}`、`src/js_parser/ast/{Expr,P,SideEffects,visit,visitStmt}.{cp,zig}`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
