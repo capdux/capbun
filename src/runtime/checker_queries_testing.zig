@@ -84,6 +84,11 @@ fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .ar
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const QueueItem = struct {
+    path: []const u8,
+    module_type: bun.options.ModuleType,
+};
+
 const jsc = bun.jsc;
 const logger = bun.logger;
 const js_parser = bun.js_parser;
@@ -120,14 +125,31 @@ pub fn roleForPath(path: []const u8) []const u8 {
         return "Inferred";
 }
 
-pub fn containsSlice(list: []const []const u8, needle: []const u8) bool {
+pub fn containsPath(list: []const QueueItem, needle: []const u8) bool {
         for (cp_iter_slice(list)) |item| {
             _ = &item;
-            if (std.mem.eql(u8, item, needle)) {
+            if (std.mem.eql(u8, item.path, needle)) {
                 return true;
             }
         }
         return false;
+}
+
+pub fn moduleTypeForPath(path: []const u8, fallback: bun.options.ModuleType) bun.options.ModuleType {
+        if ((hasSuffix(path, ".cjs") or hasSuffix(path, ".cts"))) {
+            return .cjs;
+        }
+        if ((hasSuffix(path, ".mjs") or hasSuffix(path, ".mts"))) {
+            return .esm;
+        }
+        return fallback;
+}
+
+pub fn earlyErrorCodeForMessage(text: []const u8) []const u8 {
+        if ((std.mem.indexOf(u8, text, "break") != null)) {
+            return "TS1105";
+        }
+        return "TS1005";
 }
 
 pub fn relativeToRoot(path: []const u8, root_with_slash: []const u8) []const u8 {
@@ -160,8 +182,15 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
         const root_dir = ((std.fs.path.dirname(entry_point)) orelse (@as([]const u8, ".")));
         const root_with_slash = (if (std.mem.endsWith(u8, root_dir, "/")) root_dir else (blk_catch_1: { break :blk_catch_1 ((std.fmt.allocPrint(arena, "{s}/", .{ root_dir })) catch |__ce_1| { _ = &__ce_1; return global.throwOutOfMemory(); }); }));
         const vm = global.bunVM();
+        const saved_conditions = vm.transpiler.resolver.opts.conditions;
+        const aot_extra: [1][]const u8 = [1][]const u8{ "aot" };
+        const aot_conditions = (blk_catch_2: { break :blk_catch_2 ((bun.options.ESMConditions.init(arena, bun.options.Target.bun.defaultConditions(), true, aot_extra[0..1])) catch |__ce_2| { _ = &__ce_2; return global.throwOutOfMemory(); }); });
+        vm.transpiler.resolver.opts.conditions = aot_conditions;
+        defer {
+        vm.transpiler.resolver.opts.conditions = saved_conditions;
+        }
         var ast_memory_allocator = (blk_u_1: {
-        break :blk_u_1 (blk_catch_2: { break :blk_catch_2 ((arena.create(ast.ASTMemoryAllocator)) catch |__ce_2| { _ = &__ce_2; return global.throwOutOfMemory(); }); });
+        break :blk_u_1 (blk_catch_3: { break :blk_catch_3 ((arena.create(ast.ASTMemoryAllocator)) catch |__ce_3| { _ = &__ce_3; return global.throwOutOfMemory(); }); });
 
 });
         _ = &ast_memory_allocator;
@@ -172,23 +201,34 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
         if ((vm.transpiler.macro_context == null)) {
             vm.transpiler.macro_context = ast.Macro.MacroContext.init((&vm.transpiler));
         }
-        const define = (blk_catch_3: { break :blk_catch_3 ((bun.options.Define.init(arena, null, null, false, false)) catch |__ce_3| { _ = &__ce_3; return global.throwOutOfMemory(); }); });
-        var queue = std.array_list.Managed([]const u8).init(arena);
+        const define = (blk_catch_4: { break :blk_catch_4 ((bun.options.Define.init(arena, null, null, false, false)) catch |__ce_4| { _ = &__ce_4; return global.throwOutOfMemory(); }); });
+        var entry_module_type: bun.options.ModuleType = .unknown;
+        _ = &entry_module_type;
+        const root_dir_info_opt = ((vm.transpiler.resolver.readDirInfo(root_dir)) catch null);
+        if (root_dir_info_opt) |root_dir_info| {
+            _ = &root_dir_info;
+            if (root_dir_info.package_json_for_module_type) |pkg| {
+                _ = &pkg;
+                entry_module_type = pkg.module_type;
+            }
+        }
+        var queue = std.array_list.Managed(QueueItem).init(arena);
         _ = &queue;
-        if (queue.append(entry_point)) |_| {} else |__ce_4| { _ = &__ce_4; return global.throwOutOfMemory(); }
+        if (queue.append(QueueItem{ .path = entry_point, .module_type = moduleTypeForPath(entry_point, entry_module_type) })) |_| {} else |__ce_6| { _ = &__ce_6; return global.throwOutOfMemory(); }
         var out = std.array_list.Managed(u8).init(arena);
         _ = &out;
         var q_idx: usize = 0;
         _ = &q_idx;
         while ((q_idx < queue.items.len)) : (q_idx = (q_idx + 1)) {
-            const file_path = queue.items[@as(usize, @intCast(q_idx))];
-            const contents = (blk_catch_5: { break :blk_catch_5 ((std.fs.cwd().readFileAlloc(arena, file_path, ((64 * 1024) * 1024))) catch |__ce_5| { _ = &__ce_5; if ((q_idx == 0)) {
+            const item = queue.items[@as(usize, @intCast(q_idx))];
+            const file_path = item.path;
+            const contents = (blk_catch_7: { break :blk_catch_7 ((std.fs.cwd().readFileAlloc(arena, file_path, ((64 * 1024) * 1024))) catch |__ce_7| { _ = &__ce_7; if ((q_idx == 0)) {
                 return global.throwInvalidArguments("cannot resolve the entry point", .{});
             }
             continue; }); });
             const rel = relativeToRoot(file_path, root_with_slash);
             const role = roleForPath(file_path);
-            if (out.writer().print("{s}:0 role `` = {s}\n", .{ rel, role })) |_| {} else |__ce_6| { _ = &__ce_6; return global.throwOutOfMemory(); }
+            if (out.writer().print("{s}:0 role `` = {s}\n", .{ rel, role })) |_| {} else |__ce_8| { _ = &__ce_8; return global.throwOutOfMemory(); }
             const loader = loaderForPath(file_path);
             if ((loader == .json)) {
                 continue;
@@ -199,6 +239,17 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
             _ = &opts;
             opts.features.no_macros = true;
             opts.features.trim_unused_imports = false;
+            opts.features.standard_decorators = true;
+            opts.module_type = item.module_type;
+            if ((item.module_type == .esm)) {
+                opts.output_format = .esm;
+                opts.features.top_level_await = true;
+            } else {
+                if ((item.module_type == .cjs)) {
+                    opts.output_format = .cjs;
+                    opts.features.top_level_await = false;
+                }
+            }
             opts.transform_only = true;
             opts.suppress_warnings_about_weird_code = true;
             opts.macro_context = (&vm.transpiler.macro_context.?);
@@ -243,9 +294,9 @@ continue;
                                     _ = &p;
                                     const is_builtin = ((((resolved.flags.is_external or std.mem.eql(u8, p.namespace, "node")) or std.mem.eql(u8, p.namespace, "bun")) or std.mem.startsWith(u8, p.text, "node:")) or std.mem.startsWith(u8, p.text, "bun:"));
                                     if ((!is_builtin)) {
-                                        const target = (blk_catch_10: { break :blk_catch_10 ((arena.dupe(u8, p.text)) catch |__ce_10| { _ = &__ce_10; return global.throwOutOfMemory(); }); });
-                                        if ((!containsSlice(queue.items, target))) {
-                                            if (queue.append(target)) |_| {} else |__ce_11| { _ = &__ce_11; return global.throwOutOfMemory(); }
+                                        const target = (blk_catch_12: { break :blk_catch_12 ((arena.dupe(u8, p.text)) catch |__ce_12| { _ = &__ce_12; return global.throwOutOfMemory(); }); });
+                                        if ((!containsPath(queue.items, target))) {
+                                            if (queue.append(QueueItem{ .path = target, .module_type = moduleTypeForPath(target, resolved.module_type) })) |_| {} else |__ce_13| { _ = &__ce_13; return global.throwOutOfMemory(); }
                                         }
                                     }
                                 }
@@ -259,7 +310,8 @@ continue;
                     _ = &msg;
                     if ((msg.kind == .err)) {
                         const line_no: u32 = (if (msg.data.location) |loc| @as(u32, @intCast(@max(loc.line, 1))) else 1);
-                        if (out.writer().print("{s}:{d} diagnostic TS1005 = EarlyError StopsBuild\n", .{ rel, line_no })) |_| {} else |__ce_12| { _ = &__ce_12; return global.throwOutOfMemory(); }
+                        const code = earlyErrorCodeForMessage(msg.data.text);
+                        if (out.writer().print("{s}:{d} diagnostic {s} = EarlyError StopsBuild\n", .{ rel, line_no, code })) |_| {} else |__ce_14| { _ = &__ce_14; return global.throwOutOfMemory(); }
                     }
                 }
             }

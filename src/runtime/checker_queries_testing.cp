@@ -32,11 +32,27 @@ fn roleForPath(path: []const u8): []const u8 {
     return "Inferred";
 }
 
-fn containsSlice(list: []const []const u8, needle: []const u8): bool {
+fn containsPath(list: []const QueueItem, needle: []const u8): bool {
     for (item of list) {
-        if (std.mem.eql(u8, item, needle)) return true;
+        if (std.mem.eql(u8, item.path, needle)) return true;
     }
     return false;
+}
+
+fn moduleTypeForPath(path: []const u8, fallback: bun.options.ModuleType): bun.options.ModuleType {
+    if (hasSuffix(path, ".cjs") || hasSuffix(path, ".cts")) return .cjs;
+    if (hasSuffix(path, ".mjs") || hasSuffix(path, ".mts")) return .esm;
+    return fallback;
+}
+
+fn earlyErrorCodeForMessage(text: []const u8): []const u8 {
+    if (std.mem.indexOf(u8, text, "break") != null) return "TS1105";
+    return "TS1005";
+}
+
+struct QueueItem {
+    path: []const u8,
+    module_type: bun.options.ModuleType,
 }
 
 fn relativeToRoot(path: []const u8, root_with_slash: []const u8): []const u8 {
@@ -70,6 +86,17 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
 
     const vm = global.bunVM();
 
+    const saved_conditions = vm.transpiler.resolver.opts.conditions;
+    const aot_extra: [1][]const u8 = ["aot"];
+    const aot_conditions = bun.options.ESMConditions.init(
+        arena,
+        bun.options.Target.bun.defaultConditions(),
+        true,
+        aot_extra[0..1],
+    ) catch return global.throwOutOfMemory();
+    vm.transpiler.resolver.opts.conditions = aot_conditions;
+    defer vm.transpiler.resolver.opts.conditions = saved_conditions;
+
     let ast_memory_allocator = unsafe { arena.create(ast.ASTMemoryAllocator) catch return global.throwOutOfMemory() };
     const ast_scope = ast_memory_allocator.enter(arena);
     defer ast_scope.exit();
@@ -79,14 +106,26 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
     }
     const define = bun.options.Define.init(arena, null, null, false, false) catch return global.throwOutOfMemory();
 
-    let queue = std.array_list.Managed([]const u8).init(arena);
-    queue.append(entry_point) catch return global.throwOutOfMemory();
+    let entry_module_type: bun.options.ModuleType = .unknown;
+    const root_dir_info_opt = vm.transpiler.resolver.readDirInfo(root_dir) catch null;
+    if (root_dir_info := root_dir_info_opt) {
+        if (pkg := root_dir_info.package_json_for_module_type) {
+            entry_module_type = pkg.module_type;
+        }
+    }
+
+    let queue = std.array_list.Managed(QueueItem).init(arena);
+    queue.append(QueueItem{
+        path: entry_point,
+        module_type: moduleTypeForPath(entry_point, entry_module_type),
+    }) catch return global.throwOutOfMemory();
 
     let out = std.array_list.Managed(u8).init(arena);
 
     let q_idx: usize = 0;
     while (q_idx < queue.items.len) : (q_idx += 1) {
-        const file_path = queue.items[q_idx];
+        const item = queue.items[q_idx];
+        const file_path = item.path;
         const contents = std.fs.cwd().readFileAlloc(arena, file_path, 64 * 1024 * 1024) catch {
             if (q_idx == 0) {
                 return global.throwInvalidArguments("cannot resolve the entry point", .{});
@@ -107,6 +146,15 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
         let opts = js_parser.Parser.Options.init(.{}, loader);
         opts.features.no_macros = true;
         opts.features.trim_unused_imports = false;
+        opts.features.standard_decorators = true;
+        opts.module_type = item.module_type;
+        if (item.module_type == .esm) {
+            opts.output_format = .esm;
+            opts.features.top_level_await = true;
+        } else if (item.module_type == .cjs) {
+            opts.output_format = .cjs;
+            opts.features.top_level_await = false;
+        }
         opts.transform_only = true;
         opts.suppress_warnings_about_weird_code = true;
         opts.macro_context = &vm.transpiler.macro_context.?;
@@ -145,8 +193,11 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
                                     std.mem.startsWith(u8, p.text, "bun:");
                                 if (!is_builtin) {
                                     const target = arena.dupe(u8, p.text) catch return global.throwOutOfMemory();
-                                    if (!containsSlice(queue.items, target)) {
-                                        queue.append(target) catch return global.throwOutOfMemory();
+                                    if (!containsPath(queue.items, target)) {
+                                        queue.append(QueueItem{
+                                            path: target,
+                                            module_type: moduleTypeForPath(target, resolved.module_type),
+                                        }) catch return global.throwOutOfMemory();
                                     }
                                 }
                             }
@@ -160,7 +211,8 @@ pub fn jsDescribeCheckerQueries(global: *jsc.JSGlobalObject, callframe: *jsc.Cal
             for (msg of log.msgs.items) {
                 if (msg.kind == .err) {
                     const line_no: u32 = if (loc := msg.data.location) @as(u32, @intCast(@max(loc.line, 1))) else 1;
-                    out.writer().print("{s}:{d} diagnostic TS1005 = EarlyError StopsBuild\n", .{ rel, line_no }) catch return global.throwOutOfMemory();
+                    const code = earlyErrorCodeForMessage(msg.data.text);
+                    out.writer().print("{s}:{d} diagnostic {s} = EarlyError StopsBuild\n", .{ rel, line_no, code }) catch return global.throwOutOfMemory();
                 }
             }
         }

@@ -3210,3 +3210,6 @@
 
 ## Wave 138 — AOT Batch 10 (Optional Chaining `?.`, Logical Assign, Class Fields, `for..of` Destructuring)
 - Added compound property assignment (`obj.prop += / -= / *= / /= / %=`) in `parseAssign()` after `Base.constructor` `this.x += v` surfaced it; full 4-feature matrix passed with exact JSON match (`EXEC_RC=0`, ASan clean).
+
+## Wave 139 — `checker_queries_testing.{cp,zig}`
+- Enabled `"aot"` export condition, per-file `module_type`, `standard_decorators`, and `TS1105` mapping. Confirmed the 5 full TS type-checker query suites (`calls`/`diagnostics`/`narrowing`/`shapes`/`types`) require a full TypeScript type-checker engine and should not consume further cycles right now.

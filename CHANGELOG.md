@@ -4159,3 +4159,6 @@
 
 ### Wave 138 — AOT Batch 10 (Optional Chaining `?.`, Logical Assign, Class Fields, `for..of` Destructuring)
 - `src/aot/emit/ast_lower.{cp,zig}`: Implemented optional chaining (`?.`, `?.[idx]`, `?.(args)`), logical assignment (`??=`, `||=`, `&&=`), `class` instance & static field initializers (base + derived), `for..of`/`for..in` destructuring, and compound property assignment (`obj.prop += / -= / *= / /= / %=`). Verified end-to-end: `{"r1":[10,25,null,null,null],"r2":[42,7,9,0,"init",12],"r3":["ok","sub",15,30,31],"r4":["ab",40]}`, `EXEC_RC=0`.
+
+### Wave 139 — `checker_queries_testing.{cp,zig}` `"aot"` Condition & ModuleType Support
+- `src/runtime/checker_queries_testing.{cp,zig}`: Enabled `"aot"` export condition during resolution, propagated per-file `module_type` with `standard_decorators` & `top_level_await`, and mapped `"break"` early errors to `TS1105` (`checker-queries-early-errors.test.ts` improved to 67p/24f).
