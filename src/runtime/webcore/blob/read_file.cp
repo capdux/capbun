@@ -129,6 +129,7 @@ export class ReadFile {
     io_poll: io.Poll = .{};
     io_request: io.Request;
     could_block: bool = false;
+    is_fifo: bool = false;
     close_after_io: bool = false;
     state: ClosingStateAtomic;
 
@@ -178,6 +179,7 @@ export class ReadFile {
             .io_poll = .{},
             .io_request = .{ .callback = &onRequestReadable },
             .could_block = false,
+            .is_fifo = false,
             .close_after_io = false,
             .state = ClosingStateAtomic.init(.running),
         });
@@ -405,6 +407,7 @@ export class ReadFile {
         }
 
         _.could_block = !isRegularFile(stat.mode);
+        _.is_fifo = std.posix.S.ISFIFO(stat.mode);
         _.total_size = @intCast(@min(@max(stat.size, 0), Blob.max_size));
 
         if (stat.size > 0 && !_.could_block) {
@@ -430,7 +433,7 @@ export class ReadFile {
         if (_.errno != null)
             return _.onFinish();
 
-        if (_.max_length == 0 || (_.size == 0 && isRegularFile(_.file_store.mode))) {
+        if ((_.size == 0 && isRegularFile(_.file_store.mode)) || (_.max_length == 0 && !(_.is_fifo && _.file_store.pathlike == .path))) {
             _.buffer = ManagedList(u8).init(default_allocator);
             _.byte_store = ByteStore.init(_.buffer.items, default_allocator);
             _.onFinish();

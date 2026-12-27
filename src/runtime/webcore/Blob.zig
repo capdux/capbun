@@ -1423,30 +1423,11 @@ pub fn getContentType(self: *Blob) ?ZigString.Slice {
 }
 
 pub fn getSizeForBindings(self: *Blob) usize {
-        if (self.store) |store| {
-            _ = &store;
-            if ((store.data == .file)) {
-                if ((store.data.file.seekable == null)) {
-                    _ = Blob.resolveFileStat(store);
-                }
-                if ((!((store.data.file.seekable) orelse (false)))) {
-                    return std.math.maxInt(u64);
-                }
-                if ((store.data.file.max_size != Blob.max_size)) {
-                    const store_size = store.data.file.max_size;
-                    const clamped_offset = @min(store_size, self.offset);
-                    const available = (store_size - clamped_offset);
-                    const effective = Blob.windowSize(self.size, available);
-                    if ((effective == Blob.max_size)) {
-                        return std.math.maxInt(u64);
-                    }
-                    return @as(usize, @intCast(effective));
-                }
-                return std.math.maxInt(u64);
-            }
-        }
         if ((self.size == Blob.max_size)) {
             _ = self.resolveSize();
+        }
+        if ((((self.store != null) and (self.store.?.data == .file)) and (!((self.store.?.data.file.seekable) orelse (false))))) {
+            return std.math.maxInt(u64);
         }
         if ((self.size == Blob.max_size)) {
             return std.math.maxInt(u64);
@@ -2506,28 +2487,9 @@ pub fn setName(self: *Blob, jsThis: JSValue, globalThis: *JSGlobalObject, value:
 }
 
 pub fn getSize(self: *Blob, _: *JSGlobalObject) JSValue {
-        const needs_file_stat = (((self.store != null) and (self.store.?.data == .file)) and (self.store.?.data.file.seekable == null));
-        if (((self.size == Blob.max_size) or needs_file_stat)) {
+        if ((self.size == Blob.max_size)) {
             if (self.isS3()) {
                 return JSValue.jsNumber(std.math.nan(f64));
-            }
-            if (self.store) |store| {
-                _ = &store;
-                if ((store.data == .file)) {
-                    if ((store.data.file.seekable == null)) {
-                        _ = Blob.resolveFileStat(store);
-                    }
-                    if (((store.data.file.seekable != null) and (store.data.file.max_size != Blob.max_size))) {
-                        const store_size = store.data.file.max_size;
-                        const clamped_offset = @min(store_size, self.offset);
-                        const available = (store_size - clamped_offset);
-                        return JSValue.jsNumber(Blob.windowSize(self.size, available));
-                    }
-                    if (((store.data.file.seekable == null) or (!store.data.file.seekable.?))) {
-                        return .jsNumber(std.math.inf(f64));
-                    }
-                    return JSValue.jsNumber(0);
-                }
             }
             _ = self.resolveSize();
             if (((self.size == Blob.max_size) and (self.store != null))) {

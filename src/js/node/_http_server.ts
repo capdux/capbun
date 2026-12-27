@@ -3150,7 +3150,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       socket[kNeedsPipelineReset] ||
       (prevHandle && prevHandle !== handle && !(prevHandle.flags & NodeHTTPResponseFlags.closed_or_completed))
     ) {
-      if (prevHandle && prevHandle !== handle) {
+      if (prevHandle && prevHandle !== handle && !(prevHandle.flags & NodeHTTPResponseFlags.closed_or_completed)) {
         prevHandle.setClosed?.();
       }
       socket[kNeedsPipelineReset] = false;
@@ -3441,9 +3441,6 @@ function drainNodeHTTPPipeline(socket) {
     }
 
     const prevHandle = socket[kActiveResponseHandle];
-    if (prevHandle && prevHandle !== handle && !(prevHandle.flags & NodeHTTPResponseFlags.closed_or_completed)) {
-      prevHandle.setClosed?.();
-    }
     if (socket[kHandle].startPipelinedResponse) {
       if (!socket[kHandle].startPipelinedResponse(handle, false, false)) {
         handle?.setClosed?.();
@@ -3453,6 +3450,9 @@ function drainNodeHTTPPipeline(socket) {
         continue;
       }
     } else {
+      if (prevHandle && prevHandle !== handle && !(prevHandle.flags & NodeHTTPResponseFlags.closed_or_completed)) {
+        prevHandle.setClosed?.();
+      }
       handle.activatePipeline();
     }
     socket[kActiveResponseHandle] = handle;

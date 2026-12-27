@@ -2513,30 +2513,14 @@ pub struct BlobExternalSharedDescriptor {
     }
 
     fn getSizeForBindings(*_): usize {
-        if (store := _.store) {
-            if (store.data == .file) {
-                if (store.data.file.seekable == null) {
-                    resolveFileStat(store);
-                }
-                if (!(store.data.file.seekable ?? false)) {
-                    return std.math.maxInt(u64);
-                }
-                if (store.data.file.max_size != Blob.max_size) {
-                    const store_size = store.data.file.max_size;
-                    const clamped_offset = @min(store_size, _.offset);
-                    const available = store_size - clamped_offset;
-                    const effective = Blob.windowSize(_.size, available);
-                    if (effective == Blob.max_size) {
-                        return std.math.maxInt(u64);
-                    }
-                    return @as(usize, @intCast(effective));
-                }
-                return std.math.maxInt(u64);
-            }
-        }
-
         if (_.size == Blob.max_size) {
             _.resolveSize();
+        }
+
+        if (_.store != null && _.store.?.data == .file &&
+            !(_.store.?.data.file.seekable ?? false))
+        {
+            return std.math.maxInt(u64);
         }
 
         if (_.size == Blob.max_size) {
@@ -3514,27 +3498,9 @@ pub struct BlobExternalSharedDescriptor {
     }
 
     fn getSize(*_, _: *JSGlobalObject): JSValue {
-        const needs_file_stat = _.store != null && _.store.?.data == .file && _.store.?.data.file.seekable == null;
-        if (_.size == Blob.max_size || needs_file_stat) {
+        if (_.size == Blob.max_size) {
             if (_.isS3()) {
                 return JSValue.jsNumber(std.math.nan(f64));
-            }
-            if (store := _.store) {
-                if (store.data == .file) {
-                    if (store.data.file.seekable == null) {
-                        resolveFileStat(store);
-                    }
-                    if (store.data.file.seekable != null && store.data.file.max_size != Blob.max_size) {
-                        const store_size = store.data.file.max_size;
-                        const clamped_offset = @min(store_size, _.offset);
-                        const available = store_size - clamped_offset;
-                        return JSValue.jsNumber(Blob.windowSize(_.size, available));
-                    }
-                    if (store.data.file.seekable == null || !store.data.file.seekable.?) {
-                        return .jsNumber(std.math.inf(f64));
-                    }
-                    return JSValue.jsNumber(0);
-                }
             }
             _.resolveSize();
             if (_.size == Blob.max_size && _.store != null) {

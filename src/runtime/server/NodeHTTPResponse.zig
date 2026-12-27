@@ -1655,6 +1655,10 @@ pub fn activatePipeline(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *j
 }
 
 pub fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+        if (client.raw_response) |raw_response| {
+            _ = &raw_response;
+            _ = raw_response.clearOnWritable();
+        }
         client.flags.socket_closed = true;
         _ = client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
         client.raw_response = null;
@@ -1792,6 +1796,10 @@ pub fn Bun__NodeHTTPResponse_onClose(response: *NodeHTTPResponse, js_value: jsc.
 }
 
 pub fn Bun__NodeHTTPResponse_setClosed(response: *NodeHTTPResponse) callconv(.c) void {
+        if (response.raw_response) |raw_response| {
+            _ = &raw_response;
+            _ = raw_response.clearOnWritable();
+        }
         response.flags.socket_closed = true;
         response.raw_response = null;
         if (response.body_read_ref.has) {

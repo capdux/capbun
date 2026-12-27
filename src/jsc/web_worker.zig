@@ -319,7 +319,7 @@ pub fn terminateChildrenAndWait(parent_vm: *jsc.VirtualMachine, timeout_ms: u64)
         }
 }
 
-pub fn hasRequestedTerminate(self: WebWorker) bool {
+pub fn hasRequestedTerminate(self: *const WebWorker) bool {
         return self.requested_terminate.load(.acquire);
 }
 

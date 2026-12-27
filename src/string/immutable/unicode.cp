@@ -1802,7 +1802,7 @@ pub fn copyUTF16IntoUTF8WithBufferImpl(buf: []u8, utf16: []const u16, out_len: u
         }
     }
 
-    while (i := firstNonASCII16(utf16_remaining)) {
+    while (i := firstNonASCII16(utf16_remaining[0..@min(utf16_remaining.len, remaining.len)])) {
         const end = @min(i, remaining.len);
         if (end > 0) copyU16IntoU8(remaining, utf16_remaining[0..end]);
         remaining = remaining[end..];

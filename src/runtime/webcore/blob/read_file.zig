@@ -184,12 +184,13 @@ pub const ReadFile = struct {
     io_poll: io.Poll = .{},
     io_request: io.Request,
     could_block: bool = false,
+    is_fifo: bool = false,
     close_after_io: bool = false,
     state: ClosingStateAtomic,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.byte_store = ByteStore{ .allocator = default_allocator }; self_ptr.store = null; self_ptr.offset = 0; self_ptr.max_length = Blob.max_size; self_ptr.total_size = Blob.max_size; self_ptr.opened_fd = invalid_fd; self_ptr.read_off = 0; self_ptr.read_eof = false; self_ptr.size = 0; self_ptr.buffer = ManagedList(u8).init(default_allocator); self_ptr.task = undefined; self_ptr.system_error = null; self_ptr.errno = null; self_ptr.onCompleteCtx = undefined; self_ptr.onCompleteCallback = undefined; self_ptr.io_task = null; self_ptr.io_poll = .{}; self_ptr.could_block = false; self_ptr.close_after_io = false; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.byte_store = ByteStore{ .allocator = default_allocator }; self_ptr.store = null; self_ptr.offset = 0; self_ptr.max_length = Blob.max_size; self_ptr.total_size = Blob.max_size; self_ptr.opened_fd = invalid_fd; self_ptr.read_off = 0; self_ptr.read_eof = false; self_ptr.size = 0; self_ptr.buffer = ManagedList(u8).init(default_allocator); self_ptr.task = undefined; self_ptr.system_error = null; self_ptr.errno = null; self_ptr.onCompleteCtx = undefined; self_ptr.onCompleteCallback = undefined; self_ptr.io_task = null; self_ptr.io_poll = .{}; self_ptr.could_block = false; self_ptr.is_fifo = false; self_ptr.close_after_io = false; return self_ptr; }
 
-pub fn init(self: *ReadFile, file_store: FileStore, byte_store: ByteStore, store: ?*Store, offset: SizeType, max_length: SizeType, total_size: SizeType, opened_fd: FD, read_off: SizeType, read_eof: bool, size: SizeType, buffer: ManagedList(u8), task: bun.ThreadPool.Task, system_error: ?SystemError, errno: ?anyerror, onCompleteCtx: *anyopaque, onCompleteCallback: ReadFileOnReadFileCallback, io_task: ?*ReadFileTask, io_poll: io.Poll, io_request: io.Request, could_block: bool, close_after_io: bool, state: ClosingStateAtomic) void {
+pub fn init(self: *ReadFile, file_store: FileStore, byte_store: ByteStore, store: ?*Store, offset: SizeType, max_length: SizeType, total_size: SizeType, opened_fd: FD, read_off: SizeType, read_eof: bool, size: SizeType, buffer: ManagedList(u8), task: bun.ThreadPool.Task, system_error: ?SystemError, errno: ?anyerror, onCompleteCtx: *anyopaque, onCompleteCallback: ReadFileOnReadFileCallback, io_task: ?*ReadFileTask, io_poll: io.Poll, io_request: io.Request, could_block: bool, is_fifo: bool, close_after_io: bool, state: ClosingStateAtomic) void {
         var __file_store_moved = false; _ = &__file_store_moved;
         defer if (!__file_store_moved) { __file_store_moved = true; const __T = @TypeOf(file_store); if (@typeInfo(__T) == .optional) { if (file_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { file_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = file_store; _drop_val.__cp_deinit(); } };
         var __byte_store_moved = false; _ = &__byte_store_moved;
@@ -251,6 +252,7 @@ pub fn init(self: *ReadFile, file_store: FileStore, byte_store: ByteStore, store
             self.io_request = io_request;
             __io_request_moved = true;
             self.could_block = could_block;
+            self.is_fifo = is_fifo;
             self.close_after_io = close_after_io;
             self.state = state;
             __state_moved = true;
@@ -274,7 +276,7 @@ pub fn createWithCtx(_: Allocator, store: *Store, onReadFileContext: *anyopaque,
             if (Environment.isWindows) {
                 _ = @compileError("Do not call ReadFile.createWithCtx on Windows, see ReadFileUV");
             }
-            var read_file = bun.new(ReadFile, .{ .file_store = store.data.file, .byte_store = ByteStore{ .allocator = default_allocator }, .store = store, .offset = off, .max_length = max_len, .total_size = Blob.max_size, .opened_fd = invalid_fd, .read_off = 0, .read_eof = false, .size = 0, .buffer = ManagedList(u8).init(default_allocator), .task = undefined, .system_error = null, .errno = null, .onCompleteCtx = onReadFileContext, .onCompleteCallback = onCompleteCallback, .io_task = null, .io_poll = .{}, .io_request = .{ .callback = (&onRequestReadable) }, .could_block = false, .close_after_io = false, .state = ClosingStateAtomic.init(.running) });
+            var read_file = bun.new(ReadFile, .{ .file_store = store.data.file, .byte_store = ByteStore{ .allocator = default_allocator }, .store = store, .offset = off, .max_length = max_len, .total_size = Blob.max_size, .opened_fd = invalid_fd, .read_off = 0, .read_eof = false, .size = 0, .buffer = ManagedList(u8).init(default_allocator), .task = undefined, .system_error = null, .errno = null, .onCompleteCtx = onReadFileContext, .onCompleteCallback = onCompleteCallback, .io_task = null, .io_poll = .{}, .io_request = .{ .callback = (&onRequestReadable) }, .could_block = false, .is_fifo = false, .close_after_io = false, .state = ClosingStateAtomic.init(.running) });
             _ = &read_file;
             _ = store.ref();
             return read_file;
@@ -491,6 +493,7 @@ self.errno = errnoToZigErr(err.errno);
                 return;
             }
             self.could_block = (!isRegularFile(stat.mode));
+            self.is_fifo = std.posix.S.ISFIFO(stat.mode);
             self.total_size = @intCast(@min(@max(stat.size, 0), Blob.max_size));
             if (((stat.size > 0) and (!self.could_block))) {
                 self.size = @min(self.total_size, self.max_length);
@@ -517,7 +520,7 @@ pub fn runAsyncWithFD(self: *ReadFile, fd: FD) void {
             if ((self.errno != null)) {
                 return self.onFinish();
             }
-            if (((self.max_length == 0) or ((self.size == 0) and isRegularFile(self.file_store.mode)))) {
+            if ((((self.size == 0) and isRegularFile(self.file_store.mode)) or ((self.max_length == 0) and (!(self.is_fifo and (self.file_store.pathlike == .path)))))) {
                 self.buffer = ManagedList(u8).init(default_allocator);
                 self.byte_store = ByteStore.init(self.buffer.items, default_allocator);
                 _ = self.onFinish();

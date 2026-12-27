@@ -310,7 +310,7 @@ pub struct LiveWorkers {
         }
     }
 
-    pub fn hasRequestedTerminate(): bool {
+    pub fn hasRequestedTerminate(_: *const WebWorker): bool {
         return _.requested_terminate.load(.acquire);
     }
 

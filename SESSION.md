@@ -2979,3 +2979,10 @@
 - AOT 跨模块 4 阶段管线端到端执行打通：`src/aot/compile.cp` `encodeLoweredModules` 为全部拓扑模块写入 `EntryRecord` + `src/jsc/bindings/BunAOTRuntime.cpp` `Bun__AOT__evaluateEntryModule` 按 `forEachModule` 顺序求值至 `mainModuleID`；`/data/bun-tmp/w151b_cross_bin` 输出 **`CROSS_MOD 42` (`rc=0`, `0.57s`)**。
 - `packages/bun-uws/src/HttpContext.h:481-484` 修复 upgrade 后 `dataHandler` 重复触碰已删除 socket：`websocket-server-upgrade-early-frames.test.ts` 由 11/3 TIMEOUT 收敛至 **13/11 FAIL (10.76s)**。
 - `test/js/web/fetch/abort-signal-leak.test.ts` 确认因 `Bun.serve({ http2: true })` ALPN `h2` 服务端未实现，标记为 `FROZEN_UNIMPLEMENTED`。统计：`PASS=2226` / `TIMEOUT=154` / `FAIL=191` / `FROZEN_UNIMPLEMENTED=465`。
+
+### Wave 152 (2026-12-28)
+- `src/runtime/webcore/Blob.cp`（`getSize`/`getSizeForBindings` 恢复 `_.resolveSize()` 更新 `_.size`）+ `src/runtime/webcore/blob/read_file.cp`（`is_fifo` 守卫）：`bun-file-fd-read.test.ts` **全部 8 个 FIFO/silent-FIFO/pipe/empty 用例 100% PASS**（`7.39ms`~`173.86ms`，剩余 2 项仅因 `new Bun.ModuleGraph()` 未实现）。
+- `src/jsc/web_worker.cp:313`：`hasRequestedTerminate(_: *const WebWorker)` 修复按值拷贝 atomic/Mutex 缺陷，`terminate-in-a-message-listener...` 由 1/1 TIMEOUT 收敛至 **1/1 FAIL**（有限退出）。
+- `src/string/immutable/unicode.cp:1805`：`firstNonASCII16` 按 `remaining.len` 限长，消除 32MB UTF-16 重复扫描 128GB；`text-encoder.test.js` 长字符串 7 项 **100% PASS**（`UTF-16` 仅 `199.95ms`）。
+- `src/js/node/_http_server.ts`（3153/3443）+ `src/runtime/server/NodeHTTPResponse.cp`（1224/1338）：`node-http-displaced-response.test.ts` 由 6/1 TIMEOUT 收敛至 **20/2 FAIL**（仅 `draining` 断言 `collected: 0` vs `1`）。
+- 统计：`PASS=2226` / `TIMEOUT=151`（**-20**） / `FAIL=194` / `FROZEN_UNIMPLEMENTED=465`。
