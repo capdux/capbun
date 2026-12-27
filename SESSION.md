@@ -2684,3 +2684,7 @@
 ### 2026-12-27 13:01 | Wave 88 验收完成：`tsconfig-extends` 76/0（`PASS = 1,983`, `FAIL = 234`）
 - **+1 完整 PASS**：`test/js/bun/resolve/tsconfig-extends.test.ts`（Debug **76 pass, 0 fail**, 7.26s）。
 - **大幅推进**：`inspect-error.test.js` 45p/7f → **48p/4f**；`resolve-error.test.ts` 消除 2 处越界 panic。`PASS` 升至 **`1,983 / 4,833`（41.03% / 可执行 83.67%）**，`FAIL` 降至 **`234`**，距 `2,000` 仅差 **17** 个！
+
+### 2026-12-27 13:07 | Wave 89 验收完成：`import-query` 22/0 + `dns-resolver-class` 16/0（`PASS = 1,985`, `FAIL = 232`）
+- **+2 完整 PASS**：`import-query.test.ts`（**22 pass, 0 fail**）、`dns-resolver-class.test.ts`（**16 pass, 0 fail**, 4.00s）。
+- **大幅推进**：`fetch-preconnect.test.ts` 12p/10f → **21p/1f**（消除 9 处失败及 `http.cp` ASan use-after-poison！）；`fs-stat-seccomp-linux.test.ts` 20p/8f → **22p/6f**（保留 raw errno `-524`）。`PASS` 升至 **`1,985 / 4,833`（41.07% / 可执行 83.76%）**，`FAIL` 降至 **`232`**，距 `2,000` 仅差 **15** 个！

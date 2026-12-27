@@ -241,6 +241,9 @@ pub fn getErrorCodeTagName(self: Error) ?TagNameTuple {
                 const system_errno = @as(SystemErrno, @enumFromInt(self.errno));
                 return .{ @tagName(system_errno), system_errno };
             }
+            if (((self.errno >= SystemErrno.max) and (self.errno != todo_errno))) {
+                return .{ @tagName(if (comptime @typeInfo(@TypeOf(SystemErrno.EUNKNOWN)) == .pointer) SystemErrno.EUNKNOWN.* else SystemErrno.EUNKNOWN), SystemErrno.EUNKNOWN };
+            }
         } else {
             const system_errno: SystemErrno = brk: {
             _ = @setRuntimeSafety(false);

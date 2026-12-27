@@ -896,7 +896,7 @@ pub fn Bun__fetchPreconnect_(globalObject: *JSGlobalObject, callframe: *CallFram
         }
         var url = ZigURL.parse(bun.handleOom(url_str.val.toOwnedSlice(default_allocator)));
         _ = &url;
-        if ((((!url.isHTTP()) and (!url.isHTTPS())) and (!url.isS3()))) {
+        if (((!url.isHTTP()) and (!url.isHTTPS()))) {
             {
                 _ = default_allocator.free(url.href);
             }

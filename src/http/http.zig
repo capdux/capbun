@@ -1060,9 +1060,13 @@ pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
             self.flags.pool_bypass = (if (comptime is_ssl) .this_hop else .not_this_hop);
         }
         _ = self.unregisterAbortTracker();
+        var skip_complete_connecting = false;
+        _ = &skip_complete_connecting;
         self.flags.defer_fail_until_connecting_is_complete = true;
         defer {
-        _ = self.completeConnectingProcess();
+        if ((!skip_complete_connecting)) {
+            _ = self.completeConnectingProcess();
+        }
         }
         if (comptime Environment.allow_assert) {
             if (((self.allocator.vtable == default_allocator.vtable) and (self.allocator.ptr != default_allocator.ptr))) {
@@ -1129,6 +1133,7 @@ pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
             return;
         }
         if (is_preconnect) {
+            skip_complete_connecting = true;
             return;
         }
         var socket = maybe_socket.?;

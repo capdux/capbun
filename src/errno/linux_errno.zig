@@ -254,10 +254,10 @@ pub fn getErrno(rc: anytype) E {
             _ = &signed;
             var int = (if (((signed > -4096) and (signed < 0))) (-signed) else 0);
             _ = &int;
-            return @enumFromInt(@intFromEnum(SystemErrno.fromRaw(int)));
+            return @enumFromInt(int);
         } else {
             if ((rc == -1)) {
-                return @enumFromInt(@intFromEnum(SystemErrno.fromRaw((std.c._errno()).*)));
+                return @enumFromInt((std.c._errno()).*);
             } else {
                 return .SUCCESS;
             }

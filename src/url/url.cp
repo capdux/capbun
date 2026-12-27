@@ -182,6 +182,7 @@ export struct URL {
     }
 
     pub fn hasValidPort(_: *const URL): bool {
+        if (_.port.len == 0) return _.hasHTTPLikeProtocol();
         return (_.getPort() ?? 0) > 0;
     }
 

@@ -3277,6 +3277,30 @@ pub struct Resolver {
         return resolver.resolveAny(globalThis, callframe);
     }
 
+    pub fn queryA(_: *Resolver, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        const name_value = callframe.argument(0);
+        if (name_value.isEmptyOrUndefinedOrNull() || !name_value.isString()) {
+            return globalThis.throwInvalidArgumentType("queryA", "name", "string");
+        }
+        return _.resolve(globalThis, callframe);
+    }
+
+    pub fn queryAny(_: *Resolver, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        const name_value = callframe.argument(0);
+        if (name_value.isEmptyOrUndefinedOrNull() || !name_value.isString()) {
+            return globalThis.throwInvalidArgumentType("queryAny", "name", "string");
+        }
+        return _.resolveAny(globalThis, callframe);
+    }
+
+    pub fn getHostByAddr(_: *Resolver, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        const ip_value = callframe.argument(0);
+        if (ip_value.isEmptyOrUndefinedOrNull() || !ip_value.isString()) {
+            return globalThis.throwInvalidArgumentType("getHostByAddr", "ip", "string");
+        }
+        return _.reverse(globalThis, callframe);
+    }
+
     pub fn resolveAny(_: *Resolver, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         const name_value = callframe.argument(0);
         if (name_value.isEmptyOrUndefinedOrNull() || !name_value.isString()) {

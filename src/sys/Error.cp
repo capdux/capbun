@@ -194,6 +194,9 @@ pub type _TagNameTuple = [[:0]const u8, SystemErrno];
                 const system_errno = @as(SystemErrno, @enumFromInt(_.errno));
                 return .{ @tagName(system_errno), system_errno };
             }
+            if (_.errno >= SystemErrno.max && _.errno != todo_errno) {
+                return .{ @tagName(SystemErrno.EUNKNOWN), SystemErrno.EUNKNOWN };
+            }
         } else {
             const system_errno: SystemErrno = brk: {
                 @setRuntimeSafety(false);

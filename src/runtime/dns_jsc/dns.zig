@@ -3143,6 +3143,30 @@ pub fn globalResolveAny(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFra
             return resolver.resolveAny(globalThis, callframe);
     }
 
+pub fn queryA(self: *Resolver, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            const name_value = callframe.argument(0);
+            if ((name_value.isEmptyOrUndefinedOrNull() or (!name_value.isString()))) {
+                return globalThis.throwInvalidArgumentType("queryA", "name", "string");
+            }
+            return self.resolve(globalThis, callframe);
+    }
+
+pub fn queryAny(self: *Resolver, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            const name_value = callframe.argument(0);
+            if ((name_value.isEmptyOrUndefinedOrNull() or (!name_value.isString()))) {
+                return globalThis.throwInvalidArgumentType("queryAny", "name", "string");
+            }
+            return self.resolveAny(globalThis, callframe);
+    }
+
+pub fn getHostByAddr(self: *Resolver, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            const ip_value = callframe.argument(0);
+            if ((ip_value.isEmptyOrUndefinedOrNull() or (!ip_value.isString()))) {
+                return globalThis.throwInvalidArgumentType("getHostByAddr", "ip", "string");
+            }
+            return self.reverse(globalThis, callframe);
+    }
+
 pub fn resolveAny(self: *Resolver, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
             const name_value = callframe.argument(0);
             if ((name_value.isEmptyOrUndefinedOrNull() or (!name_value.isString()))) {

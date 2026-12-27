@@ -633,7 +633,7 @@ pub fn Bun__fetchPreconnect_(
     }
 
     let url = ZigURL.parse(bun.handleOom(url_str.val.toOwnedSlice(default_allocator)));
-    if (!url.isHTTP() && !url.isHTTPS() && !url.isS3()) {
+    if (!url.isHTTP() && !url.isHTTPS()) {
         unsafe { default_allocator.free(url.href); }
         return globalObject.throwInvalidArguments("URL must be HTTP or HTTPS", .{});
     }

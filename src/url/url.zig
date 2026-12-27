@@ -308,6 +308,9 @@ pub fn isIPAddress(self: *const URL) bool {
     }
 
 pub fn hasValidPort(self: *const URL) bool {
+            if ((self.port.len == 0)) {
+                return self.hasHTTPLikeProtocol();
+            }
             return (((self.getPort()) orelse (0)) > 0);
     }
 

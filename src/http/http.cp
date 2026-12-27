@@ -1667,9 +1667,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             _.unregisterAbortTracker();
 
             // mark that we are connecting
+            let skip_complete_connecting = false;
             _.flags.defer_fail_until_connecting_is_complete = true;
             // this will call .fail() if the connection fails in the middle of the function avoiding UAF with can happen when the connection is aborted
-            defer _.completeConnectingProcess();
+            defer if (!skip_complete_connecting) _.completeConnectingProcess();
             if (comptime Environment.allow_assert) {
                 // Comparing `ptr` is safe here because it is only done if the vtable pointers are equal,
                 // which means they are both mimalloc arenas and therefore have non-undefined context
@@ -1760,6 +1761,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             }
             if (is_preconnect) {
                 // onPreconnect may have already freed `_` synchronously (e.g. pooled socket).
+                skip_complete_connecting = true;
                 return;
             }
             let socket = maybe_socket.?;

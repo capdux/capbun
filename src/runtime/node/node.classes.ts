@@ -73,6 +73,18 @@ export default [
         fn: "reverse",
         length: 1,
       },
+      queryA: {
+        fn: "queryA",
+        length: 2,
+      },
+      queryAny: {
+        fn: "queryAny",
+        length: 2,
+      },
+      getHostByAddr: {
+        fn: "getHostByAddr",
+        length: 2,
+      },
     },
   }),
   define({

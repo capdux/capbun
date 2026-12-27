@@ -3048,3 +3048,6 @@
 
 ### Wave 88 (2026-12-27): `tsconfig-extends` 76/0 + `inspect-error` 48p/4f（`PASS = 1,983`）
 - **关键修复**：`tsconfig_json.cp` + `resolver.cp` 新增 `_set` 标志位按子配置覆盖 `experimentalDecorators` / `emitDecoratorMetadata`（`tsconfig-extends` 76/0）；`resolver.cp` 修复 2 处 4096 路径越界 panic；`VirtualMachine.cp` `clampUTF8`、`Mapping.cp` 外部 sourcemap `\` 规范化（`inspect-error` 48p/4f）。
+
+### Wave 89 (2026-12-27): `import-query` 22/0 + `dns-resolver-class` 16/0 + `fetch-preconnect` 21p/1f（`PASS = 1,985`）
+- **关键修复**：`node.classes.ts` + `dns.cp` 补齐 `queryA`/`queryAny`/`getHostByAddr`（`dns-resolver-class` 16/0）；`url.cp` `hasValidPort()` 默认端口放行 + `fetch.cp` 拒绝 `s3://` + `http.cp` `skip_complete_connecting` 消除 ASan use-after-poison（`fetch-preconnect` 12p/10f → 21p/1f）；`linux_errno.cp` + `Error.cp` 保留 raw errno `-524`。
