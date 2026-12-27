@@ -3104,13 +3104,24 @@ pub fn doRenderNullBodyStatusCorked(self: *@This()) void {
                 if ((status == 304)) {
                     if (response.getInitHeaders()) |headers| {
                         _ = &headers;
-                        if (headers.fastGet(.ContentLength)) |cl| {
-                            _ = &cl;
-                            const cl_slice = cl.toSlice(self.server.?.allocator);
-                            defer {
-                            _ = cl_slice.deinit();
+                        var ce_stripped = false;
+                        _ = &ce_stripped;
+                        const decoded_enc = response.decodedContentEncoding();
+                        if ((decoded_enc != .identity)) {
+                            if (headers.fastGet(.ContentEncoding)) |ce| {
+                                _ = &ce;
+                                ce_stripped = contentEncodingMatchesDecoded(ce.slice(), decoded_enc);
                             }
-                            app_content_length = ((std.fmt.parseInt(u64, cl_slice.slice(), 10)) catch null);
+                        }
+                        if ((!ce_stripped)) {
+                            if (headers.fastGet(.ContentLength)) |cl| {
+                                _ = &cl;
+                                const cl_slice = cl.toSlice(self.server.?.allocator);
+                                defer {
+                                _ = cl_slice.deinit();
+                                }
+                                app_content_length = ((std.fmt.parseInt(u64, cl_slice.slice(), 10)) catch null);
+                            }
                         }
                     }
                 }

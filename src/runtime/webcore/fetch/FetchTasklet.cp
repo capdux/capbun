@@ -852,6 +852,10 @@ export class FetchTasklet {
             check_server_identity.ensureStillAlive();
             if (unsafe { Bun__JSValue__isFromRetiredTestIsolationRealm(check_server_identity) }) {
                 if (_.reject_unauthorized) {
+                    _.is_waiting_abort = _.result.has_more;
+                    _.signal_store.aborted.store(true, .monotonic);
+                    _.tracker.didCancel(_.global_this);
+                    if (http_ := _.http) bun.http.http_thread.scheduleShutdown(http_);
                     _.result.fail = error.ERR_TLS_CERT_ALTNAME_INVALID;
                     return false;
                 }
@@ -924,9 +928,7 @@ export class FetchTasklet {
                     _.abort_reason.set(globalObject, reject_reason);
                     _.signal_store.aborted.store(true, .monotonic);
                     _.tracker.didCancel(_.global_this);
-                    if (http_ := _.http) {
-                        bun.http.http_thread.scheduleShutdown(http_);
-                    }
+                    if (http_ := _.http) bun.http.http_thread.scheduleShutdown(http_);
                     _.result.fail = error.ERR_TLS_CERT_ALTNAME_INVALID;
                     return false;
                 }

@@ -4326,3 +4326,9 @@
 ### Wave 178
 - `src/boringssl/boringssl.{cp,zig}`, `packages/bun-usockets/src/quic.c`, `src/http/http.{cp,zig}`: H3 客户端证书主机名校验统一转调 `Bun__checkX509ServerIdentity` 并传入 `getTlsHostname`。
 - `src/runtime/server/server.{cp,zig}`: 恢复 H1/H3 `/*` 部分方法覆盖的 `toggleAll()` 逐方法回退。
+
+### Wave 179
+- `src/runtime/server/RequestContext.{cp,zig}`: `doRenderNullBodyStatusCorked` 对齐 `HEAD`，`decodedContentEncoding` 剥离 CE 时跳过 `304` 编码后 `content-length`（`bun-serve-headers` **`47/10`**）。
+- `src/http/http.{cp,zig}`: `handleResponseMetadata` 解析 `Content-Range`，完整范围压缩响应 `206 -> 200`。
+- `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`: retired realm 拒绝路径补齐 `scheduleShutdown` 与取消标记。
+- `test/stats.db`: 同步 `bun-serve-headers` (`47/10`)。

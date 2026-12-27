@@ -3381,10 +3381,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     const spec = std.mem.trim(u8, trimmed[6..], " \t");
                     if (slash_i := std.mem.indexOfScalar(u8, spec, '/')) {
                         if (dash_i := std.mem.indexOfScalar(u8, spec[0..slash_i], '-')) {
-                            const start = std.fmt.parseInt(u64, spec[0..dash_i], 10) catch 1;
-                            const end = std.fmt.parseInt(u64, spec[dash_i + 1 .. slash_i], 10) catch 0;
-                            const total = std.fmt.parseInt(u64, spec[slash_i + 1 ..], 10) catch 0;
-                            if (start == 0 && total > 0 && end < total && end + 1 == total) {
+                            const range_start = std.fmt.parseInt(u64, spec[0..dash_i], 10) catch 1;
+                            const range_end = std.fmt.parseInt(u64, spec[dash_i + 1 .. slash_i], 10) catch 0;
+                            const range_total = std.fmt.parseInt(u64, spec[slash_i + 1 ..], 10) catch 0;
+                            if (range_start == 0 && range_total > 0 && range_end < range_total && range_end + 1 == range_total) {
                                 response.status_code = 200;
                             }
                         }

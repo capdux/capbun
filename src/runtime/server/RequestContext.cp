@@ -2400,7 +2400,14 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 status = response.statusCode();
                 if (status == 304) {
                     if (headers := response.getInitHeaders()) {
-                        if (cl := headers.fastGet(.ContentLength)) {
+                        let ce_stripped = false;
+                        const decoded_enc = response.decodedContentEncoding();
+                        if (decoded_enc != .identity) {
+                            if (ce := headers.fastGet(.ContentEncoding)) {
+                                ce_stripped = contentEncodingMatchesDecoded(ce.slice(), decoded_enc);
+                            }
+                        }
+                        if (!ce_stripped) if (cl := headers.fastGet(.ContentLength)) {
                             const cl_slice = cl.toSlice(_.server.?.allocator);
                             defer cl_slice.deinit();
                             app_content_length = std.fmt.parseInt(u64, cl_slice.slice(), 10) catch null;

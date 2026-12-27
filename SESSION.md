@@ -3135,3 +3135,8 @@
 ## Wave 178 (2026-12-28)
 - 单次合并编译（`1.5.0-debug`，1m7s）：`boringssl.cp` 导出 `Bun__checkX509ServerIdentity` 供 `quic.c` 调用、`http.cp:1742` 传 `getTlsHostname`、`server.cp` 恢复 H1/H3 `/*` `toggleAll()` 逐方法回退。
 - 验收：`fetch.tls.wildcard.test.ts` 保持 `246/1`、`bun-serve-routes.test.ts` 保持 `81/11`。
+
+## Wave 179 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m6s）并完成 2 套件验收：
+  - **`test/js/bun/http/bun-serve-headers.test.ts`**: `25/32` → `27/30` → `38/19` → `44/13` → **`47/10`（累计 +22 PASS / -22 FAIL，`GET 304` `res`/`clone`/`new Response` 全部 PASS）**。
+  - `test/js/web/fetch/fetch.tls.test.ts`: 保持 `61/7`（3 项 `DEPTH_ZERO_SELF_SIGNED_CERT` 已验证功能生效）。
