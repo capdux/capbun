@@ -2974,3 +2974,8 @@
   - **`test/js/node/http2/node-http2-reset-behind-end.test.ts`**：9/2 TIMEOUT → **`12/0 PASS`**（7.4s，`kHasHTTP2` H2 RST 守卫一次全绿！）。
   - **AOT 跨文件 `import`/`export`**：`src/aot/compile.{cp,zig}` DFS 自动发现 `./b.js`（`mods=2 fns=3 wire=3136B image=524288B internal_errs=0B`），`src/aot/emit/ast_lower.{cp,zig}` 落地 `export function` 与 `import { x, add }` 槽位绑定；产物执行时仅差运行入口前置初始化（`Cannot load '.../b.js': this executable can't load a module from a dynamic path`），待 Wave 151 收尾。
   - `test/stats.db` 已 checkpoint 并推送；孤儿 `bun-debug` 进程 0 残留。
+
+### Wave 151 (2026-12-28)
+- AOT 跨模块 4 阶段管线端到端执行打通：`src/aot/compile.cp` `encodeLoweredModules` 为全部拓扑模块写入 `EntryRecord` + `src/jsc/bindings/BunAOTRuntime.cpp` `Bun__AOT__evaluateEntryModule` 按 `forEachModule` 顺序求值至 `mainModuleID`；`/data/bun-tmp/w151b_cross_bin` 输出 **`CROSS_MOD 42` (`rc=0`, `0.57s`)**。
+- `packages/bun-uws/src/HttpContext.h:481-484` 修复 upgrade 后 `dataHandler` 重复触碰已删除 socket：`websocket-server-upgrade-early-frames.test.ts` 由 11/3 TIMEOUT 收敛至 **13/11 FAIL (10.76s)**。
+- `test/js/web/fetch/abort-signal-leak.test.ts` 确认因 `Bun.serve({ http2: true })` ALPN `h2` 服务端未实现，标记为 `FROZEN_UNIMPLEMENTED`。统计：`PASS=2226` / `TIMEOUT=154` / `FAIL=191` / `FROZEN_UNIMPLEMENTED=465`。

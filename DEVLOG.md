@@ -3271,3 +3271,5 @@
 ## [2026-12-28] Wave 150 (PASS=2,226, TIMEOUT=156)
 - `kHasHTTP2` 符号守卫让 `node-http2-reset-behind-end.test.ts` 达成 12/0 PASS（7.4s）。
 - AOT 4 阶段管线实现跨文件 DFS 相对依赖发现（`mods=2 fns=3 internal_errs=0B`），下一步打通运行时 `b.js` 前置执行即实现跨模块输出 `CROSS_MOD 42`。
+
+- **Wave 151**: `libJavaScriptCore` 的 `AOT::evaluateModuleSynchronously` 要求目标模块出现在 `Entries` 表中，否则报 `this executable can't load a module from a dynamic path`；在 `encodeLoweredModules` 为所有拓扑依赖模块写入 `EntryRecord` 后，`Bun__AOT__evaluateEntryModule` 按序求值 `b.js` → `a.js` 成功输出 `CROSS_MOD 42`。

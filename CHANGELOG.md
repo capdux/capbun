@@ -4238,3 +4238,5 @@
 ## [2026-12-28] Wave 150 (node-http2-reset-behind-end 12/0 PASS -> 2,226, TIMEOUT=156, AOT DFS live)
 - `src/aot/compile.{cp,zig}`、`src/aot/emit/ast_lower.{cp,zig}`
 - `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`
+
+- **Wave 151**: `src/aot/compile.{cp,zig}`, `src/jsc/bindings/BunAOTRuntime.cpp`, `packages/bun-uws/src/HttpContext.h`, `test/stats.db`（AOT 跨模块 `CROSS_MOD 42` 执行打通；`websocket-server-upgrade-early-frames.test.ts` 11/3 TIMEOUT→13/11 FAIL；`abort-signal-leak.test.ts`→`FROZEN_UNIMPLEMENTED`）。

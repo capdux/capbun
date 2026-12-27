@@ -478,8 +478,8 @@ private:
                     httpResponseData->inStream(static_cast<HttpResponse<SSL>*>(user), data.data(), data.length(), fin, httpResponseData->userData);
                 }
 
-                /* Was the socket closed? */
-                if (us_socket_is_closed((struct us_socket_t *) user)) {
+                /* Was the socket deleted due to upgrade or closed? */
+                if (httpContextData->upgradedWebSocket || isClosedOrUpgraded((struct us_socket_t *) user)) {
                     return nullptr;
                 }
 

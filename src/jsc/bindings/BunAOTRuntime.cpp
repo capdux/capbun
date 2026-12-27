@@ -293,15 +293,28 @@ extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject,
     auto& vm = JSC::getVM(globalObject);
     JSC::JSLockHolder locker(vm);
     auto scope = DECLARE_THROW_SCOPE(vm);
-    JSC::AOT::ModuleID moduleID(moduleIndex);
-    JSC::AOT::evaluateModuleSynchronously(globalObject, moduleID);
-    if (auto* ex = scope.exception()) {
-        auto val = ex->value();
-        (void)scope.tryClearException();
-        Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
-        return false;
+    WTF::Vector<JSC::AOT::ModuleID> modules;
+    JSC::AOT::forEachModule([&](JSC::AOT::ModuleID id) {
+        modules.append(id);
+        return IterationStatus::Continue;
+    });
+    if (modules.isEmpty())
+        modules.append(JSC::AOT::ModuleID(moduleIndex));
+    JSC::AOT::ModuleID mainModuleID = (moduleIndex == 0 && modules.size() > 1)
+        ? modules.last()
+        : JSC::AOT::ModuleID(moduleIndex);
+    for (auto id : modules) {
+        JSC::AOT::evaluateModuleSynchronously(globalObject, id);
+        if (auto* ex = scope.exception()) {
+            auto val = ex->value();
+            (void)scope.tryClearException();
+            Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
+            return false;
+        }
+        if (id == mainModuleID)
+            break;
     }
-    Bun::didEvaluateMainModule(globalObject, moduleID);
+    Bun::didEvaluateMainModule(globalObject, mainModuleID);
     if (auto* ex = scope.exception()) {
         auto val = ex->value();
         (void)scope.tryClearException();

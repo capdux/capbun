@@ -2145,7 +2145,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         const bytes_total = dedup_bytes.items.len;
         const str_count = dedup_strings.items.len;
         const pk_count = dedup_pks.items.len;
-        const entry_count: u64 = @as(u64, @intCast((if ((output.entry_points.items.len > 0)) @min(output.entry_points.items.len, mod_count) else 1)));
+        const entry_count: u64 = @as(u64, @intCast(mod_count));
         var totals: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
         _ = &totals;
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Bytes))] = @as(u64, @intCast(bytes_total));
@@ -2246,22 +2246,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         }
         var ei: usize = 0;
         _ = &ei;
-        const entry_count_usize = @as(usize, @intCast(entry_count));
-        while ((ei < entry_count_usize)) : (ei = (ei + 1)) {
-            var mod_idx: u32 = @as(u32, @intCast(ei));
-            _ = &mod_idx;
-            if ((ei < output.entry_points.items.len)) {
-                const ep_src_path = output.entry_points.items[@as(usize, @intCast(ei))].source_path.items;
-                var mi_find: usize = 0;
-                _ = &mi_find;
-                while ((mi_find < mod_count)) : (mi_find = (mi_find + 1)) {
-                    if (std.mem.eql(u8, output.program.modules.items[@as(usize, @intCast(mi_find))].path.items, ep_src_path)) {
-                        mod_idx = @as(u32, @intCast(mi_find));
-                        break;
-                    }
-                }
-            }
-            const entry_rec = wire_records.EntryRecord.init(mod_idx, 0, 0);
+        while ((ei < mod_count)) : (ei = (ei + 1)) {
+            const entry_rec = wire_records.EntryRecord.init(@as(u32, @intCast(ei)), 0, 0);
             _ = try sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1);
         }
         var out = ProgramBytes.init(allocator);
