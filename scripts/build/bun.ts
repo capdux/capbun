@@ -259,7 +259,11 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
   // generated versions header).
   const allIncludes = [...bunIncludes(cfg), cfg.buildDir, ...depIncludes];
   const includeFlags = allIncludes.map(inc => `-I${inc}`);
-  const defineFlags = [...flags.defines, ...depDefines].map(d => `-D${d}`);
+  const defineFlags = [
+    ...flags.defines,
+    ...depDefines,
+    ...(process.env.BUN_ENABLE_AOT_CODEGEN === "1" ? ["BUN_ENABLE_AOT_BUILTIN_TABLE=1"] : []),
+  ].map(d => `-D${d}`);
 
   // Final flag arrays for compile.
   const cxxFlagsFull = [...flags.cxxflags, ...includeFlags, ...defineFlags];
@@ -310,7 +314,21 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
   // separate — those are already large single TUs (ZigGeneratedClasses.cpp
   // is 3.3 MB) and bundling them would serialize work. Always called so
   // stale bundles are pruned even with --unifiedSources=false.
-  const split = generateUnifiedSources(cfg, sources.cxx);
+  const aotBridgeExcluded =
+    process.env.BUN_ENABLE_AOT_CODEGEN === "1"
+      ? new Set([
+          // Temporarily excluded while aligning BunPlugin::OnLoad & JSCommonJSModule fields from bun-ref.
+          "src/jsc/bindings/BunCompiledModules.cpp",
+        ])
+      : new Set([
+          "src/jsc/bindings/BunAOTCompile.cpp",
+          "src/jsc/bindings/BunAOTRuntime.cpp",
+          "src/jsc/bindings/BunCompiledEntryPoint.cpp",
+          "src/jsc/bindings/BunCompiledModules.cpp",
+          "src/jsc/bindings/BunAOTCompatStubs.cpp",
+        ]);
+  const filteredCxx = sources.cxx.filter(p => !aotBridgeExcluded.has(relative(cfg.cwd, p).replaceAll("\\", "/")));
+  const split = generateUnifiedSources(cfg, filteredCxx);
   const cxxSources = [...split.unified, ...split.standalone];
   const cSources = [...sources.c];
 
@@ -338,7 +356,11 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
   // phony can point at its own .o files.
 
   // Codegen .cpp files — compiled like regular sources.
-  cxxSources.push(...codegen.cppSources);
+  // Skip BunAOTHostBindings.cpp while legacy bindgen doesn't emit Generated*.h;
+  // BunAOTCompatStubs.cpp provides Bun__AOT__registerHostBindings().
+  cxxSources.push(
+    ...codegen.cppSources.filter(p => !(process.env.BUN_ENABLE_AOT_CODEGEN === "1" && p.endsWith("BunAOTHostBindings.cpp"))),
+  );
   cxxSources.push(...codegen.bindgenV2Cpp);
 
   // All deps must be ready (headers extracted, libs built) before compile.

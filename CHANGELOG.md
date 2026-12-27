@@ -3914,3 +3914,10 @@
 - **Bundler/Parser/Printer/API**：`src/bundler/options.{cp,zig}`、`src/runtime/api/JSBundler.{cp,zig}`、`src/bundler_jsc/JSBundleCompletionTask.{cp,zig}`、`src/js_parser/ast/{P,maybe,Expr,visitExpr,E,foldStringAddition}.{cp,zig}`、`src/js_printer/js_printer.{cp,zig}`。
 - **Node**：`src/js/node/{events,_http_incoming}.ts`。
 - **数据与文档**：`test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 74–77 (2026-12-27) — AOT Phase 2B 首次链接成功 (`1.5.0-debug`) + 2 PASS (`PASS = 1,975`)
+- **AOT Schema & Codegen**：新增 `src/codegen/builtins/bindgen-schemas/`（174 `*.bind.ts` 镜像）；更新 `src/codegen/bindgen.ts`（排除 `bindgen-schemas`）、`src/codegen/builtins/{collect-bindgen,index}.ts`（`BUN_AOT_DISABLE_DIRECT_ENTRY=1` 与 `BUN_AOT_LENIENT_MISSING=1`）、`scripts/build/{aot,bun,unified}.ts`。
+- **AOT C++ 桥接与兼容层**：新增 `src/jsc/bindings/{BunAOTCompile.{h,cpp},BunAOTRuntime.cpp,BunAOTCompatStubs.cpp,BunCompiledEntryPoint.{h,cpp},BunCompiledModules.{h,cpp},BunCompiledObjectEquality.h,CodeGenerationFromStrings.h,ModuleGraph.h,RemovableFeatures.h,StructureProperties.h}` 与 `src/malloc/include/bun_malloc.h`；更新 `RemovedFeature.cpp`、`ScriptExecutionContext.{h,cpp}`。
+- **AOT CLI 与导出**：更新 `src/runtime/cli/run_compiled.{cp,zig}`（8 `export fn`）、`src/jsc/compiled_program.{cp,zig}`（`Bun__AOT__computeFileStamp`）、`src/options_types/Context.{cp,zig}`、`src/bundler/options.{cp,zig}`、`src/cli/{Arguments,build_command}.{cp,zig}`。
+- **Wave 74 修复（+2 PASS）**：`src/http_jsc/websocket_client.{cp,zig}`（`websocket-close-code` 79/0）、`src/bundler/options.{cp,zig}` + `src/runtime.js`（`import-custom-condition` 12/0）、`src/bundler/bundle_v2.{cp,zig}`、`src/watcher/Watcher.{cp,zig}`、`src/js_parser/ast/E.{cp,zig}`、`src/bake/hmr-module.ts`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

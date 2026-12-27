@@ -1604,6 +1604,14 @@ pub fn computeFileStamp(path: []const u8) u64 {
         return stampOfFile(sec, nsec, stat_res.size);
 }
 
+pub export fn Bun__AOT__computeFileStamp(path: ?[*]const u8, length: usize) u64 {
+        const p = ((path) orelse { return 0; });
+        return computeFileStamp((blk_u_39: {
+        break :blk_u_39 p[0..length];
+
+}));
+}
+
 pub fn isUnprefixedNodeBuiltin(name: []const u8) bool {
         for (cp_iter_slice(NODE_BUILTIN_NAMES)) |builtin_name| {
             _ = &builtin_name;
@@ -1618,8 +1626,8 @@ pub fn isUnprefixedNodeBuiltin(name: []const u8) bool {
 }
 
 pub export fn Bun__AOT__nodeModuleNamedWithoutPrefix(name: *const BunString) BunString {
-        const slice = (blk_u_40: {
-        break :blk_u_40 name.asSlice();
+        const slice = (blk_u_41: {
+        break :blk_u_41 name.asSlice();
 
 });
         if ((std.mem.startsWith(u8, slice, "node:") or (!isUnprefixedNodeBuiltin(slice)))) {
@@ -1643,8 +1651,8 @@ pub fn findPathInExecutable(path: []const u8) ?OwnedBytes {
             const public_root = graph.basePublicPathWithDefaultSuffix();
             if (graph.compiledProgram()) |program| {
                 _ = &program;
-                return (blk_u_41: {
-                break :blk_u_41 program.publicPathOfSource(public_root, path);
+                return (blk_u_42: {
+                break :blk_u_42 program.publicPathOfSource(public_root, path);
 
 });
             }
@@ -1653,8 +1661,8 @@ pub fn findPathInExecutable(path: []const u8) ?OwnedBytes {
 }
 
 pub export fn Bun__AOT__pathInExecutable(path: *const BunString) BunString {
-        const slice = (blk_u_42: {
-        break :blk_u_42 path.asSlice();
+        const slice = (blk_u_43: {
+        break :blk_u_43 path.asSlice();
 
 });
         if (findPathInExecutable(slice)) |found| {
@@ -1669,8 +1677,8 @@ pub export fn Bun__AOT__pathInExecutable(path: *const BunString) BunString {
 }
 
 pub fn imageOf(program: *const CompiledProgram) FfiSlice {
-        return FfiSlice.create((blk_u_43: {
-        break :blk_u_43 program.image;
+        return FfiSlice.create((blk_u_44: {
+        break :blk_u_44 program.image;
 
 }));
 }
@@ -1678,8 +1686,8 @@ pub fn imageOf(program: *const CompiledProgram) FfiSlice {
 pub fn admittedCodeOf(program: *const CompiledProgram) ?AdmittedCode {
         var admitted: u32 = 0;
         _ = &admitted;
-        if ((!(blk_u_44: {
-        break :blk_u_44 Bun__AOT__admittedCode(imageOf(program), (&admitted));
+        if ((!(blk_u_45: {
+        break :blk_u_45 Bun__AOT__admittedCode(imageOf(program), (&admitted));
 
 }))) {
             return null;
@@ -1688,39 +1696,28 @@ pub fn admittedCodeOf(program: *const CompiledProgram) ?AdmittedCode {
 }
 
 pub fn admitsUnknownJavascript(program: *const CompiledProgram) bool {
-        return (blk_u_45: {
-        break :blk_u_45 Bun__AOT__admitsUnknownJavaScript(imageOf(program));
+        return (blk_u_46: {
+        break :blk_u_46 Bun__AOT__admitsUnknownJavaScript(imageOf(program));
 
 });
 }
 
 pub fn loadsCodeOutsideImage(program: *const CompiledProgram) bool {
-        return (blk_u_46: {
-        break :blk_u_46 Bun__AOT__loadsCodeOutsideImage(imageOf(program));
+        return (blk_u_47: {
+        break :blk_u_47 Bun__AOT__loadsCodeOutsideImage(imageOf(program));
 
 });
 }
 
 pub fn omitsFunctionSource(program: *const CompiledProgram) bool {
-        return (blk_u_47: {
-        break :blk_u_47 Bun__AOT__omitsFunctionSource(imageOf(program));
+        return (blk_u_48: {
+        break :blk_u_48 Bun__AOT__omitsFunctionSource(imageOf(program));
 
 });
 }
 
 pub fn wholeRuntimeIsAvailable() bool {
         if (g_hooks.whole_runtime_available) |f| {
-            _ = &f;
-            return (blk_u_48: {
-            break :blk_u_48 f();
-
-});
-        }
-        return true;
-}
-
-pub fn canRunUncompiledCode() bool {
-        if (g_hooks.can_run_uncompiled_code) |f| {
             _ = &f;
             return (blk_u_49: {
             break :blk_u_49 f();
@@ -1730,11 +1727,22 @@ pub fn canRunUncompiledCode() bool {
         return true;
 }
 
-pub fn codeGenerationFromStringsByFlags() CodeGenerationFromStrings {
-        if (g_hooks.code_gen_from_strings) |f| {
+pub fn canRunUncompiledCode() bool {
+        if (g_hooks.can_run_uncompiled_code) |f| {
             _ = &f;
             return (blk_u_50: {
             break :blk_u_50 f();
+
+});
+        }
+        return true;
+}
+
+pub fn codeGenerationFromStringsByFlags() CodeGenerationFromStrings {
+        if (g_hooks.code_gen_from_strings) |f| {
+            _ = &f;
+            return (blk_u_51: {
+            break :blk_u_51 f();
 
 });
         }
@@ -1758,8 +1766,8 @@ pub fn canLoadUnusedLibraryModules() bool {
 pub fn findEntryPointBySourcePath(path: []const u8) ?*const CompiledEntryPoint {
         if (programOfExecutable()) |program| {
             _ = &program;
-            return (blk_u_51: {
-            break :blk_u_51 program.entryPointBySourcePath(path);
+            return (blk_u_52: {
+            break :blk_u_52 program.entryPointBySourcePath(path);
 
 });
         }
@@ -1769,8 +1777,8 @@ pub fn findEntryPointBySourcePath(path: []const u8) ?*const CompiledEntryPoint {
 pub fn findEntryPointByModulePath(path: []const u8) ?*const CompiledEntryPoint {
         if (programOfExecutable()) |program| {
             _ = &program;
-            return (blk_u_52: {
-            break :blk_u_52 program.entryPointByModulePath(path);
+            return (blk_u_53: {
+            break :blk_u_53 program.entryPointByModulePath(path);
 
 });
         }
@@ -1780,8 +1788,8 @@ pub fn findEntryPointByModulePath(path: []const u8) ?*const CompiledEntryPoint {
 pub fn refusesStartOfWorkerAt(path: []const u8) bool {
         if (programOfExecutable()) |program| {
             _ = &program;
-            const refused = (blk_u_53: {
-            break :blk_u_53 ((program.allows_code_from_disk and (!program.preserves_source_paths)) and (program.entryPointByModulePath(path) == null));
+            const refused = (blk_u_54: {
+            break :blk_u_54 ((program.allows_code_from_disk and (!program.preserves_source_paths)) and (program.entryPointByModulePath(path) == null));
 
 });
             return (refused and isCompiledModule(path));
@@ -1792,28 +1800,28 @@ pub fn refusesStartOfWorkerAt(path: []const u8) bool {
 pub fn moduleKey(entry: *const CompiledEntryPoint) []const u8 {
         if (programOfExecutable()) |program| {
             _ = &program;
-            if ((blk_u_54: {
-            break :blk_u_54 program.preserves_source_paths;
+            if ((blk_u_55: {
+            break :blk_u_55 program.preserves_source_paths;
 
 })) {
-                return (blk_u_55: {
-                break :blk_u_55 entry.source_path;
+                return (blk_u_56: {
+                break :blk_u_56 entry.source_path;
 
 });
             }
-            return (blk_u_56: {
-            break :blk_u_56 entry.module_path;
-
-});
-        }
-        if ((standaloneModuleGraph() != null)) {
             return (blk_u_57: {
             break :blk_u_57 entry.module_path;
 
 });
         }
-        return (blk_u_58: {
-        break :blk_u_58 entry.source_path;
+        if ((standaloneModuleGraph() != null)) {
+            return (blk_u_58: {
+            break :blk_u_58 entry.module_path;
+
+});
+        }
+        return (blk_u_59: {
+        break :blk_u_59 entry.source_path;
 
 });
 }
@@ -1826,16 +1834,16 @@ pub fn entryModuleKey(path: []const u8) []const u8 {
             if (isBunStandaloneFilePath(path)) {
                 if (graph.vtable) |vt| {
                     _ = &vt;
-                    entry = (blk_u_59: {
-                    break :blk_u_59 vt.compiled_entry_point(graph.ctx, path);
+                    entry = (blk_u_60: {
+                    break :blk_u_60 vt.compiled_entry_point(graph.ctx, path);
 
 });
                 }
             } else {
                 if (programOfExecutable()) |program| {
                     _ = &program;
-                    entry = (blk_u_60: {
-                    break :blk_u_60 program.entryPointBySourcePath(path);
+                    entry = (blk_u_61: {
+                    break :blk_u_61 program.entryPointBySourcePath(path);
 
 });
                 }
@@ -1855,8 +1863,8 @@ pub fn keyOfNamedFile(name: []const u8) ?[]const u8 {
         }
         if (compiledProgram()) |program| {
             _ = &program;
-            if ((blk_u_61: {
-            break :blk_u_61 program.holdsModuleAt(name);
+            if ((blk_u_62: {
+            break :blk_u_62 program.holdsModuleAt(name);
 
 })) {
                 return null;
@@ -1868,18 +1876,18 @@ pub fn keyOfNamedFile(name: []const u8) ?[]const u8 {
 pub fn moduleKeyIn(graph: StandaloneModuleGraphRef, entry: *const CompiledEntryPoint) []const u8 {
         if (graph.compiledProgram()) |program| {
             _ = &program;
-            if ((blk_u_62: {
-            break :blk_u_62 program.preserves_source_paths;
+            if ((blk_u_63: {
+            break :blk_u_63 program.preserves_source_paths;
 
 })) {
-                return (blk_u_63: {
-                break :blk_u_63 entry.source_path;
+                return (blk_u_64: {
+                break :blk_u_64 entry.source_path;
 
 });
             }
         }
-        return (blk_u_64: {
-        break :blk_u_64 entry.module_path;
+        return (blk_u_65: {
+        break :blk_u_65 entry.module_path;
 
 });
 }
@@ -1892,8 +1900,8 @@ pub fn entryModuleKeyIn(graph: StandaloneModuleGraphRef, path: []const u8) []con
         } else {
             if (graph.compiledProgram()) |program| {
                 _ = &program;
-                entry = (blk_u_65: {
-                break :blk_u_65 program.entryPointBySourcePath(path);
+                entry = (blk_u_66: {
+                break :blk_u_66 program.entryPointBySourcePath(path);
 
 });
             }
@@ -1935,8 +1943,8 @@ pub fn isCompiledModule(path: []const u8) bool {
             return false;
         }
         const sv = BunString.fromBytes(path);
-        return (blk_u_66: {
-        break :blk_u_66 Bun__isCompiledProgramFile((&sv));
+        return (blk_u_67: {
+        break :blk_u_67 Bun__isCompiledProgramFile((&sv));
 
 });
 }
@@ -1954,8 +1962,8 @@ pub fn isAbsolutePath(path: []const u8) bool {
 pub fn isBuildRelativePath(source_url: []const u8) bool {
         if (compiledProgram()) |program| {
             _ = &program;
-            if ((blk_u_67: {
-            break :blk_u_67 program.preserves_source_paths;
+            if ((blk_u_68: {
+            break :blk_u_68 program.preserves_source_paths;
 
 })) {
                 return false;
@@ -1984,8 +1992,8 @@ pub fn withSeparatorsOfImage(path: []const u8) OwnedBytes {
                 var i: usize = 0;
                 _ = &i;
                 while ((i < out.len_val)) : (i = (i + 1)) {
-                    if (((blk_u_68: {
-                    break :blk_u_68 (p.*)[@as(usize, @intCast(i))];
+                    if (((blk_u_69: {
+                    break :blk_u_69 (p.*)[@as(usize, @intCast(i))];
 
 }) == 47)) {
                         {
@@ -2004,16 +2012,16 @@ pub fn mayHoldModulePathStartingWith(start: []const u8) bool {
         var __normalized_moved = false; _ = &__normalized_moved;
         defer if (!__normalized_moved) { __normalized_moved = true; const __T = @TypeOf(normalized); if (@typeInfo(__T) == .optional) { if (normalized) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { normalized.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = normalized; _drop_val.__cp_deinit(); } };
         const start_slice = normalized.slice();
-        if ((blk_u_69: {
-        break :blk_u_69 Bun__AOT__mayHoldPathStartingWith(FfiSlice.create(start_slice));
+        if ((blk_u_70: {
+        break :blk_u_70 Bun__AOT__mayHoldPathStartingWith(FfiSlice.create(start_slice));
 
 })) {
             return true;
         }
         if (compiledProgram()) |program| {
             _ = &program;
-            return (blk_u_70: {
-            break :blk_u_70 program.holdsRefusedDataStartingWith(start_slice);
+            return (blk_u_71: {
+            break :blk_u_71 program.holdsRefusedDataStartingWith(start_slice);
 
 });
         }
@@ -2027,8 +2035,8 @@ pub fn isLeftToCodeOutsideImage(specifier: []const u8, directory_of_importer: []
         defer if (!__directory_moved) { __directory_moved = true; const __T = @TypeOf(directory); if (@typeInfo(__T) == .optional) { if (directory) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { directory.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = directory; _drop_val.__cp_deinit(); } };
         const spec_sv = BunString.fromBytes(specifier);
         const dir_sv = BunString.fromBytes(directory.slice());
-        return (blk_u_71: {
-        break :blk_u_71 Bun__AOT__isLeftToCodeOutsideImage((&spec_sv), (&dir_sv));
+        return (blk_u_72: {
+        break :blk_u_72 Bun__AOT__isLeftToCodeOutsideImage((&spec_sv), (&dir_sv));
 
 });
 }
@@ -2040,14 +2048,14 @@ pub fn findModulePath(path: []const u8) ?[]const u8 {
         defer if (!__normalized_moved) { __normalized_moved = true; const __T = @TypeOf(normalized); if (@typeInfo(__T) == .optional) { if (normalized) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { normalized.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = normalized; _drop_val.__cp_deinit(); } };
         const norm_slice = normalized.slice();
         const sv = BunString.fromBytes(norm_slice);
-        if ((!(blk_u_72: {
-        break :blk_u_72 Bun__isCompiledProgramFileInSomeForm((&sv));
+        if ((!(blk_u_73: {
+        break :blk_u_73 Bun__isCompiledProgramFileInSomeForm((&sv));
 
 }))) {
             if (compiledProgram()) |program| {
                 _ = &program;
-                if (((blk_u_73: {
-                break :blk_u_73 program.findRefusedData(norm_slice);
+                if (((blk_u_74: {
+                break :blk_u_74 program.findRefusedData(norm_slice);
 
 }) == null)) {
                     return null;
@@ -2075,8 +2083,8 @@ pub fn forEachCountedFile(global: JSGlobalObject, context: ?*anyopaque, each: Co
         }
         if (g_hooks.vm_from_global) |vm_fn| {
             _ = &vm_fn;
-            const vm = (blk_u_74: {
-            break :blk_u_74 vm_fn(global);
+            const vm = (blk_u_75: {
+            break :blk_u_75 vm_fn(global);
 
 });
             {
@@ -2091,8 +2099,8 @@ pub fn forEachFirstLoad(global: JSGlobalObject, context: ?*anyopaque, each: Firs
         }
         if (g_hooks.vm_from_global) |vm_fn| {
             _ = &vm_fn;
-            const vm = (blk_u_75: {
-            break :blk_u_75 vm_fn(global);
+            const vm = (blk_u_76: {
+            break :blk_u_76 vm_fn(global);
 
 });
             {
@@ -2114,8 +2122,8 @@ pub fn errorIfCodeOutsideImageIsRefused(global: JSGlobalObject, code: ErrCode, p
         if ((compiledProgram() == null)) {
             return null;
         }
-        const err_val = (blk_u_76: {
-        break :blk_u_76 Bun__AOT__errorIfCodeOutsideImageIsRefused(global, code, path);
+        const err_val = (blk_u_77: {
+        break :blk_u_77 Bun__AOT__errorIfCodeOutsideImageIsRefused(global, code, path);
 
 });
         return (if ((err_val == JSVALUE_EMPTY)) null else err_val);
@@ -2125,23 +2133,23 @@ pub fn errorIfCompiledFileChangedOutOfSight(global: JSGlobalObject, code: ErrCod
         if ((compiledProgram() == null)) {
             return null;
         }
-        const err_val = (blk_u_77: {
-        break :blk_u_77 Bun__AOT__errorIfCompiledFileChangedOutOfSight(global, code, path);
+        const err_val = (blk_u_78: {
+        break :blk_u_78 Bun__AOT__errorIfCompiledFileChangedOutOfSight(global, code, path);
 
 });
         return (if ((err_val == JSVALUE_EMPTY)) null else err_val);
 }
 
 pub fn letsTestRunLoadAddon(global: JSGlobalObject, path: *const BunString) bool {
-        return ((compiledProgram() != null) and (blk_u_78: {
-        break :blk_u_78 Bun__AOT__letsTestRunLoadAddon(global, path);
+        return ((compiledProgram() != null) and (blk_u_79: {
+        break :blk_u_79 Bun__AOT__letsTestRunLoadAddon(global, path);
 
 }));
 }
 
 pub fn isFileInExecutable(path: *const BunString) bool {
-        const full = (blk_u_79: {
-        break :blk_u_79 path.asSlice();
+        const full = (blk_u_80: {
+        break :blk_u_80 path.asSlice();
 
 });
         const clean = full[0..((std.mem.indexOfScalar(u8, full, 63)) orelse (full.len))];
@@ -2159,8 +2167,8 @@ pub fn hasWebAssemblyFile(path: *const BunString) bool {
         if ((!runsInPlace())) {
             return isFileInExecutable(path);
         }
-        const slice = (blk_u_80: {
-        break :blk_u_80 path.asSlice();
+        const slice = (blk_u_81: {
+        break :blk_u_81 path.asSlice();
 
 });
         var with_type = pathOfFormForLoader(slice, .Wasm);
@@ -2183,16 +2191,16 @@ pub fn errorIfHostObjectOutsideImageIsRefused(global: JSGlobalObject, code: ErrC
         if ((compiledProgram() == null)) {
             return null;
         }
-        const err_val = (blk_u_81: {
-        break :blk_u_81 Bun__AOT__errorIfHostObjectOutsideImageIsRefused(global, code, path);
+        const err_val = (blk_u_82: {
+        break :blk_u_82 Bun__AOT__errorIfHostObjectOutsideImageIsRefused(global, code, path);
 
 });
         return (if ((err_val == JSVALUE_EMPTY)) null else err_val);
 }
 
 pub fn entryPointIsCommonJS(global: JSGlobalObject) bool {
-        return ((compiledProgram() != null) and (blk_u_82: {
-        break :blk_u_82 Bun__AOT__entryPointIsCommonJS(global);
+        return ((compiledProgram() != null) and (blk_u_83: {
+        break :blk_u_83 Bun__AOT__entryPointIsCommonJS(global);
 
 }));
 }
@@ -2244,13 +2252,13 @@ pub fn installSeccompFilter(program: []const SockFilter) ?WriteExecuteFailure {
         if (((!IS_LINUX) or (program.len == 0))) {
             return null;
         }
-        var fprog = SockFprog{ .len = (if (comptime @typeInfo(@TypeOf(program.len)) == .@"enum") cp_cast_int(u16, @intFromEnum(program.len)) else if (comptime @typeInfo(@TypeOf(program.len)) == .pointer and @typeInfo(@TypeOf(program.len)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(program.len)) else cp_cast_int(u16, program.len)), .filter = (blk_u_83: {
-        break :blk_u_83 @constCast(program.ptr);
+        var fprog = SockFprog{ .len = (if (comptime @typeInfo(@TypeOf(program.len)) == .@"enum") cp_cast_int(u16, @intFromEnum(program.len)) else if (comptime @typeInfo(@TypeOf(program.len)) == .pointer and @typeInfo(@TypeOf(program.len)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(program.len)) else cp_cast_int(u16, program.len)), .filter = (blk_u_84: {
+        break :blk_u_84 @constCast(program.ptr);
 
 }) };
         _ = &fprog;
-        const rc_raw = std.os.linux.syscall3(.seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, (blk_u_84: {
-        break :blk_u_84 @intFromPtr((&fprog));
+        const rc_raw = std.os.linux.syscall3(.seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, (blk_u_85: {
+        break :blk_u_85 @intFromPtr((&fprog));
 
 }));
         const answer: isize = @bitCast(rc_raw);
@@ -2285,12 +2293,12 @@ pub fn stackEndsWhereUserSpaceEnds() bool {
         if ((execfn == 0)) {
             return false;
         }
-        const cstr_ptr: [*:0]const u8 = (blk_u_85: {
-        break :blk_u_85 @ptrFromInt(execfn);
+        const cstr_ptr: [*:0]const u8 = (blk_u_86: {
+        break :blk_u_86 @ptrFromInt(execfn);
 
 });
-        const len_with_nul = ((blk_u_86: {
-        break :blk_u_86 std.mem.len(cstr_ptr);
+        const len_with_nul = ((blk_u_87: {
+        break :blk_u_87 std.mem.len(cstr_ptr);
 
 }) + 1);
         const end = ((execfn + len_with_nul) + @sizeOf(usize));
@@ -2424,8 +2432,8 @@ pub fn isNeverReadEnvVar(entry: [*:0]const u8, name: []const u8) bool {
         if (((name.len >= 9) and std.ascii.eqlIgnoreCase(name[0..9], "mimalloc_"))) {
             return true;
         }
-        return (blk_u_87: {
-        break :blk_u_87 Bun__isOptionThatCompiledCodeDoesNotTake(entry);
+        return (blk_u_88: {
+        break :blk_u_88 Bun__isOptionThatCompiledCodeDoesNotTake(entry);
 
 });
 }
@@ -2469,20 +2477,20 @@ pub fn useImageOnThisThread(program: *const CompiledProgram) void {
         _ = &file_arg;
         var file_ptr: ?*const ImageFileArgument = null;
         _ = &file_ptr;
-        const bf_opt = (blk_u_88: {
-        break :blk_u_88 program.backing_file;
+        const bf_opt = (blk_u_89: {
+        break :blk_u_89 program.backing_file;
 
 });
         if (bf_opt) |bf| {
             _ = &bf;
             file_arg = ImageFileArgument{ .descriptor = bf.descriptor, .offset = bf.offset };
-            file_ptr = (blk_u_89: {
-            break :blk_u_89 (&file_arg);
+            file_ptr = (blk_u_90: {
+            break :blk_u_90 (&file_arg);
 
 });
         }
-        const raw_verdict = (blk_u_90: {
-        break :blk_u_90 Bun__AOT__useImage(imageOf(program), file_ptr, (&g_identity[0]));
+        const raw_verdict = (blk_u_91: {
+        break :blk_u_91 Bun__AOT__useImage(imageOf(program), file_ptr, (&g_identity[0]));
 
 });
         const verdict = ((ImageVerdict.fromWire(raw_verdict)) orelse (.Unsupported));
@@ -2513,8 +2521,8 @@ pub fn runsWorkerOfTextApart() bool {
 pub fn runsWorkerFromDiskApart() bool {
         if (programOfExecutable()) |program| {
             _ = &program;
-            return ((blk_u_91: {
-            break :blk_u_91 program.allows_code_from_disk;
+            return ((blk_u_92: {
+            break :blk_u_92 program.allows_code_from_disk;
 
 }) and canRunWorkerApart(program));
         }
@@ -2526,8 +2534,8 @@ pub export fn Bun__AOT__isWorkerTextRefusedByTrimming(global: JSGlobalObject, pa
         _ = &has_worker;
         if (g_hooks.vm_has_worker) |f| {
             _ = &f;
-            has_worker = (blk_u_92: {
-            break :blk_u_92 f(global);
+            has_worker = (blk_u_93: {
+            break :blk_u_93 f(global);
 
 });
         }
@@ -2536,13 +2544,13 @@ pub export fn Bun__AOT__isWorkerTextRefusedByTrimming(global: JSGlobalObject, pa
         }
         if (g_hooks.vm_main) |main_fn| {
             _ = &main_fn;
-            if ((blk_u_93: {
-            break :blk_u_93 main_fn(global);
+            if ((blk_u_94: {
+            break :blk_u_94 main_fn(global);
 
 })) |main_path| {
                 _ = &main_path;
-                return (std.mem.eql(u8, main_path, (blk_u_94: {
-                break :blk_u_94 path.asSlice();
+                return (std.mem.eql(u8, main_path, (blk_u_95: {
+                break :blk_u_95 path.asSlice();
 
 })) and (!canRunUncompiledCode()));
             }
@@ -2555,15 +2563,15 @@ pub export fn Bun__AOT__isMainModule(global: JSGlobalObject, path: *const BunStr
         _ = &main_opt;
         if (g_hooks.vm_main) |main_fn| {
             _ = &main_fn;
-            main_opt = (blk_u_95: {
-            break :blk_u_95 main_fn(global);
+            main_opt = (blk_u_96: {
+            break :blk_u_96 main_fn(global);
 
 });
         }
         if (main_opt) |main_path| {
             _ = &main_path;
-            const path_slice = (blk_u_96: {
-            break :blk_u_96 path.asSlice();
+            const path_slice = (blk_u_97: {
+            break :blk_u_97 path.asSlice();
 
 });
             if (std.mem.eql(u8, main_path, path_slice)) {
@@ -2580,8 +2588,8 @@ pub export fn Bun__AOT__isMainModule(global: JSGlobalObject, path: *const BunStr
 pub export fn Bun__AOT__isLoadedSynchronously(global: JSGlobalObject, path: *const BunString) bool {
         if (g_hooks.vm_is_test_entry_point) |f| {
             _ = &f;
-            if ((blk_u_97: {
-            break :blk_u_97 f(global, path);
+            if ((blk_u_98: {
+            break :blk_u_98 f(global, path);
 
 })) {
                 return true;
@@ -2589,8 +2597,8 @@ pub export fn Bun__AOT__isLoadedSynchronously(global: JSGlobalObject, path: *con
         }
         if (g_hooks.vm_transpiler_store_enabled) |f| {
             _ = &f;
-            if ((!(blk_u_98: {
-            break :blk_u_98 f(global);
+            if ((!(blk_u_99: {
+            break :blk_u_99 f(global);
 
 }))) {
                 return true;
@@ -2598,8 +2606,8 @@ pub export fn Bun__AOT__isLoadedSynchronously(global: JSGlobalObject, path: *con
         }
         if (g_hooks.node_compile_cache_enabled) |f| {
             _ = &f;
-            if ((blk_u_99: {
-            break :blk_u_99 f();
+            if ((blk_u_100: {
+            break :blk_u_100 f();
 
 })) {
                 return true;
@@ -2611,8 +2619,8 @@ pub export fn Bun__AOT__isLoadedSynchronously(global: JSGlobalObject, path: *con
 pub export fn Bun__AOT__setResolvesForCodeFromDisk(global: JSGlobalObject, value: bool) bool {
         if (g_hooks.vm_set_resolves_for_disk) |f| {
             _ = &f;
-            return (blk_u_100: {
-            break :blk_u_100 f(global, value);
+            return (blk_u_101: {
+            break :blk_u_101 f(global, value);
 
 });
         }
@@ -2622,8 +2630,8 @@ pub export fn Bun__AOT__setResolvesForCodeFromDisk(global: JSGlobalObject, value
 pub export fn Bun__AOT__allowsCodeFromDisk() bool {
         if (programOfExecutable()) |program| {
             _ = &program;
-            return (blk_u_101: {
-            break :blk_u_101 program.allows_code_from_disk;
+            return (blk_u_102: {
+            break :blk_u_102 program.allows_code_from_disk;
 
 });
         }
@@ -2648,8 +2656,8 @@ pub fn recordWorkerRunFromSource(global: JSGlobalObject, path: []const u8) void 
 }
 
 pub fn useNoImageOnThisThread(specifier: []const u8) void {
-        if ((blk_u_102: {
-        break :blk_u_102 Bun__AOT__useNoImageOnThisThread(FfiSlice.create(specifier));
+        if ((blk_u_103: {
+        break :blk_u_103 Bun__AOT__useNoImageOnThisThread(FfiSlice.create(specifier));
 
 })) {
             _ = runNoCompiledProgramOnThisThread();
@@ -2661,8 +2669,8 @@ pub fn useImage(program: *CompiledProgram) void {
             return;
         }
         if (BUN_HARDENED) {
-            if (((blk_u_103: {
-            break :blk_u_103 program.backing_file;
+            if (((blk_u_104: {
+            break :blk_u_104 program.backing_file;
 
 }) != null)) {
                 _ = exitWith("this build of Bun only runs compiled code that is part of the executable itself");
@@ -2678,8 +2686,8 @@ pub fn useImage(program: *CompiledProgram) void {
         const is_verbose = (if ((!BUN_LOCKED_ENVIRONMENT)) setVerboseFromEnv() else false);
         if (g_hooks.find_process_identity) |id_fn| {
             _ = &id_fn;
-            if ((blk_u_104: {
-            break :blk_u_104 id_fn((&g_identity));
+            if ((blk_u_105: {
+            break :blk_u_105 id_fn((&g_identity));
 
 })) |id_err| {
                 _ = &id_err;
@@ -2694,12 +2702,12 @@ pub fn useImage(program: *CompiledProgram) void {
             }
         }
         _ = useImageOnThisThread(program);
-        if ((IS_WINDOWS and ((blk_u_105: {
-        break :blk_u_105 program.backing_file;
+        if ((IS_WINDOWS and ((blk_u_106: {
+        break :blk_u_106 program.backing_file;
 
 }) != null))) {
-            _ = addUnwindRows((blk_u_106: {
-            break :blk_u_106 Bun__AOT__imageCode();
+            _ = addUnwindRows((blk_u_107: {
+            break :blk_u_107 Bun__AOT__imageCode();
 
 }));
         }
@@ -2707,12 +2715,12 @@ pub fn useImage(program: *CompiledProgram) void {
             _ = Bun__AOT__takePagesForTablesOfFirstThread();
         }
         if (BUN_HARDENED) {
-            const code = (blk_u_107: {
-            break :blk_u_107 Bun__AOT__imageCode();
+            const code = (blk_u_108: {
+            break :blk_u_108 Bun__AOT__imageCode();
 
 });
-            const start_addr: u64 = (if (code.ptr) |p| (blk_u_108: {
-            break :blk_u_108 @intFromPtr(p);
+            const start_addr: u64 = (if (code.ptr) |p| (blk_u_109: {
+            break :blk_u_109 @intFromPtr(p);
 
 }) else 0);
             const range = U64Range{ .start = start_addr, .end = (start_addr + (if (comptime @typeInfo(@TypeOf(code.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(code.len)) else if (comptime @typeInfo(@TypeOf(code.len)) == .pointer and @typeInfo(@TypeOf(code.len)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(code.len)) else cp_cast_int(u64, code.len))) };
@@ -2735,8 +2743,8 @@ pub fn useImage(program: *CompiledProgram) void {
         }
         if ((!BUN_LOCKED_ENVIRONMENT)) {
             if (is_verbose) {
-                _ = printImageSummary((blk_u_109: {
-                break :blk_u_109 program.image.len;
+                _ = printImageSummary((blk_u_110: {
+                break :blk_u_110 program.image.len;
 
 }));
             }
@@ -2765,12 +2773,12 @@ pub fn imageSummary(image_size: usize, code_size: usize, code_address: usize) Ow
 }
 
 pub fn printImageSummary(image_size: usize) void {
-        const code = (blk_u_110: {
-        break :blk_u_110 Bun__AOT__imageCode();
+        const code = (blk_u_111: {
+        break :blk_u_111 Bun__AOT__imageCode();
 
 });
-        const code_addr: usize = (if (code.ptr) |p| (blk_u_111: {
-        break :blk_u_111 @intFromPtr(p);
+        const code_addr: usize = (if (code.ptr) |p| (blk_u_112: {
+        break :blk_u_112 @intFromPtr(p);
 
 }) else 0);
         var summary = imageSummary(image_size, code.len, code_addr);
@@ -2814,8 +2822,8 @@ pub fn replacePidPlaceholder(template: []const u8, pid: u64) OwnedBytes {
 }
 
 pub fn recordOrder() void {
-        if ((BUN_LOCKED_ENVIRONMENT or (!(blk_u_112: {
-        break :blk_u_112 Bun__AOT__recordsOrder();
+        if ((BUN_LOCKED_ENVIRONMENT or (!(blk_u_113: {
+        break :blk_u_113 Bun__AOT__recordsOrder();
 
 })))) {
             return;
@@ -2835,8 +2843,8 @@ pub fn recordOrder() void {
         _ = expanded.appendNullTerminator();
         if (expanded.asCStr()) |c_path| {
             _ = &c_path;
-            const failure = (blk_u_113: {
-            break :blk_u_113 Bun__AOT__startOrderRecording(c_path);
+            const failure = (blk_u_114: {
+            break :blk_u_114 Bun__AOT__startOrderRecording(c_path);
 
 });
             if ((failure.len != 0)) {

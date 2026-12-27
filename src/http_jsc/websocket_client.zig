@@ -1255,9 +1255,16 @@ if ((!self.ping_received)) {
                     break;
                 }
                 const ping_data = self.ping_frame_bytes[6..][0..ping_len];
-                _ = self.dispatchData(ping_data, .Ping);
                 if ((!self.close_sent)) {
+                    var ping_copy: [125]u8 = undefined;
+                    _ = &ping_copy;
+                    if ((ping_len > 0)) {
+                        _ = @memcpy(ping_copy[0..ping_len], ping_data);
+                    }
                     _ = self.sendPong(socket);
+                    _ = self.dispatchData(ping_copy[0..ping_len], .Ping);
+                } else {
+                    _ = self.dispatchData(ping_data, .Ping);
                 }
                 receive_state = .need_header;
                 receive_body_remain = 0;

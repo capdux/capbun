@@ -74,6 +74,7 @@ pub struct BuildCommand {
         this_transpiler.options.source_map = options.SourceMapOption.fromApi(ctx.args.source_map);
 
         this_transpiler.options.compile = ctx.bundler_options.compile;
+        this_transpiler.options.aot = ctx.bundler_options.aot;
 
         if (this_transpiler.options.source_map == .external && ctx.bundler_options.outdir.len == 0 && !ctx.bundler_options.compile) {
             Output.prettyErrorln("<r><red>error<r><d>:<r> cannot use an external source map without --outdir", {});
@@ -136,6 +137,24 @@ pub struct BuildCommand {
         this_transpiler.options.bytecode = ctx.bundler_options.bytecode;
         this_transpiler.options.bytecode_depth = ctx.bundler_options.bytecode_depth;
         let was_renamed_from_index = false;
+
+        if (ctx.bundler_options.aot) {
+            if (!ctx.bundler_options.compile) {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> --aot requires --compile", {});
+                Global.exit(1);
+                return;
+            }
+            if (ctx.bundler_options.transform_only) {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> --aot does not support --no-bundle", {});
+                Global.exit(1);
+                return;
+            }
+            // TODO(aot): src/runtime/cli/compile_command/command.cp is an FFI wrapper whose
+            // Bun__CompileCommand__* symbols are not yet linked into the binary.
+            Output.prettyErrorln("<r><red>error<r><d>:<r> --aot codegen backend is not yet linked into this build (pending Bun__CompileCommand__* wiring)", {});
+            Global.exit(1);
+            return;
+        }
 
         if (ctx.bundler_options.compile) {
             if (ctx.bundler_options.transform_only) {

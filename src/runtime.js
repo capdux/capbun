@@ -92,14 +92,18 @@ export var __toCommonJS = from => {
   var entry = (__moduleCache ??= new WeakMap()).get(from),
     desc;
   if (entry) return entry;
-  entry = __defProp({}, "__esModule", { value: true });
-  if ((from && typeof from === "object") || typeof from === "function")
+  if ((from && typeof from === "object") || typeof from === "function") {
+    if (__hasOwnProp.call(from, "module.exports")) return from["module.exports"];
+    entry = __defProp({}, "__esModule", { value: true });
     for (var key of __getOwnPropNames(from))
       if (!__hasOwnProp.call(entry, key))
         __defProp(entry, key, {
           get: __accessProp.bind(from, key),
           enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable,
         });
+  } else {
+    entry = __defProp({}, "__esModule", { value: true });
+  }
   __moduleCache.set(from, entry);
   return entry;
 };

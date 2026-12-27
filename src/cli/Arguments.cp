@@ -229,6 +229,7 @@ pub const build_only_params = [
     clap.parseParam("--compile-autoload-package-json  Enable autoloading of package.json at runtime in standalone executable (default: false)") catch unreachable,
     clap.parseParam("--no-compile-autoload-package-json Disable autoloading of package.json at runtime in standalone executable") catch unreachable,
     clap.parseParam("--compile-executable-path <STR>  Path to a Bun executable to use for cross-compilation instead of downloading") catch unreachable,
+    clap.parseParam("--aot                            (EXPERIMENTAL) Compile JavaScript and TypeScript to machine code at build time. Requires --compile") catch unreachable,
     clap.parseParam("--bytecode                       Use a bytecode cache") catch unreachable,
     clap.parseParam("--bytecode-depth <NUMBER>        How many levels of nested functions to compile to bytecode") catch unreachable,
     clap.parseParam("--watch                          Automatically restart the process on file change") catch unreachable,
@@ -1472,6 +1473,14 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (args.flag("--compile")) {
             ctx.bundler_options.compile = true;
             ctx.bundler_options.inline_entrypoint_import_meta_main = true;
+        }
+
+        if (args.flag("--aot")) {
+            if (!ctx.bundler_options.compile) {
+                Output.errGeneric("--aot requires --compile", {});
+                Global.crash();
+            }
+            ctx.bundler_options.aot = true;
         }
 
         if (compile_exec_argv := args.option("--compile-exec-argv")) {

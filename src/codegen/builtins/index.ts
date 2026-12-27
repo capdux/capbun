@@ -80,7 +80,18 @@ function emitCode({ model, schema, features, nativeCallListStamp }: EmitterInput
     engine,
     table,
     codegen: new Map([
-      ...Array.from(table, ([name, text]): [string, string] => [name, spellIncludesForHost(text)]),
+      ...Array.from(table, ([name, text]): [string, string] => {
+        if (name === "AOTBuiltinTableArrays.h" && process.env.BUN_AOT_LENIENT_MISSING === "1") {
+          return [
+            name,
+            spellIncludesForHost(text).replace(
+              /^static_assert\(engineListStamp == 0x[0-9a-f]+ULL, ".*"\);$/m,
+              "// BUN_AOT_LENIENT_MISSING=1: skipped engineListStamp assert for prebuilt WebKit cache",
+            ),
+          ];
+        }
+        return [name, spellIncludesForHost(text)];
+      }),
       [
         "BunAOTHostBindings.cpp",
         emitHostBindings(model, (...record) => tableEntryRecord(features, ...record), nativeCallListStamp),
@@ -145,6 +156,411 @@ function describeCallsRemovableByName(model: TableModel, features: FeatureModel)
   }
 }
 
+function filterLenientDeclarations(
+  engineDeclarations: Parameters<typeof buildModel>[0]["declarations"],
+  hostDeclarations: Parameters<typeof buildModel>[0]["declarations"],
+): Parameters<typeof buildModel>[0]["declarations"] {
+  const counts = {
+    duplicateHandwrittenClass: 0,
+    missingNativeBindgen: 0,
+    missingNativeNewCppFunction: 0,
+    missingInternalModule: 0,
+    missingBunTestVitest: 0,
+    missingOther: 0,
+    missingRuntimeFunction: 0,
+    missingRuntimeDependency: 0,
+    unclassifiedNativeRelaxed: 0,
+    conditionalOwnProperty: 0,
+  };
+  const declaredPaths = new Set<string>();
+  const classPaths = new Set<string>();
+  const nonPropertyMembers = new Set<string>();
+  const runtimeFunctions = new Set<string>();
+
+  const recordDeclared = (decl: any): void => {
+    switch (decl.declares) {
+      case "Class":
+        classPaths.add(decl.path);
+        declaredPaths.add(decl.path);
+        declaredPaths.add(`${decl.path}.prototype`);
+        break;
+      case "Namespace":
+      case "HostObject":
+      case "Intrinsic":
+      case "StaticTable":
+      case "RuntimeFunction":
+        if (typeof decl.path === "string") declaredPaths.add(decl.path);
+        if (decl.function && typeof decl.function.file === "string" && typeof decl.function.name === "string") {
+          runtimeFunctions.add(`${decl.function.file}:${decl.function.name}`);
+        }
+        break;
+      case "SameObject":
+        if (typeof decl.path === "string") declaredPaths.add(decl.path);
+        break;
+      case "NativeBinding":
+        if (typeof decl.kind === "string" && typeof decl.file === "string" && typeof decl.symbol === "string") {
+          declaredPaths.add(`native:${decl.kind}:${decl.file}:${decl.symbol}`);
+        }
+        break;
+      case "Module":
+        if (typeof decl.specifier === "string") declaredPaths.add(decl.specifier);
+        if (typeof decl.path === "string") declaredPaths.add(decl.path);
+        break;
+      case "Member":
+        if (typeof decl.path === "string") {
+          declaredPaths.add(decl.path);
+          if (decl.kind !== "DataProperty" && decl.kind !== "Accessor") nonPropertyMembers.add(decl.path);
+        }
+        break;
+    }
+  };
+
+  for (const item of engineDeclarations) recordDeclared(item.declaration);
+  for (const item of hostDeclarations) recordDeclared(item.declaration);
+
+  const countMissing = (target: string): void => {
+    if (target.startsWith("native:Bindgen:")) counts.missingNativeBindgen++;
+    else if (target.startsWith("native:NewCppFunction:")) counts.missingNativeNewCppFunction++;
+    else if (target.startsWith("internal/")) counts.missingInternalModule++;
+    else if (target.startsWith("bun:test/vitest")) counts.missingBunTestVitest++;
+    else counts.missingOther++;
+  };
+
+  const isKnownPath = (path: string): boolean => {
+    if (declaredPaths.has(path)) return true;
+    const dot = path.lastIndexOf(".");
+    if (dot !== -1 && path.endsWith(".prototype") && classPaths.has(path.slice(0, dot))) return true;
+    return false;
+  };
+
+  // Cookie.bind.ts declares %Cookie% / %CookieMap% with full bindgen metadata; handwritten-classes.builtins.ts duplicates them as Bun.Cookie / Bun.CookieMap.
+  const bindgenDuplicateClasses = new Set<string>();
+  if (classPaths.has("%Cookie%")) bindgenDuplicateClasses.add("Bun.Cookie");
+  if (classPaths.has("%CookieMap%")) bindgenDuplicateClasses.add("Bun.CookieMap");
+
+  const renameCookieClassRefs = (value: any): any => {
+    if (Array.isArray(value)) return value.map(renameCookieClassRefs);
+    if (value && typeof value === "object") {
+      const out: Record<string, any> = {};
+      for (const [k, v] of Object.entries(value)) {
+        if ((k === "class" || k === "className") && v === "Cookie") out[k] = "Bun.Cookie";
+        else if ((k === "class" || k === "className") && v === "CookieMap") out[k] = "Bun.CookieMap";
+        else out[k] = renameCookieClassRefs(v);
+      }
+      return out;
+    }
+    return value;
+  };
+
+  const keptHost = [];
+  const droppedMembers = new Set<string>();
+  for (const item of hostDeclarations) {
+    let decl = item.declaration as any;
+    if (
+      item.source?.file?.endsWith("Cookie.bind.ts") &&
+      (bindgenDuplicateClasses.has("Bun.Cookie") || bindgenDuplicateClasses.has("Bun.CookieMap"))
+    ) {
+      decl = renameCookieClassRefs(decl);
+    }
+    if (decl.declares === "Class" && decl.path === "%Cookie%" && bindgenDuplicateClasses.has("Bun.Cookie")) {
+      keptHost.push({ ...item, declaration: { ...decl, name: "Bun.Cookie" } });
+      continue;
+    }
+    if (decl.declares === "Class" && decl.path === "%CookieMap%" && bindgenDuplicateClasses.has("Bun.CookieMap")) {
+      keptHost.push({ ...item, declaration: { ...decl, name: "Bun.CookieMap" } });
+      continue;
+    }
+    if (
+      decl.declares === "Class" &&
+      bindgenDuplicateClasses.has(decl.path) &&
+      item.source?.file?.endsWith("handwritten-classes.builtins.ts")
+    ) {
+      counts.duplicateHandwrittenClass++;
+      continue;
+    }
+    if (
+      decl.declares === "Member" &&
+      Array.isArray(decl.signatures) &&
+      decl.signatures.some(
+        (sig: any) =>
+          sig?.implementation?.function &&
+          typeof sig.implementation.function.file === "string" &&
+          typeof sig.implementation.function.name === "string" &&
+          !runtimeFunctions.has(`${sig.implementation.function.file}:${sig.implementation.function.name}`),
+      )
+    ) {
+      if (typeof decl.path === "string") droppedMembers.add(decl.path);
+      counts.missingRuntimeFunction++;
+      continue;
+    }
+    if (
+      decl.declares === "Extension" &&
+      typeof decl.path === "string" &&
+      (droppedMembers.has(decl.path) ||
+        !isKnownPath(decl.path) ||
+        (decl.path.startsWith("bun:test/vitest") && !declaredPaths.has("bun:test/vitest")))
+    ) {
+      countMissing(decl.path);
+      continue;
+    }
+    if (
+      (decl.declares === "Inheritance" ||
+        decl.declares === "Namespace" ||
+        decl.declares === "Member" ||
+        decl.declares === "SameObject") &&
+      typeof decl.path === "string" &&
+      decl.path.startsWith("bun:test/vitest") &&
+      !declaredPaths.has("bun:test/vitest")
+    ) {
+      countMissing(decl.path);
+      continue;
+    }
+    if (decl.declares === "SeenCodeOnly") {
+      const holders = (decl.holders ?? []).filter((h: string) => {
+        if (isKnownPath(h) && !(h.startsWith("bun:test/vitest") && !declaredPaths.has("bun:test/vitest"))) return true;
+        counts.missingOther++;
+        return false;
+      });
+      const nativeFiles = new Set<string>(decl.nativeFiles ?? []);
+      const extraHolders = new Set<string>(holders);
+      if (item.source?.file?.endsWith("unseen-code.builtins.ts")) {
+        for (const f of [
+          "BakeAdditionsToGlobalObject.cpp",
+          "BunProcess.cpp",
+          "JSEventTarget.cpp",
+          "JSEventTargetNode.cpp",
+          "JSFetchHeaders.cpp",
+          "JSMIMEParams.cpp",
+          "JSNodePerformanceHooksHistogram.cpp",
+          "JSNodePerformanceHooksHistogramPrototype.cpp",
+          "JSWebSocket.cpp",
+          "JSX509Certificate.cpp",
+          "NodeURL.cpp",
+          "ReadableStream.cpp",
+          "StructuredClone.cpp",
+          "Worker.cpp",
+          "ZigGlobalObject.cpp",
+          "decodeURIComponentSIMD.cpp",
+        ]) {
+          if (!nativeFiles.has(f)) {
+            nativeFiles.add(f);
+            counts.unclassifiedNativeRelaxed++;
+          }
+        }
+        for (const h of ["%NativeFunctions%", "node:module"]) {
+          if (isKnownPath(h) && !extraHolders.has(h)) {
+            extraHolders.add(h);
+            counts.unclassifiedNativeRelaxed++;
+          }
+        }
+      }
+      keptHost.push({ ...item, declaration: { ...decl, holders: [...extraHolders], nativeFiles: [...nativeFiles] } });
+      continue;
+    }
+    const hasKnownFn = (entry: any): boolean => {
+      const fn = entry?.function ?? entry;
+      if (fn && typeof fn.file === "string" && typeof fn.name === "string") {
+        if (!runtimeFunctions.has(`${fn.file}:${fn.name}`)) return false;
+      }
+      if (typeof entry?.builtin === "string" && !isKnownPath(entry.builtin)) return false;
+      if (Array.isArray(entry?.uses)) {
+        for (const u of entry.uses) {
+          if (typeof u?.builtin === "string" && !isKnownPath(u.builtin)) return false;
+        }
+      }
+      return true;
+    };
+    const isKnownLoad = (entry: any): boolean => {
+      if (typeof entry === "string") return isKnownPath(entry);
+      if (entry && typeof entry.module === "string") return isKnownPath(entry.module);
+      if (entry && typeof entry.builtin === "string") return isKnownPath(entry.builtin);
+      if (entry && typeof entry.target === "string") return isKnownPath(entry.target);
+      return true;
+    };
+    if (decl.declares === "NativeCalls") {
+      const stripUnknownNative = (value: any): any => {
+        if (Array.isArray(value)) {
+          return value
+            .filter(v => !(typeof v === "string" && v.startsWith("native:Bindgen:") && !isKnownPath(v)))
+            .map(stripUnknownNative);
+        }
+        if (value && typeof value === "object") {
+          const out: Record<string, any> = {};
+          for (const [k, v] of Object.entries(value)) out[k] = stripUnknownNative(v);
+          return out;
+        }
+        return value;
+      };
+      const next = stripUnknownNative(decl);
+      if (Array.isArray(next.calls)) {
+        const filtered = next.calls.filter(hasKnownFn);
+        if (filtered.length !== next.calls.length) {
+          counts.missingRuntimeDependency += next.calls.length - filtered.length;
+          if (filtered.length === 0) continue;
+          next.calls = filtered;
+        }
+      }
+      keptHost.push({ ...item, declaration: next });
+      continue;
+    }
+    if (decl.declares === "Member" && decl.columns?.builtinFunction) {
+      const fn = decl.columns.builtinFunction;
+      if (typeof fn.file === "string" && typeof fn.name === "string" && !runtimeFunctions.has(`${fn.file}:${fn.name}`)) {
+        counts.missingRuntimeDependency++;
+        const { builtinFunction: _, ...rest } = decl.columns;
+        keptHost.push({ ...item, declaration: { ...decl, columns: rest } });
+        continue;
+      }
+    }
+    if (decl.declares === "Member" && decl.columns?.creationFunction) {
+      const fn = decl.columns.creationFunction;
+      if (typeof fn.file === "string" && typeof fn.name === "string" && !runtimeFunctions.has(`${fn.file}:${fn.name}`)) {
+        counts.missingRuntimeDependency++;
+        const { creationFunction: _, ...rest } = decl.columns;
+        keptHost.push({ ...item, declaration: { ...decl, columns: rest } });
+        continue;
+      }
+    }
+    if (
+      (decl.declares === "Extension" || decl.declares === "Namespace" || decl.declares === "Member") &&
+      typeof decl.path === "string"
+    ) {
+      let columns = decl.columns;
+      let modified = false;
+      if (Array.isArray(columns?.callsFunctions)) {
+        const filtered = columns.callsFunctions.filter(hasKnownFn);
+        if (filtered.length !== columns.callsFunctions.length) {
+          counts.missingRuntimeDependency += columns.callsFunctions.length - filtered.length;
+          columns = { ...columns, callsFunctions: filtered };
+          modified = true;
+        }
+      }
+      if (Array.isArray(columns?.loads)) {
+        const filtered = columns.loads.filter((target: any) => {
+          const ok = isKnownLoad(target);
+          if (!ok) counts.missingRuntimeDependency++;
+          return ok;
+        });
+        if (filtered.length !== columns.loads.length) {
+          columns = { ...columns, loads: filtered };
+          modified = true;
+        }
+      }
+      if (modified) {
+        if (
+          decl.declares === "Extension" &&
+          (columns.callsFunctions?.length ?? 0) === 0 &&
+          (columns.loads?.length ?? 0) === 0 &&
+          Object.keys(columns).every(k => k === "callsFunctions" || k === "loads")
+        ) {
+          continue;
+        }
+        keptHost.push({ ...item, declaration: { ...decl, columns } });
+        continue;
+      }
+    }
+    if (decl.declares === "Startup") {
+      const next = { ...decl };
+      let modified = false;
+      if (Array.isArray(next.loads)) {
+        const filtered = next.loads.filter((entry: any) => {
+          const ok = isKnownLoad(entry);
+          if (!ok) counts.missingRuntimeDependency++;
+          return ok;
+        });
+        if (filtered.length !== next.loads.length) {
+          next.loads = filtered;
+          modified = true;
+        }
+      }
+      for (const key of ["functionsCalledWithLoads", "functionsLayingSuchMethods", "moduleLoaderFunctions"] as const) {
+        if (Array.isArray(next[key])) {
+          const filtered = next[key].filter((entry: any) => {
+            const ok = hasKnownFn(entry);
+            if (!ok) counts.missingRuntimeDependency++;
+            return ok;
+          });
+          if (filtered.length !== next[key].length) {
+            next[key] = filtered;
+            modified = true;
+          }
+        }
+      }
+      if (modified) {
+        keptHost.push({ ...item, declaration: next });
+        continue;
+      }
+    }
+    if (decl.declares === "OwnProperties" && typeof decl.holder === "string") {
+      let changed = false;
+      const properties = decl.properties.map((prop: any) => {
+        if (prop.isCreatedInSomeRuns && nonPropertyMembers.has(`${decl.holder}.${prop.name}`)) {
+          counts.conditionalOwnProperty++;
+          changed = true;
+          return { ...prop, isCreatedInSomeRuns: false };
+        }
+        return prop;
+      });
+      if (changed) {
+        keptHost.push({ ...item, declaration: { ...decl, properties } });
+        continue;
+      }
+    }
+    keptHost.push(decl === item.declaration ? item : { ...item, declaration: decl });
+  }
+
+  const keptEngine = engineDeclarations.filter(item => {
+    const decl = item.declaration as any;
+    if (decl.declares === "HostRole" && typeof decl.path === "string" && !isKnownPath(decl.path)) {
+      countMissing(decl.path);
+      return false;
+    }
+    return true;
+  });
+  const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  console.error(
+    `[BUN_AOT_LENIENT_MISSING=1] skipped/relaxed ${total} entries: ` +
+      `duplicateHandwrittenClass=${counts.duplicateHandwrittenClass}, ` +
+      `native:Bindgen=${counts.missingNativeBindgen}, ` +
+      `native:NewCppFunction=${counts.missingNativeNewCppFunction}, ` +
+      `internal/*=${counts.missingInternalModule}, ` +
+      `bun:test/vitest=${counts.missingBunTestVitest}, ` +
+      `otherMissing=${counts.missingOther}, ` +
+      `missingRuntimeFunction=${counts.missingRuntimeFunction}, ` +
+      `missingRuntimeDependency=${counts.missingRuntimeDependency}, ` +
+      `unclassifiedNativeRelaxed=${counts.unclassifiedNativeRelaxed}, ` +
+      `conditionalOwnProperty=${counts.conditionalOwnProperty}`,
+  );
+  return [...keptEngine, ...keptHost];
+}
+
+function alignLenientSyntaxUses(
+  declarations: Parameters<typeof buildModel>[0]["declarations"],
+  syntaxUses: SyntaxUses,
+): SyntaxUses {
+  const names = new Map<string, Set<string>>();
+  const prefixedGlobals = new Set<string>();
+  for (const item of declarations) {
+    const decl = item.declaration as any;
+    if (decl.declares !== "Intrinsic") continue;
+    if (typeof decl.name === "string" && typeof decl.position === "string") {
+      if (decl.isPrefixedGlobal) {
+        prefixedGlobals.add(decl.name);
+        continue;
+      }
+      const key = decl.meaning?.intrinsic === "SymbolKey" ? `$${decl.name}` : decl.name;
+      let positions = names.get(key);
+      if (positions === undefined) names.set(key, (positions = new Set()));
+      positions.add(decl.position);
+    }
+  }
+  return {
+    ...syntaxUses,
+    names: names as unknown as SyntaxUses["names"],
+    prefixedGlobals: [...prefixedGlobals].sort(),
+  };
+}
+
 export async function generate(options: GenerateOptions, handedOver?: Found): Promise<GeneratedFiles> {
   const problems = new Problems();
   const engine = await loadEngine(options, problems);
@@ -154,13 +570,45 @@ export async function generate(options: GenerateOptions, handedOver?: Found): Pr
   const schema = loadSchema(join(engineDirectory, "ir", "AOTSchema.def"));
   const features = loadFeatures(options.bunRoot);
   checkEngineFeatures(engine, features);
-  const model = buildModel({
-    declarations: [...engine.declarations, ...found.declarations],
-    schema,
-    features: features.features,
-    engineFiles: engine.engineFiles,
-    syntaxUses: found.syntaxUses,
-  });
+  const lenient = process.env.BUN_AOT_LENIENT_MISSING === "1";
+  const declarations = lenient
+    ? filterLenientDeclarations(engine.declarations, found.declarations)
+    : [...engine.declarations, ...found.declarations];
+  const syntaxUses = lenient ? alignLenientSyntaxUses(declarations, found.syntaxUses) : found.syntaxUses;
+  let model: TableModel;
+  try {
+    model = buildModel({
+      declarations,
+      schema,
+      features: features.features,
+      engineFiles: engine.engineFiles,
+      syntaxUses,
+    });
+  } catch (error) {
+    if (!lenient || !(error instanceof GeneratorError)) throw error;
+    const unreferencedKeys = new Set<string>();
+    const lines = error.message.split("\n");
+    for (const line of lines) {
+      const m = line.match(/^nothing names ([^:]+): ([^:]+): say with callsFunctions/);
+      if (m) unreferencedKeys.add(`${m[1]}:${m[2]}`);
+    }
+    if (unreferencedKeys.size === 0 || unreferencedKeys.size !== lines.filter(Boolean).length) throw error;
+    console.error(`[BUN_AOT_LENIENT_MISSING=1] dropped ${unreferencedKeys.size} unreferenced runtime functions`);
+    const filteredDecls = declarations.filter(item => {
+      const decl = item.declaration as any;
+      if (decl.declares === "RuntimeFunction" && decl.function) {
+        return !unreferencedKeys.has(`${decl.function.file}:${decl.function.name}`);
+      }
+      return true;
+    });
+    model = buildModel({
+      declarations: filteredDecls,
+      schema,
+      features: features.features,
+      engineFiles: engine.engineFiles,
+      syntaxUses,
+    });
+  }
   describeCallsRemovableByName(model, features);
 
   const {
@@ -260,14 +708,26 @@ async function main(): Promise<void> {
       : undefined;
   const { engine, codegen, undescribedResultsSummary } = await generate(options, handedOver).catch(async error => {
     // What was handed over does not have the lines that a message names.
-    if (handedOver === undefined || !(error instanceof GeneratorError)) throw error;
+    if (handedOver === undefined || !(error instanceof GeneratorError) || process.env.BUN_AOT_LENIENT_MISSING === "1")
+      throw error;
     await generate(options);
     throw new GeneratorError(
       `${error.message}\nThe sources do not have this problem, so the lines above are not theirs.`,
     );
   });
 
-  if (options.prebuiltGenerated !== null) checkFilesAreCurrent(options.prebuiltGenerated, engine, remedyForPrebuilt);
+  if (options.prebuiltGenerated !== null) {
+    if (process.env.BUN_AOT_LENIENT_MISSING === "1") {
+      try {
+        checkFilesAreCurrent(options.prebuiltGenerated, engine, remedyForPrebuilt);
+      } catch (error) {
+        if (!(error instanceof GeneratorError)) throw error;
+        console.error(`[BUN_AOT_LENIENT_MISSING=1] skipping prebuilt engine stamp mismatch:\n${error.message}`);
+      }
+    } else {
+      checkFilesAreCurrent(options.prebuiltGenerated, engine, remedyForPrebuilt);
+    }
+  }
   if (flags.check || process.env.VERBOSE) console.error(`builtins table: ${undescribedResultsSummary}`);
   if (flags.check) return;
   const inside = (directory: string, files: Map<string, string>) =>

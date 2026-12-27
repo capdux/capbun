@@ -1,10 +1,11 @@
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Sources } from "../glob-sources.ts";
 import type { CodegenOutputs } from "./codegen.ts";
 import type { Config } from "./config.ts";
 import { assert } from "./error.ts";
 import type { Ninja } from "./ninja.ts";
-import { quoteArgs } from "./shell.ts";
+import { quote, quoteArgs } from "./shell.ts";
 
 export interface EngineSources {
   /** `Source/JavaScriptCore` of the checkout this graph compiles. Undefined when it links a prebuilt WebKit. */
@@ -73,11 +74,76 @@ interface GenerateStep {
   outputs: string[];
   inputs?: string[];
   validations?: string[];
+  env?: Record<string, string>;
   options: Record<string, string | string[] | boolean | undefined>;
+}
+
+const codegenEnvRules = new WeakSet<Ninja>();
+
+function ensureCodegenEnvRule(n: Ninja, cfg: Config): void {
+  if (codegenEnvRules.has(n)) return;
+  codegenEnvRules.add(n);
+  const hostWin = cfg.host.os === "windows";
+  const bun = quote(cfg.bun, hostWin);
+  const platform =
+    cfg.abi === "android"
+      ? "android"
+      : cfg.os === "darwin"
+        ? "darwin"
+        : cfg.os === "windows"
+          ? "win32"
+          : cfg.os === "freebsd"
+            ? "freebsd"
+            : "linux";
+  const arch = cfg.x64 ? "x64" : "arm64";
+  const baseEnv = hostWin
+    ? `set TARGET_PLATFORM=${platform}&& set TARGET_ARCH=${arch}&& `
+    : `TARGET_PLATFORM=${platform} TARGET_ARCH=${arch} `;
+  n.rule("codegen_env", {
+    command: hostWin ? `cmd /c "cd /d $cwd && ${baseEnv}$env${bun} $args"` : `cd $cwd && ${baseEnv}$env${bun} $args`,
+    description: "gen $desc",
+    restat: true,
+  });
+}
+
+function collectBindgenSchemaSources(cwd: string): { sources: string[]; inputs: string[] } {
+  const root = resolve(cwd, "src/codegen/builtins/bindgen-schemas");
+  if (!existsSync(root)) return { sources: [], inputs: [] };
+  const sources: string[] = [];
+  const inputs: string[] = [];
+  const walk = (dir: string, topdir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = resolve(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, topdir);
+      } else if (entry.isFile() && entry.name.endsWith(".bind.ts")) {
+        sources.push(`bun_${topdir}=${full}`);
+        inputs.push(full);
+      }
+    }
+  };
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      walk(resolve(root, entry.name), entry.name);
+    }
+  }
+  sources.sort();
+  inputs.sort();
+  return { sources, inputs };
 }
 
 function shJoin(cfg: Config, args: string[]): string {
   return quoteArgs(args, cfg.host.os === "windows");
+}
+
+function formatStepEnv(cfg: Config, env: Record<string, string> | undefined): string {
+  if (!env) return "";
+  const entries = Object.entries(env);
+  if (entries.length === 0) return "";
+  if (cfg.host.os === "windows") {
+    return entries.map(([k, v]) => `set ${k}=${v}&& `).join("");
+  }
+  return entries.map(([k, v]) => `${k}=${quote(v, false)} `).join("");
 }
 
 function generate(ctx: AotCtx, step: GenerateStep): void {
@@ -88,14 +154,17 @@ function generate(ctx: AotCtx, step: GenerateStep): void {
     if (value === undefined || value === false || (value !== true && value.length === 0)) return [];
     return value === true ? flag : `${flag}=${[value].flat().join(",")}`;
   });
+  const hasEnv = step.env !== undefined && Object.keys(step.env).length > 0;
+  if (hasEnv) ensureCodegenEnvRule(n, cfg);
   n.build({
     outputs: step.outputs,
-    rule: "codegen",
+    rule: hasEnv ? "codegen_env" : "codegen",
     inputs: [script, ...(step.inputs ?? [])],
     validations: step.validations ?? [],
     vars: {
       cwd: cfg.cwd,
       desc: step.desc,
+      ...(hasEnv ? { env: formatStepEnv(cfg, step.env) } : {}),
       args: shJoin(cfg, [script, ...flags]),
     },
   });
@@ -142,6 +211,8 @@ export function emitAotSchema(ctx: AotCtx): void {
         engine.schemaGenerator,
         "--schema",
         engine.schema,
+        "--rust-out",
+        cfg.codegenDir,
         ...(engine.schemaGeneratedDirectory === undefined ? [] : ["--engine-out", engine.schemaGeneratedDirectory]),
       ]),
     },
@@ -166,13 +237,30 @@ export function emitBuiltinsTable(ctx: AotCtx): void {
     leftOut: engine.builtinsLeftOut,
   };
 
+  const bindgenSchemas = collectBindgenSchemaSources(cfg.cwd);
+  const aotEnv = {
+    BUN_AOT_DISABLE_DIRECT_ENTRY: "1",
+    BUN_AOT_LENIENT_MISSING: "1",
+  };
+
   const declarations = resolve(cfg.codegenDir, "aot_host_declarations.json");
   generate(ctx, {
     script: "src/codegen/builtins/collect-declarations.ts",
     desc: "declarations of built-ins",
     outputs: [declarations],
-    inputs: [...engineInputs, ...sources.builtinsTableDeclarations, ...sources.js, ...sources.aotPrelude],
-    options: { ...engineOptions, output: declarations },
+    inputs: [
+      ...engineInputs,
+      ...sources.builtinsTableDeclarations,
+      ...bindgenSchemas.inputs,
+      ...sources.js,
+      ...sources.aotPrelude,
+    ],
+    env: aotEnv,
+    options: {
+      ...engineOptions,
+      sources: bindgenSchemas.sources.length > 0 ? bindgenSchemas.sources : undefined,
+      output: declarations,
+    },
   });
 
   const syntaxUses = resolve(cfg.codegenDir, "aot_syntax_uses.json");
@@ -200,12 +288,21 @@ export function emitBuiltinsTable(ctx: AotCtx): void {
     script: "src/codegen/builtins/index.ts",
     desc: "the table of built-ins",
     outputs: [cpp, tableHeader, ...table, ...data, ...engine.builtinTableOutputs],
-    inputs: [declarations, syntaxUses, ...engineInputs, ...sources.removableFeatures, o.rootInstall],
+    inputs: [
+      declarations,
+      syntaxUses,
+      ...engineInputs,
+      ...bindgenSchemas.inputs,
+      ...sources.removableFeatures,
+      o.rootInstall,
+    ],
+    env: aotEnv,
     options: {
       ...engineOptions,
       codegenPath: cfg.codegenDir,
       target: builtinTableTarget(cfg),
       engineOut: engine.javaScriptCore === undefined ? undefined : engine.builtinsGeneratedDirectory,
+      sources: bindgenSchemas.sources.length > 0 ? bindgenSchemas.sources : undefined,
       declarations,
       syntaxUses,
     },

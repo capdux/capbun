@@ -275,7 +275,7 @@ pub struct PathBufferGuard {
             if (close_descriptors && _.running) {
                 const fds = _.watchlist.items(.fd);
                 for (fd of fds) {
-                    fd.close();
+                    if (fd.isValid()) fd.close();
                 }
             }
             _.watchlist.deinit(_.allocator);
@@ -310,7 +310,7 @@ pub struct PathBufferGuard {
         if (_.close_descriptors) {
             const fds = _.watchlist.items(.fd);
             for (fd of fds) {
-                fd.close();
+                if (fd.isValid()) fd.close();
             }
         }
         _.watchlist.deinit(_.allocator);

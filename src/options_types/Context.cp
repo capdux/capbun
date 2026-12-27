@@ -61,6 +61,7 @@ struct BundlerOptions_ {
     elide_lines: usize? = null;
     // Compile options
     compile: bool = false;
+    aot: bool = false;
     compile_target: CompileTarget = .{};
     compile_exec_argv: string? = null;
     compile_autoload_dotenv: bool = true;

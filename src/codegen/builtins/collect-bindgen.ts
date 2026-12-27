@@ -1,5 +1,6 @@
 import { AssertionError } from "node:assert";
-import { relative, sep } from "node:path";
+import { existsSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import {
   checkedWordsOf,
   cppConstructorSymbol,
@@ -559,15 +560,25 @@ interface SignatureFields {
   narrowed: readonly { argument: number; tested: TypeSpec }[];
 }
 
+const disableDirectEntry = (): boolean => process.env.BUN_AOT_DISABLE_DIRECT_ENTRY === "1";
+
+function hasGeneratedHeader(header: string): boolean {
+  if (disableDirectEntry()) return false;
+  if (!/^Generated.*\.h$/.test(header)) return true;
+  const dir = process.env.BUN_AOT_GENERATED_HEADERS_DIR;
+  return dir === undefined ? true : existsSync(join(dir, header));
+}
+
 // The host function converts the arguments and calls the thunk. Compiled code calls the thunk with arguments that converting would leave as they are.
 function createFields(general: DeclaredField, signature: Signature, thunk: string | null): SignatureFields {
   const takesReceiver = signature instanceof Method && signature.receiver !== "static";
   const leading = takesReceiver ? [realmParameter, receiverParameter] : [realmParameter];
-  const found = thunk === null ? null : findDirectForms(signature, leading.length);
+  const found = thunk === null || disableDirectEntry() ? null : findDirectForms(signature, leading.length);
   if (thunk === null || found === null) return { fields: [general], narrowed: [] };
   const forms = found.map((form, index) => adaptForm(form, general.args[signature.args[index].name].parameter));
   const headers = new Set<string>();
   for (const { type } of signature.args) type.getHeaders(headers);
+  if ([...headers].some(header => !hasGeneratedHeader(header))) return { fields: [general], narrowed: [] };
   const directEntry = {
     symbol: thunk,
     declaration: cppExtern(thunk, signature, takesReceiver ? [receiverParameter.cppType] : []),
@@ -723,11 +734,13 @@ const headerOf = (type: ClassType): string => `Generated${type.origin!.namespace
 // The getter of the table casts its receiver and calls this thunk. What it holds the answer to in a build with assertions, compiled code tests itself.
 function directEntryOfGetter(type: ClassType, getter: Getter): DirectEntrySpec | undefined {
   if (getter.internalField !== undefined) return undefined;
+  const header = headerOf(type);
+  if (!hasGeneratedHeader(header)) return undefined;
   const symbol = getterSymbolName(type, getter);
   return {
     symbol,
     declaration: `extern "C" SYSV_ABI JSC::EncodedJSValue ${symbol}(JSC::JSGlobalObject*, JSC::JSCell*);`,
-    headers: [headerOf(type)],
+    headers: [header],
     parameters: [realmParameter, receiverParameter],
   };
 }
@@ -736,6 +749,8 @@ function directEntryOfGetter(type: ClassType, getter: Getter): DirectEntrySpec |
 function directEntryOfSetter(type: ClassType, getter: Getter): DirectEntrySpec | undefined {
   const form = getter.type.directForm;
   if (form?.value !== "Value") return undefined;
+  const header = headerOf(type);
+  if (!hasGeneratedHeader(header)) return undefined;
   const native = setterSymbolName(type, getter);
   const symbol = `AOT__${native}`;
   return {
@@ -747,7 +762,7 @@ function directEntryOfSetter(type: ClassType, getter: Getter): DirectEntrySpec |
       `    return ${native}(globalObject, thisObject, value) ? JSC::JSValue::encode(JSC::jsUndefined()) : JSC::encodedJSValue();`,
       `}`,
     ].join("\n"),
-    headers: [headerOf(type)],
+    headers: [header],
     parameters: [realmParameter, receiverParameter, { value: form.value, cppType: form.cppType }],
   };
 }

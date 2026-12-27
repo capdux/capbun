@@ -1687,7 +1687,7 @@ pub fn hasProgramFileFlag(): bool {
 }
 
 /// Allocates nothing: queried before allocator startup.
-pub fn Bun__sizeOfProgramFile(argc: i32, argv: ([*](([*:0]const u8!)?)!)?): usize {
+pub export fn Bun__sizeOfProgramFile(argc: i32, argv: ([*](([*:0]const u8!)?)!)?): usize {
     if (argc < 2) return 0;
     const list = argv ?? return 0;
     const first_ptr = unsafe { list[1] } ?? return 0;
@@ -1979,20 +1979,20 @@ pub fn refusedChanges(): OwnedBytesList {
     return g_refused_changes.takeAll();
 }
 pub fn setTestFilesRunAgain(val: bool) { g_test_files_run_again = val; }
-pub fn Bun__AOT__runsTestFilesAgain(): bool { return g_test_files_run_again; }
-pub fn Bun__AOT__isBetweenLoadOfTestFileAndItsCallbacks(global: JSGlobalObjectHandle): bool {
+pub export fn Bun__AOT__runsTestFilesAgain(): bool { return g_test_files_run_again; }
+pub export fn Bun__AOT__isBetweenLoadOfTestFileAndItsCallbacks(global: JSGlobalObjectHandle): bool {
     return unsafe { Bun__RunCompiled__isBetweenLoadAndCallbacks(global) };
 }
-pub fn Bun__AOT__hasImmediatesYetToRun(global: JSGlobalObjectHandle): bool {
+pub export fn Bun__AOT__hasImmediatesYetToRun(global: JSGlobalObjectHandle): bool {
     return unsafe { Bun__RunCompiled__hasImmediatesYetToRun(global) };
 }
-pub fn Bun__AOT__transpilerJobsScheduled(global: JSGlobalObjectHandle): u64 {
+pub export fn Bun__AOT__transpilerJobsScheduled(global: JSGlobalObjectHandle): u64 {
     return unsafe { Bun__RunCompiled__transpilerJobsScheduled(global) };
 }
-pub fn Bun__AOT__transpilerJobsCompleted(global: JSGlobalObjectHandle): u64 {
+pub export fn Bun__AOT__transpilerJobsCompleted(global: JSGlobalObjectHandle): u64 {
     return unsafe { Bun__RunCompiled__transpilerJobsCompleted(global) };
 }
-pub fn Bun__AOT__recordRefusedChange(
+pub export fn Bun__AOT__recordRefusedChange(
     refusal: BunStringHandle,
     source_url: BunStringHandle,
     line: u32,
@@ -2127,7 +2127,7 @@ fn pathBelowProjectBytes(path: []const u8): OwnedByteBuffer {
     }
     return OwnedByteBuffer.fromRaw(rel_raw);
 }
-pub fn Bun__AOT__recordMissingExport(name: BunStringHandle, exporter: BunStringHandle, importer: BunStringHandle) {
+pub export fn Bun__AOT__recordMissingExport(name: BunStringHandle, exporter: BunStringHandle, importer: BunStringHandle) {
     const name_buf = OwnedByteBuffer.fromRaw(unsafe { Bun__RunCompiled__bunStringToUtf8(name) });
     const exp_buf = OwnedByteBuffer.fromRaw(unsafe { Bun__RunCompiled__bunStringToUtf8(exporter) });
     const imp_buf = OwnedByteBuffer.fromRaw(unsafe { Bun__RunCompiled__bunStringToUtf8(importer) });

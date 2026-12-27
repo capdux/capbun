@@ -8,10 +8,14 @@
 // This was done to make incremental updates as isolated as possible.
 import {
   __callDispose,
+  __decorateElement,
+  __decoratorMetadata,
+  __decoratorStart,
   __legacyDecorateClassTS,
   __legacyDecorateParamTS,
   __legacyMetadataTS,
   __name,
+  __runInitializers,
   __using,
 } from "../runtime.bun";
 // This import is different based on client vs server side.
@@ -948,6 +952,10 @@ registerSynthetic("bun:wrap", {
   __legacyDecorateClassTS,
   __legacyDecorateParamTS,
   __legacyMetadataTS,
+  __decoratorStart,
+  __decoratorMetadata,
+  __runInitializers,
+  __decorateElement,
   __using,
   __callDispose,
 });

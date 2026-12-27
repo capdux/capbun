@@ -2882,11 +2882,18 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                         _ = &entry;
                         const rel = bun.path.relativePlatform(self.transpiler.fs.top_level_dir, path.text, .loose, false);
                         if (((loader == .html) and (entry.kind == .asset))) {
-                            const hash = ((dev_server.assets.getHash(path.text)) orelse (@panic("cached asset not found")));
-                            (import_record.*).path.text = path.text;
-                            (import_record.*).path.namespace = "file";
-                            (import_record.*).path.pretty = (blk_catch_84: { break :blk_catch_84 ((std.fmt.allocPrint(self.allocator(), (bun.bake.DevServer.asset_prefix ++ "/{s}{s}"), .{ (&std.fmt.bytesToHex(std.mem.asBytes((&hash)), .lower)), std.fs.path.extension(path.text) })) catch |oom_err| { _ = &oom_err; break :blk_catch_84 bun.handleOom(oom_err); }); });
-                            (import_record.*).path.is_disabled = false;
+                            if (dev_server.assets.getHash(path.text)) |hash| {
+                                _ = &hash;
+                                (import_record.*).path.text = path.text;
+                                (import_record.*).path.namespace = "file";
+                                (import_record.*).path.pretty = (blk_catch_84: { break :blk_catch_84 ((std.fmt.allocPrint(self.allocator(), (bun.bake.DevServer.asset_prefix ++ "/{s}{s}"), .{ (&std.fmt.bytesToHex(std.mem.asBytes((&hash)), .lower)), std.fs.path.extension(path.text) })) catch |oom_err| { _ = &oom_err; break :blk_catch_84 bun.handleOom(oom_err); }); });
+                                (import_record.*).path.is_disabled = false;
+                            } else {
+                                (import_record.*).path.text = path.text;
+                                (import_record.*).path.pretty = rel;
+                                (import_record.*).path = bun.handleOom(self.pathWithPrettyInitialized(path.*, target));
+                                (import_record.*).path.is_disabled = true;
+                            }
                         } else {
                             (import_record.*).path.text = path.text;
                             (import_record.*).path.pretty = rel;

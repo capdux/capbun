@@ -751,6 +751,11 @@ pub fn computeFileStamp(path: []const u8): u64 {
     return stampOfFile(sec, nsec, stat_res.size);
 }
 
+pub export fn Bun__AOT__computeFileStamp(path: ([*]const u8!)?, length: usize): u64 {
+    const p = path ?? return 0;
+    return computeFileStamp(unsafe { p[0..length] });
+}
+
 const NODE_BUILTIN_NAMES: [36][]const u8 = [
     "assert", "async_hooks", "buffer", "child_process", "cluster", "console",
     "constants", "crypto", "dgram", "diagnostics_channel", "dns", "domain",

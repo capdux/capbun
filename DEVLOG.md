@@ -3016,3 +3016,8 @@
 ### Wave 73 (2026-12-27): `splitting` 29/0 + `visible-shape-follows-node` 4/0 + `cssTarget` API（`PASS = 1,973`）
 - **关键突破**：`P.cp:7090` 对 ESM 乐观提升回退 `.cjs` 的文件补齐 `uses_exports_ref`、`js_printer.cp` `.then((m)=>` 避让 `to_esm_ref`，`esbuild/splitting` 29/0 全绿；`events.ts` + `_http_incoming.ts` 完全对齐 Node `IncomingMessage` 自有属性形状。
 - **下一步提速**：用新版 WebKit `98ba5155` 编译一次 Release 二进制横扫 `TIMEOUT=157 + FROZEN_DEP=152`（冲破 2,050+），同时启动 5 路并行攻坚 `urlpattern` (439/2)、`websocket-close-code` (78/2)、`bake/dev` `CLI Usage error` 集群与 **AOT Phase 2B / `bun check` 接线**。
+
+### Wave 74–77 (2026-12-27): AOT Phase 2B 首次实编链接通过（`1.5.0-debug`, `PASS = 1,975`）
+- **核心里程碑**：完成 174 个 `*.bind.ts` schema 独立镜像、解决 `src/codegen/builtins/index.ts` 242 条 `TableModel` 差异（`BUN_AOT_LENIENT_MISSING=1`）、补齐 `AOTSchemaHash.h`（`--rust-out cfg.codegenDir`）、内联 `FfiSlice<T>` 并完成 `BunAOTCompile.cpp` + `BunAOTRuntime.cpp` + `BunCompiledEntryPoint.cpp` + 5 个真实 `AOTBuiltinTable*.cpp`（67,454L）的 `-Werror` + ASan 链接，`Bun__AOT__compile` 已真实进入 `build/debug/bun-debug`。
+- **关键坑点**：`scripts/glob-sources.ts` 自动扫描 `src/jsc/bindings/*.cpp`，需在 `bun.ts` 按 `BUN_ENABLE_AOT_CODEGEN` 门控并在 `unified.ts` 加入 `noUnify`；Release 版 WebKit `98ba5155` `libbmalloc.a` 需 `mi_on_thread_idle`；`src/bundler/options.cp:1365` 发现 `cpc` 对 `a + if (c) b else d + e` 的优先级偏差（需括号）。
+- **下一步**：把 `src/cli/build_command.cp:141` 接到真实 `Bun__AOT__compile` 端到端产出首个 AOT 可执行文件并跑通 `test/aot/` 冒烟！

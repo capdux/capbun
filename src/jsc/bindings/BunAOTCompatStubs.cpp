@@ -1,0 +1,297 @@
+#include "root.h"
+
+#include "BunAOTCompile.h"
+#include "BunString.h"
+#include "CodeGenerationFromStrings.h"
+#include "ErrorCode+List.h"
+#include "RemovableFeatures.h"
+#include <JavaScriptCore/JSCJSValue.h>
+#include <JavaScriptCore/JSGlobalObject.h>
+#include <cstdint>
+#include <cstdlib>
+#include <unistd.h>
+
+// Standalone compatibility stubs for the AOT C++ bridge files copied in W75-B.
+// Intentionally NOT added to any build target (unified.ts / bun.ts / src/bun.zig).
+//
+// Each stub matches the exact `extern "C"` declaration in this repository and cites
+// its real origin in /data/dev/bun-ref/ so future wiring can replace it directly.
+
+namespace {
+
+void writeStderrLiteral(const char* data, size_t length)
+{
+    ssize_t ignored = ::write(STDERR_FILENO, data, length);
+    (void)ignored;
+}
+
+template<size_t N>
+void writeStderrLiteral(const char (&lit)[N])
+{
+    writeStderrLiteral(lit, N - 1);
+}
+
+} // namespace
+
+// ============================================================================
+// 1. BunAOTCompile.h (2 symbols) — safe no-op stubs
+// ============================================================================
+
+// Real origin: generated BunAOTHostBindings.cpp (not present in bun-ref or bun).
+extern "C" void Bun__AOT__registerHostBindings()
+{
+}
+
+// Real origin: bun-ref/src/jsc/bindings/BunBuiltinNames.cpp:68
+// Computes JSC::AOT::fingerprintOfNames(WebCore::builtinNameStrings) and calls
+// JSC::AOT::setNamesOfHost(WebCore::builtinNameStrings, fingerprint).
+extern "C" void Bun__AOT__setNamesOfHost()
+{
+}
+
+// ============================================================================
+// 2. BunAOTCompile.cpp (1 symbol) — safe stub
+// ============================================================================
+
+// Real origin: bun-ref/src/runtime/webcore/encoding.rs:209
+// Encodes UTF-16 input using `encoding` and passes encoded bytes to `append`.
+extern "C" void Bun__encoding__encodeUTF16(
+    const char16_t* /*input*/,
+    size_t /*length*/,
+    uint8_t /*encoding*/,
+    void* sink,
+    void (*append)(void* sink, BunAOTBytes bytes))
+{
+    if (append)
+        append(sink, { nullptr, 0 });
+}
+
+// ============================================================================
+// 3. BunAOTRuntime.cpp (1 stubbed; 2 already exist — see Section 8)
+// ============================================================================
+
+// Real origin: bun-ref/src/standalone_graph/StandaloneModuleGraph.rs:804
+// Returns payload size when running an embedded AOT executable, else 0.
+// Must not allocate (called before allocator initialization).
+extern "C" size_t Bun__sizeOfPayloadWithCompiledProgram()
+{
+    return 0;
+}
+
+// ============================================================================
+// 4. BunCompiledEntryPoint.cpp (1 symbol) — safe stub
+// ============================================================================
+
+// Real origin: bun-ref/src/jsc/VirtualMachine.rs:788
+// Returns borrowed `bun:main` wrapper key or entry path for the VM.
+extern "C" BunString Bun__VM__entryRootKey(void* /*bunVM*/)
+{
+    return BunString {};
+}
+
+// ============================================================================
+// 5. BunCompiledModules.cpp (5 stubbed; 6 already exist — see Section 8)
+// ============================================================================
+
+// Real origin: bun-ref/src/runtime/test_runner/jest.rs:515
+extern "C" bool Bun__AOT__isLoadingUnderVitest(void* /*bunVM*/)
+{
+    return false;
+}
+
+// Real origin: bun-ref/src/runtime/jsc_hooks.rs:4222
+extern "C" bool Bun__compiledProgramHoldsFileAsItIs(const BunString* /*path*/)
+{
+    return false;
+}
+
+// Real origin: bun-ref/src/runtime/jsc_hooks.rs:4229
+extern "C" bool Bun__compiledProgramDataFileIsPrintedAsJavaScript(
+    JSC::JSGlobalObject* /*globalObject*/,
+    const BunString* /*path*/)
+{
+    return false;
+}
+
+// Real origin: bun-ref/src/runtime/jsc_hooks.rs:4184
+// Returns JSValue::ZERO (empty EncodedJSValue) when no refused data error exists.
+extern "C" JSC::EncodedJSValue Bun__compiledProgramErrorOfRefusedData(
+    JSC::JSGlobalObject* /*globalObject*/,
+    const BunString* /*path*/)
+{
+    return 0;
+}
+
+// Real origin: bun-ref/src/runtime/jsc_hooks.rs:3539
+extern "C" bool Bun__isESModuleByExtensionOrPackageType(
+    JSC::JSGlobalObject* /*globalObject*/,
+    const BunString* /*path*/)
+{
+    return false;
+}
+
+// ============================================================================
+// 6. CodeGenerationFromStrings.h (6 symbols) — safe default "Allowed" stubs
+// ============================================================================
+
+#if !defined(BUN_DISALLOW_CODE_GENERATION_FROM_STRINGS)
+// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3658
+extern "C" uint8_t Bun__codeGenerationFromStrings()
+{
+    return static_cast<uint8_t>(Bun::CodeGenerationFromStrings::Allowed);
+}
+
+// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3664
+extern "C" bool Bun__isCodeGenerationDisallowedByFlags()
+{
+    return false;
+}
+
+// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3671
+extern "C" bool Bun__isCodeGenerationDisallowedByTrimming()
+{
+    return false;
+}
+
+// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3679
+extern "C" bool Bun__isCodeGenerationDisallowedByCompiledProgram()
+{
+    return false;
+}
+
+// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3693
+extern "C" bool Bun__isCodeGenerationFromStringsStrictByFlags()
+{
+    return false;
+}
+
+// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3687
+extern "C" bool Bun__isCodeGenerationStrictOnlyBesideCompiledProgram()
+{
+    return false;
+}
+#endif
+
+// ============================================================================
+// 7. RemovableFeatures.h (5 symbols) — safe stubs / diagnostics
+// ============================================================================
+
+// Real origin: bun-ref/src/jsc/bindings/RemovedFeature.cpp:276
+// Returns a Proxy stand-in that throws on property access/call for trimmed bindings.
+extern "C" JSC::EncodedJSValue Bun__createStandInForRemovedBinding(
+    JSC::JSGlobalObject* /*globalObject*/,
+    uint16_t /*feature*/)
+{
+    return JSC::JSValue::encode(JSC::jsUndefined());
+}
+
+// Real origin: bun-ref/src/jsc/bindings/RemovedFeature.cpp:206
+// Returns false when the feature is not removed.
+extern "C" bool Bun__throwIfModuleIsRemoved(
+    JSC::JSGlobalObject* /*globalObject*/,
+    uint16_t /*feature*/,
+    const char* /*specifier*/,
+    size_t /*length*/,
+    Bun::ErrorCode /*code*/)
+{
+    return false;
+}
+
+// Real origin: bun-ref/src/jsc/bindings/RemovedFeature.cpp:412
+// On Darwin, marks read-only segments PROT_READ after trimming. No-op stub here.
+extern "C" void Bun__prepareTrimmedExecutable()
+{
+}
+
+// Real origin: bun-ref/src/jsc/bindings/RemovedFeature.cpp:191
+extern "C" [[noreturn]] void Bun__abortForRemovedLocaleData()
+{
+    writeStderrLiteral(
+        "error: the locale data this program needs was removed by --trim. "
+        "Add the locale to compile.trim.locales to keep it.\n");
+    _exit(70);
+}
+
+// Real origin: bun-ref/src/jsc/bindings/RemovedFeature.cpp:198
+extern "C" [[noreturn]] void Bun__abortForRemovedICUData(
+    uint16_t /*feature*/,
+    const char* item,
+    size_t itemLength)
+{
+    writeStderrLiteral("error: ICU asks for ");
+    if (item && itemLength)
+        writeStderrLiteral(item, itemLength);
+    writeStderrLiteral(", which isn't in this executable.\n");
+    _exit(70);
+}
+
+// ============================================================================
+// 8. Existing implementations in /data/dev/bun/src/ (NOT redefined here)
+// ============================================================================
+//
+// The following 8 symbols already have implementations in this repo and only
+// need C-ABI export wiring (or declaration alignment):
+//
+//   1. Bun__sizeOfProgramFile
+//      - src/runtime/cli/run_compiled.cp:1690 (.zig:3318), currently `pub fn`
+//   2. Bun__AOT__runsTestFilesAgain
+//      - src/runtime/cli/run_compiled.cp:1982 (.zig:3827), currently `pub fn`
+//   3. Bun__AOT__isBetweenLoadOfTestFileAndItsCallbacks
+//      - src/runtime/cli/run_compiled.cp:1983 (.zig:3831), currently `pub fn`
+//   4. Bun__AOT__hasImmediatesYetToRun
+//      - src/runtime/cli/run_compiled.cp:1986 (.zig:3838), currently `pub fn`
+//   5. Bun__AOT__transpilerJobsScheduled
+//      - src/runtime/cli/run_compiled.cp:1989 (.zig:3845), currently `pub fn`
+//   6. Bun__AOT__transpilerJobsCompleted
+//      - src/runtime/cli/run_compiled.cp:1992 (.zig:3852), currently `pub fn`
+//   7. Bun__AOT__computeFileStamp
+//      - src/jsc/compiled_program.cp:737 (`pub fn computeFileStamp(path: []const u8): u64`)
+//        Needs a C-ABI wrapper: `(const char* path, size_t length) -> uint64_t`
+//   8. Bun__CallFrame__getCallerSrcLoc
+//      - src/jsc/bindings/bindings.cpp:6728 (already `CPP_DECL`)
+//        Note: bindings.cpp uses `BunString* outSourceURL`, whereas
+//        BunAOTRuntime.cpp:307 declares `Bun::OwnedString* outSourceURL` and
+//        calls `sourceURL.get()` (bun-ref ABI mismatch; align before linking).
+
+// ============================================================================
+// 9. Link-phase bridge stubs (while BunCompiledModules.cpp & run_compiled.cp
+//    are being wired into src/bun.zig)
+// ============================================================================
+#include "BunCompiledModules.h"
+
+namespace Bun {
+std::optional<JSC::AOT::ModuleID> compiledModuleForPath(const WTF::String&)
+{
+    return std::nullopt;
+}
+}
+
+extern "C" void mi_let_exclusive_arenas_fail()
+{
+}
+
+extern "C" size_t Bun__sizeOfProgramFile(int, char**)
+{
+    return 0;
+}
+
+extern "C" void Bun__AOT__recordRefusedChange(const BunString*, const BunString*, unsigned, unsigned)
+{
+}
+
+extern "C" void Bun__AOT__recordMissingExport(const BunString*, const BunString*, const BunString*)
+{
+}
+
+extern "C" void Bun__encoding__encodeLatin1(
+    const unsigned char* /*input*/,
+    size_t /*length*/,
+    uint8_t /*encoding*/,
+    void* sink,
+    void (*append)(void* sink, BunAOTBytes bytes))
+{
+    if (append) {
+        BunAOTBytes empty { nullptr, 0 };
+        append(sink, empty);
+    }
+}

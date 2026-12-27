@@ -1362,9 +1362,9 @@ pub struct ESMConditions {
         let require_condition_map = ConditionsMap.init(allocator);
         let style_condition_map = ConditionsMap.init(allocator);
 
-        default_condition_amp.ensureTotalCapacity(defaults.len + 2 + if (allow_addons) 1 else 0 + conditions.len)?;
-        import_condition_map.ensureTotalCapacity(defaults.len + 2 + if (allow_addons) 1 else 0 + conditions.len)?;
-        require_condition_map.ensureTotalCapacity(defaults.len + 2 + if (allow_addons) 1 else 0 + conditions.len)?;
+        default_condition_amp.ensureTotalCapacity(defaults.len + 2 + (if (allow_addons) 1 else 0) + conditions.len)?;
+        import_condition_map.ensureTotalCapacity(defaults.len + 2 + (if (allow_addons) 1 else 0) + conditions.len)?;
+        require_condition_map.ensureTotalCapacity(defaults.len + 2 + (if (allow_addons) 1 else 0) + conditions.len)?;
         style_condition_map.ensureTotalCapacity(defaults.len + 2 + conditions.len)?;
 
         import_condition_map.putAssumeCapacity("import", undefined);
@@ -2161,6 +2161,7 @@ pub struct BundleOptions {
     debugger: bool = false,
 
     compile: bool = false,
+    aot: bool = false,
     compile_entry_point_name: []const u8 = "",
     compile_to_standalone_html: bool = false,
     metafile: bool = false,

@@ -1070,9 +1070,17 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                         }
 
                         const ping_data = _.ping_frame_bytes[6..][0..ping_len];
-                        _.dispatchData(ping_data, .Ping);
                         if (!_.close_sent) {
+                            let ping_copy: [125]u8 = undefined;
+                            if (ping_len > 0) {
+                                @memcpy(ping_copy[0..ping_len], ping_data);
+                            }
+                            // RFC 6455: send Pong before dispatching the ping event so a close()
+                            // inside the listener is not followed by a Pong.
                             * = _.sendPong(socket);
+                            _.dispatchData(ping_copy[0..ping_len], .Ping);
+                        } else {
+                            _.dispatchData(ping_data, .Ping);
                         }
 
                         receive_state = .need_header;

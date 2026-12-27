@@ -336,7 +336,9 @@ pub fn deinit(self: *Watcher, close_descriptors: bool) void {
                 const fds = self.watchlist.items(.fd);
                 for (cp_iter_slice(fds)) |fd| {
                     _ = &fd;
-                    _ = fd.close();
+                    if (fd.isValid()) {
+                        _ = fd.close();
+                    }
                 }
             }
             _ = self.watchlist.deinit(self.allocator);
@@ -375,7 +377,9 @@ self.watchloop_handle = null;
             const fds = self.watchlist.items(.fd);
             for (cp_iter_slice(fds)) |fd| {
                 _ = &fd;
-                _ = fd.close();
+                if (fd.isValid()) {
+                    _ = fd.close();
+                }
             }
         }
         _ = self.watchlist.deinit(self.allocator);

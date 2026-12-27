@@ -467,8 +467,7 @@ function getSimpleIdlType(type: TypeImpl): string | undefined {
 }
 
 type ExceptionContext =
-  | { type: "none" }
-  | { type: "argument"; argumentIndex: number; name: string; functionName: string };
+  { type: "none" } | { type: "argument"; argumentIndex: number; name: string; functionName: string };
 
 function emitConvertValue(
   storageLocation: string,
@@ -1159,7 +1158,7 @@ function emitCppVariationSelector(fn: Func, namespaceVar: string) {
 // BEGIN MAIN CODE GENERATION
 
 // Search for all .bind.ts files
-const unsortedFiles = readdirRecursiveWithExclusionsAndExtensionsSync(src, ["node_modules", ".git"], [".bind.ts"]);
+const unsortedFiles = readdirRecursiveWithExclusionsAndExtensionsSync(src, ["node_modules", ".git", "bindgen-schemas"], [".bind.ts"]);
 
 // Sort for deterministic output
 for (const fileName of [...unsortedFiles].sort()) {

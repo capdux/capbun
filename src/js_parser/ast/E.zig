@@ -818,8 +818,12 @@ pub fn concatAny(left: *const String, right: *const String, allocator: std.mem.A
                 result.prefer_template = (result.prefer_template or rhs_clone.prefer_template);
                 return result;
             }
-            const left_u16: []const u16 = (if (left.isUTF8()) bun.handleOom(strings.toUTF16AllocForReal(allocator, ((left.string(allocator)) catch unreachable), false, false)) else left.slice16());
-            const right_u16: []const u16 = (if (right.isUTF8()) bun.handleOom(strings.toUTF16AllocForReal(allocator, ((right.string(allocator)) catch unreachable), false, false)) else right.slice16());
+            var left_copy = left.*;
+            _ = &left_copy;
+            var right_copy = right.*;
+            _ = &right_copy;
+            const left_u16: []const u16 = (if (left_copy.isUTF8()) bun.handleOom(strings.toUTF16AllocForReal(allocator, left_copy.slice(allocator), false, false)) else left_copy.slice16());
+            const right_u16: []const u16 = (if (right_copy.isUTF8()) bun.handleOom(strings.toUTF16AllocForReal(allocator, right_copy.slice(allocator), false, false)) else right_copy.slice16());
             const concat_slices: [2][]const u16 = [2][]const u16{ left_u16, right_u16 };
             var result = String.init(bun.handleOom(std.mem.concat(allocator, u16, concat_slices[0..])));
             _ = &result;

@@ -2644,3 +2644,12 @@
 
 ### 2026-12-27 10:41 | Wave 73 Debug 验收完成（`PASS = 1,973`, 40.82% / 可执行 83.25%）
 - **验收**：`bun bd` 一次编过，收获 **+3 完整 PASS**（`css/is-selector-21169` 1/0、`esbuild/splitting` 29/0、`visible-shape-follows-node` 4/0），总通过数 **`PASS = 1,973 / 4,833`（40.82% / 可执行 83.25%）**，距 `2,000` 仅差 27 个。
+
+### 2026-12-27 10:49–11:59 | 用户问答、AOT Phase 2B 全面启动与服务器保护
+- **用户问答**：解释 `test/aot/*.test.ts`（.ts 测试）vs 上游 `src/aot/`（680 `.rs` / 320,466L）已 100% 迁为纯 CP（680 `.cp` / 341,958L）；解释 AOT 34 万行合理性及对 `cpc` 的压测与 5 项优化参考价值（建议稳定性优先，暂不打断 `cp_agy`）。
+- **事故与修复**：`run_release_sweep.py` 初版超时未回收子进程组导致负载飙高；用户清理后已改为 `start_new_session=True` + `os.killpg` + 临时文件输出 + 单路串行。
+- **用户指令**：`直接启动 AOT Phase 2B 正式接线构建（接通 BUN_ENABLE_AOT_CODEGEN=1 + src/aot/，解锁 1,837 个冻结的 test/aot/ 测试）`
+
+### 2026-12-27 12:06 | Wave 74–77 里程碑：`BUN_ENABLE_AOT_CODEGEN=1 bun bd` 链接成功 + `PASS = 1,975`
+- **AOT Phase 2B 重大突破**：`BUN_ENABLE_AOT_CODEGEN=1 bun bd -p 'Bun.version'` 输出 **`1.5.0-debug`（EXIT 0, 25s）**！真实 `AOTBuiltinTable*.cpp`（5 个，67,454L）+ `AOTSchemaHash.h` + `BunAOTCompile.cpp` + `BunAOTRuntime.cpp` + `BunCompiledEntryPoint.cpp` + `BunAOTCompatStubs.cpp` 全部 `-Werror` + ASan 编译链接通过；`nm` 确认 `Bun__AOT__compile`、`Bun__AOT__initializeOptions`、`Bun__AOT__resultSection`、`Bun__AOT__freeResult` 已进入 `bun-debug`。
+- **Wave 74 验收（+2 PASS）**：`import-custom-condition.test.ts`（12/0, Release 692ms）与 `websocket-close-code.test.ts`（79/0, Debug 7.90s）全部转绿，`PASS` 升至 **`1,975 / 4,833`（40.86% / 可执行 83.33%）**，`FAIL` 降至 **`242`**。

@@ -58,6 +58,7 @@ pub const BundlerOptions_ = struct {
     env_prefix: []const u8 = "",
     elide_lines: ?usize = null,
     compile: bool = false,
+    aot: bool = false,
     compile_target: CompileTarget = .{},
     compile_exec_argv: ?[]const u8 = null,
     compile_autoload_dotenv: bool = true,

@@ -3771,14 +3771,20 @@ pub struct BundleV2 {
                     if (loader == .html && entry.kind == .asset) {
                         // Overload `path.text` to point to the final URL
                         // This information cannot be queried while printing because a lock wouldn't get held.
-                        const hash = dev_server.assets.getHash(path.text) ?? @panic("cached asset not found");
-                        import_record.path.text = path.text;
-                        import_record.path.namespace = "file";
-                        import_record.path.pretty = std.fmt.allocPrint(_.allocator(), bun.bake.DevServer.asset_prefix ++ "/{s}{s}", [ 
-                            &std.fmt.bytesToHex(std.mem.asBytes(&hash), .lower),
-                            std.fs.path.extension(path.text),
-                        ]) catch oom_err => bun.handleOom(oom_err);
-                        import_record.path.is_disabled = false;
+                        if (hash := dev_server.assets.getHash(path.text)) {
+                            import_record.path.text = path.text;
+                            import_record.path.namespace = "file";
+                            import_record.path.pretty = std.fmt.allocPrint(_.allocator(), bun.bake.DevServer.asset_prefix ++ "/{s}{s}", [ 
+                                &std.fmt.bytesToHex(std.mem.asBytes(&hash), .lower),
+                                std.fs.path.extension(path.text),
+                            ]) catch oom_err => bun.handleOom(oom_err);
+                            import_record.path.is_disabled = false;
+                        } else {
+                            import_record.path.text = path.text;
+                            import_record.path.pretty = rel;
+                            import_record.path = bun.handleOom(_.pathWithPrettyInitialized(path.*, target));
+                            import_record.path.is_disabled = true;
+                        }
                     } else {
                         import_record.path.text = path.text;
                         import_record.path.pretty = rel;

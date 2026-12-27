@@ -57,6 +57,11 @@ const noUnify: readonly string[] = [
   "src/jsc/bindings/JSBuffer.cpp",
   "src/jsc/bindings/napi.cpp",
   "src/jsc/bindings/RemovedFeature.cpp",
+  "src/jsc/bindings/BunAOTCompile.cpp",
+  "src/jsc/bindings/BunAOTRuntime.cpp",
+  "src/jsc/bindings/BunCompiledEntryPoint.cpp",
+  "src/jsc/bindings/BunCompiledModules.cpp",
+  "src/jsc/bindings/BunAOTCompatStubs.cpp",
   "src/jsc/bindings/webcore/SerializedScriptValue.cpp",
   "src/jsc/bindings/webcore/HTTPParsers.cpp",
 

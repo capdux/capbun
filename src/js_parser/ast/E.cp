@@ -949,14 +949,16 @@ pub struct String {
             result.prefer_template = result.prefer_template || rhs_clone.prefer_template;
             return result;
         }
-        const left_u16: []const u16 = if (left.isUTF8())
-            bun.handleOom(strings.toUTF16AllocForReal(allocator, left.string(allocator) catch unreachable, false, false))
+        let left_copy = left.*;
+        let right_copy = right.*;
+        const left_u16: []const u16 = if (left_copy.isUTF8())
+            bun.handleOom(strings.toUTF16AllocForReal(allocator, left_copy.slice(allocator), false, false))
         else
-            left.slice16();
-        const right_u16: []const u16 = if (right.isUTF8())
-            bun.handleOom(strings.toUTF16AllocForReal(allocator, right.string(allocator) catch unreachable, false, false))
+            left_copy.slice16();
+        const right_u16: []const u16 = if (right_copy.isUTF8())
+            bun.handleOom(strings.toUTF16AllocForReal(allocator, right_copy.slice(allocator), false, false))
         else
-            right.slice16();
+            right_copy.slice16();
         const concat_slices: [2][]const u16 = [left_u16, right_u16];
         let result = String.init(bun.handleOom(std.mem.concat(allocator, u16, concat_slices[0..])));
         result.prefer_template = left.prefer_template || right.prefer_template;
