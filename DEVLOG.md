@@ -3172,3 +3172,6 @@
 ## Wave 131 — AOT Crash Elimination
 - Eliminated both systemic crashes surfaced in Wave 130: (1) `Parser.Options.init` left `macro_context = undefined` causing SIGILL on `P.processImportStatement`; (2) `filterLenientDeclarations()` shrank `builtinTableNamedBuiltins[]` from 1243 to 1241 causing out-of-bounds read on `Builtins::UndeclaredNativeCode(1242)` (`exitCode=134`).
 - `test/aot/resolver/exports-conditions.test.ts` immediately jumped to **8p/1f** (14s), confirming `describeCodeGraph()` is nearly 100% aligned for the entire 81-suite `test/aot/resolver/` family.
+
+## Wave 132 — `test/aot/resolver/` & `loader/` Harvest
+- Full sequential scan of 26 `resolver/` & `loader/` suites yielded 6 immediate PASSes (`PASS = 2,045`) + 10 near-PASS suites (`1 <= fail <= 2`, including `exports-conditions` 8p/1f, `self-reference-and-node-path` 7p/1f, `tsconfig-paths` 8p/2f) with 0 crashes.

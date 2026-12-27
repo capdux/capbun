@@ -4116,3 +4116,6 @@
 - `src/runtime/code_resolver_testing.{cp,zig}`, `src/runtime/checker_queries_testing.{cp,zig}`: Added `ast.ASTMemoryAllocator` scope + `vm.transpiler.macro_context` initialization (eliminating `reached unreachable code` SIGILL on first `import`) and normalized builtin `package.json` `#imports` to `builtin:<name>`. `test/aot/resolver/exports-conditions.test.ts` jumped to 8p/1f.
 - `src/codegen/builtins/index.ts`: Preserved `HostRole` entries under `BUN_AOT_LENIENT_MISSING=1` via `%UndeclaredNativeCode%` stand-in, keeping `builtinTableNamedBuiltins[]` at exact 1243 entries and eliminating `UndeclaredNativeCode(1242)` out-of-bounds SIGABRT (`exitCode=134`).
 - `src/aot/emit/ast_lower.{cp,zig}`: Added `Index(1)` & `CanonicalNumericString(2)` to `classifyNameClass()`, and restricted `emitGlobalThis()` caching to entry block `cur_block == 0` (fixing SSA dominance `kind=59`).
+
+### Wave 132 — `test/aot/resolver/` Harvest (+6 PASS, `PASS = 2,045`)
+- `test/stats.db`: Recorded 6 newly passing `test/aot/resolver/` suites (`exports-patterns`, `extension-order`, `file-name-case`, `main-fields`, `malformed-manifests`, `symlinks`).

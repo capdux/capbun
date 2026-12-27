@@ -2866,3 +2866,5 @@
   - `src/runtime/code_resolver_testing.{cp,zig}` & `src/runtime/checker_queries_testing.{cp,zig}`：补齐 `ASTMemoryAllocator` 作用域与 `vm.transpiler.macro_context` 初始化，彻底消除 `js_parser.Parser` SIGILL panic，并对齐 `package.json` `imports` 内置模块归一化（`exports-conditions.test.ts` 跃升至 **8p/1f**，`package-imports`/`failed-imports` 全零崩溃）；
   - `src/codegen/builtins/index.ts`：在 `BUN_AOT_LENIENT_MISSING=1` 下保留 `HostRole` 占位使 `builtinTableNamedBuiltins[]` 精确保持 1243 项，彻底根除 `UndeclaredNativeCode(1242)` 越界 SIGABRT（`exitCode=134`）；
   - `src/aot/emit/ast_lower.{cp,zig}`：补齐 `classifyNameClass()` 的 `Index(1)`/`CanonicalNumericString(2)`，并限定 `emitGlobalThis()` 仅在入口块 `cur_block == 0` 缓存以消除 `kind=59` SSA 支配错误。
+
+- **[2026-12-27] Wave 132 `test/aot/resolver/` 收割提交（+6 真实 PASS，PASS=2,045 / 4,833）**：全量串行探测 `test/aot/resolver/` 与 `test/aot/loader/`（26 文件），收割 **+6 个 FULL PASS**（`exports-patterns`/`extension-order`/`file-name-case`/`main-fields`/`malformed-manifests`/`symlinks`，共 24 断言全绿），另有 10 个 Near-PASS（`fail<=2`）已派发 `W133 Polish CodeResolver Near-PASS` 定点收尾。`FROZEN_WEBKIT` 降至 1,803（`test/aot/` 累计解冻 34 个 PASS）。
