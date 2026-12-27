@@ -4178,3 +4178,6 @@
 ### Wave 141 — Runtime Fixes (`ZigGlobalObject` duplicate `JSFileSink` + `process.stdout/stderr._handle`)
 - `src/jsc/bindings/ZigGlobalObject.cpp`: Removed duplicate `m_JSFileSinkClassStructure.initLater` registration (`fetch-preconnect` 21p/1f, `serve-epoll-add-fail` 7p/1f).
 - `src/js/builtins/ProcessObjectInternals.ts`, `src/jsc/bindings/BunProcess.cpp`: Attached `_handle` (`fd`, `ref`, `unref`, `hasRef`, `setBlocking`) on TTY/pipe/socket stdio write streams with `handleVal && handleVal.isObject()` guard (`process-stdio.test.ts` 54p/2f, 109 skip).
+
+### Wave 141 — `test/aot/` Harvest Batch 11 (+30 PASS, `PASS = 2,210` — Crossed 2,200!)
+- `test/stats.db`: Recorded 30 newly passing standalone `test/aot/` suites (pushing total `PASS` past 2,200 to `2,210 / 4,833` = 45.73%, `FROZEN_WEBKIT` to `1,639`, and total `test/aot/` PASSes to 198).

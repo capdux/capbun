@@ -3226,3 +3226,6 @@
 
 ## Wave 141 — Runtime Fixes (`JSFileSink` duplicate init + `stdio._handle`)
 - Removed duplicate `m_JSFileSinkClassStructure.initLater` in `ZigGlobalObject.cpp` and added `process.stdout`/`stderr._handle` (`setBlocking` via `fcntl(O_NONBLOCK)`, guarded against empty `JSValue()` from `getIfPropertyExists`).
+
+## Wave 141 — `test/aot/` Harvest Batch 11 (+30 PASS, `PASS = 2,210` / 45.73%)
+- Sequential 100-file `<6KB` `test/aot/` probe yielded 30 real PASSes (`PASS = 2,210 / 4,833` = 45.73%, `FROZEN_WEBKIT = 1,639`, 198 total `test/aot/` PASSes harvested, 0 crashes).
