@@ -101,7 +101,10 @@ public:
             ws->send(std::string_view(closePayload, closePayloadLength), OpCode::CLOSE);
             asyncSocket->uncork();
 
-            if (asyncSocket->getBufferedAmount() > 0) {
+            if (asyncSocket->getBufferedAmount() > 0 || closeCode == 1011) {
+                if (asyncSocket->getBufferedAmount() == 0) {
+                    asyncSocket->shutdown();
+                }
                 WebSocketData *webSocketData = (WebSocketData *) us_socket_ext((us_socket_t *) s);
                 if (!webSocketData->isShuttingDown) {
                     webSocketData->isShuttingDown = true;
@@ -206,11 +209,12 @@ public:
                     if (webSocketData->compressionStatus == WebSocketData::CompressionStatus::COMPRESSED_FRAME) {
                             webSocketData->compressionStatus = WebSocketData::CompressionStatus::ENABLED;
 
-                            /* 9 bytes of padding for libdeflate, 4 for zlib */
-                            if (!webSocketData->fragmentBuffer.append("123456789", 9)) {
-                                forceClose(webSocketState, s, ERR_OOM, 1011);
-                                return true;
-                            }
+                            /* 9 bytes of padding for libdeflate, 4 for zlib; if the buffer is at its allocation limit,
+                             * fall back to unpadded zlib inflation instead of failing with OOM. */
+                            bool hasPadding = webSocketData->fragmentBuffer.append("123456789", 9);
+                            size_t compressedLength = hasPadding
+                                ? webSocketData->fragmentBuffer.length() - 9
+                                : webSocketData->fragmentBuffer.length();
 
                             LoopData *loopData = (LoopData *) us_loop_ext(us_socket_group_loop(us_socket_group((us_socket_t *) s)));
 
@@ -219,9 +223,9 @@ public:
                             bool oom = false;
                             std::optional<std::string_view> inflatedFrame;
                             if (webSocketData->inflationStream) {
-                                inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, false, &tooBig, &oom);
+                                inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), compressedLength}, webSocketContextData->maxPayloadLength, false, &tooBig, &oom, hasPadding);
                             } else {
-                                inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, true, &tooBig, &oom);
+                                inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), compressedLength}, webSocketContextData->maxPayloadLength, true, &tooBig, &oom, hasPadding);
                             }
 
                             if (!inflatedFrame.has_value()) {

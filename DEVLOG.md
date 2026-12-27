@@ -3111,3 +3111,6 @@
 
 ### Wave 112 (2026-12-27): 🎉 完整 `src/aot/` 管线正式并入全量构建（`wire=1976B image=524288B`）
 - **关键修复**：`src/aot/ir/keys.cp` 修正 4 个 `sema/*` 路径（`check/aot/queries.cp`、`bind/runtime.cp`、`check/aot/class_shape.cp`），`spans.cp` 改引 `program/code_file.cp`；`build_command.cp` 切回 `aot_compile.emitProgramFromEntry` 后全量 `bun bd build --compile --aot` 一次通过（EXIT 0，ASan 干净，`image=524288B`）。
+
+### Wave 114 (2026-12-27): WebSocket 1011/Deflate 107/0 全绿 & AOT 可执行文件落盘
+- **关键修复**：`WebSocketContext.h` 让 `closeCode == 1011` 走优雅 `shutdown()`（发 `close_notify` + `SHUT_WR` FIN 避免 6 MiB 未读数据触发 TCP RST）；`PerMessageDeflate.h` 新增 `hasPadding=false` 分支，在 4 MiB 上限处安全走 zlib 分段喂入 4B tail（`websocket-server-fail-close-codes.test.ts` 107/0）；`src/aot/embed.cp`（`bun.StandaloneModuleGraph.CompileTarget`）将 64 KiB 对齐 AOT 镜像嵌入 `--outfile` 并输出 `payload=524352B` 的 ELF 64-bit 可执行文件。

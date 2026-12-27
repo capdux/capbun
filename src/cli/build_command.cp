@@ -191,13 +191,9 @@ pub struct BuildCommand {
                     const loc_pos = std.mem.readInt(u32, err_bytes[off + 32 ..][0..4], .little);
                     const msg_off = std.mem.readInt(u32, err_bytes[off + 36 ..][0..4], .little);
                     const msg_len = std.mem.readInt(u32, err_bytes[off + 40 ..][0..4], .little);
-                    const msg_start = @as(usize, msg_off);
-                    const msg_end = msg_start +| @as(usize, msg_len);
-                    const msg_text = if (msg_end <= text_bytes.len) text_bytes[msg_start..msg_end] else "";
-                    Output.prettyErrorln(
-                        "aot internal_err[{d}]: kind={d} fn={d} blk={d} val={d} layout={d} limit={d} count={d} loc=({d},{d}) msg=\"{s}\"",
-                        .{ rec_idx, kind, func_id, blk_id, val_id, layout_id, limit_id, count, loc_mod, loc_pos, msg_text },
-                    );
+                    const msg_end = @as(usize, msg_off) +| @as(usize, msg_len);
+                    const msg_text = if (msg_end <= text_bytes.len) text_bytes[@as(usize, msg_off)..msg_end] else "";
+                    Output.prettyErrorln("aot internal_err[{d}]: kind={d} fn={d} blk={d} val={d} layout={d} limit={d} count={d} loc=({d},{d}) msg=\"{s}\"", .{ rec_idx, kind, func_id, blk_id, val_id, layout_id, limit_id, count, loc_mod, loc_pos, msg_text });
                     rec_idx += 1;
                 }
                 if (err_bytes.len > 0) {
@@ -212,18 +208,18 @@ pub struct BuildCommand {
                         hex_buf[i * 2 + 1] = hex_chars[b & 0x0F];
                         asc_buf[i] = if (b >= 32 && b < 127) b else '.';
                     }
-                    Output.prettyErrorln(
-                        "aot internal_errs hex[{d}]: {s} | ascii: {s}",
-                        .{ dump_len, hex_buf[0 .. dump_len * 2], asc_buf[0..dump_len] },
-                    );
+                    Output.prettyErrorln("aot internal_errs hex[{d}]: {s} | ascii: {s}", .{ dump_len, hex_buf[0 .. dump_len * 2], asc_buf[0..dump_len] });
                 }
-                if (text_bytes.len > 0) {
-                    const tlen = @min(text_bytes.len, @as(usize, 512));
-                    Output.prettyErrorln("aot text[{d}]: {s}", .{ tlen, text_bytes[0..tlen] });
+                if (text_bytes.len > 0) Output.prettyErrorln("aot text[{d}]: {s}", .{ @min(text_bytes.len, @as(usize, 512)), text_bytes[0..@min(text_bytes.len, @as(usize, 512))] });
+            }
+            let embed_ok = true;
+            if (err_bytes.len == 0) {
+                if (img := res.image()) {
+                    if (img.len > 0) embed_ok = aot_embed.embedIntoExecutable(ctx.allocator, img, outfile, entry_path, ctx.bundler_options.windows, compile_target);
                 }
             }
             res.~init();
-            Global.exit(0);
+            Global.exit(if (embed_ok) 0 else 1);
             return;
         }
 
@@ -952,6 +948,7 @@ type string = []const u8;
 import MetafileBuilder from "../bundler/linker_context/MetafileBuilder.zig";
 import aot_engine from "../aot/engine.cp";
 import aot_compile from "../aot/compile.cp";
+import aot_embed from "../aot/embed.cp";
 import fs from "../resolver/fs.zig";
 import options from "../bundler/options.zig";
 import resolve_path from "../paths/resolve_path.zig";

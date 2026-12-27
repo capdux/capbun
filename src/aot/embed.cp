@@ -1,0 +1,160 @@
+import bun from "bun";
+const Output = bun.Output;
+const Environment = bun.Environment;
+const Syscall = bun.sys;
+const StandaloneOffsets = bun.standalone_module_graph_mod.StandaloneOffsets;
+
+pub const AOT_IMAGE_ALIGN: usize = 64 * 1024;
+const TRAILER = "\n---- Bun! ----\n";
+
+/// Mirror of `bun.standalone_graph.compiled_program.CompiledProgramRecord` (16B).
+@c pub struct AotProgramRecord {
+    image_offset: u32,
+    image_length: u32,
+    entry_point_count: u32,
+    flags: u32,
+}
+
+@assertLayout(AotProgramRecord, 16);
+
+struct CondCloseFdGuard {
+    fd: *bun.FD,
+    ~init() {
+        if (_.fd.* != bun.invalid_fd) {
+            _.fd.close();
+        }
+    }
+}
+
+fn alignUp(value: usize, alignment: usize): usize {
+    const rem = value % alignment;
+    if (rem == 0) return value;
+    return value + (alignment - rem);
+}
+
+/// Serialize a 64 KiB-aligned standalone payload containing:
+///   [AOT image bytes] [zero pad to 64 KiB] [AotProgramRecord (16B)] [StandaloneOffsets] [trailer]
+pub fn buildPayload(allocator: std.mem.Allocator, image: []const u8): ([]u8)! {
+    const padded_image_len = alignUp(image.len, AOT_IMAGE_ALIGN);
+    const record_size = @sizeOf(AotProgramRecord);
+    const offsets_size = @sizeOf(StandaloneOffsets);
+    const byte_count = padded_image_len + record_size;
+    const total_len = byte_count + offsets_size + TRAILER.len;
+
+    const buf = allocator.alloc(u8, total_len)?;
+    @memset(buf, 0);
+    @memcpy(buf[0..image.len], image);
+
+    const rec = AotProgramRecord{
+        image_offset: 0,
+        image_length: @intCast(image.len),
+        entry_point_count: 0,
+        flags: 0,
+    };
+    const rec_bytes = std.mem.asBytes(&rec);
+    @memcpy(buf[padded_image_len .. padded_image_len + record_size], rec_bytes);
+
+    const offsets = StandaloneOffsets{
+        byte_count: byte_count,
+        modules_ptr: {},
+        entry_point_id: 0,
+        compile_exec_argv_ptr: {},
+        flags: {},
+    };
+    const off_bytes = std.mem.asBytes(&offsets);
+    @memcpy(buf[byte_count .. byte_count + offsets_size], off_bytes);
+    @memcpy(buf[byte_count + offsets_size .. total_len], TRAILER);
+
+    return buf;
+}
+
+fn resolveOutfile(raw_outfile: []const u8, entry_path: []const u8): []const u8 {
+    if (raw_outfile.len > 0) return raw_outfile;
+    const base = std.fs.path.basename(entry_path);
+    const ext = std.fs.path.extension(base);
+    const stem = if (ext.len > 0) base[0 .. base.len - ext.len] else base;
+    if (stem.len == 0) return "aot-out";
+    return stem;
+}
+
+/// Embed the compiled AOT image into a standalone executable at `raw_outfile`.
+/// Returns `true` on success, `false` after printing an error on failure.
+pub fn embedIntoExecutable(
+    allocator: std.mem.Allocator,
+    image: []const u8,
+    raw_outfile: []const u8,
+    entry_path: []const u8,
+    windows_options: bun.options.WindowsOptions,
+    target: *const bun.StandaloneModuleGraph.CompileTarget,
+): bool {
+    if (image.len == 0 || image.len > std.math.maxInt(u32)) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> invalid AOT image size: {d}", .{image.len});
+        return false;
+    }
+
+    const outfile = resolveOutfile(raw_outfile, entry_path);
+    const payload = buildPayload(allocator, image) catch e => {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to build AOT payload: {s}", .{@errorName(e)});
+        return false;
+    };
+    defer allocator.free(payload);
+
+    const self_exe = bun.selfExePath() catch e => {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{@errorName(e)});
+        return false;
+    };
+
+    let fd = bun.StandaloneModuleGraph.inject(payload, self_exe, windows_options, target);
+    const _guard_fd = CondCloseFdGuard{ fd: &fd };
+    if (fd == bun.invalid_fd) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to inject AOT image into executable", {});
+        return false;
+    }
+
+    if (comptime Environment.isPosix) {
+        * = Syscall.fchmod(fd, 0o755);
+    }
+
+    let tmp_buf: bun.PathBuffer = undefined;
+    const temp_location = bun.getFdPath(fd, &tmp_buf) catch e => {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to get temp file path: {s}", .{@errorName(e)});
+        return false;
+    };
+    const temp_posix = std.posix.toPosixPath(temp_location) catch e => {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> temp path too long: {s}", .{@errorName(e)});
+        return false;
+    };
+
+    const dir_name = std.fs.path.dirname(outfile);
+    const dest_dir = if (d := dir_name)
+        std.fs.cwd().makeOpenPath(d, {}) catch e => {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to open output directory {s}: {s}", .{ d, @errorName(e) });
+            * = Syscall.unlink(&temp_posix);
+            return false;
+        }
+    else
+        std.fs.cwd();
+
+    const outfile_base = std.fs.path.basename(outfile);
+    const outfile_posix = std.posix.toPosixPath(outfile_base) catch e => {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> outfile name too long: {s}", .{@errorName(e)});
+        * = Syscall.unlink(&temp_posix);
+        return false;
+    };
+
+    Syscall.moveFileZWithHandle(
+        fd,
+        bun.FD.cwd(),
+        bun.sliceTo(&temp_posix, 0),
+        bun.FD.fromStdDir(dest_dir),
+        bun.sliceTo(&outfile_posix, 0),
+    ) catch e => {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write AOT executable {s}: {s}", .{ outfile, @errorName(e) });
+        * = Syscall.unlink(&temp_posix);
+        return false;
+    };
+
+    fd = bun.invalid_fd;
+    Output.prettyErrorln("aot executable written: {s} (image={d}B payload={d}B)", .{ outfile, image.len, payload.len });
+    return true;
+}

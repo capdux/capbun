@@ -146,7 +146,7 @@ struct FallibleBuffer {
 #if defined(UWS_NO_ZLIB) || defined(UWS_MOCK_ZLIB)
 struct ZlibContext {};
 struct InflationStream {
-    std::optional<std::string_view> inflate(ZlibContext * /*zlibContext*/, std::string_view compressed, size_t maxPayloadLength, bool /*reset*/, bool * /*tooBig*/ = nullptr, bool * /*oom*/ = nullptr) {
+    std::optional<std::string_view> inflate(ZlibContext * /*zlibContext*/, std::string_view compressed, size_t maxPayloadLength, bool /*reset*/, bool * /*tooBig*/ = nullptr, bool * /*oom*/ = nullptr, bool /*hasPadding*/ = true) {
         return compressed.substr(0, std::min(maxPayloadLength, compressed.length()));
     }
     InflationStream(CompressOptions /*compressOptions*/) {
@@ -290,13 +290,13 @@ struct InflationStream {
     }
 
     /* Zero length inflates are possible and valid */
-    std::optional<std::string_view> inflate(ZlibContext *zlibContext, std::string_view compressed, size_t maxPayloadLength, bool reset, bool *tooBig = nullptr, bool *oom = nullptr) {
+    std::optional<std::string_view> inflate(ZlibContext *zlibContext, std::string_view compressed, size_t maxPayloadLength, bool reset, bool *tooBig = nullptr, bool *oom = nullptr, bool hasPadding = true) {
 
 #ifdef UWS_USE_LIBDEFLATE
         /* The libdeflate fast path is stateless: it cannot resolve back-references into a
          * previous message's sliding window, and whatever it inflates never reaches the zlib
          * stream's window. Both are only correct without context takeover, i.e. when reset is set. */
-        if (reset) {
+        if (reset && hasPadding) {
             /* Try fast path first */
             size_t written = 0;
 
@@ -318,15 +318,18 @@ struct InflationStream {
         }
 #endif
 
-        /* Save off the bytes we're about to overwrite */
-        char* tailLocation = (char*)compressed.data() + compressed.length();
-        char preTailBytes[4];
-        memcpy(preTailBytes, tailLocation, 4);
-
-        /* Append tail to chunk */
         unsigned char tail[4] = {0x00, 0x00, 0xff, 0xff};
-        memcpy(tailLocation, tail, 4);
-        compressed = {compressed.data(), compressed.length() + 4};
+        char *tailLocation = nullptr;
+        char preTailBytes[4];
+        if (hasPadding) {
+            /* Save off the bytes we're about to overwrite */
+            tailLocation = (char *) compressed.data() + compressed.length();
+            memcpy(preTailBytes, tailLocation, 4);
+
+            /* Append tail to chunk */
+            memcpy(tailLocation, tail, 4);
+            compressed = {compressed.data(), compressed.length() + 4};
+        }
 
         /* We clear this one here, could be done better */
         zlibContext->dynamicInflationBuffer.clear();
@@ -336,11 +339,23 @@ struct InflationStream {
 
         int err;
         bool allocFailed = false;
+        bool fedTail = hasPadding;
+        bool resetOut = true;
         do {
-            inflationStream.next_out = (Bytef *) zlibContext->inflationBuffer;
-            inflationStream.avail_out = LARGE_BUFFER_SIZE;
+            if (resetOut) {
+                inflationStream.next_out = (Bytef *) zlibContext->inflationBuffer;
+                inflationStream.avail_out = LARGE_BUFFER_SIZE;
+            }
+            resetOut = true;
 
             err = ::inflate(&inflationStream, Z_SYNC_FLUSH);
+            if ((err == Z_OK || err == Z_BUF_ERROR) && !fedTail && inflationStream.avail_in == 0 && inflationStream.avail_out > 0) {
+                fedTail = true;
+                inflationStream.next_in = tail;
+                inflationStream.avail_in = sizeof(tail);
+                resetOut = false;
+                continue;
+            }
             if ((err == Z_OK || err == Z_STREAM_END) && inflationStream.avail_out) {
                 break;
             }
@@ -349,16 +364,22 @@ struct InflationStream {
                 allocFailed = true;
                 break;
             }
+            if (!fedTail && inflationStream.avail_in == 0 && err != Z_STREAM_END) {
+                fedTail = true;
+                inflationStream.next_in = tail;
+                inflationStream.avail_in = sizeof(tail);
+            }
 
-
-        } while (inflationStream.avail_out == 0 && zlibContext->dynamicInflationBuffer.length() <= maxPayloadLength);
+        } while (!resetOut || (inflationStream.avail_out == 0 && zlibContext->dynamicInflationBuffer.length() <= maxPayloadLength));
 
         if (reset || err == Z_STREAM_END) {
             inflateReset(&inflationStream);
         }
 
         /* Restore the bytes we used for the tail */
-        memcpy(tailLocation, preTailBytes, 4);
+        if (hasPadding) {
+            memcpy(tailLocation, preTailBytes, 4);
+        }
 
         if (allocFailed) {
             if (oom) *oom = true;

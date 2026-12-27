@@ -113,6 +113,7 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 pub const MetafileBuilder = @import("../bundler/linker_context/MetafileBuilder.zig");
 pub const aot_engine = @import("../aot/engine.zig");
 pub const aot_compile = @import("../aot/compile.zig");
+pub const aot_embed = @import("../aot/embed.zig");
 pub const fs = @import("../resolver/fs.zig");
 pub const options = @import("../bundler/options.zig");
 pub const resolve_path = @import("../paths/resolve_path.zig");
@@ -320,9 +321,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         const loc_pos = std.mem.readInt(u32, err_bytes[(off + 32)..][0..4], .little);
                         const msg_off = std.mem.readInt(u32, err_bytes[(off + 36)..][0..4], .little);
                         const msg_len = std.mem.readInt(u32, err_bytes[(off + 40)..][0..4], .little);
-                        const msg_start = (if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off));
-                        const msg_end = (msg_start +| (if (comptime @typeInfo(@TypeOf(msg_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_len)) else if (comptime @typeInfo(@TypeOf(msg_len)) == .pointer and @typeInfo(@TypeOf(msg_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_len)) else cp_cast_int(usize, msg_len)));
-                        const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[msg_start..msg_end] else "");
+                        const msg_end = ((if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off)) +| (if (comptime @typeInfo(@TypeOf(msg_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_len)) else if (comptime @typeInfo(@TypeOf(msg_len)) == .pointer and @typeInfo(@TypeOf(msg_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_len)) else cp_cast_int(usize, msg_len)));
+                        const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[(if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off))..msg_end] else "");
                         _ = Output.prettyErrorln("aot internal_err[{d}]: kind={d} fn={d} blk={d} val={d} layout={d} limit={d} count={d} loc=({d},{d}) msg=\"{s}\"", .{ rec_idx, kind, func_id, blk_id, val_id, layout_id, limit_id, count, loc_mod, loc_pos, msg_text });
                         rec_idx = (rec_idx + 1);
                     }
@@ -344,12 +344,21 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         _ = Output.prettyErrorln("aot internal_errs hex[{d}]: {s} | ascii: {s}", .{ dump_len, hex_buf[0..(dump_len * 2)], asc_buf[0..dump_len] });
                     }
                     if ((text_bytes.len > 0)) {
-                        const tlen = @min(text_bytes.len, (if (comptime @typeInfo(@TypeOf(512)) == .@"enum") cp_cast_int(usize, @intFromEnum(512)) else if (comptime @typeInfo(@TypeOf(512)) == .pointer and @typeInfo(@TypeOf(512)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(512)) else cp_cast_int(usize, 512)));
-                        _ = Output.prettyErrorln("aot text[{d}]: {s}", .{ tlen, text_bytes[0..tlen] });
+                        _ = Output.prettyErrorln("aot text[{d}]: {s}", .{ @min(text_bytes.len, (if (comptime @typeInfo(@TypeOf(512)) == .@"enum") cp_cast_int(usize, @intFromEnum(512)) else if (comptime @typeInfo(@TypeOf(512)) == .pointer and @typeInfo(@TypeOf(512)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(512)) else cp_cast_int(usize, 512))), text_bytes[0..@min(text_bytes.len, (if (comptime @typeInfo(@TypeOf(512)) == .@"enum") cp_cast_int(usize, @intFromEnum(512)) else if (comptime @typeInfo(@TypeOf(512)) == .pointer and @typeInfo(@TypeOf(512)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(512)) else cp_cast_int(usize, 512)))] });
+                    }
+                }
+                var embed_ok = true;
+                _ = &embed_ok;
+                if ((err_bytes.len == 0)) {
+                    if (res.image()) |img| {
+                        _ = &img;
+                        if ((img.len > 0)) {
+                            embed_ok = aot_embed.embedIntoExecutable(ctx.allocator, img, outfile, entry_path, ctx.bundler_options.windows, compile_target);
+                        }
                     }
                 }
                 _ = res.__cp_deinit();
-                _ = Global.exit(0);
+                _ = Global.exit((if (embed_ok) 0 else 1));
                 return;
             }
             if (ctx.bundler_options.compile) {

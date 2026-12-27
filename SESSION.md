@@ -2775,3 +2775,9 @@
 - **AOT 全量接线验证**：修复 `src/aot/ir/keys.cp` 与 `src/aot/diagnostics/spans.cp` 全部 `src/sema/*` 导入路径，`build_command.cp` 正式切回 `aot_compile.emitProgramFromEntry`；`BUN_ENABLE_AOT_CODEGEN=1 bun bd build --compile --aot /data/bun-tmp/aot_hello.ts --outfile /data/bun-tmp/aot_hello_bin` 输出 **`aot round-trip ok: wire=1976B image=524288B user_diags=0B internal_errs=0B text=0B`**（EXIT 0，ASan 干净）！
 - **+1 完整 PASS**：`test/js/bun/jsc/arguments-of-tail-calls.test.ts`（**8 pass, 0 fail, 16 expect()**, 6.45s）。
 - **归因记录**：`compile-interrupted.test.ts`（2p/1s/5f，缺 temp 文件放 `out/` 与 SIGINT 清理）；`png-rules-image.test.ts`（24p/5f，依赖 Bun 1.5 纯 Rust/Highway PNG 解码器而非 `libspng`）。
+
+### 2026-12-27 16:14 | 🎉 Wave 114 双重大满贯：`websocket-server-fail-close-codes` 107/0 全绿（`PASS = 2,008 / 4,833`, `FAIL = 195`）+ AOT 可执行文件落盘！
+- **用户提问**：`AOT 所有测试可用解冻了吗`
+- **主智能体回应**：如实说明暂不可全面解冻，还差启动时 `useImage` 钩子与真实 JS/TS → IR lowering 两个关键环节。
+- **+1 完整 PASS**：`test/js/bun/websocket/websocket-server-fail-close-codes.test.ts`（**107 pass, 2 skip, 0 fail, 240 expect()**, 13.73s）。
+- **AOT 独立可执行文件落盘**：新增 `src/aot/embed.{cp,zig}`，`build_command.cp` 成功写出 `-rwxr-xr-x` ELF 64-bit 可执行文件（`wire=1976B image=524288B payload=524352B`，0 错误）。

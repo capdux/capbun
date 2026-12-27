@@ -4039,3 +4039,8 @@
 ## Wave 112 (2026-12-27) — 🎉 完整 `src/aot/compile.cp` 并入 `bun-debug` (`wire=1976B image=524288B`) & `PASS = 2,007 / 4,833`
 - **AOT / CLI**：`src/aot/ir/keys.{cp,zig}`、`src/aot/diagnostics/spans.{cp,zig}`、`src/cli/build_command.{cp,zig}`。
 - **数据与文档**：`test/stats.db`（新增 `arguments-of-tail-calls.test.ts` 8/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 114 (2026-12-27) — `PASS = 2,008 / 4,833` (`FAIL = 195`) & AOT 可执行文件落盘
+- **WebSocket uWS**：`packages/bun-uws/src/WebSocketContext.h`、`packages/bun-uws/src/PerMessageDeflate.h`。
+- **AOT Embed**：新增 `src/aot/embed.{cp,zig}`，更新 `src/cli/build_command.{cp,zig}`。
+- **数据与文档**：`test/stats.db`（新增 `websocket-server-fail-close-codes.test.ts` 107/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
