@@ -4367,3 +4367,8 @@
 - `src/css/values/calc.{cp,zig}`, `src/css/values/percentage.{cp,zig}`: `divF32` 递归处理 `.sum`/`.function.calc` 并补同单位 `.quotient` 通分合并（`css.test.ts` **`86/31`**）。
 - `src/uws_sys/socket.{cp,zig}`: 移除 `connectUnixGroup` 多余 `getErrno(-1)` 分支。
 - `test/stats.db`: 同步 `bun-serve-headers` (`51/6`) 与 `css.test.ts` (`CRASH 86/31`)。
+
+### Wave 192
+- `packages/bun-uws/src/HttpParser.h`: SWAR 放行 `0x80..0xff` 裸 UTF-8 字节（保留 `< 33` 与 `0x7f` 拦截，`bun-serve-routes` **`83/9`**）。
+- `src/test_runner/jest.{cp,zig}`: `%s` 跳过 `Date.prototype.toString`、`$variable` UTF-8 解码、`%i` 去除 radix `10`、`%j` 补 `undefined`/`[Circular]`/`BigInt`（`jest-each` **`30/5`**）。
+- `test/stats.db`: 同步 `bun-serve-routes` (`83/9`) 与 `jest-each` (`30/5`)。

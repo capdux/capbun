@@ -489,6 +489,11 @@ pub fn onUnhandledRejection(jsc_vm: *VirtualMachine, globalObject: *JSGlobalObje
     }
 };
 
+pub const Utf8Step = struct {
+    cp: i32,
+    len: usize,
+};
+
 const string = []const u8;
 const CommandLineReporter = CommandLineReporterModule.CommandLineReporter;
 const Snapshots = SnapshotsModule.Snapshots;
@@ -559,7 +564,7 @@ pub fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed
             }
             if (try val.get(globalThis, "toString")) |to_str| {
                 _ = &to_str;
-                if ((((!to_str.isCallable()) or try isProtoToString(globalThis, "Object", to_str)) or (val.jsType().isArray() and try isProtoToString(globalThis, "Array", to_str)))) {
+                if (((((!to_str.isCallable()) or try isProtoToString(globalThis, "Object", to_str)) or (val.jsType().isArray() and try isProtoToString(globalThis, "Array", to_str))) or try isProtoToString(globalThis, "Date", to_str))) {
                     _ = formatSingleLine(globalThis, list, val);
                     return;
                 }
@@ -581,6 +586,15 @@ pub fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed
         var ___g_owned_moved = false; _ = &___g_owned_moved;
         defer if (!___g_owned_moved) { ___g_owned_moved = true; const __T = @TypeOf(_g_owned); if (@typeInfo(__T) == .optional) { if (_g_owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_owned; _drop_val.__cp_deinit(); } };
         _ = bun.handleOom(list.appendSlice(owned_slice.slice()));
+}
+
+pub fn decodeUtf8At(bytes: []const u8, pos: usize) Utf8Step {
+        const seq_len = (blk_catch_6: { break :blk_catch_6 ((std.unicode.utf8ByteSequenceLength(bytes[@as(usize, @intCast(pos))])) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 1; }); });
+        if (((seq_len == 1) or ((pos + seq_len) > bytes.len))) {
+            return Utf8Step{ .cp = bytes[@as(usize, @intCast(pos))], .len = 1 };
+        }
+        const cp = (blk_catch_7: { break :blk_catch_7 ((std.unicode.utf8Decode(bytes[pos..(pos + seq_len)])) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 bytes[@as(usize, @intCast(pos))]; }); });
+        return Utf8Step{ .cp = (if (comptime @typeInfo(@TypeOf(cp)) == .@"enum") cp_cast_int(i32, @intFromEnum(cp)) else if (comptime @typeInfo(@TypeOf(cp)) == .pointer and @typeInfo(@TypeOf(cp)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(cp)) else cp_cast_int(i32, cp)), .len = seq_len };
 }
 
 pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args: []const jsc.JSValue, test_idx: usize, allocator: std.mem.Allocator) ![]const u8 {
@@ -608,19 +622,20 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                 }
                 var var_end = var_start;
                 _ = &var_end;
-                if (bun.js_lexer.isIdentifierStart(label[@as(usize, @intCast(var_end))])) {
-                    var_end = (var_end + 1);
+                const start_step = decodeUtf8At(label, var_end);
+                if (bun.js_lexer.isIdentifierStart(start_step.cp)) {
+                    var_end = (var_end + start_step.len);
                     while ((var_end < label.len)) {
-                        const c = label[@as(usize, @intCast(var_end))];
-                        if ((c == 46)) {
-                            if ((((var_end + 1) < label.len) and bun.js_lexer.isIdentifierContinue(label[@as(usize, @intCast((var_end + 1)))]))) {
+                        if ((label[@as(usize, @intCast(var_end))] == 46)) {
+                            if ((((var_end + 1) < label.len) and bun.js_lexer.isIdentifierContinue(decodeUtf8At(label, (var_end + 1)).cp))) {
                                 var_end = (var_end + 1);
                             } else {
                                 break;
                             }
                         } else {
-                            if (bun.js_lexer.isIdentifierContinue(c)) {
-                                var_end = (var_end + 1);
+                            const step = decodeUtf8At(label, var_end);
+                            if (bun.js_lexer.isIdentifierContinue(step.cp)) {
+                                var_end = (var_end + step.len);
                             } else {
                                 break;
                             }
@@ -647,8 +662,13 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                         continue;
                     }
                 } else {
-                    while (((var_end < label.len) and (bun.js_lexer.isIdentifierContinue(label[@as(usize, @intCast(var_end))]) and (label[@as(usize, @intCast(var_end))] != 36)))) {
-                        var_end = (var_end + 1);
+                    while ((var_end < label.len)) {
+                        const step = decodeUtf8At(label, var_end);
+                        if ((bun.js_lexer.isIdentifierContinue(step.cp) and (step.cp != 36))) {
+                            var_end = (var_end + step.len);
+                        } else {
+                            break;
+                        }
                     }
                 }
                 _ = bun.handleOom(list.append(36));
@@ -687,7 +707,7 @@ if (current_arg.isBigInt()) {
                             if (current_arg.isSymbol()) {
                                 _ = bun.handleOom(list.appendSlice("NaN"));
                             } else {
-                                _ = try formatGlobalCall(globalThis, (&list), "parseInt", current_arg, true);
+                                _ = try formatGlobalCall(globalThis, (&list), "parseInt", current_arg, false);
                             }
                         }
                         idx = (idx + 1);
@@ -725,13 +745,37 @@ var str = bun.String.empty;
                         _ = &_g_str;
                         var ___g_str_moved = false; _ = &___g_str_moved;
                         defer if (!___g_str_moved) { ___g_str_moved = true; const __T = @TypeOf(_g_str); if (@typeInfo(__T) == .optional) { if (_g_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_str; _drop_val.__cp_deinit(); } };
-                        _ = try current_arg.jsonStringifyFast(globalThis, (&str));
-                        const owned_slice = bun.handleOom(str.toOwnedSlice(allocator));
-                        var _g_free = FreeGuard(u8){ .allocator = allocator, .slice = owned_slice };
-                        _ = &_g_free;
-                        var ___g_free_moved = false; _ = &___g_free_moved;
-                        defer if (!___g_free_moved) { ___g_free_moved = true; const __T = @TypeOf(_g_free); if (@typeInfo(__T) == .optional) { if (_g_free) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_free.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_free; _drop_val.__cp_deinit(); } };
-                        _ = bun.handleOom(list.appendSlice(owned_slice));
+                        var stringify_ok = true;
+                        _ = &stringify_ok;
+                        if (current_arg.jsonStringifyFast(globalThis, (&str))) |_| {} else |e| { _ = &e; stringify_ok = false;
+                        const exc = globalThis.takeException(e);
+                        var msg_owned = (blk_catch_9: { break :blk_catch_9 ((exc.toSliceOrNull(globalThis)) catch |__ce_9| { _ = &__ce_9; return globalThis.throwValue(exc); }); });
+                        _ = &msg_owned;
+                        var _g_msg = DeinitGuard(@TypeOf(msg_owned)){ .ptr = (blk_u_9: {
+                        break :blk_u_9 (&msg_owned);
+
+}) };
+                        _ = &_g_msg;
+                        var ___g_msg_moved = false; _ = &___g_msg_moved;
+                        defer if (!___g_msg_moved) { ___g_msg_moved = true; const __T = @TypeOf(_g_msg); if (@typeInfo(__T) == .optional) { if (_g_msg) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_msg.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_msg; _drop_val.__cp_deinit(); } };
+                        const msg = msg_owned.slice();
+                        if (((std.mem.indexOf(u8, msg, "cyclic") != null) or (std.mem.indexOf(u8, msg, "circular") != null))) {
+                            _ = bun.handleOom(list.appendSlice("[Circular]"));
+                        } else {
+                            if ((std.mem.indexOf(u8, msg, "BigInt") != null)) {
+                                _ = formatSingleLine(globalThis, (&list), current_arg);
+                            } else {
+                                return globalThis.throwValue(exc);
+                            }
+                        } }
+                        if (stringify_ok) {
+                            const owned_slice = bun.handleOom(str.toOwnedSlice(allocator));
+                            var _g_free = FreeGuard(u8){ .allocator = allocator, .slice = owned_slice };
+                            _ = &_g_free;
+                            var ___g_free_moved = false; _ = &___g_free_moved;
+                            defer if (!___g_free_moved) { ___g_free_moved = true; const __T = @TypeOf(_g_free); if (@typeInfo(__T) == .optional) { if (_g_free) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_free.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_free; _drop_val.__cp_deinit(); } };
+                            _ = bun.handleOom(list.appendSlice((if (((owned_slice.len == 0) and (!current_arg.isString()))) "undefined" else owned_slice)));
+                        }
                         idx = (idx + 1);
                         args_idx = (args_idx + 1);
 },

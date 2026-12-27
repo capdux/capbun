@@ -3176,3 +3176,8 @@
   - **`test/js/bun/http/bun-serve-headers.test.ts`**: `25/32` → `27/30` → `38/19` → `44/13` → `47/10` → **`51/6`（累计 +26 PASS / -26 FAIL！全部 `HEAD 200` 与 `GET 304` 均已 PASS）**。
   - `test/js/bun/css/css.test.ts`: `0/0 FAIL` → `86/31`（6/8 `calc keeps a division` 已 PASS，后段新暴露 `rc=-11` 待排查）。
   - `src/uws_sys/socket.{cp,zig}`: `connectUnixGroup` 对齐 `socket_.zig:392-393`（`sql-options` 仍报 `unreachable` 待查）。
+
+## Wave 192 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m9s）并完成 2 套件验收：
+  - **`test/js/bun/http/bun-serve-routes.test.ts`**: `72/20` → `74/18` → `81/11` → **`83/9`（累计 +11 PASS / -11 FAIL，2 项裸非 ASCII UTF-8 参数字节均已 PASS）**。
+  - **`test/js/bun/test/jest-each.test.ts`**: `25/10` → `29/6` → **`30/5`（累计 +5 PASS / -5 FAIL，`%s` 与 `%d/%i/%f` 均已 PASS）**。

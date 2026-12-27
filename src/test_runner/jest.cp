@@ -437,7 +437,7 @@ fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8)
     if (!val.isString()) {
         if (!val.isObject()) { formatSingleLine(globalThis, list, val); return; }
         if (to_str := val.get(globalThis, "toString")?) {
-            if (!to_str.isCallable() || isProtoToString(globalThis, "Object", to_str)? || (val.jsType().isArray() && isProtoToString(globalThis, "Array", to_str)?)) {
+            if (!to_str.isCallable() || isProtoToString(globalThis, "Object", to_str)? || (val.jsType().isArray() && isProtoToString(globalThis, "Array", to_str)?) || isProtoToString(globalThis, "Date", to_str)?) {
                 formatSingleLine(globalThis, list, val);
                 return;
             }
@@ -451,6 +451,15 @@ fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8)
     let owned_slice = target.toSliceOrNull(globalThis)?;
     let _g_owned = DeinitGuard<@TypeOf(owned_slice)>{ ptr: unsafe { &owned_slice } };
     bun.handleOom(list.appendSlice(owned_slice.slice()));
+}
+
+struct Utf8Step { cp: i32, len: usize }
+
+fn decodeUtf8At(bytes: []const u8, pos: usize): Utf8Step {
+    const seq_len = std.unicode.utf8ByteSequenceLength(bytes[pos]) catch 1;
+    if (seq_len == 1 || pos + seq_len > bytes.len) return Utf8Step{ cp: bytes[pos], len: 1 };
+    const cp = std.unicode.utf8Decode(bytes[pos .. pos + seq_len]) catch bytes[pos];
+    return Utf8Step{ cp: @as(i32, cp), len: seq_len };
 }
 
 pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []const jsc.JSValue, test_idx: usize, allocator: std.mem.Allocator): !string {
@@ -471,21 +480,20 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
             }
             let var_end = var_start;
 
-            if (bun.js_lexer.isIdentifierStart(label[var_end])) {
-                var_end += 1;
+            const start_step = decodeUtf8At(label, var_end);
+            if (bun.js_lexer.isIdentifierStart(start_step.cp)) {
+                var_end += start_step.len;
 
                 while (var_end < label.len) {
-                    const c = label[var_end];
-                    if (c == '.') {
-                        if (var_end + 1 < label.len && bun.js_lexer.isIdentifierContinue(label[var_end + 1])) {
+                    if (label[var_end] == '.') {
+                        if (var_end + 1 < label.len && bun.js_lexer.isIdentifierContinue(decodeUtf8At(label, var_end + 1).cp)) {
                             var_end += 1;
-                        } else {
-                            break;
-                        }
-                    } else if (bun.js_lexer.isIdentifierContinue(c)) {
-                        var_end += 1;
+                        } else break;
                     } else {
-                        break;
+                        const step = decodeUtf8At(label, var_end);
+                        if (bun.js_lexer.isIdentifierContinue(step.cp)) {
+                            var_end += step.len;
+                        } else break;
                     }
                 }
 
@@ -503,8 +511,11 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
                     continue;
                 }
             } else {
-                while (var_end < label.len && (bun.js_lexer.isIdentifierContinue(label[var_end]) && label[var_end] != '$')) {
-                    var_end += 1;
+                while (var_end < label.len) {
+                    const step = decodeUtf8At(label, var_end);
+                    if (bun.js_lexer.isIdentifierContinue(step.cp) && step.cp != '$') {
+                        var_end += step.len;
+                    } else break;
                 }
             }
 
@@ -535,7 +546,7 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
                     'i' => {
                         if (current_arg.isBigInt()) formatSingleLine(globalThis, &list, current_arg)
                         else if (current_arg.isSymbol()) bun.handleOom(list.appendSlice("NaN"))
-                        else formatGlobalCall(globalThis, &list, "parseInt", current_arg, true)?;
+                        else formatGlobalCall(globalThis, &list, "parseInt", current_arg, false)?;
                         idx += 1; args_idx += 1;
                     },
                     'd' => {
@@ -552,10 +563,26 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
                     'j' => {
                         let str = bun.String.empty;
                         let _g_str = DerefGuard<@TypeOf(str)>{ ptr: unsafe { &str } };
-                        current_arg.jsonStringifyFast(globalThis, &str)?;
-                        const owned_slice = bun.handleOom(str.toOwnedSlice(allocator));
-                        let _g_free = FreeGuard<u8>{ allocator: allocator, slice: owned_slice };
-                        bun.handleOom(list.appendSlice(owned_slice));
+                        let stringify_ok = true;
+                        current_arg.jsonStringifyFast(globalThis, &str) catch e => {
+                            stringify_ok = false;
+                            const exc = globalThis.takeException(e);
+                            let msg_owned = exc.toSliceOrNull(globalThis) catch {
+                                return globalThis.throwValue(exc);
+                            };
+                            let _g_msg = DeinitGuard<@TypeOf(msg_owned)>{ ptr: unsafe { &msg_owned } };
+                            const msg = msg_owned.slice();
+                            if (std.mem.indexOf(u8, msg, "cyclic") != null || std.mem.indexOf(u8, msg, "circular") != null) {
+                                bun.handleOom(list.appendSlice("[Circular]"));
+                            } else if (std.mem.indexOf(u8, msg, "BigInt") != null) {
+                                formatSingleLine(globalThis, &list, current_arg);
+                            } else return globalThis.throwValue(exc);
+                        };
+                        if (stringify_ok) {
+                            const owned_slice = bun.handleOom(str.toOwnedSlice(allocator));
+                            let _g_free = FreeGuard<u8>{ allocator: allocator, slice: owned_slice };
+                            bun.handleOom(list.appendSlice(if (owned_slice.len == 0 && !current_arg.isString()) "undefined" else owned_slice));
+                        }
                         idx += 1; args_idx += 1;
                     },
                     'o', 'O', 'p' => { formatSingleLine(globalThis, &list, current_arg); idx += 1; args_idx += 1; },

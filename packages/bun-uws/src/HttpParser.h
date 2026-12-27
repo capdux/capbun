@@ -755,8 +755,8 @@ namespace uWS
                 for (; true; data += 8) {
                     uint64_t word;
                     memcpy(&word, data, sizeof(uint64_t));
-                    if (hasLess(word, 33) || ((word | (word + 0x0101010101010101ULL)) & 0x8080808080808080ULL)) {
-                        while (*(unsigned char *)data > 32 && *(unsigned char *)data < 127) data++;
+                    if (hasLess(word, 33) || hasLess(word ^ 0x7f7f7f7f7f7f7f7fULL, 1)) {
+                        while (*(unsigned char *)data > 32 && *(unsigned char *)data != 127) data++;
                         unsigned char stopByte = *(unsigned char *)data;
                         if (data < end && stopByte != ' ' && stopByte != '\r') {
                             return ConsumeRequestLineResult::error(HTTP_HEADER_PARSER_ERROR_INVALID_URL);
