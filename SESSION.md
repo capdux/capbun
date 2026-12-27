@@ -2653,3 +2653,7 @@
 ### 2026-12-27 12:06 | Wave 74–77 里程碑：`BUN_ENABLE_AOT_CODEGEN=1 bun bd` 链接成功 + `PASS = 1,975`
 - **AOT Phase 2B 重大突破**：`BUN_ENABLE_AOT_CODEGEN=1 bun bd -p 'Bun.version'` 输出 **`1.5.0-debug`（EXIT 0, 25s）**！真实 `AOTBuiltinTable*.cpp`（5 个，67,454L）+ `AOTSchemaHash.h` + `BunAOTCompile.cpp` + `BunAOTRuntime.cpp` + `BunCompiledEntryPoint.cpp` + `BunAOTCompatStubs.cpp` 全部 `-Werror` + ASan 编译链接通过；`nm` 确认 `Bun__AOT__compile`、`Bun__AOT__initializeOptions`、`Bun__AOT__resultSection`、`Bun__AOT__freeResult` 已进入 `bun-debug`。
 - **Wave 74 验收（+2 PASS）**：`import-custom-condition.test.ts`（12/0, Release 692ms）与 `websocket-close-code.test.ts`（79/0, Debug 7.90s）全部转绿，`PASS` 升至 **`1,975 / 4,833`（40.86% / 可执行 83.33%）**，`FAIL` 降至 **`242`**。
+
+### 2026-12-27 12:16 | Wave 78–80 里程碑：`BunCompiledModules.cpp` 全量编入 `bun-debug` + `AOTWire` ABI 1:1 对齐
+- **100% AOT C++ 桥接全量上线**：补齐 `headers-handwritten.h`（`Bun::OwnedString`）、`ScriptExecutionContext.h`（`isStopped()`）、`BunPlugin.h`、`JSCommonJSModule.h` 与 `BunAOTCompatStubs.cpp` 过渡桩后，`BunCompiledModules.cpp`（2,833L）+ 全部 137 个 C++ TUs + 95 个 Zig 分片 `-Werror` + ASan 全部通过并成功链接 **`1.5.0-debug`（EXIT 0, 22s）**。
+- **`AOTWire` ABI 1:1 对齐**：`src/aot/emit/layout.cp`（`SCHEMA_HASH=0x06077cc1f3cffd85`, `MAGIC=0x5249_5442`, `Header=344B`）、`src/aot/engine.cp`（`compileProgram(...)`, `RESULT_SECTION_COUNT=27`, `TargetOptions=88B`, `CompileOptions=256B` 全部字段偏移经 `zig test` 验证）及 `src/aot/emit/tables.cp`（41 `ProgramList` 顺序及 `elementSize()`）全绿。

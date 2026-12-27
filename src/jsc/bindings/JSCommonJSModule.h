@@ -18,6 +18,7 @@ class AbstractModuleRecord;
 }
 
 namespace Bun {
+class JSModuleGraph;
 
 using namespace JSC;
 
@@ -152,6 +153,21 @@ public:
 
     bool hasEvaluated = false;
     bool loadedWithTypeAttribute = false;
+    static constexpr uint32_t noCompiledModule = UINT32_MAX;
+    uint32_t compiledModule { noCompiledModule };
+    uint32_t compiledModuleLoadedInto { noCompiledModule };
+    bool isListedAsChild { false };
+    bool m_isParentStored { false };
+    bool isCreatedByImageCode { false };
+
+    uint32_t requestingCompiledModule() const { return noCompiledModule; }
+    void setRequestingCompiledModule(uint32_t) {}
+    bool areChildrenListedByEngine() const { return compiledModule != noCompiledModule || requestingCompiledModule() != noCompiledModule; }
+    bool listsAsChild(JSCommonJSModule* loaded) { return loaded->compiledModuleLoadedInto == noCompiledModule; }
+    void clearParent() { m_parent.clear(); }
+    JSModuleGraph* moduleGraph() const { return nullptr; }
+    void addChild(JSC::VM&, JSCommonJSModule*) {}
+    void createChildrenArray(JSC::JSGlobalObject*) {}
 
     JSCommonJSModule(JSC::VM& vm, JSC::Structure* structure, JSC::JSString* id, JSC::JSValue filename, JSC::JSString* dirname)
         : Base(vm, structure)

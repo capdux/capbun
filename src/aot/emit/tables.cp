@@ -7,23 +7,33 @@ pub const STRINGS_PER_TASK: usize = 16384;
 pub const PROGRAM_LIST_COUNT: usize = 41;
 
 pub enum ProgramList: u8 {
-    Strings = 0, PropertyKeys = 1, Types = 2, TypeSites = 3, ExpectedResults = 4,
-    Layouts = 5, Variables = 6, Modules = 7, ModuleFailures = 8, AmbiguousExports = 9,
-    SourceStamps = 10, DeclaredRecords = 11, ModuleInstances = 12, ModuleLinks = 13,
-    EvalScopes = 14, Data = 15, Entries = 16, RuntimeFunctions = 17, WebAssemblyModules = 18,
-    ReplaceableBuiltins = 19, OpenedNames = 20, BuiltinsUsedAtStart = 21, Functions = 22,
-    Bytes = 23, Words = 24, ClassParts = 25, DeclaredTypes = 26, DeclaredCaptures = 27,
-    Fields = 28, StaticFields = 29, ModuleRequests = 30, ModuleExports = 31,
-    SyntheticExports = 32, RequiredNames = 33, ColumnAdjustments = 34, QuotedSources = 35,
-    EvalBindings = 36, Code = 37, DataNodes = 38, DataMembers = 39, HostReads = 40,
+    Bytes = 0, Words = 1, Strings = 2, PropertyKeys = 3, Types = 4,
+    ClassParts = 5, TypeSites = 6, DeclaredTypes = 7, ExpectedResults = 8, Layouts = 9,
+    Fields = 10, StaticFields = 11, Variables = 12, Modules = 13, ModuleRequests = 14,
+    ModuleExports = 15, SyntheticExports = 16, RequiredNames = 17, ColumnAdjustments = 18, QuotedSources = 19,
+    ModuleFailures = 20, AmbiguousExports = 21, SourceStamps = 22, DeclaredRecords = 23, ModuleInstances = 24,
+    ModuleLinks = 25, EvalScopes = 26, EvalBindings = 27, DeclaredCaptures = 28, Functions = 29,
+    Code = 30, DataNodes = 31, DataMembers = 32, Data = 33, Entries = 34,
+    HostReads = 35, RuntimeFunctions = 36, WebAssemblyModules = 37, ReplaceableBuiltins = 38, OpenedNames = 39,
+    BuiltinsUsedAtStart = 40,
 
     fn elementSize(): usize {
         return switch (_) {
             .Bytes => 1,
-            .Words, .Code => 4,
-            .Strings, .PropertyKeys, .ColumnAdjustments => 12,
-            .Functions => 32,
-            else => 16,
+            .Words, .Code, .BuiltinsUsedAtStart => 4,
+            .StaticFields, .AmbiguousExports, .ReplaceableBuiltins, .OpenedNames => 8,
+            .ClassParts, .DeclaredTypes, .ColumnAdjustments, .QuotedSources, .SourceStamps, .Entries, .RuntimeFunctions, .WebAssemblyModules => 12,
+            .Strings, .TypeSites, .ExpectedResults, .SyntheticExports, .ModuleInstances, .DeclaredCaptures, .DataNodes => 16,
+            .ModuleFailures, .DeclaredRecords, .EvalScopes, .DataMembers, .Data, .HostReads => 20,
+            .PropertyKeys => 24,
+            .ModuleRequests, .RequiredNames, .ModuleLinks => 28,
+            .EvalBindings => 36,
+            .Fields, .Variables => 40,
+            .ModuleExports => 56,
+            .Layouts => 68,
+            .Types => 72,
+            .Functions => 120,
+            .Modules => 148,
         };
     }
 
@@ -33,15 +43,15 @@ pub enum ProgramList: u8 {
 }
 
 pub const ALL_PROGRAM_LISTS: [PROGRAM_LIST_COUNT]ProgramList = [
-    .Strings, .PropertyKeys, .Types, .TypeSites, .ExpectedResults,
-    .Layouts, .Variables, .Modules, .ModuleFailures, .AmbiguousExports,
-    .SourceStamps, .DeclaredRecords, .ModuleInstances, .ModuleLinks,
-    .EvalScopes, .Data, .Entries, .RuntimeFunctions, .WebAssemblyModules,
-    .ReplaceableBuiltins, .OpenedNames, .BuiltinsUsedAtStart, .Functions,
-    .Bytes, .Words, .ClassParts, .DeclaredTypes, .DeclaredCaptures,
-    .Fields, .StaticFields, .ModuleRequests, .ModuleExports,
-    .SyntheticExports, .RequiredNames, .ColumnAdjustments, .QuotedSources,
-    .EvalBindings, .Code, .DataNodes, .DataMembers, .HostReads,
+    .Bytes, .Words, .Strings, .PropertyKeys, .Types,
+    .ClassParts, .TypeSites, .DeclaredTypes, .ExpectedResults, .Layouts,
+    .Fields, .StaticFields, .Variables, .Modules, .ModuleRequests,
+    .ModuleExports, .SyntheticExports, .RequiredNames, .ColumnAdjustments, .QuotedSources,
+    .ModuleFailures, .AmbiguousExports, .SourceStamps, .DeclaredRecords, .ModuleInstances,
+    .ModuleLinks, .EvalScopes, .EvalBindings, .DeclaredCaptures, .Functions,
+    .Code, .DataNodes, .DataMembers, .Data, .Entries,
+    .HostReads, .RuntimeFunctions, .WebAssemblyModules, .ReplaceableBuiltins, .OpenedNames,
+    .BuiltinsUsedAtStart,
 ];
 
 pub type ListCounts = [PROGRAM_LIST_COUNT]u64;

@@ -69,7 +69,8 @@ public:
     }
     bool isMainThread() const { return m_identifier == 1; }
     bool activeDOMObjectsAreSuspended() { return false; }
-    bool activeDOMObjectsAreStopped() { return false; }
+    bool activeDOMObjectsAreStopped() const { return false; }
+    bool isStopped() const { return activeDOMObjectsAreStopped(); }
     bool isContextThread();
     bool isDocument() { return false; }
     bool isWorkerGlobalScope() { return true; }

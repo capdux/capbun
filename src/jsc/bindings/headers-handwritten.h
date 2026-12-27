@@ -94,6 +94,53 @@ typedef struct BunString {
 
 } BunString;
 
+namespace Bun {
+
+// A BunString that releases its reference. An extern "C" function can take it by value but not return it.
+class TRIVIAL_ABI OwnedString : private BunString {
+    WTF_MAKE_NONCOPYABLE(OwnedString);
+
+public:
+    OwnedString()
+        : BunString {}
+    {
+    }
+    OwnedString(OwnedString&& other)
+        : BunString(other.leak())
+    {
+    }
+    OwnedString& operator=(OwnedString&& other)
+    {
+        OwnedString previous { std::exchange<BunString>(*this, other.leak()) };
+        return *this;
+    }
+    inline ~OwnedString();
+
+    static OwnedString adopt(BunString string) { return OwnedString { string }; }
+    [[nodiscard]] BunString leak() { return std::exchange<BunString>(*this, {}); }
+    const BunString& get() const LIFETIME_BOUND { return *this; }
+
+    WTF::String transferToWTFString();
+    bool isDead() const { return get().tag == BunStringTag::Dead; }
+
+    using BunString::isEmpty;
+    using BunString::toWTFString;
+
+private:
+    explicit OwnedString(BunString string)
+        : BunString(string)
+    {
+    }
+};
+
+} // namespace Bun
+
+namespace WTF {
+template<> struct VectorTraits<Bun::OwnedString> : VectorTraitsBase<false, void> {
+    static constexpr bool canMoveWithMemcpy = true;
+};
+}
+
 typedef struct ZigErrorType {
     ZigErrorCode code;
     JSC::EncodedJSValue value;
@@ -527,6 +574,16 @@ private:
 };
 
 } // namespace Bun
+
+inline Bun::OwnedString::~OwnedString()
+{
+    this->deref();
+}
+
+inline WTF::String Bun::OwnedString::transferToWTFString()
+{
+    return static_cast<BunString&&>(*this).transferToWTFString();
+}
 
 #define CLEAR_IF_EXCEPTION(scope__) (void)scope__.tryClearException();
 

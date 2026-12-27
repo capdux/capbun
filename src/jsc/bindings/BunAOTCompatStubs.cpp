@@ -254,17 +254,8 @@ extern "C" [[noreturn]] void Bun__abortForRemovedICUData(
 //        calls `sourceURL.get()` (bun-ref ABI mismatch; align before linking).
 
 // ============================================================================
-// 9. Link-phase bridge stubs (while BunCompiledModules.cpp & run_compiled.cp
-//    are being wired into src/bun.zig)
+// 9. Link-phase bridge stubs (while run_compiled.cp is wired into src/bun.zig)
 // ============================================================================
-#include "BunCompiledModules.h"
-
-namespace Bun {
-std::optional<JSC::AOT::ModuleID> compiledModuleForPath(const WTF::String&)
-{
-    return std::nullopt;
-}
-}
 
 extern "C" void mi_let_exclusive_arenas_fail()
 {
@@ -294,4 +285,70 @@ extern "C" void Bun__encoding__encodeLatin1(
         BunAOTBytes empty { nullptr, 0 };
         append(sink, empty);
     }
+}
+
+// ============================================================================
+// 10. Link-phase stubs for BunCompiledModules.cpp (while compiled_program.cp
+//     & run_compiled.cp & BunPlugin mock helpers are wired into src/bun.zig)
+// ============================================================================
+#include "ModuleGraph.h"
+#include <JavaScriptCore/AOTModuleHost.h>
+
+extern "C" bool Bun__compiledProgramRunsInPlace() { return false; }
+extern "C" bool Bun__compiledProgramNamesPlugin() { return false; }
+extern "C" JSC::AOT::PluginResolveResult Bun__AOT__resolveWithPlugins(JSC::JSGlobalObject*, const BunString*, const BunString*, Bun::OwnedString*) { return {}; }
+extern "C" BunString Bun__AOT__resolveWithoutPlugins(JSC::JSGlobalObject*, const BunString*, const BunString*) { return Bun::BunStringEmpty; }
+extern "C" bool Bun__AOT__isWorkerTextRefusedByTrimming(JSC::JSGlobalObject*, const BunString*) { return false; }
+extern "C" bool Bun__AOT__isMainModule(JSC::JSGlobalObject*, const BunString*) { return false; }
+extern "C" bool Bun__AOT__isLoadedSynchronously(JSC::JSGlobalObject*, const BunString*) { return false; }
+extern "C" bool Bun__AOT__isBetweenLoadOfTestFileAndItsCallbacks(JSC::JSGlobalObject*) { return false; }
+extern "C" bool Bun__AOT__runsTestFilesAgain() { return false; }
+extern "C" bool Bun__AOT__hasImmediatesYetToRun(JSC::JSGlobalObject*) { return false; }
+extern "C" uint64_t Bun__AOT__transpilerJobsScheduled(JSC::JSGlobalObject*) { return 0; }
+extern "C" uint64_t Bun__AOT__transpilerJobsCompleted(JSC::JSGlobalObject*) { return 0; }
+extern "C" uint64_t Bun__AOT__computeFileStamp(const char*, size_t) { return 0; }
+extern "C" bool Bun__AOT__allowsCodeFromDisk() { return false; }
+extern "C" bool Bun__AOT__setResolvesForCodeFromDisk(JSC::JSGlobalObject*, bool) { return false; }
+extern "C" BunString Bun__AOT__pathOfForm(const BunString*, const BunString*, bool*) { return Bun::BunStringEmpty; }
+extern "C" BunString Bun__AOT__pathOfDefaultForm(const BunString*) { return Bun::BunStringEmpty; }
+extern "C" BunString Bun__AOT__nodeModuleNamedWithoutPrefix(const BunString*) { return Bun::BunStringEmpty; }
+extern "C" BunString Bun__AOT__pathInExecutable(const BunString*) { return Bun::BunStringEmpty; }
+extern "C" bool Bun__AOT__isFileInExecutable(const BunString*) { return false; }
+extern "C" bool JSMock__isInPreload(Zig::GlobalObject*) { return false; }
+
+namespace Zig {
+bool runCompiledMock(GlobalObject*, JSC::AOT::ModuleID) { return false; }
+bool hasPendingCompiledPatch(GlobalObject*, JSC::AOT::ModuleID) { return false; }
+bool deferCompiledPatchToNextLoad(GlobalObject*, JSC::AOT::ModuleID, bool) { return false; }
+JSC::JSPromise* evaluateCompiledOriginalBeforeFactory(GlobalObject*, JSC::AOT::ModuleID, bool&) { return nullptr; }
+JSC::JSValue requireCompiledOriginal(GlobalObject*, JSC::AOT::ModuleID, bool) { return JSC::JSValue(); }
+void didStartCompiledModuleImport(GlobalObject*, const WTF::ScopedLambda<WTF::BitVector()>&) {}
+bool reinstallBodyMocks(GlobalObject*, const WTF::ScopedLambda<bool(JSC::AOT::ModuleID)>&) { return false; }
+JSC::JSPromise* nextPendingCompiledFactory(GlobalObject*, const WTF::ScopedLambda<bool(JSC::AOT::ModuleID)>&, JSC::AOT::PendingFactoryRequester, JSC::JSValue&) { return nullptr; }
+uint64_t pendingCompiledFactoryCallID(GlobalObject*, JSC::AOT::ModuleID, bool&) { return 0; }
+bool isCompiledFactoryCallPending(GlobalObject*, uint64_t) { return false; }
+bool isMockAwaitingBody(GlobalObject*, JSC::AOT::ModuleID) { return false; }
+bool isInCompiledFactoryChain(GlobalObject*, JSC::AOT::ModuleID, JSC::AOT::ModuleID) { return false; }
+bool evictOriginalOfCommonJSFile(GlobalObject*, const WTF::String&) { return false; }
+bool isCompiledModulePatchPending(GlobalObject*, const WTF::ScopedLambda<WTF::String()>&) { return false; }
+bool hasRunningModuleMock(GlobalObject*) { return false; }
+bool requiresCompiledPatch(GlobalObject*, const WTF::ScopedLambda<WTF::String()>&, JSC::JSObject*&) { return false; }
+uint32_t addToFactoryImportChains(GlobalObject*, JSC::AOT::ModuleID, JSC::AOT::ModuleID, JSC::AOT::LoadKind) { return 0; }
+JSC::JSPromise* fetchedCompiledMockTurn(GlobalObject*, uint32_t, const WTF::String&) { return nullptr; }
+bool isInsideMockFactory(GlobalObject*) { return false; }
+void releaseUnusedMockTurn(GlobalObject*, JSC::JSValue) {}
+bool isRequestedByCompiledFactory(GlobalObject*, JSC::AOT::ModuleID) { return false; }
+bool mayCompiledFactoryRequestModules(GlobalObject*) { return false; }
+bool isRequiredByCompiledFactory(GlobalObject*, JSC::AOT::ModuleID, JSC::AOT::ModuleID) { return false; }
+}
+
+namespace Bun {
+JSC::JSModuleLoader* testFileModuleLoader(Zig::GlobalObject* globalObject)
+{
+    return globalObject->moduleLoader();
+}
+JSC::JSMap* testFileRequireMap(Zig::GlobalObject* globalObject)
+{
+    return static_cast<JSC::JSMap*>(globalObject->requireMap());
+}
 }

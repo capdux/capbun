@@ -34,6 +34,41 @@ fn is_cp_result(comptime __T: type) bool {
 }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
+comptime {
+    _ = std.debug.assert((@sizeOf(TargetOptions) == 88));
+    _ = std.debug.assert((@alignOf(TargetOptions) == 8));
+    _ = std.debug.assert((@offsetOf(TargetOptions, "features") == 0));
+    _ = std.debug.assert((@offsetOf(TargetOptions, "features_retained_by_name") == 8));
+    _ = std.debug.assert((@offsetOf(TargetOptions, "architecture") == 72));
+    _ = std.debug.assert((@offsetOf(TargetOptions, "reference_width") == 76));
+    _ = std.debug.assert((@offsetOf(TargetOptions, "image_form") == 80));
+    _ = std.debug.assert((@offsetOf(TargetOptions, "reserved") == 84));
+    _ = std.debug.assert((@sizeOf(CompileOptions) == 256));
+    _ = std.debug.assert((@alignOf(CompileOptions) == 8));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "target") == 0));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "size_class_progression") == 88));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "removed_features") == 96));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "executable_identity") == 160));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "size") == 176));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "action") == 180));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "checks") == 184));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "reports") == 188));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "testing") == 192));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "injected_faults") == 200));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "thread_count") == 208));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "admitted_code") == 212));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "output") == 216));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "excluded_code") == 220));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "understated_effects") == 224));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "shuffle_seed") == 228));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "speculation_failure_period") == 232));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "forced_walk_mode") == 236));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "forced_walk_mode_period") == 240));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "loop_visit_abort_period") == 244));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "loop_visit_abort_phase") == 248));
+    _ = std.debug.assert((@offsetOf(CompileOptions, "misstated_fact") == 252));
+
+}
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -119,59 +154,75 @@ pub const aot_opts = @import("../options_types/aot_options.zig");
 pub const ResultSection = enum(u32) {
     Image = 0,
     Text = 1,
-    EntryModuleIds = 2,
-    Statistics = 3,
-    Symbols = 4,
-    UserDiagnostics = 5,
-    InternalErrors = 6,
-    UnseenCode = 7,
-    BuiltinsUsed = 8,
-    FeaturesUsed = 9,
-    LocalesUsed = 10,
-    WorkerEntries = 11,
-    WorkerStartsWithoutName = 12,
-    WorkerStartsFromURLs = 13,
-    MissingLibraryFunctions = 14,
-    MissingLibraryModules = 15,
+    UserDiagnostics = 2,
+    InternalErrors = 3,
+    EntryModuleIds = 4,
+    UnseenCode = 5,
+    BuiltinsUsed = 6,
+    FeaturesUsed = 7,
+    LocalesUsed = 8,
+    WorkerEntries = 9,
+    Accesses = 10,
+    AccessCounts = 11,
+    TypeTests = 12,
+    AllocationRemarks = 13,
+    Statistics = 14,
+    Symbols = 15,
     ObfuscatedSites = 16,
-    BytesByModule = 17,
-    Accesses = 18,
-    TypeOrigins = 19,
-    AccessCounts = 20,
-    TypeTests = 21,
-    AllocationRemarks = 22,
-    BytesByForm = 23,
-    FunctionNames = 24,
-    LayoutNames = 25,
-    InlinedStrings = 26,
+    MissingLibraryFunctions = 17,
+    WorkerStartsWithoutName = 18,
+    BytesByForm = 19,
+    BytesByModule = 20,
+    FunctionNames = 21,
+    LayoutNames = 22,
+    WorkerStartsFromURLs = 23,
+    MissingLibraryModules = 24,
+    InlinedStrings = 25,
+    TypeOrigins = 26,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
-pub const CompileAction = enum(u8) {
+pub const CompileAction = enum(u32) {
     Compile = 0,
-    CheckOnly = 1,
+    VerifyOnly = 1,
+    CheckOnly = 2,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
-pub const ImageForm = enum(u8) {
-    Default = 0,
-    Absolute = 1,
-    PositionIndependent = 2,
+pub const WireArchitecture = enum(u32) {
+    ARM64 = 0,
+    X86_64 = 1,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+
+pub fn toLimitArchitecture(self: WireArchitecture) Architecture {
+            return (switch (self) {
+.ARM64 => .ARM64,
+.X86_64 => .X86_64,
+});
+    }
+};
+
+pub const ReferenceWidth = enum(u32) {
+    Wide = 0,
+    Narrow = 1,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
-pub const ReferenceWidth = enum(u8) {
-    Narrow = 0,
-    Wide = 1,
+pub const ImageForm = enum(u32) {
+    Absolute = 0,
+    PositionIndependent = 1,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -179,22 +230,37 @@ pub const ReferenceWidth = enum(u8) {
 };
 
 pub const TargetOptions = extern struct {
-    architecture: Architecture = .X86_64,
-    image_form: ImageForm = .Default,
-    reference_width: ReferenceWidth = .Narrow,
+    features: u64 = 0,
     features_retained_by_name: [8]u64 = [8]u64{ 0, 0, 0, 0, 0, 0, 0, 0 },
+    architecture: WireArchitecture = .X86_64,
+    reference_width: ReferenceWidth = .Narrow,
+    image_form: ImageForm = .PositionIndependent,
+    reserved: u32 = 0,
 };
 
 pub const CompileOptions = extern struct {
-    executable_identity: [16]u8 = [16]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
     target: TargetOptions = TargetOptions{  },
+    size_class_progression: f64 = 0,
+    removed_features: [8]u64 = [8]u64{ 0, 0, 0, 0, 0, 0, 0, 0 },
+    executable_identity: [16]u8 = [16]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    size: u32 = 0,
     action: CompileAction = .Compile,
+    checks: u32 = 0,
     reports: u32 = 0,
+    testing: u64 = 0,
+    injected_faults: u64 = 0,
     thread_count: u32 = 1,
     admitted_code: u32 = 0,
-    excluded_code: u32 = 0,
     output: u32 = 0,
-    removed_features: [8]u64 = [8]u64{ 0, 0, 0, 0, 0, 0, 0, 0 },
+    excluded_code: u32 = 0,
+    understated_effects: u32 = 0,
+    shuffle_seed: u32 = 0,
+    speculation_failure_period: u32 = 0,
+    forced_walk_mode: u32 = 0,
+    forced_walk_mode_period: u32 = 0,
+    loop_visit_abort_period: u32 = 0,
+    loop_visit_abort_phase: u32 = 0,
+    misstated_fact: u32 = 0,
 };
 
 pub const BunAOTBytes = extern struct {
@@ -287,7 +353,7 @@ pub fn makesImage(self: EngineOptions) bool {
     }
 
 pub fn limitValues(self: EngineOptions) LimitValues {
-            return LimitValues.forTarget(self.record.target.architecture);
+            return LimitValues.forTarget(self.record.target.architecture.toLimitArchitecture());
     }
 };
 
@@ -525,24 +591,28 @@ pub const Architecture = limit_values_mod.Architecture;
 pub const AotOptions = aot_opts.AotOptions;
 pub const ExplainSet = aot_opts.ExplainSet;
 pub const TextRange = gen.TextRange;
-pub const RESULT_SECTION_COUNT: usize = 26;
-pub const REPORT_SYMBOLS: u32 = cp_shl(1, 0);
-pub const REPORT_INLINED_STRINGS: u32 = cp_shl(1, 1);
+pub const RESULT_SECTION_COUNT: usize = 27;
+pub const REPORT_FLOW: u32 = cp_shl(1, 0);
+pub const REPORT_SYMBOLS: u32 = cp_shl(1, 1);
+pub const REPORT_ALLOCATIONS: u32 = cp_shl(1, 2);
+pub const REPORT_ACCESS_COUNTS: u32 = cp_shl(1, 3);
+pub const REPORT_USES: u32 = cp_shl(1, 4);
+pub const REPORT_INLINED_STRINGS: u32 = cp_shl(1, 5);
 pub const ADMITTED_INSPECTOR: u32 = cp_shl(1, 0);
 pub const ADMITTED_REPLACED_BUILTINS: u32 = cp_shl(1, 1);
-pub const EXCLUDED_UNLISTED_GLOBALS: u32 = cp_shl(1, 0);
-pub const EXCLUDED_LIBRARY_TEXT: u32 = cp_shl(1, 1);
-pub const EXCLUDED_EVALUATED_TEXT: u32 = cp_shl(1, 2);
+pub const EXCLUDED_EVALUATED_TEXT: u32 = cp_shl(1, 0);
+pub const EXCLUDED_FUNCTION_SOURCE: u32 = cp_shl(1, 1);
+pub const EXCLUDED_CODE_OUTSIDE_IMAGE: u32 = cp_shl(1, 2);
 pub const EXCLUDED_HOST_EVALUATED_TEXT: u32 = cp_shl(1, 3);
-pub const EXCLUDED_FUNCTION_SOURCE: u32 = cp_shl(1, 4);
-pub const EXCLUDED_CODE_OUTSIDE_IMAGE: u32 = cp_shl(1, 5);
-pub const EXCLUDED_FOREIGN_CALLS: u32 = cp_shl(1, 6);
-pub const EXCLUDED_FOREIGN_CALLS_OF_UNSEEN_CODE: u32 = cp_shl(1, 7);
-pub const EXCLUDED_FEATURES_NAMED_AT_RUN_TIME: u32 = cp_shl(1, 8);
+pub const EXCLUDED_FOREIGN_CALLS: u32 = cp_shl(1, 4);
+pub const EXCLUDED_FOREIGN_CALLS_OF_UNSEEN_CODE: u32 = cp_shl(1, 5);
+pub const EXCLUDED_LIBRARY_TEXT: u32 = cp_shl(1, 6);
+pub const EXCLUDED_FEATURES_NAMED_AT_RUN_TIME: u32 = cp_shl(1, 7);
+pub const EXCLUDED_UNLISTED_GLOBALS: u32 = cp_shl(1, 8);
 pub const OUTPUT_OBFUSCATE: u32 = cp_shl(1, 0);
-pub const OUTPUT_KEEPS_FUNCTION_NAMES: u32 = cp_shl(1, 1);
-pub const OUTPUT_RECORDS_ORDER: u32 = cp_shl(1, 2);
-pub const OUTPUT_RUNS_IN_SEVERAL_REALMS: u32 = cp_shl(1, 3);
+pub const OUTPUT_RUNS_IN_SEVERAL_REALMS: u32 = cp_shl(1, 1);
+pub const OUTPUT_KEEPS_FUNCTION_NAMES: u32 = cp_shl(1, 2);
+pub const OUTPUT_RECORDS_ORDER: u32 = cp_shl(1, 3);
 
 pub extern "c" fn Bun__AOT__initializeOptions(options: *CompileOptions) callconv(.c) void;
 
@@ -708,4 +778,47 @@ pub fn checkOptionWord(allocator: std.mem.Allocator, earlier_words: []const []co
             }
         }
         return applyOptionWord(allocator, (&record), word);
+}
+
+pub fn syncSchedule(run: *const fn (*anyopaque) callconv(.c) void, arg: *anyopaque) callconv(.c) void {
+        _ = run(arg);
+}
+
+pub fn noopRelease(owner: *anyopaque) callconv(.c) void {
+        _ = &owner;
+}
+
+pub fn emptyFunctionSourceSize(owner: *const anyopaque, module_id: u32) callconv(.c) usize {
+        _ = &owner;
+        _ = &module_id;
+        return 0;
+}
+
+pub fn emptyCopyFunctionSource(owner: *const anyopaque, module_id: u32, dest: [*]u8) callconv(.c) void {
+        _ = &owner;
+        _ = &module_id;
+        _ = &dest;
+}
+
+pub fn emptyViewFunctionSource(owner: *const anyopaque, module_id: u32) callconv(.c) ?[*]const u8 {
+        _ = &owner;
+        _ = &module_id;
+        return null;
+}
+
+pub fn compileProgram(allocator: std.mem.Allocator, program_bytes: []const u8, options_ptr: *const CompileOptions, order_file: []const u8) !EngineResult {
+        _ = &allocator;
+        const pool = HostThreadPool{ .schedule = syncSchedule };
+        var dummy_owner: u8 = 0;
+        _ = &dummy_owner;
+        const owner_ptr: *anyopaque = (blk_u_25: {
+        break :blk_u_25 @ptrCast((&dummy_owner));
+
+});
+        const handle = (blk_u_26: {
+        break :blk_u_26 Bun__AOT__compile(BunAOTBytes.fromSlice(program_bytes), null, noopRelease, noopRelease, owner_ptr, options_ptr, (&pool), emptyFunctionSourceSize, emptyCopyFunctionSource, emptyViewFunctionSource, noopRelease, owner_ptr, BunAOTBytes.fromSlice(order_file));
+
+});
+        const h = ((handle) orelse { return error.CompileFailed; });
+        return EngineResult.fromHandle(h);
 }

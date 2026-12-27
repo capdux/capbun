@@ -3021,3 +3021,7 @@
 - **核心里程碑**：完成 174 个 `*.bind.ts` schema 独立镜像、解决 `src/codegen/builtins/index.ts` 242 条 `TableModel` 差异（`BUN_AOT_LENIENT_MISSING=1`）、补齐 `AOTSchemaHash.h`（`--rust-out cfg.codegenDir`）、内联 `FfiSlice<T>` 并完成 `BunAOTCompile.cpp` + `BunAOTRuntime.cpp` + `BunCompiledEntryPoint.cpp` + 5 个真实 `AOTBuiltinTable*.cpp`（67,454L）的 `-Werror` + ASan 链接，`Bun__AOT__compile` 已真实进入 `build/debug/bun-debug`。
 - **关键坑点**：`scripts/glob-sources.ts` 自动扫描 `src/jsc/bindings/*.cpp`，需在 `bun.ts` 按 `BUN_ENABLE_AOT_CODEGEN` 门控并在 `unified.ts` 加入 `noUnify`；Release 版 WebKit `98ba5155` `libbmalloc.a` 需 `mi_on_thread_idle`；`src/bundler/options.cp:1365` 发现 `cpc` 对 `a + if (c) b else d + e` 的优先级偏差（需括号）。
 - **下一步**：把 `src/cli/build_command.cp:141` 接到真实 `Bun__AOT__compile` 端到端产出首个 AOT 可执行文件并跑通 `test/aot/` 冒烟！
+
+### Wave 78–80 (2026-12-27): `BunCompiledModules.cpp` 全量上线 + `AOTWire` ABI 1:1 对齐
+- **核心突破**：在不触碰 `StringAdaptors.h` (`WebCore::OwnedString`) 的前提下，将 `Bun::OwnedString` 精确迁入 `headers-handwritten.h`，补齐 `BunPlugin.h`/`JSCommonJSModule.h`/`ScriptExecutionContext.h` 最小字段与 `BunAOTCompatStubs.cpp` 19 个 mock 过渡桩，`BunCompiledModules.cpp`（2,833L）全量 `-Werror` + ASan 编入并链接 **`1.5.0-debug`**（EXIT 0, 22s）。
+- **ABI 1:1 校验**：`src/aot/engine.cp` 的 `TargetOptions`（88B）与 `CompileOptions`（256B）全部字段偏移、`ResultSection`（27 项）及 `src/aot/emit/tables.cp` 41 项 `ProgramList` 全部通过 `AOTWire*.h` 对齐与 `zig test` 校验。

@@ -3921,3 +3921,8 @@
 - **AOT CLI 与导出**：更新 `src/runtime/cli/run_compiled.{cp,zig}`（8 `export fn`）、`src/jsc/compiled_program.{cp,zig}`（`Bun__AOT__computeFileStamp`）、`src/options_types/Context.{cp,zig}`、`src/bundler/options.{cp,zig}`、`src/cli/{Arguments,build_command}.{cp,zig}`。
 - **Wave 74 修复（+2 PASS）**：`src/http_jsc/websocket_client.{cp,zig}`（`websocket-close-code` 79/0）、`src/bundler/options.{cp,zig}` + `src/runtime.js`（`import-custom-condition` 12/0）、`src/bundler/bundle_v2.{cp,zig}`、`src/watcher/Watcher.{cp,zig}`、`src/js_parser/ast/E.{cp,zig}`、`src/bake/hmr-module.ts`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 78–80 (2026-12-27) — `BunCompiledModules.cpp` 全量编入 `bun-debug` + `AOTWire` ABI 1:1 对齐
+- **C++ 桥接全量上线**：`scripts/build/bun.ts`、`src/jsc/bindings/{headers-handwritten.h,ScriptExecutionContext.h,BunPlugin.h,JSCommonJSModule.h,BunCompiledModules.cpp,BunAOTCompatStubs.cpp}`。
+- **AOT Wire ABI 对齐**：`src/aot/emit/{layout,tables}.{cp,zig}`、`src/aot/engine.{cp,zig}`（`compileProgram(...)` + `TargetOptions=88B` / `CompileOptions=256B` 断言通过）。
+- **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

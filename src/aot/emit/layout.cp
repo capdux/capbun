@@ -18,9 +18,9 @@ pub const ProgramTables = tables.ProgramTables;
 pub const EmitErr = mod.EmitErr;
 pub const ProgramBytes = mod.ProgramBytes;
 
-pub const MAGIC: u32 = 0x4255_4E41;
-pub const SCHEMA_HASH: u32 = 0x0001_0500;
-pub const HEADER_WORDS: usize = @as(usize, 3) + PROGRAM_LIST_COUNT * @as(usize, 2);
+pub const MAGIC: u32 = 0x5249_5442;
+pub const SCHEMA_HASH: u64 = 0x06077cc1f3cffd85;
+pub const HEADER_WORDS: usize = @as(usize, 4) + PROGRAM_LIST_COUNT * @as(usize, 2);
 pub const HEADER_SIZE_IN_BYTES: usize = HEADER_WORDS * 4;
 
 pub struct Section {
@@ -30,7 +30,7 @@ pub struct Section {
 
 pub struct Header {
     magic: u32,
-    schema_hash: u32,
+    schema_hash: u64,
     size_in_bytes: u32,
     sections: [PROGRAM_LIST_COUNT]Section,
 
@@ -45,7 +45,8 @@ pub struct Header {
 
     fn appendTo(words: *std.array_list.Managed(u32))! {
         words.append(_.magic)?;
-        words.append(_.schema_hash)?;
+        words.append(@as(u32, @truncate(_.schema_hash)))?;
+        words.append(@as(u32, @truncate(_.schema_hash >> 32)))?;
         words.append(_.size_in_bytes)?;
         for (sec of _.sections) {
             words.append(sec.offset_in_bytes)?;

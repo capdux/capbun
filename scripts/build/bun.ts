@@ -316,10 +316,7 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
   // stale bundles are pruned even with --unifiedSources=false.
   const aotBridgeExcluded =
     process.env.BUN_ENABLE_AOT_CODEGEN === "1"
-      ? new Set([
-          // Temporarily excluded while aligning BunPlugin::OnLoad & JSCommonJSModule fields from bun-ref.
-          "src/jsc/bindings/BunCompiledModules.cpp",
-        ])
+      ? new Set<string>()
       : new Set([
           "src/jsc/bindings/BunAOTCompile.cpp",
           "src/jsc/bindings/BunAOTRuntime.cpp",

@@ -33,94 +33,161 @@ pub const AotOptions = aot_opts.AotOptions;
 pub const ExplainSet = aot_opts.ExplainSet;
 pub const TextRange = gen.TextRange;
 
-pub const RESULT_SECTION_COUNT: usize = 26;
+pub const RESULT_SECTION_COUNT: usize = 27;
 
 pub enum ResultSection: u32 {
     Image = 0,
     Text = 1,
-    EntryModuleIds = 2,
-    Statistics = 3,
-    Symbols = 4,
-    UserDiagnostics = 5,
-    InternalErrors = 6,
-    UnseenCode = 7,
-    BuiltinsUsed = 8,
-    FeaturesUsed = 9,
-    LocalesUsed = 10,
-    WorkerEntries = 11,
-    WorkerStartsWithoutName = 12,
-    WorkerStartsFromURLs = 13,
-    MissingLibraryFunctions = 14,
-    MissingLibraryModules = 15,
+    UserDiagnostics = 2,
+    InternalErrors = 3,
+    EntryModuleIds = 4,
+    UnseenCode = 5,
+    BuiltinsUsed = 6,
+    FeaturesUsed = 7,
+    LocalesUsed = 8,
+    WorkerEntries = 9,
+    Accesses = 10,
+    AccessCounts = 11,
+    TypeTests = 12,
+    AllocationRemarks = 13,
+    Statistics = 14,
+    Symbols = 15,
     ObfuscatedSites = 16,
-    BytesByModule = 17,
-    Accesses = 18,
-    TypeOrigins = 19,
-    AccessCounts = 20,
-    TypeTests = 21,
-    AllocationRemarks = 22,
-    BytesByForm = 23,
-    FunctionNames = 24,
-    LayoutNames = 25,
-    InlinedStrings = 26,
+    MissingLibraryFunctions = 17,
+    WorkerStartsWithoutName = 18,
+    BytesByForm = 19,
+    BytesByModule = 20,
+    FunctionNames = 21,
+    LayoutNames = 22,
+    WorkerStartsFromURLs = 23,
+    MissingLibraryModules = 24,
+    InlinedStrings = 25,
+    TypeOrigins = 26,
 }
 
-pub enum CompileAction: u8 {
+pub enum CompileAction: u32 {
     Compile = 0,
-    CheckOnly = 1,
+    VerifyOnly = 1,
+    CheckOnly = 2,
 }
 
-pub enum ImageForm: u8 {
-    Default = 0,
-    Absolute = 1,
-    PositionIndependent = 2,
+pub enum WireArchitecture: u32 {
+    ARM64 = 0,
+    X86_64 = 1,
+
+    fn toLimitArchitecture(): Architecture {
+        return switch (_) {
+            .ARM64 => .ARM64,
+            .X86_64 => .X86_64,
+        };
+    }
 }
 
-pub enum ReferenceWidth: u8 {
-    Narrow = 0,
-    Wide = 1,
+pub enum ReferenceWidth: u32 {
+    Wide = 0,
+    Narrow = 1,
 }
 
-pub const REPORT_SYMBOLS: u32 = 1 << 0;
-pub const REPORT_INLINED_STRINGS: u32 = 1 << 1;
+pub enum ImageForm: u32 {
+    Absolute = 0,
+    PositionIndependent = 1,
+}
+
+pub const REPORT_FLOW: u32 = 1 << 0;
+pub const REPORT_SYMBOLS: u32 = 1 << 1;
+pub const REPORT_ALLOCATIONS: u32 = 1 << 2;
+pub const REPORT_ACCESS_COUNTS: u32 = 1 << 3;
+pub const REPORT_USES: u32 = 1 << 4;
+pub const REPORT_INLINED_STRINGS: u32 = 1 << 5;
 
 pub const ADMITTED_INSPECTOR: u32 = 1 << 0;
 pub const ADMITTED_REPLACED_BUILTINS: u32 = 1 << 1;
 
-pub const EXCLUDED_UNLISTED_GLOBALS: u32 = 1 << 0;
-pub const EXCLUDED_LIBRARY_TEXT: u32 = 1 << 1;
-pub const EXCLUDED_EVALUATED_TEXT: u32 = 1 << 2;
+pub const EXCLUDED_EVALUATED_TEXT: u32 = 1 << 0;
+pub const EXCLUDED_FUNCTION_SOURCE: u32 = 1 << 1;
+pub const EXCLUDED_CODE_OUTSIDE_IMAGE: u32 = 1 << 2;
 pub const EXCLUDED_HOST_EVALUATED_TEXT: u32 = 1 << 3;
-pub const EXCLUDED_FUNCTION_SOURCE: u32 = 1 << 4;
-pub const EXCLUDED_CODE_OUTSIDE_IMAGE: u32 = 1 << 5;
-pub const EXCLUDED_FOREIGN_CALLS: u32 = 1 << 6;
-pub const EXCLUDED_FOREIGN_CALLS_OF_UNSEEN_CODE: u32 = 1 << 7;
-pub const EXCLUDED_FEATURES_NAMED_AT_RUN_TIME: u32 = 1 << 8;
+pub const EXCLUDED_FOREIGN_CALLS: u32 = 1 << 4;
+pub const EXCLUDED_FOREIGN_CALLS_OF_UNSEEN_CODE: u32 = 1 << 5;
+pub const EXCLUDED_LIBRARY_TEXT: u32 = 1 << 6;
+pub const EXCLUDED_FEATURES_NAMED_AT_RUN_TIME: u32 = 1 << 7;
+pub const EXCLUDED_UNLISTED_GLOBALS: u32 = 1 << 8;
 
 pub const OUTPUT_OBFUSCATE: u32 = 1 << 0;
-pub const OUTPUT_KEEPS_FUNCTION_NAMES: u32 = 1 << 1;
-pub const OUTPUT_RECORDS_ORDER: u32 = 1 << 2;
-pub const OUTPUT_RUNS_IN_SEVERAL_REALMS: u32 = 1 << 3;
+pub const OUTPUT_RUNS_IN_SEVERAL_REALMS: u32 = 1 << 1;
+pub const OUTPUT_KEEPS_FUNCTION_NAMES: u32 = 1 << 2;
+pub const OUTPUT_RECORDS_ORDER: u32 = 1 << 3;
 
 @c
 pub struct TargetOptions {
-    architecture: Architecture = .X86_64,
-    image_form: ImageForm = .Default,
-    reference_width: ReferenceWidth = .Narrow,
+    features: u64 = 0,
     features_retained_by_name: [8]u64 = [0, 0, 0, 0, 0, 0, 0, 0],
+    architecture: WireArchitecture = .X86_64,
+    reference_width: ReferenceWidth = .Narrow,
+    image_form: ImageForm = .PositionIndependent,
+    reserved: u32 = 0,
 }
 
 @c
 pub struct CompileOptions {
-    executable_identity: [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     target: TargetOptions = TargetOptions{},
+    size_class_progression: f64 = 0,
+    removed_features: [8]u64 = [0, 0, 0, 0, 0, 0, 0, 0],
+    executable_identity: [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    size: u32 = 0,
     action: CompileAction = .Compile,
+    checks: u32 = 0,
     reports: u32 = 0,
+    testing: u64 = 0,
+    injected_faults: u64 = 0,
     thread_count: u32 = 1,
     admitted_code: u32 = 0,
-    excluded_code: u32 = 0,
     output: u32 = 0,
-    removed_features: [8]u64 = [0, 0, 0, 0, 0, 0, 0, 0],
+    excluded_code: u32 = 0,
+    understated_effects: u32 = 0,
+    shuffle_seed: u32 = 0,
+    speculation_failure_period: u32 = 0,
+    forced_walk_mode: u32 = 0,
+    forced_walk_mode_period: u32 = 0,
+    loop_visit_abort_period: u32 = 0,
+    loop_visit_abort_phase: u32 = 0,
+    misstated_fact: u32 = 0,
+}
+
+comptime {
+    std.debug.assert(@sizeOf(TargetOptions) == 88);
+    std.debug.assert(@alignOf(TargetOptions) == 8);
+    std.debug.assert(@offsetOf(TargetOptions, "features") == 0);
+    std.debug.assert(@offsetOf(TargetOptions, "features_retained_by_name") == 8);
+    std.debug.assert(@offsetOf(TargetOptions, "architecture") == 72);
+    std.debug.assert(@offsetOf(TargetOptions, "reference_width") == 76);
+    std.debug.assert(@offsetOf(TargetOptions, "image_form") == 80);
+    std.debug.assert(@offsetOf(TargetOptions, "reserved") == 84);
+
+    std.debug.assert(@sizeOf(CompileOptions) == 256);
+    std.debug.assert(@alignOf(CompileOptions) == 8);
+    std.debug.assert(@offsetOf(CompileOptions, "target") == 0);
+    std.debug.assert(@offsetOf(CompileOptions, "size_class_progression") == 88);
+    std.debug.assert(@offsetOf(CompileOptions, "removed_features") == 96);
+    std.debug.assert(@offsetOf(CompileOptions, "executable_identity") == 160);
+    std.debug.assert(@offsetOf(CompileOptions, "size") == 176);
+    std.debug.assert(@offsetOf(CompileOptions, "action") == 180);
+    std.debug.assert(@offsetOf(CompileOptions, "checks") == 184);
+    std.debug.assert(@offsetOf(CompileOptions, "reports") == 188);
+    std.debug.assert(@offsetOf(CompileOptions, "testing") == 192);
+    std.debug.assert(@offsetOf(CompileOptions, "injected_faults") == 200);
+    std.debug.assert(@offsetOf(CompileOptions, "thread_count") == 208);
+    std.debug.assert(@offsetOf(CompileOptions, "admitted_code") == 212);
+    std.debug.assert(@offsetOf(CompileOptions, "output") == 216);
+    std.debug.assert(@offsetOf(CompileOptions, "excluded_code") == 220);
+    std.debug.assert(@offsetOf(CompileOptions, "understated_effects") == 224);
+    std.debug.assert(@offsetOf(CompileOptions, "shuffle_seed") == 228);
+    std.debug.assert(@offsetOf(CompileOptions, "speculation_failure_period") == 232);
+    std.debug.assert(@offsetOf(CompileOptions, "forced_walk_mode") == 236);
+    std.debug.assert(@offsetOf(CompileOptions, "forced_walk_mode_period") == 240);
+    std.debug.assert(@offsetOf(CompileOptions, "loop_visit_abort_period") == 244);
+    std.debug.assert(@offsetOf(CompileOptions, "loop_visit_abort_phase") == 248);
+    std.debug.assert(@offsetOf(CompileOptions, "misstated_fact") == 252);
 }
 
 @c
@@ -318,7 +385,7 @@ pub struct EngineOptions {
     }
 
     fn limitValues(): LimitValues {
-        return LimitValues.forTarget(_.record.target.architecture);
+        return LimitValues.forTarget(_.record.target.architecture.toLimitArchitecture());
     }
 }
 
@@ -437,4 +504,61 @@ pub struct EngineResult {
     fn functionNamesBytes(): []const u8 { return _.sectionBytes(.FunctionNames); }
     fn layoutNamesBytes(): []const u8 { return _.sectionBytes(.LayoutNames); }
     fn inlinedStringsBytes(): []const u8 { return _.sectionBytes(.InlinedStrings); }
+}
+
+fn syncSchedule(run: *const fn (*!) callconv(.c) void, arg: *!) callconv(.c) {
+    run(arg);
+}
+
+fn noopRelease(owner: *!) callconv(.c) {
+    * = owner;
+}
+
+fn emptyFunctionSourceSize(owner: *const void!, module_id: u32) callconv(.c): usize {
+    * = owner;
+    * = module_id;
+    return 0;
+}
+
+fn emptyCopyFunctionSource(owner: *const void!, module_id: u32, dest: [*]u8!) callconv(.c) {
+    * = owner;
+    * = module_id;
+    * = dest;
+}
+
+fn emptyViewFunctionSource(owner: *const void!, module_id: u32) callconv(.c): ([*]const u8)? {
+    * = owner;
+    * = module_id;
+    return null;
+}
+
+pub fn compileProgram(
+    allocator: std.mem.Allocator,
+    program_bytes: []const u8,
+    options_ptr: *const CompileOptions!,
+    order_file: []const u8,
+): EngineResult! {
+    * = allocator;
+    const pool = HostThreadPool{ schedule: syncSchedule };
+    let dummy_owner: u8 = 0;
+    const owner_ptr: *! = unsafe { @ptrCast(&dummy_owner) };
+    const handle = unsafe {
+        Bun__AOT__compile(
+            BunAOTBytes.fromSlice(program_bytes),
+            null,
+            noopRelease,
+            noopRelease,
+            owner_ptr,
+            options_ptr,
+            &pool,
+            emptyFunctionSourceSize,
+            emptyCopyFunctionSource,
+            emptyViewFunctionSource,
+            noopRelease,
+            owner_ptr,
+            BunAOTBytes.fromSlice(order_file),
+        )
+    };
+    const h = handle ?? return error.CompileFailed;
+    return EngineResult.fromHandle(h);
 }
