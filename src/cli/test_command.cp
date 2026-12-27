@@ -2036,12 +2036,18 @@ pub struct TestCommand {
         }
         let filter_args: std.ArrayListUnmanaged(string) = {};
         defer filter_args.deinit(ctx.allocator);
-        if (has_relative_path) {
-            // One of the arguments is an explicit filepath. Classify each
-            // argument as either a path (explicit or existing on disk) or a filter.
+        const has_files_from = ctx.test_options.files_from.len > 0;
+        if (has_relative_path || has_files_from) {
+            // One of the arguments is an explicit filepath or --files-from was given.
+            // Classify each argument as either a path (explicit or existing on disk) or a filter.
             const file_or_dirnames = positional_args;
             let paths_to_scan: std.ArrayListUnmanaged(string) = {};
             defer paths_to_scan.deinit(ctx.allocator);
+            let files_from_buffers: std.ArrayListUnmanaged([]u8) = {};
+            defer {
+                for (buf of files_from_buffers.items) ctx.allocator.free(buf);
+                files_from_buffers.deinit(ctx.allocator);
+            }
 
             for (arg of file_or_dirnames) {
                 const is_explicit_path = std.fs.path.isAbsolute(arg) ||
@@ -2060,10 +2066,50 @@ pub struct TestCommand {
                         false;
                     if (is_existing_path) {
                         bun.handleOom(paths_to_scan.append(ctx.allocator, arg));
+                    } else if (has_files_from) {
+                        Output.prettyErrorln("<r><red>error<r>: {s} is a filter, and --files-from can't be combined with filters", .{arg});
+                        bun.Global.exit(1);
                     } else {
                         bun.handleOom(filter_args.append(ctx.allocator, arg));
                     }
                 }
+            }
+
+            if (has_files_from) {
+                let listed_count: usize = 0;
+                for (ff_path of ctx.test_options.files_from) {
+                    const file_res = bun.sys.File.readFrom(bun.FD.cwd(), ff_path, ctx.allocator);
+                    const contents = switch (file_res) {
+                        .result bytes => bytes,
+                        .err e => {
+                            Output.prettyErrorln("<r><red>error<r>: failed to read --files-from file <b>{s}<r>: {f}", .{ ff_path, e });
+                            bun.Global.exit(1);
+                        },
+                    };
+                    bun.handleOom(files_from_buffers.append(ctx.allocator, contents));
+                    let lines = std.mem.splitScalar(u8, contents, '\n');
+                    while (raw_line := lines.next()) {
+                        const line = strings.trim(raw_line, " \t\r");
+                        if (line.len == 0) continue;
+                        listed_count += 1;
+                        if (!Environment.isWindows && strings.indexOfChar(line, '\\') != null) {
+                            let norm = bun.handleOom(ctx.allocator.dupe(u8, line));
+                            bun.handleOom(files_from_buffers.append(ctx.allocator, norm));
+                            let bi: usize = 0;
+                            while (bi < norm.len) : (bi += 1) {
+                                if (norm[bi] == '\\') norm[bi] = '/';
+                            }
+                            bun.handleOom(paths_to_scan.append(ctx.allocator, norm));
+                        } else {
+                            bun.handleOom(paths_to_scan.append(ctx.allocator, line));
+                        }
+                    }
+                }
+                if (listed_count == 0) {
+                    Output.prettyErrorln("<r><red>error<r>: --files-from lists no test files", .{});
+                    bun.Global.exit(1);
+                }
+                has_relative_path = true;
             }
 
             const filter_names_normalized = if (!Environment.isWindows || filter_args.items.len == 0)
@@ -2087,7 +2133,7 @@ pub struct TestCommand {
                     } else if (e == error.DoesNotExist) {
                         // don't error if multiple are passed; one might fail
                         // but the others may not
-                        if (file_or_dirnames.len == 1) {
+                        if (!has_files_from && file_or_dirnames.len == 1) {
                             if (Output.isAIAgent()) {
                                 Output.prettyErrorln("Test filter <b>{f}<r> had no matches in --cwd={f}", .{ bun.fmt.quote(arg), bun.fmt.quote(bun.fs.FileSystem.instance.top_level_dir) });
                             } else {

@@ -156,6 +156,7 @@ pub const TestOptions = struct {
     shard: ?ShardOptions = null,
     timings_files: []const []const u8 = &.{},
     update_timings: bool = false,
+    files_from: []const []const u8 = &.{},
     reporters: TestReporters = .{},
     reporter_outfile: ?[]const u8 = null,
 

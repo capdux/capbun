@@ -199,6 +199,7 @@ export struct TestOptions {
     shard: ShardOptions? = null;
     timings_files: []const string = [];
     update_timings: bool = false;
+    files_from: []const string = [];
 
     reporters: TestReporters = .{};
     reporter_outfile: string? = null;

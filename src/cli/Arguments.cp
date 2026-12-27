@@ -316,6 +316,7 @@ pub const test_only_params = [
     clap.parseParam("--test-worker                    (internal) Run as a --parallel worker, receiving files over IPC.") catch unreachable,
     clap.parseParam("--shard <STR>                    Run a subset of test files, e.g. '--shard=1/3' runs the first of three shards. Useful for splitting tests across multiple CI jobs.") catch unreachable,
     clap.parseParam("--timings <STR>...               JSON file(s) of per-file durations (ms); several are merged, e.g. one per CI shard. Balances --shard by total time and makes --parallel start the slowest files first.") catch unreachable,
+    clap.parseParam("--files-from <STR>...            Read test file paths from a file, one per line") catch unreachable,
     clap.parseParam("--update-timings                 After the run, write measured per-file durations to the first --timings file (only this shard's files under --shard; merged with what was read otherwise).") catch unreachable,
 ];
 pub const test_params = test_only_params ++ runtime_params_ ++ transpiler_params_ ++ base_params_;
@@ -785,6 +786,18 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (ctx.test_options.update_timings && ctx.test_options.timings_files.len == 0) {
             Output.prettyErrorln("<r><red>error<r>: --update-timings requires --timings, e.g. --timings=.bun-test-timings.json --update-timings", {});
             Global.exit(1);
+        }
+        const files_from_opts = args.options("--files-from");
+        if (files_from_opts.len > 0) {
+            let list = std.array_list.Managed(string).init(allocator);
+            for (p of files_from_opts) {
+                if (p.len == 0) {
+                    Output.prettyErrorln("<r><red>error<r>: --files-from expects a file path", {});
+                    Global.exit(1);
+                }
+                list.append(p) catch bun.outOfMemory();
+            }
+            ctx.test_options.files_from = list.items;
         }
         ctx.test_options.update_snapshots = args.flag("--update-snapshots");
         ctx.test_options.run_todo = args.flag("--todo");

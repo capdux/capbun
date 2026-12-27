@@ -3122,3 +3122,6 @@
 ### Wave 116 (2026-12-27): 🎉 AOT 达成 `ImageVerdict::Accepted (1)` & `shadow.test.js` 9/0 全绿
 - **AOT Accepted**：`embed.cp` 在 Linux 下通过 `memfd_createZ` + 64 KiB 对齐 `MAP_FIXED` 映射镜像并传入 `ImageFile{ fd, offset: 0 }`（跳过 `findSegmentOfExecutable`），`./aot_smoke` 实测返回 `verdict=1 (Accepted)`、`EXEC_RC=0`。另记录 `src/jsc/compiled_program.cp:103-105` 的 `Accepted/Unsupported` 枚举值对调待后续修正。
 - **ShadowRealm**：`BunProcess.cpp` 将 3 处 `Bun__reportUnhandledError` 改走 0 参 `defaultGlobalObject()`，`shadow.test.js` 9/0 全绿。
+
+### Wave 117 (2026-12-27): `--files-from` + `nexttick` 原生栈帧大幅收敛
+- **关键修复**：`Context/Arguments/test_command` 补齐 `--files-from` 参数解析、过滤冲突报错、空文件检查与 Windows 反斜杠归一化（`files-from.test.ts` 1p/8f → 8p/1f）；`ProcessObjectInternals.ts` 直接调用 `nextTick` 回调消除多余 `at unknown` 栈帧（3p/8f → 9p/2f）；修正 `compiled_program.cp:104` `Unsupported=0, Accepted=1`。

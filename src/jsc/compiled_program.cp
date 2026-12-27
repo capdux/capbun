@@ -101,8 +101,8 @@ pub struct AdmittedCode {
 
 /// Wire verdict returned by `Bun__AOT__useImage` (`bun_aot::ir::generated::ImageVerdict`).
 pub enum ImageVerdict: u32 {
-    Accepted = 0,
-    Unsupported = 1,
+    Unsupported = 0,
+    Accepted = 1,
     CompiledCodeDisabled = 2,
     NotAnImage = 3,
     Truncated = 4,

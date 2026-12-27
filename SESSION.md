@@ -2794,3 +2794,8 @@
 ### 2026-12-27 16:45 | 🎉 Wave 116 历史性双重大满贯：AOT `ImageVerdict::Accepted (1)` + `shadow.test.js` 9/0 全绿（`PASS = 2,009 / 4,833`, `FAIL = 194`）
 - **AOT 里程碑**：`src/aot/embed.{cp,zig}` 通过 `memfd_createZ` + 64 KiB 对齐 `mmap` + `ImageFile{ fd, offset: 0 }` 传入 `Bun__AOT__useImage`，实测 `./aot_smoke` 输出 **`[aot] useImage verdict=1 (image=524288B)`、`EXEC_RC=0`**（`ImageVerdict::Accepted`，ASan 零报错）！
 - **+1 完整 PASS**：`test/js/bun/jsc/shadow.test.js`（**9 pass, 0 fail, 13 expect()**, 7.11s），`BunProcess.cpp` 3 处 `Bun__reportUnhandledError` 改走 0 参 `defaultGlobalObject()`。
+
+### 2026-12-27 16:51 | Wave 117：`--files-from` 8p/1f + `process-nexttick-is-native-code` 9p/2f + AOT `ImageVerdict` 枚举修正
+- **CLI `--files-from`**：`Context.{cp,zig}`、`Arguments.{cp,zig}`、`test_command.{cp,zig}` 实现完整 `--files-from` 发现与校验，`files-from.test.ts` 1p/8f → **8 pass, 1 fail**。
+- **NextTick**：`src/js/builtins/ProcessObjectInternals.ts` 直接调用回调并复用 `reportUncaughtExceptionFn`，`process-nexttick-is-native-code.test.ts` 3p/8f → **9 pass, 2 fail**。
+- **AOT**：修正 `src/jsc/compiled_program.{cp,zig}` 对调的 `Accepted/Unsupported` 枚举；完成 Wave 118（`Bun__AOT__evaluateEntryModule` + `console.log("hello")` wire body）方案勘察。

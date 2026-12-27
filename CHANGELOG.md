@@ -4054,3 +4054,8 @@
 - **AOT Memfd Image**：`src/aot/embed.{cp,zig}`（`memfd_createZ` + 64 KiB `MAP_FIXED` + `ImageFile`）。
 - **ShadowRealm**：`src/jsc/bindings/BunProcess.cpp`（3 处 `Bun__reportUnhandledError`）。
 - **数据与文档**：`test/stats.db`（新增 `shadow.test.js` 9/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 117 (2026-12-27) — `--files-from` (8p/1f) + `nexttick-native-code` (9p/2f)
+- **CLI `--files-from`**：`src/options_types/Context.{cp,zig}`、`src/cli/Arguments.{cp,zig}`、`src/cli/test_command.{cp,zig}`。
+- **NextTick / AOT**：`src/js/builtins/ProcessObjectInternals.ts`、`src/jsc/compiled_program.{cp,zig}`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

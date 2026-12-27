@@ -117,8 +117,8 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 
 pub const builtin = @import("builtin");
 pub const ImageVerdict = enum(u32) {
-    Accepted = 0,
-    Unsupported = 1,
+    Unsupported = 0,
+    Accepted = 1,
     CompiledCodeDisabled = 2,
     NotAnImage = 3,
     Truncated = 4,
