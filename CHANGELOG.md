@@ -4156,3 +4156,6 @@
 
 ### Wave 137 — `test/aot/` Harvest Batch 8 (+23 PASS, `PASS = 2,126` — 115 `test/aot/` PASS!)
 - `test/stats.db`: Recorded 23 newly passing standalone `test/aot/` suites (32.9% real PASS yield across 70 `<6KB` suites, pushing total `test/aot/` PASSes past 100 to 115).
+
+### Wave 138 — AOT Batch 10 (Optional Chaining `?.`, Logical Assign, Class Fields, `for..of` Destructuring)
+- `src/aot/emit/ast_lower.{cp,zig}`: Implemented optional chaining (`?.`, `?.[idx]`, `?.(args)`), logical assignment (`??=`, `||=`, `&&=`), `class` instance & static field initializers (base + derived), `for..of`/`for..in` destructuring, and compound property assignment (`obj.prop += / -= / *= / /= / %=`). Verified end-to-end: `{"r1":[10,25,null,null,null],"r2":[42,7,9,0,"init",12],"r3":["ok","sub",15,30,31],"r4":["ab",40]}`, `EXEC_RC=0`.

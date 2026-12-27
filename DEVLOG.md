@@ -3207,3 +3207,6 @@
 
 ## Wave 137 — `test/aot/` Harvest Batch 8 (+23 PASS, `PASS = 2,126`)
 - Sequential 70-file `<6KB` `test/aot/` probe yielded 23 real PASSes (`PASS = 2,126 / 4,833` = 43.99%, `FROZEN_WEBKIT = 1,722`, 115 total `test/aot/` PASSes harvested, 0 crashes).
+
+## Wave 138 — AOT Batch 10 (Optional Chaining `?.`, Logical Assign, Class Fields, `for..of` Destructuring)
+- Added compound property assignment (`obj.prop += / -= / *= / /= / %=`) in `parseAssign()` after `Base.constructor` `this.x += v` surfaced it; full 4-feature matrix passed with exact JSON match (`EXEC_RC=0`, ASan clean).
