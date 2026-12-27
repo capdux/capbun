@@ -1,78 +1,94 @@
 # CapBun (CP-Bun) 会话交接文档（`PROGRESS.md`）
 
-> **交接时间**：2026-12-25 15:25 AEDT  
-> **当前基线**：`cp-v1.4.5-green` 已打标推送；当前正处于 **Bun 1.5.0（方案 A：保留预编译 WebKit 1.3.14，先吸收全部非 WebKit 特性）Wave 0/1A** 推进期。  
-> **历史交接归档**：`PROGRESS_H1.md`（2026-12-01 旧版）。  
-> **单一测试事实源**：`test/stats.db`（WAL SQLite，通过 `python3 scripts/stats_db.py` 操作，自动生成 `test/stats.md`）。  
-> **上游只读参考仓**：`../bun-ref`（已 checkout 至 `bun-v1.5.0`，`upstream` 指向 `oven-sh/bun.git`）。
+> **交接时间**：2026-12-28 02:33 AEDT  
+> **最新已提交推送 HEAD**：`f91a11c4ab7`（`main` → `origin/main`）  
+> **历史交接归档**：`PROGRESS_H1.md`（2026-12-01）、`PROGRESS_H2.md`（2026-12-25）  
+> **单一测试事实源**：`test/stats.db`（WAL SQLite，已 `wal_checkpoint(TRUNCATE)`）  
+> **当前 `v1.5.0` 全仓测试状态（4,833 总套件，CRASH = 0）**：
+> - **`PASS`**: **`2,213`**（**45.79%**，其中 `test/aot/` 已通过 **`198 / 1,774`** = **11.16%**；`test/aot/resolver/` **11/11 全清**，纯 `describeCodeGraph` `test/aot/loader/` **11/11 全清**）
+> - **`FROZEN_WEBKIT`**: **`1,639`**（含 `test/aot/` 1,576 个）
+> - **`FROZEN_UNIMPLEMENTED`**: **`464`**
+> - **`FAIL`**: **`188`**（已从 217 降至 188）
+> - **`TIMEOUT`**: **`171`**
+> - **`FROZEN_DEP`**: **`150`**
+> - **`FROZEN_ENV`**: **`8`**
 
 ---
 
 ## 4.1 当前阻塞与未完成项
 
-1. **已合入源码、待构建二进制实测验收（`zig:check` 已 5/5 通过，尚未跑 `bun bd` / `build:release`）**：
-   - **RFC 8305 Happy Eyeballs (`#48781`)**：已移植 `packages/bun-usockets/src/{loop_data.h,internal.h,loop.c,epoll_kqueue.c,socket.c,context.c}`、`src/uws_sys/InternalLoopData.{cp,zig}`、`src/bun_core/env_var.{cp,zig}`、`src/runtime/dns_jsc/dns.{cp,zig}`；`test/js/bun/dns/dns-interleave.test.ts` 尚缺 `#36295` 的 3 个 `bun:internal-for-testing` 测试钩子（`dnsCacheSeed`/`dnsIsAllLoopbackOfOneFamily`/`dnsIsLocalhostName`）。
-   - **eMudhra 8 枚吊销 CA 拦截 (`#49797`)**：已合入 `packages/bun-usockets/src/crypto/blocked_spkis.cpp`，待验证 `test/js/node/tls/node-tls-cert.test.ts`。
-   - **`Bun.cron` 1.5.0 全量对齐**：已合入 `src/runtime/api/cron_parser.{cp,zig}`、`src/runtime/api/cron.{cp,zig}`、`src/jsc/rare_data.{cp,zig}`、`src/bun.js.{cp,zig}`，待编译实测 `test/js/bun/cron/`（基线 183 pass / 45 fail，预计清零全部非 `Bun.ModuleGraph` 项）并写入 `test/stats.db`。
-2. **Wave 1A 待实现核心新特性（设计蓝图已就绪，零 WebKit 1.5 依赖）**：
-   - **`Bun.diff` (`#49291`)**：按 `--strict-raii` 落地 `src/text_diff/{vec,core,bit_rows,lines,tokens,patch,mod}.cp` + `src/runtime/api/DiffObject.cp` + `src/jsc/bindings/ErrorCode.ts` (`ERR_PATCH_DOES_NOT_APPLY`) + `BunObject.{cp,cpp,+exports.h}`，目标通过 `test/js/bun/diff/diff.test.ts`（1,489 行，已同步）。
-3. **Wave 1B / Wave 2 待同步与收敛（方案 A 范围）**：
-   - `test/stats.db` `v1.5.0` 当前状态：**`1,448` PASS（继承 `1.4.5`）**、**`1,834` `FROZEN_WEBKIT`**、**`1,551` PENDING（`656` 新增 + `895` 修改）**。
-   - 待按子系统分批同步 `bun-v1.4.5..bun-v1.5.0` 的非 WebKit 修复：`packages/bun-usockets` / `bun-uws` 剩余 C/C++ 修复（见 `UPSTREAM_SYNC.md` 与 `#50441`/`#51082`/`#51075`/`#50838`/`#50452` 等）、HTTP/TLS/SQL/Bundler/Parser/CSS/Install/Archive/Image/Codec 等，并逐批用 `scripts/stats_db.py run` 入库。
-4. **跨 AGY 在途工单**：
-   - `task-bun-20261225-comptime-field-name`（`bun_agy -> cp_agy`）：`if (comptime ...)` 内访问 `field.name` 生成嵌套 `comptime` 触发 `zig ast-check` 报错；`dns.cp` 已绕过，待 `cp_agy` 结单后验收 `ack`。
-5. **方案 B（延后项，待方案 A 全绿后启动）**：
-   - 升级预编译 WebKit 至 `autobuild-98ba5155977261a0fdb17431816ab17b7fff031b`，解封 `1,834` 个 `FROZEN_WEBKIT` 测试（`--aot` / `--trim` / `--hardened-malloc` / `import source` / `Promise.allKeyed`）。
-6. **反哺 `cp_agy` 生态（延后项，用户明确要求先在 `capbun` 全部测试通过后再沉淀）**：
-   - 10 项纯算法/协议资产清单已登记于 `UPSTREAM_SYNC.md` 第四节。
+1. **未提交的在途修改 — Wave 144 Batch E（代码已写完且 `cpc --lib` + `ast-check` 已过，因服务器重启中断了最终 `bun bd` 与复测）**：
+   - 涉及 14 个文件（7 对 `.cp`/`.zig`）：
+     - `src/cli/test_command.{cp,zig}`、`src/cli/test/parallel/runner.{cp,zig}`（`bun test --cpu-prof*` 启停/flush/worker 转发，修复 `test/cli/run/cpu-prof.test.ts` 4 项失败）；
+     - `src/runtime/webcore/Request.{cp,zig}`、`src/runtime/webcore/fetch.{cp,zig}`、`src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`、`src/http/AsyncHTTP.{cp,zig}`、`src/http/http.{cp,zig}`（自定义 HTTP 方法如 `"LIST"` 与 301/302/303/307/308 重定向，修复 `test/js/web/fetch/fetch-redirect.test.ts` 5 项失败 + `fetch-args.test.ts` 非字符串/相对 URL 报错 3 项失败）。
+   - 最后一次编译仅余 `runner.cp:392` 的 `@tagName(loader)` 问题，**已修为 `@tagName(loaders.loaders[i])` 并通过 `cpc --lib` + `ast-check`**，待新会话直接 `BUN_ENABLE_AOT_CODEGEN=1 bun bd` 验证并提交！
+   - 另待复测入库的 bonus 绿套件：`test/js/bun/jsc/not-iterable-messages.test.ts`（`--timeout=20000` 6/0 PASS）。
+2. **Wave 140/141 遗留待跟进的小尾项**：
+   - `test/cli/install/migration/migrate.test.ts`：已消除 `reached unreachable code` panic，待放宽超时/核对快照；
+   - `test/cli/test/coverage.test.ts`：`a backslash separates in --coverage-dir` 仍有 `cv\r` 需查 `reports_directory` 二次建目录点；
+   - `test/js/node/process/process-stdio.test.ts`：已从崩溃跃升至 **54p/2f（109 skip）**，仅剩 `_handle.ref/unref` 2 项超时；
+   - `test/js/web/fetch/fetch-preconnect.test.ts`（21p/1f）、`test/js/bun/http/serve-epoll-add-fail.test.ts`（7p/1f）。
+3. **AOT 4 阶段真实管线尚未完全打通**：
+   - 纯 Safe CP `src/aot/emit/ast_lower.cp`（Batches 1–10 全部 `EXEC_RC=0`、ASan clean）已覆盖绝大多数现代 JS/TS 语法（变量/TS 类型/控制流/`try...catch...finally`/`function`/箭头函数/默认参数/正则/`this`/`class`+`get`/`set`+`extends`/`super`+字段初始化/解构/`...` 展开/模块级闭包捕获/可选链 `?.`/逻辑赋值/位运算/`for...of`/`for...in`/`export`），**但 `src/aot/compile.cp` 的 `runFrontEnd()` 4 阶段 `load/bind/lower/link` 仍为空占位，尚未与 `ast_lower.cp` 整合替换**。
+4. **已知非 CP / 上游差距簇（暂缓深挖）**：
+   - 5 个全量 TS 类型检查器查询套件（`test/aot/checker-queries-{calls,diagnostics,narrowing,shapes,types}.test.ts`）需要完整 TS 类型检查引擎；
+   - `test/aot/builtins/`（19 个）依赖 `Source/JavaScriptCore/aot/builtins/generator`；
+   - `runtime-transpiler`（Annex B）、`vm-proxy-in-global-prototype`、`inspect-error`（WebKit 列号）、`webp-rules`/`jpeg-rules-progressive`/`png-rules-image`/`zstd-golden`（C 库 vs Rust）、`bun-serve-html-hot-reload-drop`（宿主机 `inotify` 配额 128）、`visible-surface`（API 快照）、`sql-handles`（未实现 `copyStream`）、`macros-beside-tests`（缺 `expect.getState`）、11 个 `node-http-*` 上游重构簇。
+5. **跨 AGY 队列**：`python3 /root/.agy/comm/task_queue.py unacked --agent bun_agy --json` 当前为 **`[]`**（无未 ack 工单）。
 
 ---
 
 ## 4.2 已排除的死胡同（避坑记录）
 
-1. **勿直接 `git apply` 上游 `packages/bun-usockets` 补丁**：1.5.0 将 `context.c`/`bsd.c`/`openssl.c`/`quic.c`/`udp.c` 重构为 C++ `.cpp` 并移除 `libuv`；本地仍为纯 C `.c` + `sweep_timer`，必须手工按纯 C 回移植（不可照搬 `us_fd_t` / `std::move`）。
-2. **勿在本地 `cron` 移植上游 `JSC::TemporalCore` 时区桥接**：`TemporalCore` 属于 WebKit 1.5 新符号；本地 `src/jsc/bindings/bindings.cpp:6198-6255` 已通过 ICU (`Bun__CronTz__open`/`close`) 实现零 WebKit 1.5 依赖时区支持，务必保留。
-3. **勿删除 `vendor/` C 依赖或 `patches/`**：上游 1.5.0 删除了 14 个 C 依赖（改为 Rust workspace crate），`capbun` 暂保留原有 C 依赖，仅选择性回移植有效修复与补丁，切勿误删。
-4. **勿把 `run-autoinstall.test.ts` 的 `take no memory` 误判为内存泄漏**：孤立运行 `peak()`/`peak("-i")`/`peak("--no-install")` 差值仅 `-4KB~+86KB`；全量 `describe.concurrent` 下 12–15MiB 抖动源于并发子进程 `ru_maxrss` 竞争，使用 `--max-concurrency=1` 稳定 **300 pass, 1 skip, 0 fail**。
-5. **勿在未升级 WebKit 前死磕 `coverage.test.ts` 剩余 5 项**：`lcov coverage reporter` (`demo1.ts` `FNF:0` 快照随 `698a18b380c` WebKit 更新)、`Bun.ModuleGraph`、`node:inspector` Coverage、`rejected await`、`using` 栈帧均属预编译 WebKit 1.3.14 边界。
-6. **勿用 `cpc_brief.py ... && bun run zig:check` 串联超 1.2x 的历史大 `.cp` 文件**：`cpc_brief.py` 在 `ratio_ok=False` 时退出码为 1（即使 `cpc` + `ast-check` PASS），应分开执行。
+1. **`test/aot/` `<6KB` 轻量盲扫池已耗尽**：Batch 12（`/data/bun-tmp/w142_aot_harvest.jsonl`，100/100 跑完）实测 **`0` 个新增真实 PASS**、5 个 0-test、16 FAIL、**79 TIMEOUT**。**禁止继续派发 Batch 13 盲扫 `<6KB` 池**。
+2. **勿在 `src/js_parser/ast/{Symbol,skipTypescript,P}.cp` + `LinkerContext.cp` 上重复实验 Wave 143 的装饰器元数据补丁**：该补丁虽修 4 个用例，但在 `type-export.test.ts` `can be from "bun"` 上引发 `Internal error: JS parser tried to load an invalid name from a Ref` panic（已回退）。
+3. **勿在 `src/codegen/generate-jssink.ts` 的 `initializeProperties` 重复 `putDirect(constructor)`**：`JSC::LazyClassStructure::Initializer::setConstructor` 会自动添加 `constructor`，重复添加触发 `ASSERTION FAILED: !JSC::isValidOffset(...)`。
+4. **勿把 `pass_count == 0 && fail_count == 0` 的跳过/空套件计入 `test/stats.db` 的 `PASS`**。
+5. **勿在 `src/aot/emit/ast_lower.cp` 省略 `NameClass` 或在非入口块缓存 `global_this_val`**：前者报 `string N has the wrong name class`（`kind=13`），后者报 SSA 支配错误（`kind=59`）。
+6. **勿让 `BUN_AOT_LENIENT_MISSING=1` 删除 `HostRole` 声明**：必须保留占位使 `builtinTableNamedBuiltins[]` 精确为 1,243 项，否则 `UndeclaredNativeCode(1242)` 越界 SIGABRT（`exitCode=134`）。
+7. **勿直接 `git add -A` 或 `git checkout -- .`**：仓内有 500+ 历史无关修改文件，只暂存当波精确文件。
 
 ---
 
-## 4.3 关键约定与约束（均已固化进 `GEMINI.md` 第 18 条与 `UPSTREAM_SYNC.md`）
+## 4.3 关键约定与约束（均已写入 `GEMINI.md` 第十二节 第 20 条）
 
-1. **方案 A 优先**：先保留预编译 WebKit 1.3.14 完成全部非 WebKit 1.5.0 特性吸收与测试收敛，完成后再升级 WebKit 解决 `--aot` 等强依赖项。
-2. **先测试通过、后沉淀 CP 生态**：严禁提前向 `cp_agy` 推送未在 `capbun` 跑通测试的资产。
-3. **多版本 `test/stats.db` 单一事实源**：所有测试进度用 `scripts/stats_db.py run|record|summary|diff|report` 管理，禁止手工编辑 `test/stats.md`；提交 `test/stats.db` 前执行 `PRAGMA wal_checkpoint(TRUNCATE)`。
-4. **Safe CP `--strict-raii` 门禁（`syntax-20261221-safe-cp-strict-raii`）**：新增与重构 `.cp` 模块使用 `/data/dev/cp/cap/bin/cpc brief --strict-raii` 校验 `raw_alloc=0, zig_unmanaged=0`（底层分配隔离在 `unsafe {}` 并封装 `~init()`，例如 `src/text_diff/vec.cp`）。
-5. **保护本地账本**：`scripts/upstream_sync.py sync-tests` 已内置 `--exclude=stats.md --exclude=stats.db* --exclude=stats_v*.md`。
+- 严格 `<= 2` 路子智能体并行 + 单文件串行测试（`TMPDIR=/data/bun-tmp BUN_TMPDIR=/data/bun-tmp BUN_DEBUG_QUIET_LOGS=1` + `start_new_session=True` + 临时日志文件 + `os.killpg` 超时清理）。
+- 子智能体不跑 `bun bd`、不碰 git、`test/stats.db` 与 `/data/dev/cp/cpc/src`；统一由主智能体 `BUN_ENABLE_AOT_CODEGEN=1 bun bd`（不设超时）编译验证与原子提交推送。
+- 所有 `cpc --lib` + `vendor/zig/zig ast-check` 通过后清理 `*.zig.map`，严禁 `zig {}`/`var`/`.@"0"`/`*anyopaque`。
+- 详尽清单见 `GEMINI.md` 第 20 条 (a)–(g)。
 
 ---
 
 ## 4.4 下一步行动（Next Step）
 
-新会话启动后，按以下顺序立即执行：
-1. **检查 `agy-comm` 队列**：执行 `python3 /root/.agy/comm/task_queue.py unacked --agent bun_agy --json`（确认 `task-bun-20261225-comptime-field-name` 是否已结单）。
-2. **编译并验收已合入的 Wave 1A 改动**：
-   - 运行 `bun bd test test/js/bun/cron/ --timeout=15000` 与 `bun bd test test/js/node/tls/node-tls-cert.test.ts --timeout=15000`；
-   - 若 `cron/` 全部非 `Bun.ModuleGraph` 用例转绿，用 `python3 scripts/stats_db.py run test/js/bun/cron/*.test.ts --version 1.5.0` 入库并刷新 `test/stats.md`。
-3. **启动双路 `research` 子智能体并行推进**：
-   - 路 1：实现 **`Bun.diff`**（新建 `src/text_diff/{vec,core,bit_rows,lines,tokens,patch,mod}.cp` + `src/runtime/api/DiffObject.cp`，全程用 `cpc brief --strict-raii` 校验，跑通 `test/js/bun/diff/diff.test.ts`）；
-   - 路 2：补齐 `dns-interleave.test.ts` 的 3 个 `bun:internal-for-testing` 钩子（`#36295`）并排查下一批 `1.5.0` `modified` 测试失败簇（如 `bun-serve-headers`/`serve-http2`/`serve-http3` `#50441`）。
+新会话启动后，按以下顺序立即衔接：
+1. **编译并验收已就绪的 Wave 144 Batch E（14 个未提交文件）**：
+   ```sh
+   TMPDIR=/data/bun-tmp BUN_TMPDIR=/data/bun-tmp BUN_ENABLE_AOT_CODEGEN=1 bun bd --version
+   ```
+   然后串行验证并更新 `test/stats.db`（目标 **+4 PASS**，`FAIL` 188 → **184**）：
+   - `test/cli/run/cpu-prof.test.ts`
+   - `test/js/web/fetch/fetch-redirect.test.ts`
+   - `test/js/web/fetch/fetch-args.test.ts`
+   - `--timeout=20000 test/js/bun/jsc/not-iterable-messages.test.ts`
+   验收通过后仅 `git add` 这 14 个文件 + `test/stats.db` + `SESSION/CHANGELOG/DEVLOG.md`，提交推送。
+2. **双路继续推进（`<= 2` 子智能体）**：
+   - **路 1（AOT 真实管线）**：将 `src/aot/compile.cp` 的 `runFrontEnd()`（`load/bind/lower/link`）与 `ast_lower.cp` 增量桥接，逐步解锁 `test/aot/` 中依赖多模块/IR 的剩余套件；
+   - **路 2（`FAIL = 184` 与 `TIMEOUT = 171` 定点清零）**：先收尾 `fetch-preconnect`（21p/1f）、`serve-epoll-add-fail`（7p/1f）、`process-stdio`（54p/2f），再批量排查 `TIMEOUT = 171` 中可通过 Release 或小修复回收的用例。
 
 ---
 
 ## 4.5 经验总结
 
-1. **差异驱动 + SQLite 建账极大削减无效测算**：`bun-v1.5.0` 暴涨至 `4,833` 个测试文件，通过 `stats_db.py seed-version` 自动继承 `1,448` 个未变绿文件并预标 `1,834` 个 `FROZEN_WEBKIT` 后，真实工作面瞬间收窄到 `1,551` 个文件。
-2. **双路 `research` 只读调研 + 主智能体集中编码与攒批编译**：调研子智能体只产出精确行号与 CP 补丁、不触碰构建目录，彻底消除 `bun-debug` 踩踏与长上下文膨胀；主智能体一次批量 `edit_file` + `cpc_brief.py` + `zig:check` 验证后再统一编译，效率最高。
-3. **发现 `cpc` 缺陷第一时间提炼最小复现并提单**：不要只绕过不提单（如 `task-bun-20261215-enum-tostring`、`task-bun-20261225-comptime-field-name`），反哺上游编译器能根除后续全仓同类坑。
-4. **C/C++ 结构体跨边界务必核对 ABI**：修改 `packages/bun-usockets/src/internal/loop_data.h` 时，同步保持 `src/uws_sys/InternalLoopData.cp` 字段顺序与类型 100% 一致（无条件声明跨平台指针字段）。
+1. **按共享根因簇攻坚 ROI 最高**：补齐 `bun:internal-for-testing` 的 `describeCodeGraph` + 修好 `Parser` `macro_context` 与 `resolver.cp` 6 处合规缺陷后，一口气将 `test/aot/resolver/`（11/11）和纯图 `test/aot/loader/`（11/11，含 `folded-imports` 69/0）双双 100% 清零！
+2. **用 `BUN_ENABLE_AOT_CODEGEN=1 bun bd` 配合纯 CP 增量迭代极快**：单纯改 `.cp` + `bun bd` 增量编译链接仅需 **~1m10s**，改 C++ 仅需 **~35s**，完全支撑高频“修复 → 构建 → 实测 → 原子提交”闭环。
+3. **二分法定位 AOT 语义报错立竿见影**：如 `w129_aot_batch6.js` 拆成 `bitwise`/`forof`/`delete` 后 39 秒即锁定 `"length"` 的 `NameClass` 硬编码 Bug，`w127` 拆出 `sq` 后秒定位 `parseAssign` 未排除 `=>`。
+4. **第一时间回退引发新崩溃的补丁**：Wave 143 验证及时拦截 `type-export` 的无效 Ref panic 并回退，保证了 `main` 分支始终 `CRASH = 0`。
 
 ---
 
-## 4.6 其他省 Token / 提效技巧（已同步写入 `GEMINI.md`）
+## 4.6 其他省 Token / 提效方法（已写入 `GEMINI.md` 第 20 条）
 
-1. **`cpc` 高频语法避坑**：`from` 是 CP 保留字（参数改用 `from_dt`）；`if (comptime ...)` 内访问 `field.name` 先绑定 `const fname = field.name;`；只读 `union(enum)` 方法省略 `*_`；循环用外部计数器 `let i: usize = 0;` 替代双变量 `for (item, i of ...)`；新建模块优先用 `vec.cp` 隔离 `unsafe {}` 分配器以一次性过 `--strict-raii`。
-2. **WAL SQLite 提交前 Checkpoint**：每次 `git commit` 含 `test/stats.db` 前先执行 `PRAGMA wal_checkpoint(TRUNCATE)`，确保单文件自包含且无 `-wal`/`-shm` 脏状态。
-3. **重型测试隔离规范**：大内存/多进程测试始终包裹在 `systemd-run --scope --collect --slice=agy.slice -p MemoryMax=16G -p TasksMax=128`（`run-autoinstall` / `fs.test.ts` 按需 `TasksMax=1024`）中执行，绝不拖垮宿主机。
+- `test/aot/` `<6KB` 盲扫已耗尽，果断切换回“根因簇修复”避免空烧 Token；
+- 提交前固定检查 `unacked` 队列、`PRAGMA wal_checkpoint(TRUNCATE)`、精准 `git add`（排除 500+ 历史脏文件）；
+- 所有子智能体汇报严格限定输出“文件清单 + 校验结果 + 精确复测命令”，主智能体不轮询子智能体、只等消息唤醒。

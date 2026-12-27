@@ -4190,3 +4190,9 @@
 
 ### Wave 143 — `node:sqlite` Re-entrancy Crash & Statement Leak Fix
 - `src/jsc/bindings/sqlite/NodeSqlite.cpp`: Called `bumpResetGeneration()` before `sqlite3_reset()` inside `SteppingScope` and finalized `stmt` on `prepare()` error/exception paths, eliminating `sqlite3VdbeExec` ASan SEGV and `sqlite3_stmt*` leaks in `node-sqlite.test.ts`.
+
+### Session Handoff (2026-12-28 — Waves 125–144 Summary)
+- Archived `PROGRESS.md` (2026-12-25) -> `PROGRESS_H2.md`; wrote new `PROGRESS.md` (4.1–4.6) at `PASS = 2,213 / 4,833` (45.79%), `test/aot/` PASS = `198 / 1,774` (`resolver/` 11/11, `loader/` 11/11).
+- Updated `GEMINI.md` Section 12 (Item 20 a–g) with session rules and pitfalls.
+- Audited `SESSION.md` with paired verbatim user <-> agent interaction records.
+- Note: Wave 144 Batch E (14 `.cp`/`.zig` files: `test_command`, `runner`, `Request`, `fetch`, `FetchTasklet`, `AsyncHTTP`, `http`) remains intentionally uncommitted pending `bun bd` verification in the next session.

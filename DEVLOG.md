@@ -3235,3 +3235,8 @@
 
 ## Wave 143 — `node:sqlite` Re-entrancy Crash & Statement Leak Fix
 - Eliminated `sqlite3VdbeExec` ASan SEGV and `sqlite3_stmt*` leak in `NodeSqlite.cpp`. Reverted the 4 experimental `Symbol`/`skipTypescript`/`P`/`LinkerContext` decorator-metadata edits after verification caught an invalid-Ref panic on `can be from "bun"`.
+
+## Session Handoff (2026-12-28)
+- `W142` (`w142_aot_harvest.jsonl`, 100/100 completed pre-restart) returned `PASS real=0, PASS zero=5, FAIL=16, TIMEOUT=79`, confirming the `<6KB` lightweight `test/aot/` pool is exhausted.
+- Recorded all reusable rules, pitfalls, and dead ends in `GEMINI.md` Section 12 (Item 20) and `PROGRESS.md` (old `PROGRESS.md` preserved as `PROGRESS_H2.md`).
+- Left Wave 144 Batch E uncommitted cleanly so the next session immediately builds and verifies those 14 `.cp`/`.zig` files first.

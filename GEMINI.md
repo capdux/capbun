@@ -420,3 +420,25 @@
       1. **保留成熟 `vendor/` C 库（不重写 CP、不引入 Rust 构建链）**：`icu`/`zstd`/`malloc`/`webp`/`brotli`/`zlib`/`zip`/`tar`/`jpeg`/`iocp`/`archive`/`deflate`/`png`（13 crate, 593 文件 / 157K LOC，仅回移植安全/功能补丁）；
       2. **精选轻量协议库迁纯 Safe CP（反哺 CP 生态）**：`histogram` (1)、`websocket` (7)、`hpack` (9)、`http1` (20) 及已完成的 `text_diff`；
       3. **延后评估**：`dns` (`vendor/cares` 已就位，待 1.5.0 全量收敛后再评估)。
+
+---
+
+## 十二、 Bun 1.5.0 / AOT 收敛与大规模测试提效铁律（2026-12-27 固化）
+
+20. **2026-12-27 长时间收敛会话新增规则与省 Token 铁律（4.3 & 4.6 固化）**：
+    - **(a) 低负载与严格串行测试纪律**：同时运行子智能体严格 `<= 2` 路；所有测试扫荡必须**严格串行**（1 文件/次），统一使用 `TMPDIR=/data/bun-tmp BUN_TMPDIR=/data/bun-tmp BUN_DEBUG_QUIET_LOGS=1`，子进程必须 `start_new_session=True` + 临时日志文件（**禁 PIPE**），超时用 `os.killpg(pgid, signal.SIGKILL)` 清理进程组；严禁并发 `bun test` 洪峰，严禁盲目 `pkill`。
+    - **(b) `test/stats.db` 有效 PASS 入库红线**：只有 `status == 'PASS' && pass_count >= 1 && fail_count == 0` 才记为有效 `PASS`；`pass_count == 0 && fail_count == 0` 的空/跳过套件不计入 `PASS` 分母增量；每次提交 `test/stats.db` 前执行 `PRAGMA wal_checkpoint(TRUNCATE)`。
+    - **(c) 独立验证 & 防回归回退纪律**：子智能体只做源码修改 + `cpc --lib` + `vendor/zig/zig ast-check` + 4 门禁（**不跑 `bun bd`、不碰 git、`test/stats.db` 与 `/data/dev/cp/cpc/src`**）；主智能体统一串行 `BUN_ENABLE_AOT_CODEGEN=1 bun bd`（不设超时）并复测目标用例。一旦复测发现崩溃/回归（如 `Blob.cp` 或 `type-export` 无效 Ref panic），立即定向 `git checkout -- <files>` 回退并重建，绝不强行带病提交。
+    - **(d) 工作树脏文件红线**：仓内长期存在约 500+ 历史无关修改文件，**严禁**执行 `git add -A`、`git add .` 或 `git checkout -- .`，每次提交必须精确列出当波修改的 `.cp`/`.zig`/文档路径。
+    - **(e) AOT 开发与验证硬规则**：
+      1. 所有新 AOT opcode 与操作数布局必须先在 `build/debug/codegen/aot_schema_builtins.rs` / `aot_schema.rs` 中核对行号，严禁猜测；
+      2. 所有可能抛出/调用/分支的 AOT 指令必须传 `position = 0`（禁 `NONE`）；
+      3. `src/codegen/builtins/index.ts` 在 `BUN_AOT_LENIENT_MISSING=1` 下必须保留 `HostRole` 占位（`builtinTableNamedBuiltins[]` 精确 1,243 项，否则 `UndeclaredNativeCode(1242)` 越界 SIGABRT）；
+      4. `src/aot/emit/ast_lower.cp` 的 `internString()` 必须走 `classifyNameClass()`（覆盖 0..12 全部 `NameClass`，含 `Index(1)`/`CanonicalNumericString(2)`/`Length(6)` 等），`emitGlobalThis()` 仅可在入口块 `cur_block == 0` 缓存以保障 SSA 支配；
+      5. AOT 调试日志（`aot round-trip ok:`、`[aot] useImage verdict=`）一律收敛至 `BUN_DEBUG_AOT=1` 门控下，避免污染 `stdout`/`stderr` 断言。
+    - **(f) `js_parser.Parser` / `JSSink` / `Lockfile.StringBuilder` 高频避坑**：
+      1. 原生模式调用 `js_parser.Parser.parse()` 前必须初始化 `ast.ASTMemoryAllocator` 作用域并设置 `opts.macro_context = &vm.transpiler.macro_context.?`（否则首次遇 `import` 即 SIGILL panic）；
+      2. `JSC::LazyClassStructure::Initializer::setConstructor` 会自动设置 `prototype.constructor`，切勿在 `initializeProperties` 中重复 `putDirect(constructor)`（会触发重复属性断言）；
+      3. `Lockfile.StringBuilder` 写入前必须成对执行 `count -> allocate -> append -> clamp`；
+      4. C++ 中 `getIfPropertyExists()` 未命中返回空 `JSValue()`，调 `.getObject()` 前必须写 `if (val && val.isObject())`。
+    - **(g) 省 Token 提效策略**：`test/aot/` `<6KB` 轻量池在 Batch 12（最后 100 文件 `0` 新增真实 PASS、`79` TIMEOUT）后已基本耗尽，**后续禁止盲目续扫该池**；优先攻坚有明确复现/聚类根因的 `FAIL = 188`、`TIMEOUT = 171` 或接通 `src/aot/compile.cp` 4 阶段 `load/bind/lower/link` 真实管线。

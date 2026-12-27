@@ -2914,3 +2914,31 @@
   - `src/jsc/event_loop.{cp,zig}`：`drainMicrotasksWithGlobal` 加 `entered_event_loop_count` 计数防重入，`test/js/web/timers/microtask.test.js`（**4p/0f**）全绿；另确认 `test/js/node/http/node-http-frozen-socket.test.ts`（**1p/0f**）全绿。
 
 - **[2026-12-27] Wave 143 `node:sqlite` 崩溃与泄漏修复提交**：`src/jsc/bindings/sqlite/NodeSqlite.cpp` 在 `sqlite3_reset()` 前调用 `bumpResetGeneration()` 并加 `SteppingScope` 守卫、`prepare()` 异常路径补齐 `sqlite3_finalize(stmt)`，`node-sqlite.test.ts` 彻底消除 ASan SEGV 与语句句柄泄漏（同步回退了引起 `type-export.test.ts` 无效 Ref panic 的 4 个 JS Parser 改动，确保零回归）。
+
+---
+
+### [2026-12-27 ~ 2026-12-28] 会话交互完整审计补录（Waves 125–144，严格对齐、无省略）
+
+> 说明：以下按时间顺序成对完整记录本会话阶段内每一条用户指令与主智能体对应关键回应（含跨 AGY 状态确认），与上方 Wave 技术提交记录互为补充、严格对齐。
+
+1. **用户**：`"AOT 所有测试可用解冻了吗"`（2026-12-27 19:08 AEDT）
+   - **主智能体回应**：明确回答“还不能全部解冻，目前只能按批次逐步解冻独立子集”；给出 `test/stats.db` 精确数据（`PASS = 2,027 / 4,833`、`FROZEN_WEBKIT = 1,821`、`test/aot/` 已通过 16 / 1,774），列出已端到端跑通的 AOT 能力与 4 条具体阻塞原因（`ast_lower.cp` 直出 wire 子集、`bun:internal-for-testing` 导出缺失、`test/aot/builtins/` 依赖上游生成器、Debug+ASan 25s 超时窗口），并汇报后台 2 路任务进展。
+
+2. **用户**：`引用上述 4 条阻塞原因，指令："开启两路子智能体, 攻关以上问题, 快速解决!"`（2026-12-27 19:15 AEDT）
+   - **主智能体回应**：先扫描全量 1,774 个 `test/aot/` 依赖分布（1,213 用 `--aot`、1,114 导入 `./supported`、869 导入 `./harness/run`、81+ 依赖 `describeCodeGraph`/`describeCheckerQueries`），随后开启 Wave 130 双路子智能体：`W130 AOT InternalForTesting Wiring` 与 `W130 AOT Harness & Pipeline Alignment`（落地后经 Waves 131–137 将 `test/aot/resolver/` 11/11 与纯图 `test/aot/loader/` 11/11 全部清零，根治 1.3GB `no-such-file` 探测、stderr 杂讯与 `BuiltinTable` 1243 越界 SIGABRT）。
+
+3. **用户**：`"为何只有一个子智能体呢?"`（2026-12-27 19:54 AEDT）
+   - **主智能体回应**：如实说明刚才短暂只有 1 路是因为 `W132 AOT Batch 7` 刚交付、正在跑 20 秒端到端验证；随即立刻补派 `W133 test/aot/ Harvest Batch 5`，恢复 2 路并行低负载运转。
+
+4. **用户**：`"aot 通过了多少个"`（2026-12-27 20:45 AEDT）
+   - **主智能体回应**：实时查询 `test/stats.db` 与进行中的 `/data/bun-tmp/w139_aot_harvest.jsonl`，汇报 `test/aot/` 已入库 PASS **`115 / 1,774`（6.48%）**（根目录 89、`resolver/` 11、`loader/` 11、`harness/` 2、`fold/` 1、`perf/` 1），以及进行中 Batch 9 已跑 48/80 新增 19 个有效 PASS、全仓 `PASS = 2,126 / 4,833`（43.99%）。
+
+5. **跨 AGY 通信检查（交接前核验）**：
+   - 执行 `python3 /root/.agy/comm/task_queue.py unacked --agent bun_agy --json` → 返回 `[]`（本会话无新增未 ack 工单）。
+
+6. **会话收尾（服务器重启前已完结数据入库）**：
+   - 核验 `/data/bun-tmp/w142_aot_harvest.jsonl` 已完成 100/100 条（`PASS real=0, PASS zero=5, FAIL=16, TIMEOUT=79`），确认 `<6KB` 盲扫池已耗尽，未误计 0-test 用例。
+   - Wave 144 Batch E 共 14 个 `.cp`/`.zig` 文件已完成修改与 `cpc --lib` + `ast-check` 校验（最后 `runner.cp:392` 已修复 `@tagName(loaders.loaders[i])`），因服务器重启暂停构建，已完整登记至 `PROGRESS.md` 4.1 / 4.4，待新会话第一顺位构建验收提交。
+
+7. **用户**：`会话交接审计指令（1~4 条：暂停开发、审计 SESSION.md/SESSION_H.md、更新文档并 git commit && push、按 4.1~4.6 生成 PROGRESS.md 并将未记录规则/经验写入 GEMINI.md）`（2026-12-28 02:32 AEDT）
+   - **主智能体回应**：已完成 `SESSION.md` 交互审计补录、归档旧版 `PROGRESS.md` → `PROGRESS_H2.md`、生成新版 `PROGRESS.md`（严格 4.1~4.6 结构）、向 `GEMINI.md` 固化第十二节第 20 条 (a)–(g)，并完成本次交接提交与 `git push origin main`。
