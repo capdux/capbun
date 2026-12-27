@@ -3154,3 +3154,6 @@
 ## Wave 128 — AOT Batch 5 (`instanceof` / `in` / `do...while` / `new Ctor` / Default Params)
 - Verified opcodes and operand layouts from `build/debug/codegen/aot_schema_builtins.rs` and `aot_schema.rs`: `ElemHas=39` expects `[object, key]` (reversed vs JS `key in obj`), `InstanceOf=77` expects `[value, ctor]`, `Construct=97` expects `[callee, new_target(NONE), argc, ...args, callee_name(NONE)]`.
 - All 4 features passed end-to-end on the first `bun bd` run (`true boom / true false / 4 8 / 13 7 6 10`, `EXEC_RC=0`, ASan clean).
+
+## Wave 127 — `test/aot/` Harvest Batch 3
+- Sequential 35-file `test/aot/` probe yielded 7 real `pass_count >= 1` PASSes (20% yield, plus 3 empty 0-test suites kept uncounted). Top non-PASS signatures: `expect().toEqual` (5x), `expect().toBe` (2x), `bun:internal-for-testing` `describeCodeGraph`/`describeCheckerQueries` (3x), 12 timeouts at 25s.

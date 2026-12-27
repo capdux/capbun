@@ -4096,3 +4096,6 @@
 ### Wave 128 — AOT Batch 5 (`instanceof` / `in` / `do...while` / `new Ctor` / Default Params)
 - `src/aot/emit/wire_records.{cp,zig}`: Added `OPCODE_PROP_HAS = 35`, `OPCODE_ELEM_HAS = 39`, `OPCODE_INSTANCE_OF = 77`, `OPCODE_CONSTRUCT = 97`.
 - `src/aot/emit/ast_lower.{cp,zig}`: Implemented `instanceof`, `in` (operand order `[rhs, lhs]`), `do { ... } while (cond);` with `continue`/`break` and SSA block-param merging, `new Ctor(args)` constructor calls (supporting member chains & trailing postfix chains), and default parameter values for both `function` and arrow functions via 3-block `=== undefined` diamond. Verified end-to-end: `wire=4488B image=540672B verdict=1`, `EXEC_RC=0`.
+
+### Wave 127 — `test/aot/` Harvest Batch 3 (+7 PASS, `PASS = 2,027`)
+- `test/stats.db`: Recorded 7 newly passing standalone `test/aot/` suites (`lowered-imports-keep-their-types`, `chained-imports`, `a-text-with-a-broken-import`, `a-test-that-requires-a-file-writes-to-a-standard-stream`, `a-data-file-taken-out-of-the-cache-is-required-afresh-beside-its-other-forms`, `a-message-quotes-the-global-jest-as-the-test-file-writes-it`, `a-require-at-the-top-of-a-commonjs-file-beside-a-stored-resolver`).
