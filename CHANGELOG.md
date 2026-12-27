@@ -4162,3 +4162,6 @@
 
 ### Wave 139 — `checker_queries_testing.{cp,zig}` `"aot"` Condition & ModuleType Support
 - `src/runtime/checker_queries_testing.{cp,zig}`: Enabled `"aot"` export condition during resolution, propagated per-file `module_type` with `standard_decorators` & `top_level_await`, and mapped `"break"` early errors to `TS1105` (`checker-queries-early-errors.test.ts` improved to 67p/24f).
+
+### Wave 139 — `test/aot/` Harvest Batch 9 (+28 PASS, `PASS = 2,154` — 143 `test/aot/` PASS!)
+- `test/stats.db`: Recorded 28 newly passing standalone `test/aot/` suites (35.0% real PASS yield across 80 `<6KB` suites, pushing total `PASS` to `2,154 / 4,833` = 44.57% and `FROZEN_WEBKIT` below 1,700 to `1,694`).

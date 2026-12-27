@@ -2892,3 +2892,5 @@
 - **[2026-12-27] Wave 138 AOT Batch 10 验收提交（可选链 `?.`/逻辑赋值/`class` 字段/`for...of` 解构/属性复合赋值全绿，EXEC_RC=0）**：`src/aot/emit/ast_lower.{cp,zig}` 实现可选链 `?.`/`?.[idx]`/`?.(args)`、逻辑赋值 `??=`/`||=`/`&&=`、`class` 实例/静态字段初始化、`for...of`/`for...in` 解构及属性复合赋值 `obj.prop +=/-=/*=//=/%=`；实测精确输出 `{"r1":[10,25,null,null,null],"r2":[42,7,9,0,"init",12],"r3":["ok","sub",15,30,31],"r4":["ab",40]}`，`EXEC_RC=0`（ASan clean）。
 
 - **[2026-12-27] Wave 139 `checker_queries_testing.{cp,zig}` 增强提交**：启用 `"aot"` 导出条件（修复 `typed-packages.test.ts` `small-renderer/index.aot.ts = Checked`）、按文件传递 `module_type` + `standard_decorators` + `top_level_await`、补充 `TS1105` early-error 映射（`checker-queries-early-errors.test.ts` 提升至 67p/24f）。
+
+- **[2026-12-27] Wave 139 `test/aot/` Harvest Batch 9 大丰收提交（+28 真实 PASS，PASS=2,154 / 4,833 突破 44.5%！）**：串行探测 80 个 `<6KB` 独立 `test/aot/` 用例（`/data/bun-tmp/w139_aot_harvest.jsonl`），新收割 **+28 个有效 PASS**（35.0% 有效通过率，另 9 个 0-test 未计入）/ 39 FAIL / 4 TIMEOUT；`FROZEN_WEBKIT` 首次跌破 1,700 降至 **1,694**（`test/aot/` 累计解冻 **143** 个 PASS）。

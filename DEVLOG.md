@@ -3213,3 +3213,6 @@
 
 ## Wave 139 — `checker_queries_testing.{cp,zig}`
 - Enabled `"aot"` export condition, per-file `module_type`, `standard_decorators`, and `TS1105` mapping. Confirmed the 5 full TS type-checker query suites (`calls`/`diagnostics`/`narrowing`/`shapes`/`types`) require a full TypeScript type-checker engine and should not consume further cycles right now.
+
+## Wave 139 — `test/aot/` Harvest Batch 9 (+28 PASS, `PASS = 2,154`)
+- Sequential 80-file `<6KB` `test/aot/` probe yielded 28 real PASSes (`PASS = 2,154 / 4,833` = 44.57%, `FROZEN_WEBKIT = 1,694`, 143 total `test/aot/` PASSes harvested, 0 crashes).
