@@ -90,6 +90,102 @@ const WebPData = extern struct {
 pub const WebPMux = opaque {
 };
 
+const WebPBitstreamFeatures = extern struct {
+    width: c_int = 0,
+    height: c_int = 0,
+    has_alpha: c_int = 0,
+    has_animation: c_int = 0,
+    format: c_int = 0,
+    pad: [5]u32 = [5]u32{ 0, 0, 0, 0, 0 },
+};
+
+const WebPDecBuffer = extern struct {
+    colorspace: c_int = 0,
+    width: c_int = 0,
+    height: c_int = 0,
+    is_external_memory: c_int = 0,
+    rgba: OptU8MultiPtr = null,
+    stride: c_int = 0,
+    size: usize = 0,
+    _u_pad: [7]usize = [7]usize{ 0, 0, 0, 0, 0, 0, 0 },
+    pad: [4]u32 = [4]u32{ 0, 0, 0, 0 },
+    private_memory: OptU8MultiPtr = null,
+};
+
+const WebPDecoderOptions = extern struct {
+    bypass_filtering: c_int = 0,
+    no_fancy_upsampling: c_int = 0,
+    use_cropping: c_int = 0,
+    crop_left: c_int = 0,
+    crop_top: c_int = 0,
+    crop_width: c_int = 0,
+    crop_height: c_int = 0,
+    use_scaling: c_int = 0,
+    scaled_width: c_int = 0,
+    scaled_height: c_int = 0,
+    use_threads: c_int = 0,
+    dithering_strength: c_int = 0,
+    flip: c_int = 0,
+    alpha_dithering_strength: c_int = 0,
+    pad: [5]u32 = [5]u32{ 0, 0, 0, 0, 0 },
+};
+
+const WebPDecoderConfig = extern struct {
+    input: WebPBitstreamFeatures = .{},
+    output: WebPDecBuffer = .{},
+    options: WebPDecoderOptions = .{},
+};
+
+const WebPConfig = extern struct {
+    lossless: c_int = 0,
+    quality: f32 = 0,
+    method: c_int = 0,
+    image_hint: c_int = 0,
+    target_size: c_int = 0,
+    target_PSNR: f32 = 0,
+    rest: [23]c_int = [23]c_int{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+};
+
+const WebPMemoryWriter = extern struct {
+    mem: OptU8MultiPtr = null,
+    size: usize = 0,
+    max_size: usize = 0,
+    pad: [1]u32 = [1]u32{ 0 },
+};
+
+const WebPPicture = extern struct {
+    use_argb: c_int = 0,
+    colorspace: c_int = 0,
+    width: c_int = 0,
+    height: c_int = 0,
+    y: OptU8MultiPtr = null,
+    u: OptU8MultiPtr = null,
+    v: OptU8MultiPtr = null,
+    y_stride: c_int = 0,
+    uv_stride: c_int = 0,
+    a: OptU8MultiPtr = null,
+    a_stride: c_int = 0,
+    pad1: [2]u32 = [2]u32{ 0, 0 },
+    argb: ?*anyopaque = null,
+    argb_stride: c_int = 0,
+    pad2: [3]u32 = [3]u32{ 0, 0, 0 },
+    writer: OptWebPWriterFn = null,
+    custom_ptr: ?*anyopaque = null,
+    extra_info_type: c_int = 0,
+    extra_info: OptU8MultiPtr = null,
+    stats: ?*anyopaque = null,
+    error_code: c_int = 0,
+    progress_hook: ?*anyopaque = null,
+    user_data: ?*anyopaque = null,
+    pad3: [3]u32 = [3]u32{ 0, 0, 0 },
+    pad4: OptU8MultiPtr = null,
+    pad5: OptU8MultiPtr = null,
+    pad6: [8]u32 = [8]u32{ 0, 0, 0, 0, 0, 0, 0, 0 },
+    memory_: ?*anyopaque = null,
+    memory_argb_: ?*anyopaque = null,
+    pad7: [2]?*anyopaque = [2]?*anyopaque{ null, null },
+};
+
 pub const WebPFreeGuard = struct {
     ptr: ?*anyopaque = null,
     __cp_dropped: bool = false,
@@ -119,17 +215,42 @@ pub fn __cp_deinit(self: *WebPMuxGuard) void {
 };
 
 const OptU8MultiPtr = ?[*]u8;
+pub const WebPWriterFn = *const fn ([*]const u8, usize, *const WebPPicture) callconv(.c) c_int;
+pub const OptWebPWriterFn = ?WebPWriterFn;
 const WEBP_MUX_ABI_VERSION: c_int = 265;
+const WEBP_DECODER_ABI_VERSION: c_int = 528;
+const WEBP_ENCODER_ABI_VERSION: c_int = 528;
 const ICCP_FLAG: u8 = 32;
 const WEBP_MUX_OK: c_int = 1;
+const MODE_RGBA: c_int = 1;
+const VP8_STATUS_OK: c_int = 0;
+const VP8_STATUS_OUT_OF_MEMORY: c_int = 1;
+const VP8_ENC_ERROR_OUT_OF_MEMORY: c_int = 1;
+const VP8_ENC_ERROR_BITSTREAM_OUT_OF_MEMORY: c_int = 2;
 
 pub extern "c" fn WebPGetInfo(data: [*]const u8, len: usize, w: *c_int, h: *c_int) callconv(.c) c_int;
 
-extern "c" fn WebPDecodeRGBA(data: [*]const u8, len: usize, w: *c_int, h: *c_int) callconv(.c) OptU8MultiPtr;
+extern "c" fn WebPInitDecoderConfigInternal(config: *WebPDecoderConfig, version: c_int) callconv(.c) c_int;
 
-extern "c" fn WebPEncodeRGBA(rgba: [*]const u8, w: c_int, h: c_int, stride: c_int, q: f32, out: *OptU8MultiPtr) callconv(.c) usize;
+extern "c" fn WebPDecode(data: [*]const u8, len: usize, config: *WebPDecoderConfig) callconv(.c) c_int;
 
-extern "c" fn WebPEncodeLosslessRGBA(rgba: [*]const u8, w: c_int, h: c_int, stride: c_int, out: *OptU8MultiPtr) callconv(.c) usize;
+extern "c" fn WebPFreeDecBuffer(buffer: *WebPDecBuffer) callconv(.c) void;
+
+extern "c" fn WebPConfigInitInternal(config: *WebPConfig, preset: c_int, quality: f32, version: c_int) callconv(.c) c_int;
+
+extern "c" fn WebPPictureInitInternal(pic: *WebPPicture, version: c_int) callconv(.c) c_int;
+
+extern "c" fn WebPPictureImportRGBA(pic: *WebPPicture, rgba: [*]const u8, stride: c_int) callconv(.c) c_int;
+
+extern "c" fn WebPPictureFree(pic: *WebPPicture) callconv(.c) void;
+
+extern "c" fn WebPEncode(config: *const WebPConfig, pic: *WebPPicture) callconv(.c) c_int;
+
+extern "c" fn WebPMemoryWriterInit(writer: *WebPMemoryWriter) callconv(.c) void;
+
+extern "c" fn WebPMemoryWriterClear(writer: *WebPMemoryWriter) callconv(.c) void;
+
+extern "c" fn WebPMemoryWrite(data: [*]const u8, data_size: usize, pic: *const WebPPicture) callconv(.c) c_int;
 
 pub extern "c" fn WebPFree(ptr: ?*anyopaque) callconv(.c) void;
 
@@ -184,6 +305,20 @@ pub fn validateRiffChunks(bytes: []const u8) bool {
                 return false;
             }
             if (is_image) {
+                if (tagEq(bytes[upos..(upos + 4)], "VP8 ")) {
+                    const pstart = (upos + 8);
+                    if (((pstart + 11) <= bytes.len)) {
+                        const tag: u32 = (((if (comptime @typeInfo(@TypeOf(bytes[@as(usize, @intCast(pstart))])) == .@"enum") cp_cast_int(u32, @intFromEnum(bytes[@as(usize, @intCast(pstart))])) else if (comptime @typeInfo(@TypeOf(bytes[@as(usize, @intCast(pstart))])) == .pointer and @typeInfo(@TypeOf(bytes[@as(usize, @intCast(pstart))])).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(bytes[@as(usize, @intCast(pstart))])) else cp_cast_int(u32, bytes[@as(usize, @intCast(pstart))])) | cp_shl((if (comptime @typeInfo(@TypeOf(bytes[@as(usize, @intCast((pstart + 1)))])) == .@"enum") cp_cast_int(u32, @intFromEnum(bytes[@as(usize, @intCast((pstart + 1)))])) else if (comptime @typeInfo(@TypeOf(bytes[@as(usize, @intCast((pstart + 1)))])) == .pointer and @typeInfo(@TypeOf(bytes[@as(usize, @intCast((pstart + 1)))])).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(bytes[@as(usize, @intCast((pstart + 1)))])) else cp_cast_int(u32, bytes[@as(usize, @intCast((pstart + 1)))])), 8)) | cp_shl((if (comptime @typeInfo(@TypeOf(bytes[@as(usize, @intCast((pstart + 2)))])) == .@"enum") cp_cast_int(u32, @intFromEnum(bytes[@as(usize, @intCast((pstart + 2)))])) else if (comptime @typeInfo(@TypeOf(bytes[@as(usize, @intCast((pstart + 2)))])) == .pointer and @typeInfo(@TypeOf(bytes[@as(usize, @intCast((pstart + 2)))])).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(bytes[@as(usize, @intCast((pstart + 2)))])) else cp_cast_int(u32, bytes[@as(usize, @intCast((pstart + 2)))])), 16));
+                        const first_part_len: u64 = (if (comptime @typeInfo(@TypeOf(cp_shr(tag, 5))) == .@"enum") cp_cast_int(u64, @intFromEnum(cp_shr(tag, 5))) else if (comptime @typeInfo(@TypeOf(cp_shr(tag, 5))) == .pointer and @typeInfo(@TypeOf(cp_shr(tag, 5))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(cp_shr(tag, 5))) else cp_cast_int(u64, cp_shr(tag, 5)));
+                        if ((bytes[@as(usize, @intCast((pstart + 10)))] == 255)) {
+                            return false;
+                        }
+                        const tok: u64 = (((if (comptime @typeInfo(@TypeOf(pstart)) == .@"enum") cp_cast_int(u64, @intFromEnum(pstart)) else if (comptime @typeInfo(@TypeOf(pstart)) == .pointer and @typeInfo(@TypeOf(pstart)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(pstart)) else cp_cast_int(u64, pstart)) + 10) + first_part_len);
+                        if (((tok < (if (comptime @typeInfo(@TypeOf(bytes.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(bytes.len)) else if (comptime @typeInfo(@TypeOf(bytes.len)) == .pointer and @typeInfo(@TypeOf(bytes.len)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(bytes.len)) else cp_cast_int(u64, bytes.len))) and (bytes[@as(usize, @intCast(tok))] == 255))) {
+                            return false;
+                        }
+                    }
+                }
                 return true;
             }
             if ((!saw_vp8x)) {
@@ -248,16 +383,24 @@ pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
         const w: u32 = @intCast(cw);
         const h: u32 = @intCast(ch);
         _ = try codecs.guard(w, h, max_pixels);
-        const ptr_opt = WebPDecodeRGBA(bytes.ptr, bytes.len, (&cw), (&ch));
-        if ((ptr_opt == null)) {
+        var cfg: WebPDecoderConfig = .{};
+        _ = &cfg;
+        if ((WebPInitDecoderConfigInternal((&cfg), WEBP_DECODER_ABI_VERSION) == 0)) {
             return error.DecodeFailed;
         }
-        const ptr = ptr_opt.?;
-        var ptr_guard = WebPFreeGuard{ .ptr = ptr };
-        _ = &ptr_guard;
-        var __ptr_guard_moved = false; _ = &__ptr_guard_moved;
-        defer if (!__ptr_guard_moved) { __ptr_guard_moved = true; const __T = @TypeOf(ptr_guard); if (@typeInfo(__T) == .optional) { if (ptr_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ptr_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ptr_guard; _drop_val.__cp_deinit(); } };
-        if (((cw != w) or (ch != h))) {
+        cfg.output.colorspace = MODE_RGBA;
+        const st = WebPDecode(bytes.ptr, bytes.len, (&cfg));
+        if ((st == VP8_STATUS_OUT_OF_MEMORY)) {
+            return error.OutOfMemory;
+        }
+        if ((st != VP8_STATUS_OK)) {
+            return error.DecodeFailed;
+        }
+        defer {
+        _ = WebPFreeDecBuffer((&cfg.output));
+        }
+        const ptr = ((cfg.output.rgba) orelse { return error.DecodeFailed; });
+        if (((cfg.output.width != w) or (cfg.output.height != h))) {
             return error.DecodeFailed;
         }
         const len: usize = (((if (comptime @typeInfo(@TypeOf(w)) == .@"enum") cp_cast_int(usize, @intFromEnum(w)) else if (comptime @typeInfo(@TypeOf(w)) == .pointer and @typeInfo(@TypeOf(w)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(w)) else cp_cast_int(usize, w)) * h) * 4);
@@ -275,15 +418,38 @@ pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
 }
 
 pub fn encode(rgba: []const u8, w: u32, h: u32, quality: u8, lossless: bool, icc_profile: ?[]const u8) codecs.Error!codecs.Encoded {
-        var out: OptU8MultiPtr = null;
-        _ = &out;
-        const stride: c_int = @intCast((w * 4));
-        const len = (if (lossless) WebPEncodeLosslessRGBA(rgba.ptr, @intCast(w), @intCast(h), stride, (&out)) else WebPEncodeRGBA(rgba.ptr, @intCast(w), @intCast(h), stride, @floatFromInt(quality), (&out)));
-        if (((len == 0) or (out == null))) {
+        var cfg: WebPConfig = .{};
+        _ = &cfg;
+        var pic: WebPPicture = .{};
+        _ = &pic;
+        const q: f32 = (if (lossless) 70.0 else @floatFromInt(quality));
+        if (((WebPConfigInitInternal((&cfg), 0, q, WEBP_ENCODER_ABI_VERSION) == 0) or (WebPPictureInitInternal((&pic), WEBP_ENCODER_ABI_VERSION) == 0))) {
+            return error.EncodeFailed;
+        }
+        cfg.lossless = (if (lossless) 1 else 0);
+        pic.use_argb = (if (lossless) 1 else 0);
+        pic.width = @intCast(w);
+        pic.height = @intCast(h);
+        var wrt: WebPMemoryWriter = .{};
+        _ = &wrt;
+        _ = WebPMemoryWriterInit((&wrt));
+        pic.writer = (&WebPMemoryWrite);
+        pic.custom_ptr = (&wrt);
+        defer {
+        _ = WebPPictureFree((&pic));
+        }
+        if (((WebPPictureImportRGBA((&pic), rgba.ptr, @intCast((w * 4))) == 0) or (WebPEncode((&cfg), (&pic)) == 0))) {
+            _ = WebPMemoryWriterClear((&wrt));
+            if (((pic.error_code == VP8_ENC_ERROR_OUT_OF_MEMORY) or (pic.error_code == VP8_ENC_ERROR_BITSTREAM_OUT_OF_MEMORY))) {
+                return error.OutOfMemory;
+            }
+            return error.EncodeFailed;
+        }
+        if (((wrt.size == 0) or (wrt.mem == null))) {
             return error.EncodeFailed;
         }
         const bitstream = (blk_u_1: {
-        break :blk_u_1 out.?[0..len];
+        break :blk_u_1 wrt.mem.?[0..wrt.size];
 
 });
         if ((icc_profile == null)) {

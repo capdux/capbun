@@ -3345,3 +3345,7 @@
 
 ### Wave 182 技术要点
 - `FormData-multipart-serialization.test.ts` RSS 异常并非序列化本身重复拷贝，而是 `new Blob([bytes, "x"])` 在 `before = peakRssMB()` 前多出 128MB 临时克隆抬高了 `VmHWM`；恢复 `pushStatic` 后单次 **6/0 PASS**。
+
+### Wave 184 技术要点
+- `Watcher.cp:299-310`：将 `_.platform.stop()` 移至 `switch (_.watchLoop())` 之后无条件执行（三平台均幂等），彻底消除 dev server 停止时 `inotify`/`eventfd` 泄漏。
+- `WatcherAtomics.cp:158-184`：覆盖 `pending_event` 前将旧事件的 `files`/`dirs`/`extra_files` 合并到新事件中，消除连续 3 次文件修改丢弃中间变更的竞态。

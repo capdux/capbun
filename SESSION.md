@@ -3144,3 +3144,8 @@
 ## Wave 182 (2026-12-28)
 - 增量编译（`1.5.0-debug`，1m8s）并验收：
   - **`test/js/web/html/FormData-multipart-serialization.test.ts`**: `5/1` → **`PASS 6/0`（6.8s，`PASS` 升至 2,237，`FAIL` 降至 81）**。
+
+## Wave 184 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m6s）并完成 2 套件验收：
+  - **`test/js/bun/http/bun-serve-html-hot-reload-drop.test.ts`**: `1/2` → **`PASS 3/0`（10.3s，`PASS` 升至 2,238，`FAIL` 降至 80）**。
+  - **`test/js/bun/image/webp-golden/webp-rules.test.ts`**: `64/4` → **`65/3`**（VP8 首字节 0xFF 分区拦截与解码/编码 `ERR_OUT_OF_MEMORY` 全部 PASS，余下 3 项均为 `ALPH` 块）。

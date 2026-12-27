@@ -299,13 +299,14 @@ pub struct PathBufferGuard {
         switch (_.watchLoop()) {
             .err => |e| {
                 _.watchloop_handle = null;
-                _.platform.stop();
                 if (_.running) {
                     _.onError(_.ctx, e);
                 }
             },
             .result => {},
         }
+
+        _.platform.stop();
 
         if (_.close_descriptors) {
             const fds = _.watchlist.items(.fd);

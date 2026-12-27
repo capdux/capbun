@@ -163,7 +163,23 @@ const cache_line = std.atomic.cache_line;
                     "watcherReleaseAndSubmitEvent: expected `pending_event` to be {d}; got {?d}",
                     [ old_index, _.pending_event ],
                 );
-                // The old pending event hadn't been run yet, so we can replace it with `ev`.
+                // The old pending event hadn't been run yet; merge its changes into `ev`
+                // before replacing `pending_event` so intermediate edits are never dropped.
+                let old_ev = &mut _.events[old_index];
+                if (comptime Environment.isDebug) {
+                    assert(old_ev.debug_mutex.tryLock());
+                }
+                const alloc = ev.owner.allocator();
+                for (k of old_ev.files.keys()) {
+                    * = bun.handleOom(ev.files.getOrPut(alloc, k));
+                }
+                for (k of old_ev.dirs.keys()) {
+                    * = bun.handleOom(ev.dirs.getOrPut(alloc, k));
+                }
+                if (old_ev.extra_files.items.len > 0) {
+                    bun.handleOom(ev.extra_files.appendSlice(alloc, old_ev.extra_files.items));
+                }
+                old_ev.reset();
                 _.pending_event = ev_index;
             },
         }

@@ -4336,3 +4336,8 @@
 ### Wave 182
 - `src/runtime/webcore/Blob.{cp,zig}`: 4 处 `joiner.pushCloned` → `joiner.pushStatic`（对齐 `Blob_.zig`），消除 `new Blob([bytes, "x"])` 128MB 临时克隆（`FormData-multipart-serialization` 全量 **6/0 PASS**）。
 - `test/stats.db`: 同步 `FormData-multipart-serialization` (`PASS 6/0`)，`PASS` → **2,237**，`FAIL` → **81**。
+
+### Wave 184
+- `src/watcher/Watcher.{cp,zig}`, `src/bake/DevServer/WatcherAtomics.{cp,zig}`: `threadMain` 退出无条件调用 `_.platform.stop()` 修复 `inotify`/`eventfd` 泄漏；覆盖 `pending_event` 前合并旧事件消除事件丢失（`bun-serve-html-hot-reload-drop` 全量 **3/0 PASS**）。
+- `src/runtime/image/codec_webp.{cp,zig}`: 新增 `VP8 ` 分区首字节 `0xff` 校验并改用 `WebPDecode`/`WebPEncode` 返回 `error.OutOfMemory`（`webp-rules` **`65/3`**）。
+- `test/stats.db`: 同步 2 套件结果（`PASS` → **2,238**，`FAIL` → **80**）。

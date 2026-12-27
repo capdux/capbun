@@ -364,7 +364,6 @@ pub fn threadMain(self: *Watcher) anyerror!void {
         switch (self.watchLoop()) {
 .err => |e| {
 self.watchloop_handle = null;
-        _ = self.platform.stop();
         if (self.running) {
             _ = self.onError(self.ctx, e);
         }
@@ -373,6 +372,7 @@ self.watchloop_handle = null;
 
 },
 }
+        _ = self.platform.stop();
         if (self.close_descriptors) {
             const fds = self.watchlist.items(.fd);
             for (cp_iter_slice(fds)) |fd| {
