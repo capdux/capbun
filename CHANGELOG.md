@@ -4153,3 +4153,6 @@
 ### Wave 137 — `test/aot/loader/` 6/6 Full PASS (+6 PASS, `PASS = 2,103` — Crossed 2,100!)
 - `src/runtime/code_resolver_testing.{cp,zig}`: Added `isJsxImportRecordUsed` dead-branch filter, `log.level = .debug` for computed `import(...)` detection, `dedupeSiblingDeclaration` for `Inferred` sibling `.d.ts` dedup, walk-up root `tsconfig.json` discovery, and fixed EOF infinite loop & standalone `require()` scanning in `collectTypeImportSpecifiers`.
 - `test/stats.db`: Recorded 6/6 newly passing `test/aot/loader/` suites (`jsx-imports` 20/0, `code-and-types-answers` 9/0, `package-copies` 3/0, `governing-tsconfig` 5/0, `project-roots` 3/0, `folded-imports` 69/0 — 109/109 assertions green, closing all 11/11 `describeCodeGraph` loader suites).
+
+### Wave 137 — `test/aot/` Harvest Batch 8 (+23 PASS, `PASS = 2,126` — 115 `test/aot/` PASS!)
+- `test/stats.db`: Recorded 23 newly passing standalone `test/aot/` suites (32.9% real PASS yield across 70 `<6KB` suites, pushing total `test/aot/` PASSes past 100 to 115).
