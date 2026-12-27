@@ -1,13 +1,13 @@
 # CP-Bun 多版本测试进度账本（由 `test/stats.db` 自动生成）
 
-> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:13:18Z
+> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:15:29Z
 > 请勿手工编辑本文件；使用 `python3 scripts/stats_db.py run|record|report` 更新。
 
 ## 一、版本总览
 
 | 版本 | 上游 Ref | CP Commit | 总文件 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2218 | 354 | 1647 | 0 |
+| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2219 | 353 | 1647 | 0 |
 | `1.4.5` | `bun-v1.4.5` | `99632f2ebbc` | 2348 | 2342 | 0 | 6 | 0 |
 
 ## 二、v1.5.0 目录分布（按失败/待测排序）
@@ -15,7 +15,7 @@
 | 目录 | 总数 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | `test/js/node/` | 441 | 302 | 109 | 3 | 0 |
-| `test/js/bun/` | 677 | 510 | 106 | 4 | 0 |
+| `test/js/bun/` | 677 | 511 | 105 | 4 | 0 |
 | `test/cli/install/` | 115 | 73 | 36 | 0 | 0 |
 | `test/js/web/` | 199 | 162 | 36 | 0 | 0 |
 | `test/bundler/` | 112 | 31 | 11 | 32 | 0 |
@@ -167,7 +167,6 @@
 | `FAIL` | `test/js/bun/http/bun-serve-html-hot-reload-drop.test.ts` | 0/3 |  |
 | `FAIL` | `test/js/bun/http/bun-serve-html.test.ts` | 31/82 |  |
 | `FAIL` | `test/js/bun/http/bun-serve-routes.test.ts` | 70/22 |  |
-| `FAIL` | `test/js/bun/http/request-smuggling.test.ts` | 110/8 |  |
 | `FAIL` | `test/js/bun/http/serve-epoll-add-fail.test.ts` | 7/1 |  |
 | `FAIL` | `test/js/bun/http/serve-http3.test.ts` | 0/0 | `us_socket_group_deinit` C 断言彻底消除，推进至 L3251+ |
 | `FAIL` | `test/js/bun/image/image.test.ts` | 133/12 |  |

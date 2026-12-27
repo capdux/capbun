@@ -4210,3 +4210,7 @@
 - `src/jsc/{ipc,VirtualMachine}.{cp,zig}`、`src/js/node/net.ts`
 - `packages/bun-usockets/src/{libusockets.h,loop.c}`
 - `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`
+
+## [2026-12-28] Wave 146A (`request-smuggling` 118/0 PASS -> 2,219)
+- `packages/bun-uws/src/HttpParser.h`
+- `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`

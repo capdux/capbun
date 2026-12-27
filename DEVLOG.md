@@ -3250,3 +3250,6 @@
 - **stdio 退出挂起**：`FileSink.updateRef(true)` 增加 `hasPendingData()` 守卫，`process-stdio.test.ts` 56/0 PASS。
 - **Fetch 方法规范化 & 背压**：`fetch-args.test.ts` 推进至 130/2（仅剩 `undici` 内存限值与空 Blob `application/json;charset=utf-8`）；`fetch.stream.test.ts` 不再超时（132/5）。
 - **AOT 管线**：`compile.cp` 完成 `runFrontEnd()` 4 阶段与 `ast_lower.cp` 最小增量桥接。
+
+## [2026-12-28] Wave 146A (`request-smuggling.test.ts` 118/0 PASS)
+- `HttpParser.h` 补齐孤立 `\r` 校验、重复 `Host` 拒绝（保留 `!useStrictMethodValidation && !lenientHeaders` 兼容 `node:http`）并将 `trailerCount >= effectiveMaxHeadersCount` 移至畸形行/禁用字段校验之后，98/9 TIMEOUT → 118/0 PASS。

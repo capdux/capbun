@@ -1059,8 +1059,17 @@ namespace uWS
         const uint64_t effectiveMaxHeadersCount = maxHeadersCount ? maxHeadersCount : UWS_HTTP_MAX_HEADERS_COUNT;
 
         if (!fallback.empty()) {
+            if (!data.empty() && fallback.back() == '\r' && data[0] != '\n') {
+                fallback.clear();
+                return TrailerStatus::ERROR_400;
+            }
             size_t nlPos = data.find('\n');
             if (nlPos == std::string_view::npos) {
+                size_t crPos = data.find('\r');
+                if (crPos != std::string_view::npos && crPos + 1 < data.length()) {
+                    fallback.clear();
+                    return TrailerStatus::ERROR_400;
+                }
                 if (trailerBytes + fallback.length() + data.length() > maxAllowedTrailerBytes) {
                     fallback.clear();
                     return TrailerStatus::ERROR_431;
@@ -1087,10 +1096,6 @@ namespace uWS
                 trailerBytes = 0;
                 return TrailerStatus::DONE;
             }
-            if (trailerCount >= effectiveMaxHeadersCount) {
-                fallback.clear();
-                return TrailerStatus::ERROR_431;
-            }
             std::string_view line(fallback.data(), fallback.length() - 2);
             std::string_view name;
             std::string_view value;
@@ -1108,6 +1113,10 @@ namespace uWS
                     return TrailerStatus::ERROR_400_TRANSFER_ENCODING;
                 }
             }
+            if (trailerCount >= effectiveMaxHeadersCount) {
+                fallback.clear();
+                return TrailerStatus::ERROR_431;
+            }
             trailerCount++;
             if (trailerHandler) {
                 trailerHandler(name, value);
@@ -1118,6 +1127,10 @@ namespace uWS
         while (!data.empty()) {
             size_t nlPos = data.find('\n');
             if (nlPos == std::string_view::npos) {
+                size_t crPos = data.find('\r');
+                if (crPos != std::string_view::npos && crPos + 1 < data.length()) {
+                    return TrailerStatus::ERROR_400;
+                }
                 if (trailerBytes + data.length() > maxAllowedTrailerBytes) {
                     return TrailerStatus::ERROR_431;
                 }
@@ -1138,9 +1151,6 @@ namespace uWS
                 trailerBytes = 0;
                 return TrailerStatus::DONE;
             }
-            if (trailerCount >= effectiveMaxHeadersCount) {
-                return TrailerStatus::ERROR_431;
-            }
             std::string_view line = data.substr(0, nlPos - 1);
             std::string_view name;
             std::string_view value;
@@ -1154,6 +1164,9 @@ namespace uWS
                 if (name.length() == 17 && !strncasecmp(name.data(), "transfer-encoding", 17)) {
                     return TrailerStatus::ERROR_400_TRANSFER_ENCODING;
                 }
+            }
+            if (trailerCount >= effectiveMaxHeadersCount) {
+                return TrailerStatus::ERROR_431;
             }
             trailerCount++;
             if (trailerHandler) {
@@ -1290,6 +1303,21 @@ namespace uWS
             bool allowMissingHost = useStrictMethodValidation && (isConnectRequest || req->isUpgradeRequest());
             if (!req->ancientHttp && requireHostHeader && !allowMissingHost && !req->getHeader("host").data()) {
                 return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_MISSING_HOST_HEADER);
+            }
+
+            /* RFC 9112 §3.2: reject requests with more than one Host header field line.
+             * node:http keeps the first Host line for Node.js compatibility (where
+             * useStrictMethodValidation or lenientHeaders is enabled). */
+            if (!useStrictMethodValidation && !lenientHeaders && req->bf.mightHave("host")) {
+                bool sawHost = false;
+                for (HttpRequest::Header *h = req->headers; (++h)->key.length(); ) {
+                    if (HttpRequest::equalsLowercase(h->key, "host")) {
+                        if (sawHost) {
+                            return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_REQUEST);
+                        }
+                        sawHost = true;
+                    }
+                }
             }
 
             /* RFC 9112 6.3
