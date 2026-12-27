@@ -1012,7 +1012,7 @@ pub fn parseStmtsUpTo(p: *P, eend: js_lexer.T, _opts: *ParseStatementOptions) ![
             var returnWithoutSemicolonStart: i32 = -1;
             _ = &returnWithoutSemicolonStart;
             opts.lexical_decl = .allow_all;
-            var isDirectivePrologue = true;
+            var isDirectivePrologue = (((p.current_scope.kind == .entry) or (p.current_scope.kind == .function_body)) or (p.current_scope.kind == .class_static_init));
             _ = &isDirectivePrologue;
             while (true) {
                 for (p.lexer.comments_to_preserve_before.items) |comment| {
@@ -1045,14 +1045,19 @@ else => {
 .s_expr => |expr| {
 switch ((if (@typeInfo(@TypeOf(expr)) == .@"enum") @intFromEnum(expr) else expr.value).data) {
 .e_string => |str| {
-if ((!str.prefer_template)) {
+const raw_start: usize = (if ((stmt.loc.start >= 0)) @as(usize, @intCast(stmt.loc.start)) else 0);
+                    const is_paren = (((stmt.loc.start >= 0) and (raw_start < p.source.contents.len)) and (p.source.contents[@as(usize, @intCast(raw_start))] == 40));
+                    if (((!str.prefer_template) and (!is_paren))) {
                         isDirectivePrologue = true;
                         if (str.eqlComptime("use strict")) {
-                            p.current_scope.strict_mode = .explicit_strict_mode;
-                            if ((p.current_scope == p.module_scope)) {
-                                p.module_scope_directive_loc = stmt.loc;
+                            const is_unescaped_use_strict = (((stmt.loc.start >= 0) and ((raw_start + 12) <= p.source.contents.len)) and (strings.eqlComptime(p.source.contents[raw_start..(raw_start + 12)], "\"use strict\"") or strings.eqlComptime(p.source.contents[raw_start..(raw_start + 12)], "'use strict'")));
+                            if (is_unescaped_use_strict) {
+                                p.current_scope.strict_mode = .explicit_strict_mode;
+                                if ((p.current_scope == p.module_scope)) {
+                                    p.module_scope_directive_loc = stmt.loc;
+                                }
+                                stmt = Stmt.alloc(S.Directive, S.Directive{ .value = str.slice(p.allocator) }, stmt.loc);
                             }
-                            stmt = Stmt.alloc(S.Directive, S.Directive{ .value = str.slice(p.allocator) }, stmt.loc);
                         } else {
                             if (str.eqlComptime("use asm")) {
                                 skip = true;

@@ -3060,3 +3060,6 @@
 
 ### Wave 92 (2026-12-27): `node-tls-hostname` 27/0 + `fetch.unix` 21p/2f + `fetch-session` 33p/3f（`PASS = 1,988`）
 - **关键修复**：`tls.ts` + `net.ts` 补齐 IP SAN 校验、`servername || false` 与 `err.cert`（`node-tls-hostname` 27/0 全绿）；`http.cp` 同源重定向保留 `unix_socket_path`（`fetch.unix` 21p/2f）；`HTTPContext.cp` `onLongTimeout` 池化 socket 发 FIN + `parked_at_ns` 过期校验（`fetch-session` 33p/3f）。
+
+### Wave 93 (2026-12-27): `fetch.unix` 23/0 + `fetch-session` 36/0 + `run-cjs` 13p/1f（`PASS = 1,990`）
+- **关键修复**：`server.cp` 放行 Linux abstract namespace + `fetch.cp` 放行 falsy `unix` 与更新 `fetch_error_no_args` + `HTTPContext.cp` `closeNow()` + `http.cp` 直连 TLS 复用键（`fetch.unix` 23/0、`fetch-session` 36/0 全绿）；`visit.cp`/`parse.cp`/`P.cp`/`visitStmt.cp` 修复严格模式指令保留与 ESM 顶层 `this`（`run-cjs` 13p/1f）；`socket.c` 补齐 `shutdown(SHUT_WR)` + 有界排空。

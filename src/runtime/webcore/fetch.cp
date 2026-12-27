@@ -167,7 +167,7 @@ pub struct S3StreamWrapper {
     }
 }
 
-export const fetch_error_no_args = "fetch() expects a string but received no arguments.";
+export const fetch_error_no_args = "The \"input\" argument must be specified";
 export const fetch_error_blank_url = "fetch() URL must not be a blank string.";
 export const fetch_error_unexpected_body = "fetch() request with GET/HEAD method cannot have body.";
 export const fetch_error_proxy_unix = "fetch() cannot use a proxy with a unix socket.";
@@ -1020,7 +1020,7 @@ fn fetchImpl(
     for (obj of decompress_objs) {
         if (obj == JSValue.zero) continue;
         if (socket_path := obj.get(globalThis, "unix")?) {
-            if (!socket_path.isUndefinedOrNull()) {
+            if (!socket_path.isUndefinedOrNull() && socket_path.toBoolean()) {
                 if (!socket_path.isString()) {
                     return globalThis.ERR(.INVALID_ARG_TYPE, "fetch: 'unix' must be a string", .{}).throw();
                 }

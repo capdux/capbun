@@ -1185,7 +1185,9 @@ pub fn Parse(
 
             let returnWithoutSemicolonStart: i32 = -1;
             opts.lexical_decl = .allow_all;
-            let isDirectivePrologue = true;
+            let isDirectivePrologue = p.current_scope.kind == .entry ||
+                p.current_scope.kind == .function_body ||
+                p.current_scope.kind == .class_static_init;
 
             while (true) {
                 for (comment of p.lexer.comments_to_preserve_before.items) {
@@ -1220,18 +1222,26 @@ pub fn Parse(
                         .s_expr => |expr| {
                             switch (expr.value.data) {
                                 .e_string => |str| {
-                                    if (!str.prefer_template) {
+                                    const raw_start: usize = if (stmt.loc.start >= 0) @as(usize, @intCast(stmt.loc.start)) else 0;
+                                    const is_paren = stmt.loc.start >= 0 && raw_start < p.source.contents.len && p.source.contents[raw_start] == '(';
+                                    if (!str.prefer_template && !is_paren) {
                                         isDirectivePrologue = true;
 
                                         if (str.eqlComptime("use strict")) {
-                                            // Track "use strict" directives and keep them in the prologue so
-                                            // eval (-e/-p/stdin) and CJS wrappers preserve source order.
-                                            p.current_scope.strict_mode = .explicit_strict_mode;
-                                            if (p.current_scope == p.module_scope)
-                                                p.module_scope_directive_loc = stmt.loc;
-                                            stmt = Stmt.alloc(S.Directive, S.Directive{
-                                                value: str.slice(p.allocator),
-                                            }, stmt.loc);
+                                            const is_unescaped_use_strict = stmt.loc.start >= 0 &&
+                                                raw_start + 12 <= p.source.contents.len &&
+                                                (strings.eqlComptime(p.source.contents[raw_start .. raw_start + 12], "\"use strict\"") ||
+                                                    strings.eqlComptime(p.source.contents[raw_start .. raw_start + 12], "'use strict'"));
+                                            if (is_unescaped_use_strict) {
+                                                // Track "use strict" directives and keep them in the prologue so
+                                                // eval (-e/-p/stdin) and CJS wrappers preserve source order.
+                                                p.current_scope.strict_mode = .explicit_strict_mode;
+                                                if (p.current_scope == p.module_scope)
+                                                    p.module_scope_directive_loc = stmt.loc;
+                                                stmt = Stmt.alloc(S.Directive, S.Directive{
+                                                    value: str.slice(p.allocator),
+                                                }, stmt.loc);
+                                            }
                                         } else if (str.eqlComptime("use asm")) {
                                             skip = true;
                                             stmt.data = Prefill.Data.SEmpty;

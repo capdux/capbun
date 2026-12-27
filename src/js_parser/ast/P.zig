@@ -442,6 +442,8 @@ var keyExprData = Expr.Data{ .e_string = (blk_u_5: {
     break :blk_u_5 *const Prefill.String.Key;
 
 }) };
+var undefinedExprValueData: E.Undefined = .{};
+var undefinedValueExpr = Expr.Data{ .e_undefined = undefinedExprValueData };
 var nullExprValueData: E.Null = .{};
 var falseExprValueData = E.Boolean{ .value = false };
 var nullValueExpr = Expr.Data{ .e_null = nullExprValueData };
@@ -3416,7 +3418,7 @@ pub fn valueForThis(p: *P, loc: logger.Loc) ?Expr {
             }
             if (((!p.fn_only_data_visit.is_this_nested) and (!p.options.repl_mode))) {
                 if ((p.has_es_module_syntax and (p.commonjs_named_exports.count() == 0))) {
-                    return Expr{ .loc = loc, .data = nullValueExpr };
+                    return Expr{ .loc = loc, .data = undefinedValueExpr };
                 } else {
                     _ = p.recordUsage(p.exports_ref);
                     _ = p.deoptimizeCommonJSNamedExports();

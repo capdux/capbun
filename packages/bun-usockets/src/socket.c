@@ -300,6 +300,22 @@ struct us_socket_t *us_internal_socket_close_raw(struct us_socket_t *s, int code
             struct linger l = { 1, 0 };
             setsockopt(us_poll_fd((struct us_poll_t *)s), SOL_SOCKET, SO_LINGER, (const char*)&l, sizeof(l));
         }
+#if !defined(WIN32) && defined(MSG_DONTWAIT)
+        else if (code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN || code == LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN) {
+            // On Linux, close() with unread data in the kernel receive buffer sends TCP RST,
+            // discarding buffered writes. Half-close the write side and drain pending input first
+            // so the peer receives all written bytes followed by a clean FIN.
+            LIBUS_SOCKET_DESCRIPTOR fd = us_poll_fd((struct us_poll_t *) s);
+            if (us_internal_poll_type(&s->p) != POLL_TYPE_SOCKET_SHUT_DOWN) {
+                shutdown(fd, SHUT_WR);
+            }
+            char discard[16384];
+            for (int i = 0; i < 256; i++) {
+                ssize_t n = recv(fd, discard, sizeof(discard), MSG_DONTWAIT);
+                if (n <= 0) break;
+            }
+        }
+#endif
 
         bsd_close_socket(us_poll_fd((struct us_poll_t *) s));
 

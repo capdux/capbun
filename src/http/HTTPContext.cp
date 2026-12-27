@@ -460,7 +460,7 @@ export class HTTPContext<const ssl: bool> {
 
     pub static fn closeSocket(socket: HTTPSocket) {
         markSocketAsDead(socket);
-        socket.close(.normal);
+        socket.closeNow();
     }
 
     pub static fn getTagged(ptr: AnyPtr): ActiveSocket {
@@ -591,10 +591,10 @@ export class HTTPContext<const ssl: bool> {
                 continue;
             }
 
+            if ((want_tunnel || ssl) && socket.proxy_auth_hash != proxy_auth_hash) {
+                continue;
+            }
             if (want_tunnel) {
-                if (socket.proxy_auth_hash != proxy_auth_hash) {
-                    continue;
-                }
                 if (socket.target_port != target_port) {
                     continue;
                 }

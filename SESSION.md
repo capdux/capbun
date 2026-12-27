@@ -2700,3 +2700,7 @@
 ### 2026-12-27 13:28 | Wave 92 验收完成：`node-tls-hostname` 27/0 + `fetch.unix` 21p/2f + `fetch-session` 33p/3f（`PASS = 1,988`, `FAIL = 229`）
 - **+1 完整 PASS**：`test/js/node/tls/node-tls-connect-hostname-verification.test.ts`（**27 pass, 0 fail**, 8.43s）。
 - **大幅推进**：`fetch.unix.test.ts` 15p/8f → **21p/2f**（6 个 redirect 全绿！）；`fetch-session.test.ts` 26p/10f → **33p/3f**（7/10 处清零！）。`PASS` 升至 **`1,988 / 4,833`（41.13% / 可执行 83.88%）**，`FAIL` 降至 **`229`**，距 `2,000` 仅差 **12** 个！
+
+### 2026-12-27 13:37 | Wave 93 验收完成：`fetch.unix` 23/0 + `fetch-session` 36/0 + `run-cjs` 13p/1f（`PASS = 1,990`, `FAIL = 227`）
+- **+2 完整 PASS**：`fetch.unix.test.ts`（**23 pass, 0 fail, 307 expect()**, 10.91s）、`fetch-session.test.ts`（**36 pass, 0 fail, 138 expect()**, 12.57s）。
+- **大幅推进**：`run-cjs.test.ts` 5p/9f → **13p/1f**（8/9 处清零！）；`tls-close-notify-backpressure` 全部 `no TLS` 用例转绿；`run-eval` leading `"use strict"` 转绿。`PASS` 正式突破 **`1,990 / 4,833`（41.18% / 可执行 83.97%）**，`FAIL` 降至 **`227`**，距 `2,000` 仅差 **10** 个！

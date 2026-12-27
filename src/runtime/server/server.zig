@@ -4739,7 +4739,8 @@ else => {
             }
 },
 .unix => |unix| {
-if ((std.mem.indexOfScalar(u8, unix, 0) != null)) {
+const is_abstract_linux = ((Environment.isLinux and (unix.len > 0)) and (unix[0] == 0));
+            if (((!is_abstract_linux) and (std.mem.indexOfScalar(u8, unix, 0) != null))) {
                 var sys_err = bun.sys.Error.fromCode(bun.sys.E.INVAL, .listen);
                 _ = &sys_err;
                 sys_err.path = unix;

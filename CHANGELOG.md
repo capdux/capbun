@@ -3970,3 +3970,7 @@
 ## Wave 92 (2026-12-27) — +1 PASS (`PASS = 1,988`, `FAIL = 229`) + `fetch.unix` 21p/2f + `fetch-session` 33p/3f
 - **TLS / Net / HTTP / Fetch / Socket**：`src/js/node/{tls,net}.ts`、`src/http/{HTTPContext,http}.{cp,zig}`、`src/runtime/webcore/fetch.{cp,zig}`、`src/runtime/socket/Listener.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 93 (2026-12-27) — +2 PASS (`PASS = 1,990`, `FAIL = 227`) + `run-cjs` 13p/1f
+- **Fetch / HTTP / Server / Parser / uSockets**：`src/runtime/server/server.{cp,zig}`、`src/runtime/webcore/fetch.{cp,zig}`、`src/http/{HTTPContext,http}.{cp,zig}`、`src/js_parser/ast/{visit,parse,P,visitStmt}.{cp,zig}`、`packages/bun-usockets/src/socket.c`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

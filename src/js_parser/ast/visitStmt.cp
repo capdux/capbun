@@ -992,6 +992,8 @@ fn VisitStmtVisitors(
 
                 if (where.len > 0) {
                     p.log.addRangeError(p.source, where, "Top-level return cannot be used inside an ECMAScript module") catch unreachable;
+                } else {
+                    p.has_top_level_return = true;
                 }
             }
 

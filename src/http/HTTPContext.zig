@@ -507,7 +507,7 @@ pub fn terminateSocketAfterFin(socket: HTTPSocket) void {
 
 pub fn closeSocket(socket: HTTPSocket) void {
                 _ = markSocketAsDead(socket);
-                _ = socket.close(.normal);
+                _ = socket.closeNow();
         }
 
 pub fn getTagged(ptr: AnyPtr) ActiveSocket {
@@ -634,10 +634,10 @@ pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: 
                     if ((want_tunnel != (socket.proxy_tunnel != null))) {
                         continue;
                     }
+                    if (((want_tunnel or ssl) and (socket.proxy_auth_hash != proxy_auth_hash))) {
+                        continue;
+                    }
                     if (want_tunnel) {
-                        if ((socket.proxy_auth_hash != proxy_auth_hash)) {
-                            continue;
-                        }
                         if ((socket.target_port != target_port)) {
                             continue;
                         }

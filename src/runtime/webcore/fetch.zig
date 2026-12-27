@@ -353,7 +353,7 @@ const PercentEncoding = UrlMod.PercentEncoding;
 const PosixToWinNormalizer = bun.path.PosixToWinNormalizer;
 const s3 = bun.S3;
 const ZigURL = bun.URL;
-pub const fetch_error_no_args = "fetch() expects a string but received no arguments.";
+pub const fetch_error_no_args = "The \"input\" argument must be specified";
 pub const fetch_error_blank_url = "fetch() URL must not be a blank string.";
 pub const fetch_error_unexpected_body = "fetch() request with GET/HEAD method cannot have body.";
 pub const fetch_error_proxy_unix = "fetch() cannot use a proxy with a unix socket.";
@@ -1360,7 +1360,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             }
             if (try obj.get(globalThis, "unix")) |socket_path| {
                 _ = &socket_path;
-                if ((!socket_path.isUndefinedOrNull())) {
+                if (((!socket_path.isUndefinedOrNull()) and socket_path.toBoolean())) {
                     if ((!socket_path.isString())) {
                         return globalThis.ERR(.INVALID_ARG_TYPE, "fetch: 'unix' must be a string", .{}).throw();
                     }

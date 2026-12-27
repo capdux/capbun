@@ -3980,7 +3980,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 },
 
                 .unix => |unix| {
-                    if (std.mem.indexOfScalar(u8, unix, 0) != null) {
+                    const is_abstract_linux = Environment.isLinux && unix.len > 0 && unix[0] == 0;
+                    if (!is_abstract_linux && std.mem.indexOfScalar(u8, unix, 0) != null) {
                         let sys_err = bun.sys.Error.fromCode(bun.sys.E.INVAL, .listen);
                         sys_err.path = unix;
                         if (err_val := sys_err.toJS(globalThis) catch null) {

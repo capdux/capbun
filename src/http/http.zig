@@ -1057,7 +1057,7 @@ pub fn start(self: *HTTPClient, body: HTTPRequestBody, body_out_str: *MutableStr
 
 pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
         if ((self.flags.pool_bypass != .off)) {
-            self.flags.pool_bypass = (if (comptime is_ssl) .this_hop else .not_this_hop);
+            self.flags.pool_bypass = (if (comptime is_ssl) (if ((self.http_proxy != null)) .this_hop else .not_this_hop) else .not_this_hop);
         }
         _ = self.unregisterAbortTracker();
         var skip_complete_connecting = false;
@@ -2031,7 +2031,7 @@ pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: b
                     _ = &t;
                     _ = t.detachOwner(self);
                 }
-                _ = ctx.releaseSocketWithPool(socket, (self.flags.did_have_handshaking_error and (!self.flags.reject_unauthorized)), self.pooledSocketVerification(), self.connected_url.hostname, self.connected_url.getPortAuto(), self.tls_props, tunnel, (if ((tunnel != null)) self.url.hostname else ""), (if ((tunnel != null)) self.url.getPortAuto() else 0), (if ((tunnel != null)) self.proxyAuthHash() else 0), null, self.unix_socket_path.slice(), self.pool);
+                _ = ctx.releaseSocketWithPool(socket, (self.flags.did_have_handshaking_error and (!self.flags.reject_unauthorized)), self.pooledSocketVerification(), self.connected_url.hostname, self.connected_url.getPortAuto(), self.tls_props, tunnel, (if ((tunnel != null)) self.url.hostname else ""), (if ((tunnel != null)) self.url.getPortAuto() else 0), (if (((tunnel != null) or is_ssl)) self.proxyAuthHash() else 0), null, self.unix_socket_path.slice(), self.pool);
             } else {
                 if (self.proxy_tunnel) |tunnel| {
                     _ = &tunnel;

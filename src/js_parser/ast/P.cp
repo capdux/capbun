@@ -4439,7 +4439,7 @@ pub fn NewParser_(
                     // In an ES6 module, "this" is supposed to be undefined. Instead of
                     // doing this at runtime using "fn.call(undefined)", we do it at
                     // compile time using expression substitution here.
-                    return Expr{ loc: loc, data: nullValueExpr };
+                    return Expr{ loc: loc, data: undefinedValueExpr };
                 } else {
                     // In a CommonJS module, "this" is supposed to be the same as "exports".
                     // Instead of doing this at runtime using "fn.call(module.exports)", we
@@ -7269,6 +7269,8 @@ let nullExprData = Expr.Data{ e_missing: e_missing_data };
 let nullStmtData = Stmt.Data{ s_empty: s_missing };
 
 let keyExprData = Expr.Data{ e_string: unsafe { &Prefill.String.Key } };
+let undefinedExprValueData: E.Undefined = {};
+let undefinedValueExpr = Expr.Data{ e_undefined: undefinedExprValueData };
 let nullExprValueData: E.Null = {};
 let falseExprValueData = E.Boolean{ value: false };
 let nullValueExpr = Expr.Data{ e_null: nullExprValueData };

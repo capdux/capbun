@@ -1662,7 +1662,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
         fn start_(*_, comptime is_ssl: bool)  {
             if (_.flags.pool_bypass != .off) {
-                _.flags.pool_bypass = if (comptime is_ssl) .this_hop else .not_this_hop;
+                _.flags.pool_bypass = if (comptime is_ssl)
+                    (if (_.http_proxy != null) .this_hop else .not_this_hop)
+                else
+                    .not_this_hop;
             }
             _.unregisterAbortTracker();
 
@@ -2770,7 +2773,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         tunnel,
                         if (tunnel != null) _.url.hostname else "",
                         if (tunnel != null) _.url.getPortAuto() else 0,
-                        if (tunnel != null) _.proxyAuthHash() else 0,
+                        if (tunnel != null || is_ssl) _.proxyAuthHash() else 0,
                         null,
                         _.unix_socket_path.slice(),
                         _.pool,
