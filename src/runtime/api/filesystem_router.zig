@@ -317,6 +317,23 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
             return fs_router;
     }
 
+pub fn bustDirCacheKeepEntries(r: *Resolver, path: []const u8) void {
+            const key = strings.withoutTrailingSlashWindowsPath(path);
+            _ = r.fs.fs.entries_mutex.lock();
+            if (r.fs.fs.entries.get(key)) |entry| {
+                _ = &entry;
+                if ((entry.* != .entries)) {
+                    _ = r.fs.fs.entries.remove(key);
+                }
+            }
+            _ = r.fs.fs.entries_mutex.unlock();
+            _ = r.mutex.lock();
+            defer {
+            _ = r.mutex.unlock();
+            }
+            _ = r.dir_cache.remove(key);
+    }
+
 pub fn bustDirCacheRecursive(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, path: []const u8) void {
             var vm = globalThis.bunVM();
             _ = &vm;
@@ -374,13 +391,17 @@ pub fn bustDirCacheRecursive(self: *FileSystemRouter, globalThis: *jsc.JSGlobalO
             }
             for (sub_dirs.items) |full_path| {
                 _ = &full_path;
-                _ = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(full_path));
+                _ = FileSystemRouter.bustDirCacheKeepEntries((&vm.transpiler.resolver), full_path);
                 _ = self.bustDirCacheRecursive(globalThis, full_path);
             }
-            _ = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(path));
+            _ = FileSystemRouter.bustDirCacheKeepEntries((&vm.transpiler.resolver), path);
     }
 
 pub fn bustDirCache(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject) void {
+            var vm = globalThis.bunVM();
+            _ = &vm;
+            const next_gen = (vm.transpiler.resolver.generation +% 1);
+            vm.transpiler.resolver.generation = (if ((next_gen == 0)) 1 else next_gen);
             _ = self.bustDirCacheRecursive(globalThis, strings.withoutTrailingSlashWindowsPath(self.router.config.dir));
     }
 

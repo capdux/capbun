@@ -231,6 +231,20 @@ pub struct FileSystemRouter {
         return fs_router;
     }
 
+    static fn bustDirCacheKeepEntries(r: *Resolver, path: string) {
+        const key = strings.withoutTrailingSlashWindowsPath(path);
+        r.fs.fs.entries_mutex.lock();
+        if (entry := r.fs.fs.entries.get(key)) {
+            if (entry.* != .entries) {
+                * = r.fs.fs.entries.remove(key);
+            }
+        }
+        r.fs.fs.entries_mutex.unlock();
+        r.mutex.lock();
+        defer r.mutex.unlock();
+        * = r.dir_cache.remove(key);
+    }
+
     fn bustDirCacheRecursive(
         *_,
         globalThis: *jsc.JSGlobalObject,
@@ -273,14 +287,17 @@ pub struct FileSystemRouter {
         }
 
         for (full_path of sub_dirs.items) {
-            * = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(full_path));
+            FileSystemRouter.bustDirCacheKeepEntries(&vm.transpiler.resolver, full_path);
             _.bustDirCacheRecursive(globalThis, full_path);
         }
 
-        * = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(path));
+        FileSystemRouter.bustDirCacheKeepEntries(&vm.transpiler.resolver, path);
     }
 
     fn bustDirCache(*_, globalThis: *jsc.JSGlobalObject) {
+        let vm = globalThis.bunVM();
+        const next_gen = vm.transpiler.resolver.generation +% 1;
+        vm.transpiler.resolver.generation = if (next_gen == 0) 1 else next_gen;
         _.bustDirCacheRecursive(globalThis, strings.withoutTrailingSlashWindowsPath(_.router.config.dir));
     }
 

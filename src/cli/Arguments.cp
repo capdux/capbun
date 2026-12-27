@@ -161,6 +161,8 @@ pub const runtime_params_ = [
     clap.parseParam("--experimental-http3-fetch        Honor Alt-Svc: h3 in fetch() and upgrade to HTTP/3. Same as BUN_FEATURE_FLAG_EXPERIMENTAL_HTTP3_CLIENT=1") catch unreachable,
     clap.parseParam("--experimental-stream-iter        Enable the experimental stream/iter API (node:stream/iter, node:zlib/iter).") catch unreachable,
     clap.parseParam("--max-http-header-size <INT>      Set the maximum size of HTTP headers in bytes. Default is 16KiB") catch unreachable,
+    clap.parseParam("--network-family-autoselection-attempt-timeout <STR>") catch unreachable,
+    clap.parseParam("--tls-keylog <STR>") catch unreachable,
     clap.parseParam("--dns-result-order <STR>          Set the default order of DNS lookup results. Valid orders: verbatim (default), ipv4first, ipv6first") catch unreachable,
     clap.parseParam("--expose-gc                       Expose gc() on the global object. Has no effect on Bun.gc().") catch unreachable,
     clap.parseParam("--expose-internals") catch unreachable,
@@ -1014,6 +1016,20 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 bun.http.max_http_header_size = 1024 * 1024 * 1024;
             } else {
                 bun.http.max_http_header_size = size;
+            }
+        }
+
+        if (timeout_str := args.option("--network-family-autoselection-attempt-timeout")) {
+            const parsed = std.fmt.parseFloat(f64, timeout_str) catch null;
+            if (val := parsed) {
+                if (!std.math.isNan(val) && !std.math.isInf(val)) {
+                    if (val > 2147483647.0) {
+                        node_net_binding.autoSelectFamilyAttemptTimeoutDefault = 500;
+                    } else if (val >= 1.0) {
+                        const truncated = @as(u32, @intFromFloat(val));
+                        node_net_binding.autoSelectFamilyAttemptTimeoutDefault = if (truncated < 10) 10 else truncated;
+                    }
+                }
             }
         }
 
@@ -2015,6 +2031,7 @@ import builtin from "builtin";
 
 import bun from "bun";
 import HardcodedModulePkg from "../resolve_builtins/HardcodedModule.zig";
+import node_net_binding from "../runtime/node/node_net_binding.zig";
 const Bunfig = bun.Bunfig;
 const Environment = bun.Environment;
 const FeatureFlags = bun.FeatureFlags;

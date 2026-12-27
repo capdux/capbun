@@ -498,9 +498,11 @@ pub fn simpleHelpBunTopLevel(
         let res: usize = 2;
         let p_i: usize = 0;
         while (p_i < params.len) : (p_i += 1) {
-            const len = paramLen(params[p_i]);
-            if (res < len)
-                res = len;
+            if (getHelpSimple(params[p_i]).len != 0) {
+                const len = paramLen(params[p_i]);
+                if (res < len)
+                    res = len;
+            }
         }
 
         break :blk res;

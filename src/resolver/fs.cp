@@ -933,7 +933,7 @@ pub struct _RealFSLimit {
             entry.mutex.lock();
             defer entry.mutex.unlock();
             if (entry.need_stat) {
-                entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd) catch {
+                entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd, entry.cache.symlink) catch {
                     entry.cache.kind = .missing;
                     entry.need_stat = false;
                     return .missing;
@@ -949,7 +949,7 @@ pub struct _RealFSLimit {
             if (entry.need_stat) {
                 // It is technically incorrect, but we are choosing not to handle errors here
                 // It error can happen if the file was deleted between the time the directory was scanned and the time it was read
-                entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd) catch {
+                entry.cache = RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd, entry.cache.symlink) catch {
                     entry.need_stat = false;
                     return "";
                 };
@@ -1870,6 +1870,7 @@ pub struct RealFS {
             base: string,
             existing_fd: FD,
             store_fd: bool,
+            prev_symlink: PathString,
         ): !Entry.Cache {
             let cache = Entry.Cache{
                 kind: Entry.Kind.file,
@@ -1948,7 +1949,13 @@ pub struct RealFS {
                 const buf2_guard = PoolPutGuard<@TypeOf(bun.path_buffer_pool), @TypeOf(buf2)>{ .pool = &bun.path_buffer_pool, .buf = buf2 };
                 * = buf2_guard;
                 switch (bun.sys.getFdPath(.fromNative(handle), buf2)) {
-                    .result real => cache.symlink = PathString.init(FileSystem.FilenameStore.instance.append(string, real)?),
+                    .result real => {
+                        if (!prev_symlink.isEmpty() && strings.eqlLong(prev_symlink.slice(), real, true)) {
+                            cache.symlink = prev_symlink;
+                        } else {
+                            cache.symlink = PathString.init(FileSystem.FilenameStore.instance.append(string, real)?);
+                        }
+                    },
                     .err => {},
                 }
                 return cache;
@@ -1990,7 +1997,11 @@ pub struct RealFS {
                 cache.kind = .file;
             }
             if (symlink.len > 0) {
-                cache.symlink = PathString.init(FileSystem.FilenameStore.instance.append(string, symlink)?);
+                if (!prev_symlink.isEmpty() && strings.eqlLong(prev_symlink.slice(), symlink, true)) {
+                    cache.symlink = prev_symlink;
+                } else {
+                    cache.symlink = PathString.init(FileSystem.FilenameStore.instance.append(string, symlink)?);
+                }
             }
 
             return cache;

@@ -2755,3 +2755,8 @@
 ### 2026-12-27 15:33 | Waves 107–108：AOT Phase 2D 阶段共享类型统一 + `lower/mod.cp` 10/10 根模块导出
 - **阶段统一**：新增 `src/aot/compile/stage_types.{cp,zig}`（128L），更新 `{load,bind,lower,link}_stage.{cp,zig}` 统一引用共享类型，修复 `load_stage.cp` 2 处 `E0200`，全部通过 `cpc --lib` + `ast-check` + 0 违例。
 - **Lower 根模块**：验证全部 10/10 根模块（`call`、`condition`、`context`、`counted_places`、`definitions_of_getters`、`expression`、`fragment`、`known_call`、`parts`、`quoted_source`，行数均在 ±20% 内），修复 `context.cp` 与 `parts.cp` 各 1 处 `E0200`，并在 `src/aot/lower/mod.{cp,zig}` 正式 `pub import` 导出（`MOD_OK`）。
+
+### 2026-12-27 15:42 | Wave 109：`as-node.test.ts` 17/0 全绿（`PASS = 2,004 / 4,833`, `FAIL = 199`）+ AOT `compile.cp` 4 阶段串联
+- **+1 完整 PASS**：`test/cli/run/as-node.test.ts`（**17 pass, 0 fail, 24 expect()**, 16.16s），`FAIL` 正式跌破 200（**199**）！
+- **AOT Phase 2D**：`src/aot/compile.{cp,zig}` 新增 `Build.runFrontEnd()` 完整串联 `load_stage` → `bind_stage` → `lower_stage` → `link_stage` 并替换两处空 `FrontEndOutput.init` stub。
+- **Resolver / Router / Clap / CLI**：`src/resolver/fs.{cp,zig}`、`src/runtime/api/filesystem_router.{cp,zig}`、`src/cli/Arguments.{cp,zig}`、`src/clap/clap.{cp,zig}`（`computed_max_spacing` 跳过无 help 文本的隐藏参数）。

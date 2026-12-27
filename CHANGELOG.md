@@ -4020,3 +4020,8 @@
 - **Compile Stages**：新增 `src/aot/compile/stage_types.{cp,zig}`，更新 `src/aot/compile/{load,bind,lower,link}_stage.{cp,zig}`。
 - **Lower Root Modules**：`src/aot/lower/{context,parts,mod}.{cp,zig}`。
 - **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 109 (2026-12-27) — `PASS = 2,004 / 4,833` (`FAIL = 199`) & AOT 4 阶段串联
+- **CLI / Clap / Router / FS**：`src/cli/Arguments.{cp,zig}`、`src/clap/clap.{cp,zig}`、`src/resolver/fs.{cp,zig}`、`src/runtime/api/filesystem_router.{cp,zig}`。
+- **AOT Pipeline**：`src/aot/compile.{cp,zig}`（`Build.runFrontEnd()`）。
+- **数据与文档**：`test/stats.db`（新增 `as-node.test.ts` 17/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

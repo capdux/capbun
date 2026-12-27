@@ -1120,7 +1120,7 @@ pub fn kind(entry: *Entry, fs: *RealFS, store_fd: bool) Kind {
             _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).unlock();
             }
             if (entry.need_stat) {
-                entry.cache = (blk_catch_0: { break :blk_catch_0 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd)) catch |__ce_0| { _ = &__ce_0; entry.cache.kind = .missing;
+                entry.cache = (blk_catch_0: { break :blk_catch_0 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd, entry.cache.symlink)) catch |__ce_0| { _ = &__ce_0; entry.cache.kind = .missing;
                 entry.need_stat = false;
                 return .missing; }); });
                 entry.need_stat = false;
@@ -1134,7 +1134,7 @@ pub fn symlink(entry: *Entry, fs: *RealFS, store_fd: bool) []const u8 {
             _ = (if (comptime @typeInfo(@TypeOf(entry.mutex)) == .pointer) (entry.mutex) else &(entry.mutex)).unlock();
             }
             if (entry.need_stat) {
-                entry.cache = (blk_catch_1: { break :blk_catch_1 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd)) catch |__ce_1| { _ = &__ce_1; entry.need_stat = false;
+                entry.cache = (blk_catch_1: { break :blk_catch_1 ((RealFS.kind(fs, entry.dir, entry.base(), entry.cache.fd, store_fd, entry.cache.symlink)) catch |__ce_1| { _ = &__ce_1; entry.need_stat = false;
                 return ""; }); });
                 entry.need_stat = false;
             }
@@ -1811,7 +1811,7 @@ pub fn kindFromAbsolute(fs: *RealFS, absolute_path: [:0]const u8, existing_fd: F
             return cache;
     }
 
-pub fn kind(fs: *RealFS, _dir: []const u8, base: []const u8, existing_fd: FD, store_fd: bool) !Entry.Cache {
+pub fn kind(fs: *RealFS, _dir: []const u8, base: []const u8, existing_fd: FD, store_fd: bool, prev_symlink: PathString) !Entry.Cache {
             var cache = Entry.Cache{ .kind = Entry.Kind.file, .symlink = PathString.empty };
             _ = &cache;
             const dir = _dir;
@@ -1859,7 +1859,11 @@ pub fn kind(fs: *RealFS, _dir: []const u8, base: []const u8, existing_fd: FD, st
                 _ = &buf2_guard;
                 switch (bun.sys.getFdPath(.fromNative(handle), buf2)) {
 .result => |real| {
-cache.symlink = PathString.init(try FileSystem.FilenameStore.instance.append(string, real));
+if (((!prev_symlink.isEmpty()) and strings.eqlLong(prev_symlink.slice(), real, true))) {
+                    cache.symlink = prev_symlink;
+                } else {
+                    cache.symlink = PathString.init(try FileSystem.FilenameStore.instance.append(string, real));
+                }
 },
 .err => {
 
@@ -1909,7 +1913,11 @@ cache.symlink = PathString.init(try FileSystem.FilenameStore.instance.append(str
                 cache.kind = .file;
             }
             if ((symlink.len > 0)) {
-                cache.symlink = PathString.init(try FileSystem.FilenameStore.instance.append(string, symlink));
+                if (((!prev_symlink.isEmpty()) and strings.eqlLong(prev_symlink.slice(), symlink, true))) {
+                    cache.symlink = prev_symlink;
+                } else {
+                    cache.symlink = PathString.init(try FileSystem.FilenameStore.instance.append(string, symlink));
+                }
             }
             return cache;
     }

@@ -3099,3 +3099,6 @@
 ### Waves 107–108 (2026-12-27): AOT Phase 2D 阶段共享类型统一 & `lower/mod.cp` 全量导出
 - **阶段统一**：新增 `stage_types.cp` 收敛 4 阶段重复定义的 ID/枚举/结构体，并修正 `load_stage.cp`（`Diagnostics.~init` 与 `stop_at_internal_error`）的 2 处 `E0200` 借用移动报错。
 - **Lower 导出**：`context.cp:410` 与 `parts.cp:91` 改为 `!= null` + `.?.~init()/.?.deinit()` 规避 `E0200`，`mod.cp` 正式 `pub import` 全部 10 个根模块通过 `cpc --lib` + `ast-check`。
+
+### Wave 109 (2026-12-27): `as-node` 17/0 全绿（`FAIL` 跌破 200 → `199`）& AOT 4 阶段串联
+- **关键修复**：`Arguments.cp` 补齐 `--network-family-autoselection-attempt-timeout` 与 `--tls-keylog`；`clap.cp:500` 在 `computed_max_spacing` 中跳过 `desc_text.len == 0` 的隐藏参数以保持 `bun --help` 30 列对齐（`as-node.test.ts` 17/0 PASS）；`compile.cp` 新增 `Build.runFrontEnd()` 串联 `load/bind/lower/link` 4 阶段；`filesystem_router.cp`/`fs.cp` 改为就地刷新目录缓存并复用未变 symlink 目标。

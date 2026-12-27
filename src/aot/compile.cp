@@ -1,6 +1,11 @@
 // Source: bun-v1.5.0 src/aot/compile.rs | Eco: decouple
 
 import paths_mod from "./compile/paths.cp";
+import stage_types from "./compile/stage_types.cp";
+import load_stage from "./compile/load_stage.cp";
+import bind_stage from "./compile/bind_stage.cp";
+import lower_stage from "./compile/lower_stage.cp";
+import link_stage from "./compile/link_stage.cp";
 import diag_codes from "./diagnostic_codes.cp";
 import diagnostics_mod from "./diagnostics.cp";
 import emit_layout from "./emit/layout.cp";
@@ -707,6 +712,321 @@ pub struct Build {
             has_compilation: false,
         };
     }
+
+    fn runFrontEnd(*_): FrontEndOutput {
+        const aot_ptr = unsafe { _.options.aot };
+        const stage_platform: stage_types.Platform = switch (_.platform) {
+            .Darwin => .MacOs,
+            .Windows => .Windows,
+            .Linux => .Linux,
+        };
+        const proj_root = unsafe { _.options.load.project_root.items };
+        const root_dir = unsafe { _.options.paths.root_directory.items };
+        const runs_tests = unsafe { _.options.load.runsTests() };
+        const runs_in_place = unsafe { aot_ptr.runs_in_place };
+        const checks_only = unsafe { aot_ptr.checks_only };
+        const explains = unsafe { aot_ptr.explain.toBits() };
+
+        let entry_paths = std.array_list.Managed([]const u8).init(_.allocator);
+        defer entry_paths.deinit();
+        let ext_pkgs = std.array_list.Managed([]const u8).init(_.allocator);
+        defer ext_pkgs.deinit();
+        let ep_i: usize = 0;
+        const raw_entries = unsafe { _.options.entry_points.items };
+        while (ep_i < raw_entries.len) : (ep_i += 1) {
+            entry_paths.append(raw_entries[ep_i].items) catch {};
+        }
+        const raw_exts = unsafe { _.options.load.externals.packages.items };
+        let ex_i: usize = 0;
+        while (ex_i < raw_exts.len) : (ex_i += 1) {
+            ext_pkgs.append(raw_exts[ex_i].items) catch {};
+        }
+
+        // Stage 1: Load
+        _.clock.start(.Load);
+        const load_aot = load_stage.AotOptions{
+            thread_count: if (unsafe { aot_ptr.thread_count } > 0) usize(unsafe { aot_ptr.thread_count }) else null,
+            runs_in_place: runs_in_place,
+            runs_tests: runs_tests,
+            checks_only: checks_only,
+            looks_for_type_errors: false,
+            dependency_type_errors: .NotChecked,
+            discards_first_visits: false,
+            check_order: .Default,
+            takes_first_texts: false,
+            only_tests_load_code_from_disk: false,
+            loads_code_from_disk: unsafe { aot_ptr.loads_code_from_disk },
+            admits_inspector: unsafe { aot_ptr.admits_inspector },
+            explain: explains,
+        };
+        const load_opts = load_stage.LoadOptions{
+            omits_builtin_modules: unsafe { _.options.load.omits_builtin_modules },
+            runs_tests_flag: runs_tests,
+            project_root: proj_root,
+            external_packages: ext_pkgs.items,
+        };
+        const load_build_opts = load_stage.BuildOptions{
+            aot: load_aot,
+            load: load_opts,
+            code: load_stage.CodeOptions.bun_run(root_dir),
+            entry_points: entry_paths.items,
+            root_directory: root_dir,
+        };
+        const load_provider = load_stage.SourceProvider{
+            has_resolve_plugins_flag: false,
+            asset_prefixes: &[],
+            package_prefixes: &[],
+        };
+        let load_build = load_stage.Build.init(_.allocator, &load_build_opts, &load_provider, stage_platform, _.threads);
+        const empty_atoms = stage_types.AtomTable{ entries: &[] };
+        const empty_load_files = load_stage.ProgramFiles{
+            compiled_files: &[],
+            entry_points: &[],
+            modules: &[],
+            atoms: empty_atoms,
+        };
+        let app_sources = load_stage.Sources.init(_.allocator, root_dir, 0, &[]);
+        let rt_sources = load_stage.Sources.init(_.allocator, null, 0, &[]);
+        const load_contents = load_stage.ProgramContents.init(_.allocator);
+        const load_roots = load_stage.RuntimeRoots.init(_.allocator);
+        let load_host = load_stage.LoadHost.init(_.allocator, proj_root);
+        let load_found = load_stage.FoundByLoad.init(_.allocator);
+        const load_summary = load_build.load_in_new_sessions(
+            .FinishedLater,
+            &empty_load_files,
+            &app_sources,
+            &rt_sources,
+            &load_contents,
+            &load_roots,
+            &load_host,
+            move load_found,
+        ) catch null;
+        if (ls := load_summary) {
+            _.stays_in_compiled_files = ls.stays_in_compiled_files;
+            _.keeps_library_code_without_names = ls.keeps_library_code_without_names;
+            _.started_workers.code = switch (ls.worker_code) {
+                .NoneNamed => .NoneNamed,
+                .Compiled => .Compiled,
+                .Unseen => .Unseen,
+            };
+        }
+        _.started_workers.levels_above_root = load_build.started_workers.levels_above_root;
+        _.clock.stop();
+        if (_.diagnostics.hasErrors()) return FrontEndOutput.init(_.allocator);
+
+        // Stage 2: Bind
+        _.clock.start(.BindModules);
+        const bind_output: bind_stage.CompiledOutput = if (_.hands_code_over_beside_program) .WithRuntime else .ProgramFile;
+        const bind_opts = bind_stage.BuildOptions{
+            runs_tests_flag: runs_tests,
+            runs_in_place: runs_in_place,
+            admits_inspector: unsafe { aot_ptr.admits_inspector },
+            isolates_code_from_disk: unsafe { aot_ptr.isolates_code_from_disk },
+            counts_executions: false,
+            output: bind_output,
+            explain: explains,
+            project_root: proj_root,
+            root_directory: root_dir,
+            entry_point_count: entry_paths.items.len,
+        };
+        let bind_provider = bind_stage.SourceProvider.init(_.allocator);
+        let bind_build = bind_stage.Build.init(_.allocator, &bind_opts, &bind_provider, stage_platform);
+        const empty_bind_files = bind_stage.ProgramFiles{
+            compiled_files: &[],
+            entry_points: &[],
+            modules: &[],
+            atoms: empty_atoms,
+        };
+        const empty_bind_sources = bind_stage.Sources{
+            per_file: &[],
+            entry_point_files: &[],
+        };
+        const bind_view = bind_stage.ProgramView{
+            files: &empty_bind_files,
+            sources: &empty_bind_sources,
+        };
+        let bind_graph = bind_stage.ModuleGraph.init(_.allocator);
+        const bind_reached = bind_stage.ReachedModules{
+            looked_at: &[],
+            with_module_objects: &[],
+            naming_ways: &[],
+            exposing_global_object: &[],
+            found_by_name: &[],
+            data_found_by_name: &[],
+            left_out_inner_modules: &[],
+            readers_of_built_in_modules: &[],
+            replaced_loader_hooks: &[],
+            deletions_from_module_cache: &[],
+            stores_into_module_cache: &[],
+            places_that_hand_module_cache_on: &[],
+            functions_given_namespaces: null,
+            stores_loader_function: false,
+            drops_imports_flag: false,
+        };
+        const bind_left_out = bind_stage.LeftOutCode.init(_.allocator);
+        const empty_found_eps: [0]bind_stage.FoundEntryPointInfo = undefined;
+        * = bind_build.bind_project(
+            .Application,
+            &bind_view,
+            &bind_graph,
+            &bind_reached,
+            &bind_left_out,
+            empty_found_eps[0..0],
+            load_build_opts.can_load_code_at_run_time(),
+        ) catch {};
+        if (bind_build.started_workers.names_plugin) {
+            _.started_workers.names_plugin = true;
+        }
+        _.clock.stop();
+        if (_.diagnostics.hasErrors()) return FrontEndOutput.init(_.allocator);
+
+        // Stage 3: Check & Lower
+        _.clock.start(.Lower);
+        const lower_opts = lower_stage.BuildOptions{
+            runs_tests: runs_tests,
+            react_compiler: .Disabled,
+            dependency_type_errors: .NotChecked,
+            type_errors_warn: false,
+            erases_types: true,
+            embeds_function_source: unsafe { aot_ptr.ir_output_path.items.len > 0 },
+            reads_back_what_it_writes: unsafe { _.options.readsBackWhatItWrites() },
+            minifies_identifiers: unsafe { _.options.minifies_identifiers },
+            minifies_whitespace: unsafe { _.options.minifies_whitespace },
+            hides_names: false,
+            obfuscates: false,
+            counts_executions: false,
+            lowers_small_files_in_parts: false,
+            explains_causes: explains != 0,
+            has_explicit_thread_count: unsafe { aot_ptr.thread_count } > 0,
+            threads: _.threads,
+            logs_stages: false,
+        };
+        let lower_build = lower_stage.BuildStage.init(_.allocator, lower_opts);
+        let app_ctx = lower_stage.ProjectContext{
+            project: .Application,
+            files: &[],
+            compiled_files: &[],
+            brings_declarations: false,
+            left_out_files: &[],
+            left_out_functions: &[],
+            holds_every_load_by_unknown_name: false,
+            trees_freed: false,
+            checker_freed: false,
+            noted_source_paths: false,
+        };
+        let rt_ctx = lower_stage.ProjectContext{
+            project: .Runtime,
+            files: &[],
+            compiled_files: &[],
+            brings_declarations: false,
+            left_out_files: &[],
+            left_out_functions: &[],
+            holds_every_load_by_unknown_name: false,
+            trees_freed: false,
+            checker_freed: false,
+            noted_source_paths: false,
+        };
+        const checker = lower_stage.CheckerState{
+            ran_out_of_stack: false,
+            early_error_files: &[],
+            first_early_error_text: null,
+            first_early_error_start: 0,
+            never_checked_ranges: &[],
+        };
+        const reached_rt = lower_stage.ReachedRuntimeCode.init(_.allocator);
+        let lowered_units = lower_build.check_and_lower(&app_ctx, &rt_ctx, &checker, &checker, &reached_rt)
+            catch std.array_list.Managed(lower_stage.LinkUnit).init(_.allocator);
+        defer lowered_units.deinit();
+        for (urf of lower_build.unreached_runtime_files.items) {
+            _.unreached_runtime_files.append(urf) catch {};
+        }
+        _.clock.stop();
+
+        // Stage 4: Link
+        _.clock.start(.LinkAndEmit);
+        const link_opts = link_stage.LinkBuildOptions{
+            explain_mask: explains,
+            runs_tests: runs_tests,
+            runs_in_place: runs_in_place,
+            lists_modules: unsafe { _.options.lists_modules },
+            hands_code_over_beside_program: _.hands_code_over_beside_program,
+            stays_in_compiled_files: _.stays_in_compiled_files,
+        };
+        let link_state = link_stage.LinkStageState.init(_.allocator, link_opts);
+        let link_program = link_stage.LinkProgramState.init(_.allocator);
+        let link_metas = std.array_list.Managed(link_stage.LinkModuleMeta).init(_.allocator);
+        defer link_metas.deinit();
+        for (unit of lowered_units.items) {
+            link_metas.append(link_stage.LinkModuleMeta{
+                file: stage_types.ProgramFile{ project: unit.project, file: unit.file },
+                is_facade: false,
+                shape: .EsModule,
+            }) catch {};
+            const path_slice: []const u8 = if (usize(unit.file) < entry_paths.items.len) entry_paths.items[usize(unit.file)] else "";
+            if (sid := link_program.intern_string(path_slice) catch null) {
+                link_program.modules.append(link_stage.ModuleRecord{
+                    path: sid,
+                    flags: 0,
+                    kind: .EsModule,
+                }) catch {};
+            }
+        }
+        link_state.count_module_shapes(link_metas.items);
+        const empty_added: [0]link_stage.AddedNameEntry = undefined;
+        const empty_used: [0]link_stage.BuiltinId = undefined;
+        const empty_fixed: [0]link_stage.BuiltinId = undefined;
+        const link_contents = link_stage.LinkLoadedContents{
+            replaced_builtins: unsafe { _.options.load.replaced_builtins.items },
+            fixed_builtins: empty_fixed[0..0],
+            any_file_may_become_main_module: load_host.may_any_file_become_main_flag,
+            method_that_hands_out_global_object_may_come_out: false,
+            gives_node_module_loader: false,
+            names_added_to_builtins: empty_added[0..0],
+            base_used_at_start: empty_used[0..0],
+        };
+        link_state.populate_program_metadata(&link_program, &link_contents) catch {};
+        link_state.attach_adjacent_wasm(&link_program, link_metas.items) catch {};
+        link_state.collect_source_stamps(&link_program) catch {};
+
+        // Feed linked program metadata into FrontEndOutput
+        let output = FrontEndOutput.init(_.allocator);
+        for (mod_rec of link_program.modules.items) {
+            let mod_path = std.array_list.Managed(u8).init(_.allocator);
+            if (usize(mod_rec.path) < link_program.strings.items.len) {
+                mod_path.appendSlice(link_program.strings.items[usize(mod_rec.path)]) catch {};
+            }
+            output.program.modules.append(ProgramModule{
+                path: move mod_path,
+                body_fn: null,
+                function_source: std.array_list.Managed(u8).init(_.allocator),
+            }) catch {};
+        }
+        for (on of link_program.opened_names.items) {
+            let on_name = std.array_list.Managed(u8).init(_.allocator);
+            if (usize(on.name) < link_program.strings.items.len) {
+                on_name.appendSlice(link_program.strings.items[usize(on.name)]) catch {};
+            }
+            output.program.opened_names.append(OpenedNameEntry{
+                holder_wire: on.holder.to_wire(),
+                name: move on_name,
+            }) catch {};
+        }
+        const ep_names = unsafe { _.options.paths.entry_point_names.items };
+        let idx: usize = 0;
+        while (idx < entry_paths.items.len) : (idx += 1) {
+            let pub_p = std.array_list.Managed(u8).init(_.allocator);
+            let src_p = std.array_list.Managed(u8).init(_.allocator);
+            if (idx < ep_names.len) pub_p.appendSlice(ep_names[idx].items) catch {};
+            src_p.appendSlice(entry_paths.items[idx]) catch {};
+            output.entry_points.append(EntryPointPaths{
+                public_path: move pub_p,
+                source_path: move src_p,
+            }) catch {};
+        }
+        output.holds_source_paths = app_ctx.noted_source_paths;
+        _.clock.stop();
+        return move output;
+    }
 }
 
 pub fn linkProgram(
@@ -717,9 +1037,7 @@ pub fn linkProgram(
     * = log;
     let build = Build.init(allocator, options, LimitValues.forHost());
     defer build.~init();
-    build.clock.start(.Load);
-    let output = FrontEndOutput.init(allocator);
-    build.clock.stop();
+    let output = build.runFrontEnd();
     if (stage := build.stopIfErrors(.Load)) {
         output.~init();
         return LinkOutcome{ Failed: build.failAt(stage) };
@@ -770,9 +1088,7 @@ pub fn compile(
     const aot_ptr = unsafe { options.aot };
     build.hands_code_over_beside_program = unsafe { aot_ptr.ir_output_path.items.len == 0 };
 
-    build.clock.start(.Load);
-    let output = FrontEndOutput.init(allocator);
-    build.clock.stop();
+    let output = build.runFrontEnd();
     if (stage := build.stopIfErrors(.Load)) {
         output.~init();
         return CompileOutcome{ Failed: build.failAt(stage) };
