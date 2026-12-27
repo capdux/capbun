@@ -4071,3 +4071,7 @@
 ## Wave 121 (2026-12-27) — 🎉 AOT Phase 2G Batch 2 多基本块 SSA 控制流原生执行成功 (`EXEC_RC=0`)
 - **AOT Phase 2G Batch 2**：`src/aot/emit/ast_lower.{cp,zig}`、`src/aot/emit/wire_records.{cp,zig}`、`src/aot/compile.{cp,zig}`。
 - **数据与文档**：`test/stats.db`（`webkit-upgrade-fc50d56f0c.test.ts` 8p/1f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 122 (2026-12-27) — 🎉 AOT Batch 3A（5,256 内置名 + 数组/对象）& `PASS = 2,011 / 4,833` (`FAIL = 192`)
+- **AOT / WTF / BytecodeOpt**：`src/jsc/bindings/{BunAOTCompile.h,BunAOTCompile.cpp,ZigSourceProvider.cpp}`、`src/aot/emit/{wire_records,ast_lower}.{cp,zig}`、`src/string/wtf.{cp,zig}`。
+- **数据与文档**：`test/stats.db`（新增 `webkit-upgrade-fc50d56f0c.test.ts` 9/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

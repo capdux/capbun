@@ -44,7 +44,7 @@ export @c struct WTFStringImplStruct {
     }
 
     pub fn isStatic(_: *const WTFStringImplStruct): bool {
-        return (_.m_refCount & s_refCountIncrement) != 0;
+        return (_.m_refCount & s_refCountFlagIsStaticString) != 0;
     }
 
     pub fn byteLength(_: *const WTFStringImplStruct): usize {

@@ -2828,3 +2828,8 @@
 - **核心交付**：`src/aot/emit/ast_lower.{cp,zig}`、`src/aot/emit/wire_records.{cp,zig}`、`src/aot/compile.{cp,zig}` 新增完整多基本块 SSA IR（`if`/`else if`/`else`、`while`、`for`、`&&`/`||`/`??`、`=`/`+=`/`-=`/`*=`/`/=`/`%=`/`++`/`--`、`{ ... }`、提前 `return`、`LoopHint`）；6 个递归 `parse*` 补显式 `anyerror`。
 - **端到端实测**：`let x=10; if(x>5&&true){x+=2;}else{x-=1;} let sum=0; for(let i=0;i<5;i++){sum+=i;} let c=3; while(c>0){c--;} const fallback=null??99; console.log(...)` → `wire=3680B image=524288B`（0 错误），原生输出 **`x: 12 sum: 10 c: 0 fb: 99 done!`**、**`EXEC_RC=0`**！
 - **另**：记录 `webkit-upgrade-fc50d56f0c.test.ts` 已更新为 **8p/1f**（`stats.db`），发现字符串 `"ok"` 在 `AOTBuiltinTableNames.cpp` 中为 `3803`，下一波将接上 C++ `Bun__AOT__lookupBuiltinName` 永久覆盖全部 5,000+ 内置名！
+
+### 2026-12-27 18:30 | 🎉🎉🎉 Wave 122：AOT 5,256 内置名查表 + 数组/对象字面量（`ok 10 99 30 42 99`, `EXEC_RC=0`）+ `PASS = 2,011 / 4,833`（`FAIL = 192`）
+- **AOT Batch 3A**：`BunAOTCompile.{h,cpp}` 导出 `Bun__AOT__lookupBuiltinName`（二分查表覆盖 5,256 项 `builtinTableTextNames`）；`wire_records.cp` / `ast_lower.cp` 新增数组/对象字面量与读写（`NewArray`、`NewDictionary`、`PropDefine`/`PropSet`、`ElemGet`/`ElemSet`/`ElemDefine`）；实测 **`ok 10 99 30 42 99`**、`image=557056B`、`verdict=1`、**`EXEC_RC=0`**！
+- **全仓 Bug 修复**：`src/string/wtf.cp:47` `isStatic()` 修正 `s_refCountIncrement (0x2)` → `s_refCountFlagIsStaticString (0x1)`。
+- **+1 完整 PASS**：`test/js/bun/jsc/webkit-upgrade-fc50d56f0c.test.ts`（**9 pass, 0 fail, 13 expect()**, 8.63s），`ZigSourceProvider.cpp` 传入 `JSC::OptimizeBytecode::Yes`。

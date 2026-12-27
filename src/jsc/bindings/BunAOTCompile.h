@@ -94,3 +94,4 @@ extern "C" int64_t Bun__AOT__offsetInCode(const void* address);
 extern "C" size_t Bun__AOT__addressOfOffsetInCode(size_t offset);
 extern "C" int64_t Bun__AOT__frameAtReturnAddress(const void* returnAddress);
 extern "C" size_t Bun__AOT__describeAddresses(const size_t* addresses, size_t count, uint8_t* buffer, size_t capacity);
+extern "C" uint32_t Bun__AOT__lookupBuiltinName(const uint8_t* ptr, size_t len);

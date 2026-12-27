@@ -3,6 +3,9 @@
 #include "BunAOTCompile.h"
 
 #include "AOTSchemaHash.h"
+#if ENABLE(AOT)
+#include "AOTBuiltinTableArrays.h"
+#endif
 #include "BunCompiledModules.h"
 #include "JSBufferEncodingType.h"
 #include <JavaScriptCore/AOTBuiltinTableBindings.h>
@@ -254,4 +257,35 @@ extern "C" BunAOTBytes Bun__AOT__describeRegExpConstructionError(BunAOTBytes pat
 {
     JSC::Yarr::ErrorCode error = errorOfRegExpLiteral(pattern, flags);
     return JSC::Yarr::hasHardError(error) ? bytesFromLiteral(JSC::Yarr::errorMessage(error)) : noBytes;
+}
+
+extern "C" uint32_t Bun__AOT__lookupBuiltinName(const uint8_t* ptr, size_t len)
+{
+#if ENABLE(AOT)
+    if (!ptr || len == 0)
+        return UINT32_MAX;
+    JSC::AOT::BuiltinTexts texts { JSC::AOT::builtinTableTextNames };
+    size_t lo = 0;
+    size_t hi = texts.size();
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        std::span<const char> entry = texts[mid];
+        size_t cmpLen = std::min(entry.size(), len);
+        int cmp = std::memcmp(entry.data(), ptr, cmpLen);
+        if (cmp == 0) {
+            if (entry.size() == len)
+                return static_cast<uint32_t>(mid);
+            cmp = (entry.size() < len) ? -1 : 1;
+        }
+        if (cmp < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return UINT32_MAX;
+#else
+    (void)ptr;
+    (void)len;
+    return UINT32_MAX;
+#endif
 }

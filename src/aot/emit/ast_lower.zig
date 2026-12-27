@@ -358,6 +358,72 @@ pub fn emitPropGet(self: *@This(), obj: u32, key_id: u32) !u32 {
             return id;
     }
 
+pub fn emitPropSet(self: *@This(), obj: u32, key_id: u32, mode: u32, val: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_PROP_SET, 0);
+            _ = try self.emitWord(0);
+            _ = try self.emitWord(obj);
+            _ = try self.emitWord(key_id);
+            _ = try self.emitWord(mode);
+            _ = try self.emitWord(val);
+            _ = try self.emitWord(wire_records.NONE);
+            return id;
+    }
+
+pub fn emitPropDefine(self: *@This(), obj: u32, key_id: u32, val: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_PROP_DEFINE, 0);
+            _ = try self.emitWord(obj);
+            _ = try self.emitWord(key_id);
+            _ = try self.emitWord(val);
+            return id;
+    }
+
+pub fn emitElemGet(self: *@This(), obj: u32, key_val: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_ELEM_GET, 0);
+            _ = try self.emitWord(obj);
+            _ = try self.emitWord(key_val);
+            return id;
+    }
+
+pub fn emitElemSet(self: *@This(), obj: u32, key_val: u32, mode: u32, val: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_ELEM_SET, 0);
+            _ = try self.emitWord(obj);
+            _ = try self.emitWord(key_val);
+            _ = try self.emitWord(mode);
+            _ = try self.emitWord(val);
+            return id;
+    }
+
+pub fn emitElemDefine(self: *@This(), obj: u32, key_val: u32, val: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_ELEM_DEFINE, 0);
+            _ = try self.emitWord(obj);
+            _ = try self.emitWord(key_val);
+            _ = try self.emitWord(val);
+            _ = try self.emitWord(wire_records.NONE);
+            return id;
+    }
+
+pub fn emitNewArray(self: *@This(), elems: []const u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_NEW_ARRAY, 0);
+            _ = try self.emitWord(wire_records.TYPE_ANYTHING);
+            _ = try self.emitWord(0);
+            _ = try self.emitWord(@as(u32, @intCast(elems.len)));
+            for (cp_iter_slice(elems)) |elem| {
+                _ = &elem;
+                _ = try self.emitWord(elem);
+            }
+            return id;
+    }
+
+pub fn emitNewDictionary(self: *@This()) !u32 {
+            return self.beginInst(wire_records.OPCODE_NEW_DICTIONARY, 0);
+    }
+
+pub fn emitFinishObject(self: *@This(), obj: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_FINISH_OBJECT, 0);
+            _ = try self.emitWord(obj);
+            return id;
+    }
+
 pub fn emitBinary(self: *@This(), opcode: u32, pos_word: u32, lhs: u32, rhs: u32) !u32 {
             _ = &pos_word;
             const id = try self.beginInst(opcode, 0);
@@ -660,6 +726,12 @@ pub fn parsePrimary(self: *@This()) anyerror!u32 {
                 _ = self.matchByte(41);
                 return inner;
             }
+            if ((c == 91)) {
+                return self.parseArrayLiteral();
+            }
+            if ((c == 123)) {
+                return self.parseObjectLiteral();
+            }
             if (isIdentStart(c)) {
                 const name = self.readIdent();
                 if (std.mem.eql(u8, name, "undefined")) {
@@ -687,6 +759,147 @@ pub fn parsePrimary(self: *@This()) anyerror!u32 {
             }
             self.pos = (self.pos + 1);
             return self.emitUndefined();
+    }
+
+pub fn parseArrayLiteral(self: *@This()) anyerror!u32 {
+            self.pos = (self.pos + 1);
+            var elems = std.array_list.Managed(u32).init(self.allocator);
+            _ = &elems;
+            defer {
+            _ = elems.deinit();
+            }
+            _ = self.skipWsAndComments();
+            if ((!self.matchByte(93))) {
+                while ((!self.atEnd())) {
+                    _ = self.skipWsAndComments();
+                    if (self.matchByte(93)) {
+                        break;
+                    }
+                    const elem = try self.parseExpr();
+                    _ = try elems.append(elem);
+                    _ = self.skipWsAndComments();
+                    if (self.matchByte(44)) {
+                        _ = self.skipWsAndComments();
+                        if (self.matchByte(93)) {
+                            break;
+                        }
+                        continue;
+                    }
+                    _ = self.matchByte(93);
+                    break;
+                }
+            }
+            return self.emitNewArray(elems.items);
+    }
+
+pub fn readStringKey(self: *@This(), quote: u8) ![]const u8 {
+            self.pos = (self.pos + 1);
+            var buf = std.array_list.Managed(u8).init(self.allocator);
+            _ = &buf;
+            defer {
+            _ = buf.deinit();
+            }
+            while ((!self.atEnd())) {
+                const ch = self.peek();
+                if ((ch == quote)) {
+                    self.pos = (self.pos + 1);
+                    break;
+                }
+                if ((ch == 92)) {
+                    self.pos = (self.pos + 1);
+                    if (self.atEnd()) {
+                        break;
+                    }
+                    const esc = self.peek();
+                    self.pos = (self.pos + 1);
+                    if ((esc == 110)) {
+                        _ = try buf.append(10);
+                    } else {
+                        if ((esc == 114)) {
+                            _ = try buf.append(13);
+                        } else {
+                            if ((esc == 116)) {
+                                _ = try buf.append(9);
+                            } else {
+                                _ = try buf.append(esc);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                _ = try buf.append(ch);
+                self.pos = (self.pos + 1);
+            }
+            const sid = try self.internString(buf.items);
+            return self.stringSlice(sid);
+    }
+
+pub fn parseObjectLiteral(self: *@This()) anyerror!u32 {
+            self.pos = (self.pos + 1);
+            const obj = try self.emitNewDictionary();
+            _ = self.skipWsAndComments();
+            if ((!self.matchByte(125))) {
+                while ((!self.atEnd())) {
+                    _ = self.skipWsAndComments();
+                    if (self.matchByte(125)) {
+                        break;
+                    }
+                    if ((self.peek() == 91)) {
+                        self.pos = (self.pos + 1);
+                        const key_expr = try self.parseExpr();
+                        _ = self.matchByte(93);
+                        _ = self.skipWsAndComments();
+                        _ = self.matchByte(58);
+                        const val = try self.parseExpr();
+                        _ = try self.emitElemDefine(obj, key_expr, val);
+                    } else {
+                        if (((self.peek() == 34) or (self.peek() == 39))) {
+                            const key_name = try self.readStringKey(self.peek());
+                            const pk = try self.internPropKey(key_name);
+                            _ = self.skipWsAndComments();
+                            _ = self.matchByte(58);
+                            const val = try self.parseExpr();
+                            _ = try self.emitPropDefine(obj, pk, val);
+                        } else {
+                            if (((self.peek() >= 48) and (self.peek() <= 57))) {
+                                const key_expr = try self.parseNumberLiteral();
+                                _ = self.skipWsAndComments();
+                                _ = self.matchByte(58);
+                                const val = try self.parseExpr();
+                                _ = try self.emitElemDefine(obj, key_expr, val);
+                            } else {
+                                if (isIdentStart(self.peek())) {
+                                    const key_name = self.readIdent();
+                                    const pk = try self.internPropKey(key_name);
+                                    _ = self.skipWsAndComments();
+                                    var val: u32 = 0;
+                                    _ = &val;
+                                    if (self.matchByte(58)) {
+                                        val = try self.parseExpr();
+                                    } else {
+                                        val = try self.getOrGlobal(key_name);
+                                    }
+                                    _ = try self.emitPropDefine(obj, pk, val);
+                                } else {
+                                    self.pos = (self.pos + 1);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    _ = self.skipWsAndComments();
+                    if (self.matchByte(44)) {
+                        _ = self.skipWsAndComments();
+                        if (self.matchByte(125)) {
+                            break;
+                        }
+                        continue;
+                    }
+                    _ = self.matchByte(125);
+                    break;
+                }
+            }
+            return obj;
     }
 
 pub fn parseCallArgs(self: *@This()) anyerror!std.array_list.Managed(u32) {
@@ -735,6 +948,15 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                     last_this = obj;
                     last_key = pk;
                     obj = try self.emitPropGet(obj, pk);
+                    continue;
+                }
+                if ((self.peek() == 91)) {
+                    self.pos = (self.pos + 1);
+                    const idx = try self.parseExpr();
+                    _ = self.matchByte(93);
+                    last_this = obj;
+                    last_key = wire_records.NONE;
+                    obj = try self.emitElemGet(obj, idx);
                     continue;
                 }
                 if ((self.peek() == 40)) {
@@ -1072,6 +1294,40 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                         const next = try self.emitBinary(wire_records.OPCODE_MOD, 0, old, rhs);
                         _ = try self.setLocal(name, next);
                         return next;
+                    }
+                    if ((self.peek() == 91)) {
+                        self.pos = (self.pos + 1);
+                        const idx = try self.parseExpr();
+                        _ = self.skipWsAndComments();
+                        if (self.matchByte(93)) {
+                            _ = self.skipWsAndComments();
+                            if (((self.peek() == 61) and (self.peekAt(1) != 61))) {
+                                self.pos = (self.pos + 1);
+                                const rhs = try self.parseAssign();
+                                const obj = try self.getOrGlobal(name);
+                                _ = try self.emitElemSet(obj, idx, 0, rhs);
+                                return rhs;
+                            }
+                        }
+                        self.pos = saved;
+                        return self.parseNullish();
+                    }
+                    if (((self.peek() == 46) and (self.peekAt(1) != 46))) {
+                        self.pos = (self.pos + 1);
+                        const prop = self.readIdent();
+                        if ((prop.len > 0)) {
+                            _ = self.skipWsAndComments();
+                            if (((self.peek() == 61) and (self.peekAt(1) != 61))) {
+                                self.pos = (self.pos + 1);
+                                const rhs = try self.parseAssign();
+                                const obj = try self.getOrGlobal(name);
+                                const pk = try self.internPropKey(prop);
+                                _ = try self.emitPropSet(obj, pk, 0, rhs);
+                                return rhs;
+                            }
+                        }
+                        self.pos = saved;
+                        return self.parseNullish();
                     }
                     if (((self.peek() == 61) and (self.peekAt(1) != 61))) {
                         self.pos = (self.pos + 1);
@@ -1636,314 +1892,16 @@ pub fn isHexDigit(c: u8) bool {
         return ((((c >= 48) and (c <= 57)) or ((c >= 97) and (c <= 102))) or ((c >= 65) and (c <= 70)));
 }
 
+extern "c" fn Bun__AOT__lookupBuiltinName(ptr: [*]const u8, len: usize) callconv(.c) u32;
+
 pub fn lookupBuiltinName(name: []const u8) u32 {
         if ((name.len == 0)) {
             return wire_records.NONE;
         }
-        const c = name[0];
-        if ((c == 65)) {
-            if (std.mem.eql(u8, name, "Array")) {
-                return 188;
-            }
-        } else {
-            if ((c == 66)) {
-                if (std.mem.eql(u8, name, "Boolean")) {
-                    return 216;
-                }
-                if (std.mem.eql(u8, name, "Bun")) {
-                    return 225;
-                }
-            } else {
-                if ((c == 68)) {
-                    if (std.mem.eql(u8, name, "Date")) {
-                        return 310;
-                    }
-                } else {
-                    if ((c == 69)) {
-                        if (std.mem.eql(u8, name, "E")) {
-                            return 335;
-                        }
-                        if (std.mem.eql(u8, name, "Error")) {
-                            return 756;
-                        }
-                    } else {
-                        if ((c == 74)) {
-                            if (std.mem.eql(u8, name, "JSON")) {
-                                return 908;
-                            }
-                        } else {
-                            if ((c == 77)) {
-                                if (std.mem.eql(u8, name, "Math")) {
-                                    return 942;
-                                }
-                            } else {
-                                if ((c == 78)) {
-                                    if (std.mem.eql(u8, name, "Number")) {
-                                        return 1026;
-                                    }
-                                } else {
-                                    if ((c == 79)) {
-                                        if (std.mem.eql(u8, name, "Object")) {
-                                            return 1047;
-                                        }
-                                    } else {
-                                        if ((c == 80)) {
-                                            if (std.mem.eql(u8, name, "PI")) {
-                                                return 1052;
-                                            }
-                                            if (std.mem.eql(u8, name, "Promise")) {
-                                                return 1110;
-                                            }
-                                        } else {
-                                            if ((c == 82)) {
-                                                if (std.mem.eql(u8, name, "RangeError")) {
-                                                    return 1135;
-                                                }
-                                            } else {
-                                                if ((c == 83)) {
-                                                    if (std.mem.eql(u8, name, "String")) {
-                                                        return 1320;
-                                                    }
-                                                    if (std.mem.eql(u8, name, "SyntaxError")) {
-                                                        return 1330;
-                                                    }
-                                                } else {
-                                                    if ((c == 84)) {
-                                                        if (std.mem.eql(u8, name, "TypeError")) {
-                                                            return 1368;
-                                                        }
-                                                    } else {
-                                                        if ((c == 97)) {
-                                                            if (std.mem.eql(u8, name, "abs")) {
-                                                                return 1572;
-                                                            }
-                                                            if (std.mem.eql(u8, name, "arch")) {
-                                                                return 1675;
-                                                            }
-                                                            if (std.mem.eql(u8, name, "argv")) {
-                                                                return 1682;
-                                                            }
-                                                            if (std.mem.eql(u8, name, "assert")) {
-                                                                return 1711;
-                                                            }
-                                                            if (std.mem.eql(u8, name, "assign")) {
-                                                                return 1718;
-                                                            }
-                                                        } else {
-                                                            if ((c == 99)) {
-                                                                if (std.mem.eql(u8, name, "ceil")) {
-                                                                    return 1876;
-                                                                }
-                                                                if (std.mem.eql(u8, name, "console")) {
-                                                                    return 1982;
-                                                                }
-                                                                if (std.mem.eql(u8, name, "cwd")) {
-                                                                    return 2116;
-                                                                }
-                                                            } else {
-                                                                if ((c == 100)) {
-                                                                    if (std.mem.eql(u8, name, "debug")) {
-                                                                        return 2139;
-                                                                    }
-                                                                    if (std.mem.eql(u8, name, "dir")) {
-                                                                        return 2211;
-                                                                    }
-                                                                } else {
-                                                                    if ((c == 101)) {
-                                                                        if (std.mem.eql(u8, name, "entries")) {
-                                                                            return 2306;
-                                                                        }
-                                                                        if (std.mem.eql(u8, name, "env")) {
-                                                                            return 2313;
-                                                                        }
-                                                                        if (std.mem.eql(u8, name, "error")) {
-                                                                            return 2322;
-                                                                        }
-                                                                        if (std.mem.eql(u8, name, "exit")) {
-                                                                            return 2369;
-                                                                        }
-                                                                    } else {
-                                                                        if ((c == 102)) {
-                                                                            if (std.mem.eql(u8, name, "floor")) {
-                                                                                return 2467;
-                                                                            }
-                                                                            if (std.mem.eql(u8, name, "freeze")) {
-                                                                                return 2508;
-                                                                            }
-                                                                        } else {
-                                                                            if ((c == 103)) {
-                                                                                if (std.mem.eql(u8, name, "globalThis")) {
-                                                                                    return 2736;
-                                                                                }
-                                                                            } else {
-                                                                                if ((c == 105)) {
-                                                                                    if (std.mem.eql(u8, name, "includes")) {
-                                                                                        return 2880;
-                                                                                    }
-                                                                                    if (std.mem.eql(u8, name, "indexOf")) {
-                                                                                        return 2886;
-                                                                                    }
-                                                                                    if (std.mem.eql(u8, name, "info")) {
-                                                                                        return 2893;
-                                                                                    }
-                                                                                    if (std.mem.eql(u8, name, "isFinite")) {
-                                                                                        return 3073;
-                                                                                    }
-                                                                                    if (std.mem.eql(u8, name, "isNaN")) {
-                                                                                        return 3104;
-                                                                                    }
-                                                                                } else {
-                                                                                    if ((c == 106)) {
-                                                                                        if (std.mem.eql(u8, name, "join")) {
-                                                                                            return 3194;
-                                                                                        }
-                                                                                    } else {
-                                                                                        if ((c == 107)) {
-                                                                                            if (std.mem.eql(u8, name, "keys")) {
-                                                                                                return 3298;
-                                                                                            }
-                                                                                        } else {
-                                                                                            if ((c == 108)) {
-                                                                                                if (std.mem.eql(u8, name, "length")) {
-                                                                                                    return 3336;
-                                                                                                }
-                                                                                                if (std.mem.eql(u8, name, "log")) {
-                                                                                                    return 3380;
-                                                                                                }
-                                                                                            } else {
-                                                                                                if ((c == 109)) {
-                                                                                                    if (std.mem.eql(u8, name, "max")) {
-                                                                                                        return 3430;
-                                                                                                    }
-                                                                                                    if (std.mem.eql(u8, name, "message")) {
-                                                                                                        return 3453;
-                                                                                                    }
-                                                                                                    if (std.mem.eql(u8, name, "min")) {
-                                                                                                        return 3466;
-                                                                                                    }
-                                                                                                } else {
-                                                                                                    if ((c == 110)) {
-                                                                                                        if (std.mem.eql(u8, name, "name")) {
-                                                                                                            return 3520;
-                                                                                                        }
-                                                                                                    } else {
-                                                                                                        if ((c == 112)) {
-                                                                                                            if (std.mem.eql(u8, name, "parse")) {
-                                                                                                                return 3869;
-                                                                                                            }
-                                                                                                            if (std.mem.eql(u8, name, "parseFloat")) {
-                                                                                                                return 3874;
-                                                                                                            }
-                                                                                                            if (std.mem.eql(u8, name, "parseInt")) {
-                                                                                                                return 3875;
-                                                                                                            }
-                                                                                                            if (std.mem.eql(u8, name, "platform")) {
-                                                                                                                return 3937;
-                                                                                                            }
-                                                                                                            if (std.mem.eql(u8, name, "pop")) {
-                                                                                                                return 3945;
-                                                                                                            }
-                                                                                                            if (std.mem.eql(u8, name, "pow")) {
-                                                                                                                return 3956;
-                                                                                                            }
-                                                                                                            if (std.mem.eql(u8, name, "process")) {
-                                                                                                                return 3976;
-                                                                                                            }
-                                                                                                            if (std.mem.eql(u8, name, "push")) {
-                                                                                                                return 4016;
-                                                                                                            }
-                                                                                                        } else {
-                                                                                                            if ((c == 114)) {
-                                                                                                                if (std.mem.eql(u8, name, "round")) {
-                                                                                                                    return 4291;
-                                                                                                                }
-                                                                                                            } else {
-                                                                                                                if ((c == 115)) {
-                                                                                                                    if (std.mem.eql(u8, name, "slice")) {
-                                                                                                                        return 4553;
-                                                                                                                    }
-                                                                                                                    if (std.mem.eql(u8, name, "split")) {
-                                                                                                                        return 4582;
-                                                                                                                    }
-                                                                                                                    if (std.mem.eql(u8, name, "sqrt")) {
-                                                                                                                        return 4590;
-                                                                                                                    }
-                                                                                                                    if (std.mem.eql(u8, name, "stderr")) {
-                                                                                                                        return 4618;
-                                                                                                                    }
-                                                                                                                    if (std.mem.eql(u8, name, "stdout")) {
-                                                                                                                        return 4621;
-                                                                                                                    }
-                                                                                                                    if (std.mem.eql(u8, name, "stringify")) {
-                                                                                                                        return 4660;
-                                                                                                                    }
-                                                                                                                } else {
-                                                                                                                    if ((c == 116)) {
-                                                                                                                        if (std.mem.eql(u8, name, "toLowerCase")) {
-                                                                                                                            return 4870;
-                                                                                                                        }
-                                                                                                                        if (std.mem.eql(u8, name, "toString")) {
-                                                                                                                            return 4901;
-                                                                                                                        }
-                                                                                                                        if (std.mem.eql(u8, name, "toUpperCase")) {
-                                                                                                                            return 4912;
-                                                                                                                        }
-                                                                                                                        if (std.mem.eql(u8, name, "trace")) {
-                                                                                                                            return 4925;
-                                                                                                                        }
-                                                                                                                        if (std.mem.eql(u8, name, "trim")) {
-                                                                                                                            return 4940;
-                                                                                                                        }
-                                                                                                                    } else {
-                                                                                                                        if ((c == 118)) {
-                                                                                                                            if (std.mem.eql(u8, name, "valueOf")) {
-                                                                                                                                return 5058;
-                                                                                                                            }
-                                                                                                                            if (std.mem.eql(u8, name, "values")) {
-                                                                                                                                return 5059;
-                                                                                                                            }
-                                                                                                                            if (std.mem.eql(u8, name, "version")) {
-                                                                                                                                return 5063;
-                                                                                                                            }
-                                                                                                                        } else {
-                                                                                                                            if ((c == 119)) {
-                                                                                                                                if (std.mem.eql(u8, name, "warn")) {
-                                                                                                                                    return 5078;
-                                                                                                                                }
-                                                                                                                                if (std.mem.eql(u8, name, "write")) {
-                                                                                                                                    return 5121;
-                                                                                                                                }
-                                                                                                                            }
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                            }
-                                                                                                        }
-                                                                                                    }
-                                                                                                }
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return wire_records.NONE;
+        return (blk_u_0: {
+        break :blk_u_0 Bun__AOT__lookupBuiltinName(name.ptr, name.len);
+
+});
 }
 
 pub fn readEntrySource(allocator: std.mem.Allocator, entry_path: []const u8) []u8 {

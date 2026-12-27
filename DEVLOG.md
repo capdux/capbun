@@ -3134,3 +3134,6 @@
 
 ### Wave 121 (2026-12-27): 🎉 AOT Phase 2G Batch 2 多基本块 SSA 控制流原生执行
 - **核心交付**：`ast_lower.cp` 升级为 `EdgeTarget` + `IRBlock` 多基本块 SSA 构建器（支持 `if`/`else if`/`else`、`while`、`for`、`&&`/`||`/`??`、复合赋值与 `++`/`--`、`LoopHint`、提前 `return`），`compile.cp` 传入真实 `lowered.block_count`。实测输出 `x: 12 sum: 10 c: 0 fb: 99 done!`（`wire=3680B image=524288B`，`EXEC_RC=0`，ASan 零报错）。
+
+### Wave 122 (2026-12-27): 🎉 AOT Batch 3A（5,256 内置名查表 + 数组/对象）+ `isStatic()` + `OptimizeBytecode::Yes`
+- **关键修复**：`BunAOTCompile.cpp` 导出零分配二分查表 `Bun__AOT__lookupBuiltinName`（5,256 项 `builtinTableTextNames`）；`ast_lower.cp` 新增数组/对象字面量与读写（`NewDictionary` 本身即已完成对象，移除多余 `FinishObject`）；`src/string/wtf.cp:47` `isStatic()` 修正掩码为 `s_refCountFlagIsStaticString (0x1)`；`ZigSourceProvider.cpp` 传入 `JSC::OptimizeBytecode::Yes`（`webkit-upgrade-fc50d56f0c.test.ts` 9/0 全绿）。实测输出 **`ok 10 99 30 42 99`**（`EXEC_RC=0`，ASan 零报错）。

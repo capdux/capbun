@@ -302,6 +302,71 @@ pub const LoweredModule = struct {
         return id;
     }
 
+    fn emitPropSet(*_, obj: u32, key_id: u32, mode: u32, val: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_PROP_SET, 0)?;
+        _.emitWord(0)?;
+        _.emitWord(obj)?;
+        _.emitWord(key_id)?;
+        _.emitWord(mode)?;
+        _.emitWord(val)?;
+        _.emitWord(wire_records.NONE)?;
+        return id;
+    }
+
+    fn emitPropDefine(*_, obj: u32, key_id: u32, val: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_PROP_DEFINE, 0)?;
+        _.emitWord(obj)?;
+        _.emitWord(key_id)?;
+        _.emitWord(val)?;
+        return id;
+    }
+
+    fn emitElemGet(*_, obj: u32, key_val: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_ELEM_GET, 0)?;
+        _.emitWord(obj)?;
+        _.emitWord(key_val)?;
+        return id;
+    }
+
+    fn emitElemSet(*_, obj: u32, key_val: u32, mode: u32, val: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_ELEM_SET, 0)?;
+        _.emitWord(obj)?;
+        _.emitWord(key_val)?;
+        _.emitWord(mode)?;
+        _.emitWord(val)?;
+        return id;
+    }
+
+    fn emitElemDefine(*_, obj: u32, key_val: u32, val: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_ELEM_DEFINE, 0)?;
+        _.emitWord(obj)?;
+        _.emitWord(key_val)?;
+        _.emitWord(val)?;
+        _.emitWord(wire_records.NONE)?;
+        return id;
+    }
+
+    fn emitNewArray(*_, elems: []const u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_NEW_ARRAY, 0)?;
+        _.emitWord(wire_records.TYPE_ANYTHING)?;
+        _.emitWord(0)?;
+        _.emitWord(@as(u32, @intCast(elems.len)))?;
+        for (elem of elems) {
+            _.emitWord(elem)?;
+        }
+        return id;
+    }
+
+    fn emitNewDictionary(*_): u32! {
+        return _.beginInst(wire_records.OPCODE_NEW_DICTIONARY, 0);
+    }
+
+    fn emitFinishObject(*_, obj: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_FINISH_OBJECT, 0)?;
+        _.emitWord(obj)?;
+        return id;
+    }
+
     fn emitBinary(*_, opcode: u32, pos_word: u32, lhs: u32, rhs: u32): u32! {
         * = pos_word;
         const id = _.beginInst(opcode, 0)?;
@@ -558,6 +623,12 @@ pub const LoweredModule = struct {
             * = _.matchByte(')');
             return inner;
         }
+        if (c == '[') {
+            return _.parseArrayLiteral();
+        }
+        if (c == '{') {
+            return _.parseObjectLiteral();
+        }
         if (isIdentStart(c)) {
             const name = _.readIdent();
             if (std.mem.eql(u8, name, "undefined")) return _.emitUndefined();
@@ -574,6 +645,120 @@ pub const LoweredModule = struct {
         }
         _.pos += 1;
         return _.emitUndefined();
+    }
+
+    fn parseArrayLiteral(*_): u32!anyerror {
+        _.pos += 1;
+        let elems = std.array_list.Managed(u32).init(_.allocator);
+        defer elems.deinit();
+        _.skipWsAndComments();
+        if (!_.matchByte(']')) {
+            while (!_.atEnd()) {
+                _.skipWsAndComments();
+                if (_.matchByte(']')) break;
+                const elem = _.parseExpr()?;
+                elems.append(elem)?;
+                _.skipWsAndComments();
+                if (_.matchByte(',')) {
+                    _.skipWsAndComments();
+                    if (_.matchByte(']')) break;
+                    continue;
+                }
+                * = _.matchByte(']');
+                break;
+            }
+        }
+        return _.emitNewArray(elems.items);
+    }
+
+    fn readStringKey(*_, quote: u8): []const u8! {
+        _.pos += 1;
+        let buf = std.array_list.Managed(u8).init(_.allocator);
+        defer buf.deinit();
+        while (!_.atEnd()) {
+            const ch = _.peek();
+            if (ch == quote) {
+                _.pos += 1;
+                break;
+            }
+            if (ch == '\\') {
+                _.pos += 1;
+                if (_.atEnd()) break;
+                const esc = _.peek();
+                _.pos += 1;
+                if (esc == 'n') {
+                    buf.append('\n')?;
+                } else if (esc == 'r') {
+                    buf.append('\r')?;
+                } else if (esc == 't') {
+                    buf.append('\t')?;
+                } else {
+                    buf.append(esc)?;
+                }
+                continue;
+            }
+            buf.append(ch)?;
+            _.pos += 1;
+        }
+        const sid = _.internString(buf.items)?;
+        return _.stringSlice(sid);
+    }
+
+    fn parseObjectLiteral(*_): u32!anyerror {
+        _.pos += 1;
+        const obj = _.emitNewDictionary()?;
+        _.skipWsAndComments();
+        if (!_.matchByte('}')) {
+            while (!_.atEnd()) {
+                _.skipWsAndComments();
+                if (_.matchByte('}')) break;
+                if (_.peek() == '[') {
+                    _.pos += 1;
+                    const key_expr = _.parseExpr()?;
+                    * = _.matchByte(']');
+                    _.skipWsAndComments();
+                    * = _.matchByte(':');
+                    const val = _.parseExpr()?;
+                    * = _.emitElemDefine(obj, key_expr, val)?;
+                } else if (_.peek() == '"' || _.peek() == '\'') {
+                    const key_name = _.readStringKey(_.peek())?;
+                    const pk = _.internPropKey(key_name)?;
+                    _.skipWsAndComments();
+                    * = _.matchByte(':');
+                    const val = _.parseExpr()?;
+                    * = _.emitPropDefine(obj, pk, val)?;
+                } else if (_.peek() >= '0' && _.peek() <= '9') {
+                    const key_expr = _.parseNumberLiteral()?;
+                    _.skipWsAndComments();
+                    * = _.matchByte(':');
+                    const val = _.parseExpr()?;
+                    * = _.emitElemDefine(obj, key_expr, val)?;
+                } else if (isIdentStart(_.peek())) {
+                    const key_name = _.readIdent();
+                    const pk = _.internPropKey(key_name)?;
+                    _.skipWsAndComments();
+                    let val: u32 = 0;
+                    if (_.matchByte(':')) {
+                        val = _.parseExpr()?;
+                    } else {
+                        val = _.getOrGlobal(key_name)?;
+                    }
+                    * = _.emitPropDefine(obj, pk, val)?;
+                } else {
+                    _.pos += 1;
+                    continue;
+                }
+                _.skipWsAndComments();
+                if (_.matchByte(',')) {
+                    _.skipWsAndComments();
+                    if (_.matchByte('}')) break;
+                    continue;
+                }
+                * = _.matchByte('}');
+                break;
+            }
+        }
+        return obj;
     }
 
     fn parseCallArgs(*_): std.array_list.Managed(u32)!anyerror {
@@ -612,6 +797,15 @@ pub const LoweredModule = struct {
                 last_this = obj;
                 last_key = pk;
                 obj = _.emitPropGet(obj, pk)?;
+                continue;
+            }
+            if (_.peek() == '[') {
+                _.pos += 1;
+                const idx = _.parseExpr()?;
+                * = _.matchByte(']');
+                last_this = obj;
+                last_key = wire_records.NONE;
+                obj = _.emitElemGet(obj, idx)?;
                 continue;
             }
             if (_.peek() == '(') {
@@ -920,6 +1114,40 @@ pub const LoweredModule = struct {
                     const next = _.emitBinary(wire_records.OPCODE_MOD, 0, old, rhs)?;
                     _.setLocal(name, next)?;
                     return next;
+                }
+                if (_.peek() == '[') {
+                    _.pos += 1;
+                    const idx = _.parseExpr()?;
+                    _.skipWsAndComments();
+                    if (_.matchByte(']')) {
+                        _.skipWsAndComments();
+                        if (_.peek() == '=' && _.peekAt(1) != '=') {
+                            _.pos += 1;
+                            const rhs = _.parseAssign()?;
+                            const obj = _.getOrGlobal(name)?;
+                            * = _.emitElemSet(obj, idx, 0, rhs)?;
+                            return rhs;
+                        }
+                    }
+                    _.pos = saved;
+                    return _.parseNullish();
+                }
+                if (_.peek() == '.' && _.peekAt(1) != '.') {
+                    _.pos += 1;
+                    const prop = _.readIdent();
+                    if (prop.len > 0) {
+                        _.skipWsAndComments();
+                        if (_.peek() == '=' && _.peekAt(1) != '=') {
+                            _.pos += 1;
+                            const rhs = _.parseAssign()?;
+                            const obj = _.getOrGlobal(name)?;
+                            const pk = _.internPropKey(prop)?;
+                            * = _.emitPropSet(obj, pk, 0, rhs)?;
+                            return rhs;
+                        }
+                    }
+                    _.pos = saved;
+                    return _.parseNullish();
                 }
                 if (_.peek() == '=' && _.peekAt(1) != '=') {
                     _.pos += 1;
@@ -1439,116 +1667,16 @@ fn isHexDigit(c: u8): bool {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
-/// Maps common JavaScript / Bun builtin names to their exact index in
-/// `AOTBuiltinTableNames.cpp` (`builtinTableTextNames`). Returning the
-/// matching slot prevents `JSC::AOT::Typed::StringTable::appendBuiltinNames()`
-/// from asserting on `!find(..., text)`.
+@c {
+    fn Bun__AOT__lookupBuiltinName(ptr: [*]const u8!, len: usize): u32;
+}
+
+/// Maps any JavaScript / Bun builtin name to its exact index in
+/// `AOTBuiltinTableNames.cpp` (`builtinTableTextNames`) via binary search
+/// in `Bun__AOT__lookupBuiltinName`. Returns `wire_records.NONE` if absent.
 pub fn lookupBuiltinName(name: []const u8): u32 {
     if (name.len == 0) return wire_records.NONE;
-    const c = name[0];
-    if (c == 'A') {
-        if (std.mem.eql(u8, name, "Array")) return 188;
-    } else if (c == 'B') {
-        if (std.mem.eql(u8, name, "Boolean")) return 216;
-        if (std.mem.eql(u8, name, "Bun")) return 225;
-    } else if (c == 'D') {
-        if (std.mem.eql(u8, name, "Date")) return 310;
-    } else if (c == 'E') {
-        if (std.mem.eql(u8, name, "E")) return 335;
-        if (std.mem.eql(u8, name, "Error")) return 756;
-    } else if (c == 'J') {
-        if (std.mem.eql(u8, name, "JSON")) return 908;
-    } else if (c == 'M') {
-        if (std.mem.eql(u8, name, "Math")) return 942;
-    } else if (c == 'N') {
-        if (std.mem.eql(u8, name, "Number")) return 1026;
-    } else if (c == 'O') {
-        if (std.mem.eql(u8, name, "Object")) return 1047;
-    } else if (c == 'P') {
-        if (std.mem.eql(u8, name, "PI")) return 1052;
-        if (std.mem.eql(u8, name, "Promise")) return 1110;
-    } else if (c == 'R') {
-        if (std.mem.eql(u8, name, "RangeError")) return 1135;
-    } else if (c == 'S') {
-        if (std.mem.eql(u8, name, "String")) return 1320;
-        if (std.mem.eql(u8, name, "SyntaxError")) return 1330;
-    } else if (c == 'T') {
-        if (std.mem.eql(u8, name, "TypeError")) return 1368;
-    } else if (c == 'a') {
-        if (std.mem.eql(u8, name, "abs")) return 1572;
-        if (std.mem.eql(u8, name, "arch")) return 1675;
-        if (std.mem.eql(u8, name, "argv")) return 1682;
-        if (std.mem.eql(u8, name, "assert")) return 1711;
-        if (std.mem.eql(u8, name, "assign")) return 1718;
-    } else if (c == 'c') {
-        if (std.mem.eql(u8, name, "ceil")) return 1876;
-        if (std.mem.eql(u8, name, "console")) return 1982;
-        if (std.mem.eql(u8, name, "cwd")) return 2116;
-    } else if (c == 'd') {
-        if (std.mem.eql(u8, name, "debug")) return 2139;
-        if (std.mem.eql(u8, name, "dir")) return 2211;
-    } else if (c == 'e') {
-        if (std.mem.eql(u8, name, "entries")) return 2306;
-        if (std.mem.eql(u8, name, "env")) return 2313;
-        if (std.mem.eql(u8, name, "error")) return 2322;
-        if (std.mem.eql(u8, name, "exit")) return 2369;
-    } else if (c == 'f') {
-        if (std.mem.eql(u8, name, "floor")) return 2467;
-        if (std.mem.eql(u8, name, "freeze")) return 2508;
-    } else if (c == 'g') {
-        if (std.mem.eql(u8, name, "globalThis")) return 2736;
-    } else if (c == 'i') {
-        if (std.mem.eql(u8, name, "includes")) return 2880;
-        if (std.mem.eql(u8, name, "indexOf")) return 2886;
-        if (std.mem.eql(u8, name, "info")) return 2893;
-        if (std.mem.eql(u8, name, "isFinite")) return 3073;
-        if (std.mem.eql(u8, name, "isNaN")) return 3104;
-    } else if (c == 'j') {
-        if (std.mem.eql(u8, name, "join")) return 3194;
-    } else if (c == 'k') {
-        if (std.mem.eql(u8, name, "keys")) return 3298;
-    } else if (c == 'l') {
-        if (std.mem.eql(u8, name, "length")) return 3336;
-        if (std.mem.eql(u8, name, "log")) return 3380;
-    } else if (c == 'm') {
-        if (std.mem.eql(u8, name, "max")) return 3430;
-        if (std.mem.eql(u8, name, "message")) return 3453;
-        if (std.mem.eql(u8, name, "min")) return 3466;
-    } else if (c == 'n') {
-        if (std.mem.eql(u8, name, "name")) return 3520;
-    } else if (c == 'p') {
-        if (std.mem.eql(u8, name, "parse")) return 3869;
-        if (std.mem.eql(u8, name, "parseFloat")) return 3874;
-        if (std.mem.eql(u8, name, "parseInt")) return 3875;
-        if (std.mem.eql(u8, name, "platform")) return 3937;
-        if (std.mem.eql(u8, name, "pop")) return 3945;
-        if (std.mem.eql(u8, name, "pow")) return 3956;
-        if (std.mem.eql(u8, name, "process")) return 3976;
-        if (std.mem.eql(u8, name, "push")) return 4016;
-    } else if (c == 'r') {
-        if (std.mem.eql(u8, name, "round")) return 4291;
-    } else if (c == 's') {
-        if (std.mem.eql(u8, name, "slice")) return 4553;
-        if (std.mem.eql(u8, name, "split")) return 4582;
-        if (std.mem.eql(u8, name, "sqrt")) return 4590;
-        if (std.mem.eql(u8, name, "stderr")) return 4618;
-        if (std.mem.eql(u8, name, "stdout")) return 4621;
-        if (std.mem.eql(u8, name, "stringify")) return 4660;
-    } else if (c == 't') {
-        if (std.mem.eql(u8, name, "toLowerCase")) return 4870;
-        if (std.mem.eql(u8, name, "toString")) return 4901;
-        if (std.mem.eql(u8, name, "toUpperCase")) return 4912;
-        if (std.mem.eql(u8, name, "trace")) return 4925;
-        if (std.mem.eql(u8, name, "trim")) return 4940;
-    } else if (c == 'v') {
-        if (std.mem.eql(u8, name, "valueOf")) return 5058;
-        if (std.mem.eql(u8, name, "values")) return 5059;
-        if (std.mem.eql(u8, name, "version")) return 5063;
-    } else if (c == 'w') {
-        if (std.mem.eql(u8, name, "warn")) return 5078;
-        if (std.mem.eql(u8, name, "write")) return 5121;
-    }
-    return wire_records.NONE;
+    return unsafe { Bun__AOT__lookupBuiltinName(name.ptr, name.len) };
 }
 
 let empty_source_buf: [0]u8 = undefined;
