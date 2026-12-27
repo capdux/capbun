@@ -1676,7 +1676,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             }
             var reports_dir_buf: bun.PathBuffer = undefined;
             _ = &reports_dir_buf;
-            const normalized_reports_dir = ((bun.path.joinAbsStringBufChecked(relative_dir, (&reports_dir_buf), (&.{ opts.reports_directory }), .auto)) orelse (err_blk: {
+            const normalized_reports_dir = ((bun.path.joinAbsStringBufChecked(relative_dir, (&reports_dir_buf), (&.{ opts.reports_directory }), .loose)) orelse (err_blk: {
             _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", .{});
             break :err_blk Global.exit(1);
 
@@ -1690,7 +1690,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             _ = &shortname_buf;
             _ = bun.csprng((&base64_bytes));
             const tmpname = ((std.fmt.bufPrintZ((&shortname_buf), ".lcov.info.{x}.tmp", .{ (&base64_bytes) })) catch unreachable);
-            const joined_tmp = ((bun.path.joinAbsStringBufChecked(relative_dir, lcov_name_buf[0..(lcov_name_buf.len - 1)], (&.{ opts.reports_directory, tmpname }), .auto)) orelse (err_blk: {
+            const joined_tmp = ((bun.path.joinAbsStringBufChecked(relative_dir, lcov_name_buf[0..(lcov_name_buf.len - 1)], (&.{ opts.reports_directory, tmpname }), .loose)) orelse (err_blk: {
             _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", .{});
             break :err_blk Global.exit(1);
 
@@ -1814,7 +1814,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 const cwd = bun.FD.cwd();
                 var final_lcov_buf: bun.PathBuffer = undefined;
                 _ = &final_lcov_buf;
-                const final_lcov = ((bun.path.joinAbsStringBufChecked(relative_dir, final_lcov_buf[0..(final_lcov_buf.len - 1)], (&.{ opts.reports_directory, "lcov.info" }), .auto)) orelse (err_blk: {
+                const final_lcov = ((bun.path.joinAbsStringBufChecked(relative_dir, final_lcov_buf[0..(final_lcov_buf.len - 1)], (&.{ opts.reports_directory, "lcov.info" }), .loose)) orelse (err_blk: {
                 _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", .{});
                 break :err_blk Global.exit(1);
 

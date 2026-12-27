@@ -225,6 +225,24 @@ int us_loop_close_all_groups(struct us_loop_t *loop) {
     return any;
 }
 
+/* Teardown helper for threads exiting without dispatching on_close (e.g.
+ * HTTPThread.deallocInFlightForExit): detach and free SSL* on every socket
+ * attached to this loop so SSL ex_data (e.g. us_ssl_session_sink_t) is freed
+ * even for sockets not tracked in socket_async_http_abort_tracker. */
+void us_loop_detach_all_ssl(struct us_loop_t *loop) {
+    for (struct us_socket_group_t *g = loop->data.head; g; g = g->next) {
+        for (struct us_socket_t *s = g->head_sockets; s; s = s->next) {
+            us_internal_ssl_detach(s);
+        }
+    }
+    for (struct us_socket_t *s = loop->data.low_prio_head; s; s = s->next) {
+        us_internal_ssl_detach(s);
+    }
+    for (struct us_socket_t *s = loop->data.closed_head; s; s = s->next) {
+        us_internal_ssl_detach(s);
+    }
+}
+
 /* This functions should never run recursively */
 void us_internal_timer_sweep(struct us_loop_t *loop) {
     struct us_internal_loop_data_t *loop_data = &loop->data;

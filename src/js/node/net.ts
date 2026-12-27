@@ -913,6 +913,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (self[kclosed]) return;
     self[kclosed] = true;
     // TODO: should we be doing something with err?
+    const wasEnded = self[kended];
     self[kended] = true;
     if (!self.allowHalfOpen) self.write = writeAfterFIN;
     self.push(null);
@@ -921,6 +922,25 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       if (self.secureConnecting && !self._hadError && (!err || err.code === "EPIPE")) {
         if (self[kStandaloneWrap] || self._readableState?.endEmitted) {
           onConnectEnd.$call(self);
+        }
+      } else if (wasEnded && !self._hadError && !self.secureConnecting && err) {
+        // Peer already sent FIN: a reset arriving behind it belongs to an
+        // in-flight write or the next write, not to the finished read side.
+        const callback = self[kwriteCallback];
+        if (callback) {
+          self[kwriteCallback] = null;
+          const pendingErr = self[kPendingError];
+          self[kPendingError] = undefined;
+          const writeErr = pendingErr ?? err;
+          if (!pendingErr && writeErr.syscall === "read") {
+            writeErr.syscall = "write";
+            if (typeof writeErr.code === "string") {
+              writeErr.message = `write ${writeErr.code}`;
+            }
+          }
+          self._hadError = true;
+          callback(writeErr);
+          if (!self.destroyed) process.nextTick(destroyNT, self, writeErr);
         }
       } else if (err || self._hadError || self.secureConnecting) {
         const pendingErr = self[kPendingError];
@@ -1352,11 +1372,13 @@ Socket.prototype[kAttach] = function (port, socket) {
 
   if (!this[kupgraded]) {
     this[kBytesWritten] = socket.bytesWritten;
-    // this is not actually emitted on nodejs when socket used on the connection
-    // this is already emmited on non-TLS socket and on TLS socket is emmited secureConnect after handshake
-    this.emit("connect", this);
-    this.emit("ready");
-    emitNetConnectPerfEntry(this);
+    if (!this.isServer) {
+      // this is not actually emitted on nodejs when socket used on the connection
+      // this is already emmited on non-TLS socket and on TLS socket is emmited secureConnect after handshake
+      this.emit("connect", this);
+      this.emit("ready");
+      emitNetConnectPerfEntry(this);
+    }
   }
   SocketHandlers.drain(socket);
 };

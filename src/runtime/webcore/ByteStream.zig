@@ -91,6 +91,7 @@ const webcore = @import("bun").webcore;
 const JSError = @import("bun").JSError;
 const JSTerminated = @import("bun").JSTerminated;
 const jsc = @import("bun").jsc;
+const http = @import("bun").http;
 pub const ByteStreamErrGuard = struct {
     stream: ?*ByteStream = null,
     __cp_dropped: bool = false,
@@ -463,6 +464,9 @@ pub fn onPull(self: *ByteStream, buffer: []u8, view: JSValue) streams.Result {
                 _ = self.signalDrained();
             } else {
                 self.offset = (self.offset + to_write);
+                if ((self.bufferedLen() < http.Signals.BODY_HIGH_WATER_MARK)) {
+                    _ = self.signalDrained();
+                }
             }
             if (((self.has_received_last_chunk and (remaining_in_buffer.len == 0)) and (self.pending_err == null))) {
                 _ = self.buffer.clearAndFree();

@@ -4202,3 +4202,11 @@
 - `src/runtime/webcore/Request.{cp,zig}`、`src/runtime/webcore/fetch.{cp,zig}`、`src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`
 - `src/http/AsyncHTTP.{cp,zig}`、`src/http/http.{cp,zig}`
 - `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`
+
+## [2026-12-28] Wave 145 (PASS=2,218 +2, TIMEOUT=168 -3, FAIL=186)
+- `src/aot/compile.{cp,zig}`
+- `src/http/{http,HTTPThread}.{cp,zig}`、`src/runtime/webcore/{ByteStream,Request,fetch,FileSink}.{cp,zig}`
+- `src/runtime/server/server.{cp,zig}`、`src/cli/test_command.{cp,zig}`、`src/cli/test/parallel/aggregate.{cp,zig}`
+- `src/jsc/{ipc,VirtualMachine}.{cp,zig}`、`src/js/node/net.ts`
+- `packages/bun-usockets/src/{libusockets.h,loop.c}`
+- `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`

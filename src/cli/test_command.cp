@@ -1616,7 +1616,7 @@ pub struct CommandLineReporter {
 
             // Ensure the directory exists
             let reports_dir_buf: bun.PathBuffer = undefined;
-            const normalized_reports_dir = bun.path.joinAbsStringBufChecked(relative_dir, &reports_dir_buf, &.{opts.reports_directory}, .auto) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
+            const normalized_reports_dir = bun.path.joinAbsStringBufChecked(relative_dir, &reports_dir_buf, &.{opts.reports_directory}, .loose) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
             let fs = bun.jsc.Node.fs.NodeFS{};
             * = fs.mkdirRecursive(
                 {
@@ -1632,7 +1632,7 @@ pub struct CommandLineReporter {
             let shortname_buf: [512]u8 = undefined;
             bun.csprng(&base64_bytes);
             const tmpname = std.fmt.bufPrintZ(&shortname_buf, ".lcov.info.{x}.tmp", .{&base64_bytes}) catch unreachable;
-            const joined_tmp = bun.path.joinAbsStringBufChecked(relative_dir, lcov_name_buf[0 .. lcov_name_buf.len - 1], &.{ opts.reports_directory, tmpname }, .auto) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
+            const joined_tmp = bun.path.joinAbsStringBufChecked(relative_dir, lcov_name_buf[0 .. lcov_name_buf.len - 1], &.{ opts.reports_directory, tmpname }, .loose) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
             lcov_name_buf[joined_tmp.len] = 0;
             const path = lcov_name_buf[0..joined_tmp.len :0];
             const file = bun.sys.File.openat(
@@ -1772,7 +1772,7 @@ pub struct CommandLineReporter {
             lcov_file.close();
             const cwd = bun.FD.cwd();
             let final_lcov_buf: bun.PathBuffer = undefined;
-            const final_lcov = bun.path.joinAbsStringBufChecked(relative_dir, final_lcov_buf[0 .. final_lcov_buf.len - 1], &.{ opts.reports_directory, "lcov.info" }, .auto) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
+            const final_lcov = bun.path.joinAbsStringBufChecked(relative_dir, final_lcov_buf[0 .. final_lcov_buf.len - 1], &.{ opts.reports_directory, "lcov.info" }, .loose) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
             final_lcov_buf[final_lcov.len] = 0;
             bun.sys.moveFileZ(cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0]) catch e => {
                 Output.err(e, "Failed to save lcov.info file", {});

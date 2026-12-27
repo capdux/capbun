@@ -1049,6 +1049,8 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                             req.method = nm;
                             req.#custom_method.deref();
                             req.#custom_method = bun.String.empty;
+                        } else if (bun.strings.eqlCaseInsensitiveASCII(bytes, "CONNECT", true) || bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACE", true) || bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACK", true)) {
+                            return globalThis.throwTypeError("'{s}' HTTP method is unsupported.", .{bytes});
                         } else if (isToken(bytes)) {
                             req.#custom_method.deref();
                             req.#custom_method = method_str;

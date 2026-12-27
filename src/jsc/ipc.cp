@@ -999,10 +999,17 @@ pub const SendQueueOwner = IPCSendQueueOwner;
         // inside JS getters cannot reallocate `_.queue` and invalidate `msg`.
         let temp_buf: bun.io.StreamBuffer = .{};
         defer temp_buf.deinit();
-        const payload_length = serialize(_.mode, &temp_buf, global, value, is_internal) catch return .failure;
+        let h_opt = handle;
+        const payload_length = serialize(_.mode, &temp_buf, global, value, is_internal) catch {
+            if (*h := h_opt) h.deinit();
+            return .failure;
+        };
 
         const indicate_backoff = _.waiting_for_ack != null && _.queue.items.len > 0;
-        const msg = _.startMessage(global, callback, handle) catch return .failure;
+        const msg = _.startMessage(global, callback, handle) catch {
+            if (*h := h_opt) h.deinit();
+            return .failure;
+        };
         const start_unread = msg.data.list.items.len - msg.data.cursor;
         bun.handleOom(msg.data.write(temp_buf.list.items[temp_buf.cursor..]));
         bun.assert(msg.data.list.items.len - msg.data.cursor == start_unread + payload_length);

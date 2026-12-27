@@ -1859,6 +1859,7 @@ pub fn globalExit(client: *VirtualMachine) noreturn {
             }
             _ = Zig__GlobalObject__destructOnExit(client.global);
             _ = uws.Loop.get().drainClosedSockets();
+            _ = bun.http.HTTPThread.shutdownForExit();
             _ = client.transpiler.deinit();
             _ = client.gc_controller.deinit();
             _ = client.deinit();

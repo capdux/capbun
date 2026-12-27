@@ -861,7 +861,9 @@ pub fn sink(self: *FileSink) Sink {
 
 pub fn updateRef(self: *FileSink, value: bool) void {
         if (value) {
-            _ = self.writer.enableKeepingProcessAlive(self.event_loop_handle);
+            if (self.writer.hasPendingData()) {
+                _ = self.writer.enableKeepingProcessAlive(self.event_loop_handle);
+            }
         } else {
             _ = self.writer.disableKeepingProcessAlive(self.event_loop_handle);
         }

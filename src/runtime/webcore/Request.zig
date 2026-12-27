@@ -1053,10 +1053,14 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
                                     _ = req.@"#custom_method".deref();
                                     req.@"#custom_method" = bun.String.empty;
                                 } else {
-                                    if (isToken(bytes)) {
-                                        _ = req.@"#custom_method".deref();
-                                        req.@"#custom_method" = method_str;
-                                        method_str_guard.val = null;
+                                    if (((bun.strings.eqlCaseInsensitiveASCII(bytes, "CONNECT", true) or bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACE", true)) or bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACK", true))) {
+                                        return globalThis.throwTypeError("'{s}' HTTP method is unsupported.", .{ bytes });
+                                    } else {
+                                        if (isToken(bytes)) {
+                                            _ = req.@"#custom_method".deref();
+                                            req.@"#custom_method" = method_str;
+                                            method_str_guard.val = null;
+                                        }
                                     }
                                 }
                             }

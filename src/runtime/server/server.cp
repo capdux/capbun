@@ -1753,7 +1753,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     if (method_ := opts.fastGet(ctx, .method)?) {
                         let slice_ = method_.toSlice(ctx, bun.default_allocator)?;
                         const _guard_slice = DeinitGuard<@TypeOf(slice_)>{ ptr: unsafe { &slice_ } };
-                        method = HTTP.Method.which(slice_.slice()) ?? method;
+                        const method_bytes = slice_.slice();
+                        if (strings.eqlCaseInsensitiveASCII(method_bytes, "CONNECT", true) || strings.eqlCaseInsensitiveASCII(method_bytes, "TRACE", true) || strings.eqlCaseInsensitiveASCII(method_bytes, "TRACK", true)) {
+                            const err = ctx.toTypeError(.INVALID_ARG_VALUE, "'{s}' HTTP method is unsupported.", .{method_bytes});
+                            return JSPromise.rejectedPromise(ctx, err).toJS();
+                        }
+                        method = HTTP.Method.which(method_bytes) ?? method;
                     }
 
                     if (headers_ := opts.fastGet(ctx, .headers)?) {

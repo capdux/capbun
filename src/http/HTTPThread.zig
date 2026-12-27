@@ -856,6 +856,9 @@ pub fn startQueuedTask(self: *HTTPThread, http: *AsyncHTTP) void {
 }
 
 pub fn deallocInFlightForExit(self: *HTTPThread) void {
+        {
+            _ = us_loop_detach_all_ssl(@ptrCast(self.loop.loop));
+        }
         for (cp_iter_slice(self.in_flight.items())) |tl| {
             _ = &tl;
             var client = (&tl.async_http.client);
@@ -1128,6 +1131,8 @@ var shutdown_reclaims_mutex = std.Thread.Mutex{  };
 var shutdown_reclaims: bun.collections.ArrayListDefault(ShutdownReclaim) = bun.collections.ArrayListDefault(ShutdownReclaim).init();
 
 extern "c" fn us_internal_ssl_detach(s: *void) callconv(.c) void;
+
+extern "c" fn us_loop_detach_all_ssl(loop: *void) callconv(.c) void;
 
 pub fn requestBodySendBufferCapacity(estimated_size: usize) usize {
         if ((estimated_size >= request_body_send_stack_buffer_size)) {

@@ -1616,7 +1616,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 header_count += 1;
             }
 
-            if (body_len > 0 || _.custom_method.len > 0 || _.method.hasRequestBody()) {
+            if (body_len > 0 || _.method.hasRequestBody()) {
                 if (_.flags.is_streaming_request_body) {
                     if (te := original_transfer_encoding) {
                         if (_.flags.upgrade_state == .none) {
@@ -2676,11 +2676,32 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             if (_.signals.isReceivePaused()) {
                 return;
             }
-            if (_.state.decompressor.hasPendingOutput() || (_.state.compressed_body.list.items.len > 0 && _.state.isDone())) {
+            while (_.state.decompressor.hasPendingOutput() || (_.state.compressed_body.list.items.len > 0 && _.state.isDone())) {
+                const before_total = _.state.total_decompressed;
+                const before_compressed = _.state.compressed_body.list.items.len;
+                let before_out: usize = 0;
+                if (out_str := _.state.body_out_str) {
+                    before_out = out_str.list.items.len;
+                }
+                const before_pending = _.state.decompressor.hasPendingOutput();
                 if (!_.drainResponseBodyImpl(is_ssl, socket)) {
                     return;
                 }
-                if (_.signals.isReceivePaused() || _.state.decompressor.hasPendingOutput()) {
+                if (_.signals.isReceivePaused()) {
+                    return;
+                }
+                const after_total = _.state.total_decompressed;
+                const after_compressed = _.state.compressed_body.list.items.len;
+                let after_out: usize = 0;
+                if (out_str := _.state.body_out_str) {
+                    after_out = out_str.list.items.len;
+                }
+                const after_pending = _.state.decompressor.hasPendingOutput();
+                if (after_total == before_total &&
+                    after_compressed == before_compressed &&
+                    after_out == before_out &&
+                    after_pending == before_pending)
+                {
                     return;
                 }
             }

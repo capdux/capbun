@@ -1238,10 +1238,31 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                         defer {
                         _ = utf8.deinit();
                         }
-                        if (MethodMod.isToken(utf8.slice())) {
-                            custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+                        const bytes = utf8.slice();
+                        if (((bun.strings.eqlCaseInsensitiveASCII(bytes, "CONNECT", true) or bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACE", true)) or bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACK", true))) {
+                            var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "'{s}' HTTP method is unsupported.", .{ bytes });
+                            _ = &err;
+                            return JSPromise.rejectedPromise(globalThis, err).toJS();
                         }
-                        found_method = Method.GET;
+                        const normalized: [6]Method = [6]Method{ .DELETE, .GET, .HEAD, .OPTIONS, .POST, .PUT };
+                        var matched: ?Method = null;
+                        _ = &matched;
+                        for (cp_iter_slice(normalized)) |nm| {
+                            _ = &nm;
+                            if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(bytes, @tagName(if (comptime @typeInfo(@TypeOf(nm)) == .pointer) nm.* else nm))) {
+                                matched = nm;
+                                break;
+                            }
+                        }
+                        if (matched) |nm| {
+                            _ = &nm;
+                            found_method = nm;
+                        } else {
+                            if (MethodMod.isToken(bytes)) {
+                                custom_method = bun.handleOom(default_allocator.dupe(u8, bytes));
+                            }
+                            found_method = Method.GET;
+                        }
                     } else {
                         found_method = Method.GET;
                     }
@@ -1281,10 +1302,31 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                             defer {
                             _ = utf8.deinit();
                             }
-                            if (MethodMod.isToken(utf8.slice())) {
-                                custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+                            const bytes = utf8.slice();
+                            if (((bun.strings.eqlCaseInsensitiveASCII(bytes, "CONNECT", true) or bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACE", true)) or bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACK", true))) {
+                                var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "'{s}' HTTP method is unsupported.", .{ bytes });
+                                _ = &err;
+                                return JSPromise.rejectedPromise(globalThis, err).toJS();
                             }
-                            found_method = Method.GET;
+                            const normalized: [6]Method = [6]Method{ .DELETE, .GET, .HEAD, .OPTIONS, .POST, .PUT };
+                            var matched: ?Method = null;
+                            _ = &matched;
+                            for (cp_iter_slice(normalized)) |nm| {
+                                _ = &nm;
+                                if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(bytes, @tagName(if (comptime @typeInfo(@TypeOf(nm)) == .pointer) nm.* else nm))) {
+                                    matched = nm;
+                                    break;
+                                }
+                            }
+                            if (matched) |nm| {
+                                _ = &nm;
+                                found_method = nm;
+                            } else {
+                                if (MethodMod.isToken(bytes)) {
+                                    custom_method = bun.handleOom(default_allocator.dupe(u8, bytes));
+                                }
+                                found_method = Method.GET;
+                            }
                         } else {
                             found_method = Method.GET;
                         }
@@ -1419,8 +1461,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         if ((ssl_config == null)) {
             if (vm.rareData().tlsDefaultCiphers()) |default_ciphers| {
                 _ = &default_ciphers;
-                ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(ServerConfig.SSLConfig{ .ssl_ciphers = bun.handleOom((blk_u_17: {
-                break :blk_u_17 bun.default_allocator.dupeZ(u8, default_ciphers);
+                ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(ServerConfig.SSLConfig{ .ssl_ciphers = bun.handleOom((blk_u_19: {
+                break :blk_u_19 bun.default_allocator.dupeZ(u8, default_ciphers);
 
 })).ptr, .is_using_default_ciphers = false, .requires_custom_request_ctx = true, .reject_unauthorized = @intFromBool(vm.getTLSRejectUnauthorized()) });
             }
@@ -1452,8 +1494,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                             var parts: [1][]const u8 = [1][]const u8{ raw };
                             _ = &parts;
                             const resolved = bun.path.joinAbsStringBuf(cwd, (&path_buf), (&parts), .auto);
-                            unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_19: {
-                            break :blk_u_19 allocator.dupe(u8, resolved);
+                            unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_21: {
+                            break :blk_u_21 allocator.dupe(u8, resolved);
 
 })));
                         } else {
@@ -1763,8 +1805,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 _ = &hold;
                 const s_unix = hold.unix();
                 if ((s_unix.len > 0)) {
-                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_27: {
-                    break :blk_u_27 allocator.dupe(u8, s_unix);
+                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_29: {
+                    break :blk_u_29 allocator.dupe(u8, s_unix);
 
 })));
                 }
@@ -2019,6 +2061,9 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 hostname = bun.handleOom(_hostname.toOwnedSliceZ(allocator));
             }
             if (url.isS3()) {
+                if ((custom_method.len > 0)) {
+                    return JSPromise.rejectedPromise(globalThis, globalThis.ERR(.S3_INVALID_METHOD, "Invalid HTTP method for S3", .{}).toJS()).toJS();
+                }
                 if (fh.fastGet(FetchHeaders.HTTPHeaderName.Range)) |_range| {
                     _ = &_range;
                     if (range) |r| {
@@ -2127,8 +2172,8 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             break :brk fullpath;
 };
             url_string.val = jsc.URL.fileURLFromString(bun.String.borrowUTF8(temp_file_path));
-            var pathlike = jsc.Node.PathOrFileDescriptor{ .path = .{ .encoded_slice = ZigString.Slice.init(bun.default_allocator, try (blk_u_28: {
-            break :blk_u_28 bun.default_allocator.dupe(u8, temp_file_path);
+            var pathlike = jsc.Node.PathOrFileDescriptor{ .path = .{ .encoded_slice = ZigString.Slice.init(bun.default_allocator, try (blk_u_30: {
+            break :blk_u_30 bun.default_allocator.dupe(u8, temp_file_path);
 
 })) } };
             _ = &pathlike;
@@ -2171,7 +2216,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 return JSPromise.rejectedPromise(globalThis, reason).toJS();
             }
         }
-        if ((((headers == null) and body.hasBody()) and body.hasContentTypeFromUser())) {
+        if (((headers == null) and body.hasContentTypeFromUser())) {
             headers = try Headers.fromFetchHeaders(globalThis, null, allocator, .{ .body = body.getAnyBlob() });
         }
         if (((url_type == .remote) and ((url.username.len > 0) or (url.password.len > 0)))) {
@@ -2205,8 +2250,8 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 }
                 const cred = cred_buf.items;
                 const b64_len = bun.base64.encodeLen(cred);
-                var auth_val = bun.handleOom((blk_u_29: {
-                break :blk_u_29 allocator.alloc(u8, ("Basic ".len + b64_len));
+                var auth_val = bun.handleOom((blk_u_31: {
+                break :blk_u_31 allocator.alloc(u8, ("Basic ".len + b64_len));
 
 }));
                 _ = &auth_val;
@@ -2224,8 +2269,8 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
         _ = &http_body;
         if (body.isS3()) {
             _ = prepare_body: {
-            const s3_stream_js = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (blk_u_30: {
-            break :blk_u_30 (&body.AnyBlob.Blob);
+            const s3_stream_js = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (blk_u_32: {
+            break :blk_u_32 (&body.AnyBlob.Blob);
 
 }), s3.MultiPartUploadOptions.DefaultPartSize);
             const s3_stream_opt = try jsc.WebCore.ReadableStream.fromJS(s3_stream_js, globalThis);
@@ -2296,8 +2341,8 @@ const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_41: { br
 },
 .result => |result| {
 _ = body.detach();
-            body = .{ .AnyBlob = .fromOwnedSlice(allocator, (blk_u_31: {
-            break :blk_u_31 @constCast(result.slice());
+            body = .{ .AnyBlob = .fromOwnedSlice(allocator, (blk_u_33: {
+            break :blk_u_33 @constCast(result.slice());
 
 })) };
             http_body = .{ .AnyBlob = body.AnyBlob };
@@ -2323,6 +2368,9 @@ _ = body.detach();
             }
         }
         if (url.isS3()) {
+            if ((custom_method.len > 0)) {
+                return JSPromise.rejectedPromise(globalThis, globalThis.ERR(.S3_INVALID_METHOD, "Invalid HTTP method for S3", .{}).toJS()).toJS();
+            }
             var credentialsWithOptions = s3.S3CredentialsWithOptions{ .credentials = globalThis.bunVM().transpiler.env.getS3Credentials(), .options = .{}, .acl = null, .storage_class = null };
             _ = &credentialsWithOptions;
             defer {
@@ -2350,8 +2398,8 @@ _ = body.detach();
                 const s3_stream = S3StreamWrapper.new(.{ .url = url, .url_proxy_buffer = url_proxy_buffer, .promise = promise, .global = globalThis });
                 const promise_value = promise.value();
                 const proxy_url = (if (proxy) |p| p.href else "");
-                _ = try bun.S3.uploadStream(credentialsWithOptions.credentials.dupe(), url.s3Path(), (body.ReadableStream.get(globalThis)).?, globalThis, credentialsWithOptions.options, credentialsWithOptions.acl, credentialsWithOptions.storage_class, (if (headers) |h| h.getContentType() else null), (if (headers) |h| h.getContentDisposition() else null), (if (headers) |h| h.getContentEncoding() else null), proxy_url, credentialsWithOptions.request_payer, (blk_u_32: {
-                break :blk_u_32 @ptrCast((&S3StreamWrapper.resolve));
+                _ = try bun.S3.uploadStream(credentialsWithOptions.credentials.dupe(), url.s3Path(), (body.ReadableStream.get(globalThis)).?, globalThis, credentialsWithOptions.options, credentialsWithOptions.acl, credentialsWithOptions.storage_class, (if (headers) |h| h.getContentType() else null), (if (headers) |h| h.getContentDisposition() else null), (if (headers) |h| h.getContentEncoding() else null), proxy_url, credentialsWithOptions.request_payer, (blk_u_34: {
+                break :blk_u_34 @ptrCast((&S3StreamWrapper.resolve));
 
 }), s3_stream);
                 url = .{};
@@ -2374,8 +2422,8 @@ _ = body.detach();
                     _ = allocator.free(old_buffer);
                 }
                 }
-                var buffer = bun.handleOom((blk_u_33: {
-                break :blk_u_33 allocator.alloc(u8, (result.url.len + proxy_.href.len));
+                var buffer = bun.handleOom((blk_u_35: {
+                break :blk_u_35 allocator.alloc(u8, (result.url.len + proxy_.href.len));
 
 }));
                 _ = &buffer;
@@ -2517,8 +2565,8 @@ pub fn isValidStreamTransferEncoding(val: []const u8) bool {
 pub fn setHeaders(headers: *OptHeaders, new_headers: []const picohttp.Header, allocator: std.mem.Allocator) void {
         var old = headers.*;
         _ = &old;
-        headers.* = bun.handleOom(Headers.fromPicoHttpHeaders((blk_u_35: {
-        break :blk_u_35 @constCast(new_headers);
+        headers.* = bun.handleOom(Headers.fromPicoHttpHeaders((blk_u_37: {
+        break :blk_u_37 @constCast(new_headers);
 
 }), allocator));
         if (old) |*h| {

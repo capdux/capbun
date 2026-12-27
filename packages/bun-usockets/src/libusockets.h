@@ -312,6 +312,9 @@ void us_socket_group_close_all_ex(us_socket_group_r group, int also_listeners) n
  * connections, 0 if the loop was already idle. Listen sockets are NOT closed
  * (see close_all_ex). */
 int us_loop_close_all_groups(us_loop_r loop) nonnull_fn_decl;
+/* Teardown: detach and free SSL* on every socket attached to this loop without
+ * dispatching on_close (for process-exit paths such as HTTPThread). */
+void us_loop_detach_all_ssl(us_loop_r loop) nonnull_fn_decl;
 
 unsigned short us_socket_group_timestamp(us_socket_group_r group) nonnull_fn_decl;
 struct us_loop_t *us_socket_group_loop(us_socket_group_r group) nonnull_fn_decl __attribute((returns_nonnull));

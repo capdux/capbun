@@ -2946,3 +2946,8 @@
 - **[2026-12-28 03:54 AEDT] Wave 144 Batch E 验收提交（+3 真实 PASS，PASS=2,216 / 4,833，FAIL=185）**：
   - **用户指令**：读取 `PROGRESS.md` 4.4 先构建验收 Wave 144 Batch E，保持 2 路子智能体并行推进 AOT 4 阶段管线桥接与 FAIL/TIMEOUT 根因清零，严格回收防 OOM。
   - **主智能体回应**：`TMPDIR=/data/bun-tmp BUN_TMPDIR=/data/bun-tmp BUN_ENABLE_AOT_CODEGEN=1 bun bd --version` 一次通过（`1.5.0-debug`，1m55s）；串行验收 4 套件：`cpu-prof.test.ts` **2/0 PASS**（10.8s）、`fetch-redirect.test.ts` **82/0 PASS**（14.9s）、`not-iterable-messages.test.ts` **6/0 PASS**（14.1s）、`fetch-args.test.ts` 119/13 FAIL（剩余 13 项集中为标准 HTTP 方法大小写规范化/禁用方法拦截/custom method Content-Length）。`test/stats.db` 已 `wal_checkpoint(TRUNCATE)` 并生成 `test/stats.md`；已提交推送。
+
+- **[2026-12-28 04:13 AEDT] Wave 145 里程碑提交（PASS=2,218 / 4,833，+2 真实 PASS；TIMEOUT=168，-3；FAIL=186）**：
+  - **AOT 4 阶段管线桥接**：`src/aot/compile.{cp,zig}` 挂载 `ProgramModule.lowered`、抽出共享 `encodeLoweredModule`、`runFrontEnd` Stage 1–3 喂入真实入口、Stage 4 调 `ast_lower.lowerSource` 并由 `emitWireProgram` 消费（`cpc --lib` + `ast-check` + `bun bd` 全绿）。
+  - **全绿转正**：`test/js/node/process/process-stdio.test.ts`（54/2 → **56/0 PASS**，`FileSink.cp:758` `hasPendingData()` 守卫）、`test/js/web/fetch/fetch-preconnect.test.ts`（21/1 → **22/0 PASS**，`VirtualMachine.cp:1416` 补齐 `HTTPThread.shutdownForExit()` + `us_loop_detach_all_ssl`，384B LSan 清零）。
+  - **TIMEOUT 清零 & 大幅收敛**：`request-smuggling.test.ts`（98/9 TIMEOUT → **110/8**）、`child_process_ipc_handle.test.ts`（29/2 TIMEOUT → **45/9**，`ipc.cp:1002` 修 dup fd 泄漏）、`fetch.stream.test.ts`（63/1 TIMEOUT → **132/5**，`http.cp:2675` + `ByteStream.cp:403`）、`fetch-args.test.ts`（119/13 → **130/2**，`http.cp:1619` + `Request.cp:1048` + `fetch.cp:924,1709` + `server.cp:1753`）、`coverage.test.ts`（`cv\r` `.auto` → `.loose`）、`node-net.test.ts`（`!this.isServer` 守卫）。

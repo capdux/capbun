@@ -252,10 +252,12 @@ pub struct ProgramModule {
     path: std.array_list.Managed(u8),
     body_fn: u32?,
     function_source: std.array_list.Managed(u8),
+    lowered: ast_lower.LoweredModule?,
 
     ~init() {
         _.path.deinit();
         _.function_source.deinit();
+        if (*lm := _.lowered) lm.~init();
     }
 }
 
@@ -723,17 +725,180 @@ pub struct Build {
 
         let entry_paths = std.array_list.Managed([]const u8).init(_.allocator);
         defer entry_paths.deinit();
+        let entry_sources = std.array_list.Managed([]const u8).init(_.allocator);
+        defer {
+            for (src of entry_sources.items) {
+                if (src.len > 0) _.allocator.free(src);
+            }
+            entry_sources.deinit();
+        }
         let ext_pkgs = std.array_list.Managed([]const u8).init(_.allocator);
         defer ext_pkgs.deinit();
         let ep_i: usize = 0;
         const raw_entries = unsafe { _.options.entry_points.items };
         while (ep_i < raw_entries.len) : (ep_i += 1) {
-            entry_paths.append(raw_entries[ep_i].items) catch {};
+            const ep_slice = raw_entries[ep_i].items;
+            entry_paths.append(ep_slice) catch {};
+            const src_slice = if (ep_slice.len > 0) ast_lower.readEntrySource(_.allocator, ep_slice) else "";
+            entry_sources.append(src_slice) catch {
+                if (src_slice.len > 0) _.allocator.free(src_slice);
+            };
         }
         const raw_exts = unsafe { _.options.load.externals.packages.items };
         let ex_i: usize = 0;
         while (ex_i < raw_exts.len) : (ex_i += 1) {
             ext_pkgs.append(raw_exts[ex_i].items) catch {};
+        }
+
+        // Build real per-file inputs for Stages 1-3 when entry sources are available
+        let stage_file_ids = std.array_list.Managed(stage_types.FileId).init(_.allocator);
+        defer stage_file_ids.deinit();
+        let load_mod_paths = std.array_list.Managed(stage_types.ModulePaths).init(_.allocator);
+        defer load_mod_paths.deinit();
+        let load_compiled = std.array_list.Managed(load_stage.CompiledFile).init(_.allocator);
+        defer load_compiled.deinit();
+        let bind_meta_sources = std.array_list.Managed(bind_stage.FileMetaSource).init(_.allocator);
+        defer bind_meta_sources.deinit();
+        let bind_compiled = std.array_list.Managed(bind_stage.CompiledFile).init(_.allocator);
+        defer bind_compiled.deinit();
+        let lower_metas = std.array_list.Managed(lower_stage.FileMeta).init(_.allocator);
+        defer lower_metas.deinit();
+
+        const empty_load_hir = load_stage.Hir{
+            exprs: &[],
+            calls: &[],
+            call_args: &[],
+            import_attributes: &[],
+        };
+        const empty_load_analysis = load_stage.FileAnalysis{
+            import_sites: &[],
+            alternatives: &[],
+            names_from_data_files: &[],
+            options_of_resolves_with_unread_folders: &[],
+            made_requires_out_of_sight: &[],
+            decisions: load_stage.Decisions{ dead_exprs: &[], constants: &[] },
+        };
+        const empty_load_bound = load_stage.BoundFile{ expr_bindings: &[] };
+        const empty_bind_analysis = bind_stage.FileAnalysis{
+            import_sites: &[],
+            decisions: bind_stage.Decisions{ dead_stmts: &[], dead_exprs: &[], constants: &[] },
+            unknown_path_reads: &[],
+            own_folder_arguments: &[],
+            own_url_arguments: &[],
+            caller_relative_reads: &[],
+            module_relative_reads: &[],
+            module_relative_patterns: &[],
+            reads_ruled_out: &[],
+            patterns_ruled_out: &[],
+            reads_below_working_folder: &[],
+            named_paths: &[],
+            kept_paths: &[],
+            folders_entered: &[],
+            path_listings: &[],
+            path_queries: &[],
+            reading_functions: &[],
+            paths_created: &[],
+            web_assembly_names: &[],
+            error_count: 0,
+        };
+        const empty_bind_bound = bind_stage.BoundFile{
+            expr_bindings: &[],
+            ident_bindings: &[],
+            parent_exprs: &[],
+            parent_stmts: &[],
+            var_stmt: &[],
+            case_stmt: &[],
+            prop_owner: &[],
+            fns: &[],
+            param_symbols: &[],
+            stable_symbols: &[],
+            symbol_initializers: &[],
+            has_eval_scopes: false,
+        };
+
+        let real_entry_count: usize = 0;
+        let fi: usize = 0;
+        while (fi < entry_paths.items.len && fi < entry_sources.items.len) : (fi += 1) {
+            const ep_path = entry_paths.items[fi];
+            const ep_src = entry_sources.items[fi];
+            const fid = @as(stage_types.FileId, @intCast(fi));
+            const mod_paths = stage_types.ModulePaths{
+                display_path: ep_path,
+                public_path: ep_path,
+                diagnostic_path: ep_path,
+            };
+            if (ep_src.len > 0) {
+                stage_file_ids.append(fid) catch {};
+                real_entry_count += 1;
+            }
+            load_mod_paths.append(mod_paths) catch {};
+            load_compiled.append(load_stage.CompiledFile{
+                file: fid,
+                file_name: ep_path,
+                hir: empty_load_hir,
+                analysis: empty_load_analysis,
+                bound: empty_load_bound,
+                parsed: null,
+                code_answers: &[],
+            }) catch {};
+            bind_meta_sources.append(bind_stage.FileMetaSource{
+                paths: mod_paths,
+                loader: .Other,
+                is_data: false,
+                has_source_path: true,
+                byte_count: ep_src.len,
+            }) catch {};
+            bind_compiled.append(bind_stage.CompiledFile{
+                file: fid,
+                file_name: ep_path,
+                hir: bind_stage.Hir{
+                    exprs: &[],
+                    stmts: &[],
+                    calls: &[],
+                    call_args: &[],
+                    pats: &[],
+                    params: &[],
+                    fns: &[],
+                    text: ep_src,
+                },
+                analysis: empty_bind_analysis,
+                bound: empty_bind_bound,
+                parsed: null,
+                code_answers: &[],
+                has_answers: false,
+            }) catch {};
+            lower_metas.append(lower_stage.FileMeta{
+                file: fid,
+                file_name: ep_path,
+                public_path: ep_path,
+                text: ep_src,
+                origin: .ProgramSource,
+                kind: .EsModule,
+                lowering_kind: if (ep_src.len > 0) .Module else null,
+                is_data: false,
+                has_source_path: true,
+                is_plugin_module: false,
+                is_plugin_source: false,
+                is_found_by_computed_names_alone: false,
+                is_module_form: true,
+                is_placeholder: false,
+                is_unloadable: false,
+                matches_own_project_checks: true,
+                script_for_project: false,
+                ran_out_of_stack: false,
+                deepest_nesting: 0,
+                has_missing_class_symbol: false,
+                has_fold_errors: false,
+                first_fold_error: null,
+                mentions_resolve_filename: false,
+                makes_registries: false,
+                mentions_evaluator: false,
+                loads_unknown_modules: false,
+                hir_diagnostics: &[],
+                ident_bindings: &[],
+                import_sites: &[],
+                dead_exprs: &[],
+            }) catch {};
         }
 
         // Stage 1: Load
@@ -773,13 +938,13 @@ pub struct Build {
         };
         let load_build = load_stage.Build.init(_.allocator, &load_build_opts, &load_provider, stage_platform, _.threads);
         const empty_atoms = stage_types.AtomTable{ entries: &[] };
-        const empty_load_files = load_stage.ProgramFiles{
-            compiled_files: &[],
-            entry_points: &[],
-            modules: &[],
+        const load_files = load_stage.ProgramFiles{
+            compiled_files: stage_file_ids.items,
+            entry_points: stage_file_ids.items,
+            modules: if (real_entry_count > 0) load_compiled.items else &[],
             atoms: empty_atoms,
         };
-        let app_sources = load_stage.Sources.init(_.allocator, root_dir, 0, &[]);
+        let app_sources = load_stage.Sources.init(_.allocator, root_dir, 0, if (real_entry_count > 0) load_mod_paths.items else &[]);
         let rt_sources = load_stage.Sources.init(_.allocator, null, 0, &[]);
         const load_contents = load_stage.ProgramContents.init(_.allocator);
         const load_roots = load_stage.RuntimeRoots.init(_.allocator);
@@ -787,7 +952,7 @@ pub struct Build {
         let load_found = load_stage.FoundByLoad.init(_.allocator);
         const load_summary = load_build.load_in_new_sessions(
             .FinishedLater,
-            &empty_load_files,
+            &load_files,
             &app_sources,
             &rt_sources,
             &load_contents,
@@ -825,19 +990,19 @@ pub struct Build {
         };
         let bind_provider = bind_stage.SourceProvider.init(_.allocator);
         let bind_build = bind_stage.Build.init(_.allocator, &bind_opts, &bind_provider, stage_platform);
-        const empty_bind_files = bind_stage.ProgramFiles{
-            compiled_files: &[],
-            entry_points: &[],
-            modules: &[],
+        const bind_files = bind_stage.ProgramFiles{
+            compiled_files: stage_file_ids.items,
+            entry_points: stage_file_ids.items,
+            modules: if (real_entry_count > 0) bind_compiled.items else &[],
             atoms: empty_atoms,
         };
-        const empty_bind_sources = bind_stage.Sources{
-            per_file: &[],
-            entry_point_files: &[],
+        const bind_sources = bind_stage.Sources{
+            per_file: if (real_entry_count > 0) bind_meta_sources.items else &[],
+            entry_point_files: stage_file_ids.items,
         };
         const bind_view = bind_stage.ProgramView{
-            files: &empty_bind_files,
-            sources: &empty_bind_sources,
+            files: &bind_files,
+            sources: &bind_sources,
         };
         let bind_graph = bind_stage.ModuleGraph.init(_.allocator);
         const bind_reached = bind_stage.ReachedModules{
@@ -898,8 +1063,8 @@ pub struct Build {
         let lower_build = lower_stage.BuildStage.init(_.allocator, lower_opts);
         let app_ctx = lower_stage.ProjectContext{
             project: .Application,
-            files: &[],
-            compiled_files: &[],
+            files: if (real_entry_count > 0) lower_metas.items else &[],
+            compiled_files: stage_file_ids.items,
             brings_declarations: false,
             left_out_files: &[],
             left_out_functions: &[],
@@ -984,16 +1149,43 @@ pub struct Build {
 
         // Feed linked program metadata into FrontEndOutput
         let output = FrontEndOutput.init(_.allocator);
+        let mod_i: usize = 0;
         for (mod_rec of link_program.modules.items) {
             let mod_path = std.array_list.Managed(u8).init(_.allocator);
-            if (usize(mod_rec.path) < link_program.strings.items.len) {
-                mod_path.appendSlice(link_program.strings.items[usize(mod_rec.path)]) catch {};
+            const path_slice: []const u8 = if (usize(mod_rec.path) < link_program.strings.items.len)
+                link_program.strings.items[usize(mod_rec.path)]
+            else
+                "";
+            if (path_slice.len > 0) {
+                mod_path.appendSlice(path_slice) catch {};
             }
-            output.program.modules.append(ProgramModule{
+            const unit_file_idx: usize = if (mod_i < lowered_units.items.len) usize(lowered_units.items[mod_i].file) else mod_i;
+            let body_fn_val: u32? = null;
+            let lowered_mod: ast_lower.LoweredModule? = null;
+            if (unit_file_idx < entry_sources.items.len && entry_sources.items[unit_file_idx].len > 0) {
+                const resolved_path = if (path_slice.len > 0) path_slice else "main.js";
+                const lower_res = ast_lower.lowerSource(_.allocator, resolved_path, entry_sources.items[unit_file_idx]) catch null;
+                if (lm := lower_res) {
+                    const extra_fns = lm.functions.items.len;
+                    const fn_base = @as(u32, @intCast(output.program.function_count));
+                    output.program.function_count += 1 + extra_fns;
+                    body_fn_val = fn_base;
+                    lowered_mod = move lm;
+                }
+            }
+            output.program.modules.ensureUnusedCapacity(1) catch {
+                if (*lm := lowered_mod) lm.~init();
+                mod_path.deinit();
+                mod_i += 1;
+                continue;
+            };
+            output.program.modules.appendAssumeCapacity(ProgramModule{
                 path: move mod_path,
-                body_fn: null,
+                body_fn: body_fn_val,
                 function_source: std.array_list.Managed(u8).init(_.allocator),
-            }) catch {};
+                lowered: move lowered_mod,
+            });
+            mod_i += 1;
         }
         for (on of link_program.opened_names.items) {
             let on_name = std.array_list.Managed(u8).init(_.allocator);
@@ -1025,6 +1217,12 @@ pub struct Build {
 
 pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutput): ProgramBytes! {
     const mod_count = output.program.modules.items.len;
+    if (mod_count == 1) {
+        const m0 = &output.program.modules.items[0];
+        if (m0.lowered != null) {
+            return encodeLoweredModule(allocator, &m0.lowered.?);
+        }
+    }
     if (mod_count == 0) {
         const empty_totals: emit_layout.ListCounts = @splat(@as(u64, 0));
         const plan = emit_layout.planSections(empty_totals)?;
@@ -1143,15 +1341,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
     return move out;
 }
 
-pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8): ProgramBytes! {
-    const resolved_path = if (entry_path.len > 0) entry_path else "main.js";
-    const source = ast_lower.readEntrySource(allocator, resolved_path);
-    defer {
-        if (source.len > 0) allocator.free(source);
-    }
-    let lowered = ast_lower.lowerSource(allocator, resolved_path, source)?;
-    defer lowered.~init();
-
+pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_lower.LoweredModule): ProgramBytes! {
     const bytes_total = lowered.bytes.items.len;
     const str_count = lowered.strings.items.len;
     const pk_count = lowered.prop_keys.items.len;
@@ -1256,6 +1446,17 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
         }
     }
     return move out;
+}
+
+pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8): ProgramBytes! {
+    const resolved_path = if (entry_path.len > 0) entry_path else "main.js";
+    const source = ast_lower.readEntrySource(allocator, resolved_path);
+    defer {
+        if (source.len > 0) allocator.free(source);
+    }
+    let lowered = ast_lower.lowerSource(allocator, resolved_path, source)?;
+    defer lowered.~init();
+    return encodeLoweredModule(allocator, &lowered);
 }
 
 pub fn linkProgram(

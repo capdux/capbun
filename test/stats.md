@@ -1,23 +1,23 @@
 # CP-Bun 多版本测试进度账本（由 `test/stats.db` 自动生成）
 
-> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T16:53:15Z
+> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:13:18Z
 > 请勿手工编辑本文件；使用 `python3 scripts/stats_db.py run|record|report` 更新。
 
 ## 一、版本总览
 
 | 版本 | 上游 Ref | CP Commit | 总文件 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2216 | 356 | 1647 | 0 |
+| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2218 | 354 | 1647 | 0 |
 | `1.4.5` | `bun-v1.4.5` | `99632f2ebbc` | 2348 | 2342 | 0 | 6 | 0 |
 
 ## 二、v1.5.0 目录分布（按失败/待测排序）
 
 | 目录 | 总数 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `test/js/node/` | 441 | 301 | 110 | 3 | 0 |
+| `test/js/node/` | 441 | 302 | 109 | 3 | 0 |
 | `test/js/bun/` | 677 | 510 | 106 | 4 | 0 |
-| `test/js/web/` | 199 | 161 | 37 | 0 | 0 |
 | `test/cli/install/` | 115 | 73 | 36 | 0 | 0 |
+| `test/js/web/` | 199 | 162 | 36 | 0 | 0 |
 | `test/bundler/` | 112 | 31 | 11 | 32 | 0 |
 | `test/bundler/transpiler/` | 28 | 16 | 10 | 0 | 0 |
 | `test/js/sql/` | 90 | 82 | 7 | 0 | 0 |
@@ -167,6 +167,7 @@
 | `FAIL` | `test/js/bun/http/bun-serve-html-hot-reload-drop.test.ts` | 0/3 |  |
 | `FAIL` | `test/js/bun/http/bun-serve-html.test.ts` | 31/82 |  |
 | `FAIL` | `test/js/bun/http/bun-serve-routes.test.ts` | 70/22 |  |
+| `FAIL` | `test/js/bun/http/request-smuggling.test.ts` | 110/8 |  |
 | `FAIL` | `test/js/bun/http/serve-epoll-add-fail.test.ts` | 7/1 |  |
 | `FAIL` | `test/js/bun/http/serve-http3.test.ts` | 0/0 | `us_socket_group_deinit` C 断言彻底消除，推进至 L3251+ |
 | `FAIL` | `test/js/bun/image/image.test.ts` | 133/12 |  |
@@ -217,6 +218,7 @@
 | `FAIL` | `test/js/first_party/undici/undici.test.ts` | 21/57 |  |
 | `FAIL` | `test/js/node/assert/deep-equal.test.ts` | 384/118 | UBSan 崩溃消除 -> **384 pass / 118 fail**, +22 pass, 767 expect( |
 | `FAIL` | `test/js/node/async_hooks/AsyncLocalStorage.test.ts` | 68/30 |  |
+| `FAIL` | `test/js/node/child_process/child_process_ipc_handle.test.ts` | 45/9 |  |
 | `FAIL` | `test/js/node/crypto/crypto-rsa.test.js` | 29/16 |  |
 | `FAIL` | `test/js/node/crypto/crypto.key-objects.test.ts` | 90/16 |  |
 | `FAIL` | `test/js/node/crypto/crypto.test.ts` | 410/57 |  |
@@ -247,7 +249,6 @@
 | `FAIL` | `test/js/node/perf_hooks/perf_hooks.test.ts` | 18/8 |  |
 | `FAIL` | `test/js/node/process/process-exit-hook.test.ts` | 0/9 |  |
 | `FAIL` | `test/js/node/process/process-nexttick-is-native-code.test.ts` | 9/2 |  |
-| `FAIL` | `test/js/node/process/process-stdio.test.ts` | 52/4 |  |
 | `FAIL` | `test/js/node/quic/quic-sni.test.ts` | 13/19 |  |
 | `FAIL` | `test/js/node/sqlite/node-sqlite.test.ts` | 0/0 |  |
 | `FAIL` | `test/js/node/stream/node-stream-reads-and-messages.test.ts` | 1/2 |  |
@@ -277,9 +278,9 @@
 | `FAIL` | `test/js/web/encoding/text-decoder.test.js` | 141/13 |  |
 | `FAIL` | `test/js/web/fetch/body.test.ts` | 843/61 |  |
 | `FAIL` | `test/js/web/fetch/fetch-abort-stream-body.test.ts` | 84/15 |  |
-| `FAIL` | `test/js/web/fetch/fetch-args.test.ts` | 119/13 |  |
+| `FAIL` | `test/js/web/fetch/fetch-args.test.ts` | 130/2 |  |
 | `FAIL` | `test/js/web/fetch/fetch-http3-syscall-fault.test.ts` | 0/2 |  |
-| `FAIL` | `test/js/web/fetch/fetch-preconnect.test.ts` | 21/1 |  |
+| `FAIL` | `test/js/web/fetch/fetch.stream.test.ts` | 132/5 |  |
 | `FAIL` | `test/js/web/fetch/fetch.tls.test.ts` | 52/16 |  |
 | `FAIL` | `test/js/web/fetch/fetch.tls.wildcard.test.ts` | 204/43 |  |
 | `FAIL` | `test/js/web/fetch/headers.test.ts` | 149/19 | SEGV 彻底消除 -> 143 pass / 25 fail, 2,189 expect( |
@@ -335,7 +336,6 @@
 | `TIMEOUT` | `test/js/bun/http/bun-server.test.ts` | 62/12 |  |
 | `TIMEOUT` | `test/js/bun/http/fetch-file-upload.test.ts` | 10/3 |  |
 | `TIMEOUT` | `test/js/bun/http/node-http-pipeline-callbacks.test.ts` | 10/46 |  |
-| `TIMEOUT` | `test/js/bun/http/request-smuggling.test.ts` | 98/9 |  |
 | `TIMEOUT` | `test/js/bun/http/serve-body-leak.test.ts` | 0/0 |  |
 | `TIMEOUT` | `test/js/bun/http/serve-direct-readable-stream.test.ts` | 72/8 |  |
 | `TIMEOUT` | `test/js/bun/http/serve-http2-lifecycle.test.ts` | 2/8 |  |
@@ -371,7 +371,6 @@
 | `TIMEOUT` | `test/js/bun/webview/webview-chrome-pipe.test.ts` | 9/5 |  |
 | `TIMEOUT` | `test/js/node/child_process/child-process-stdio.test.js` | 9/5 |  |
 | `TIMEOUT` | `test/js/node/child_process/child_process.test.ts` | 8/16 |  |
-| `TIMEOUT` | `test/js/node/child_process/child_process_ipc_handle.test.ts` | 29/2 |  |
 | `TIMEOUT` | `test/js/node/cluster.test.ts` | 10/17 |  |
 | `TIMEOUT` | `test/js/node/dgram/node-dgram.test.js` | 7/1 |  |
 | `TIMEOUT` | `test/js/node/diagnostics_channel/diagnostics_channel.test.ts` | 0/0 |  |
@@ -445,7 +444,6 @@
 | `TIMEOUT` | `test/js/web/fetch/fetch-http3-client.test.ts` | 94/14 | `BunSocketContextOptions` ABI `SEGV 0x1` 彻底消除，推进至 L2294+; 剩余 `ML-DSA-87` 属 BoringSSL 版本不支持与 60s 窗口超时 |
 | `TIMEOUT` | `test/js/web/fetch/fetch-keepalive.test.ts` | 74/32 |  |
 | `TIMEOUT` | `test/js/web/fetch/fetch-leak.test.ts` | 10/0 |  |
-| `TIMEOUT` | `test/js/web/fetch/fetch.stream.test.ts` | 63/1 |  |
 | `TIMEOUT` | `test/js/web/fetch/fetch.test.ts` | 384/13 |  |
 | `TIMEOUT` | `test/js/web/streams/compression.test.ts` | 8/0 |  |
 | `TIMEOUT` | `test/js/web/streams/streams.test.js` | 90/10 |  |

@@ -403,6 +403,7 @@ pub const ProgramModule = struct {
     path: std.array_list.Managed(u8),
     body_fn: ?u32,
     function_source: std.array_list.Managed(u8),
+    lowered: ?ast_lower.LoweredModule,
     __cp_dropped: bool = false,
 
 pub fn __cp_deinit(self: *ProgramModule) void {
@@ -410,6 +411,10 @@ pub fn __cp_deinit(self: *ProgramModule) void {
         self.__cp_dropped = true;
             _ = self.path.deinit();
             _ = self.function_source.deinit();
+            if (self.lowered) |*lm| {
+                _ = &lm;
+                _ = (lm.*).__cp_deinit();
+            }
     }
 };
 
@@ -844,6 +849,19 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             defer {
             _ = entry_paths.deinit();
             }
+            var entry_sources = std.array_list.Managed([]const u8).init(self.allocator);
+            _ = &entry_sources;
+            defer {
+            {
+                for (entry_sources.items) |src| {
+                    _ = &src;
+                    if ((src.len > 0)) {
+                        _ = self.allocator.free(src);
+                    }
+                }
+                _ = entry_sources.deinit();
+            }
+            }
             var ext_pkgs = std.array_list.Managed([]const u8).init(self.allocator);
             _ = &ext_pkgs;
             defer {
@@ -851,53 +869,112 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             }
             var ep_i: usize = 0;
             _ = &ep_i;
-            const raw_entries = (blk_u_43: {
-            break :blk_u_43 self.options.entry_points.items;
+            const raw_entries = (blk_u_44: {
+            break :blk_u_44 self.options.entry_points.items;
 
 });
             while ((ep_i < raw_entries.len)) : (ep_i = (ep_i + 1)) {
-                if (entry_paths.append(raw_entries[@as(usize, @intCast(ep_i))].items)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+                const ep_slice = raw_entries[@as(usize, @intCast(ep_i))].items;
+                if (entry_paths.append(ep_slice)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+                const src_slice = (if ((ep_slice.len > 0)) ast_lower.readEntrySource(self.allocator, ep_slice) else "");
+                if (entry_sources.append(src_slice)) |_| {} else |__ce_5| { _ = &__ce_5; if ((src_slice.len > 0)) {
+                    _ = self.allocator.free(src_slice);
+                } }
             }
-            const raw_exts = (blk_u_44: {
-            break :blk_u_44 self.options.load.externals.packages.items;
+            const raw_exts = (blk_u_45: {
+            break :blk_u_45 self.options.load.externals.packages.items;
 
 });
             var ex_i: usize = 0;
             _ = &ex_i;
             while ((ex_i < raw_exts.len)) : (ex_i = (ex_i + 1)) {
-                if (ext_pkgs.append(raw_exts[@as(usize, @intCast(ex_i))].items)) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                if (ext_pkgs.append(raw_exts[@as(usize, @intCast(ex_i))].items)) |_| {} else |__ce_6| { _ = &__ce_6;  }
+            }
+            var stage_file_ids = std.array_list.Managed(stage_types.FileId).init(self.allocator);
+            _ = &stage_file_ids;
+            defer {
+            _ = stage_file_ids.deinit();
+            }
+            var load_mod_paths = std.array_list.Managed(stage_types.ModulePaths).init(self.allocator);
+            _ = &load_mod_paths;
+            defer {
+            _ = load_mod_paths.deinit();
+            }
+            var load_compiled = std.array_list.Managed(load_stage.CompiledFile).init(self.allocator);
+            _ = &load_compiled;
+            defer {
+            _ = load_compiled.deinit();
+            }
+            var bind_meta_sources = std.array_list.Managed(bind_stage.FileMetaSource).init(self.allocator);
+            _ = &bind_meta_sources;
+            defer {
+            _ = bind_meta_sources.deinit();
+            }
+            var bind_compiled = std.array_list.Managed(bind_stage.CompiledFile).init(self.allocator);
+            _ = &bind_compiled;
+            defer {
+            _ = bind_compiled.deinit();
+            }
+            var lower_metas = std.array_list.Managed(lower_stage.FileMeta).init(self.allocator);
+            _ = &lower_metas;
+            defer {
+            _ = lower_metas.deinit();
+            }
+            const empty_load_hir = load_stage.Hir{ .exprs = &.{}, .calls = &.{}, .call_args = &.{}, .import_attributes = &.{} };
+            const empty_load_analysis = load_stage.FileAnalysis{ .import_sites = &.{}, .alternatives = &.{}, .names_from_data_files = &.{}, .options_of_resolves_with_unread_folders = &.{}, .made_requires_out_of_sight = &.{}, .decisions = load_stage.Decisions{ .dead_exprs = &.{}, .constants = &.{} } };
+            const empty_load_bound = load_stage.BoundFile{ .expr_bindings = &.{} };
+            const empty_bind_analysis = bind_stage.FileAnalysis{ .import_sites = &.{}, .decisions = bind_stage.Decisions{ .dead_stmts = &.{}, .dead_exprs = &.{}, .constants = &.{} }, .unknown_path_reads = &.{}, .own_folder_arguments = &.{}, .own_url_arguments = &.{}, .caller_relative_reads = &.{}, .module_relative_reads = &.{}, .module_relative_patterns = &.{}, .reads_ruled_out = &.{}, .patterns_ruled_out = &.{}, .reads_below_working_folder = &.{}, .named_paths = &.{}, .kept_paths = &.{}, .folders_entered = &.{}, .path_listings = &.{}, .path_queries = &.{}, .reading_functions = &.{}, .paths_created = &.{}, .web_assembly_names = &.{}, .error_count = 0 };
+            const empty_bind_bound = bind_stage.BoundFile{ .expr_bindings = &.{}, .ident_bindings = &.{}, .parent_exprs = &.{}, .parent_stmts = &.{}, .var_stmt = &.{}, .case_stmt = &.{}, .prop_owner = &.{}, .fns = &.{}, .param_symbols = &.{}, .stable_symbols = &.{}, .symbol_initializers = &.{}, .has_eval_scopes = false };
+            var real_entry_count: usize = 0;
+            _ = &real_entry_count;
+            var fi: usize = 0;
+            _ = &fi;
+            while (((fi < entry_paths.items.len) and (fi < entry_sources.items.len))) : (fi = (fi + 1)) {
+                const ep_path = entry_paths.items[@as(usize, @intCast(fi))];
+                const ep_src = entry_sources.items[@as(usize, @intCast(fi))];
+                const fid = @as(stage_types.FileId, @intCast(fi));
+                const mod_paths = stage_types.ModulePaths{ .display_path = ep_path, .public_path = ep_path, .diagnostic_path = ep_path };
+                if ((ep_src.len > 0)) {
+                    if (stage_file_ids.append(fid)) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                    real_entry_count = (real_entry_count + 1);
+                }
+                if (load_mod_paths.append(mod_paths)) |_| {} else |__ce_8| { _ = &__ce_8;  }
+                if (load_compiled.append(load_stage.CompiledFile{ .file = fid, .file_name = ep_path, .hir = empty_load_hir, .analysis = empty_load_analysis, .bound = empty_load_bound, .parsed = null, .code_answers = &.{} })) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                if (bind_meta_sources.append(bind_stage.FileMetaSource{ .paths = mod_paths, .loader = .Other, .is_data = false, .has_source_path = true, .byte_count = ep_src.len })) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (bind_compiled.append(bind_stage.CompiledFile{ .file = fid, .file_name = ep_path, .hir = bind_stage.Hir{ .exprs = &.{}, .stmts = &.{}, .calls = &.{}, .call_args = &.{}, .pats = &.{}, .params = &.{}, .fns = &.{}, .text = ep_src }, .analysis = empty_bind_analysis, .bound = empty_bind_bound, .parsed = null, .code_answers = &.{}, .has_answers = false })) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                if (lower_metas.append(lower_stage.FileMeta{ .file = fid, .file_name = ep_path, .public_path = ep_path, .text = ep_src, .origin = .ProgramSource, .kind = .EsModule, .lowering_kind = (if ((ep_src.len > 0)) .Module else null), .is_data = false, .has_source_path = true, .is_plugin_module = false, .is_plugin_source = false, .is_found_by_computed_names_alone = false, .is_module_form = true, .is_placeholder = false, .is_unloadable = false, .matches_own_project_checks = true, .script_for_project = false, .ran_out_of_stack = false, .deepest_nesting = 0, .has_missing_class_symbol = false, .has_fold_errors = false, .first_fold_error = null, .mentions_resolve_filename = false, .makes_registries = false, .mentions_evaluator = false, .loads_unknown_modules = false, .hir_diagnostics = &.{}, .ident_bindings = &.{}, .import_sites = &.{}, .dead_exprs = &.{} })) |_| {} else |__ce_12| { _ = &__ce_12;  }
             }
             _ = self.clock.start(.Load);
-            const load_aot = load_stage.AotOptions{ .thread_count = (if (((blk_u_45: {
-            break :blk_u_45 aot_ptr.thread_count;
-
-}) > 0)) (if (comptime @typeInfo(@TypeOf((blk_u_46: {
+            const load_aot = load_stage.AotOptions{ .thread_count = (if (((blk_u_46: {
             break :blk_u_46 aot_ptr.thread_count;
 
-}))) == .@"enum") cp_cast_int(usize, @intFromEnum((blk_u_46: {
-            break :blk_u_46 aot_ptr.thread_count;
+}) > 0)) (if (comptime @typeInfo(@TypeOf((blk_u_47: {
+            break :blk_u_47 aot_ptr.thread_count;
 
-}))) else if (comptime @typeInfo(@TypeOf((blk_u_46: {
-            break :blk_u_46 aot_ptr.thread_count;
+}))) == .@"enum") cp_cast_int(usize, @intFromEnum((blk_u_47: {
+            break :blk_u_47 aot_ptr.thread_count;
 
-}))) == .pointer and @typeInfo(@TypeOf((blk_u_46: {
-            break :blk_u_46 aot_ptr.thread_count;
+}))) else if (comptime @typeInfo(@TypeOf((blk_u_47: {
+            break :blk_u_47 aot_ptr.thread_count;
 
-}))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((blk_u_46: {
-            break :blk_u_46 aot_ptr.thread_count;
+}))) == .pointer and @typeInfo(@TypeOf((blk_u_47: {
+            break :blk_u_47 aot_ptr.thread_count;
 
-}))) else cp_cast_int(usize, (blk_u_46: {
-            break :blk_u_46 aot_ptr.thread_count;
+}))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((blk_u_47: {
+            break :blk_u_47 aot_ptr.thread_count;
 
-}))) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = false, .loads_code_from_disk = (blk_u_47: {
-            break :blk_u_47 aot_ptr.loads_code_from_disk;
+}))) else cp_cast_int(usize, (blk_u_47: {
+            break :blk_u_47 aot_ptr.thread_count;
 
-}), .admits_inspector = (blk_u_48: {
-            break :blk_u_48 aot_ptr.admits_inspector;
+}))) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = false, .loads_code_from_disk = (blk_u_48: {
+            break :blk_u_48 aot_ptr.loads_code_from_disk;
+
+}), .admits_inspector = (blk_u_49: {
+            break :blk_u_49 aot_ptr.admits_inspector;
 
 }), .explain = explains };
-            const load_opts = load_stage.LoadOptions{ .omits_builtin_modules = (blk_u_49: {
-            break :blk_u_49 self.options.load.omits_builtin_modules;
+            const load_opts = load_stage.LoadOptions{ .omits_builtin_modules = (blk_u_50: {
+            break :blk_u_50 self.options.load.omits_builtin_modules;
 
 }), .runs_tests_flag = runs_tests, .project_root = proj_root, .external_packages = ext_pkgs.items };
             const load_build_opts = load_stage.BuildOptions{ .aot = load_aot, .load = load_opts, .code = load_stage.CodeOptions.bun_run(root_dir), .entry_points = entry_paths.items, .root_directory = root_dir };
@@ -905,8 +982,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             var load_build = load_stage.Build.init(self.allocator, (&load_build_opts), (&load_provider), stage_platform, self.threads);
             _ = &load_build;
             const empty_atoms = stage_types.AtomTable{ .entries = &.{} };
-            const empty_load_files = load_stage.ProgramFiles{ .compiled_files = &.{}, .entry_points = &.{}, .modules = &.{}, .atoms = empty_atoms };
-            var app_sources = load_stage.Sources.init(self.allocator, root_dir, 0, &.{});
+            const load_files = load_stage.ProgramFiles{ .compiled_files = stage_file_ids.items, .entry_points = stage_file_ids.items, .modules = (if ((real_entry_count > 0)) load_compiled.items else &.{}), .atoms = empty_atoms };
+            var app_sources = load_stage.Sources.init(self.allocator, root_dir, 0, (if ((real_entry_count > 0)) load_mod_paths.items else &.{}));
             _ = &app_sources;
             var rt_sources = load_stage.Sources.init(self.allocator, null, 0, &.{});
             _ = &rt_sources;
@@ -916,7 +993,7 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             _ = &load_host;
             var load_found = load_stage.FoundByLoad.init(self.allocator);
             _ = &load_found;
-            const load_summary = ((load_build.load_in_new_sessions(.FinishedLater, (&empty_load_files), (&app_sources), (&rt_sources), (&load_contents), (&load_roots), (&load_host), load_found)) catch null);
+            const load_summary = ((load_build.load_in_new_sessions(.FinishedLater, (&load_files), (&app_sources), (&rt_sources), (&load_contents), (&load_roots), (&load_host), load_found)) catch null);
             if (load_summary) |ls| {
                 _ = &ls;
                 self.stays_in_compiled_files = ls.stays_in_compiled_files;
@@ -934,26 +1011,26 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             }
             _ = self.clock.start(.BindModules);
             const bind_output: bind_stage.CompiledOutput = (if (self.hands_code_over_beside_program) .WithRuntime else .ProgramFile);
-            const bind_opts = bind_stage.BuildOptions{ .runs_tests_flag = runs_tests, .runs_in_place = runs_in_place, .admits_inspector = (blk_u_50: {
-            break :blk_u_50 aot_ptr.admits_inspector;
+            const bind_opts = bind_stage.BuildOptions{ .runs_tests_flag = runs_tests, .runs_in_place = runs_in_place, .admits_inspector = (blk_u_51: {
+            break :blk_u_51 aot_ptr.admits_inspector;
 
-}), .isolates_code_from_disk = (blk_u_51: {
-            break :blk_u_51 aot_ptr.isolates_code_from_disk;
+}), .isolates_code_from_disk = (blk_u_52: {
+            break :blk_u_52 aot_ptr.isolates_code_from_disk;
 
 }), .counts_executions = false, .output = bind_output, .explain = explains, .project_root = proj_root, .root_directory = root_dir, .entry_point_count = entry_paths.items.len };
             var bind_provider = bind_stage.SourceProvider.init(self.allocator);
             _ = &bind_provider;
             var bind_build = bind_stage.Build.init(self.allocator, (&bind_opts), (&bind_provider), stage_platform);
             _ = &bind_build;
-            const empty_bind_files = bind_stage.ProgramFiles{ .compiled_files = &.{}, .entry_points = &.{}, .modules = &.{}, .atoms = empty_atoms };
-            const empty_bind_sources = bind_stage.Sources{ .per_file = &.{}, .entry_point_files = &.{} };
-            const bind_view = bind_stage.ProgramView{ .files = (&empty_bind_files), .sources = (&empty_bind_sources) };
+            const bind_files = bind_stage.ProgramFiles{ .compiled_files = stage_file_ids.items, .entry_points = stage_file_ids.items, .modules = (if ((real_entry_count > 0)) bind_compiled.items else &.{}), .atoms = empty_atoms };
+            const bind_sources = bind_stage.Sources{ .per_file = (if ((real_entry_count > 0)) bind_meta_sources.items else &.{}), .entry_point_files = stage_file_ids.items };
+            const bind_view = bind_stage.ProgramView{ .files = (&bind_files), .sources = (&bind_sources) };
             var bind_graph = bind_stage.ModuleGraph.init(self.allocator);
             _ = &bind_graph;
             const bind_reached = bind_stage.ReachedModules{ .looked_at = &.{}, .with_module_objects = &.{}, .naming_ways = &.{}, .exposing_global_object = &.{}, .found_by_name = &.{}, .data_found_by_name = &.{}, .left_out_inner_modules = &.{}, .readers_of_built_in_modules = &.{}, .replaced_loader_hooks = &.{}, .deletions_from_module_cache = &.{}, .stores_into_module_cache = &.{}, .places_that_hand_module_cache_on = &.{}, .functions_given_namespaces = null, .stores_loader_function = false, .drops_imports_flag = false };
             const bind_left_out = bind_stage.LeftOutCode.init(self.allocator);
             const empty_found_eps: [0]bind_stage.FoundEntryPointInfo = undefined;
-            if (bind_build.bind_project(.Application, (&bind_view), (&bind_graph), (&bind_reached), (&bind_left_out), empty_found_eps[0..0], load_build_opts.can_load_code_at_run_time())) |_| {} else |__ce_7| { _ = &__ce_7;  }
+            if (bind_build.bind_project(.Application, (&bind_view), (&bind_graph), (&bind_reached), (&bind_left_out), empty_found_eps[0..0], load_build_opts.can_load_code_at_run_time())) |_| {} else |__ce_14| { _ = &__ce_14;  }
             if (bind_build.started_workers.names_plugin) {
                 self.started_workers.names_plugin = true;
             }
@@ -962,43 +1039,43 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 return FrontEndOutput.init(self.allocator);
             }
             _ = self.clock.start(.Lower);
-            const lower_opts = lower_stage.BuildOptions{ .runs_tests = runs_tests, .react_compiler = .Disabled, .dependency_type_errors = .NotChecked, .type_errors_warn = false, .erases_types = true, .embeds_function_source = (blk_u_52: {
-            break :blk_u_52 (aot_ptr.ir_output_path.items.len > 0);
+            const lower_opts = lower_stage.BuildOptions{ .runs_tests = runs_tests, .react_compiler = .Disabled, .dependency_type_errors = .NotChecked, .type_errors_warn = false, .erases_types = true, .embeds_function_source = (blk_u_53: {
+            break :blk_u_53 (aot_ptr.ir_output_path.items.len > 0);
 
-}), .reads_back_what_it_writes = (blk_u_53: {
-            break :blk_u_53 self.options.readsBackWhatItWrites();
+}), .reads_back_what_it_writes = (blk_u_54: {
+            break :blk_u_54 self.options.readsBackWhatItWrites();
 
-}), .minifies_identifiers = (blk_u_54: {
-            break :blk_u_54 self.options.minifies_identifiers;
+}), .minifies_identifiers = (blk_u_55: {
+            break :blk_u_55 self.options.minifies_identifiers;
 
-}), .minifies_whitespace = (blk_u_55: {
-            break :blk_u_55 self.options.minifies_whitespace;
+}), .minifies_whitespace = (blk_u_56: {
+            break :blk_u_56 self.options.minifies_whitespace;
 
-}), .hides_names = false, .obfuscates = false, .counts_executions = false, .lowers_small_files_in_parts = false, .explains_causes = (explains != 0), .has_explicit_thread_count = ((blk_u_56: {
-            break :blk_u_56 aot_ptr.thread_count;
+}), .hides_names = false, .obfuscates = false, .counts_executions = false, .lowers_small_files_in_parts = false, .explains_causes = (explains != 0), .has_explicit_thread_count = ((blk_u_57: {
+            break :blk_u_57 aot_ptr.thread_count;
 
 }) > 0), .threads = self.threads, .logs_stages = false };
             var lower_build = lower_stage.BuildStage.init(self.allocator, lower_opts);
             _ = &lower_build;
-            var app_ctx = lower_stage.ProjectContext{ .project = .Application, .files = &.{}, .compiled_files = &.{}, .brings_declarations = false, .left_out_files = &.{}, .left_out_functions = &.{}, .holds_every_load_by_unknown_name = false, .trees_freed = false, .checker_freed = false, .noted_source_paths = false };
+            var app_ctx = lower_stage.ProjectContext{ .project = .Application, .files = (if ((real_entry_count > 0)) lower_metas.items else &.{}), .compiled_files = stage_file_ids.items, .brings_declarations = false, .left_out_files = &.{}, .left_out_functions = &.{}, .holds_every_load_by_unknown_name = false, .trees_freed = false, .checker_freed = false, .noted_source_paths = false };
             _ = &app_ctx;
             var rt_ctx = lower_stage.ProjectContext{ .project = .Runtime, .files = &.{}, .compiled_files = &.{}, .brings_declarations = false, .left_out_files = &.{}, .left_out_functions = &.{}, .holds_every_load_by_unknown_name = false, .trees_freed = false, .checker_freed = false, .noted_source_paths = false };
             _ = &rt_ctx;
             const checker = lower_stage.CheckerState{ .ran_out_of_stack = false, .early_error_files = &.{}, .first_early_error_text = null, .first_early_error_start = 0, .never_checked_ranges = &.{} };
             const reached_rt = lower_stage.ReachedRuntimeCode.init(self.allocator);
-            var lowered_units = (blk_catch_8: { break :blk_catch_8 ((lower_build.check_and_lower((&app_ctx), (&rt_ctx), (&checker), (&checker), (&reached_rt))) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 std.array_list.Managed(lower_stage.LinkUnit).init(self.allocator); }); });
+            var lowered_units = (blk_catch_15: { break :blk_catch_15 ((lower_build.check_and_lower((&app_ctx), (&rt_ctx), (&checker), (&checker), (&reached_rt))) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 std.array_list.Managed(lower_stage.LinkUnit).init(self.allocator); }); });
             _ = &lowered_units;
             defer {
             _ = lowered_units.deinit();
             }
             for (lower_build.unreached_runtime_files.items) |urf| {
                 _ = &urf;
-                if (self.unreached_runtime_files.append(urf)) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                if (self.unreached_runtime_files.append(urf)) |_| {} else |__ce_16| { _ = &__ce_16;  }
             }
             _ = self.clock.stop();
             _ = self.clock.start(.LinkAndEmit);
-            const link_opts = link_stage.LinkBuildOptions{ .explain_mask = explains, .runs_tests = runs_tests, .runs_in_place = runs_in_place, .lists_modules = (blk_u_58: {
-            break :blk_u_58 self.options.lists_modules;
+            const link_opts = link_stage.LinkBuildOptions{ .explain_mask = explains, .runs_tests = runs_tests, .runs_in_place = runs_in_place, .lists_modules = (blk_u_59: {
+            break :blk_u_59 self.options.lists_modules;
 
 }), .hands_code_over_beside_program = self.hands_code_over_beside_program, .stays_in_compiled_files = self.stays_in_compiled_files };
             var link_state = link_stage.LinkStageState.init(self.allocator, link_opts);
@@ -1012,48 +1089,76 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             }
             for (lowered_units.items) |unit| {
                 _ = &unit;
-                if (link_metas.append(link_stage.LinkModuleMeta{ .file = stage_types.ProgramFile{ .project = unit.project, .file = unit.file }, .is_facade = false, .shape = .EsModule })) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (link_metas.append(link_stage.LinkModuleMeta{ .file = stage_types.ProgramFile{ .project = unit.project, .file = unit.file }, .is_facade = false, .shape = .EsModule })) |_| {} else |__ce_17| { _ = &__ce_17;  }
                 const path_slice: []const u8 = (if (((if (comptime @typeInfo(@TypeOf(unit.file)) == .@"enum") cp_cast_int(usize, @intFromEnum(unit.file)) else if (comptime @typeInfo(@TypeOf(unit.file)) == .pointer and @typeInfo(@TypeOf(unit.file)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(unit.file)) else cp_cast_int(usize, unit.file)) < entry_paths.items.len)) entry_paths.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(unit.file)) == .@"enum") cp_cast_int(usize, @intFromEnum(unit.file)) else if (comptime @typeInfo(@TypeOf(unit.file)) == .pointer and @typeInfo(@TypeOf(unit.file)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(unit.file)) else cp_cast_int(usize, unit.file))))] else "");
                 if (((link_program.intern_string(path_slice)) catch null)) |sid| {
                     _ = &sid;
-                    if (link_program.modules.append(link_stage.ModuleRecord{ .path = sid, .flags = 0, .kind = .EsModule })) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                    if (link_program.modules.append(link_stage.ModuleRecord{ .path = sid, .flags = 0, .kind = .EsModule })) |_| {} else |__ce_19| { _ = &__ce_19;  }
                 }
             }
             _ = link_state.count_module_shapes(link_metas.items);
             const empty_added: [0]link_stage.AddedNameEntry = undefined;
             const empty_used: [0]link_stage.BuiltinId = undefined;
             const empty_fixed: [0]link_stage.BuiltinId = undefined;
-            const link_contents = link_stage.LinkLoadedContents{ .replaced_builtins = (blk_u_60: {
-            break :blk_u_60 self.options.load.replaced_builtins.items;
+            const link_contents = link_stage.LinkLoadedContents{ .replaced_builtins = (blk_u_61: {
+            break :blk_u_61 self.options.load.replaced_builtins.items;
 
 }), .fixed_builtins = empty_fixed[0..0], .any_file_may_become_main_module = load_host.may_any_file_become_main_flag, .method_that_hands_out_global_object_may_come_out = false, .gives_node_module_loader = false, .names_added_to_builtins = empty_added[0..0], .base_used_at_start = empty_used[0..0] };
-            if (link_state.populate_program_metadata((&link_program), (&link_contents))) |_| {} else |__ce_13| { _ = &__ce_13;  }
-            if (link_state.attach_adjacent_wasm((&link_program), link_metas.items)) |_| {} else |__ce_14| { _ = &__ce_14;  }
-            if (link_state.collect_source_stamps((&link_program))) |_| {} else |__ce_15| { _ = &__ce_15;  }
+            if (link_state.populate_program_metadata((&link_program), (&link_contents))) |_| {} else |__ce_20| { _ = &__ce_20;  }
+            if (link_state.attach_adjacent_wasm((&link_program), link_metas.items)) |_| {} else |__ce_21| { _ = &__ce_21;  }
+            if (link_state.collect_source_stamps((&link_program))) |_| {} else |__ce_22| { _ = &__ce_22;  }
             var output = FrontEndOutput.init(self.allocator);
             _ = &output;
             var __output_moved = false; _ = &__output_moved;
             defer if (!__output_moved) { __output_moved = true; const __T = @TypeOf(output); if (@typeInfo(__T) == .optional) { if (output) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { output.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = output; _drop_val.__cp_deinit(); } };
+            var mod_i: usize = 0;
+            _ = &mod_i;
             for (link_program.modules.items) |mod_rec| {
                 _ = &mod_rec;
                 var mod_path = std.array_list.Managed(u8).init(self.allocator);
                 _ = &mod_path;
-                if (((if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_rec.path)) else if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .pointer and @typeInfo(@TypeOf(mod_rec.path)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_rec.path)) else cp_cast_int(usize, mod_rec.path)) < link_program.strings.items.len)) {
-                    if (mod_path.appendSlice(link_program.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_rec.path)) else if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .pointer and @typeInfo(@TypeOf(mod_rec.path)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_rec.path)) else cp_cast_int(usize, mod_rec.path))))])) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                const path_slice: []const u8 = (if (((if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_rec.path)) else if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .pointer and @typeInfo(@TypeOf(mod_rec.path)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_rec.path)) else cp_cast_int(usize, mod_rec.path)) < link_program.strings.items.len)) link_program.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_rec.path)) else if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .pointer and @typeInfo(@TypeOf(mod_rec.path)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_rec.path)) else cp_cast_int(usize, mod_rec.path))))] else "");
+                if ((path_slice.len > 0)) {
+                    if (mod_path.appendSlice(path_slice)) |_| {} else |__ce_23| { _ = &__ce_23;  }
                 }
-                if (output.program.modules.append(ProgramModule{ .path = mod_path, .body_fn = null, .function_source = std.array_list.Managed(u8).init(self.allocator) })) |_| {} else |__ce_17| { _ = &__ce_17;  }
+                const unit_file_idx: usize = (if ((mod_i < lowered_units.items.len)) (if (comptime @typeInfo(@TypeOf(lowered_units.items[@as(usize, @intCast(mod_i))].file)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered_units.items[@as(usize, @intCast(mod_i))].file)) else if (comptime @typeInfo(@TypeOf(lowered_units.items[@as(usize, @intCast(mod_i))].file)) == .pointer and @typeInfo(@TypeOf(lowered_units.items[@as(usize, @intCast(mod_i))].file)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered_units.items[@as(usize, @intCast(mod_i))].file)) else cp_cast_int(usize, lowered_units.items[@as(usize, @intCast(mod_i))].file)) else mod_i);
+                var body_fn_val: ?u32 = null;
+                _ = &body_fn_val;
+                var lowered_mod: ?ast_lower.LoweredModule = null;
+                _ = &lowered_mod;
+                if (((unit_file_idx < entry_sources.items.len) and (entry_sources.items[@as(usize, @intCast(unit_file_idx))].len > 0))) {
+                    const resolved_path = (if ((path_slice.len > 0)) path_slice else "main.js");
+                    const lower_res = ((ast_lower.lowerSource(self.allocator, resolved_path, entry_sources.items[@as(usize, @intCast(unit_file_idx))])) catch null);
+                    if (lower_res) |lm| {
+                        _ = &lm;
+                        const extra_fns = lm.functions.items.len;
+                        const fn_base = @as(u32, @intCast(output.program.function_count));
+                        output.program.function_count = (output.program.function_count + (1 + extra_fns));
+                        body_fn_val = fn_base;
+                        lowered_mod = lm;
+                    }
+                }
+                if (output.program.modules.ensureUnusedCapacity(1)) |_| {} else |__ce_25| { _ = &__ce_25; if (lowered_mod) |*lm| {
+                    _ = &lm;
+                    _ = (lm.*).__cp_deinit();
+                }
+                _ = mod_path.deinit();
+                mod_i = (mod_i + 1);
+                continue; }
+                _ = output.program.modules.appendAssumeCapacity(ProgramModule{ .path = mod_path, .body_fn = body_fn_val, .function_source = std.array_list.Managed(u8).init(self.allocator), .lowered = lowered_mod });
+                mod_i = (mod_i + 1);
             }
             for (link_program.opened_names.items) |on| {
                 _ = &on;
                 var on_name = std.array_list.Managed(u8).init(self.allocator);
                 _ = &on_name;
                 if (((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) < link_program.strings.items.len)) {
-                    if (on_name.appendSlice(link_program.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name)))))])) |_| {} else |__ce_18| { _ = &__ce_18;  }
+                    if (on_name.appendSlice(link_program.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name)))))])) |_| {} else |__ce_26| { _ = &__ce_26;  }
                 }
-                if (output.program.opened_names.append(OpenedNameEntry{ .holder_wire = on.holder.to_wire(), .name = on_name })) |_| {} else |__ce_19| { _ = &__ce_19;  }
+                if (output.program.opened_names.append(OpenedNameEntry{ .holder_wire = on.holder.to_wire(), .name = on_name })) |_| {} else |__ce_27| { _ = &__ce_27;  }
             }
-            const ep_names = (blk_u_63: {
-            break :blk_u_63 self.options.paths.entry_point_names.items;
+            const ep_names = (blk_u_64: {
+            break :blk_u_64 self.options.paths.entry_point_names.items;
 
 });
             var idx: usize = 0;
@@ -1064,10 +1169,10 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 var src_p = std.array_list.Managed(u8).init(self.allocator);
                 _ = &src_p;
                 if ((idx < ep_names.len)) {
-                    if (pub_p.appendSlice(ep_names[@as(usize, @intCast(idx))].items)) |_| {} else |__ce_20| { _ = &__ce_20;  }
+                    if (pub_p.appendSlice(ep_names[@as(usize, @intCast(idx))].items)) |_| {} else |__ce_28| { _ = &__ce_28;  }
                 }
-                if (src_p.appendSlice(entry_paths.items[@as(usize, @intCast(idx))])) |_| {} else |__ce_21| { _ = &__ce_21;  }
-                if (output.entry_points.append(EntryPointPaths{ .public_path = pub_p, .source_path = src_p })) |_| {} else |__ce_22| { _ = &__ce_22;  }
+                if (src_p.appendSlice(entry_paths.items[@as(usize, @intCast(idx))])) |_| {} else |__ce_29| { _ = &__ce_29;  }
+                if (output.entry_points.append(EntryPointPaths{ .public_path = pub_p, .source_path = src_p })) |_| {} else |__ce_30| { _ = &__ce_30;  }
             }
             output.holds_source_paths = app_ctx.noted_source_paths;
             _ = self.clock.stop();
@@ -1102,8 +1207,8 @@ pub fn fillFunctionSources(allocator: std.mem.Allocator, program: *Program, text
         {
             var index: usize = 0;
             _ = &index;
-            const __end_64 = program.modules.items.len;
-            while (index < __end_64) : (index += 1) {
+            const __end_65 = program.modules.items.len;
+            while (index < __end_65) : (index += 1) {
                 const len = texts.functionSourceLen(index);
                 if ((len > 0)) {
                     _ = program.modules.items[@as(usize, @intCast(index))].function_source.clearRetainingCapacity();
@@ -1148,8 +1253,8 @@ pub fn collectPathsOfModulesWithoutBodies(allocator: std.mem.Allocator, program:
         {
             var index: usize = 0;
             _ = &index;
-            const __end_67 = program.modules.items.len;
-            while (index < __end_67) : (index += 1) {
+            const __end_68 = program.modules.items.len;
+            while (index < __end_68) : (index += 1) {
                 if ((program.modules.items[@as(usize, @intCast(index))].body_fn == null)) {
                     var p = std.array_list.Managed(u8).init(allocator);
                     _ = &p;
@@ -1171,8 +1276,8 @@ pub fn describeMissingLibraryModules(allocator: std.mem.Allocator, missing_modul
         {
             var i: usize = 0;
             _ = &i;
-            const __end_68 = missing_module_indices.len;
-            while (i < __end_68) : (i += 1) {
+            const __end_69 = missing_module_indices.len;
+            while (i < __end_69) : (i += 1) {
                 if ((i > 0)) {
                     _ = try out.appendSlice(", ");
                 }
@@ -1202,7 +1307,7 @@ pub fn describeMissingLibraryModules(allocator: std.mem.Allocator, missing_modul
                 } else {
                     var num_buf: [32]u8 = undefined;
                     _ = &num_buf;
-                    const formatted = (blk_catch_23: { break :blk_catch_23 ((std.fmt.bufPrint((&num_buf), "number {d}", .{ missing_module_indices[@as(usize, @intCast(i))] })) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 ""; }); });
+                    const formatted = (blk_catch_31: { break :blk_catch_31 ((std.fmt.bufPrint((&num_buf), "number {d}", .{ missing_module_indices[@as(usize, @intCast(i))] })) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 ""; }); });
                     _ = try out.appendSlice(formatted);
                 }
             }
@@ -1242,6 +1347,12 @@ pub fn namesOneOf(name: []const u8, entry_points: []const EntryPointPaths, worke
 
 pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutput) !ProgramBytes {
         const mod_count = output.program.modules.items.len;
+        if ((mod_count == 1)) {
+            const m0 = (&output.program.modules.items[0]);
+            if ((m0.lowered != null)) {
+                return encodeLoweredModule(allocator, (&m0.lowered.?));
+            }
+        }
         if ((mod_count == 0)) {
             const empty_totals: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
             const plan = try emit_layout.planSections(empty_totals);
@@ -1356,21 +1467,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
         return (blk: { __out_moved = true; break :blk out; });
 }
 
-pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8) !ProgramBytes {
-        const resolved_path = (if ((entry_path.len > 0)) entry_path else "main.js");
-        const source = ast_lower.readEntrySource(allocator, resolved_path);
-        defer {
-        {
-            if ((source.len > 0)) {
-                _ = allocator.free(source);
-            }
-        }
-        }
-        var lowered = try ast_lower.lowerSource(allocator, resolved_path, source);
-        _ = &lowered;
-        defer {
-        _ = lowered.__cp_deinit();
-        }
+pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_lower.LoweredModule) !ProgramBytes {
         const bytes_total = lowered.bytes.items.len;
         const str_count = lowered.strings.items.len;
         const pk_count = lowered.prop_keys.items.len;
@@ -1461,6 +1558,24 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
         return (blk: { __out_moved = true; break :blk out; });
 }
 
+pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8) !ProgramBytes {
+        const resolved_path = (if ((entry_path.len > 0)) entry_path else "main.js");
+        const source = ast_lower.readEntrySource(allocator, resolved_path);
+        defer {
+        {
+            if ((source.len > 0)) {
+                _ = allocator.free(source);
+            }
+        }
+        }
+        var lowered = try ast_lower.lowerSource(allocator, resolved_path, source);
+        _ = &lowered;
+        defer {
+        _ = lowered.__cp_deinit();
+        }
+        return encodeLoweredModule(allocator, (&lowered));
+}
+
 pub fn linkProgram(allocator: std.mem.Allocator, options: *const Options, log: *Log) LinkOutcome {
         _ = &log;
         var build = Build.init(allocator, options, LimitValues.forHost());
@@ -1491,28 +1606,28 @@ pub fn linkProgram(allocator: std.mem.Allocator, options: *const Options, log: *
         const prog = output.program;
         output.program = Program.init(allocator);
         _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
-        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_79: { __summary_moved = true; break :blk_mv_79 (blk: { __summary_moved = true; break :blk summary; }); }) } };
+        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_80: { __summary_moved = true; break :blk_mv_80 (blk: { __summary_moved = true; break :blk summary; }); }) } };
 }
 
 pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log) CompileOutcome {
         _ = &log;
-        const request = EngineRequest{ .options = (blk_u_80: {
-        break :blk_u_80 options.aot;
+        const request = EngineRequest{ .options = (blk_u_81: {
+        break :blk_u_81 options.aot;
 
-}), .identity = (blk_u_81: {
-        break :blk_u_81 options.executable_identity;
+}), .identity = (blk_u_82: {
+        break :blk_u_82 options.executable_identity;
 
-}), .image_form = (blk_u_82: {
-        break :blk_u_82 options.image_form;
+}), .image_form = (blk_u_83: {
+        break :blk_u_83 options.image_form;
 
-}), .thread_count = (blk_u_83: {
-        break :blk_u_83 options.threadCount();
+}), .thread_count = (blk_u_84: {
+        break :blk_u_84 options.threadCount();
 
-}), .lists_inlined_strings = (blk_u_84: {
-        break :blk_u_84 options.lists_modules;
+}), .lists_inlined_strings = (blk_u_85: {
+        break :blk_u_85 options.lists_modules;
 
 }) };
-        var engine_options = (blk_catch_24: { break :blk_catch_24 ((EngineOptions.create(allocator, request)) catch |__ce_24| { _ = &__ce_24; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
+        var engine_options = (blk_catch_32: { break :blk_catch_32 ((EngineOptions.create(allocator, request)) catch |__ce_32| { _ = &__ce_32; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
         _ = &engine_options;
         var build = Build.init(allocator, options, engine_options.limitValues());
         _ = &build;
@@ -1521,12 +1636,12 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__build_moved) { __build_moved = true; build.__cp_deinit(); } break :blk {}; });
         }
-        const aot_ptr = (blk_u_85: {
-        break :blk_u_85 options.aot;
+        const aot_ptr = (blk_u_86: {
+        break :blk_u_86 options.aot;
 
 });
-        build.hands_code_over_beside_program = (blk_u_86: {
-        break :blk_u_86 (aot_ptr.ir_output_path.items.len == 0);
+        build.hands_code_over_beside_program = (blk_u_87: {
+        break :blk_u_87 (aot_ptr.ir_output_path.items.len == 0);
 
 });
         var output = build.runFrontEnd();
@@ -1538,10 +1653,10 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(stage) };
         }
-        var added_names = (blk_catch_25: { break :blk_catch_25 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_25| { _ = &__ce_25; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
+        var added_names = (blk_catch_33: { break :blk_catch_33 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_33| { _ = &__ce_33; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
         return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) }; }); });
         _ = &added_names;
-        var bytes = (blk_catch_26: { break :blk_catch_26 ((build.emitProgram((&output))) catch |__ce_26| { _ = &__ce_26; for (added_names.items) |*an| {
+        var bytes = (blk_catch_34: { break :blk_catch_34 ((build.emitProgram((&output))) catch |__ce_34| { _ = &__ce_34; for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
         }
@@ -1554,8 +1669,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__bytes_moved) { __bytes_moved = true; bytes.__cp_deinit(); } break :blk {}; });
         }
-        if ((blk_u_88: {
-        break :blk_u_88 aot_ptr.checks_only;
+        if ((blk_u_89: {
+        break :blk_u_89 aot_ptr.checks_only;
 
 })) {
             _ = engine_options.checkOnly();
@@ -1573,13 +1688,13 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = (blk_catch_27: { break :blk_catch_27 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_90: {
-        break :blk_u_90 (&engine_options.record);
+        var eng = (blk_catch_35: { break :blk_catch_35 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_91: {
+        break :blk_u_91 (&engine_options.record);
 
-}), "")) catch |__ce_27| { _ = &__ce_27; var msg = std.array_list.Managed(u8).init(allocator);
+}), "")) catch |__ce_35| { _ = &__ce_35; var msg = std.array_list.Managed(u8).init(allocator);
         _ = &msg;
-        if (msg.appendSlice("engine compilation failed")) |_| {} else |__ce_28| { _ = &__ce_28;  }
-        if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_29| { _ = &__ce_29;  }
+        if (msg.appendSlice("engine compilation failed")) |_| {} else |__ce_36| { _ = &__ce_36;  }
+        if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_37| { _ = &__ce_37;  }
         for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
@@ -1592,8 +1707,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         if (((engine_options.makesImage() and (eng.image() == null)) and (!build.diagnostics.hasErrors()))) {
             var msg = std.array_list.Managed(u8).init(allocator);
             _ = &msg;
-            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_30| { _ = &__ce_30;  }
-            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_31| { _ = &__ce_31;  }
+            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_38| { _ = &__ce_38;  }
+            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_39| { _ = &__ce_39;  }
         }
         const has_errors = build.diagnostics.hasErrors();
         const is_internal = build.diagnostics.hasInternalErrors();
@@ -1621,10 +1736,10 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         _ = &imps;
         for (build.importers.items) |imp| {
             _ = &imp;
-            if (imps.append(imp)) |_| {} else |__ce_32| { _ = &__ce_32;  }
+            if (imps.append(imp)) |_| {} else |__ce_40| { _ = &__ce_40;  }
         }
         _ = build.importers.clearRetainingCapacity();
-        var comp = Compilation{ .engine = eng, .summary = (blk_mv_93: { __summary_moved = true; break :blk_mv_93 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_94: { __workers_moved = true; break :blk_mv_94 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
+        var comp = Compilation{ .engine = eng, .summary = (blk_mv_94: { __summary_moved = true; break :blk_mv_94 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_95: { __workers_moved = true; break :blk_mv_95 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
         _ = &comp;
         var __comp_moved = false; _ = &__comp_moved;
         defer if (!__comp_moved) { __comp_moved = true; const __T = @TypeOf(comp); if (@typeInfo(__T) == .optional) { if (comp) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { comp.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = comp; _drop_val.__cp_deinit(); } };
@@ -1632,5 +1747,5 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__comp_moved) { __comp_moved = true; comp.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = is_internal, .statistics = stats_copy, .has_compilation = true } };
         }
-        return CompileOutcome{ .Ok = (blk_mv_95: { __comp_moved = true; break :blk_mv_95 (blk: { __comp_moved = true; break :blk comp; }); }) };
+        return CompileOutcome{ .Ok = (blk_mv_96: { __comp_moved = true; break :blk_mv_96 (blk: { __comp_moved = true; break :blk comp; }); }) };
 }

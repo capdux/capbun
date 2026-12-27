@@ -922,10 +922,27 @@ fn fetchImpl(
                 defer method_str.deref();
                 const utf8 = method_str.toUTF8(default_allocator);
                 defer utf8.deinit();
-                if (MethodMod.isToken(utf8.slice())) {
-                    custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+                const bytes = utf8.slice();
+                if (bun.strings.eqlCaseInsensitiveASCII(bytes, "CONNECT", true) || bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACE", true) || bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACK", true)) {
+                    let err = globalThis.toTypeError(.INVALID_ARG_VALUE, "'{s}' HTTP method is unsupported.", .{bytes});
+                    return JSPromise.rejectedPromise(globalThis, err).toJS();
                 }
-                found_method = Method.GET;
+                const normalized: [6]Method = [ .DELETE, .GET, .HEAD, .OPTIONS, .POST, .PUT ];
+                let matched: Method? = null;
+                for (nm of normalized) {
+                    if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(bytes, @tagName(nm))) {
+                        matched = nm;
+                        break;
+                    }
+                }
+                if (nm := matched) {
+                    found_method = nm;
+                } else {
+                    if (MethodMod.isToken(bytes)) {
+                        custom_method = bun.handleOom(default_allocator.dupe(u8, bytes));
+                    }
+                    found_method = Method.GET;
+                }
             } else {
                 found_method = Method.GET;
             }
@@ -952,10 +969,27 @@ fn fetchImpl(
                     defer method_str.deref();
                     const utf8 = method_str.toUTF8(default_allocator);
                     defer utf8.deinit();
-                    if (MethodMod.isToken(utf8.slice())) {
-                        custom_method = bun.handleOom(default_allocator.dupe(u8, utf8.slice()));
+                    const bytes = utf8.slice();
+                    if (bun.strings.eqlCaseInsensitiveASCII(bytes, "CONNECT", true) || bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACE", true) || bun.strings.eqlCaseInsensitiveASCII(bytes, "TRACK", true)) {
+                        let err = globalThis.toTypeError(.INVALID_ARG_VALUE, "'{s}' HTTP method is unsupported.", .{bytes});
+                        return JSPromise.rejectedPromise(globalThis, err).toJS();
                     }
-                    found_method = Method.GET;
+                    const normalized: [6]Method = [ .DELETE, .GET, .HEAD, .OPTIONS, .POST, .PUT ];
+                    let matched: Method? = null;
+                    for (nm of normalized) {
+                        if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(bytes, @tagName(nm))) {
+                            matched = nm;
+                            break;
+                        }
+                    }
+                    if (nm := matched) {
+                        found_method = nm;
+                    } else {
+                        if (MethodMod.isToken(bytes)) {
+                            custom_method = bun.handleOom(default_allocator.dupe(u8, bytes));
+                        }
+                        found_method = Method.GET;
+                    }
                 } else {
                     found_method = Method.GET;
                 }
@@ -1491,6 +1525,9 @@ fn fetchImpl(
             hostname = bun.handleOom(_hostname.toOwnedSliceZ(allocator));
         }
         if (url.isS3()) {
+        if (custom_method.len > 0) {
+            return JSPromise.rejectedPromise(globalThis, globalThis.ERR(.S3_INVALID_METHOD, "Invalid HTTP method for S3", .{}).toJS()).toJS();
+        }
             if (_range := fh.fastGet(FetchHeaders.HTTPHeaderName.Range)) {
                 if (r := range) {
                     range = null;
@@ -1669,7 +1706,7 @@ fn fetchImpl(
         }
     }
 
-    if (headers == null && body.hasBody() && body.hasContentTypeFromUser()) {
+    if (headers == null && body.hasContentTypeFromUser()) {
         headers = Headers.fromFetchHeaders(
             globalThis,
             null,
@@ -1847,6 +1884,9 @@ fn fetchImpl(
     }
 
     if (url.isS3()) {
+        if (custom_method.len > 0) {
+            return JSPromise.rejectedPromise(globalThis, globalThis.ERR(.S3_INVALID_METHOD, "Invalid HTTP method for S3", .{}).toJS()).toJS();
+        }
         // get ENV config
         let credentialsWithOptions = s3.S3CredentialsWithOptions{
             credentials: globalThis.bunVM().transpiler.env.getS3Credentials(),

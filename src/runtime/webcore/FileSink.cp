@@ -757,7 +757,9 @@ pub struct TestingAPIs {
 
     fn updateRef(*_, value: bool) {
         if (value) {
-            _.writer.enableKeepingProcessAlive(_.event_loop_handle);
+            if (_.writer.hasPendingData()) {
+                _.writer.enableKeepingProcessAlive(_.event_loop_handle);
+            }
         } else {
             _.writer.disableKeepingProcessAlive(_.event_loop_handle);
         }

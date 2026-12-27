@@ -11,6 +11,7 @@ import {
     JSError,
     JSTerminated,
     jsc,
+    http,
 } from "bun";
 
 const JSGlobalObject = jsc.JSGlobalObject;
@@ -401,6 +402,9 @@ pub struct TestingAPIs {
                 _.signalDrained();
             } else {
                 _.offset += to_write;
+                if (_.bufferedLen() < http.Signals.BODY_HIGH_WATER_MARK) {
+                    _.signalDrained();
+                }
             }
 
             if (_.has_received_last_chunk && remaining_in_buffer.len == 0 && _.pending_err == null) {

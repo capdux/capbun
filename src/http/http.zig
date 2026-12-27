@@ -1017,7 +1017,7 @@ pub fn buildRequest(self: *HTTPClient, body_len: usize) picohttp.Request {
             request_headers_buf[cp_cast_int(usize, header_count)] = accept_encoding_header;
             header_count = (header_count + 1);
         }
-        if ((((body_len > 0) or (self.custom_method.len > 0)) or self.method.hasRequestBody())) {
+        if (((body_len > 0) or self.method.hasRequestBody())) {
             if (self.flags.is_streaming_request_body) {
                 if (original_transfer_encoding) |te| {
                     _ = &te;
@@ -1938,11 +1938,32 @@ pub fn resumeReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
         if (self.signals.isReceivePaused()) {
             return;
         }
-        if ((self.state.decompressor.hasPendingOutput() or ((self.state.compressed_body.list.items.len > 0) and self.state.isDone()))) {
+        while ((self.state.decompressor.hasPendingOutput() or ((self.state.compressed_body.list.items.len > 0) and self.state.isDone()))) {
+            const before_total = self.state.total_decompressed;
+            const before_compressed = self.state.compressed_body.list.items.len;
+            var before_out: usize = 0;
+            _ = &before_out;
+            if (self.state.body_out_str) |out_str| {
+                _ = &out_str;
+                before_out = out_str.list.items.len;
+            }
+            const before_pending = self.state.decompressor.hasPendingOutput();
             if ((!self.drainResponseBodyImpl(is_ssl, socket))) {
                 return;
             }
-            if ((self.signals.isReceivePaused() or self.state.decompressor.hasPendingOutput())) {
+            if (self.signals.isReceivePaused()) {
+                return;
+            }
+            const after_total = self.state.total_decompressed;
+            const after_compressed = self.state.compressed_body.list.items.len;
+            var after_out: usize = 0;
+            _ = &after_out;
+            if (self.state.body_out_str) |out_str| {
+                _ = &out_str;
+                after_out = out_str.list.items.len;
+            }
+            const after_pending = self.state.decompressor.hasPendingOutput();
+            if (((((after_total == before_total) and (after_compressed == before_compressed)) and (after_out == before_out)) and (after_pending == before_pending))) {
                 return;
             }
         }

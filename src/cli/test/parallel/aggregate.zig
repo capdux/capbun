@@ -428,7 +428,7 @@ pub fn mergeCoverageFragments(paths: []const []const u8, opts: *TestCommand.Code
         if (opts.reporters.lcov) {
             var reports_dir_buf: bun.PathBuffer = undefined;
             _ = &reports_dir_buf;
-            const normalized_reports_dir = ((bun.path.joinAbsStringBufChecked(bun.fs.FileSystem.instance.top_level_dir, (&reports_dir_buf), (&.{ opts.reports_directory }), .auto)) orelse (err_blk: {
+            const normalized_reports_dir = ((bun.path.joinAbsStringBufChecked(bun.fs.FileSystem.instance.top_level_dir, (&reports_dir_buf), (&.{ opts.reports_directory }), .loose)) orelse (err_blk: {
             _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write merged lcov.info", .{});
             break :err_blk bun.Global.exit(1);
 
@@ -438,7 +438,7 @@ pub fn mergeCoverageFragments(paths: []const []const u8, opts: *TestCommand.Code
             _ = fs.mkdirRecursive(.{ .path = .{ .encoded_slice = jsc.ZigString.Slice.fromUTF8NeverFree(normalized_reports_dir) }, .always_return_none = true });
             var path_buf: bun.PathBuffer = undefined;
             _ = &path_buf;
-            const joined_path = ((bun.path.joinAbsStringBufChecked(bun.fs.FileSystem.instance.top_level_dir, path_buf[0..(path_buf.len - 1)], (&.{ opts.reports_directory, "lcov.info" }), .auto)) orelse (err_blk: {
+            const joined_path = ((bun.path.joinAbsStringBufChecked(bun.fs.FileSystem.instance.top_level_dir, path_buf[0..(path_buf.len - 1)], (&.{ opts.reports_directory, "lcov.info" }), .loose)) orelse (err_blk: {
             _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write merged lcov.info", .{});
             break :err_blk bun.Global.exit(1);
 

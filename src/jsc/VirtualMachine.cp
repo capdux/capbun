@@ -1413,6 +1413,7 @@ pub fn globalExit(client: *VirtualMachine): noreturn {
         // uws.Loop is the usockets loop on every platform; event_loop_handle
         // on Windows is the libuv loop, which has no closed_head.
         uws.Loop.get().drainClosedSockets();
+        bun.http.HTTPThread.shutdownForExit();
         client.transpiler.deinit();
         client.gc_controller.deinit();
         client.deinit();

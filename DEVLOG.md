@@ -3244,3 +3244,9 @@
 ## [2026-12-28] Wave 144 Batch E 验收（PASS=2,216, FAIL=185）
 - `bun test --cpu-prof*` 启停与 worker 转发通过 `cpu-prof.test.ts`（2/0）；自定义 HTTP 方法与 301/302/303/307/308 重定向通过 `fetch-redirect.test.ts`（82/0）；`not-iterable-messages.test.ts`（6/0）入库。
 - `fetch-args.test.ts` 剩余 13 项（119p/13f）主要为 `"Put"`/`"pOsT"`/`"Delete"` 未转大写、`CONNECT`/`TRACE`/`TRACK` 未做大小写无关拦截、未知方法无 body 误发 `Content-Length`。
+
+## [2026-12-28] Wave 145 (PASS=2,218, TIMEOUT=168, FAIL=186)
+- **LSan 根治**：全仓此前无处调用 `HTTPThread.shutdownForExit()`，在 `VirtualMachine.globalExit` 补齐并新增 `us_loop_detach_all_ssl`（含 `closed_head`），`fetch-preconnect.test.ts` 384B 泄漏清零并 22/0 PASS。
+- **stdio 退出挂起**：`FileSink.updateRef(true)` 增加 `hasPendingData()` 守卫，`process-stdio.test.ts` 56/0 PASS。
+- **Fetch 方法规范化 & 背压**：`fetch-args.test.ts` 推进至 130/2（仅剩 `undici` 内存限值与空 Blob `application/json;charset=utf-8`）；`fetch.stream.test.ts` 不再超时（132/5）。
+- **AOT 管线**：`compile.cp` 完成 `runFrontEnd()` 4 阶段与 `ast_lower.cp` 最小增量桥接。

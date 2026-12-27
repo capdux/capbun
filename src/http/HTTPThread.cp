@@ -21,6 +21,7 @@ import { ProxyTunnel } from "./ProxyTunnel.cp";
 
 @c {
     fn us_internal_ssl_detach(s: *void);
+    fn us_loop_detach_all_ssl(loop: *void);
 }
 
 struct DeinitShallowGuard<T> {
@@ -713,6 +714,7 @@ export @root @value struct HTTPThread {
     }
 
     fn deallocInFlightForExit(*_) {
+        unsafe { us_loop_detach_all_ssl(@ptrCast(_.loop.loop)); }
         for (tl of _.in_flight.items()) {
             let client = &tl.async_http.client;
             const release = client.result_callback;
