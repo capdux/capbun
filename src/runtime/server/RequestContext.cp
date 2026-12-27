@@ -1598,11 +1598,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 else => true,
             };
             if (!body_decides_framing) if (headers := response.getFetchHeaders()) {
-                if (comptime !http3) if (transfer_encoding := headers.fastGet(.TransferEncoding)) {
-                    const transfer_encoding_str = bun.handleOom(transfer_encoding.toSliceClone(req_ctx.server.?.allocator));
-                    const _guard_te = DeinitGuard<@TypeOf(transfer_encoding_str)>{ val: transfer_encoding_str };
+                if (comptime !http3) if (headers.fastHas(.TransferEncoding)) {
                     req_ctx.renderMetadata();
-                    App.Response.writeHeader(resp, "transfer-encoding", transfer_encoding_str.slice());
+                    // TODO: skip transfer-encoding: chunked for HTTP/1.0 once Response exposes request HTTP version.
+                    App.Response.writeHeader(resp, "transfer-encoding", "chunked");
                     App.Response.writeMark(resp);
                     cancelUnreadBody(response, globalThis);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
@@ -1649,6 +1648,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 },
                 .Locked => {
                     req_ctx.renderMetadata();
+                    // TODO: skip transfer-encoding: chunked for HTTP/1.0 once Response exposes request HTTP version.
                     if (comptime !http3) App.Response.writeHeader(resp, "transfer-encoding", "chunked");
                     App.Response.writeMark(resp);
                     cancelUnreadBody(response, globalThis);

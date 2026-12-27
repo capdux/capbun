@@ -280,6 +280,14 @@ pub fn generateChunksInParallel(
             debug(" START {d} postprocess chunks", [ chunks_to_do.len ]);
             defer debug("  DONE {d} postprocess chunks", [ chunks_to_do.len ]);
 
+            const sources = c.parse_graph.input_files.items(.source);
+            for (chunk of chunks_to_do) {
+                if (chunk.content != .javascript) continue;
+                for (part_range of chunk.content.javascript.parts_in_chunk_in_order) {
+                    const s: *Logger.Source = &sources[part_range.source_index.get()];
+                    if (s.path.isFile() && s.path.text.ptr == s.path.pretty.ptr) s.path = bun.handleOom(c.pathWithPrettyInitialized(s.path));
+                }
+            }
             c.parse_graph.pool.worker_pool.eachPtr(
                 c.allocator(),
                 chunk_contexts[0],

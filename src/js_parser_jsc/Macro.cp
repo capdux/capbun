@@ -37,20 +37,26 @@ const VisitMapImpl = std.AutoHashMap(jsc.JSValue, Expr);
 
 struct VisitMap {
     exprs: VisitMapImpl,
-    roots: *jsc.MarkedArgumentBuffer,
-    pub static fn init(allocator: std.mem.Allocator, r: *jsc.MarkedArgumentBuffer): VisitMap { return VisitMap{ exprs: VisitMapImpl.init(allocator), roots: r }; }
-    pub fn deinit(*_, allocator: std.mem.Allocator) { * = allocator; _.exprs.deinit(); }
+    roots: std.array_list.Managed(jsc.Strong.Optional),
+    global: *jsc.JSGlobalObject,
+    pub static fn init(allocator: std.mem.Allocator, global: *jsc.JSGlobalObject): VisitMap { return VisitMap{ exprs: VisitMapImpl.init(allocator), roots: std.array_list.Managed(jsc.Strong.Optional).init(allocator), global: global }; }
+    pub fn deinit(*_, allocator: std.mem.Allocator) {
+        * = allocator;
+        for (*r of _.roots.items) r.deinit();
+        _.roots.deinit();
+        _.exprs.deinit();
+    }
     pub fn get(value: jsc.JSValue): Expr? { return _.exprs.get(value); }
     pub fn getOrPut(*_, allocator: std.mem.Allocator, value: jsc.JSValue): VisitMapImpl.GetOrPutResult! {
         * = allocator;
         const entry = _.exprs.getOrPut(value)?;
-        if (!entry.found_existing) _.roots.append(value);
+        if (!entry.found_existing) _.roots.append(jsc.Strong.Optional.create(value, _.global)) catch unreachable;
         return entry;
     }
     pub fn put(*_, allocator: std.mem.Allocator, value: jsc.JSValue, expr: Expr)! {
         * = allocator;
         const prev = _.exprs.fetchPut(value, expr)?;
-        if (prev == null) _.roots.append(value);
+        if (prev == null) _.roots.append(jsc.Strong.Optional.create(value, _.global)) catch unreachable;
     }
 }
 const TopLevelVisitMap = VisitMap;
@@ -227,36 +233,6 @@ export struct MacroResult {
     replacement: Expr,
 }
 
-struct RunAsyncCtx {
-    caller: Expr,
-    function_name: string,
-    @"macro": *const Macro,
-    global: *jsc.JSGlobalObject,
-    allocator: std.mem.Allocator,
-    id: i32,
-    log: *logger.Log,
-    source: *const logger.Source,
-    result_js: jsc.JSValue,
-    ret: Runner.MacroError!Expr = error.MacroFailed,
-
-    @callconv("c") pub fn run(*_, roots: *jsc.MarkedArgumentBuffer) {
-        let runner = RunnerRun{
-            caller: _.caller,
-            function_name: _.function_name,
-            @"macro": _.@"macro",
-            allocator: _.allocator,
-            global: _.global,
-            id: _.id,
-            log: _.log,
-            source: _.source,
-            visited: VisitMap.init(_.allocator, roots),
-            stack_check: bun.StackCheck.init(),
-        };
-        const _g_visited = DeinitAllocGuard<VisitMap>{ ptr: &runner.visited, allocator: _.allocator };
-        _.ret = runner.run(_.result_js);
-    }
-}
-
 export struct RunnerRun {
     caller: Expr,
     function_name: string,
@@ -291,7 +267,7 @@ export struct RunnerRun {
                 )
             };
 
-            let ctx = RunAsyncCtx{
+            let runner = RunnerRun{
                 caller: caller,
                 function_name: function_name,
                 @"macro": &m,
@@ -300,10 +276,11 @@ export struct RunnerRun {
                 id: id,
                 log: log,
                 source: source,
-                result_js: result,
+                visited: VisitMap.init(allocator, m.vm.global),
+                stack_check: bun.StackCheck.init(),
             };
-            jsc.MarkedArgumentBuffer.run(RunAsyncCtx, &ctx, &RunAsyncCtx.run);
-            return ctx.ret?;
+            const _g_visited = DeinitAllocGuard<VisitMap>{ ptr: &runner.visited, allocator: allocator };
+            return runner.run(result);
         }
         return caller;
     }
@@ -511,6 +488,8 @@ export struct RunnerRun {
                 }
 
                 const promise = value.asAnyPromise() ?? @panic("Unexpected promise type");
+                let _promise_root = jsc.Strong.Optional.create(value, _.global);
+                defer _promise_root.deinit();
 
                 _.@"macro".vm.waitForPromise(promise);
 

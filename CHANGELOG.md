@@ -4272,3 +4272,11 @@
 - **Wave 167**: `src/runtime/server/{RequestContext,NodeHTTPResponse}.{cp,zig}`, `src/install/PackageInstaller.{cp,zig}`, `src/install/isolated_install/Installer.{cp,zig}`, `src/jsc/bindings/node/crypto/{CryptoGenRsaKeyPair,JSCipher}.cpp`, `test/stats.db`（`CRASH` 6→5，三大 HTTP/HTMLRewriter ASan 崩溃清零）。
 
 - **Wave 168**: `src/js/internal/webstreams_adapters.ts`, `src/http/http.{cp,zig}`, `src/runtime/node/node_zlib_binding.{cp,zig}`, `src/jsc/bindings/JSX509Certificate.cpp`, `test/stats.db`。
+
+### Wave 169
+- `src/jsc/bindings/JSCommonJSModule.cpp`: `reverseFind(PLATFORM_SEP)` 前剥离 `?query`（3 处）。
+- `src/jsc/bindings/JSX509Certificate.cpp`, `src/jsc/bindings/JSX509CertificatePrototype.cpp`, `src/jsc/bindings/ncrypto.cpp`: `x509.test.ts` 3 失败集群修复（`ERR_OSSL_PEM_BAD_BASE64_DECODE`/`ERR_OSSL_PEM_NO_DATA`、`ASN1_TIME_to_posix`、options 自有可枚举属性与参数校验顺序、`checkIP` length 与 `getFlags`）。
+- `src/runtime/server/FileRoute.{cp,zig}`, `src/runtime/server/StaticRoute.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`, `src/uws_sys/libuwsockets.cpp`: `bun-serve-headers` 写出阶段剥离 framing 头、StaticRoute 补 `writeMark()`、`uws_res_end_without_body` 补发 `Connection: close`、`doRenderHeadResponse` 规整 `"chunked"`。
+- `src/bundler/linker_context/generateChunksInParallel.{cp,zig}`: 多线程 `generateChunk` 前预初始化 `source.path.pretty`，根治 `bundler_files` `ThreadLock` 断言。
+- `src/js_parser_jsc/Macro.{cp,zig}`: 移除跨 `waitForPromise` 的 `MarkedArgumentBuffer.run`，改用 `Strong.Optional` 保护 promise。
+- `test/stats.db`: 同步 `x509`、`bundler_files`、`zlib-handle-bounds-check`、`fetch.tls` 等实测结果。

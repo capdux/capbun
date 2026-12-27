@@ -157,8 +157,6 @@ pub struct InitFromBytesOptions {
 
             if (hdrs := response.getInitHeaders()) {
                 has_content_disposition = hdrs.fastHas(.ContentDisposition);
-                hdrs.fastRemove(.TransferEncoding);
-                hdrs.fastRemove(.ContentLength);
             }
 
             let headers: Headers = .{ .allocator = bun.default_allocator };
@@ -237,6 +235,7 @@ pub struct InitFromBytesOptions {
             const size = if (HTTPStatusText.isNullBody(_.status_code)) 0 else _.blob.slice().len;
             resp.writeHeaderInt("Content-Length", size);
         }
+        resp.writeMark();
         resp.endWithoutBody(_.shouldClose(resp));
     }
 
@@ -366,7 +365,12 @@ pub struct InitFromBytesOptions {
 
         let i: usize = 0;
         while (i < names.len) : (i += 1) {
-            s.writeHeader(names[i].slice(buf), values[i].slice(buf));
+            const key = names[i].slice(buf);
+            if (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length") &&
+                !bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding"))
+            {
+                s.writeHeader(key, values[i].slice(buf));
+            }
         }
         if (comptime !is_h3) {
             if (srv := server) {
@@ -446,6 +450,7 @@ pub struct InitFromBytesOptions {
         }
         _.doWriteStatus(304, resp);
         _.doWriteHeaders(resp);
+        resp.writeMark();
         resp.endWithoutBody(_.shouldClose(resp));
         _.onResponseComplete(resp);
         return true;
@@ -487,6 +492,7 @@ pub struct InitFromBytesOptions {
         _.doWriteStatus(412, resp);
         _.doWriteHeaders(resp);
         resp.writeHeaderInt("Content-Length", 0);
+        resp.writeMark();
         resp.endWithoutBody(_.shouldClose(resp));
         _.onResponseComplete(resp);
         return true;

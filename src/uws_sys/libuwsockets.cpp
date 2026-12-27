@@ -1463,7 +1463,7 @@ extern "C"
       auto *data = uwsRes->getHttpResponseData();
       if (close_connection)
       {
-        if (!(data->state & uWS::HttpResponseData<true>::HTTP_CONNECTION_CLOSE) && !data->wroteConnectionHeader)
+        if (!data->wroteConnectionHeader)
         {
           uwsRes->writeHeader("Connection", "close");
         }
@@ -1486,7 +1486,7 @@ extern "C"
       auto *data = uwsRes->getHttpResponseData();
       if (close_connection)
       {
-        if (!(data->state & uWS::HttpResponseData<false>::HTTP_CONNECTION_CLOSE) && !data->wroteConnectionHeader)
+        if (!data->wroteConnectionHeader)
         {
           uwsRes->writeHeader("Connection", "close");
         }

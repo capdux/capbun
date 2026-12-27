@@ -1212,12 +1212,14 @@ int64_t X509View::getValidToTime() const
     // and only recently added ASN1_TIME_to_posix. Some boringssl
     // users on older version may still need to patch around this
     // or use a different implementation.
-    int64_t tp;
-    ASN1_TIME_to_posix(X509_get0_notAfter(cert_), &tp);
+    int64_t tp = 0;
+    if (ASN1_TIME_to_posix(X509_get0_notAfter(cert_), &tp) != 1)
+        return 0;
     return tp;
 #else
-    struct tm tp;
-    ASN1_TIME_to_tm(X509_get0_notAfter(cert_), &tp);
+    struct tm tp {};
+    if (ASN1_TIME_to_tm(X509_get0_notAfter(cert_), &tp) != 1)
+        return 0;
     return PortableTimeGM(&tp);
 #endif
 }
@@ -1225,12 +1227,14 @@ int64_t X509View::getValidToTime() const
 int64_t X509View::getValidFromTime() const
 {
 #ifdef OPENSSL_IS_BORINGSSL
-    int64_t tp;
-    ASN1_TIME_to_posix(X509_get0_notBefore(cert_), &tp);
+    int64_t tp = 0;
+    if (ASN1_TIME_to_posix(X509_get0_notBefore(cert_), &tp) != 1)
+        return 0;
     return tp;
 #else
-    struct tm tp;
-    ASN1_TIME_to_tm(X509_get0_notBefore(cert_), &tp);
+    struct tm tp {};
+    if (ASN1_TIME_to_tm(X509_get0_notBefore(cert_), &tp) != 1)
+        return 0;
     return PortableTimeGM(&tp);
 #endif
 }

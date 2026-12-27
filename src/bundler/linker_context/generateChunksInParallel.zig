@@ -491,6 +491,20 @@ else => continue,
                 defer {
                 _ = debug("  DONE {d} postprocess chunks", .{ chunks_to_do.len });
                 }
+                const sources = c.parse_graph.input_files.items(.source);
+                for (cp_iter_slice(chunks_to_do)) |chunk| {
+                    _ = &chunk;
+                    if ((chunk.content != .javascript)) {
+                        continue;
+                    }
+                    for (cp_iter_slice(chunk.content.javascript.parts_in_chunk_in_order)) |part_range| {
+                        _ = &part_range;
+                        const s: *Logger.Source = (&sources[@as(usize, @intCast(part_range.source_index.get()))]);
+                        if ((s.path.isFile() and (s.path.text.ptr == s.path.pretty.ptr))) {
+                            s.path = bun.handleOom(c.pathWithPrettyInitialized(s.path));
+                        }
+                    }
+                }
                 _ = try c.parse_graph.pool.worker_pool.eachPtr(c.allocator(), chunk_contexts[0], generateChunk, chunks_to_do);
             }
         }
@@ -655,8 +669,8 @@ else => continue,
                 {
                     var string_index: usize = 0;
                     _ = &string_index;
-                    const __end_11 = mi.strings_lens.items.len;
-                    while (string_index < __end_11) : (string_index += 1) {
+                    const __end_13 = mi.strings_lens.items.len;
+                    while (string_index < __end_13) : (string_index += 1) {
                         const slen = mi.strings_lens.items[@as(usize, @intCast(string_index))];
                         const len: usize = @as(usize, @intCast(slen));
                         const s = mi.strings_buf.items[offset..][0..len];
@@ -700,8 +714,8 @@ else => continue,
         var ___guard_scc_moved = false; _ = &___guard_scc_moved;
         defer if (!___guard_scc_moved) { ___guard_scc_moved = true; const __T = @TypeOf(_guard_scc); if (@typeInfo(__T) == .optional) { if (_guard_scc) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_scc.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_scc; _drop_val.__cp_deinit(); } };
         if (is_standalone) {
-            var scc = bun.handleOom((blk_u_13: {
-            break :blk_u_13 bun.default_allocator.alloc(OptionalString, chunks.len);
+            var scc = bun.handleOom((blk_u_15: {
+            break :blk_u_15 bun.default_allocator.alloc(OptionalString, chunks.len);
 
 }));
             _ = &scc;
@@ -710,8 +724,8 @@ else => continue,
             {
                 var ci: usize = 0;
                 _ = &ci;
-                const __end_14 = chunks.len;
-                while (ci < __end_14) : (ci += 1) {
+                const __end_16 = chunks.len;
+                while (ci < __end_16) : (ci += 1) {
                     const chunk_item = (&chunks[@as(usize, @intCast(ci))]);
                     if ((chunk_item.content == .html)) {
                         continue;
@@ -755,8 +769,8 @@ else => continue,
             {
                 var chunk_index_in_chunks_list: usize = 0;
                 _ = &chunk_index_in_chunks_list;
-                const __end_15 = chunks.len;
-                while (chunk_index_in_chunks_list < __end_15) : (chunk_index_in_chunks_list += 1) {
+                const __end_17 = chunks.len;
+                while (chunk_index_in_chunks_list < __end_17) : (chunk_index_in_chunks_list += 1) {
                     const chunk = (&chunks[@as(usize, @intCast(chunk_index_in_chunks_list))]);
                     if ((is_standalone and (chunk.content != .html))) {
                         _ = output_files.insertForChunk(options.OutputFile.init(.{ .data = .{ .buffer = .{ .data = &.{}, .allocator = bun.default_allocator } }, .hash = null, .loader = chunk.content.loader(), .input_path = "", .display_size = 0, .output_kind = .chunk, .input_loader = .js, .output_path = "", .is_executable = false, .source_map_index = null, .bytecode_index = null, .module_info_index = null, .side = .client, .entry_point_index = null, .referenced_css_chunks = &.{}, .bake_extra = .{} }));
@@ -770,16 +784,16 @@ else => continue,
                     _ = &code_result;
                     var sourcemap_output_file: ?options.OutputFile = null;
                     _ = &sourcemap_output_file;
-                    const input_path = try (blk_u_16: {
-                    break :blk_u_16 bun.default_allocator.dupe(u8, (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.source)[@as(usize, @intCast(chunk.entry_point.source_index))].path.text else chunk.final_rel_path));
+                    const input_path = try (blk_u_18: {
+                    break :blk_u_18 bun.default_allocator.dupe(u8, (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.source)[@as(usize, @intCast(chunk.entry_point.source_index))].path.text else chunk.final_rel_path));
 
 });
                     const sm_kind = chunk.content.sourcemap(c.options.source_maps);
                     switch (sm_kind) {
 .external, .linked => {
 const output_source_map = (blk_catch_12: { break :blk_catch_12 ((chunk.output_source_map.finalize(bun.default_allocator, code_result.shifts)) catch |__ce_12| { _ = &__ce_12; @panic("Failed to allocate memory for external source map"); }); });
-                    var source_map_final_rel_path = bun.handleOom((blk_u_17: {
-                    break :blk_u_17 bun.default_allocator.alloc(u8, (chunk.final_rel_path.len + ".map".len));
+                    var source_map_final_rel_path = bun.handleOom((blk_u_19: {
+                    break :blk_u_19 bun.default_allocator.alloc(u8, (chunk.final_rel_path.len + ".map".len));
 
 }));
                     _ = &source_map_final_rel_path;
@@ -859,8 +873,8 @@ else => .server,
                                 defer {
                                 _ = cached_bytecode.deref();
                                 }
-                                const signed_buf = bun.handleOom((blk_u_18: {
-                                break :blk_u_18 bun.default_allocator.alloc(u8, (bytecode.len + 24));
+                                const signed_buf = bun.handleOom((blk_u_20: {
+                                break :blk_u_20 bun.default_allocator.alloc(u8, (bytecode.len + 24));
 
 }));
                                 _ = @memcpy(signed_buf[0..bytecode.len], bytecode);
@@ -876,8 +890,8 @@ else => .server,
                                 _ = debug("Bytecode cache generated {s}: {f}", .{ source_provider_url_str.slice(), bun.fmt.size(signed_buf.len, .{ .space_between_number_and_unit = true }) });
                                 _ = @memcpy(fdpath[0..chunk.final_rel_path.len], chunk.final_rel_path);
                                 (fdpath[chunk.final_rel_path.len..][0..bun.bytecode_extension.len]).* = bun.bytecode_extension.*;
-                                break :brk options.OutputFile.init(.{ .output_path = bun.handleOom((blk_u_19: {
-                                break :blk_u_19 bun.default_allocator.dupe(u8, source_provider_url_str.slice());
+                                break :brk options.OutputFile.init(.{ .output_path = bun.handleOom((blk_u_21: {
+                                break :blk_u_21 bun.default_allocator.dupe(u8, source_provider_url_str.slice());
 
 })), .input_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, ("{s}" ++ bun.bytecode_extension), .{ chunk.final_rel_path })), .input_loader = .js, .hash = (if ((chunk.template.placeholder.hash != null)) bun.hash(signed_buf) else null), .output_kind = .bytecode, .loader = .file, .size = @as(u32, @truncate(signed_buf.len)), .display_size = @as(u32, @truncate(signed_buf.len)), .data = .{ .buffer = .{ .data = signed_buf, .allocator = bun.default_allocator } }, .side = side, .entry_point_index = null, .is_executable = false });
                             } else {
@@ -913,12 +927,12 @@ else => .server,
                     }
                     const entry_point_index: ?u32 = (if ((output_kind == .@"entry-point")) (chunk.entry_point.source_index - entry_point_offset) else null);
                     chunk.final_output_size = code_result.buffer.len;
-                    const chunk_index = output_files.insertForChunk(options.OutputFile.init(.{ .data = .{ .buffer = .{ .data = code_result.buffer, .allocator = Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len) } }, .hash = chunk.template.placeholder.hash, .hash_width = ((chunk.template.placeholder.hash_width) orelse (((chunk.template.hashPlaceholderWidth()) orelse (8)))), .loader = chunk.content.loader(), .input_path = input_path, .display_size = @as(u32, @truncate(display_size)), .output_kind = output_kind, .input_loader = (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.loader)[@as(usize, @intCast(chunk.entry_point.source_index))] else .js), .output_path = try (blk_u_20: {
-                    break :blk_u_20 bun.default_allocator.dupe(u8, chunk.final_rel_path);
+                    const chunk_index = output_files.insertForChunk(options.OutputFile.init(.{ .data = .{ .buffer = .{ .data = code_result.buffer, .allocator = Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len) } }, .hash = chunk.template.placeholder.hash, .hash_width = ((chunk.template.placeholder.hash_width) orelse (((chunk.template.hashPlaceholderWidth()) orelse (8)))), .loader = chunk.content.loader(), .input_path = input_path, .display_size = @as(u32, @truncate(display_size)), .output_kind = output_kind, .input_loader = (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.loader)[@as(usize, @intCast(chunk.entry_point.source_index))] else .js), .output_path = try (blk_u_22: {
+                    break :blk_u_22 bun.default_allocator.dupe(u8, chunk.final_rel_path);
 
 }), .is_executable = chunk.flags.is_executable, .source_map_index = source_map_index, .bytecode_index = bytecode_index, .module_info_index = module_info_index, .side = side, .entry_point_index = entry_point_index, .referenced_css_chunks = (switch (chunk.content) {
-.javascript => |js| (blk_u_21: {
-                    break :blk_u_21 @ptrCast(try bun.default_allocator.dupe(u32, js.css_chunks));
+.javascript => |js| (blk_u_23: {
+                    break :blk_u_23 @ptrCast(try bun.default_allocator.dupe(u32, js.css_chunks));
 
 }),
 .css => &.{},

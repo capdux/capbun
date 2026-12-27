@@ -904,7 +904,8 @@ JSCommonJSModule* JSCommonJSModule::create(
 {
     auto& vm = JSC::getVM(globalObject);
     auto key = requireMapKey->value(globalObject);
-    auto index = key->reverseFind(PLATFORM_SEP, key->length());
+    auto query = key->find('?');
+    auto index = key->reverseFind(PLATFORM_SEP, query != WTF::notFound ? query : key->length());
 
     JSString* dirname;
     if (index != WTF::notFound) {
@@ -1518,7 +1519,8 @@ std::optional<JSC::SourceCode> createCommonJSModule(
     }
 
     if (!moduleObject) {
-        size_t index = sourceURL.reverseFind(PLATFORM_SEP, sourceURL.length());
+        size_t query = sourceURL.find('?');
+        size_t index = sourceURL.reverseFind(PLATFORM_SEP, query != WTF::notFound ? query : sourceURL.length());
         JSString* dirname;
         JSString* filename = requireMapKey;
         if (index != WTF::notFound) {
@@ -1660,7 +1662,8 @@ std::optional<JSC::SourceCode> createCommonJSModule(
     }
 
     if (!moduleObject) {
-        size_t index = sourceURL.reverseFind(PLATFORM_SEP, sourceURL.length());
+        size_t query = sourceURL.find('?');
+        size_t index = sourceURL.reverseFind(PLATFORM_SEP, query != WTF::notFound ? query : sourceURL.length());
         JSString* dirname;
         JSString* filename = requireMapKey;
         if (index != WTF::notFound) {

@@ -3305,3 +3305,8 @@
 - **Wave 167**: `RequestContext.cp` 在 `onWritablePipe`/`detachResponse` 补齐 `clearOnWritable` UAF 守卫；`NodeHTTPResponse.cp` 对齐 `NodeHTTPResponse_.zig`；`PackageInstaller.cp`/`Installer.cp` 重置重试状态；`CryptoGenRsaKeyPair.cpp` 与 `JSCipher.cpp` 补齐 `ERR_INVALID_ARG_VALUE` 与 `return {}`。
 
 - **Wave 168**: `ReadableFromWeb` 检查 `stream.locked`；`http.cp` `.sendfile` `BrokenPipe` 仅结束请求体发送；`node_zlib_binding.cp` `writeSync` 放行 resizable ArrayBuffer；`JSX509Certificate.cpp` 统一返回 `"Invalid name"`。
+
+### Wave 169 技术要点
+- `bundler_files.test.ts` `ThreadLock` 根因：`ThreadPool.eachImpl` 工作线程调用 `LinkerContext.generateIsolatedHash` -> `pathWithPrettyInitialized` -> `graph.allocator`；通过在主线程 `generateChunksInParallel` 派发前预初始化 `source.path.pretty` 彻底消除跨线程分配与数据竞争。
+- `x509.test.ts` `validFromDate`/`validToDate`：直接复用 `ncrypto.cpp` 的 `ASN1_TIME_to_posix` 毫秒时间戳，规避 `WTF::parseDate` 对 `0000`/`0050` 两位年份的偏移。
+- `Macro.cp` 移除 `MarkedArgumentBuffer.run` 后 `macro-test.test.ts` 仍触发 `!m_topGCOwnedDataScope`，说明外层另有 `GCOwnedDataScope` 持有者待进一步定位。

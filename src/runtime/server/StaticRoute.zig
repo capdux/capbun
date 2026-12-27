@@ -223,8 +223,6 @@ return globalThis.throwInvalidArguments("Body must be fully buffered before it c
             if (response.getInitHeaders()) |hdrs| {
                 _ = &hdrs;
                 has_content_disposition = hdrs.fastHas(.ContentDisposition);
-                _ = hdrs.fastRemove(.TransferEncoding);
-                _ = hdrs.fastRemove(.ContentLength);
             }
             var headers: Headers = .{ .allocator = bun.default_allocator };
             _ = &headers;
@@ -288,6 +286,7 @@ pub fn renderMetadataAndEnd(self: *StaticRoute, resp: AnyResponse) void {
             const size = (if (HTTPStatusText.isNullBody(self.status_code)) 0 else self.blob.slice().len);
             _ = resp.writeHeaderInt("Content-Length", size);
         }
+        _ = resp.writeMark();
         _ = resp.endWithoutBody(self.shouldClose(resp));
 }
 
@@ -418,7 +417,10 @@ pub fn writeHeadersTo(headers: *Headers, server: ?AnyServer, comptime is_h3: boo
         var i: usize = 0;
         _ = &i;
         while ((i < names.len)) : (i = (i + 1)) {
-            _ = s.writeHeader(names[@as(usize, @intCast(i))].slice(buf), values[@as(usize, @intCast(i))].slice(buf));
+            const key = names[@as(usize, @intCast(i))].slice(buf);
+            if (((!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length")) and (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding")))) {
+                _ = s.writeHeader(key, values[@as(usize, @intCast(i))].slice(buf));
+            }
         }
         if (comptime (!is_h3)) {
             if (server) |srv| {
@@ -514,6 +516,7 @@ pub fn render304NotModifiedIfNoneMatch(self: *StaticRoute, req: uws.AnyRequest, 
         }
         _ = self.doWriteStatus(304, resp);
         _ = self.doWriteHeaders(resp);
+        _ = resp.writeMark();
         _ = resp.endWithoutBody(self.shouldClose(resp));
         _ = self.onResponseComplete(resp);
         return true;
@@ -573,6 +576,7 @@ pub fn render412IfPreconditionFailed(self: *StaticRoute, req: uws.AnyRequest, re
         _ = self.doWriteStatus(412, resp);
         _ = self.doWriteHeaders(resp);
         _ = resp.writeHeaderInt("Content-Length", 0);
+        _ = resp.writeMark();
         _ = resp.endWithoutBody(self.shouldClose(resp));
         _ = self.onResponseComplete(resp);
         return true;

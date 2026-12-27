@@ -55,7 +55,12 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
     let idx: usize = 0;
     for (name of names) {
         const value = values[idx];
-        resp.writeHeader(name.slice(buf), value.slice(buf));
+        const key = name.slice(buf);
+        if (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length") &&
+            !bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding"))
+        {
+            resp.writeHeader(key, value.slice(buf));
+        }
         idx += 1;
     }
     writeAltSvc(server, resp);
@@ -188,7 +193,6 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
                 resp.writeHeader("last-modified", last_modified);
             }
         }
-        if (_.has_content_length_header) resp.markWroteContentLengthHeader();
     }
 
     static fn writeStatusCode(status_code: u16, resp: AnyResponse) {

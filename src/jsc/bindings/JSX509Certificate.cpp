@@ -250,7 +250,28 @@ JSX509Certificate* JSX509Certificate::create(JSC::VM& vm, JSC::Structure* struct
     // Initialize the X509 certificate from the provided data
     auto result = ncrypto::X509Pointer::Parse(ncrypto::Buffer<const unsigned char> { reinterpret_cast<const unsigned char*>(der.data()), der.size() });
     if (!result) {
-        Bun::throwBoringSSLError(globalObject, scope, result.error.value_or(0));
+        std::string_view input(reinterpret_cast<const char*>(der.data()), der.size());
+        auto beginPos = input.find("-----BEGIN ");
+        if (beginPos != std::string_view::npos) {
+            auto headerEnd = input.find("-----", beginPos + 11);
+            if (headerEnd != std::string_view::npos) {
+                auto bodyStart = headerEnd + 5;
+                auto endPos = input.find("-----END ", bodyStart);
+                if (endPos != std::string_view::npos) {
+                    auto body = input.substr(bodyStart, endPos - bodyStart);
+                    if (body.find_first_not_of(" \t\r\n") == std::string_view::npos) {
+                        if (JSObject* error = JSC::createError(globalObject, "No PEM data found"_s)) {
+                            PutPropertySlot codeSlot(error, false);
+                            error->put(error, globalObject, Identifier::fromString(vm, "code"_s), jsString(vm, String("ERR_OSSL_PEM_NO_DATA"_s)), codeSlot);
+                            RETURN_IF_EXCEPTION(scope, nullptr);
+                            throwException(globalObject, scope, error);
+                        }
+                        return nullptr;
+                    }
+                }
+            }
+        }
+        throwCryptoError(globalObject, scope, result.error.value_or(0));
         return nullptr;
     }
 

@@ -3075,3 +3075,13 @@
 - `simd-baseline.test.ts`：**112/40 (27.09s)**（修复 `writeSync` 误拒 resizable ArrayBuffer）；`x509.test.ts`：**38/24 (5.07s)**；`fetch-file-upload.test.ts`：**18/18 (18.39s)**；`undici.test.ts`：**14/65 (5.50s)**。
 - `md-edge-cases.test.ts` 确认系 `test/package.json` `react 19` vs `react-dom 18.3.1` 依赖错配，标记 `FROZEN_DEP`。
 - 统计：`PASS=2233` / `CRASH=5` / `FAIL=82` / `FROZEN_DEP=153` / `TIMEOUT=245`。
+
+## Wave 169 (2026-12-28)
+- 主智能体完成单次合并编译与 7 套件批量验收（`1.5.0-debug`，增量链接 28s）：
+  - `test/js/node/crypto/x509.test.ts`: `38/24` → **`58/4`（+20 PASS，-20 FAIL）**。
+  - `test/bundler/bundler_files.test.ts`: `0/0 CRASH (ThreadLock)` → **`FAIL 35/14 (rc=1, 0 CRASH)`**，全仓 `CRASH` 降至 **4**（其中 1 个为 `restart-after-crash` 预期 SIGSEGV）。
+  - `test/js/bun/http/bun-serve-headers.test.ts`: `GET /file` framing 已修复，余下 `25/32`（`HEAD` chunked 与 `Connection: close` 仍待跟进）。
+  - `test/js/bun/resolve/query-with-a-slash.test.ts`: `3/18`（已定位剩余 2 处 `VirtualMachine.cp`/`resolver.cp` 归入 Wave 170）。
+  - `test/js/node/zlib/zlib-handle-bounds-check.test.ts`: 90s 收割脱离 `TIMEOUT` → `FAIL 94/27`。
+  - `test/js/web/fetch/fetch.tls.test.ts`: 90s 收割脱离 `TIMEOUT` → `FAIL 58/10`。
+  - `test/bundler/transpiler/macro-test.test.ts`: 已移除 `Macro.cp` 中跨 `waitForPromise` 的 `MarkedArgumentBuffer.run`，仍触发 `!m_topGCOwnedDataScope`（待定位外层作用域持有者）。

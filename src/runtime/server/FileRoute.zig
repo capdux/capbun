@@ -234,9 +234,6 @@ pub fn writeHeaders(self: *FileRoute, resp: AnyResponse) void {
                 _ = resp.writeHeader("last-modified", last_modified);
             }
         }
-        if (self.has_content_length_header) {
-            _ = resp.markWroteContentLengthHeader();
-        }
 }
 
 pub fn writeStatusCode(status_code: u16, resp: AnyResponse) void {
@@ -525,7 +522,10 @@ pub fn writeRouteHeaders(headers: *const Headers, server: ?AnyServer, resp: AnyR
         for (cp_iter_slice(names)) |name| {
             _ = &name;
             const value = values[@as(usize, @intCast(idx))];
-            _ = resp.writeHeader(name.slice(buf), value.slice(buf));
+            const key = name.slice(buf);
+            if (((!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length")) and (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding")))) {
+                _ = resp.writeHeader(key, value.slice(buf));
+            }
             idx = (idx + 1);
         }
         _ = writeAltSvc(server, resp);

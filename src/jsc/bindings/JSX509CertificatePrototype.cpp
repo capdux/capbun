@@ -61,7 +61,7 @@ static const HashTableValue JSX509CertificatePrototypeTableValues[] = {
     { "ca"_s, static_cast<unsigned>(PropertyAttribute::ReadOnly | PropertyAttribute::CustomAccessor), NoIntrinsic, { HashTableValue::GetterSetterType, jsX509CertificateGetter_ca, 0 } },
     { "checkEmail"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsX509CertificateProtoFuncCheckEmail, 2 } },
     { "checkHost"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsX509CertificateProtoFuncCheckHost, 2 } },
-    { "checkIP"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsX509CertificateProtoFuncCheckIP, 1 } },
+    { "checkIP"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsX509CertificateProtoFuncCheckIP, 2 } },
     { "checkIssued"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsX509CertificateProtoFuncCheckIssued, 1 } },
     { "checkPrivateKey"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsX509CertificateProtoFuncCheckPrivateKey, 1 } },
     { "fingerprint"_s, static_cast<unsigned>(PropertyAttribute::ReadOnly | PropertyAttribute::CustomAccessor), NoIntrinsic, { HashTableValue::GetterSetterType, jsX509CertificateGetter_fingerprint, 0 } },
@@ -147,55 +147,56 @@ static uint32_t getFlags(JSC::VM& vm, JSGlobalObject* globalObject, JSC::ThrowSc
     if (options.isUndefined())
         return 0;
 
-    JSObject* object = options.getObject();
-    RETURN_IF_EXCEPTION(scope, {});
-    if (!object) {
-        Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "options must be an object"_s);
+    if (!options.isObject() || options.isCallable()) {
+        ERR::INVALID_ARG_TYPE(scope, globalObject, "options"_s, "object"_s, options);
         return 0;
     }
 
-    JSValue subject = object->get(globalObject, Identifier::fromString(vm, String("subject"_s)));
-    RETURN_IF_EXCEPTION(scope, {});
+    bool isArr = isArray(globalObject, options);
+    RETURN_IF_EXCEPTION(scope, 0);
+    if (isArr) {
+        ERR::INVALID_ARG_TYPE(scope, globalObject, "options"_s, "object"_s, options);
+        return 0;
+    }
 
-    JSValue wildcards = object->get(globalObject, Identifier::fromString(vm, String("wildcards"_s)));
-    RETURN_IF_EXCEPTION(scope, {});
+    JSObject* object = options.getObject();
+    auto getOwnEnumerable = [&](ASCIILiteral name) -> JSValue {
+        PropertyDescriptor descriptor;
+        Identifier key = Identifier::fromString(vm, String(name));
+        bool found = object->getOwnPropertyDescriptor(globalObject, key, descriptor);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (!found || !descriptor.enumerable())
+            return jsUndefined();
+        if (descriptor.isDataDescriptor())
+            return descriptor.value();
+        return object->get(globalObject, key);
+    };
 
-    JSValue partialWildcards = object->get(globalObject, Identifier::fromString(vm, String("partialWildcards"_s)));
-    RETURN_IF_EXCEPTION(scope, {});
+    JSValue subject = getOwnEnumerable("subject"_s);
+    RETURN_IF_EXCEPTION(scope, 0);
 
-    JSValue multiLabelWildcards = object->get(globalObject, Identifier::fromString(vm, String("multiLabelWildcards"_s)));
-    RETURN_IF_EXCEPTION(scope, {});
+    JSValue wildcards = getOwnEnumerable("wildcards"_s);
+    RETURN_IF_EXCEPTION(scope, 0);
 
-    JSValue singleLabelSubdomains = object->get(globalObject, Identifier::fromString(vm, String("singleLabelSubdomains"_s)));
-    RETURN_IF_EXCEPTION(scope, {});
+    JSValue partialWildcards = getOwnEnumerable("partialWildcards"_s);
+    RETURN_IF_EXCEPTION(scope, 0);
+
+    JSValue multiLabelWildcards = getOwnEnumerable("multiLabelWildcards"_s);
+    RETURN_IF_EXCEPTION(scope, 0);
+
+    JSValue singleLabelSubdomains = getOwnEnumerable("singleLabelSubdomains"_s);
+    RETURN_IF_EXCEPTION(scope, 0);
 
     uint32_t flags = 0;
 
-    if (!subject.isUndefined()) {
-        if (!subject.isString()) {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "subject must be a string"_s);
-            return 0;
-        }
-
-        auto subjectString = subject.toString(globalObject);
-        RETURN_IF_EXCEPTION(scope, {});
-        auto view = subjectString->view(globalObject);
-        RETURN_IF_EXCEPTION(scope, {});
-        if (view == "always"_s) {
-            flags |= ncrypto::X509CheckFlags::kAlwaysCheckSubject;
-        } else if (view == "never"_s) {
-            flags |= ncrypto::X509CheckFlags::kNeverCheckSubject;
-        } else if (view == "default"_s) {
-            // Matches OpenSSL's default, no flags.
-        } else {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_VALUE, "subject must be 'always' or 'never'"_s);
-            return 0;
-        }
+    if (!subject.isUndefined() && !subject.isString()) {
+        ERR::INVALID_ARG_TYPE(scope, globalObject, "options.subject"_s, "string"_s, subject);
+        return 0;
     }
 
     if (!wildcards.isUndefined()) {
         if (!wildcards.isBoolean()) {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "wildcards must be a boolean"_s);
+            ERR::INVALID_ARG_TYPE(scope, globalObject, "options.wildcards"_s, "boolean"_s, wildcards);
             return 0;
         }
 
@@ -205,7 +206,7 @@ static uint32_t getFlags(JSC::VM& vm, JSGlobalObject* globalObject, JSC::ThrowSc
 
     if (!partialWildcards.isUndefined()) {
         if (!partialWildcards.isBoolean()) {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "partialWildcards must be a boolean"_s);
+            ERR::INVALID_ARG_TYPE(scope, globalObject, "options.partialWildcards"_s, "boolean"_s, partialWildcards);
             return 0;
         }
 
@@ -215,7 +216,7 @@ static uint32_t getFlags(JSC::VM& vm, JSGlobalObject* globalObject, JSC::ThrowSc
 
     if (!multiLabelWildcards.isUndefined()) {
         if (!multiLabelWildcards.isBoolean()) {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "multiLabelWildcards must be a boolean"_s);
+            ERR::INVALID_ARG_TYPE(scope, globalObject, "options.multiLabelWildcards"_s, "boolean"_s, multiLabelWildcards);
             return 0;
         }
 
@@ -225,11 +226,28 @@ static uint32_t getFlags(JSC::VM& vm, JSGlobalObject* globalObject, JSC::ThrowSc
 
     if (!singleLabelSubdomains.isUndefined()) {
         if (!singleLabelSubdomains.isBoolean()) {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "singleLabelSubdomains must be a boolean"_s);
+            ERR::INVALID_ARG_TYPE(scope, globalObject, "options.singleLabelSubdomains"_s, "boolean"_s, singleLabelSubdomains);
             return 0;
         }
         if (singleLabelSubdomains.asBoolean())
             flags |= ncrypto::X509CheckFlags::kSingleLabelSubdomains;
+    }
+
+    if (!subject.isUndefined()) {
+        auto subjectString = subject.toString(globalObject);
+        RETURN_IF_EXCEPTION(scope, 0);
+        auto view = subjectString->view(globalObject);
+        RETURN_IF_EXCEPTION(scope, 0);
+        if (view == "always"_s) {
+            flags |= ncrypto::X509CheckFlags::kAlwaysCheckSubject;
+        } else if (view == "never"_s) {
+            flags |= ncrypto::X509CheckFlags::kNeverCheckSubject;
+        } else if (view == "default"_s) {
+            // Matches OpenSSL's default, no flags.
+        } else {
+            ERR::INVALID_ARG_VALUE(scope, globalObject, "options.subject"_s, subject);
+            return 0;
+        }
     }
 
     return flags;
@@ -247,11 +265,9 @@ JSC_DEFINE_HOST_FUNCTION(jsX509CertificateProtoFuncCheckEmail, (JSGlobalObject *
     }
 
     JSValue arg0 = callFrame->argument(0);
-    if (!arg0.isUndefined()) {
-        if (!arg0.isString()) {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "email must be a string"_s);
-            return {};
-        }
+    if (!arg0.isString()) {
+        ERR::INVALID_ARG_TYPE(scope, globalObject, "email"_s, "string"_s, arg0);
+        return {};
     }
 
     auto emailString = arg0.toString(globalObject);
@@ -284,11 +300,9 @@ JSC_DEFINE_HOST_FUNCTION(jsX509CertificateProtoFuncCheckHost, (JSGlobalObject * 
     }
 
     JSValue arg0 = callFrame->argument(0);
-    if (!arg0.isUndefined()) {
-        if (!arg0.isString()) {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "host must be a string"_s);
-            return {};
-        }
+    if (!arg0.isString()) {
+        ERR::INVALID_ARG_TYPE(scope, globalObject, "name"_s, "string"_s, arg0);
+        return {};
     }
 
     uint32_t flags = getFlags(vm, globalObject, scope, callFrame->argument(1));
@@ -325,11 +339,9 @@ JSC_DEFINE_HOST_FUNCTION(jsX509CertificateProtoFuncCheckIP, (JSGlobalObject * gl
     }
 
     JSValue arg0 = callFrame->argument(0);
-    if (!arg0.isUndefined()) {
-        if (!arg0.isString()) {
-            Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, "ip must be a string"_s);
-            return {};
-        }
+    if (!arg0.isString()) {
+        ERR::INVALID_ARG_TYPE(scope, globalObject, "ip"_s, "string"_s, arg0);
+        return {};
     }
 
     auto ipString = arg0.toString(globalObject);
@@ -338,9 +350,8 @@ JSC_DEFINE_HOST_FUNCTION(jsX509CertificateProtoFuncCheckIP, (JSGlobalObject * gl
     RETURN_IF_EXCEPTION(scope, {});
     WTF::UTF8CString ip = makeUTF8CString(view);
 
-    // ignore flags
-    // uint32_t flags = getFlags(vm, globalObject, scope, callFrame->argument(1));
-    // RETURN_IF_EXCEPTION(scope, {});
+    getFlags(vm, globalObject, scope, callFrame->argument(1));
+    RETURN_IF_EXCEPTION(scope, {});
 
     auto check = thisObject->checkIP(globalObject, ip.legacyCStringPointer());
     RETURN_IF_EXCEPTION(scope, {});
@@ -732,16 +743,8 @@ JSC_DEFINE_CUSTOM_GETTER(jsX509CertificateGetter_validToDate, (JSGlobalObject * 
         return {};
     }
 
-    auto* validToDate = thisObject->validTo();
-    RETURN_IF_EXCEPTION(scope, {});
-    auto view = validToDate->view(globalObject);
-    RETURN_IF_EXCEPTION(scope, {});
-    Bun::UTF8View validToDateView = Bun::UTF8View(view);
-    if (view->isEmpty())
-        return JSValue::encode(jsUndefined());
-    std::span<const Latin1Character> span = { reinterpret_cast<const Latin1Character*>(validToDateView.span().data()), validToDateView.span().size() };
-    double date = WTF::parseDate(span);
-    return JSValue::encode(JSC::DateInstance::create(vm, globalObject->dateStructure(), date));
+    int64_t time = thisObject->view().getValidToTime();
+    return JSValue::encode(JSC::DateInstance::create(vm, globalObject->dateStructure(), static_cast<double>(time) * 1000.0));
 }
 
 JSC_DEFINE_CUSTOM_GETTER(jsX509CertificateGetter_validFromDate, (JSGlobalObject * globalObject, EncodedJSValue thisValue, PropertyName))
@@ -755,15 +758,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsX509CertificateGetter_validFromDate, (JSGlobalObject 
         return {};
     }
 
-    auto* validFromDate = thisObject->validFrom();
-    RETURN_IF_EXCEPTION(scope, {});
-    auto view = validFromDate->view(globalObject);
-    RETURN_IF_EXCEPTION(scope, {});
-    Bun::UTF8View validFromDateView = Bun::UTF8View(view);
-    if (view->isEmpty())
-        return JSValue::encode(jsUndefined());
-    std::span<const Latin1Character> span = { reinterpret_cast<const Latin1Character*>(validFromDateView.span().data()), validFromDateView.span().size() };
-    double date = WTF::parseDate(span);
-    return JSValue::encode(JSC::DateInstance::create(vm, globalObject->dateStructure(), date));
+    int64_t time = thisObject->view().getValidFromTime();
+    return JSValue::encode(JSC::DateInstance::create(vm, globalObject->dateStructure(), static_cast<double>(time) * 1000.0));
 }
 } // namespace Bun
