@@ -455,6 +455,7 @@ export struct ZlibReaderArrayList {
         while (_.state == State.Uninitialized || _.state == State.Inflating) {
             if (_.needs_reset) {
                 if (_.zlib.avail_in == 0) {
+                    _.has_pending_output = false;
                     if (is_done) {
                         _.end();
                         return;
@@ -542,6 +543,7 @@ export struct ZlibReaderArrayList {
                             continue;
                         }
                         if (!is_done) {
+                            _.has_pending_output = false;
                             _.needs_reset = true;
                             return;
                         }

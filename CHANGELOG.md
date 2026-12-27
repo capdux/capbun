@@ -4223,3 +4223,8 @@
 - `src/http_jsc/websocket_client.{cp,zig}`、`src/http_jsc/websocket_client/WebSocketUpgradeClient.{cp,zig}`、`src/sql/postgres/protocol/Authentication.{cp,zig}`
 - `src/js/builtins/DecompressionStream.ts`、`src/js/node/{child_process,dgram}.ts`
 - `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`
+
+## [2026-12-28] Wave 148 (Multi-module AOT live + gzip EOF deadlocks cleared, TIMEOUT=158)
+- `src/aot/compile.{cp,zig}`
+- `src/http/{AsyncHTTP,InternalState}.{cp,zig}`、`src/zlib/zlib.{cp,zig}`、`src/install/TarballStream.{cp,zig}`
+- `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`

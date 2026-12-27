@@ -686,10 +686,10 @@ pub fn threadsOfEngine(self: Build, bytes: *const ProgramBytes) usize {
             break :blk_u_24 self.options.aot;
 
 });
-            if (((blk_u_25: {
+            if (((((blk_u_25: {
             break :blk_u_25 aot_ptr.thread_count;
 
-}) > 0)) {
+})) orelse (0)) > 0)) {
                 return self.threads;
             }
             return @min(self.threads, useful);
@@ -736,10 +736,14 @@ pub fn emitProgram(self: *Build, output: *FrontEndOutput) !ProgramBytes {
             break :blk_u_29 self.options.aot;
 
 });
-            const writes_ir = (blk_u_30: {
-            break :blk_u_30 (aot_ptr.ir_output_path.items.len > 0);
-
-});
+            var writes_ir = false;
+            _ = &writes_ir;
+            {
+                if (aot_ptr.ir_output_path) |p| {
+                    _ = &p;
+                    writes_ir = (p.len_val > 0);
+                }
+            }
             if (writes_ir) {
                 _ = try fillFunctionSources(self.allocator, (&output.program), (&output.texts));
             }
@@ -747,14 +751,18 @@ pub fn emitProgram(self: *Build, output: *FrontEndOutput) !ProgramBytes {
     }
 
 pub fn writeProgramFile(self: *Build, bytes: *const ProgramBytes, engine_options: *const EngineOptions) bool {
-            const aot_ptr = (blk_u_31: {
-            break :blk_u_31 self.options.aot;
+            const aot_ptr = (blk_u_30: {
+            break :blk_u_30 self.options.aot;
 
 });
-            const path = (blk_u_32: {
-            break :blk_u_32 aot_ptr.ir_output_path.items;
-
-});
+            var path: []const u8 = "";
+            _ = &path;
+            {
+                if (aot_ptr.ir_output_path) |p| {
+                    _ = &p;
+                    path = p.asSlice();
+                }
+            }
             if ((path.len == 0)) {
                 return true;
             }
@@ -783,19 +791,19 @@ pub fn isStartFollowedByLoad(self: Build, witness: WitnessRef, texts: *const Sou
     }
 
 pub fn mayStartFromDisk(self: Build, witness: WitnessRef, texts: *const SourceTexts) bool {
-            const aot_ptr = (blk_u_33: {
-            break :blk_u_33 self.options.aot;
+            const aot_ptr = (blk_u_31: {
+            break :blk_u_31 self.options.aot;
 
 });
-            return ((blk_u_34: {
-            break :blk_u_34 aot_ptr.loads_code_from_disk;
+            return ((blk_u_32: {
+            break :blk_u_32 aot_ptr.loads_code_from_disk;
 
 }) and (!isWitnessAmong(witness, self.started_workers.named_at.items, texts)));
     }
 
 pub fn reportMissingLibraryModules(self: *Build, missing_indices: []const u32) !void {
-            if ((blk_u_35: {
-            break :blk_u_35 self.options.load.omits_builtin_modules;
+            if ((blk_u_33: {
+            break :blk_u_33 self.options.load.omits_builtin_modules;
 
 })) {
                 return;
@@ -811,8 +819,8 @@ pub fn failAt(self: *Build, stage: Stage) BuildFailed {
     }
 
 pub fn runFrontEnd(self: *Build) FrontEndOutput {
-            const aot_ptr = (blk_u_36: {
-            break :blk_u_36 self.options.aot;
+            const aot_ptr = (blk_u_34: {
+            break :blk_u_34 self.options.aot;
 
 });
             const stage_platform: stage_types.Platform = (switch (self.platform) {
@@ -820,30 +828,30 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
 .Windows => .Windows,
 .Linux => .Linux,
 });
-            const proj_root = (blk_u_37: {
-            break :blk_u_37 self.options.load.project_root.items;
+            const proj_root = (blk_u_35: {
+            break :blk_u_35 self.options.load.project_root.items;
 
 });
-            const root_dir = (blk_u_38: {
-            break :blk_u_38 self.options.paths.root_directory.items;
+            const root_dir = (blk_u_36: {
+            break :blk_u_36 self.options.paths.root_directory.items;
 
 });
-            const runs_tests = (blk_u_39: {
-            break :blk_u_39 self.options.load.runsTests();
+            const runs_tests = (blk_u_37: {
+            break :blk_u_37 self.options.load.runsTests();
 
 });
-            const runs_in_place = (blk_u_40: {
-            break :blk_u_40 aot_ptr.runs_in_place;
+            const runs_in_place = (blk_u_38: {
+            break :blk_u_38 aot_ptr.runs_in_place;
 
 });
-            const checks_only = (blk_u_41: {
-            break :blk_u_41 aot_ptr.checks_only;
+            const checks_only = (blk_u_39: {
+            break :blk_u_39 aot_ptr.checks_only;
 
 });
-            const explains = (blk_u_42: {
-            break :blk_u_42 aot_ptr.explain.toBits();
+            const explains = @as(u8, @truncate((blk_u_40: {
+            break :blk_u_40 aot_ptr.explain.bits_val;
 
-});
+})));
             var entry_paths = std.array_list.Managed([]const u8).init(self.allocator);
             _ = &entry_paths;
             defer {
@@ -869,8 +877,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             }
             var ep_i: usize = 0;
             _ = &ep_i;
-            const raw_entries = (blk_u_44: {
-            break :blk_u_44 self.options.entry_points.items;
+            const raw_entries = (blk_u_42: {
+            break :blk_u_42 self.options.entry_points.items;
 
 });
             while ((ep_i < raw_entries.len)) : (ep_i = (ep_i + 1)) {
@@ -881,8 +889,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                     _ = self.allocator.free(src_slice);
                 } }
             }
-            const raw_exts = (blk_u_45: {
-            break :blk_u_45 self.options.load.externals.packages.items;
+            const raw_exts = (blk_u_43: {
+            break :blk_u_43 self.options.load.externals.packages.items;
 
 });
             var ex_i: usize = 0;
@@ -945,36 +953,18 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 if (lower_metas.append(lower_stage.FileMeta{ .file = fid, .file_name = ep_path, .public_path = ep_path, .text = ep_src, .origin = .ProgramSource, .kind = .EsModule, .lowering_kind = (if ((ep_src.len > 0)) .Module else null), .is_data = false, .has_source_path = true, .is_plugin_module = false, .is_plugin_source = false, .is_found_by_computed_names_alone = false, .is_module_form = true, .is_placeholder = false, .is_unloadable = false, .matches_own_project_checks = true, .script_for_project = false, .ran_out_of_stack = false, .deepest_nesting = 0, .has_missing_class_symbol = false, .has_fold_errors = false, .first_fold_error = null, .mentions_resolve_filename = false, .makes_registries = false, .mentions_evaluator = false, .loads_unknown_modules = false, .hir_diagnostics = &.{}, .ident_bindings = &.{}, .import_sites = &.{}, .dead_exprs = &.{} })) |_| {} else |__ce_12| { _ = &__ce_12;  }
             }
             _ = self.clock.start(.Load);
-            const load_aot = load_stage.AotOptions{ .thread_count = (if (((blk_u_46: {
-            break :blk_u_46 aot_ptr.thread_count;
+            const load_aot = load_stage.AotOptions{ .thread_count = (if ((blk_u_44: {
+            break :blk_u_44 aot_ptr.thread_count;
 
-}) > 0)) (if (comptime @typeInfo(@TypeOf((blk_u_47: {
-            break :blk_u_47 aot_ptr.thread_count;
+})) |tc_val| (if ((tc_val > 0)) (if (comptime @typeInfo(@TypeOf(tc_val)) == .@"enum") cp_cast_int(usize, @intFromEnum(tc_val)) else if (comptime @typeInfo(@TypeOf(tc_val)) == .pointer and @typeInfo(@TypeOf(tc_val)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(tc_val)) else cp_cast_int(usize, tc_val)) else null) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = false, .loads_code_from_disk = (blk_u_45: {
+            break :blk_u_45 aot_ptr.loads_code_from_disk;
 
-}))) == .@"enum") cp_cast_int(usize, @intFromEnum((blk_u_47: {
-            break :blk_u_47 aot_ptr.thread_count;
-
-}))) else if (comptime @typeInfo(@TypeOf((blk_u_47: {
-            break :blk_u_47 aot_ptr.thread_count;
-
-}))) == .pointer and @typeInfo(@TypeOf((blk_u_47: {
-            break :blk_u_47 aot_ptr.thread_count;
-
-}))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((blk_u_47: {
-            break :blk_u_47 aot_ptr.thread_count;
-
-}))) else cp_cast_int(usize, (blk_u_47: {
-            break :blk_u_47 aot_ptr.thread_count;
-
-}))) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = false, .loads_code_from_disk = (blk_u_48: {
-            break :blk_u_48 aot_ptr.loads_code_from_disk;
-
-}), .admits_inspector = (blk_u_49: {
-            break :blk_u_49 aot_ptr.admits_inspector;
+}), .admits_inspector = (blk_u_46: {
+            break :blk_u_46 aot_ptr.admits_inspector;
 
 }), .explain = explains };
-            const load_opts = load_stage.LoadOptions{ .omits_builtin_modules = (blk_u_50: {
-            break :blk_u_50 self.options.load.omits_builtin_modules;
+            const load_opts = load_stage.LoadOptions{ .omits_builtin_modules = (blk_u_47: {
+            break :blk_u_47 self.options.load.omits_builtin_modules;
 
 }), .runs_tests_flag = runs_tests, .project_root = proj_root, .external_packages = ext_pkgs.items };
             const load_build_opts = load_stage.BuildOptions{ .aot = load_aot, .load = load_opts, .code = load_stage.CodeOptions.bun_run(root_dir), .entry_points = entry_paths.items, .root_directory = root_dir };
@@ -1009,13 +999,13 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             if (self.diagnostics.hasErrors()) {
                 return FrontEndOutput.init(self.allocator);
             }
-            _ = self.clock.start(.BindModules);
+            _ = self.clock.start(.Sema);
             const bind_output: bind_stage.CompiledOutput = (if (self.hands_code_over_beside_program) .WithRuntime else .ProgramFile);
-            const bind_opts = bind_stage.BuildOptions{ .runs_tests_flag = runs_tests, .runs_in_place = runs_in_place, .admits_inspector = (blk_u_51: {
-            break :blk_u_51 aot_ptr.admits_inspector;
+            const bind_opts = bind_stage.BuildOptions{ .runs_tests_flag = runs_tests, .runs_in_place = runs_in_place, .admits_inspector = (blk_u_48: {
+            break :blk_u_48 aot_ptr.admits_inspector;
 
-}), .isolates_code_from_disk = (blk_u_52: {
-            break :blk_u_52 aot_ptr.isolates_code_from_disk;
+}), .isolates_code_from_disk = (blk_u_49: {
+            break :blk_u_49 aot_ptr.isolates_code_from_disk;
 
 }), .counts_executions = false, .output = bind_output, .explain = explains, .project_root = proj_root, .root_directory = root_dir, .entry_point_count = entry_paths.items.len };
             var bind_provider = bind_stage.SourceProvider.init(self.allocator);
@@ -1039,22 +1029,27 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 return FrontEndOutput.init(self.allocator);
             }
             _ = self.clock.start(.Lower);
-            const lower_opts = lower_stage.BuildOptions{ .runs_tests = runs_tests, .react_compiler = .Disabled, .dependency_type_errors = .NotChecked, .type_errors_warn = false, .erases_types = true, .embeds_function_source = (blk_u_53: {
-            break :blk_u_53 (aot_ptr.ir_output_path.items.len > 0);
+            var embeds_fn_src = false;
+            _ = &embeds_fn_src;
+            {
+                if (aot_ptr.ir_output_path) |p| {
+                    _ = &p;
+                    embeds_fn_src = (p.len_val > 0);
+                }
+            }
+            const lower_opts = lower_stage.BuildOptions{ .runs_tests = runs_tests, .react_compiler = .Disabled, .dependency_type_errors = .NotChecked, .type_errors_warn = false, .erases_types = true, .embeds_function_source = embeds_fn_src, .reads_back_what_it_writes = (blk_u_50: {
+            break :blk_u_50 self.options.readsBackWhatItWrites();
 
-}), .reads_back_what_it_writes = (blk_u_54: {
-            break :blk_u_54 self.options.readsBackWhatItWrites();
+}), .minifies_identifiers = (blk_u_51: {
+            break :blk_u_51 self.options.minifies_identifiers;
 
-}), .minifies_identifiers = (blk_u_55: {
-            break :blk_u_55 self.options.minifies_identifiers;
+}), .minifies_whitespace = (blk_u_52: {
+            break :blk_u_52 self.options.minifies_whitespace;
 
-}), .minifies_whitespace = (blk_u_56: {
-            break :blk_u_56 self.options.minifies_whitespace;
+}), .hides_names = false, .obfuscates = false, .counts_executions = false, .lowers_small_files_in_parts = false, .explains_causes = (explains != 0), .has_explicit_thread_count = ((((blk_u_53: {
+            break :blk_u_53 aot_ptr.thread_count;
 
-}), .hides_names = false, .obfuscates = false, .counts_executions = false, .lowers_small_files_in_parts = false, .explains_causes = (explains != 0), .has_explicit_thread_count = ((blk_u_57: {
-            break :blk_u_57 aot_ptr.thread_count;
-
-}) > 0), .threads = self.threads, .logs_stages = false };
+})) orelse (0)) > 0), .threads = self.threads, .logs_stages = false };
             var lower_build = lower_stage.BuildStage.init(self.allocator, lower_opts);
             _ = &lower_build;
             var app_ctx = lower_stage.ProjectContext{ .project = .Application, .files = (if ((real_entry_count > 0)) lower_metas.items else &.{}), .compiled_files = stage_file_ids.items, .brings_declarations = false, .left_out_files = &.{}, .left_out_functions = &.{}, .holds_every_load_by_unknown_name = false, .trees_freed = false, .checker_freed = false, .noted_source_paths = false };
@@ -1073,9 +1068,9 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 if (self.unreached_runtime_files.append(urf)) |_| {} else |__ce_16| { _ = &__ce_16;  }
             }
             _ = self.clock.stop();
-            _ = self.clock.start(.LinkAndEmit);
-            const link_opts = link_stage.LinkBuildOptions{ .explain_mask = explains, .runs_tests = runs_tests, .runs_in_place = runs_in_place, .lists_modules = (blk_u_59: {
-            break :blk_u_59 self.options.lists_modules;
+            _ = self.clock.start(.Link);
+            const link_opts = link_stage.LinkBuildOptions{ .explain_mask = explains, .runs_tests = runs_tests, .runs_in_place = runs_in_place, .lists_modules = (blk_u_55: {
+            break :blk_u_55 self.options.lists_modules;
 
 }), .hands_code_over_beside_program = self.hands_code_over_beside_program, .stays_in_compiled_files = self.stays_in_compiled_files };
             var link_state = link_stage.LinkStageState.init(self.allocator, link_opts);
@@ -1100,8 +1095,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             const empty_added: [0]link_stage.AddedNameEntry = undefined;
             const empty_used: [0]link_stage.BuiltinId = undefined;
             const empty_fixed: [0]link_stage.BuiltinId = undefined;
-            const link_contents = link_stage.LinkLoadedContents{ .replaced_builtins = (blk_u_61: {
-            break :blk_u_61 self.options.load.replaced_builtins.items;
+            const link_contents = link_stage.LinkLoadedContents{ .replaced_builtins = (blk_u_57: {
+            break :blk_u_57 self.options.load.replaced_builtins.items;
 
 }), .fixed_builtins = empty_fixed[0..0], .any_file_may_become_main_module = load_host.may_any_file_become_main_flag, .method_that_hands_out_global_object_may_come_out = false, .gives_node_module_loader = false, .names_added_to_builtins = empty_added[0..0], .base_used_at_start = empty_used[0..0] };
             if (link_state.populate_program_metadata((&link_program), (&link_contents))) |_| {} else |__ce_20| { _ = &__ce_20;  }
@@ -1157,8 +1152,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 }
                 if (output.program.opened_names.append(OpenedNameEntry{ .holder_wire = on.holder.to_wire(), .name = on_name })) |_| {} else |__ce_27| { _ = &__ce_27;  }
             }
-            const ep_names = (blk_u_64: {
-            break :blk_u_64 self.options.paths.entry_point_names.items;
+            const ep_names = (blk_u_60: {
+            break :blk_u_60 self.options.paths.entry_point_names.items;
 
 });
             var idx: usize = 0;
@@ -1207,8 +1202,8 @@ pub fn fillFunctionSources(allocator: std.mem.Allocator, program: *Program, text
         {
             var index: usize = 0;
             _ = &index;
-            const __end_65 = program.modules.items.len;
-            while (index < __end_65) : (index += 1) {
+            const __end_61 = program.modules.items.len;
+            while (index < __end_61) : (index += 1) {
                 const len = texts.functionSourceLen(index);
                 if ((len > 0)) {
                     _ = program.modules.items[@as(usize, @intCast(index))].function_source.clearRetainingCapacity();
@@ -1253,8 +1248,8 @@ pub fn collectPathsOfModulesWithoutBodies(allocator: std.mem.Allocator, program:
         {
             var index: usize = 0;
             _ = &index;
-            const __end_68 = program.modules.items.len;
-            while (index < __end_68) : (index += 1) {
+            const __end_64 = program.modules.items.len;
+            while (index < __end_64) : (index += 1) {
                 if ((program.modules.items[@as(usize, @intCast(index))].body_fn == null)) {
                     var p = std.array_list.Managed(u8).init(allocator);
                     _ = &p;
@@ -1276,8 +1271,8 @@ pub fn describeMissingLibraryModules(allocator: std.mem.Allocator, missing_modul
         {
             var i: usize = 0;
             _ = &i;
-            const __end_69 = missing_module_indices.len;
-            while (i < __end_69) : (i += 1) {
+            const __end_65 = missing_module_indices.len;
+            while (i < __end_65) : (i += 1) {
                 if ((i > 0)) {
                     _ = try out.appendSlice(", ");
                 }
@@ -1371,6 +1366,20 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
             _ = try out.bytes.appendSlice(std.mem.sliceAsBytes(header_words.items));
             return (blk: { __out_moved = true; break :blk out; });
         }
+        if ((mod_count >= 2)) {
+            var all_lowered = true;
+            _ = &all_lowered;
+            for (output.program.modules.items) |m| {
+                _ = &m;
+                if ((m.lowered == null)) {
+                    all_lowered = false;
+                    break;
+                }
+            }
+            if (all_lowered) {
+                return encodeLoweredModules(allocator, output);
+            }
+        }
         var path_bytes_total: u64 = 0;
         _ = &path_bytes_total;
         for (output.program.modules.items) |m| {
@@ -1452,6 +1461,496 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
                 _ = @memcpy(out.bytes.items[write_byte_off..(write_byte_off + mp.len)], mp);
                 write_byte_off = (write_byte_off + mp.len);
             }
+        }
+        for (cp_iter_slice(emit_layout.ALL_PROGRAM_LISTS)) |list| {
+            _ = &list;
+            if ((list == .Bytes)) {
+                continue;
+            }
+            const w = sections.wordsOf(list);
+            if ((w.len > 0)) {
+                const sec_off = (if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes));
+                _ = wire_records.writeWordsLE(out.bytes.items, sec_off, w);
+            }
+        }
+        return (blk: { __out_moved = true; break :blk out; });
+}
+
+pub fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32) void {
+        const none = wire_records.NONE;
+        var pos: usize = 0;
+        _ = &pos;
+        while ((pos < code.len)) {
+            if (((pos + 6) > code.len)) {
+                return;
+            }
+            const param_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast(pos))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast(pos))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast(pos))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast(pos))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast(pos))])) else cp_cast_int(usize, code[@as(usize, @intCast(pos))]));
+            const inst_count = code[@as(usize, @intCast((pos + 1)))];
+            const has_handler = code[@as(usize, @intCast((pos + 4)))];
+            pos = (pos + 6);
+            if (((pos + param_count) > code.len)) {
+                return;
+            }
+            pos = (pos + param_count);
+            if ((has_handler != 0)) {
+                if (((pos + 3) > code.len)) {
+                    return;
+                }
+                const h_argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 1)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 1)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 1)))]));
+                if ((((pos + 3) + h_argc) > code.len)) {
+                    return;
+                }
+                pos = (pos + (3 + h_argc));
+            }
+            var ii: u32 = 0;
+            _ = &ii;
+            while ((ii < inst_count)) : (ii = (ii + 1)) {
+                if (((pos + 2) > code.len)) {
+                    return;
+                }
+                const op = code[@as(usize, @intCast(pos))];
+                switch (op) {
+wire_records.OPCODE_UNDEFINED, wire_records.OPCODE_NULL, wire_records.OPCODE_ABSENT, wire_records.OPCODE_NEW_DICTIONARY, wire_records.OPCODE_CATCH_VALUE, wire_records.OPCODE_LOOP_HINT => {
+pos = (pos + 2);
+},
+wire_records.OPCODE_BOOLEAN, wire_records.OPCODE_FINISH_OBJECT, wire_records.OPCODE_APPEND_HOLE, wire_records.OPCODE_NEGATE, wire_records.OPCODE_BIT_NOT, wire_records.OPCODE_LOGICAL_NOT, wire_records.OPCODE_TYPE_OF, wire_records.OPCODE_TO_STRING, wire_records.OPCODE_TO_THIS, wire_records.OPCODE_CATCH_EXCEPTION => {
+pos = (pos + 3);
+},
+wire_records.OPCODE_STRING => {
+if (((pos + 3) > code.len)) {
+                    return;
+                }
+                const sid = code[@as(usize, @intCast((pos + 2)))];
+                if (((sid != none) and ((if (comptime @typeInfo(@TypeOf(sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(sid)) else if (comptime @typeInfo(@TypeOf(sid)) == .pointer and @typeInfo(@TypeOf(sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sid)) else cp_cast_int(usize, sid)) < str_remap.len))) {
+                    code[cp_cast_int(usize, (pos + 2))] = str_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(sid)) else if (comptime @typeInfo(@TypeOf(sid)) == .pointer and @typeInfo(@TypeOf(sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sid)) else cp_cast_int(usize, sid))))];
+                }
+                pos = (pos + 3);
+},
+wire_records.OPCODE_INTEGER, wire_records.OPCODE_DOUBLE, wire_records.OPCODE_BUILTIN, wire_records.OPCODE_APPEND_ELEMENT, wire_records.OPCODE_APPEND_SPREAD, wire_records.OPCODE_ELEM_GET, wire_records.OPCODE_ELEM_HAS, wire_records.OPCODE_ADD, wire_records.OPCODE_SUB, wire_records.OPCODE_MUL, wire_records.OPCODE_DIV, wire_records.OPCODE_MOD, wire_records.OPCODE_POW, wire_records.OPCODE_BIT_AND, wire_records.OPCODE_BIT_OR, wire_records.OPCODE_BIT_XOR, wire_records.OPCODE_L_SHIFT, wire_records.OPCODE_R_SHIFT, wire_records.OPCODE_UR_SHIFT, wire_records.OPCODE_LESS, wire_records.OPCODE_LESS_EQ, wire_records.OPCODE_GREATER, wire_records.OPCODE_GREATER_EQ, wire_records.OPCODE_EQ, wire_records.OPCODE_STRICT_EQ, wire_records.OPCODE_INSTANCE_OF => {
+pos = (pos + 4);
+},
+wire_records.OPCODE_NEW_CLOSURE => {
+if (((pos + 4) > code.len)) {
+                    return;
+                }
+                if ((code[@as(usize, @intCast((pos + 2)))] != none)) {
+                    code[cp_cast_int(usize, (pos + 2))] = (code[@as(usize, @intCast((pos + 2)))] + fn_base);
+                }
+                pos = (pos + 4);
+},
+wire_records.OPCODE_NEW_REG_EXP => {
+if (((pos + 4) > code.len)) {
+                    return;
+                }
+                const sid = code[@as(usize, @intCast((pos + 2)))];
+                if (((sid != none) and ((if (comptime @typeInfo(@TypeOf(sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(sid)) else if (comptime @typeInfo(@TypeOf(sid)) == .pointer and @typeInfo(@TypeOf(sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sid)) else cp_cast_int(usize, sid)) < str_remap.len))) {
+                    code[cp_cast_int(usize, (pos + 2))] = str_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(sid)) else if (comptime @typeInfo(@TypeOf(sid)) == .pointer and @typeInfo(@TypeOf(sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sid)) else cp_cast_int(usize, sid))))];
+                }
+                pos = (pos + 4);
+},
+wire_records.OPCODE_ELEM_DELETE, wire_records.OPCODE_PROP_HAS => {
+pos = (pos + 5);
+},
+wire_records.OPCODE_PROP_GET => {
+if (((pos + 5) > code.len)) {
+                    return;
+                }
+                const pk = code[@as(usize, @intCast((pos + 4)))];
+                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
+                    code[cp_cast_int(usize, (pos + 4))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                }
+                pos = (pos + 5);
+},
+wire_records.OPCODE_PROP_DEFINE => {
+if (((pos + 5) > code.len)) {
+                    return;
+                }
+                const pk = code[@as(usize, @intCast((pos + 3)))];
+                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
+                    code[cp_cast_int(usize, (pos + 3))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                }
+                pos = (pos + 5);
+},
+wire_records.OPCODE_ELEM_SET, wire_records.OPCODE_ELEM_DEFINE => {
+pos = (pos + 6);
+},
+wire_records.OPCODE_PROP_DELETE => {
+if (((pos + 6) > code.len)) {
+                    return;
+                }
+                const pk = code[@as(usize, @intCast((pos + 4)))];
+                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
+                    code[cp_cast_int(usize, (pos + 4))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                }
+                pos = (pos + 6);
+},
+wire_records.OPCODE_PROP_SET => {
+if (((pos + 8) > code.len)) {
+                    return;
+                }
+                const pk = code[@as(usize, @intCast((pos + 4)))];
+                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
+                    code[cp_cast_int(usize, (pos + 4))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                }
+                pos = (pos + 8);
+},
+wire_records.OPCODE_NEW_ARRAY => {
+if (((pos + 5) > code.len)) {
+                    return;
+                }
+                const elem_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 4)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 4)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]));
+                if ((((pos + 5) + elem_count) > code.len)) {
+                    return;
+                }
+                pos = (pos + (5 + elem_count));
+},
+wire_records.OPCODE_COPY_DATA_PROPERTIES, wire_records.OPCODE_COPY_OBJECT => {
+if (((pos + 5) > code.len)) {
+                    return;
+                }
+                const ex_key_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 4)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 4)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]));
+                const ex_val_pos = ((pos + 5) + ex_key_count);
+                if (((ex_val_pos + 1) > code.len)) {
+                    return;
+                }
+                var ki: usize = 0;
+                _ = &ki;
+                while ((ki < ex_key_count)) : (ki = (ki + 1)) {
+                    const pk = code[@as(usize, @intCast(((pos + 5) + ki)))];
+                    if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
+                        code[cp_cast_int(usize, ((pos + 5) + ki))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                    }
+                }
+                const ex_val_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast(ex_val_pos))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast(ex_val_pos))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast(ex_val_pos))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast(ex_val_pos))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast(ex_val_pos))])) else cp_cast_int(usize, code[@as(usize, @intCast(ex_val_pos))]));
+                if ((((ex_val_pos + 1) + ex_val_count) > code.len)) {
+                    return;
+                }
+                pos = ((ex_val_pos + 1) + ex_val_count);
+},
+wire_records.OPCODE_CALL => {
+if (((pos + 6) > code.len)) {
+                    return;
+                }
+                const argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 5)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 5)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 5)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 5)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 5)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 5)))]));
+                const callee_key_pos = ((pos + 6) + argc);
+                if (((callee_key_pos + 5) > code.len)) {
+                    return;
+                }
+                const pk = code[@as(usize, @intCast(callee_key_pos))];
+                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
+                    code[cp_cast_int(usize, callee_key_pos)] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                }
+                pos = (callee_key_pos + 5);
+},
+wire_records.OPCODE_CONSTRUCT => {
+if (((pos + 5) > code.len)) {
+                    return;
+                }
+                const argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 4)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 4)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]));
+                if ((((pos + 6) + argc) > code.len)) {
+                    return;
+                }
+                pos = (pos + (6 + argc));
+},
+wire_records.OPCODE_CALL_DIRECT => {
+if (((pos + 4) > code.len)) {
+                    return;
+                }
+                if ((code[@as(usize, @intCast((pos + 2)))] != none)) {
+                    code[cp_cast_int(usize, (pos + 2))] = (code[@as(usize, @intCast((pos + 2)))] + fn_base);
+                }
+                const argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 3)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 3)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]));
+                if ((((pos + 4) + argc) > code.len)) {
+                    return;
+                }
+                pos = (pos + (4 + argc));
+},
+else => {
+return;
+},
+}
+            }
+            if (((pos + 4) > code.len)) {
+                return;
+            }
+            const term_kind = code[@as(usize, @intCast(pos))];
+            if ((term_kind == wire_records.TERMINATOR_JUMP)) {
+                if (((pos + 6) > code.len)) {
+                    return;
+                }
+                const argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 4)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 4)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]));
+                if ((((pos + 6) + argc) > code.len)) {
+                    return;
+                }
+                pos = (pos + (6 + argc));
+            } else {
+                if ((term_kind == wire_records.TERMINATOR_BRANCH)) {
+                    pos = (pos + 4);
+                    if (((pos + 3) > code.len)) {
+                        return;
+                    }
+                    const a0 = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 1)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 1)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 1)))]));
+                    if ((((pos + 3) + a0) > code.len)) {
+                        return;
+                    }
+                    pos = (pos + (3 + a0));
+                    if (((pos + 3) > code.len)) {
+                        return;
+                    }
+                    const a1 = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 1)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 1)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 1)))]));
+                    if ((((pos + 3) + a1) > code.len)) {
+                        return;
+                    }
+                    pos = (pos + (3 + a1));
+                } else {
+                    if (((term_kind == wire_records.TERMINATOR_THROW) or (term_kind == wire_records.TERMINATOR_RETURN))) {
+                        pos = (pos + 4);
+                    } else {
+                        return;
+                    }
+                }
+            }
+        }
+}
+
+pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEndOutput) !ProgramBytes {
+        const mod_count = output.program.modules.items.len;
+        var string_map = std.StringHashMap(u32).init(allocator);
+        _ = &string_map;
+        defer {
+        _ = string_map.deinit();
+        }
+        var pk_map = std.AutoHashMap(u64, u32).init(allocator);
+        _ = &pk_map;
+        defer {
+        _ = pk_map.deinit();
+        }
+        var dedup_bytes = std.array_list.Managed(u8).init(allocator);
+        _ = &dedup_bytes;
+        defer {
+        _ = dedup_bytes.deinit();
+        }
+        var dedup_strings = std.array_list.Managed([4]u32).init(allocator);
+        _ = &dedup_strings;
+        defer {
+        _ = dedup_strings.deinit();
+        }
+        var dedup_pks = std.array_list.Managed(u32).init(allocator);
+        _ = &dedup_pks;
+        defer {
+        _ = dedup_pks.deinit();
+        }
+        var str_remaps = try allocator.alloc([]u32, mod_count);
+        _ = &str_remaps;
+        var pk_remaps = try allocator.alloc([]u32, mod_count);
+        _ = &pk_remaps;
+        var remaps_inited: usize = 0;
+        _ = &remaps_inited;
+        defer {
+        {
+            var ri: usize = 0;
+            _ = &ri;
+            while ((ri < remaps_inited)) : (ri = (ri + 1)) {
+                _ = allocator.free(str_remaps[@as(usize, @intCast(ri))]);
+                _ = allocator.free(pk_remaps[@as(usize, @intCast(ri))]);
+            }
+            _ = allocator.free(str_remaps);
+            _ = allocator.free(pk_remaps);
+        }
+        }
+        var dt_count: usize = 0;
+        _ = &dt_count;
+        var fn_count: usize = 0;
+        _ = &fn_count;
+        var code_count: usize = 0;
+        _ = &code_count;
+        var mi_dedup: usize = 0;
+        _ = &mi_dedup;
+        while ((mi_dedup < mod_count)) : (mi_dedup = (mi_dedup + 1)) {
+            const lowered = (&output.program.modules.items[@as(usize, @intCast(mi_dedup))].lowered.?);
+            const s_len = lowered.strings.items.len;
+            const p_len = lowered.prop_keys.items.len;
+            var s_remap = try allocator.alloc(u32, s_len);
+            _ = &s_remap;
+            errdefer {
+            _ = allocator.free(s_remap);
+            }
+            var p_remap = try allocator.alloc(u32, p_len);
+            _ = &p_remap;
+            errdefer {
+            _ = allocator.free(p_remap);
+            }
+            var si: usize = 0;
+            _ = &si;
+            while ((si < s_len)) : (si = (si + 1)) {
+                const se = lowered.strings.items[@as(usize, @intCast(si))];
+                const s_off = (if (comptime @typeInfo(@TypeOf(se.offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(se.offset)) else if (comptime @typeInfo(@TypeOf(se.offset)) == .pointer and @typeInfo(@TypeOf(se.offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(se.offset)) else cp_cast_int(usize, se.offset));
+                const s_bytes_len = (if (comptime @typeInfo(@TypeOf(se.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(se.len)) else if (comptime @typeInfo(@TypeOf(se.len)) == .pointer and @typeInfo(@TypeOf(se.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(se.len)) else cp_cast_int(usize, se.len));
+                const s_slice = lowered.bytes.items[s_off..(s_off + s_bytes_len)];
+                if (string_map.get(s_slice)) |existing| {
+                    _ = &existing;
+                    s_remap[cp_cast_int(usize, si)] = existing;
+                } else {
+                    const new_sid = @as(u32, @intCast(dedup_strings.items.len));
+                    const new_off = @as(u32, @intCast(dedup_bytes.items.len));
+                    _ = try dedup_bytes.appendSlice(s_slice);
+                    const srec: [4]u32 = [4]u32{ new_off, se.len, se.name_class, se.builtin_name };
+                    _ = try dedup_strings.append(srec);
+                    _ = try string_map.put(s_slice, new_sid);
+                    s_remap[cp_cast_int(usize, si)] = new_sid;
+                }
+            }
+            var pi: usize = 0;
+            _ = &pi;
+            while ((pi < p_len)) : (pi = (pi + 1)) {
+                const local_sid = lowered.prop_keys.items[@as(usize, @intCast(pi))];
+                const g_sid = (if (((if (comptime @typeInfo(@TypeOf(local_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(local_sid)) else if (comptime @typeInfo(@TypeOf(local_sid)) == .pointer and @typeInfo(@TypeOf(local_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(local_sid)) else cp_cast_int(usize, local_sid)) < s_remap.len)) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(local_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(local_sid)) else if (comptime @typeInfo(@TypeOf(local_sid)) == .pointer and @typeInfo(@TypeOf(local_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(local_sid)) else cp_cast_int(usize, local_sid))))] else local_sid);
+                const name_class: u32 = (if (((if (comptime @typeInfo(@TypeOf(local_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(local_sid)) else if (comptime @typeInfo(@TypeOf(local_sid)) == .pointer and @typeInfo(@TypeOf(local_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(local_sid)) else cp_cast_int(usize, local_sid)) < s_len)) lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(local_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(local_sid)) else if (comptime @typeInfo(@TypeOf(local_sid)) == .pointer and @typeInfo(@TypeOf(local_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(local_sid)) else cp_cast_int(usize, local_sid))))].name_class else 0);
+                const pk_key: u64 = (cp_shl((if (comptime @typeInfo(@TypeOf(g_sid)) == .@"enum") cp_cast_int(u64, @intFromEnum(g_sid)) else if (comptime @typeInfo(@TypeOf(g_sid)) == .pointer and @typeInfo(@TypeOf(g_sid)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(g_sid)) else cp_cast_int(u64, g_sid)), 32) | (if (comptime @typeInfo(@TypeOf(name_class)) == .@"enum") cp_cast_int(u64, @intFromEnum(name_class)) else if (comptime @typeInfo(@TypeOf(name_class)) == .pointer and @typeInfo(@TypeOf(name_class)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(name_class)) else cp_cast_int(u64, name_class)));
+                if (pk_map.get(pk_key)) |existing_pk| {
+                    _ = &existing_pk;
+                    p_remap[cp_cast_int(usize, pi)] = existing_pk;
+                } else {
+                    const new_pk = @as(u32, @intCast(dedup_pks.items.len));
+                    _ = try dedup_pks.append(g_sid);
+                    _ = try pk_map.put(pk_key, new_pk);
+                    p_remap[cp_cast_int(usize, pi)] = new_pk;
+                }
+            }
+            str_remaps[cp_cast_int(usize, mi_dedup)] = s_remap;
+            pk_remaps[cp_cast_int(usize, mi_dedup)] = p_remap;
+            remaps_inited = (mi_dedup + 1);
+            dt_count = (dt_count + (if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.declared_type_count)) else if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .pointer and @typeInfo(@TypeOf(lowered.declared_type_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.declared_type_count)) else cp_cast_int(usize, lowered.declared_type_count)));
+            fn_count = (fn_count + (1 + lowered.functions.items.len));
+            code_count = (code_count + lowered.code.items.len);
+        }
+        const bytes_total = dedup_bytes.items.len;
+        const str_count = dedup_strings.items.len;
+        const pk_count = dedup_pks.items.len;
+        const entry_count: u64 = @as(u64, @intCast((if ((output.entry_points.items.len > 0)) @min(output.entry_points.items.len, mod_count) else 1)));
+        var totals: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+        _ = &totals;
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Bytes))] = @as(u64, @intCast(bytes_total));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Words))] = 2;
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Strings))] = @as(u64, @intCast(str_count));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.PropertyKeys))] = @as(u64, @intCast(pk_count));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Types))] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.ClassParts))] = 1;
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.DeclaredTypes))] = @as(u64, @intCast(dt_count));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Modules))] = @as(u64, @intCast(mod_count));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Functions))] = @as(u64, @intCast(fn_count));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Code))] = @as(u64, @intCast(code_count));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Entries))] = entry_count;
+        const plan = try emit_layout.planSections(totals);
+        const first_indices: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+        var sections = emit_tables.SectionWriter.init(allocator, first_indices);
+        _ = &sections;
+        defer {
+        _ = sections.__cp_deinit();
+        }
+        const base_words: [2]u32 = [2]u32{ 0, wire_records.TYPE_ANYTHING };
+        _ = try sections.pushRecords(.Words, base_words[0..2], 2);
+        _ = try wire_records.writeWellKnownTypes((&sections));
+        for (dedup_strings.items) |srec| {
+            _ = &srec;
+            _ = try sections.pushRecords(.Strings, srec[0..4], 1);
+        }
+        for (dedup_pks.items) |g_sid| {
+            _ = &g_sid;
+            const pk = wire_records.PropertyKeyRecord.text(g_sid);
+            _ = try sections.pushRecords(.PropertyKeys, pk.words[0..wire_records.PROPERTY_KEY_WORDS], 1);
+        }
+        const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
+        var fn_base: u32 = 0;
+        _ = &fn_base;
+        var code_base: u32 = 0;
+        _ = &code_base;
+        var mi: usize = 0;
+        _ = &mi;
+        while ((mi < mod_count)) : (mi = (mi + 1)) {
+            const lowered = (&output.program.modules.items[@as(usize, @intCast(mi))].lowered.?);
+            const mod_idx = @as(u32, @intCast(mi));
+            const s_remap = str_remaps[@as(usize, @intCast(mi))];
+            const p_remap = pk_remaps[@as(usize, @intCast(mi))];
+            var dti: u32 = 0;
+            _ = &dti;
+            while ((dti < lowered.declared_type_count)) : (dti = (dti + 1)) {
+                _ = try sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1);
+            }
+            const mod_str_id: u32 = (if ((s_remap.len > 0)) s_remap[0] else 0);
+            const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1);
+            _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
+            const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, code_base, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count);
+            _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
+            for (lowered.functions.items) |fdef| {
+                _ = &fdef;
+                const name_sid = (if (((fdef.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id))))] else (if ((fdef.name_str_id != wire_records.NONE)) fdef.name_str_id else wire_records.NONE));
+                const user_fn = wire_records.FunctionWireRecord.plain(name_sid, mod_idx, fdef.params_first, fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count);
+                _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
+            }
+            if ((lowered.code.items.len > 0)) {
+                var needs_reloc = (fn_base != 0);
+                _ = &needs_reloc;
+                if ((!needs_reloc)) {
+                    var si: usize = 0;
+                    _ = &si;
+                    while ((si < s_remap.len)) : (si = (si + 1)) {
+                        if ((s_remap[@as(usize, @intCast(si))] != @as(u32, @intCast(si)))) {
+                            needs_reloc = true;
+                            break;
+                        }
+                    }
+                }
+                if ((!needs_reloc)) {
+                    var pi: usize = 0;
+                    _ = &pi;
+                    while ((pi < p_remap.len)) : (pi = (pi + 1)) {
+                        if ((p_remap[@as(usize, @intCast(pi))] != @as(u32, @intCast(pi)))) {
+                            needs_reloc = true;
+                            break;
+                        }
+                    }
+                }
+                if ((!needs_reloc)) {
+                    _ = try sections.pushRecords(.Code, lowered.code.items, lowered.code.items.len);
+                } else {
+                    const mod_code = try allocator.alloc(u32, lowered.code.items.len);
+                    defer {
+                    _ = allocator.free(mod_code);
+                    }
+                    _ = @memcpy(mod_code, lowered.code.items);
+                    _ = relocateModuleCode(mod_code, s_remap, p_remap, fn_base);
+                    _ = try sections.pushRecords(.Code, mod_code, mod_code.len);
+                }
+            }
+            fn_base = (fn_base + @as(u32, @intCast((1 + lowered.functions.items.len))));
+            code_base = (code_base + @as(u32, @intCast(lowered.code.items.len)));
+        }
+        var ei: usize = 0;
+        _ = &ei;
+        const entry_count_usize = @as(usize, @intCast(entry_count));
+        while ((ei < entry_count_usize)) : (ei = (ei + 1)) {
+            const entry_rec = wire_records.EntryRecord.init(@as(u32, @intCast(ei)), 0, 0);
+            _ = try sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1);
+        }
+        var out = ProgramBytes.init(allocator);
+        _ = &out;
+        var __out_moved = false; _ = &__out_moved;
+        defer if (!__out_moved) { __out_moved = true; const __T = @TypeOf(out); if (@typeInfo(__T) == .optional) { if (out) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { out.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = out; _drop_val.__cp_deinit(); } };
+        _ = try out.bytes.resize((if (comptime @typeInfo(@TypeOf(plan.size_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.size_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.size_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.size_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.size_in_bytes)) else cp_cast_int(usize, plan.size_in_bytes)));
+        _ = @memset(out.bytes.items, 0);
+        var header_words = std.array_list.Managed(u32).init(allocator);
+        _ = &header_words;
+        defer {
+        _ = header_words.deinit();
+        }
+        _ = try header_words.ensureTotalCapacity(emit_layout.HEADER_WORDS);
+        const hdr = emit_layout.Header.init(plan);
+        _ = try hdr.appendTo((&header_words));
+        _ = wire_records.writeWordsLE(out.bytes.items, 0, header_words.items);
+        const write_byte_off = (if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) else cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes));
+        if ((bytes_total > 0)) {
+            _ = @memcpy(out.bytes.items[write_byte_off..(write_byte_off + bytes_total)], dedup_bytes.items);
         }
         for (cp_iter_slice(emit_layout.ALL_PROGRAM_LISTS)) |list| {
             _ = &list;
@@ -1606,25 +2105,25 @@ pub fn linkProgram(allocator: std.mem.Allocator, options: *const Options, log: *
         const prog = output.program;
         output.program = Program.init(allocator);
         _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
-        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_80: { __summary_moved = true; break :blk_mv_80 (blk: { __summary_moved = true; break :blk summary; }); }) } };
+        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_81: { __summary_moved = true; break :blk_mv_81 (blk: { __summary_moved = true; break :blk summary; }); }) } };
 }
 
 pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log) CompileOutcome {
         _ = &log;
-        const request = EngineRequest{ .options = (blk_u_81: {
-        break :blk_u_81 options.aot;
+        const request = EngineRequest{ .options = (blk_u_82: {
+        break :blk_u_82 options.aot;
 
-}), .identity = (blk_u_82: {
-        break :blk_u_82 options.executable_identity;
+}), .identity = (blk_u_83: {
+        break :blk_u_83 options.executable_identity;
 
-}), .image_form = (blk_u_83: {
-        break :blk_u_83 options.image_form;
+}), .image_form = (blk_u_84: {
+        break :blk_u_84 options.image_form;
 
-}), .thread_count = (blk_u_84: {
-        break :blk_u_84 options.threadCount();
+}), .thread_count = (blk_u_85: {
+        break :blk_u_85 options.threadCount();
 
-}), .lists_inlined_strings = (blk_u_85: {
-        break :blk_u_85 options.lists_modules;
+}), .lists_inlined_strings = (blk_u_86: {
+        break :blk_u_86 options.lists_modules;
 
 }) };
         var engine_options = (blk_catch_32: { break :blk_catch_32 ((EngineOptions.create(allocator, request)) catch |__ce_32| { _ = &__ce_32; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
@@ -1636,14 +2135,19 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__build_moved) { __build_moved = true; build.__cp_deinit(); } break :blk {}; });
         }
-        const aot_ptr = (blk_u_86: {
-        break :blk_u_86 options.aot;
+        const aot_ptr = (blk_u_87: {
+        break :blk_u_87 options.aot;
 
 });
-        build.hands_code_over_beside_program = (blk_u_87: {
-        break :blk_u_87 (aot_ptr.ir_output_path.items.len == 0);
-
-});
+        var hands_beside = true;
+        _ = &hands_beside;
+        {
+            if (aot_ptr.ir_output_path) |p| {
+                _ = &p;
+                hands_beside = (p.len_val == 0);
+            }
+        }
+        build.hands_code_over_beside_program = hands_beside;
         var output = build.runFrontEnd();
         _ = &output;
         var __output_moved = false; _ = &__output_moved;

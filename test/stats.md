@@ -1,6 +1,6 @@
 # CP-Bun 多版本测试进度账本（由 `test/stats.db` 自动生成）
 
-> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:39:13Z
+> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:45:42Z
 > 请勿手工编辑本文件；使用 `python3 scripts/stats_db.py run|record|report` 更新。
 
 ## 一、版本总览
@@ -148,6 +148,7 @@
 | `FAIL` | `test/cli/install/migration/yarn-berry.test.ts` | 0/117 |  |
 | `FAIL` | `test/cli/install/migration/yarn-lock-migration.test.ts` | 6/67 |  |
 | `FAIL` | `test/cli/install/nested-overrides.test.ts` | 74/244 |  |
+| `FAIL` | `test/cli/install/symlink-path-traversal.test.ts` | 21/72 |  |
 | `FAIL` | `test/cli/run/transpiler-cache.test.ts` | 27/10 |  |
 | `FAIL` | `test/cli/test/coverage.test.ts` | 0/0 |  |
 | `FAIL` | `test/cli/test/test-environment.test.ts` | 1/147 |  |
@@ -283,7 +284,7 @@
 | `FAIL` | `test/js/web/fetch/fetch-abort-stream-body.test.ts` | 84/15 |  |
 | `FAIL` | `test/js/web/fetch/fetch-args.test.ts` | 131/1 |  |
 | `FAIL` | `test/js/web/fetch/fetch-http3-syscall-fault.test.ts` | 0/2 |  |
-| `FAIL` | `test/js/web/fetch/fetch.stream.test.ts` | 132/5 |  |
+| `FAIL` | `test/js/web/fetch/fetch.stream.test.ts` | 133/4 |  |
 | `FAIL` | `test/js/web/fetch/fetch.tls.test.ts` | 52/16 |  |
 | `FAIL` | `test/js/web/fetch/fetch.tls.wildcard.test.ts` | 204/43 |  |
 | `FAIL` | `test/js/web/fetch/headers.test.ts` | 149/19 | SEGV 彻底消除 -> 143 pass / 25 fail, 2,189 expect( |
@@ -313,7 +314,6 @@
 | `TIMEOUT` | `test/cli/install/bun-pm-diff.test.ts` | 2/16 |  |
 | `TIMEOUT` | `test/cli/install/bun-workspaces.test.ts` | 91/130 |  |
 | `TIMEOUT` | `test/cli/install/npmrc.test.ts` | 229/207 |  |
-| `TIMEOUT` | `test/cli/install/symlink-path-traversal.test.ts` | 6/12 |  |
 | `TIMEOUT` | `test/cli/install/tarball-golden/bun-install-tarball-golden.test.ts` | 1/2 |  |
 | `TIMEOUT` | `test/cli/run/filter-workspace.test.ts` | 54/2 |  |
 | `TIMEOUT` | `test/cli/run/preload-test.test.js` | 8/5 |  |

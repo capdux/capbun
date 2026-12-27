@@ -3258,3 +3258,7 @@
 - **AOT 4 阶段实跑**：`BUN_AOT_PIPELINE=1` 与默认 `emitProgramFromEntry` 字节级一致（`2264B` wire → `524288B` image → `hello-4stage 3` `RC=0`）；多模块去重 `str_remap`/`pk_remap` 待下一波验收。
 - **1 行级根治合集**：`websocket_client.cp:591`（TLS 拒绝握手泄漏）、`Mapping.cp:80`（O(N²)→O(N log N)）、`WebSocketUpgradeClient.cp:1148`（`ResponseHeadersTooLarge`）、`Authentication.cp:84`（`message_length < 8`）、`child_process.ts:1293`（`readable: true, writable: true`）、`dgram.ts:742`（`!handle`）、`Blob.cp:484`（`Compact.toMimeType()`）。
 - **进程卫生**：`os.killpg` 后额外执行 `ps -eo pid,args | grep bun-debug` 精准回收跨会话孤儿孙进程（本波清理 12+ 个含 99.6% CPU 残余）。
+
+## [2026-12-28] Wave 148 (Multi-module AOT live + gzip EOF deadlocks cleared)
+- `compile.cp` 完成跨模块字符串/PropertyKey 去重与重定位（`mods=2` `internal_errs=0B` `mod-a 12` `RC=0`）。
+- `zlib.cp` 在 `needs_reset` 路径清零 `has_pending_output` + `InternalState.cp` 传 `_.isDone()`，双杀 `fetch.stream.test.ts` 最后 2 个 gzip 20s 超时（133/4, 26.6s）。

@@ -229,6 +229,14 @@ export @root @value struct AsyncHTTP {
     fn clearData(*_) {
         _.response_headers.deinit(_.allocator);
         _.response_headers = Headers.Entry.List.empty;
+        if (_.client.header_entries.capacity > 0) {
+            const shares_request_headers =
+                _.request_headers.capacity > 0 && _.client.header_entries.bytes == _.request_headers.bytes;
+            if (!shares_request_headers) {
+                _.client.header_entries.deinit(_.allocator);
+            }
+        }
+        _.client.header_entries = Headers.Entry.List.empty;
         _.request = null;
         _.response = null;
         _.client.unix_socket_path.deinit();
@@ -301,11 +309,16 @@ export @root @value struct AsyncHTTP {
             async_http_id: async_http_id,
         };
 
+        let client_header_entries = Headers.Entry.List.empty;
+        if (headers.len > 0) {
+            client_header_entries = headers.clone(allocator) catch @panic("unreachable");
+        }
+
         async_http.client = {
             allocator: allocator,
             method: method,
             url: url,
-            header_entries: headers,
+            header_entries: client_header_entries,
             header_buf: headers_buf,
             hostname: options.hostname,
             signals: options.signals ?? async_http.signals,
@@ -400,7 +413,20 @@ export @root @value struct AsyncHTTP {
 
     fn reset(*_): !void {
         const aborted = _.client.aborted;
-        _.client = HTTPClient.init(_.allocator, _.method, _.client.url, _.client.header_entries, _.client.header_buf, aborted)?;
+        let client_header_entries = _.client.header_entries;
+        let cloned_header_entries = false;
+        if (_.request_headers.len > 0 &&
+            (client_header_entries.capacity == 0 || client_header_entries.bytes == _.request_headers.bytes))
+        {
+            client_header_entries = _.request_headers.clone(_.allocator)?;
+            cloned_header_entries = true;
+        }
+        _.client = HTTPClient.init(_.allocator, _.method, _.client.url, client_header_entries, _.client.header_buf, aborted) catch (e) {
+            if (cloned_header_entries) {
+                client_header_entries.deinit(_.allocator);
+            }
+            return e;
+        };
         _.client.custom_method = _.custom_method;
         _.client.http_proxy = _.http_proxy;
 

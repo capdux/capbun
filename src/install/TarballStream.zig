@@ -967,7 +967,8 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
         if ((tarball.resolution.tag == .github)) {
             if ((client.resolved_github_dirname.len > 0)) {
                 _ = insert_tag: {
-                const gh_tag = (blk_catch_15: { break :blk_catch_15 ((bun.sys.openat(client.dest.?, ".bun-tag", ((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC), 420).unwrap()) catch |__ce_15| { _ = &__ce_15; break :insert_tag; }); });
+                const tag_flags = (((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC) | (if (comptime Environment.isWindows) 0 else bun.O.NOFOLLOW));
+                const gh_tag = (blk_catch_15: { break :blk_catch_15 ((bun.sys.openat(client.dest.?, ".bun-tag", tag_flags, 420).unwrap()) catch |__ce_15| { _ = &__ce_15; break :insert_tag; }); });
                 var _guard_gh_tag = CloseValGuard(@TypeOf(gh_tag)){ .val = gh_tag };
                 _ = &_guard_gh_tag;
                 var ___guard_gh_tag_moved = false; _ = &___guard_gh_tag_moved;

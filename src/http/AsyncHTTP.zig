@@ -236,6 +236,13 @@ pub fn enableResponseBodyStreaming(self: *AsyncHTTP) void {
 pub fn clearData(self: *AsyncHTTP) void {
         _ = self.response_headers.deinit(self.allocator);
         self.response_headers = Headers.Entry.List.empty;
+        if ((self.client.header_entries.capacity > 0)) {
+            const shares_request_headers = ((self.request_headers.capacity > 0) and (self.client.header_entries.bytes == self.request_headers.bytes));
+            if ((!shares_request_headers)) {
+                _ = self.client.header_entries.deinit(self.allocator);
+            }
+        }
+        self.client.header_entries = Headers.Entry.List.empty;
         self.request = null;
         self.response = null;
         _ = self.client.unix_socket_path.deinit();
@@ -268,7 +275,12 @@ pub fn init(allocator: std.mem.Allocator, method: HTTPClient.Method, url: bun.UR
         }
         var async_http = AsyncHTTP{ .allocator = allocator, .url = url, .method = method, .request_headers = headers, .request_header_buf = headers_buf, .request_body = .{ .bytes = request_body }, .response_buffer = response_buffer, .result_callback = callback, .http_proxy = options.http_proxy, .signals = ((options.signals) orelse (.{})), .async_http_id = async_http_id };
         _ = &async_http;
-        async_http.client = .{ .allocator = allocator, .method = method, .url = url, .header_entries = headers, .header_buf = headers_buf, .hostname = options.hostname, .signals = ((options.signals) orelse (async_http.signals)), .async_http_id = async_http.async_http_id, .http_proxy = async_http.http_proxy, .proxy_headers = options.proxy_headers, .redirect_type = redirect_type };
+        var client_header_entries = Headers.Entry.List.empty;
+        _ = &client_header_entries;
+        if ((headers.len > 0)) {
+            client_header_entries = (blk_catch_5: { break :blk_catch_5 ((headers.clone(allocator)) catch |__ce_5| { _ = &__ce_5; @panic("unreachable"); }); });
+        }
+        async_http.client = .{ .allocator = allocator, .method = method, .url = url, .header_entries = client_header_entries, .header_buf = headers_buf, .hostname = options.hostname, .signals = ((options.signals) orelse (async_http.signals)), .async_http_id = async_http.async_http_id, .http_proxy = async_http.http_proxy, .proxy_headers = options.proxy_headers, .redirect_type = redirect_type };
         if (options.unix_socket_path) |val| {
             _ = &val;
             _ = bun.assert((async_http.client.unix_socket_path.length() == 0));
@@ -349,7 +361,18 @@ pub fn initSync(allocator: std.mem.Allocator, method: HTTPClient.Method, url: bu
 
 pub fn reset(self: *AsyncHTTP) !void {
         const aborted = self.client.aborted;
-        self.client = try HTTPClient.init(self.allocator, self.method, self.client.url, self.client.header_entries, self.client.header_buf, aborted);
+        var client_header_entries = self.client.header_entries;
+        _ = &client_header_entries;
+        var cloned_header_entries = false;
+        _ = &cloned_header_entries;
+        if (((self.request_headers.len > 0) and ((client_header_entries.capacity == 0) or (client_header_entries.bytes == self.request_headers.bytes)))) {
+            client_header_entries = try self.request_headers.clone(self.allocator);
+            cloned_header_entries = true;
+        }
+        self.client = (blk_catch_6: { break :blk_catch_6 ((HTTPClient.init(self.allocator, self.method, self.client.url, client_header_entries, self.client.header_buf, aborted)) catch |e| { _ = &e; if (cloned_header_entries) {
+            _ = client_header_entries.deinit(self.allocator);
+        }
+        return e; }); });
         self.client.custom_method = self.custom_method;
         self.client.http_proxy = self.http_proxy;
         if (self.http_proxy) |proxy| {
@@ -394,7 +417,7 @@ pub fn sendSync(self: *AsyncHTTP) !bun.picohttp.Response {
         _ = self.schedule(bun.default_allocator, (&batch));
         _ = bun.http.http_thread.schedule(batch);
         while (true) {
-            const result = (blk_catch_5: { break :blk_catch_5 ((ctx.channel.readItem()) catch |__ce_5| { _ = &__ce_5; @panic("unreachable"); }); });
+            const result = (blk_catch_7: { break :blk_catch_7 ((ctx.channel.readItem()) catch |__ce_7| { _ = &__ce_7; @panic("unreachable"); }); });
             if (result.has_more) {
                 continue;
             }
@@ -506,7 +529,7 @@ pub fn basicAuthorization(allocator: std.mem.Allocator, url: *const bun.URL) ?[]
         var username_sfb = std.heap.stackFallback(4096, allocator);
         _ = &username_sfb;
         const username_alloc = username_sfb.get();
-        const username = (blk_catch_6: { break :blk_catch_6 ((PercentEncoding.decodeAlloc(username_alloc, url.username)) catch |error_val| { _ = &error_val; _ = bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode URL username: {}", .{ error_val });
+        const username = (blk_catch_8: { break :blk_catch_8 ((PercentEncoding.decodeAlloc(username_alloc, url.username)) catch |error_val| { _ = &error_val; _ = bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode URL username: {}", .{ error_val });
         return null; }); });
         var _username_guard = FreeGuard(u8){ .alloc = username_alloc, .slice = username };
         _ = &_username_guard;
@@ -515,20 +538,20 @@ pub fn basicAuthorization(allocator: std.mem.Allocator, url: *const bun.URL) ?[]
         var password_sfb = std.heap.stackFallback(4096, allocator);
         _ = &password_sfb;
         const password_alloc = password_sfb.get();
-        const password = (blk_catch_7: { break :blk_catch_7 ((PercentEncoding.decodeAlloc(password_alloc, url.password)) catch |error_val| { _ = &error_val; _ = bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode URL password: {}", .{ error_val });
+        const password = (blk_catch_9: { break :blk_catch_9 ((PercentEncoding.decodeAlloc(password_alloc, url.password)) catch |error_val| { _ = &error_val; _ = bun.Output.scoped(.AsyncHTTP, .visible)("failed to decode URL password: {}", .{ error_val });
         return null; }); });
         var _password_guard = FreeGuard(u8){ .alloc = password_alloc, .slice = password };
         _ = &_password_guard;
         var ___password_guard_moved = false; _ = &___password_guard_moved;
         defer if (!___password_guard_moved) { ___password_guard_moved = true; const __T = @TypeOf(_password_guard); if (@typeInfo(__T) == .optional) { if (_password_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _password_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _password_guard; _drop_val.__cp_deinit(); } };
-        const auth = (blk_catch_8: { break :blk_catch_8 ((std.fmt.allocPrint(allocator, "{s}:{s}", .{ username, password })) catch |__ce_8| { _ = &__ce_8; @panic("unreachable"); }); });
+        const auth = (blk_catch_10: { break :blk_catch_10 ((std.fmt.allocPrint(allocator, "{s}:{s}", .{ username, password })) catch |__ce_10| { _ = &__ce_10; @panic("unreachable"); }); });
         var _auth_guard = FreeGuard(u8){ .alloc = allocator, .slice = auth };
         _ = &_auth_guard;
         var ___auth_guard_moved = false; _ = &___auth_guard_moved;
         defer if (!___auth_guard_moved) { ___auth_guard_moved = true; const __T = @TypeOf(_auth_guard); if (@typeInfo(__T) == .optional) { if (_auth_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _auth_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _auth_guard; _drop_val.__cp_deinit(); } };
         const size = std.base64.standard.Encoder.calcSize(auth.len);
         var buf = (blk_u_3: {
-        break :blk_u_3 (blk_catch_9: { break :blk_catch_9 ((allocator.alloc(u8, (size + "Basic ".len))) catch |__ce_9| { _ = &__ce_9; @panic("unreachable"); }); });
+        break :blk_u_3 (blk_catch_11: { break :blk_catch_11 ((allocator.alloc(u8, (size + "Basic ".len))) catch |__ce_11| { _ = &__ce_11; @panic("unreachable"); }); });
 
 });
         _ = &buf;
@@ -546,5 +569,5 @@ pub fn sendSyncCallback(channel_holder: *SingleHTTPChannel, async_http: *AsyncHT
             real_ptr.* = async_http.*;
             real_ptr.response_buffer = async_http.response_buffer;
         }
-        if (channel_holder.channel.writeItem(result)) |_| {} else |__ce_10| { _ = &__ce_10; @panic("unreachable"); }
+        if (channel_holder.channel.writeItem(result)) |_| {} else |__ce_12| { _ = &__ce_12; @panic("unreachable"); }
 }

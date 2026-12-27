@@ -617,7 +617,7 @@ pub struct Build {
         const total = bytes.sizeWithExternalBodies();
         const useful = @max((total + PROGRAM_BYTES_PER_THREAD - 1) / PROGRAM_BYTES_PER_THREAD, 1);
         const aot_ptr = unsafe { _.options.aot };
-        if (unsafe { aot_ptr.thread_count } > 0) return _.threads;
+        if ((unsafe { aot_ptr.thread_count } ?? 0) > 0) return _.threads;
         return @min(_.threads, useful);
     }
 
@@ -651,7 +651,8 @@ pub struct Build {
             }
         }
         const aot_ptr = unsafe { _.options.aot };
-        const writes_ir = unsafe { aot_ptr.ir_output_path.items.len > 0 };
+        let writes_ir = false;
+        unsafe { if (p := aot_ptr.ir_output_path) { writes_ir = p.len_val > 0; } }
         if (writes_ir) {
             fillFunctionSources(_.allocator, &output.program, &output.texts)?;
         }
@@ -661,7 +662,8 @@ pub struct Build {
     /// Writes the emitted program bytes followed by the engine option record bytes.
     fn writeProgramFile(*_, bytes: *const ProgramBytes, engine_options: *const EngineOptions): bool {
         const aot_ptr = unsafe { _.options.aot };
-        const path = unsafe { aot_ptr.ir_output_path.items };
+        let path: []const u8 = "";
+        unsafe { if (p := aot_ptr.ir_output_path) { path = p.asSlice(); } }
         if (path.len == 0) return true;
         let record_bytes = engine_options.recordBytes(_.allocator) catch return false;
         defer record_bytes.deinit();
@@ -721,7 +723,7 @@ pub struct Build {
         const runs_tests = unsafe { _.options.load.runsTests() };
         const runs_in_place = unsafe { aot_ptr.runs_in_place };
         const checks_only = unsafe { aot_ptr.checks_only };
-        const explains = unsafe { aot_ptr.explain.toBits() };
+        const explains = @as(u8, @truncate(unsafe { aot_ptr.explain.bits_val }));
 
         let entry_paths = std.array_list.Managed([]const u8).init(_.allocator);
         defer entry_paths.deinit();
@@ -904,7 +906,7 @@ pub struct Build {
         // Stage 1: Load
         _.clock.start(.Load);
         const load_aot = load_stage.AotOptions{
-            thread_count: if (unsafe { aot_ptr.thread_count } > 0) usize(unsafe { aot_ptr.thread_count }) else null,
+            thread_count: if (tc_val := unsafe { aot_ptr.thread_count }) (if (tc_val > 0) usize(tc_val) else null) else null,
             runs_in_place: runs_in_place,
             runs_tests: runs_tests,
             checks_only: checks_only,
@@ -974,7 +976,7 @@ pub struct Build {
         if (_.diagnostics.hasErrors()) return FrontEndOutput.init(_.allocator);
 
         // Stage 2: Bind
-        _.clock.start(.BindModules);
+        _.clock.start(.Sema);
         const bind_output: bind_stage.CompiledOutput = if (_.hands_code_over_beside_program) .WithRuntime else .ProgramFile;
         const bind_opts = bind_stage.BuildOptions{
             runs_tests_flag: runs_tests,
@@ -1041,13 +1043,15 @@ pub struct Build {
 
         // Stage 3: Check & Lower
         _.clock.start(.Lower);
+        let embeds_fn_src = false;
+        unsafe { if (p := aot_ptr.ir_output_path) { embeds_fn_src = p.len_val > 0; } }
         const lower_opts = lower_stage.BuildOptions{
             runs_tests: runs_tests,
             react_compiler: .Disabled,
             dependency_type_errors: .NotChecked,
             type_errors_warn: false,
             erases_types: true,
-            embeds_function_source: unsafe { aot_ptr.ir_output_path.items.len > 0 },
+            embeds_function_source: embeds_fn_src,
             reads_back_what_it_writes: unsafe { _.options.readsBackWhatItWrites() },
             minifies_identifiers: unsafe { _.options.minifies_identifiers },
             minifies_whitespace: unsafe { _.options.minifies_whitespace },
@@ -1056,7 +1060,7 @@ pub struct Build {
             counts_executions: false,
             lowers_small_files_in_parts: false,
             explains_causes: explains != 0,
-            has_explicit_thread_count: unsafe { aot_ptr.thread_count } > 0,
+            has_explicit_thread_count: (unsafe { aot_ptr.thread_count } ?? 0) > 0,
             threads: _.threads,
             logs_stages: false,
         };
@@ -1102,7 +1106,7 @@ pub struct Build {
         _.clock.stop();
 
         // Stage 4: Link
-        _.clock.start(.LinkAndEmit);
+        _.clock.start(.Link);
         const link_opts = link_stage.LinkBuildOptions{
             explain_mask: explains,
             runs_tests: runs_tests,
@@ -1235,6 +1239,18 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
         out.bytes.appendSlice(std.mem.sliceAsBytes(header_words.items))?;
         return move out;
     }
+    if (mod_count >= 2) {
+        let all_lowered = true;
+        for (m of output.program.modules.items) {
+            if (m.lowered == null) {
+                all_lowered = false;
+                break;
+            }
+        }
+        if (all_lowered) {
+            return encodeLoweredModules(allocator, output);
+        }
+    }
 
     let path_bytes_total: u64 = 0;
     for (m of output.program.modules.items) {
@@ -1330,6 +1346,443 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
     }
 
     // Structured word sections
+    for (list of emit_layout.ALL_PROGRAM_LISTS) {
+        if (list == .Bytes) continue;
+        const w = sections.wordsOf(list);
+        if (w.len > 0) {
+            const sec_off = @as(usize, plan.sections[@intFromEnum(list)].offset_in_bytes);
+            wire_records.writeWordsLE(out.bytes.items, sec_off, w);
+        }
+    }
+    return move out;
+}
+
+fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32) {
+    const none = wire_records.NONE;
+    let pos: usize = 0;
+    while (pos < code.len) {
+        // BlockHead (6w): param_count, inst_count, role, subject, has_handler, frequency
+        if (pos + 6 > code.len) return;
+        const param_count = @as(usize, code[pos]);
+        const inst_count = code[pos + 1];
+        const has_handler = code[pos + 4];
+        pos += 6;
+        if (pos + param_count > code.len) return;
+        pos += param_count;
+        if (has_handler != 0) {
+            if (pos + 3 > code.len) return;
+            const h_argc = @as(usize, code[pos + 1]);
+            if (pos + 3 + h_argc > code.len) return;
+            pos += 3 + h_argc;
+        }
+        let ii: u32 = 0;
+        while (ii < inst_count) : (ii += 1) {
+            if (pos + 2 > code.len) return;
+            const op = code[pos];
+            switch (op) {
+                wire_records.OPCODE_UNDEFINED,
+                wire_records.OPCODE_NULL,
+                wire_records.OPCODE_ABSENT,
+                wire_records.OPCODE_NEW_DICTIONARY,
+                wire_records.OPCODE_CATCH_VALUE,
+                wire_records.OPCODE_LOOP_HINT,
+                => {
+                    pos += 2;
+                },
+                wire_records.OPCODE_BOOLEAN,
+                wire_records.OPCODE_FINISH_OBJECT,
+                wire_records.OPCODE_APPEND_HOLE,
+                wire_records.OPCODE_NEGATE,
+                wire_records.OPCODE_BIT_NOT,
+                wire_records.OPCODE_LOGICAL_NOT,
+                wire_records.OPCODE_TYPE_OF,
+                wire_records.OPCODE_TO_STRING,
+                wire_records.OPCODE_TO_THIS,
+                wire_records.OPCODE_CATCH_EXCEPTION,
+                => {
+                    pos += 3;
+                },
+                wire_records.OPCODE_STRING => {
+                    if (pos + 3 > code.len) return;
+                    const sid = code[pos + 2];
+                    if (sid != none && @as(usize, sid) < str_remap.len) code[pos + 2] = str_remap[@as(usize, sid)];
+                    pos += 3;
+                },
+                wire_records.OPCODE_INTEGER,
+                wire_records.OPCODE_DOUBLE,
+                wire_records.OPCODE_BUILTIN,
+                wire_records.OPCODE_APPEND_ELEMENT,
+                wire_records.OPCODE_APPEND_SPREAD,
+                wire_records.OPCODE_ELEM_GET,
+                wire_records.OPCODE_ELEM_HAS,
+                wire_records.OPCODE_ADD,
+                wire_records.OPCODE_SUB,
+                wire_records.OPCODE_MUL,
+                wire_records.OPCODE_DIV,
+                wire_records.OPCODE_MOD,
+                wire_records.OPCODE_POW,
+                wire_records.OPCODE_BIT_AND,
+                wire_records.OPCODE_BIT_OR,
+                wire_records.OPCODE_BIT_XOR,
+                wire_records.OPCODE_L_SHIFT,
+                wire_records.OPCODE_R_SHIFT,
+                wire_records.OPCODE_UR_SHIFT,
+                wire_records.OPCODE_LESS,
+                wire_records.OPCODE_LESS_EQ,
+                wire_records.OPCODE_GREATER,
+                wire_records.OPCODE_GREATER_EQ,
+                wire_records.OPCODE_EQ,
+                wire_records.OPCODE_STRICT_EQ,
+                wire_records.OPCODE_INSTANCE_OF,
+                => {
+                    pos += 4;
+                },
+                wire_records.OPCODE_NEW_CLOSURE => {
+                    if (pos + 4 > code.len) return;
+                    if (code[pos + 2] != none) code[pos + 2] += fn_base;
+                    pos += 4;
+                },
+                wire_records.OPCODE_NEW_REG_EXP => {
+                    if (pos + 4 > code.len) return;
+                    const sid = code[pos + 2];
+                    if (sid != none && @as(usize, sid) < str_remap.len) code[pos + 2] = str_remap[@as(usize, sid)];
+                    pos += 4;
+                },
+                wire_records.OPCODE_ELEM_DELETE, wire_records.OPCODE_PROP_HAS => {
+                    pos += 5;
+                },
+                wire_records.OPCODE_PROP_GET => {
+                    if (pos + 5 > code.len) return;
+                    const pk = code[pos + 4];
+                    if (pk != none && @as(usize, pk) < pk_remap.len) code[pos + 4] = pk_remap[@as(usize, pk)];
+                    pos += 5;
+                },
+                wire_records.OPCODE_PROP_DEFINE => {
+                    if (pos + 5 > code.len) return;
+                    const pk = code[pos + 3];
+                    if (pk != none && @as(usize, pk) < pk_remap.len) code[pos + 3] = pk_remap[@as(usize, pk)];
+                    pos += 5;
+                },
+                wire_records.OPCODE_ELEM_SET, wire_records.OPCODE_ELEM_DEFINE => {
+                    pos += 6;
+                },
+                wire_records.OPCODE_PROP_DELETE => {
+                    if (pos + 6 > code.len) return;
+                    const pk = code[pos + 4];
+                    if (pk != none && @as(usize, pk) < pk_remap.len) code[pos + 4] = pk_remap[@as(usize, pk)];
+                    pos += 6;
+                },
+                wire_records.OPCODE_PROP_SET => {
+                    if (pos + 8 > code.len) return;
+                    const pk = code[pos + 4];
+                    if (pk != none && @as(usize, pk) < pk_remap.len) code[pos + 4] = pk_remap[@as(usize, pk)];
+                    pos += 8;
+                },
+                wire_records.OPCODE_NEW_ARRAY => {
+                    if (pos + 5 > code.len) return;
+                    const elem_count = @as(usize, code[pos + 4]);
+                    if (pos + 5 + elem_count > code.len) return;
+                    pos += 5 + elem_count;
+                },
+                wire_records.OPCODE_COPY_DATA_PROPERTIES, wire_records.OPCODE_COPY_OBJECT => {
+                    if (pos + 5 > code.len) return;
+                    const ex_key_count = @as(usize, code[pos + 4]);
+                    const ex_val_pos = pos + 5 + ex_key_count;
+                    if (ex_val_pos + 1 > code.len) return;
+                    let ki: usize = 0;
+                    while (ki < ex_key_count) : (ki += 1) {
+                        const pk = code[pos + 5 + ki];
+                        if (pk != none && @as(usize, pk) < pk_remap.len) code[pos + 5 + ki] = pk_remap[@as(usize, pk)];
+                    }
+                    const ex_val_count = @as(usize, code[ex_val_pos]);
+                    if (ex_val_pos + 1 + ex_val_count > code.len) return;
+                    pos = ex_val_pos + 1 + ex_val_count;
+                },
+                wire_records.OPCODE_CALL => {
+                    if (pos + 6 > code.len) return;
+                    const argc = @as(usize, code[pos + 5]);
+                    const callee_key_pos = pos + 6 + argc;
+                    if (callee_key_pos + 5 > code.len) return;
+                    const pk = code[callee_key_pos];
+                    if (pk != none && @as(usize, pk) < pk_remap.len) code[callee_key_pos] = pk_remap[@as(usize, pk)];
+                    pos = callee_key_pos + 5;
+                },
+                wire_records.OPCODE_CONSTRUCT => {
+                    if (pos + 5 > code.len) return;
+                    const argc = @as(usize, code[pos + 4]);
+                    if (pos + 6 + argc > code.len) return;
+                    pos += 6 + argc;
+                },
+                wire_records.OPCODE_CALL_DIRECT => {
+                    if (pos + 4 > code.len) return;
+                    if (code[pos + 2] != none) code[pos + 2] += fn_base;
+                    const argc = @as(usize, code[pos + 3]);
+                    if (pos + 4 + argc > code.len) return;
+                    pos += 4 + argc;
+                },
+                else => {
+                    return;
+                },
+            }
+        }
+        // Terminator
+        if (pos + 4 > code.len) return;
+        const term_kind = code[pos];
+        if (term_kind == wire_records.TERMINATOR_JUMP) {
+            if (pos + 6 > code.len) return;
+            const argc = @as(usize, code[pos + 4]);
+            if (pos + 6 + argc > code.len) return;
+            pos += 6 + argc;
+        } else if (term_kind == wire_records.TERMINATOR_BRANCH) {
+            pos += 4;
+            if (pos + 3 > code.len) return;
+            const a0 = @as(usize, code[pos + 1]);
+            if (pos + 3 + a0 > code.len) return;
+            pos += 3 + a0;
+            if (pos + 3 > code.len) return;
+            const a1 = @as(usize, code[pos + 1]);
+            if (pos + 3 + a1 > code.len) return;
+            pos += 3 + a1;
+        } else if (term_kind == wire_records.TERMINATOR_THROW || term_kind == wire_records.TERMINATOR_RETURN) {
+            pos += 4;
+        } else {
+            return;
+        }
+    }
+}
+
+pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEndOutput): ProgramBytes! {
+    const mod_count = output.program.modules.items.len;
+    let string_map = std.StringHashMap(u32).init(allocator);
+    defer string_map.deinit();
+    let pk_map = std.AutoHashMap(u64, u32).init(allocator);
+    defer pk_map.deinit();
+
+    let dedup_bytes = std.array_list.Managed(u8).init(allocator);
+    defer dedup_bytes.deinit();
+    let dedup_strings = std.array_list.Managed([4]u32).init(allocator);
+    defer dedup_strings.deinit();
+    let dedup_pks = std.array_list.Managed(u32).init(allocator);
+    defer dedup_pks.deinit();
+
+    let str_remaps = allocator.alloc([]u32, mod_count)?;
+    let pk_remaps = allocator.alloc([]u32, mod_count)?;
+    let remaps_inited: usize = 0;
+    defer {
+        let ri: usize = 0;
+        while (ri < remaps_inited) : (ri += 1) {
+            allocator.free(str_remaps[ri]);
+            allocator.free(pk_remaps[ri]);
+        }
+        allocator.free(str_remaps);
+        allocator.free(pk_remaps);
+    }
+
+    let dt_count: usize = 0;
+    let fn_count: usize = 0;
+    let code_count: usize = 0;
+
+    let mi_dedup: usize = 0;
+    while (mi_dedup < mod_count) : (mi_dedup += 1) {
+        const lowered = &output.program.modules.items[mi_dedup].lowered.?;
+        const s_len = lowered.strings.items.len;
+        const p_len = lowered.prop_keys.items.len;
+        let s_remap = allocator.alloc(u32, s_len)?;
+        errdefer allocator.free(s_remap);
+        let p_remap = allocator.alloc(u32, p_len)?;
+        errdefer allocator.free(p_remap);
+
+        let si: usize = 0;
+        while (si < s_len) : (si += 1) {
+            const se = lowered.strings.items[si];
+            const s_off = @as(usize, se.offset);
+            const s_bytes_len = @as(usize, se.len);
+            const s_slice = lowered.bytes.items[s_off .. s_off + s_bytes_len];
+            if (existing := string_map.get(s_slice)) {
+                s_remap[si] = existing;
+            } else {
+                const new_sid = @as(u32, @intCast(dedup_strings.items.len));
+                const new_off = @as(u32, @intCast(dedup_bytes.items.len));
+                dedup_bytes.appendSlice(s_slice)?;
+                const srec: [4]u32 = [ new_off, se.len, se.name_class, se.builtin_name ];
+                dedup_strings.append(srec)?;
+                string_map.put(s_slice, new_sid)?;
+                s_remap[si] = new_sid;
+            }
+        }
+
+        let pi: usize = 0;
+        while (pi < p_len) : (pi += 1) {
+            const local_sid = lowered.prop_keys.items[pi];
+            const g_sid = if (@as(usize, local_sid) < s_remap.len) s_remap[@as(usize, local_sid)] else local_sid;
+            const name_class: u32 = if (@as(usize, local_sid) < s_len) lowered.strings.items[@as(usize, local_sid)].name_class else 0;
+            const pk_key: u64 = (@as(u64, g_sid) << 32) | @as(u64, name_class);
+            if (existing_pk := pk_map.get(pk_key)) {
+                p_remap[pi] = existing_pk;
+            } else {
+                const new_pk = @as(u32, @intCast(dedup_pks.items.len));
+                dedup_pks.append(g_sid)?;
+                pk_map.put(pk_key, new_pk)?;
+                p_remap[pi] = new_pk;
+            }
+        }
+
+        str_remaps[mi_dedup] = s_remap;
+        pk_remaps[mi_dedup] = p_remap;
+        remaps_inited = mi_dedup + 1;
+
+        dt_count += @as(usize, lowered.declared_type_count);
+        fn_count += 1 + lowered.functions.items.len;
+        code_count += lowered.code.items.len;
+    }
+
+    const bytes_total = dedup_bytes.items.len;
+    const str_count = dedup_strings.items.len;
+    const pk_count = dedup_pks.items.len;
+    const entry_count: u64 = @as(u64, @intCast(if (output.entry_points.items.len > 0) @min(output.entry_points.items.len, mod_count) else 1));
+
+    let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
+    totals[@intFromEnum(emit_layout.ProgramList.Bytes)] = @as(u64, @intCast(bytes_total));
+    totals[@intFromEnum(emit_layout.ProgramList.Words)] = 2;
+    totals[@intFromEnum(emit_layout.ProgramList.Strings)] = @as(u64, @intCast(str_count));
+    totals[@intFromEnum(emit_layout.ProgramList.PropertyKeys)] = @as(u64, @intCast(pk_count));
+    totals[@intFromEnum(emit_layout.ProgramList.Types)] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
+    totals[@intFromEnum(emit_layout.ProgramList.ClassParts)] = 1;
+    totals[@intFromEnum(emit_layout.ProgramList.DeclaredTypes)] = @as(u64, @intCast(dt_count));
+    totals[@intFromEnum(emit_layout.ProgramList.Modules)] = @as(u64, @intCast(mod_count));
+    totals[@intFromEnum(emit_layout.ProgramList.Functions)] = @as(u64, @intCast(fn_count));
+    totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(code_count));
+    totals[@intFromEnum(emit_layout.ProgramList.Entries)] = entry_count;
+
+    const plan = emit_layout.planSections(totals)?;
+    const first_indices: emit_layout.ListCounts = @splat(@as(u64, 0));
+    let sections = emit_tables.SectionWriter.init(allocator, first_indices);
+    defer sections.~init();
+
+    const base_words: [2]u32 = [ 0, wire_records.TYPE_ANYTHING ];
+    sections.pushRecords(.Words, base_words[0..2], 2)?;
+    wire_records.writeWellKnownTypes(*sections)?;
+
+    for (srec of dedup_strings.items) {
+        sections.pushRecords(.Strings, srec[0..4], 1)?;
+    }
+
+    for (g_sid of dedup_pks.items) {
+        const pk = wire_records.PropertyKeyRecord.text(g_sid);
+        sections.pushRecords(.PropertyKeys, pk.words[0..wire_records.PROPERTY_KEY_WORDS], 1)?;
+    }
+
+    const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
+    let fn_base: u32 = 0;
+    let code_base: u32 = 0;
+
+    let mi: usize = 0;
+    while (mi < mod_count) : (mi += 1) {
+        const lowered = &output.program.modules.items[mi].lowered.?;
+        const mod_idx = @as(u32, @intCast(mi));
+        const s_remap = str_remaps[mi];
+        const p_remap = pk_remaps[mi];
+
+        let dti: u32 = 0;
+        while (dti < lowered.declared_type_count) : (dti += 1) {
+            sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1)?;
+        }
+
+        const mod_str_id: u32 = if (s_remap.len > 0) s_remap[0] else 0;
+        const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1);
+        sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
+
+        const fn_rec = wire_records.FunctionWireRecord.moduleBody(
+            mod_idx,
+            0,
+            1,
+            code_base,
+            lowered.module_code_count,
+            lowered.module_block_count,
+            lowered.module_value_count,
+        );
+        sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
+
+        for (fdef of lowered.functions.items) {
+            const name_sid = if (fdef.name_str_id != wire_records.NONE && @as(usize, fdef.name_str_id) < s_remap.len)
+                s_remap[@as(usize, fdef.name_str_id)]
+            else if (fdef.name_str_id != wire_records.NONE)
+                fdef.name_str_id
+            else
+                wire_records.NONE;
+            const user_fn = wire_records.FunctionWireRecord.plain(
+                name_sid,
+                mod_idx,
+                fdef.params_first,
+                fdef.param_count,
+                0,
+                1,
+                fdef.code_start + code_base,
+                fdef.code_count,
+                fdef.block_count,
+                fdef.value_count,
+            );
+            sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
+        }
+
+        if (lowered.code.items.len > 0) {
+            let needs_reloc = fn_base != 0;
+            if (!needs_reloc) {
+                let si: usize = 0;
+                while (si < s_remap.len) : (si += 1) {
+                    if (s_remap[si] != @as(u32, @intCast(si))) {
+                        needs_reloc = true;
+                        break;
+                    }
+                }
+            }
+            if (!needs_reloc) {
+                let pi: usize = 0;
+                while (pi < p_remap.len) : (pi += 1) {
+                    if (p_remap[pi] != @as(u32, @intCast(pi))) {
+                        needs_reloc = true;
+                        break;
+                    }
+                }
+            }
+            if (!needs_reloc) {
+                sections.pushRecords(.Code, lowered.code.items, lowered.code.items.len)?;
+            } else {
+                const mod_code = allocator.alloc(u32, lowered.code.items.len)?;
+                defer allocator.free(mod_code);
+                @memcpy(mod_code, lowered.code.items);
+                relocateModuleCode(mod_code, s_remap, p_remap, fn_base);
+                sections.pushRecords(.Code, mod_code, mod_code.len)?;
+            }
+        }
+
+        fn_base += @as(u32, @intCast(1 + lowered.functions.items.len));
+        code_base += @as(u32, @intCast(lowered.code.items.len));
+    }
+
+    let ei: usize = 0;
+    const entry_count_usize = @as(usize, @intCast(entry_count));
+    while (ei < entry_count_usize) : (ei += 1) {
+        const entry_rec = wire_records.EntryRecord.init(@as(u32, @intCast(ei)), 0, 0);
+        sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1)?;
+    }
+
+    let out = ProgramBytes.init(allocator);
+    out.bytes.resize(@as(usize, plan.size_in_bytes))?;
+    @memset(out.bytes.items, 0);
+
+    let header_words = std.array_list.Managed(u32).init(allocator);
+    defer header_words.deinit();
+    header_words.ensureTotalCapacity(emit_layout.HEADER_WORDS)?;
+    const hdr = emit_layout.Header.init(plan);
+    hdr.appendTo(*header_words)?;
+    wire_records.writeWordsLE(out.bytes.items, 0, header_words.items);
+
+    const write_byte_off = @as(usize, plan.sections[@intFromEnum(emit_layout.ProgramList.Bytes)].offset_in_bytes);
+    if (bytes_total > 0) {
+        @memcpy(out.bytes.items[write_byte_off .. write_byte_off + bytes_total], dedup_bytes.items);
+    }
+
     for (list of emit_layout.ALL_PROGRAM_LISTS) {
         if (list == .Bytes) continue;
         const w = sections.wordsOf(list);
@@ -1516,7 +1969,9 @@ pub fn compile(
     let build = Build.init(allocator, options, engine_options.limitValues());
     defer build.~init();
     const aot_ptr = unsafe { options.aot };
-    build.hands_code_over_beside_program = unsafe { aot_ptr.ir_output_path.items.len == 0 };
+    let hands_beside = true;
+    unsafe { if (p := aot_ptr.ir_output_path) { hands_beside = p.len_val == 0; } }
+    build.hands_code_over_beside_program = hands_beside;
 
     let output = build.runFrontEnd();
     if (stage := build.stopIfErrors(.Load)) {

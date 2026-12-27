@@ -898,10 +898,11 @@ static fn populateResult(client: *TarballStream, task: *Task) {
 
     if (tarball.resolution.tag == .github) {
         if (client.resolved_github_dirname.len > 0) insert_tag: {
+            const tag_flags = bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC | (if (comptime Environment.isWindows) 0 else bun.O.NOFOLLOW);
             const gh_tag = bun.sys.openat(
                 client.dest.?,
                 ".bun-tag",
-                bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC,
+                tag_flags,
                 0o644,
             ).unwrap() catch break :insert_tag;
             const _guard_gh_tag = CloseValGuard<@TypeOf(gh_tag)>{ val: gh_tag };
