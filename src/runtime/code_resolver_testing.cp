@@ -1340,6 +1340,7 @@ fn collectTypeImportSpecifiers(arena: Allocator, src: []const u8): !std.array_li
             }
             // Case 3: import ... from "spec"
             let scan = j;
+            let matched_from = false;
             while (scan < src.len && src[scan] != ';' && src[scan] != '\n') {
                 if (scan > j && !isIdentChar(src[scan - 1]) && std.mem.startsWith(u8, src[scan..], "from") &&
                     (scan + 4 >= src.len || !isIdentChar(src[scan + 4])))
@@ -1348,13 +1349,13 @@ fn collectTypeImportSpecifiers(arena: Allocator, src: []const u8): !std.array_li
                     if (lit := readQuotedString(src, k, &next_pos)) {
                         out.append(TypeImportSpec{ specifier: lit, is_require: false })?;
                         i = next_pos;
-                        scan = src.len;
+                        matched_from = true;
                         break;
                     }
                 }
                 scan += 1;
             }
-            if (scan == src.len) continue;
+            if (matched_from) continue;
             i += 6;
             continue;
         }
@@ -1362,6 +1363,7 @@ fn collectTypeImportSpecifiers(arena: Allocator, src: []const u8): !std.array_li
         if (prev_ok && std.mem.startsWith(u8, src[i..], "export") && (i + 6 >= src.len || !isIdentChar(src[i + 6]))) {
             let scan = skipWsAndComments(src, i + 6);
             let next_pos: usize = 0;
+            let matched_from = false;
             while (scan < src.len && src[scan] != ';' && src[scan] != '\n') {
                 if (scan > i + 6 && !isIdentChar(src[scan - 1]) && std.mem.startsWith(u8, src[scan..], "from") &&
                     (scan + 4 >= src.len || !isIdentChar(src[scan + 4])))
@@ -1370,35 +1372,66 @@ fn collectTypeImportSpecifiers(arena: Allocator, src: []const u8): !std.array_li
                     if (lit := readQuotedString(src, k, &next_pos)) {
                         out.append(TypeImportSpec{ specifier: lit, is_require: false })?;
                         i = next_pos;
-                        scan = src.len;
+                        matched_from = true;
                         break;
                     }
                 }
                 scan += 1;
             }
-            if (scan == src.len) continue;
+            if (matched_from) continue;
             i += 6;
-            continue;
-        }
-
-        if (prev_ok && std.mem.startsWith(u8, src[i..], "require") && (i + 7 >= src.len || !isIdentChar(src[i + 7]))) {
-            const j = skipWsAndComments(src, i + 7);
-            if (j < src.len && src[j] == '(') {
-                const k = skipWsAndComments(src, j + 1);
-                let next_pos: usize = 0;
-                if (lit := readQuotedString(src, k, &next_pos)) {
-                    out.append(TypeImportSpec{ specifier: lit, is_require: true })?;
-                    i = next_pos;
-                    continue;
-                }
-            }
-            i += 7;
             continue;
         }
 
         i += 1;
     }
     return out;
+}
+
+fn isJsxImportRecordUsed(parsed_ast: *const ast.Ast, rec_idx: u32): bool {
+    const parts = parsed_ast.parts.slice();
+    const symbols = parsed_ast.symbols.slice();
+    let found_part = false;
+    for (part of parts) {
+        if (part.tag != .jsx_import) continue;
+        let matches_rec = false;
+        for (ri of part.import_record_indices.slice()) {
+            if (ri == rec_idx) {
+                matches_rec = true;
+                break;
+            }
+        }
+        if (!matches_rec) continue;
+        found_part = true;
+        for (sym_ref of part.declared_symbols.refs()) {
+            const sym_idx = sym_ref.innerIndex();
+            if (sym_idx < symbols.len && symbols[sym_idx].use_count_estimate > 0) {
+                return true;
+            }
+        }
+    }
+    return !found_part;
+}
+
+fn dedupeSiblingDeclaration(ctx: *CodeGraphCtx, js_path: []const u8, sib: []const u8): []const u8 {
+    const js_dir = std.fs.path.dirname(js_path) ?? return sib;
+    const pj_path = findNearestPackageJson(ctx.arena, js_dir) ?? return sib;
+    const pkg_dir = std.fs.path.dirname(pj_path) ?? return sib;
+    const contents = std.fs.cwd().readFileAlloc(ctx.arena, pj_path, 4 * 1024 * 1024) catch return sib;
+    const parsed = std.json.parseFromSlice(std.json.Value, ctx.arena, contents, .{ .ignore_unknown_fields = true }) catch return sib;
+    if (parsed.value != .object) return sib;
+    const obj = parsed.value.object;
+    let pkg_name: []const u8 = "";
+    let pkg_version: []const u8 = "";
+    if (n := obj.get("name")) {
+        if (n == .string) pkg_name = n.string;
+    }
+    if (v := obj.get("version")) {
+        if (v == .string) pkg_version = v.string;
+    }
+    if (pkg_name.len == 0 || pkg_version.len == 0) return sib;
+    const rel_sub = if (std.mem.startsWith(u8, sib, pkg_dir)) sib[pkg_dir.len..] else sib;
+    return ctx.dedupePkgCopy(pkg_name, pkg_version, rel_sub, sib) catch sib;
 }
 
 fn configureJsxForFile(ctx: *CodeGraphCtx, file_dir: []const u8, loader: bun.options.Loader): bun.options.JSX.Pragma {
@@ -1638,6 +1671,27 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
             }
         }
     }
+    if (ctx.root_tsconfig == null && entry_points.items.len > 0) {
+        let cur = std.fs.path.dirname(entry_points.items[0]) ?? working_dir;
+        while (true) {
+            const cand_parts: [2][]const u8 = [ cur, "tsconfig.json" ];
+            const cand_path = std.fs.path.join(arena, cand_parts[0..2]) catch break;
+            if (isExistingFile(cand_path)) {
+                if (parsed_tc := parseTsConfigFile(arena, cand_path)) {
+                    if (parsed_tc.valid) {
+                        ctx.default_allow_js = parsed_tc.allow_js;
+                        ctx.root_tsconfig = parsed_tc;
+                    }
+                }
+                break;
+            }
+            if (std.mem.eql(u8, cur, working_dir)) break;
+            const parent = std.fs.path.dirname(cur) ?? break;
+            if (std.mem.eql(u8, parent, cur)) break;
+            if (working_dir.len > 0 && !std.mem.startsWith(u8, parent, working_dir)) break;
+            cur = parent;
+        }
+    }
 
     // Enqueue root tsconfig project files (types program only; not compiled unless reached by code edges)
     if (root_tc := ctx.root_tsconfig) {
@@ -1692,6 +1746,7 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
             }
 
             let log = logger.Log.init(arena);
+            log.level = .debug;
             const parser_opt = js_parser.Parser.init(opts, &log, &source, define, arena) catch null;
             if (parser_init := parser_opt) {
                 let parser_val = parser_init;
@@ -1701,11 +1756,14 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                         const records = parse_res.ast.import_records.slice();
 
                         // Pass 1: auto-imported JSX runtime records first (range.len == 0)
-                        for (rec of records) {
+                        let rec_i: usize = 0;
+                        while (rec_i < records.len) : (rec_i += 1) {
+                            const rec = records[rec_i];
                             if (rec.flags.is_internal || rec.flags.is_unused) continue;
                             if (rec.range.len != 0) continue;
                             const spec = rec.path.text;
                             if (!hasSuffix(spec, "/jsx-dev-runtime") && !hasSuffix(spec, "/jsx-runtime")) continue;
+                            if (!isJsxImportRecordUsed(&parse_res.ast, @as(u32, @intCast(rec_i)))) continue;
                             const answer = resolveSiteAnswer(
                                 &ctx,
                                 file_dir,
@@ -1761,9 +1819,10 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                         // Pass 3: live computed dynamic imports (flagged in log)
                         for (msg of log.msgs.items) {
                             if (std.mem.indexOf(u8, msg.data.text, "argument is not a string literal") != null) {
+                                const computed_kind: []const u8 = if (std.mem.indexOf(u8, msg.data.text, "\"require") != null) "require" else "import";
                                 node.sites.append(SiteEntry{
                                     specifier: null,
-                                    kind: "import",
+                                    kind: computed_kind,
                                     answer: "computed",
                                     external_kind: null,
                                 }) catch return global.throwOutOfMemory();
@@ -1782,14 +1841,15 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
             node.type_parsed = true;
             if (node.is_library) continue;
 
-            // Inferred JS file inside node_modules: link sibling .d.ts if present
+            // Inferred JS file inside node_modules: link sibling .d.ts if present (deduping identical pkg copies)
             if (std.mem.eql(u8, node.role, "Inferred")) {
                 if (std.mem.indexOf(u8, node.path, "/node_modules/") != null) {
                     if (sib := siblingDeclarationForJs(arena, node.path)) {
-                        if (!containsSlice(node.type_edges.items, sib)) {
-                            node.type_edges.append(sib) catch return global.throwOutOfMemory();
+                        const deduped_sib = dedupeSiblingDeclaration(&ctx, node.path, sib);
+                        if (!containsSlice(node.type_edges.items, deduped_sib)) {
+                            node.type_edges.append(deduped_sib) catch return global.throwOutOfMemory();
                         }
-                        * = ctx.enqueueType(sib, false) catch return global.throwOutOfMemory();
+                        * = ctx.enqueueType(deduped_sib, false) catch return global.throwOutOfMemory();
                     }
                 }
                 continue;

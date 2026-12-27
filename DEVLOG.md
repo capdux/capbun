@@ -3201,3 +3201,6 @@
 
 ## Wave 136 — `test/aot/` Harvest Batch 7 (+19 PASS, `PASS = 2,097`)
 - Sequential 60-file `<6KB` `test/aot/` probe yielded 19 real PASSes (`PASS = 2,097 / 4,833` = 43.39%, `FROZEN_WEBKIT = 1,751`, 86 total `test/aot/` PASSes harvested, 0 crashes).
+
+## Wave 137 — `test/aot/loader/` 6/6 Full PASS (`PASS = 2,103` / 43.51%)
+- All 6 remaining `describeCodeGraph` `test/aot/loader/` suites flipped to 100% PASS in 27s total (`109/109` assertions green), pushing `PASS` past **2,100** to **`2,103 / 4,833` (43.51%)** and `FROZEN_WEBKIT` down to **`1,745`** (92 total `test/aot/` PASSes harvested).

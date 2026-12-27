@@ -34,6 +34,7 @@ fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -1561,6 +1562,8 @@ pub fn collectTypeImportSpecifiers(arena: Allocator, src: []const u8) !std.array
                 }
                 var scan = j;
                 _ = &scan;
+                var matched_from = false;
+                _ = &matched_from;
                 while ((((scan < src.len) and (src[@as(usize, @intCast(scan))] != 59)) and (src[@as(usize, @intCast(scan))] != 10))) {
                     if (((((scan > j) and (!isIdentChar(src[@as(usize, @intCast((scan - 1)))]))) and std.mem.startsWith(u8, src[scan..], "from")) and (((scan + 4) >= src.len) or (!isIdentChar(src[@as(usize, @intCast((scan + 4)))]))))) {
                         const k = skipWsAndComments(src, (scan + 4));
@@ -1568,13 +1571,13 @@ pub fn collectTypeImportSpecifiers(arena: Allocator, src: []const u8) !std.array
                             _ = &lit;
                             _ = try out.append(TypeImportSpec{ .specifier = lit, .is_require = false });
                             i = next_pos;
-                            scan = src.len;
+                            matched_from = true;
                             break;
                         }
                     }
                     scan = (scan + 1);
                 }
-                if ((scan == src.len)) {
+                if (matched_from) {
                     continue;
                 }
                 i = (i + 6);
@@ -1585,6 +1588,8 @@ pub fn collectTypeImportSpecifiers(arena: Allocator, src: []const u8) !std.array
                 _ = &scan;
                 var next_pos: usize = 0;
                 _ = &next_pos;
+                var matched_from = false;
+                _ = &matched_from;
                 while ((((scan < src.len) and (src[@as(usize, @intCast(scan))] != 59)) and (src[@as(usize, @intCast(scan))] != 10))) {
                     if (((((scan > (i + 6)) and (!isIdentChar(src[@as(usize, @intCast((scan - 1)))]))) and std.mem.startsWith(u8, src[scan..], "from")) and (((scan + 4) >= src.len) or (!isIdentChar(src[@as(usize, @intCast((scan + 4)))]))))) {
                         const k = skipWsAndComments(src, (scan + 4));
@@ -1592,37 +1597,88 @@ pub fn collectTypeImportSpecifiers(arena: Allocator, src: []const u8) !std.array
                             _ = &lit;
                             _ = try out.append(TypeImportSpec{ .specifier = lit, .is_require = false });
                             i = next_pos;
-                            scan = src.len;
+                            matched_from = true;
                             break;
                         }
                     }
                     scan = (scan + 1);
                 }
-                if ((scan == src.len)) {
+                if (matched_from) {
                     continue;
                 }
                 i = (i + 6);
                 continue;
             }
-            if (((prev_ok and std.mem.startsWith(u8, src[i..], "require")) and (((i + 7) >= src.len) or (!isIdentChar(src[@as(usize, @intCast((i + 7)))]))))) {
-                const j = skipWsAndComments(src, (i + 7));
-                if (((j < src.len) and (src[@as(usize, @intCast(j))] == 40))) {
-                    const k = skipWsAndComments(src, (j + 1));
-                    var next_pos: usize = 0;
-                    _ = &next_pos;
-                    if (readQuotedString(src, k, (&next_pos))) |lit| {
-                        _ = &lit;
-                        _ = try out.append(TypeImportSpec{ .specifier = lit, .is_require = true });
-                        i = next_pos;
-                        continue;
-                    }
-                }
-                i = (i + 7);
-                continue;
-            }
             i = (i + 1);
         }
         return out;
+}
+
+pub fn isJsxImportRecordUsed(parsed_ast: *const ast.Ast, rec_idx: u32) bool {
+        const parts = parsed_ast.parts.slice();
+        const symbols = parsed_ast.symbols.slice();
+        var found_part = false;
+        _ = &found_part;
+        for (cp_iter_slice(parts)) |part| {
+            _ = &part;
+            if ((part.tag != .jsx_import)) {
+                continue;
+            }
+            var matches_rec = false;
+            _ = &matches_rec;
+            for (cp_iter_slice(part.import_record_indices.slice())) |ri| {
+                _ = &ri;
+                if ((ri == rec_idx)) {
+                    matches_rec = true;
+                    break;
+                }
+            }
+            if ((!matches_rec)) {
+                continue;
+            }
+            found_part = true;
+            for (cp_iter_slice(part.declared_symbols.refs())) |sym_ref| {
+                _ = &sym_ref;
+                const sym_idx = sym_ref.innerIndex();
+                if (((sym_idx < symbols.len) and (symbols[@as(usize, @intCast(sym_idx))].use_count_estimate > 0))) {
+                    return true;
+                }
+            }
+        }
+        return (!found_part);
+}
+
+pub fn dedupeSiblingDeclaration(ctx: *CodeGraphCtx, js_path: []const u8, sib: []const u8) []const u8 {
+        const js_dir = ((std.fs.path.dirname(js_path)) orelse { return sib; });
+        const pj_path = ((findNearestPackageJson(ctx.arena, js_dir)) orelse { return sib; });
+        const pkg_dir = ((std.fs.path.dirname(pj_path)) orelse { return sib; });
+        const contents = (blk_catch_115: { break :blk_catch_115 ((std.fs.cwd().readFileAlloc(ctx.arena, pj_path, ((4 * 1024) * 1024))) catch |__ce_115| { _ = &__ce_115; return sib; }); });
+        const parsed = (blk_catch_116: { break :blk_catch_116 ((std.json.parseFromSlice(std.json.Value, ctx.arena, contents, .{ .ignore_unknown_fields = true })) catch |__ce_116| { _ = &__ce_116; return sib; }); });
+        if (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value) != .object)) {
+            return sib;
+        }
+        const obj = (if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value).object;
+        var pkg_name: []const u8 = "";
+        _ = &pkg_name;
+        var pkg_version: []const u8 = "";
+        _ = &pkg_version;
+        if (obj.get("name")) |n| {
+            _ = &n;
+            if ((n == .string)) {
+                pkg_name = n.string;
+            }
+        }
+        if (obj.get("version")) |v| {
+            _ = &v;
+            if ((v == .string)) {
+                pkg_version = v.string;
+            }
+        }
+        if (((pkg_name.len == 0) or (pkg_version.len == 0))) {
+            return sib;
+        }
+        const rel_sub = (if (std.mem.startsWith(u8, sib, pkg_dir)) sib[pkg_dir.len..] else sib);
+        return (blk_catch_117: { break :blk_catch_117 ((ctx.dedupePkgCopy(pkg_name, pkg_version, rel_sub, sib)) catch |__ce_117| { _ = &__ce_117; break :blk_catch_117 @as([]const u8, sib); }); });
 }
 
 pub fn configureJsxForFile(ctx: *CodeGraphCtx, file_dir: []const u8, loader: bun.options.Loader) bun.options.JSX.Pragma {
@@ -1677,7 +1733,7 @@ pub fn buildDefineFromArg(arena: Allocator, defines_arg: []const u8) !*defines.D
         _ = &define_log;
         var empty_drop: [0][]const u8 = undefined;
         _ = &empty_drop;
-        const user_defines = (blk_catch_115: { break :blk_catch_115 ((defines.DefineData.fromInput(raw, empty_drop[0..0], (&define_log), arena)) catch |__ce_115| { _ = &__ce_115; return defines.Define.init(arena, null, null, false, false); }); });
+        const user_defines = (blk_catch_118: { break :blk_catch_118 ((defines.DefineData.fromInput(raw, empty_drop[0..0], (&define_log), arena)) catch |__ce_118| { _ = &__ce_118; return defines.Define.init(arena, null, null, false, false); }); });
         return defines.Define.init(arena, user_defines, null, false, false);
 }
 
@@ -1785,7 +1841,7 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
         _ = &cond_it;
         while (cond_it.next()) |line| {
             if ((line.len > 0)) {
-                if (cond_list.append(line)) |_| {} else |__ce_116| { _ = &__ce_116; return global.throwOutOfMemory(); }
+                if (cond_list.append(line)) |_| {} else |__ce_119| { _ = &__ce_119; return global.throwOutOfMemory(); }
             }
         }
         var feat_list = std.array_list.Managed([]const u8).init(arena);
@@ -1794,7 +1850,7 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
         _ = &feat_it;
         while (feat_it.next()) |line| {
             if ((line.len > 0)) {
-                if (feat_list.append(line)) |_| {} else |__ce_117| { _ = &__ce_117; return global.throwOutOfMemory(); }
+                if (feat_list.append(line)) |_| {} else |__ce_120| { _ = &__ce_120; return global.throwOutOfMemory(); }
             }
         }
         const bundler_feature_flags = js_runtime.Runtime.Features.initBundlerFeatureFlags(arena, feat_list.items);
@@ -1811,34 +1867,34 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                 continue;
             }
             if ((!isExistingFile(line))) {
-                if (unresolved.append(UnresolvedEntry{ .index = ep_idx, .failure = "ModuleNotFound" })) |_| {} else |__ce_118| { _ = &__ce_118; return global.throwOutOfMemory(); }
+                if (unresolved.append(UnresolvedEntry{ .index = ep_idx, .failure = "ModuleNotFound" })) |_| {} else |__ce_121| { _ = &__ce_121; return global.throwOutOfMemory(); }
             } else {
-                const canon = (blk_catch_119: { break :blk_catch_119 ((canonicalPath(arena, line)) catch |__ce_119| { _ = &__ce_119; return global.throwOutOfMemory(); }); });
-                if (entry_points.append(canon)) |_| {} else |__ce_120| { _ = &__ce_120; return global.throwOutOfMemory(); }
+                const canon = (blk_catch_122: { break :blk_catch_122 ((canonicalPath(arena, line)) catch |__ce_122| { _ = &__ce_122; return global.throwOutOfMemory(); }); });
+                if (entry_points.append(canon)) |_| {} else |__ce_123| { _ = &__ce_123; return global.throwOutOfMemory(); }
             }
             ep_idx = (ep_idx + 1);
         }
         if ((unresolved.items.len > 0)) {
             var fail_out = std.array_list.Managed(u8).init(arena);
             _ = &fail_out;
-            if (fail_out.appendSlice("{\"files\":[],\"entryPoints\":[],\"compiledFiles\":[],\"hostModules\":[],\"unresolvedEntryPoints\":[")) |_| {} else |__ce_121| { _ = &__ce_121; return global.throwOutOfMemory(); }
+            if (fail_out.appendSlice("{\"files\":[],\"entryPoints\":[],\"compiledFiles\":[],\"hostModules\":[],\"unresolvedEntryPoints\":[")) |_| {} else |__ce_124| { _ = &__ce_124; return global.throwOutOfMemory(); }
             var ui: usize = 0;
             _ = &ui;
             while ((ui < unresolved.items.len)) : (ui = (ui + 1)) {
                 if ((ui > 0)) {
-                    if (fail_out.append(44)) |_| {} else |__ce_122| { _ = &__ce_122; return global.throwOutOfMemory(); }
+                    if (fail_out.append(44)) |_| {} else |__ce_125| { _ = &__ce_125; return global.throwOutOfMemory(); }
                 }
                 const u = unresolved.items[@as(usize, @intCast(ui))];
-                const entry_str = (blk_catch_123: { break :blk_catch_123 ((std.fmt.allocPrint(arena, "{{\"index\":{d},\"failure\":\"{s}\"}}", .{ u.index, u.failure })) catch |__ce_123| { _ = &__ce_123; return global.throwOutOfMemory(); }); });
-                if (fail_out.appendSlice(entry_str)) |_| {} else |__ce_124| { _ = &__ce_124; return global.throwOutOfMemory(); }
+                const entry_str = (blk_catch_126: { break :blk_catch_126 ((std.fmt.allocPrint(arena, "{{\"index\":{d},\"failure\":\"{s}\"}}", .{ u.index, u.failure })) catch |__ce_126| { _ = &__ce_126; return global.throwOutOfMemory(); }); });
+                if (fail_out.appendSlice(entry_str)) |_| {} else |__ce_127| { _ = &__ce_127; return global.throwOutOfMemory(); }
             }
-            if (fail_out.appendSlice("],\"diagnostics\":[]}")) |_| {} else |__ce_125| { _ = &__ce_125; return global.throwOutOfMemory(); }
+            if (fail_out.appendSlice("],\"diagnostics\":[]}")) |_| {} else |__ce_128| { _ = &__ce_128; return global.throwOutOfMemory(); }
             return jsc.ZigString.initUTF8(fail_out.items).toJS(global);
         }
-        const working_dir = (if ((working_dir_arg.len > 0)) (blk_catch_126: { break :blk_catch_126 ((canonicalPath(arena, working_dir_arg)) catch |__ce_126| { _ = &__ce_126; return global.throwOutOfMemory(); }); }) else (if ((entry_points.items.len > 0)) ((std.fs.path.dirname(entry_points.items[0])) orelse (@as([]const u8, "."))) else "."));
+        const working_dir = (if ((working_dir_arg.len > 0)) (blk_catch_129: { break :blk_catch_129 ((canonicalPath(arena, working_dir_arg)) catch |__ce_129| { _ = &__ce_129; return global.throwOutOfMemory(); }); }) else (if ((entry_points.items.len > 0)) ((std.fs.path.dirname(entry_points.items[0])) orelse (@as([]const u8, "."))) else "."));
         const vm = global.bunVM();
-        var ast_memory_allocator = (blk_u_27: {
-        break :blk_u_27 (blk_catch_127: { break :blk_catch_127 ((arena.create(ast.ASTMemoryAllocator)) catch |__ce_127| { _ = &__ce_127; return global.throwOutOfMemory(); }); });
+        var ast_memory_allocator = (blk_u_30: {
+        break :blk_u_30 (blk_catch_130: { break :blk_catch_130 ((arena.create(ast.ASTMemoryAllocator)) catch |__ce_130| { _ = &__ce_130; return global.throwOutOfMemory(); }); });
 
 });
         _ = &ast_memory_allocator;
@@ -1849,11 +1905,11 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
         if ((vm.transpiler.macro_context == null)) {
             vm.transpiler.macro_context = ast.Macro.MacroContext.init((&vm.transpiler));
         }
-        const define = (blk_catch_128: { break :blk_catch_128 ((buildDefineFromArg(arena, defines_arg)) catch |__ce_128| { _ = &__ce_128; return global.throwOutOfMemory(); }); });
+        const define = (blk_catch_131: { break :blk_catch_131 ((buildDefineFromArg(arena, defines_arg)) catch |__ce_131| { _ = &__ce_131; return global.throwOutOfMemory(); }); });
         var ctx = CodeGraphCtx{ .vm = vm, .arena = arena, .working_dir = working_dir, .conditions = cond_list.items, .root_tsconfig = null, .default_allow_js = true, .build_jsx_development = true, .nodes = std.array_list.Managed(*FileNode).init(arena), .node_map = std.StringHashMap(usize).init(arena), .host_modules = std.array_list.Managed([]const u8).init(arena), .pkg_copies = std.array_list.Managed(PkgCopyEntry).init(arena), .tsconfig_cache = std.array_list.Managed(DirTsConfigEntry).init(arena), .code_queue = std.array_list.Managed(usize).init(arena), .type_queue = std.array_list.Managed(usize).init(arena) };
         _ = &ctx;
         const root_tc_parts: [2][]const u8 = [2][]const u8{ working_dir, "tsconfig.json" };
-        const root_tc_path = (blk_catch_129: { break :blk_catch_129 ((std.fs.path.join(arena, root_tc_parts[0..2])) catch |__ce_129| { _ = &__ce_129; return global.throwOutOfMemory(); }); });
+        const root_tc_path = (blk_catch_132: { break :blk_catch_132 ((std.fs.path.join(arena, root_tc_parts[0..2])) catch |__ce_132| { _ = &__ce_132; return global.throwOutOfMemory(); }); });
         if (isExistingFile(root_tc_path)) {
             if (parseTsConfigFile(arena, root_tc_path)) |parsed_tc| {
                 _ = &parsed_tc;
@@ -1866,22 +1922,51 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                 }
             }
         }
+        if (((ctx.root_tsconfig == null) and (entry_points.items.len > 0))) {
+            var cur = ((std.fs.path.dirname(entry_points.items[0])) orelse (working_dir));
+            _ = &cur;
+            while (true) {
+                const cand_parts: [2][]const u8 = [2][]const u8{ cur, "tsconfig.json" };
+                const cand_path = (blk_catch_133: { break :blk_catch_133 ((std.fs.path.join(arena, cand_parts[0..2])) catch |__ce_133| { _ = &__ce_133; break; }); });
+                if (isExistingFile(cand_path)) {
+                    if (parseTsConfigFile(arena, cand_path)) |parsed_tc| {
+                        _ = &parsed_tc;
+                        if (parsed_tc.valid) {
+                            ctx.default_allow_js = parsed_tc.allow_js;
+                            ctx.root_tsconfig = parsed_tc;
+                        }
+                    }
+                    break;
+                }
+                if (std.mem.eql(u8, cur, working_dir)) {
+                    break;
+                }
+                const parent = ((std.fs.path.dirname(cur)) orelse break);
+                if (std.mem.eql(u8, parent, cur)) {
+                    break;
+                }
+                if (((working_dir.len > 0) and (!std.mem.startsWith(u8, parent, working_dir)))) {
+                    break;
+                }
+                cur = parent;
+            }
+        }
         if (ctx.root_tsconfig) |root_tc| {
             _ = &root_tc;
             var root_files = std.array_list.Managed([]const u8).init(arena);
             _ = &root_files;
-            if (collectTsConfigRootFiles(arena, root_tc, (&root_files))) |_| {} else |__ce_130| { _ = &__ce_130; return global.throwOutOfMemory(); }
+            if (collectTsConfigRootFiles(arena, root_tc, (&root_files))) |_| {} else |__ce_134| { _ = &__ce_134; return global.throwOutOfMemory(); }
             for (root_files.items) |rf| {
                 _ = &rf;
-                if (ctx.enqueueType(rf, false)) |_| {} else |__ce_131| { _ = &__ce_131; return global.throwOutOfMemory(); }
+                if (ctx.enqueueType(rf, false)) |_| {} else |__ce_135| { _ = &__ce_135; return global.throwOutOfMemory(); }
             }
         }
         var entry_indices = std.array_list.Managed(usize).init(arena);
         _ = &entry_indices;
         for (entry_points.items) |ep| {
             _ = &ep;
-            const idx = (blk_catch_132: { break :blk_catch_132 ((ctx.enqueueCode(ep, false)) catch |__ce_132| { _ = &__ce_132; return global.throwOutOfMemory(); }); });
-            if (entry_indices.append(idx)) |_| {} else |__ce_133| { _ = &__ce_133; return global.throwOutOfMemory(); }
+            const idx = (blk_catch_136: { break :blk_catch_136 ((ctx.enqueueCode(ep, false)) catch |__ce_136| { _ = &__ce_136; return global.throwOutOfMemory(); }); });
+            if (entry_indices.append(idx)) |_| {} else |__ce_137| { _ = &__ce_137; return global.throwOutOfMemory(); }
         }
         var code_cursor: usize = 0;
         _ = &code_cursor;
@@ -1895,7 +1980,7 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                     continue;
                 }
                 node.code_parsed = true;
-                const contents = (blk_catch_134: { break :blk_catch_134 ((std.fs.cwd().readFileAlloc(arena, node.path, ((64 * 1024) * 1024))) catch |__ce_134| { _ = &__ce_134; continue; }); });
+                const contents = (blk_catch_138: { break :blk_catch_138 ((std.fs.cwd().readFileAlloc(arena, node.path, ((64 * 1024) * 1024))) catch |__ce_138| { _ = &__ce_138; continue; }); });
                 const loader = loaderForPath(node.path);
                 if ((loader == .json)) {
                     continue;
@@ -1923,6 +2008,7 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                 }
                 var log = logger.Log.init(arena);
                 _ = &log;
+                log.level = .debug;
                 const parser_opt = ((js_parser.Parser.init(opts, (&log), (&source), define, arena)) catch null);
                 if (parser_opt) |parser_init| {
                     _ = &parser_init;
@@ -1933,8 +2019,10 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                         _ = &parse_res;
                         if ((parse_res == .ast)) {
                             const records = parse_res.ast.import_records.slice();
-                            for (cp_iter_slice(records)) |rec| {
-                                _ = &rec;
+                            var rec_i: usize = 0;
+                            _ = &rec_i;
+                            while ((rec_i < records.len)) : (rec_i = (rec_i + 1)) {
+                                const rec = records[@as(usize, @intCast(rec_i))];
                                 if ((rec.flags.is_internal or rec.flags.is_unused)) {
                                     continue;
                                 }
@@ -1945,8 +2033,11 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                                 if (((!hasSuffix(spec, "/jsx-dev-runtime")) and (!hasSuffix(spec, "/jsx-runtime")))) {
                                     continue;
                                 }
-                                const answer = (blk_catch_137: { break :blk_catch_137 ((resolveSiteAnswer((&ctx), file_dir, node.is_aot_source, spec, .stmt, (&node.code_edges))) catch |__ce_137| { _ = &__ce_137; return global.throwOutOfMemory(); }); });
-                                if (node.sites.append(SiteEntry{ .specifier = (blk_catch_138: { break :blk_catch_138 ((arena.dupe(u8, spec)) catch |__ce_138| { _ = &__ce_138; return global.throwOutOfMemory(); }); }), .kind = "import", .answer = answer, .external_kind = null })) |_| {} else |__ce_139| { _ = &__ce_139; return global.throwOutOfMemory(); }
+                                if ((!isJsxImportRecordUsed((&parse_res.ast), @as(u32, @intCast(rec_i))))) {
+                                    continue;
+                                }
+                                const answer = (blk_catch_141: { break :blk_catch_141 ((resolveSiteAnswer((&ctx), file_dir, node.is_aot_source, spec, .stmt, (&node.code_edges))) catch |__ce_141| { _ = &__ce_141; return global.throwOutOfMemory(); }); });
+                                if (node.sites.append(SiteEntry{ .specifier = (blk_catch_142: { break :blk_catch_142 ((arena.dupe(u8, spec)) catch |__ce_142| { _ = &__ce_142; return global.throwOutOfMemory(); }); }), .kind = "import", .answer = answer, .external_kind = null })) |_| {} else |__ce_143| { _ = &__ce_143; return global.throwOutOfMemory(); }
                             }
                             for (cp_iter_slice(records)) |rec| {
                                 _ = &rec;
@@ -1974,13 +2065,14 @@ else => {
 _ = continue;
 },
 }
-                                const answer = (blk_catch_140: { break :blk_catch_140 ((resolveSiteAnswer((&ctx), file_dir, node.is_aot_source, spec, resolve_kind, (&node.code_edges))) catch |__ce_140| { _ = &__ce_140; return global.throwOutOfMemory(); }); });
-                                if (node.sites.append(SiteEntry{ .specifier = (blk_catch_141: { break :blk_catch_141 ((arena.dupe(u8, spec)) catch |__ce_141| { _ = &__ce_141; return global.throwOutOfMemory(); }); }), .kind = kind_str, .answer = answer, .external_kind = null })) |_| {} else |__ce_142| { _ = &__ce_142; return global.throwOutOfMemory(); }
+                                const answer = (blk_catch_144: { break :blk_catch_144 ((resolveSiteAnswer((&ctx), file_dir, node.is_aot_source, spec, resolve_kind, (&node.code_edges))) catch |__ce_144| { _ = &__ce_144; return global.throwOutOfMemory(); }); });
+                                if (node.sites.append(SiteEntry{ .specifier = (blk_catch_145: { break :blk_catch_145 ((arena.dupe(u8, spec)) catch |__ce_145| { _ = &__ce_145; return global.throwOutOfMemory(); }); }), .kind = kind_str, .answer = answer, .external_kind = null })) |_| {} else |__ce_146| { _ = &__ce_146; return global.throwOutOfMemory(); }
                             }
                             for (log.msgs.items) |msg| {
                                 _ = &msg;
                                 if ((std.mem.indexOf(u8, msg.data.text, "argument is not a string literal") != null)) {
-                                    if (node.sites.append(SiteEntry{ .specifier = null, .kind = "import", .answer = "computed", .external_kind = null })) |_| {} else |__ce_143| { _ = &__ce_143; return global.throwOutOfMemory(); }
+                                    const computed_kind: []const u8 = (if ((std.mem.indexOf(u8, msg.data.text, "\"require") != null)) "require" else "import");
+                                    if (node.sites.append(SiteEntry{ .specifier = null, .kind = computed_kind, .answer = "computed", .external_kind = null })) |_| {} else |__ce_147| { _ = &__ce_147; return global.throwOutOfMemory(); }
                                 }
                             }
                         }
@@ -2001,79 +2093,80 @@ _ = continue;
                     if ((std.mem.indexOf(u8, node.path, "/node_modules/") != null)) {
                         if (siblingDeclarationForJs(arena, node.path)) |sib| {
                             _ = &sib;
-                            if ((!containsSlice(node.type_edges.items, sib))) {
-                                if (node.type_edges.append(sib)) |_| {} else |__ce_144| { _ = &__ce_144; return global.throwOutOfMemory(); }
+                            const deduped_sib = dedupeSiblingDeclaration((&ctx), node.path, sib);
+                            if ((!containsSlice(node.type_edges.items, deduped_sib))) {
+                                if (node.type_edges.append(deduped_sib)) |_| {} else |__ce_148| { _ = &__ce_148; return global.throwOutOfMemory(); }
                             }
-                            if (ctx.enqueueType(sib, false)) |_| {} else |__ce_145| { _ = &__ce_145; return global.throwOutOfMemory(); }
+                            if (ctx.enqueueType(deduped_sib, false)) |_| {} else |__ce_149| { _ = &__ce_149; return global.throwOutOfMemory(); }
                         }
                     }
                     continue;
                 }
-                const contents = (blk_catch_146: { break :blk_catch_146 ((std.fs.cwd().readFileAlloc(arena, node.path, ((64 * 1024) * 1024))) catch |__ce_146| { _ = &__ce_146; continue; }); });
+                const contents = (blk_catch_150: { break :blk_catch_150 ((std.fs.cwd().readFileAlloc(arena, node.path, ((64 * 1024) * 1024))) catch |__ce_150| { _ = &__ce_150; continue; }); });
                 const file_dir = ((std.fs.path.dirname(node.path)) orelse (@as([]const u8, ".")));
-                const specs = (blk_catch_147: { break :blk_catch_147 ((collectTypeImportSpecifiers(arena, contents)) catch |__ce_147| { _ = &__ce_147; return global.throwOutOfMemory(); }); });
+                const specs = (blk_catch_151: { break :blk_catch_151 ((collectTypeImportSpecifiers(arena, contents)) catch |__ce_151| { _ = &__ce_151; return global.throwOutOfMemory(); }); });
                 for (specs.items) |sp| {
                     _ = &sp;
                     if (resolveTypeEdge((&ctx), file_dir, node.is_aot_source, sp.specifier, sp.is_require)) |resolved| {
                         _ = &resolved;
                         if ((!containsSlice(node.type_edges.items, resolved.path))) {
-                            if (node.type_edges.append(resolved.path)) |_| {} else |__ce_148| { _ = &__ce_148; return global.throwOutOfMemory(); }
+                            if (node.type_edges.append(resolved.path)) |_| {} else |__ce_152| { _ = &__ce_152; return global.throwOutOfMemory(); }
                         }
-                        if (ctx.enqueueType(resolved.path, resolved.is_aot_source)) |_| {} else |__ce_149| { _ = &__ce_149; return global.throwOutOfMemory(); }
+                        if (ctx.enqueueType(resolved.path, resolved.is_aot_source)) |_| {} else |__ce_153| { _ = &__ce_153; return global.throwOutOfMemory(); }
                     }
                 }
             }
         }
         var compiled_files = std.array_list.Managed([]const u8).init(arena);
         _ = &compiled_files;
-        const visited = (blk_catch_150: { break :blk_catch_150 ((arena.alloc(bool, ctx.nodes.items.len)) catch |__ce_150| { _ = &__ce_150; return global.throwOutOfMemory(); }); });
+        const visited = (blk_catch_154: { break :blk_catch_154 ((arena.alloc(bool, ctx.nodes.items.len)) catch |__ce_154| { _ = &__ce_154; return global.throwOutOfMemory(); }); });
         _ = @memset(visited, false);
         for (entry_indices.items) |e_idx| {
             _ = &e_idx;
-            if (dfsCompiledFiles((&ctx), e_idx, visited, (&compiled_files))) |_| {} else |__ce_151| { _ = &__ce_151; return global.throwOutOfMemory(); }
+            if (dfsCompiledFiles((&ctx), e_idx, visited, (&compiled_files))) |_| {} else |__ce_155| { _ = &__ce_155; return global.throwOutOfMemory(); }
         }
-        const lib_node = (blk_u_35: {
-        break :blk_u_35 (blk_catch_152: { break :blk_catch_152 ((arena.create(FileNode)) catch |__ce_152| { _ = &__ce_152; return global.throwOutOfMemory(); }); });
+        const lib_node = (blk_u_37: {
+        break :blk_u_37 (blk_catch_156: { break :blk_catch_156 ((arena.create(FileNode)) catch |__ce_156| { _ = &__ce_156; return global.throwOutOfMemory(); }); });
 
 });
         lib_node.* = FileNode{ .path = "/bundled/lib.esnext.d.ts", .role = "TypesOnly", .is_library = true, .is_compiled = false, .is_in_types_program = true, .is_aot_source = false, .code_parsed = true, .type_parsed = true, .type_edges = std.array_list.Managed([]const u8).init(arena), .code_edges = std.array_list.Managed([]const u8).init(arena), .sites = std.array_list.Managed(SiteEntry).init(arena), .module_format = null };
-        if (ctx.nodes.append(lib_node)) |_| {} else |__ce_153| { _ = &__ce_153; return global.throwOutOfMemory(); }
+        if (ctx.nodes.append(lib_node)) |_| {} else |__ce_157| { _ = &__ce_157; return global.throwOutOfMemory(); }
         var out = std.array_list.Managed(u8).init(arena);
         _ = &out;
-        if (out.appendSlice("{\"files\":[")) |_| {} else |__ce_154| { _ = &__ce_154; return global.throwOutOfMemory(); }
+        if (out.appendSlice("{\"files\":[")) |_| {} else |__ce_158| { _ = &__ce_158; return global.throwOutOfMemory(); }
         var i: usize = 0;
         _ = &i;
         while ((i < ctx.nodes.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_155| { _ = &__ce_155; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_159| { _ = &__ce_159; return global.throwOutOfMemory(); }
             }
-            if (writeFileNodeJson((&out), ctx.nodes.items[@as(usize, @intCast(i))])) |_| {} else |__ce_156| { _ = &__ce_156; return global.throwOutOfMemory(); }
+            if (writeFileNodeJson((&out), ctx.nodes.items[@as(usize, @intCast(i))])) |_| {} else |__ce_160| { _ = &__ce_160; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"entryPoints\":[")) |_| {} else |__ce_157| { _ = &__ce_157; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"entryPoints\":[")) |_| {} else |__ce_161| { _ = &__ce_161; return global.throwOutOfMemory(); }
         i = 0;
         while ((i < entry_points.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_158| { _ = &__ce_158; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_162| { _ = &__ce_162; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), entry_points.items[@as(usize, @intCast(i))])) |_| {} else |__ce_159| { _ = &__ce_159; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), entry_points.items[@as(usize, @intCast(i))])) |_| {} else |__ce_163| { _ = &__ce_163; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"compiledFiles\":[")) |_| {} else |__ce_160| { _ = &__ce_160; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"compiledFiles\":[")) |_| {} else |__ce_164| { _ = &__ce_164; return global.throwOutOfMemory(); }
         i = 0;
         while ((i < compiled_files.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_161| { _ = &__ce_161; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_165| { _ = &__ce_165; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), compiled_files.items[@as(usize, @intCast(i))])) |_| {} else |__ce_162| { _ = &__ce_162; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), compiled_files.items[@as(usize, @intCast(i))])) |_| {} else |__ce_166| { _ = &__ce_166; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"hostModules\":[")) |_| {} else |__ce_163| { _ = &__ce_163; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"hostModules\":[")) |_| {} else |__ce_167| { _ = &__ce_167; return global.throwOutOfMemory(); }
         i = 0;
         while ((i < ctx.host_modules.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_164| { _ = &__ce_164; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_168| { _ = &__ce_168; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), ctx.host_modules.items[@as(usize, @intCast(i))])) |_| {} else |__ce_165| { _ = &__ce_165; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), ctx.host_modules.items[@as(usize, @intCast(i))])) |_| {} else |__ce_169| { _ = &__ce_169; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"unresolvedEntryPoints\":[],\"diagnostics\":[]}")) |_| {} else |__ce_166| { _ = &__ce_166; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"unresolvedEntryPoints\":[],\"diagnostics\":[]}")) |_| {} else |__ce_170| { _ = &__ce_170; return global.throwOutOfMemory(); }
         return jsc.ZigString.initUTF8(out.items).toJS(global);
 }
 
@@ -2099,13 +2192,13 @@ pub fn jsResolveComputedSpecifier(global: *jsc.JSGlobalObject, callframe: *jsc.C
         var out = std.array_list.Managed(u8).init(arena);
         _ = &out;
         if (((prefix.len == 0) or ((!std.mem.startsWith(u8, prefix, "./")) and (!std.mem.startsWith(u8, prefix, "../"))))) {
-            if (out.appendSlice("{\"kind\":\"all\",\"cause\":\"NoConstantPrefix\"}")) |_| {} else |__ce_167| { _ = &__ce_167; return global.throwOutOfMemory(); }
+            if (out.appendSlice("{\"kind\":\"all\",\"cause\":\"NoConstantPrefix\"}")) |_| {} else |__ce_171| { _ = &__ce_171; return global.throwOutOfMemory(); }
             return jsc.ZigString.initUTF8(out.items).toJS(global);
         }
         const prefix_dir = ((std.fs.path.dirname(prefix)) orelse (@as([]const u8, ".")));
         const prefix_base = (if (std.mem.endsWith(u8, prefix, "/")) "" else std.fs.path.basename(prefix));
         const resolve_parts: [2][]const u8 = [2][]const u8{ dir_path, prefix_dir };
-        const search_dir = (blk_catch_168: { break :blk_catch_168 ((std.fs.path.resolve(arena, resolve_parts[0..2])) catch |__ce_168| { _ = &__ce_168; return global.throwOutOfMemory(); }); });
+        const search_dir = (blk_catch_172: { break :blk_catch_172 ((std.fs.path.resolve(arena, resolve_parts[0..2])) catch |__ce_172| { _ = &__ce_172; return global.throwOutOfMemory(); }); });
         var candidates = std.array_list.Managed([]const u8).init(arena);
         _ = &candidates;
         const dir_opt = ((std.fs.openDirAbsolute(search_dir, .{ .iterate = true })) catch null);
@@ -2129,19 +2222,19 @@ pub fn jsResolveComputedSpecifier(global: *jsc.JSGlobalObject, callframe: *jsc.C
                     continue;
                 }
                 const join_parts: [2][]const u8 = [2][]const u8{ search_dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) };
-                const full = (blk_catch_171: { break :blk_catch_171 ((std.fs.path.join(arena, join_parts[0..2])) catch |__ce_171| { _ = &__ce_171; return global.throwOutOfMemory(); }); });
-                if (candidates.append(full)) |_| {} else |__ce_172| { _ = &__ce_172; return global.throwOutOfMemory(); }
+                const full = (blk_catch_175: { break :blk_catch_175 ((std.fs.path.join(arena, join_parts[0..2])) catch |__ce_175| { _ = &__ce_175; return global.throwOutOfMemory(); }); });
+                if (candidates.append(full)) |_| {} else |__ce_176| { _ = &__ce_176; return global.throwOutOfMemory(); }
             }
         }
-        if (out.appendSlice("{\"kind\":\"computed\",\"candidates\":[")) |_| {} else |__ce_173| { _ = &__ce_173; return global.throwOutOfMemory(); }
+        if (out.appendSlice("{\"kind\":\"computed\",\"candidates\":[")) |_| {} else |__ce_177| { _ = &__ce_177; return global.throwOutOfMemory(); }
         var i: usize = 0;
         _ = &i;
         while ((i < candidates.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_174| { _ = &__ce_174; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_178| { _ = &__ce_178; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), candidates.items[@as(usize, @intCast(i))])) |_| {} else |__ce_175| { _ = &__ce_175; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), candidates.items[@as(usize, @intCast(i))])) |_| {} else |__ce_179| { _ = &__ce_179; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("]}")) |_| {} else |__ce_176| { _ = &__ce_176; return global.throwOutOfMemory(); }
+        if (out.appendSlice("]}")) |_| {} else |__ce_180| { _ = &__ce_180; return global.throwOutOfMemory(); }
         return jsc.ZigString.initUTF8(out.items).toJS(global);
 }
