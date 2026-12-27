@@ -542,7 +542,7 @@ pub struct RouteLoader {
                     if (is_banned) continue;
 
                     let abs_parts: [2]string = .{ entry.dir, entry.base() };
-                    const full_path = fs.abs(&abs_parts);
+                    const full_path = bun.path.joinAbsString(fs.top_level_dir, &abs_parts, .auto);
                     if (duped := bun.default_allocator.dupe(u8, full_path) catch null) {
                         sub_dirs.append(bun.default_allocator, duped) catch bun.default_allocator.free(duped);
                     }
@@ -825,7 +825,7 @@ pub struct Route {
                 file_guard.file = valid.stdFile();
             } else {
                 let parts: [2]string = .{ entry.dir, entry.base() };
-                abs_path_str = FileSystem.instance.absBufChecked(&parts, route_file_buf[0 .. route_file_buf.len - 1]) ?? "";
+                abs_path_str = bun.path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, route_file_buf[0 .. route_file_buf.len - 1], &parts, .auto) ?? "";
                 if (abs_path_str.len == 0) {
                     log.addErrorFmt(null, Logger.Loc.Empty, allocator, "ENAMETOOLONG opening route: {s}/{s}", [entry.dir, entry.base()]) catch unreachable;
                     return null;

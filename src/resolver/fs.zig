@@ -933,6 +933,8 @@ else => null,
                         existing.cache.kind = fk;
                         existing.cache.symlink = PathString.empty;
                     }
+                    existing.cache.fd = .invalid;
+                    existing.abs_path = PathString.empty;
                     existing_entry = existing;
                 }
             }

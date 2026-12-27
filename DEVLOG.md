@@ -3105,3 +3105,6 @@
 
 ### Wave 110 (2026-12-27): `toMatchObject` 防篡改 + `bun-inspector-protocol` 全绿 + AOT `wire_records`
 - **关键修复**：`toMatchObject.cp` 先调用 `jestDeepMatch(..., false)` 避免 asymmetric matcher 原地修改通过的 `received` 对象；`src/resolver/fs.cp:686` 仅在 `found_kind != null` 时更新 `kind` 与清空 `symlink`（消除 14MB 泄漏）；`packages/bun-inspector-protocol` 补齐 `Debugger.scriptParsed` 的 `executionContextId` 与 `scriptType`；`src/aot/emit/wire_records.cp` 将已验证通过的 `AOTWire.h` 定长记录正式合入 `emit/` 并接入 `compile.cp:emitProgram`。
+
+### Wave 111 (2026-12-27): `filesystem_router` 58/0 全绿（`FAIL = 197`）
+- **关键修复**：`src/resolver/fs.cp` 刷新 `Entry` 时清空 `cache.fd` / `abs_path` 但保留 `found_kind == null` 的 `cache.symlink`；`filesystem_router.cp` / `router.cp` 改用 `joinAbsString(..., .auto)` 避免 POSIX 把 `\` 当分隔符。`compile.cp` 抽出 `emitWireProgram` / `emitProgramFromEntry`，并定位 `ir/keys.cp:5-8` 引用缺失的 `../../sema/{check/aot,hir,program}.zig`。

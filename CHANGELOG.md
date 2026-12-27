@@ -4030,3 +4030,8 @@
 - **AOT Emit**：新增 `src/aot/emit/wire_records.{cp,zig}`，更新 `src/aot/emit/{tables,mod}.{cp,zig}`、`src/aot/compile.{cp,zig}`。
 - **Expect / FS / Inspector**：`src/test_runner/expect/toMatchObject.{cp,zig}`、`src/resolver/fs.{cp,zig}`、`packages/bun-inspector-protocol/src/protocol/jsc/{protocol.json,index.d.ts}`。
 - **数据与文档**：`test/stats.db`（新增 `bun-inspector-protocol.test.ts` 1/0 PASS，`filesystem_router.test.ts` 54p/4f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 111 (2026-12-27) — `PASS = 2,006 / 4,833` (`FAIL = 197`)
+- **Router / FS**：`src/resolver/fs.{cp,zig}`、`src/runtime/api/filesystem_router.{cp,zig}`、`src/router/router.{cp,zig}`。
+- **AOT Compile**：`src/aot/compile.{cp,zig}`（`emitWireProgram`、`emitProgramFromEntry`）。
+- **数据与文档**：`test/stats.db`（新增 `filesystem_router.test.ts` 58/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

@@ -528,7 +528,7 @@ pub fn load(self: *RouteLoader, comptime ResolverType: type, resolver: *Resolver
                             }
                             var abs_parts: [2][]const u8 = .{ entry.dir, entry.base() };
                             _ = &abs_parts;
-                            const full_path = fs.abs((&abs_parts));
+                            const full_path = bun.path.joinAbsString(fs.top_level_dir, (&abs_parts), .auto);
                             if (((bun.default_allocator.dupe(u8, full_path)) catch null)) |duped| {
                                 _ = &duped;
                                 if (sub_dirs.append(bun.default_allocator, duped)) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.default_allocator.free(duped); }
@@ -803,7 +803,7 @@ pub fn parse(base_: []const u8, extname: []const u8, entry: *Fs.FileSystem.Entry
                 } else {
                     var parts: [2][]const u8 = .{ entry.dir, entry.base() };
                     _ = &parts;
-                    abs_path_str = ((FileSystem.instance.absBufChecked((&parts), route_file_buf[0..(route_file_buf.len - 1)])) orelse (@as([]const u8, "")));
+                    abs_path_str = ((bun.path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, route_file_buf[0..(route_file_buf.len - 1)], (&parts), .auto)) orelse (@as([]const u8, "")));
                     if ((abs_path_str.len == 0)) {
                         _ = (log.addErrorFmt(null, Logger.Loc.Empty, allocator, "ENAMETOOLONG opening route: {s}/{s}", .{ entry.dir, entry.base() })) catch unreachable;
                         return null;

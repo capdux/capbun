@@ -2765,3 +2765,8 @@
 - **+1 完整 PASS**：`test/cli/inspect/bun-inspector-protocol.test.ts`（**1 pass, 0 fail, 9 expect()**）；`filesystem_router.test.ts` 53p/5f → **54 pass, 4 fail**（`reload() stores neither...` 1.37s 通过）。
 - **核心修复**：`toMatchObject.cp` 改为先用 `replace=false` 校验（杜绝通过断言原地篡改 `received`）；`src/resolver/fs.cp` 在 `found_kind == null` 时保留 `existing.cache.symlink` 消除 14MB 泄漏。
 - **AOT Wire Upgrade**：新增 `src/aot/emit/wire_records.{cp,zig}`，升级 `tables.cp` `FunctionRecord.words` 为 `[30]u32` 并接入 `compile.cp:emitProgram`；AOT smoke 回归稳定 `image=524288B`。
+
+### 2026-12-27 15:59 | Wave 111：`filesystem_router.test.ts` 58/0 全绿（`PASS = 2,006 / 4,833`, `FAIL = 197`）
+- **+1 完整 PASS**：`test/js/bun/util/filesystem_router.test.ts`（**58 pass, 0 fail, 1,621 expect()**, 62.73s）。
+- **核心修复**：`src/resolver/fs.cp` 在 `DirEntry.addEntry` 刷新时清空 `cache.fd` / `abs_path` 但保留 `found_kind == null` 的 `cache.symlink`（兼顾 3 项 reload symlink 用例与 14MB 泄漏防线）；`filesystem_router.cp` / `router.cp` 改用 `joinAbsString(..., .auto)` 修复 POSIX 字面反斜杠路径。
+- **AOT 进度**：`compile.cp` 新增 `emitWireProgram` 与 `emitProgramFromEntry`（`cpc --lib` + `ast-check` OK）；`build_command.cp` 暂留 `smoke_wire.cp`，记录下一步先修复 `src/aot/ir/keys.cp:5-8` 的 3 个 `src/sema/*.zig` 缺失引用即可接入全量构建。

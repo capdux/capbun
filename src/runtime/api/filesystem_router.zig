@@ -374,7 +374,7 @@ pub fn bustDirCacheRecursive(self: *FileSystemRouter, globalThis: *jsc.JSGlobalO
                             }
                             var abs_parts_con = .{ entry.dir, entry.base() };
                             _ = &abs_parts_con;
-                            const full_path = vm.transpiler.fs.abs((&abs_parts_con));
+                            const full_path = bun.path.joinAbsString(vm.transpiler.fs.top_level_dir, (&abs_parts_con), .auto);
                             if ((blk_u_3: {
                             break :blk_u_3 ((bun.default_allocator.dupe(u8, full_path)) catch null);
 

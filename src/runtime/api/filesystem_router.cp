@@ -277,7 +277,7 @@ pub struct FileSystemRouter {
                         }
 
                         let abs_parts_con = [ entry.dir, entry.base() ];
-                        const full_path = vm.transpiler.fs.abs(&abs_parts_con);
+                        const full_path = bun.path.joinAbsString(vm.transpiler.fs.top_level_dir, &abs_parts_con, .auto);
                         if (duped := unsafe { bun.default_allocator.dupe(u8, full_path) catch null }) {
                             sub_dirs.append(duped) catch unsafe { bun.default_allocator.free(duped); };
                         }
