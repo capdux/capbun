@@ -1676,7 +1676,7 @@ pub struct ESModule {
 
     pub const Resolution = ESModule_Resolution;
 
-    const Status = ESModule_Status;
+    pub const Status = ESModule_Status;
 
     pub const Package = ESModule_Package;
     const ReverseKind = ESModule_ReverseKind;
@@ -2167,6 +2167,8 @@ pub struct ESModule {
                     if (result.status == .InvalidPackageTarget || result.status == .Null) {
                         last_debug = result.debug;
                         last_exception = result.status;
+                        r.module_type.* = prev_module_type;
+                        continue;
                     }
 
                     if (result.status.isUndefined()) {

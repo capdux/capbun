@@ -100,6 +100,9 @@ fn resolveSiteAnswer(
     }
 
     const resolved = vm.transpiler.resolver.resolve(file_dir, spec, resolve_kind) catch e => {
+        if (e == error.ModuleNotFound && vm.transpiler.resolver.last_esm_failure_reason.len > 0) {
+            return std.fmt.allocPrint(arena, "not found ({s})", .{ vm.transpiler.resolver.last_esm_failure_reason });
+        }
         return std.fmt.allocPrint(arena, "not found ({s})", .{ @errorName(e) });
     };
 

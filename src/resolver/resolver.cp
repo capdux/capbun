@@ -748,6 +748,8 @@ pub struct Resolver {
     /// When this is null, it is as if it is set to `&.{ path.dirname(referrer) }`.
     custom_dir_paths: ([]const bun.String)? = null,
 
+    last_esm_failure_reason: string = "",
+
     fn getPackageManager(*_): *PackageManager {
         return _.tryGetPackageManager("") catch e => {
             Output.err(e, "failed to initialize package manager", .{});
@@ -1188,6 +1190,7 @@ pub struct Resolver {
             return .not_found;
         }
 
+        r.last_esm_failure_reason = "";
         let tmp = r.resolveWithoutSymlinks(source_dir_normalized, import_path, kind, global_cache);
 
         // Fragments in URLs in CSS imports are technically expected to work
@@ -2373,6 +2376,35 @@ pub struct Resolver {
         if (node_path.len > 0) {
             let it = std.mem.tokenizeScalar(u8, node_path, if (Environment.isWindows) ';' else ':');
             while (path := it.next()) {
+                if (esm := esm_) {
+                    const pkg_parts: [2][]const u8 = [path, esm.name];
+                    if (abs_pkg_path := r.fs.absBufChecked(&pkg_parts, bufs(.node_modules_check))) {
+                        if (pkg_dir_info := r.dirInfoCached(abs_pkg_path) catch null) {
+                            if (package_json := pkg_dir_info.package_json) {
+                                if (exports_map := package_json.exports) {
+                                    let module_type = options.ModuleType.unknown;
+                                    const esmodule = ESModule{
+                                        conditions: switch (kind) {
+                                            .require, .require_resolve => r.opts.conditions.require,
+                                            .at, .at_conditional => r.opts.conditions.style,
+                                            else => r.opts.conditions.@"import",
+                                        },
+                                        allocator: r.allocator,
+                                        debug_logs: if (r.debug_logs != null) &r.debug_logs.? else null,
+                                        module_type: &module_type,
+                                    };
+                                    const esm_resolution = esmodule.resolve("/", esm.subpath, exports_map.root);
+                                    if (result := r.handleESMResolution(esm_resolution, pkg_dir_info.abs_path, kind, package_json, esm.subpath)) {
+                                        let result_copy = result;
+                                        result_copy.is_node_module = false;
+                                        return { success: result_copy };
+                                    }
+                                    r.last_esm_failure_reason = "";
+                                }
+                            }
+                        }
+                    }
+                }
                 const abs_path_opt = r.fs.absBufChecked(&[path, import_path], bufs(.node_modules_check));
                 if (abs_path_opt == null) continue;
                 const abs_path = abs_path_opt.?;
@@ -3188,11 +3220,39 @@ pub struct Resolver {
         bun.unreachablePanic("TODO: implement enqueueDependencyToResolve for non-root packages", {});
     }
 
+    static fn hasAotCondition(r: *const ThisResolver): bool {
+        return r.opts.conditions.@"import".contains("aot") || r.opts.conditions.require.contains("aot");
+    }
+
+    static fn esmFailureReason(status: ESModule.Status, package_subpath: string): string {
+        switch (status) {
+            .InvalidModuleSpecifier => return "InvalidModuleSpecifier",
+            .InvalidPackageTarget => return "InvalidPackageTarget",
+            .InvalidPackageConfiguration => return "InvalidPackageConfiguration",
+            .PackagePathNotExported, .PackagePathDisabled, .UndefinedNoConditionsMatch, .Undefined, .Null => return "PackagePathNotExported",
+            .PackageImportNotDefined => return "PackageImportNotDefined",
+            .UnsupportedDirectoryImport, .UnsupportedDirectoryImportMissingIndex => return "UnsupportedDirectoryImport",
+            .ModuleNotFound => {
+                if (strings.eqlComptime(package_subpath, ".")) return "PackageNotFound";
+                return "ModuleNotFound";
+            },
+            else => return "",
+        }
+    }
+
+    static fn recordESMFailure(r: *ThisResolver, status: ESModule.Status, package_subpath: string) {
+        if (r.last_esm_failure_reason.len > 0) return;
+        r.last_esm_failure_reason = esmFailureReason(status, package_subpath);
+    }
+
     static fn handleESMResolution(r: *ThisResolver, esm_resolution_: ESModule.Resolution, abs_package_path: string, kind: ast.ImportKind, package_json: *PackageJSON, package_subpath: string): MatchResult? {
         let esm_resolution = esm_resolution_;
         if (!((esm_resolution.status == .Inexact || esm_resolution.status == .Exact || esm_resolution.status == .ExactEndsWithStar) &&
             esm_resolution.path.len > 0 && esm_resolution.path[0] == std.fs.path.sep))
+        {
+            r.recordESMFailure(esm_resolution.status, package_subpath);
             return null;
+        }
 
         const abs_esm_path_opt = r.fs.absBufChecked(
             &[abs_package_path, strings.withoutLeadingPathSeparator(esm_resolution.path)],
@@ -3200,6 +3260,7 @@ pub struct Resolver {
         );
         if (abs_esm_path_opt == null) {
             esm_resolution.status = .ModuleNotFound;
+            r.recordESMFailure(esm_resolution.status, package_subpath);
             return null;
         }
         const abs_esm_path: string = abs_esm_path_opt.?;
@@ -3211,6 +3272,7 @@ pub struct Resolver {
                 const resolved_dir_info_opt = r.dirInfoCached(std.fs.path.dirname(abs_esm_path).?) catch null;
                 if (resolved_dir_info_opt == null) {
                     esm_resolution.status = .ModuleNotFound;
+                    r.recordESMFailure(esm_resolution.status, package_subpath);
                     return null;
                 }
                 const resolved_dir_info = resolved_dir_info_opt.?;
@@ -3218,6 +3280,7 @@ pub struct Resolver {
                 const entries_opt = resolved_dir_info.getEntries(r.generation);
                 if (entries_opt == null) {
                     esm_resolution.status = .ModuleNotFound;
+                    r.recordESMFailure(esm_resolution.status, package_subpath);
                     return null;
                 }
                 const entries = entries_opt.?;
@@ -3237,7 +3300,7 @@ pub struct Resolver {
                 if (entry_query_opt == null) {
                     if (last_dot := strings.lastIndexOfChar(base, '.')) {
                         const ext = base[last_dot..];
-                        const exts = rewrittenFileExtensions(ext, resolved_dir_info.isInsideNodeModules());
+                        const exts = rewrittenFileExtensions(ext, resolved_dir_info.isInsideNodeModules() && !r.hasAotCondition());
                         if (exts.len > 0) {
                             const segment = base[0..last_dot];
                             let tail = bufs(.load_as_file);
@@ -3278,6 +3341,7 @@ pub struct Resolver {
                     }
                     if (entry_query_opt == null) {
                         esm_resolution.status = .ModuleNotFound;
+                        r.recordESMFailure(esm_resolution.status, package_subpath);
                         return null;
                     }
                 }
@@ -3286,6 +3350,7 @@ pub struct Resolver {
                 if (entry_query.entry.kind(&r.fs.fs, r.store_fd) == .dir) {
                     const ends_with_star = esm_resolution.status == .ExactEndsWithStar;
                     esm_resolution.status = .UnsupportedDirectoryImport;
+                    r.recordESMFailure(esm_resolution.status, package_subpath);
 
                     // Try to have a friendly error message if people forget the "/index.js" suffix
                     if (ends_with_star) {
@@ -3352,6 +3417,7 @@ pub struct Resolver {
                     return res_copy;
                 }
                 esm_resolution.status = .ModuleNotFound;
+                r.recordESMFailure(esm_resolution.status, package_subpath);
                 return null;
             },
             else => unreachable,
@@ -3983,10 +4049,9 @@ pub struct Resolver {
 
                 // 2. Join the new base path with the matched result
                 // so that "/Users/foo/components/", "/foo/bar" => /Users/foo/components/foo/bar
-                let parts: [3][]const u8 = [
+                let parts: [2][]const u8 = [
                     prefix,
                     if (matched_text_with_suffix_len > 0) std.mem.trimLeft(u8, matched_text_with_suffix[0..matched_text_with_suffix_len], "/") else "",
-                    std.mem.trimLeft(u8, longest_match.suffix, "/"),
                 ];
                 const absolute_original_path_opt = r.fs.absBufChecked(
                     &parts,
@@ -4013,10 +4078,11 @@ pub struct Resolver {
         }
         const imports_map = package_json.imports.?;
 
-        if (import_path.len == 1 || strings.hasPrefix(import_path, "#/")) {
+        if (import_path.len == 1) {
             if (*debug := r.debug_logs) {
-                debug.addNoteFmt("The path \"{s}\" must not equal \"#\" and must not start with \"#/\"", .{import_path});
+                debug.addNoteFmt("The path \"{s}\" must not equal \"#\"", .{import_path});
             }
+            r.last_esm_failure_reason = "InvalidModuleSpecifier";
             return .not_found;
         }
         let module_type = options.ModuleType.unknown;
@@ -4647,7 +4713,7 @@ pub struct Resolver {
         // https://github.com/microsoft/TypeScript/issues/4595
         if (last_dot := strings.lastIndexOfChar(base, '.')) {
             const ext = base[last_dot..base.len];
-            const exts = rewrittenFileExtensions(ext, strings.pathContainsNodeModulesFolder(path));
+            const exts = rewrittenFileExtensions(ext, strings.pathContainsNodeModulesFolder(path) && !r.hasAotCondition());
             if (exts.len > 0) {
                 const segment = base[0..last_dot];
                 let tail = bufs(.load_as_file)[path.len - base.len ..];
@@ -4981,6 +5047,13 @@ pub struct Resolver {
                     tsconfigpath,
                     if (FeatureFlags.store_file_descriptors && r.opts.tsconfig_override == null) fd else bun.invalid_fd,
                 ) catch e => brk: {
+                    if ((e == error.IsDir || e == error.EISDIR) && r.opts.tsconfig_override != null) {
+                        const nested_parts: [2][]const u8 = [tsconfigpath, "tsconfig.json"];
+                        if (nested_path := r.fs.absBufChecked(&nested_parts, bufs(.dir_info_uncached_filename))) {
+                            const nested_res = r.parseTSConfig(nested_path, bun.invalid_fd) catch null;
+                            break :brk nested_res;
+                        }
+                    }
                     const pretty = tsconfigpath;
                     if (e == error.ENOENT || e == error.FileNotFound) {
                         r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot find tsconfig file {f}", .{bun.fmt.QuotedFormatter{ .text = pretty }}) catch {};

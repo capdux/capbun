@@ -945,6 +945,7 @@ pub const Resolver = struct {
     dir_cache: *DirInfo.HashMap,
     prefer_module_field: bool = true,
     custom_dir_paths: ?[]const bun.String = null,
+    last_esm_failure_reason: []const u8 = "",
     tracing_start: i128 = (if (FeatureFlags.tracing) 0 else undefined),
 
 pub fn getPackageManager(self: *Resolver) *PackageManager {
@@ -1185,6 +1186,7 @@ else => r.opts.extension_order.default.default,
                 if (r.flushDebugLogs(.fail)) |_| {} else |__ce_18| { _ = &__ce_18;  }
                 return .not_found;
             }
+            r.last_esm_failure_reason = "";
             var tmp = r.resolveWithoutSymlinks(source_dir_normalized, import_path, kind, global_cache);
             _ = &tmp;
             if (((tmp == .not_found) and kind.isFromCSS())) {
@@ -2176,6 +2178,38 @@ else => r.opts.conditions.@"import",
                 var it = std.mem.tokenizeScalar(u8, node_path, (if (Environment.isWindows) 59 else 58));
                 _ = &it;
                 while (it.next()) |path| {
+                    if (esm_) |esm| {
+                        _ = &esm;
+                        const pkg_parts: [2][]const u8 = [2][]const u8{ path, (if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name) };
+                        if (r.fs.absBufChecked((&pkg_parts), bufs(.node_modules_check))) |abs_pkg_path| {
+                            _ = &abs_pkg_path;
+                            if (((r.dirInfoCached(abs_pkg_path)) catch null)) |pkg_dir_info| {
+                                _ = &pkg_dir_info;
+                                if (pkg_dir_info.package_json) |package_json| {
+                                    _ = &package_json;
+                                    if (package_json.exports) |exports_map| {
+                                        _ = &exports_map;
+                                        var module_type = options.ModuleType.unknown;
+                                        _ = &module_type;
+                                        const esmodule = ESModule{ .conditions = (switch (kind) {
+.require, .require_resolve => r.opts.conditions.require,
+.at, .at_conditional => r.opts.conditions.style,
+else => r.opts.conditions.@"import",
+}), .allocator = r.allocator, .debug_logs = (if ((r.debug_logs != null)) (&r.debug_logs.?) else null), .module_type = (&module_type) };
+                                        const esm_resolution = esmodule.resolve("/", esm.subpath, exports_map.root);
+                                        if (r.handleESMResolution(esm_resolution, pkg_dir_info.abs_path, kind, package_json, esm.subpath)) |result| {
+                                            _ = &result;
+                                            var result_copy = result;
+                                            _ = &result_copy;
+                                            result_copy.is_node_module = false;
+                                            return .{ .success = result_copy };
+                                        }
+                                        r.last_esm_failure_reason = "";
+                                    }
+                                }
+                            }
+                        }
+                    }
                     const abs_path_opt = r.fs.absBufChecked((&.{ path, import_path }), bufs(.node_modules_check));
                     if ((abs_path_opt == null)) {
                         continue;
@@ -2196,7 +2230,7 @@ else => r.opts.conditions.@"import",
             if ((((global_cache.canUse(any_node_modules_folder) and r.usePackageManager()) and (esm_ != null)) and strings.isNPMPackageName((if (@typeInfo(@TypeOf(esm_.?)) == .@"enum" or @typeInfo(@TypeOf(esm_.?)) == .@"union") @tagName(esm_.?) else if (@typeInfo(@TypeOf(esm_.?)) == .pointer and @typeInfo(@TypeOf(esm_.?)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm_.?)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm_.?)).pointer.child) == .@"union")) @tagName(esm_.?.*) else esm_.?.name)))) {
                 const esm = esm_.?.withAutoVersion();
                 _ = load_module_from_cache: {
-                const manager = (blk_catch_37: { break :blk_catch_37 ((r.tryGetPackageManager(dir_info.abs_path)) catch |e| { _ = &e; return .{ .failure = e }; }); });
+                const manager = (blk_catch_38: { break :blk_catch_38 ((r.tryGetPackageManager(dir_info.abs_path)) catch |e| { _ = &e; return .{ .failure = e }; }); });
                 if ((manager.options.security_scanner != null)) {
                     return .{ .failure = error.AutoInstallDisabledBySecurityScanner };
                 }
@@ -2486,7 +2520,7 @@ return .not_found;
                 var resolve_steps: u8 = 0;
                 _ = &resolve_steps;
                 const dir_path_for_resolution = (if ((local_dir_path != null)) local_dir_path.? else (resolve_path_loop: while (true) {
-                    const path_res = (blk_catch_39: { break :blk_catch_39 ((manager.pathForResolution(resolved_package_id, resolution, bufs(.path_in_global_disk_cache))) catch |e| { _ = &e; if ((((e == error.FileNotFound) or (e == error.ENOENT)) and (resolve_steps < 4))) {
+                    const path_res = (blk_catch_40: { break :blk_catch_40 ((manager.pathForResolution(resolved_package_id, resolution, bufs(.path_in_global_disk_cache))) catch |e| { _ = &e; if ((((e == error.FileNotFound) or (e == error.ENOENT)) and (resolve_steps < 4))) {
                         resolve_steps = (resolve_steps + 1);
                         var name_and_version_hash: ?u64 = null;
                         _ = &name_and_version_hash;
@@ -2519,7 +2553,7 @@ if (((!global_cache.canInstall()) or tried_extract)) {
                             return .not_found;
                         }
                         tried_extract = true;
-                        const dep_id = (blk_catch_40: { break :blk_catch_40 ((manager.lockfile.buffers.legacyPackageToDependencyID(null, resolved_package_id)) catch |__ce_40| { _ = &__ce_40; break :blk_catch_40 0; }); });
+                        const dep_id = (blk_catch_41: { break :blk_catch_41 ((manager.lockfile.buffers.legacyPackageToDependencyID(null, resolved_package_id)) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 0; }); });
                         if ((st == .extract)) {
                             switch (resolution.tag) {
 .npm => {
@@ -2545,7 +2579,7 @@ return .not_found;
 if ((!global_cache.canInstall())) {
                             return .not_found;
                         }
-                        const dep_id = (blk_catch_44: { break :blk_catch_44 ((manager.lockfile.buffers.legacyPackageToDependencyID(null, resolved_package_id)) catch |__ce_44| { _ = &__ce_44; break :blk_catch_44 0; }); });
+                        const dep_id = (blk_catch_45: { break :blk_catch_45 ((manager.lockfile.buffers.legacyPackageToDependencyID(null, resolved_package_id)) catch |__ce_45| { _ = &__ce_45; break :blk_catch_45 0; }); });
                         _ = manager.enqueuePatchTaskPre(Install.PatchTask.newCalcPatchHash(manager, name_and_version_hash.?, .{ .pkg_id = resolved_package_id, .dependency_id = dep_id, .url = bun.handleOom((blk_u_14: {
                         break :blk_u_14 manager.allocator.dupe(u8, manager.lockfile.str((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.url)));
 
@@ -2571,11 +2605,11 @@ else => {
                     return .{ .failure = e }; }); });
                     break :resolve_path_loop path_res;
                 }));
-                const dir_info_to_use_ = (if ((local_dir_path != null)) (blk_catch_47: { break :blk_catch_47 ((r.dirInfoCached(local_dir_path.?)) catch |e| { _ = &e; return .{ .failure = e }; }); }) else (blk_catch_48: { break :blk_catch_48 ((r.dirInfoForResolution(dir_path_for_resolution, resolved_package_id)) catch |e| { _ = &e; return .{ .failure = e }; }); }));
+                const dir_info_to_use_ = (if ((local_dir_path != null)) (blk_catch_48: { break :blk_catch_48 ((r.dirInfoCached(local_dir_path.?)) catch |e| { _ = &e; return .{ .failure = e }; }); }) else (blk_catch_49: { break :blk_catch_49 ((r.dirInfoForResolution(dir_path_for_resolution, resolved_package_id)) catch |e| { _ = &e; return .{ .failure = e }; }); }));
                 if (((local_dir_path != null) and (dir_info_to_use_ == null))) {
                     if ((dependency_version.tag == .folder)) {
                         const rel = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).folder.slice(string_buf);
-                        if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "\"{s}@file:{s}\": folder \"{s}\" does not exist", .{ (if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name), rel, local_dir_path.? })) |_| {} else |__ce_49| { _ = &__ce_49;  }
+                        if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "\"{s}@file:{s}\": folder \"{s}\" does not exist", .{ (if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name), rel, local_dir_path.? })) |_| {} else |__ce_50| { _ = &__ce_50;  }
                     }
                 }
                 if (dir_info_to_use_) |pkg_dir_info| {
@@ -2701,7 +2735,7 @@ pub fn dirInfoForResolution(r: *ThisResolver, dir_path_maybe_trail_slash: []cons
                 }
             }
             if (needs_iter) {
-                open_dir = (blk_catch_50: { break :blk_catch_50 ((bun.openDirForIteration(FD.cwd(), dir_path).unwrap()) catch |e| { _ = &e; _ = (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Unable to open directory: {s}", .{ bun.asByteSlice(@errorName(e)) })) catch unreachable;
+                open_dir = (blk_catch_51: { break :blk_catch_51 ((bun.openDirForIteration(FD.cwd(), dir_path).unwrap()) catch |e| { _ = &e; _ = (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Unable to open directory: {s}", .{ bun.asByteSlice(@errorName(e)) })) catch unreachable;
                 return e; }); });
                 open_dir_opened = true;
                 const allocator = bun.default_allocator;
@@ -2761,7 +2795,7 @@ pub fn enqueueDependencyToResolve(r: *ThisResolver, package_json_: ?*PackageJSON
                 _ = (debug.*).addNoteFmt("Enqueueing pending dependency \"{s}@{s}\"", .{ (if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name), esm.version });
             }
             const input_package_id = input_package_id_.*;
-            var pm = (blk_catch_59: { break :blk_catch_59 ((r.tryGetPackageManager((if (package_json_) |pj| (if (@typeInfo(@TypeOf(pj.source.path)) == .@"enum" or @typeInfo(@TypeOf(pj.source.path)) == .@"union") @tagName(pj.source.path) else if (@typeInfo(@TypeOf(pj.source.path)) == .pointer and @typeInfo(@TypeOf(pj.source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pj.source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pj.source.path)).pointer.child) == .@"union")) @tagName(pj.source.path.*) else pj.source.path.name).dir else ""))) catch |e| { _ = &e; return .{ .failure = e }; }); });
+            var pm = (blk_catch_60: { break :blk_catch_60 ((r.tryGetPackageManager((if (package_json_) |pj| (if (@typeInfo(@TypeOf(pj.source.path)) == .@"enum" or @typeInfo(@TypeOf(pj.source.path)) == .@"union") @tagName(pj.source.path) else if (@typeInfo(@TypeOf(pj.source.path)) == .pointer and @typeInfo(@TypeOf(pj.source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pj.source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pj.source.path)).pointer.child) == .@"union")) @tagName(pj.source.path.*) else pj.source.path.name).dir else ""))) catch |e| { _ = &e; return .{ .failure = e }; }); });
             _ = &pm;
             if (comptime Environment.allow_assert) {
                 _ = assert((pm.lockfile.resolvePackageFromNameAndVersion((if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name), version, version_buf) == null));
@@ -2772,14 +2806,14 @@ pub fn enqueueDependencyToResolve(r: *ThisResolver, package_json_: ?*PackageJSON
             if (is_main) {
                 if (package_json_) |package_json| {
                     _ = &package_json;
-                    package = (blk_catch_60: { break :blk_catch_60 ((Package.fromPackageJSON(pm.lockfile, pm, package_json, Install.Features{ .dev_dependencies = true, .is_main = true, .dependencies = true, .optional_dependencies = true, .peer_dependencies = true })) catch |e| { _ = &e; return .{ .failure = e }; }); });
+                    package = (blk_catch_61: { break :blk_catch_61 ((Package.fromPackageJSON(pm.lockfile, pm, package_json, Install.Features{ .dev_dependencies = true, .is_main = true, .dependencies = true, .optional_dependencies = true, .peer_dependencies = true })) catch |e| { _ = &e; return .{ .failure = e }; }); });
                     _ = package.@"meta".setHasInstallScript(package.scripts.hasAny());
-                    package = (blk_catch_61: { break :blk_catch_61 ((pm.lockfile.appendPackage(package)) catch |e| { _ = &e; return .{ .failure = e }; }); });
+                    package = (blk_catch_62: { break :blk_catch_62 ((pm.lockfile.appendPackage(package)) catch |e| { _ = &e; return .{ .failure = e }; }); });
                     package_json.package_manager_package_id = package.@"meta".id;
                 } else {
                     package = Package{ .name = Semver.String.@"from"(""), .resolution = .{ .tag = .root, .value = .{ .root = undefined } } };
                     _ = package.@"meta".setHasInstallScript(package.scripts.hasAny());
-                    package = (blk_catch_62: { break :blk_catch_62 ((pm.lockfile.appendPackage(package)) catch |e| { _ = &e; return .{ .failure = e }; }); });
+                    package = (blk_catch_63: { break :blk_catch_63 ((pm.lockfile.appendPackage(package)) catch |e| { _ = &e; return .{ .failure = e }; }); });
                 }
             }
             if (r.opts.prefer_offline_install) {
@@ -2814,15 +2848,60 @@ return .{ .failure = e };
             _ = bun.unreachablePanic("TODO: implement enqueueDependencyToResolve for non-root packages", .{});
     }
 
+pub fn hasAotCondition(r: *const ThisResolver) bool {
+            return (r.opts.conditions.@"import".contains("aot") or r.opts.conditions.require.contains("aot"));
+    }
+
+pub fn esmFailureReason(status: ESModule.Status, package_subpath: []const u8) []const u8 {
+            switch (status) {
+.InvalidModuleSpecifier => {
+return "InvalidModuleSpecifier";
+},
+.InvalidPackageTarget => {
+return "InvalidPackageTarget";
+},
+.InvalidPackageConfiguration => {
+return "InvalidPackageConfiguration";
+},
+.PackagePathNotExported, .PackagePathDisabled, .UndefinedNoConditionsMatch, .Undefined, .Null => {
+return "PackagePathNotExported";
+},
+.PackageImportNotDefined => {
+return "PackageImportNotDefined";
+},
+.UnsupportedDirectoryImport, .UnsupportedDirectoryImportMissingIndex => {
+return "UnsupportedDirectoryImport";
+},
+.ModuleNotFound => {
+if (strings.eqlComptime(package_subpath, ".")) {
+                return "PackageNotFound";
+            }
+            return "ModuleNotFound";
+},
+else => {
+return "";
+},
+}
+    }
+
+pub fn recordESMFailure(r: *ThisResolver, status: ESModule.Status, package_subpath: []const u8) void {
+            if ((r.last_esm_failure_reason.len > 0)) {
+                return;
+            }
+            r.last_esm_failure_reason = esmFailureReason(status, package_subpath);
+    }
+
 pub fn handleESMResolution(r: *ThisResolver, esm_resolution_: ESModule.Resolution, abs_package_path: []const u8, kind: ast.ImportKind, package_json: *PackageJSON, package_subpath: []const u8) ?MatchResult {
             var esm_resolution = esm_resolution_;
             _ = &esm_resolution;
             if ((!(((((esm_resolution.status == .Inexact) or (esm_resolution.status == .Exact)) or (esm_resolution.status == .ExactEndsWithStar)) and (esm_resolution.path.len > 0)) and (esm_resolution.path[0] == std.fs.path.sep)))) {
+                _ = r.recordESMFailure(esm_resolution.status, package_subpath);
                 return null;
             }
             const abs_esm_path_opt = r.fs.absBufChecked((&.{ abs_package_path, strings.withoutLeadingPathSeparator(esm_resolution.path) }), bufs(.esm_absolute_package_path_joined));
             if ((abs_esm_path_opt == null)) {
                 esm_resolution.status = .ModuleNotFound;
+                _ = r.recordESMFailure(esm_resolution.status, package_subpath);
                 return null;
             }
             const abs_esm_path: []const u8 = abs_esm_path_opt.?;
@@ -2833,12 +2912,14 @@ pub fn handleESMResolution(r: *ThisResolver, esm_resolution_: ESModule.Resolutio
 const resolved_dir_info_opt = ((r.dirInfoCached((std.fs.path.dirname(abs_esm_path)).?)) catch null);
             if ((resolved_dir_info_opt == null)) {
                 esm_resolution.status = .ModuleNotFound;
+                _ = r.recordESMFailure(esm_resolution.status, package_subpath);
                 return null;
             }
             const resolved_dir_info = resolved_dir_info_opt.?;
             const entries_opt = resolved_dir_info.getEntries(r.generation);
             if ((entries_opt == null)) {
                 esm_resolution.status = .ModuleNotFound;
+                _ = r.recordESMFailure(esm_resolution.status, package_subpath);
                 return null;
             }
             const entries = entries_opt.?;
@@ -2856,7 +2937,7 @@ const resolved_dir_info_opt = ((r.dirInfoCached((std.fs.path.dirname(abs_esm_pat
                 if (strings.lastIndexOfChar(base, 46)) |last_dot| {
                     _ = &last_dot;
                     const ext = base[last_dot..];
-                    const exts = rewrittenFileExtensions(ext, resolved_dir_info.isInsideNodeModules());
+                    const exts = rewrittenFileExtensions(ext, (resolved_dir_info.isInsideNodeModules() and (!r.hasAotCondition())));
                     if ((exts.len > 0)) {
                         const segment = base[0..last_dot];
                         var tail = bufs(.load_as_file);
@@ -2907,6 +2988,7 @@ const resolved_dir_info_opt = ((r.dirInfoCached((std.fs.path.dirname(abs_esm_pat
                 }
                 if ((entry_query_opt == null)) {
                     esm_resolution.status = .ModuleNotFound;
+                    _ = r.recordESMFailure(esm_resolution.status, package_subpath);
                     return null;
                 }
             }
@@ -2914,6 +2996,7 @@ const resolved_dir_info_opt = ((r.dirInfoCached((std.fs.path.dirname(abs_esm_pat
             if ((entry_query.entry.kind((&r.fs.fs), r.store_fd) == .dir)) {
                 const ends_with_star = (esm_resolution.status == .ExactEndsWithStar);
                 esm_resolution.status = .UnsupportedDirectoryImport;
+                _ = r.recordESMFailure(esm_resolution.status, package_subpath);
                 if (ends_with_star) {
                     if (((r.dirInfoCached(abs_esm_path)) catch null)) |dir_info| {
                         _ = &dir_info;
@@ -2975,6 +3058,7 @@ if (r.loadAsFileOrDirectory(abs_esm_path, kind)) |res| {
                 return res_copy;
             }
             esm_resolution.status = .ModuleNotFound;
+            _ = r.recordESMFailure(esm_resolution.status, package_subpath);
             return null;
 },
 else => {
@@ -3232,15 +3316,15 @@ _ = debuglog("Failed to load DirEntry {s}  {s} - {s}", .{ top, @errorName(e.orig
                 }
                 const sentinel = path.ptr[0..queue_top.unsafe_path.len :0];
                 const open_req = (if (comptime Environment.isPosix) open_req: {
-                const dir_result = (blk_catch_72: { break :blk_catch_72 ((std.fs.openDirAbsoluteZ(sentinel, .{ .no_follow = (!follow_symlinks), .iterate = true })) catch |e| { _ = &e; break :open_req e; }); });
+                const dir_result = (blk_catch_73: { break :blk_catch_73 ((std.fs.openDirAbsoluteZ(sentinel, .{ .no_follow = (!follow_symlinks), .iterate = true })) catch |e| { _ = &e; break :open_req e; }); });
                 break :open_req FD.fromStdDir(dir_result);
 } else (if (comptime Environment.isWindows) open_req: {
                 const dirfd_result = bun.sys.openDirAtWindowsA(bun.invalid_fd, sentinel, .{ .iterable = true, .no_follow = (!follow_symlinks), .read_only = true });
-                const res = (blk_catch_73: { break :blk_catch_73 ((dirfd_result.unwrap()) catch |e| { _ = &e; break :open_req e; }); });
+                const res = (blk_catch_74: { break :blk_catch_74 ((dirfd_result.unwrap()) catch |e| { _ = &e; break :open_req e; }); });
                 break :open_req res;
 } else @as(void, undefined)));
                 _ = bun.fs.debug("open({s})", .{ sentinel });
-                break :open_dir (blk_catch_74: { break :blk_catch_74 ((open_req) catch |e| { _ = &e; break :blk_catch_74 (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else @as(anyerror, e))) {
+                break :open_dir (blk_catch_75: { break :blk_catch_75 ((open_req) catch |e| { _ = &e; break :blk_catch_75 (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else @as(anyerror, e))) {
 error.ENOTDIR, error.IsDir, error.NotDir => {
 return null;
 },
@@ -3255,7 +3339,7 @@ error.ENOENT, error.FileNotFound => {
 else => {
 if (comptime enable_logging) {
                     const pretty = queue_top.unsafe_path;
-                    if (r.log.addErrorFmt(null, logger.Loc{  }, r.allocator, "Cannot read directory \"{s}\": {s}", .{ pretty, @errorName(e) })) |_| {} else |__ce_76| { _ = &__ce_76;  }
+                    if (r.log.addErrorFmt(null, logger.Loc{  }, r.allocator, "Cannot read directory \"{s}\": {s}", .{ pretty, @errorName(e) })) |_| {} else |__ce_77| { _ = &__ce_77;  }
                 }
 },
 }
@@ -3457,7 +3541,7 @@ pub fn matchTSConfigPaths(r: *ThisResolver, tsconfig: *const TSConfigJSON, path:
                         continue;
                     }
                     const prefix = prefix_opt.?;
-                    var parts: [3][]const u8 = [3][]const u8{ prefix, (if ((matched_text_with_suffix_len > 0)) std.mem.trimLeft(u8, matched_text_with_suffix[0..matched_text_with_suffix_len], "/") else ""), std.mem.trimLeft(u8, longest_match.suffix, "/") };
+                    var parts: [2][]const u8 = [2][]const u8{ prefix, (if ((matched_text_with_suffix_len > 0)) std.mem.trimLeft(u8, matched_text_with_suffix[0..matched_text_with_suffix_len], "/") else "") };
                     _ = &parts;
                     const absolute_original_path_opt = r.fs.absBufChecked((&parts), bufs(.tsconfig_match_full_buf));
                     if ((absolute_original_path_opt == null)) {
@@ -3485,11 +3569,12 @@ pub fn loadPackageImports(r: *ThisResolver, import_path: []const u8, dir_info: *
                 _ = (debug.*).increaseIndent();
             }
             const imports_map = package_json.imports.?;
-            if (((import_path.len == 1) or strings.hasPrefix(import_path, "#/"))) {
+            if ((import_path.len == 1)) {
                 if (r.debug_logs) |*debug| {
                     _ = &debug;
-                    _ = (debug.*).addNoteFmt("The path \"{s}\" must not equal \"#\" and must not start with \"#/\"", .{ import_path });
+                    _ = (debug.*).addNoteFmt("The path \"{s}\" must not equal \"#\"", .{ import_path });
                 }
+                r.last_esm_failure_reason = "InvalidModuleSpecifier";
                 return .not_found;
             }
             var module_type = options.ModuleType.unknown;
@@ -3801,7 +3886,7 @@ pub fn loadAsDirectory(r: *ThisResolver, path: []const u8, kind: ast.ImportKind)
             _ = &_guard_debug_indent;
             var ___guard_debug_indent_moved = false; _ = &___guard_debug_indent_moved;
             defer if (!___guard_debug_indent_moved) { ___guard_debug_indent_moved = true; const __T = @TypeOf(_guard_debug_indent); if (@typeInfo(__T) == .optional) { if (_guard_debug_indent) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_debug_indent.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_debug_indent; _drop_val.__cp_deinit(); } };
-            const dir_info = (((blk_catch_87: { break :blk_catch_87 ((r.dirInfoCached(path)) catch |e| { _ = &e; if (comptime Environment.isDebug) {
+            const dir_info = (((blk_catch_88: { break :blk_catch_88 ((r.dirInfoCached(path)) catch |e| { _ = &e; if (comptime Environment.isDebug) {
                 _ = Output.prettyErrorln("err: {s} reading {s}", .{ @errorName(e), path });
             }
             return null; }); })) orelse { return null; });
@@ -3894,14 +3979,14 @@ pub fn loadAsFile(r: *ThisResolver, path: []const u8, extension_order: []const [
             var ___guard_debug_indent_moved = false; _ = &___guard_debug_indent_moved;
             defer if (!___guard_debug_indent_moved) { ___guard_debug_indent_moved = true; const __T = @TypeOf(_guard_debug_indent); if (@typeInfo(__T) == .optional) { if (_guard_debug_indent) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_debug_indent.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_debug_indent; _drop_val.__cp_deinit(); } };
             const dir_path = bun.strings.withoutTrailingSlashWindowsPath(Dirname.dirname(path));
-            const dir_entry: *Fs.FileSystem.RealFS.EntriesOption = (blk_catch_88: { break :blk_catch_88 ((rfs.readDirectory(dir_path, null, r.generation, r.store_fd)) catch |__ce_88| { _ = &__ce_88; return null; }); });
+            const dir_entry: *Fs.FileSystem.RealFS.EntriesOption = (blk_catch_89: { break :blk_catch_89 ((rfs.readDirectory(dir_path, null, r.generation, r.store_fd)) catch |__ce_89| { _ = &__ce_89; return null; }); });
             if ((std.meta.activeTag(dir_entry.*) == .err)) {
                 switch (dir_entry.err.original_err) {
 error.ENOENT, error.FileNotFound, error.ENOTDIR, error.NotDir => {
 
 },
 else => {
-if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read directory \"{s}\": {s}", .{ dir_path, @errorName(dir_entry.err.original_err) })) |_| {} else |__ce_89| { _ = &__ce_89;  }
+if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read directory \"{s}\": {s}", .{ dir_path, @errorName(dir_entry.err.original_err) })) |_| {} else |__ce_90| { _ = &__ce_90;  }
 },
 }
                 return null;
@@ -3953,7 +4038,7 @@ if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read director
             if (strings.lastIndexOfChar(base, 46)) |last_dot| {
                 _ = &last_dot;
                 const ext = base[last_dot..base.len];
-                const exts = rewrittenFileExtensions(ext, strings.pathContainsNodeModulesFolder(path));
+                const exts = rewrittenFileExtensions(ext, (strings.pathContainsNodeModulesFolder(path) and (!r.hasAotCondition())));
                 if ((exts.len > 0)) {
                     const segment = base[0..last_dot];
                     var tail = bufs(.load_as_file)[(path.len - base.len)..];
@@ -4065,13 +4150,13 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                             bin_folders = ((BinFolderArray.init(0)) catch unreachable);
                         }
                         const this_dir = fd.stdDir();
-                        var file = bun.FD.fromStdDir((blk_catch_95: { break :blk_catch_95 ((this_dir.openDirZ(bun.pathLiteral("node_modules/.bin"), .{})) catch |__ce_95| { _ = &__ce_95; break :append_bin_dir; }); }));
+                        var file = bun.FD.fromStdDir((blk_catch_96: { break :blk_catch_96 ((this_dir.openDirZ(bun.pathLiteral("node_modules/.bin"), .{})) catch |__ce_96| { _ = &__ce_96; break :append_bin_dir; }); }));
                         _ = &file;
                         var _guard_file = CloseGuard(@TypeOf(file)){ .ptr = (&file) };
                         _ = &_guard_file;
                         var ___guard_file_moved = false; _ = &___guard_file_moved;
                         defer if (!___guard_file_moved) { ___guard_file_moved = true; const __T = @TypeOf(_guard_file); if (@typeInfo(__T) == .optional) { if (_guard_file) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_file.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_file; _drop_val.__cp_deinit(); } };
-                        const bin_path = (blk_catch_96: { break :blk_catch_96 ((file.getFdPath(bufs(.node_bin_path))) catch |__ce_96| { _ = &__ce_96; break :append_bin_dir; }); });
+                        const bin_path = (blk_catch_97: { break :blk_catch_97 ((file.getFdPath(bufs(.node_bin_path))) catch |__ce_97| { _ = &__ce_97; break :append_bin_dir; }); });
                         _ = (if (comptime @typeInfo(@TypeOf(bin_folders_lock)) == .pointer) (bin_folders_lock) else &(bin_folders_lock)).lock();
                         var _guard_bin_lock = UnlockGuard(@TypeOf(bin_folders_lock)){ .ptr = (&bin_folders_lock) };
                         _ = &_guard_bin_lock;
@@ -4083,7 +4168,7 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                                 break :append_bin_dir;
                             }
                         }
-                        if (bin_folders.append((blk_catch_97: { break :blk_catch_97 ((r.fs.dirname_store.append(string, bin_path)) catch |__ce_97| { _ = &__ce_97; break :append_bin_dir; }); }))) |_| {} else |__ce_98| { _ = &__ce_98;  }
+                        if (bin_folders.append((blk_catch_98: { break :blk_catch_98 ((r.fs.dirname_store.append(string, bin_path)) catch |__ce_98| { _ = &__ce_98; break :append_bin_dir; }); }))) |_| {} else |__ce_99| { _ = &__ce_99;  }
                     }
                 }
                 if (info.isNodeModules()) {
@@ -4095,13 +4180,13 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                                 bin_folders = ((BinFolderArray.init(0)) catch unreachable);
                             }
                             const this_dir = fd.stdDir();
-                            var file = (blk_catch_100: { break :blk_catch_100 ((this_dir.openDirZ(".bin", .{})) catch |__ce_100| { _ = &__ce_100; break :append_bin_dir; }); });
+                            var file = (blk_catch_101: { break :blk_catch_101 ((this_dir.openDirZ(".bin", .{})) catch |__ce_101| { _ = &__ce_101; break :append_bin_dir; }); });
                             _ = &file;
                             var _guard_file = CloseGuard(@TypeOf(file)){ .ptr = (&file) };
                             _ = &_guard_file;
                             var ___guard_file_moved = false; _ = &___guard_file_moved;
                             defer if (!___guard_file_moved) { ___guard_file_moved = true; const __T = @TypeOf(_guard_file); if (@typeInfo(__T) == .optional) { if (_guard_file) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_file.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_file; _drop_val.__cp_deinit(); } };
-                            const bin_path = (blk_catch_101: { break :blk_catch_101 ((bun.getFdPath(.fromStdDir(file), bufs(.node_bin_path))) catch |__ce_101| { _ = &__ce_101; break :append_bin_dir; }); });
+                            const bin_path = (blk_catch_102: { break :blk_catch_102 ((bun.getFdPath(.fromStdDir(file), bufs(.node_bin_path))) catch |__ce_102| { _ = &__ce_102; break :append_bin_dir; }); });
                             _ = (if (comptime @typeInfo(@TypeOf(bin_folders_lock)) == .pointer) (bin_folders_lock) else &(bin_folders_lock)).lock();
                             var _guard_bin_lock = UnlockGuard(@TypeOf(bin_folders_lock)){ .ptr = (&bin_folders_lock) };
                             _ = &_guard_bin_lock;
@@ -4113,7 +4198,7 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                                     break :append_bin_dir;
                                 }
                             }
-                            if (bin_folders.append((blk_catch_102: { break :blk_catch_102 ((r.fs.dirname_store.append(string, bin_path)) catch |__ce_102| { _ = &__ce_102; break :append_bin_dir; }); }))) |_| {} else |__ce_103| { _ = &__ce_103;  }
+                            if (bin_folders.append((blk_catch_103: { break :blk_catch_103 ((r.fs.dirname_store.append(string, bin_path)) catch |__ce_103| { _ = &__ce_103; break :append_bin_dir; }); }))) |_| {} else |__ce_104| { _ = &__ce_104;  }
                         }
                     }
                 }
@@ -4247,13 +4332,21 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                 }
                 if (tsconfig_path) |tsconfigpath| {
                     _ = &tsconfigpath;
-                    info.tsconfig_json = (blk_catch_111: { break :blk_catch_111 ((r.parseTSConfig(tsconfigpath, (if ((FeatureFlags.store_file_descriptors and (r.opts.tsconfig_override == null))) fd else bun.invalid_fd))) catch |e| { _ = &e; break :blk_catch_111 brk: {
+                    info.tsconfig_json = (blk_catch_112: { break :blk_catch_112 ((r.parseTSConfig(tsconfigpath, (if ((FeatureFlags.store_file_descriptors and (r.opts.tsconfig_override == null))) fd else bun.invalid_fd))) catch |e| { _ = &e; break :blk_catch_112 brk: {
+                    if ((((e == error.IsDir) or (e == error.EISDIR)) and (r.opts.tsconfig_override != null))) {
+                        const nested_parts: [2][]const u8 = [2][]const u8{ tsconfigpath, "tsconfig.json" };
+                        if (r.fs.absBufChecked((&nested_parts), bufs(.dir_info_uncached_filename))) |nested_path| {
+                            _ = &nested_path;
+                            const nested_res = ((r.parseTSConfig(nested_path, bun.invalid_fd)) catch null);
+                            break :brk nested_res;
+                        }
+                    }
                     const pretty = tsconfigpath;
                     if (((e == error.ENOENT) or (e == error.FileNotFound))) {
-                        if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot find tsconfig file {f}", .{ bun.fmt.QuotedFormatter{ .text = pretty } })) |_| {} else |__ce_112| { _ = &__ce_112;  }
+                        if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot find tsconfig file {f}", .{ bun.fmt.QuotedFormatter{ .text = pretty } })) |_| {} else |__ce_114| { _ = &__ce_114;  }
                     } else {
                         if ((((e != error.ParseErrorAlreadyLogged) and (e != error.IsDir)) and (e != error.EISDIR))) {
-                            if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read file {f}: {s}", .{ bun.fmt.QuotedFormatter{ .text = pretty }, (if ((e == error.NameTooLong)) "ENAMETOOLONG" else @errorName(e)) })) |_| {} else |__ce_113| { _ = &__ce_113;  }
+                            if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read file {f}: {s}", .{ bun.fmt.QuotedFormatter{ .text = pretty }, (if ((e == error.NameTooLong)) "ENAMETOOLONG" else @errorName(e)) })) |_| {} else |__ce_115| { _ = &__ce_115;  }
                         }
                     }
                     break :brk null;
@@ -4268,7 +4361,7 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                         while ((current.extends.len > 0)) {
                             const ts_dir_name = Dirname.dirname(current.abs_path);
                             const abs_path = ((ResolvePath.joinAbsStringBufChecked(ts_dir_name, bufs(.tsconfig_path_abs), (&.{ ts_dir_name, current.extends }), .auto)) orelse break);
-                            const parent_config_maybe = (blk_catch_114: { break :blk_catch_114 ((r.parseTSConfig(abs_path, bun.invalid_fd)) catch |e| { _ = &e; if (r.log.addDebugFmt(null, logger.Loc.Empty, r.allocator, "{s} loading tsconfig.json extends {f}", .{ @errorName(e), bun.fmt.QuotedFormatter{ .text = abs_path } })) |_| {} else |__ce_115| { _ = &__ce_115;  }
+                            const parent_config_maybe = (blk_catch_116: { break :blk_catch_116 ((r.parseTSConfig(abs_path, bun.invalid_fd)) catch |e| { _ = &e; if (r.log.addDebugFmt(null, logger.Loc.Empty, r.allocator, "{s} loading tsconfig.json extends {f}", .{ @errorName(e), bun.fmt.QuotedFormatter{ .text = abs_path } })) |_| {} else |__ce_117| { _ = &__ce_117;  }
                             break; }); });
                             if (parent_config_maybe) |parent_config| {
                                 _ = &parent_config;

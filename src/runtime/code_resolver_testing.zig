@@ -228,7 +228,10 @@ pub fn resolveSiteAnswer(vm: *jsc.VirtualMachine, arena: Allocator, file_dir: []
             }
             return std.fmt.allocPrint(arena, "builtin:{s}", .{ alias.path });
         }
-        const resolved = (blk_catch_1: { break :blk_catch_1 ((vm.transpiler.resolver.resolve(file_dir, spec, resolve_kind)) catch |e| { _ = &e; return std.fmt.allocPrint(arena, "not found ({s})", .{ @errorName(e) }); }); });
+        const resolved = (blk_catch_1: { break :blk_catch_1 ((vm.transpiler.resolver.resolve(file_dir, spec, resolve_kind)) catch |e| { _ = &e; if (((e == error.ModuleNotFound) and (vm.transpiler.resolver.last_esm_failure_reason.len > 0))) {
+            return std.fmt.allocPrint(arena, "not found ({s})", .{ vm.transpiler.resolver.last_esm_failure_reason });
+        }
+        return std.fmt.allocPrint(arena, "not found ({s})", .{ @errorName(e) }); }); });
         if (resolved.pathConst()) |p| {
             _ = &p;
             const is_node_ns = std.mem.eql(u8, p.namespace, "node");

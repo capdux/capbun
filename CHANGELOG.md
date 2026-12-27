@@ -4123,3 +4123,9 @@
 ### Wave 132 — AOT Batch 7 (RegExp / `this` / `class` / Function Expressions / `try...finally`)
 - `src/aot/emit/wire_records.{cp,zig}`: Added `OPCODE_NEW_REG_EXP = 24`, `OPCODE_TO_THIS = 85`, `FUNCTION_FLAG_HAS_THIS = 1 << 4` (set in `FunctionWireRecord.plain`).
 - `src/aot/emit/ast_lower.{cp,zig}`: Implemented RegExp literals `/pattern/flags`, `this` binding via entry param 0 + `CallDirect` `this` arg, anonymous/named `function` expressions & object method shorthand `{ m(x) {} }`, basic `class` declarations/expressions (`constructor`, instance & static methods, `new`, `instanceof`), and `try/catch/finally` + `try/finally`. Verified end-to-end: `re: A:1;B:2;C:3; true true / cls: 15 3 7 7 true / fin: ok caught 3:err`, `EXEC_RC=0` (clean stderr).
+
+### Wave 133 — `test/aot/resolver/` & `loader/` 6/6 Full PASS (+6 PASS, `PASS = 2,051`)
+- `src/resolver/package_json.{cp,zig}`: Continued `exports` array fallback loop on `.InvalidPackageTarget`/`.Null`, and exported `pub const Status = ESModule_Status`.
+- `src/resolver/resolver.{cp,zig}`: Checked `package.json` `exports` before fallback in `NODE_PATH`; removed bogus `longest_match.suffix` segment in `matchTSConfigPaths`; added `<dir>/tsconfig.json` fallback for `--tsconfig-override`; allowed `.mjs`/`.cjs` rewriting inside `node_modules` under `--conditions aot`; allowed `#/` prefix in `loadPackageImports`; added `last_esm_failure_reason` tracking.
+- `src/runtime/code_resolver_testing.{cp,zig}`: Surfaced `vm.transpiler.resolver.last_esm_failure_reason` on `error.ModuleNotFound`.
+- `test/stats.db`: Recorded 6/6 newly passing suites (`exports-conditions` 9/0, `self-reference-and-node-path` 8/0, `tsconfig-paths` 10/0, `typescript-extensions` 5/0, `package-imports` 1/0, `loader/failed-imports` 2/0).
