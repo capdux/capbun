@@ -2961,6 +2961,32 @@ enum class BunProcessStdinFdType : int32_t {
 };
 extern "C" BunProcessStdinFdType Bun__Process__getStdinFdType(void*, int fd);
 
+JSC_DEFINE_HOST_FUNCTION(jsStdioHandleSetBlocking, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSValue thisVal = callFrame->thisValue();
+    JSObject* thisObj = thisVal.getObject();
+    if (!thisObj)
+        return JSValue::encode(jsNumber(-EINVAL));
+    JSValue fdVal = thisObj->get(globalObject, Identifier::fromString(vm, "fd"_s));
+    RETURN_IF_EXCEPTION(scope, {});
+    if (!fdVal.isInt32())
+        return JSValue::encode(jsNumber(-EBADF));
+    int fd = fdVal.asInt32();
+    bool blocking = callFrame->argument(0).toBoolean(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+#if !OS(WINDOWS)
+    int flags = fcntl(fd, F_GETFL);
+    if (flags == -1)
+        return JSValue::encode(jsNumber(-errno));
+    int newFlags = blocking ? (flags & ~O_NONBLOCK) : (flags | O_NONBLOCK);
+    if (newFlags != flags && fcntl(fd, F_SETFL, newFlags) == -1)
+        return JSValue::encode(jsNumber(-errno));
+#endif
+    return JSValue::encode(jsNumber(0));
+}
+
 extern "C" void Bun__ForceFileSinkToBeSynchronousForProcessObjectStdio(JSC::JSGlobalObject*, JSC::EncodedJSValue);
 static JSValue constructStdioWriteStream(JSC::JSGlobalObject* globalObject, JSC::JSObject* processObject, int fd)
 {
@@ -3008,7 +3034,21 @@ static JSValue constructStdioWriteStream(JSC::JSGlobalObject* globalObject, JSC:
         Bun__ForceFileSinkToBeSynchronousForProcessObjectStdio(globalObject, JSValue::encode(resultObject->getIndex(globalObject, 1)));
     }
 
-    return resultObject->getIndex(globalObject, 0);
+    JSValue streamVal = resultObject->getIndex(globalObject, 0);
+    if (auto* streamObj = streamVal.getObject()) {
+        JSValue handleVal = streamObj->getIfPropertyExists(globalObject, Identifier::fromString(vm, "_handle"_s));
+        if (scope.exception()) [[unlikely]] {
+            (void)scope.tryClearException();
+        } else if (handleVal && handleVal.isObject()) {
+            auto* handleObj = handleVal.getObject();
+            handleObj->putDirect(
+                vm,
+                Identifier::fromString(vm, "setBlocking"_s),
+                JSFunction::create(vm, globalObject, 1, String("setBlocking"_s), jsStdioHandleSetBlocking, ImplementationVisibility::Public));
+        }
+    }
+
+    return streamVal;
 }
 
 static JSValue constructStdout(VM& vm, JSObject* processObject)

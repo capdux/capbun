@@ -3223,3 +3223,6 @@
 
 ## Wave 140 — `test/aot/` Harvest Batch 10 (+25 PASS, `PASS = 2,180` / 45.11%)
 - Sequential 100-file `<6KB` `test/aot/` probe yielded 25 real PASSes (`PASS = 2,180 / 4,833` = 45.11%, `FROZEN_WEBKIT = 1,669`, 168 total `test/aot/` PASSes harvested, 0 crashes).
+
+## Wave 141 — Runtime Fixes (`JSFileSink` duplicate init + `stdio._handle`)
+- Removed duplicate `m_JSFileSinkClassStructure.initLater` in `ZigGlobalObject.cpp` and added `process.stdout`/`stderr._handle` (`setBlocking` via `fcntl(O_NONBLOCK)`, guarded against empty `JSValue()` from `getIfPropertyExists`).

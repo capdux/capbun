@@ -109,6 +109,27 @@ export function getStdioWriteStream(
   stream.fd = fd;
 
   const underlyingSink = stream[require("internal/fs/streams").kWriteStreamFastPath];
+  if (isTTY || fdType === BunProcessStdinFdType.pipe || fdType === BunProcessStdinFdType.socket) {
+    let refed = true;
+    stream._handle = {
+      fd,
+      ref() {
+        refed = true;
+        if (underlyingSink && typeof underlyingSink.ref === "function") {
+          underlyingSink.ref();
+        }
+      },
+      unref() {
+        refed = false;
+        if (underlyingSink && typeof underlyingSink.unref === "function") {
+          underlyingSink.unref();
+        }
+      },
+      hasRef() {
+        return refed;
+      },
+    };
+  }
   return [stream, underlyingSink];
 }
 

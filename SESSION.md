@@ -2901,3 +2901,7 @@
   - `src/cli/test_command.{cp,zig}` & `src/cli/test/parallel/aggregate.{cp,zig}`：规范化 `--coverage-dir` 反斜杠路径。
 
 - **[2026-12-27] Wave 140 `test/aot/` Harvest Batch 10 大丰收提交（+25 真实 PASS，PASS=2,180 / 4,833 正式突破 45%！）**：串行探测 100 个 `<6KB` 独立 `test/aot/` 用例（`/data/bun-tmp/w140_aot_harvest.jsonl`），新收割 **+25 个有效 PASS**（另 4 个 0-test 未计入）/ 57 FAIL / 14 TIMEOUT；`FROZEN_WEBKIT` 降至 **1,669**（`test/aot/` 累计解冻 **168** 个 PASS，全仓通过率正式突破 **45.11%**）。
+
+- **[2026-12-27] Wave 141 Batch B 运行时修复提交**：
+  - `src/jsc/bindings/ZigGlobalObject.cpp`：移除重复的 `m_JSFileSinkClassStructure.initLater` 注册，消除 `JSFileSink` 重复初始化断言崩溃（`fetch-preconnect` 跃升至 21p/1f、`serve-epoll-add-fail` 跃升至 7p/1f）；
+  - `src/js/builtins/ProcessObjectInternals.ts` & `src/jsc/bindings/BunProcess.cpp`：为 `process.stdout`/`stderr` 的 TTY/pipe/socket 流补齐 `_handle`（`fd`/`ref`/`unref`/`hasRef`/`setBlocking`，修复 `handleVal && handleVal.isObject()` 空值守卫），`process-stdio.test.ts` 跃升至 54p/2f（109 skip）。
