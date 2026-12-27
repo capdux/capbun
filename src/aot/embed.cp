@@ -29,6 +29,7 @@ const TRAILER = "\n---- Bun! ----\n";
 
 @c {
     fn Bun__AOT__useImage(image: AotFfiSlice, file_or_null: (*const AotImageFile!)?, identity: *const u8!): u32;
+    fn Bun__AOT__evaluateEntryModule(global_object: *bun.jsc.JSGlobalObject!, module_index: u32): bool;
 }
 
 struct CondCloseFdGuard {
@@ -288,4 +289,8 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8): bool {
         }
     }
     return true;
+}
+
+pub fn evaluateEntryModule(global: *bun.jsc.JSGlobalObject!, module_index: u32): bool {
+    return unsafe { Bun__AOT__evaluateEntryModule(global, module_index) };
 }

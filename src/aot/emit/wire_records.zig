@@ -181,6 +181,16 @@ pub fn init(module_index: u32, host_reads_first: u32, host_reads_count: u32) Ent
     }
 };
 
+pub const PropertyKeyRecord = struct {
+    words: [6]u32,
+
+pub fn text(string_id: u32) PropertyKeyRecord {
+            var w: [6]u32 = [6]u32{ PROPERTY_KEY_KIND_TEXT, string_id, NONE, NONE, NONE, NONE };
+            _ = &w;
+            return PropertyKeyRecord{ .words = w };
+    }
+};
+
 pub const NONE: u32 = 4294967295;
 pub const MODULE_KIND_SOURCE_TEXT: u32 = 0;
 pub const FUNCTION_KIND_MODULE: u32 = 8;
@@ -208,14 +218,23 @@ pub const TYPE_ARRAY: u32 = 15;
 pub const BLOCK_ROLE_ORDINARY: u32 = 0;
 pub const BLOCK_FREQUENCY_NORMAL: u32 = 0;
 pub const OPCODE_UNDEFINED: u32 = 0;
+pub const OPCODE_STRING: u32 = 6;
+pub const OPCODE_BUILTIN: u32 = 8;
+pub const OPCODE_PROP_GET: u32 = 32;
+pub const OPCODE_CALL: u32 = 96;
 pub const TERMINATOR_RETURN: u32 = 4;
+pub const BUILTIN_GLOBAL_THIS: u32 = 0;
+pub const PROPERTY_KEY_KIND_TEXT: u32 = 0;
 pub const TYPE_WORDS: usize = 18;
 pub const CLASS_PART_WORDS: usize = 3;
 pub const DECLARED_TYPE_WORDS: usize = 3;
 pub const MODULE_WORDS: usize = 37;
 pub const FUNCTION_WORDS: usize = 30;
 pub const ENTRY_WORDS: usize = 3;
+pub const PROPERTY_KEY_WORDS: usize = 6;
 pub const MINIMAL_BODY_CODE_WORDS: usize = 12;
+pub const CONSOLE_LOG_HELLO_CODE_WORDS: usize = 41;
+pub const CONSOLE_LOG_HELLO_VALUE_COUNT: u32 = 6;
 
 pub fn writeWellKnownTypes(sections: *tables.SectionWriter) !void {
         const i32_min: u64 = (cp_shl((if (comptime @typeInfo(@TypeOf(4294967295)) == .@"enum") cp_cast_int(u64, @intFromEnum(4294967295)) else if (comptime @typeInfo(@TypeOf(4294967295)) == .pointer and @typeInfo(@TypeOf(4294967295)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(4294967295)) else cp_cast_int(u64, 4294967295)), 32) | 2147483648);
@@ -231,6 +250,11 @@ pub fn writeWellKnownTypes(sections: *tables.SectionWriter) !void {
 pub fn writeMinimalUndefinedBody(sections: *tables.SectionWriter) !void {
         const code: [12]u32 = [12]u32{ 0, 1, BLOCK_ROLE_ORDINARY, NONE, 0, BLOCK_FREQUENCY_NORMAL, OPCODE_UNDEFINED, NONE, TERMINATOR_RETURN, NONE, 0, 0 };
         _ = try sections.pushRecords(.Code, code[0..MINIMAL_BODY_CODE_WORDS], MINIMAL_BODY_CODE_WORDS);
+}
+
+pub fn writeConsoleLogHelloBody(sections: *tables.SectionWriter, hello_str_id: u32) !void {
+        const code: [41]u32 = [41]u32{ 0, 6, BLOCK_ROLE_ORDINARY, NONE, 0, BLOCK_FREQUENCY_NORMAL, OPCODE_BUILTIN, NONE, 0, BUILTIN_GLOBAL_THIS, OPCODE_PROP_GET, 0, 0, 0, 0, OPCODE_PROP_GET, 0, 0, 1, 1, OPCODE_STRING, NONE, hello_str_id, OPCODE_CALL, 0, 0, 2, 1, 1, 3, 1, NONE, NONE, NONE, NONE, OPCODE_UNDEFINED, NONE, TERMINATOR_RETURN, NONE, 0, 5 };
+        _ = try sections.pushRecords(.Code, code[0..CONSOLE_LOG_HELLO_CODE_WORDS], CONSOLE_LOG_HELLO_CODE_WORDS);
 }
 
 pub fn writeU32LE(buf: []u8, offset: usize, value: u32) void {

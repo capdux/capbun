@@ -1,6 +1,7 @@
 #include "root.h"
 
 #include "BunAOTCompile.h"
+#include "BunCompiledEntryPoint.h"
 #include "headers-handwritten.h"
 #include "helpers.h"
 #include <JavaScriptCore/AOTBuiltinTableBindings.h>
@@ -242,6 +243,7 @@ extern "C" JSC::AOT::Wire::ImageVerdict Bun__AOT__useImage(BunAOTBytes image, co
 {
     JSC::initialize();
     JSC::Options::useAOT() = true;
+    JSC::Options::useJIT() = false;
     Bun__AOT__setNamesOfHost();
     if (!JSC::AOT::BuiltinBindings::hasHost())
         Bun__AOT__registerHostBindings();
@@ -281,6 +283,31 @@ extern "C" bool Bun__AOT__admittedCode(BunAOTBytes image, JSC::AOT::Wire::Admitt
     if (!found)
         return false;
     *admitted = *found;
+    return true;
+}
+
+extern "C" void Bun__reportUnhandledError(JSC::JSGlobalObject*, JSC::EncodedJSValue);
+
+extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject, uint32_t moduleIndex)
+{
+    auto& vm = JSC::getVM(globalObject);
+    JSC::JSLockHolder locker(vm);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::AOT::ModuleID moduleID(moduleIndex);
+    JSC::AOT::evaluateModuleSynchronously(globalObject, moduleID);
+    if (auto* ex = scope.exception()) {
+        auto val = ex->value();
+        (void)scope.tryClearException();
+        Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
+        return false;
+    }
+    Bun::didEvaluateMainModule(globalObject, moduleID);
+    if (auto* ex = scope.exception()) {
+        auto val = ex->value();
+        (void)scope.tryClearException();
+        Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
+        return false;
+    }
     return true;
 }
 

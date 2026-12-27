@@ -71,6 +71,10 @@
 #include "NodeV8.h"
 #include "ProcessIdentifier.h"
 #include "BunWorkerGlobalScope.h"
+#if ENABLE(AOT)
+#include "BunCompiledModules.h"
+#include <JavaScriptCore/AOTRealmStartup.h>
+#endif
 #include "CallSite.h"
 #include "CallSitePrototype.h"
 #include "FormatStackTraceForJS.h"
@@ -1028,6 +1032,16 @@ const JSC::GlobalObjectMethodTable& GlobalObject::globalObjectMethodTable()
         &codeForEval, // codeForEval
         &canCompileStrings, // canCompileStrings
         &trustedScriptStructure, // trustedScriptStructure
+#if USE(BUN_JSC_ADDITIONS)
+        nullptr, // requireBuiltinModule
+        nullptr, // nativeBinding
+#if ENABLE(AOT)
+        &Bun::compiledModuleHost, // moduleHost
+#else
+        nullptr, // moduleHost
+#endif
+        nullptr, // moduleLoaderModuleSource
+#endif
     };
     return table;
 }
@@ -2884,6 +2898,15 @@ void GlobalObject::finishCreation(VM& vm)
 
     addBuiltinGlobals(vm);
 
+#if ENABLE(AOT)
+    if (JSC::AOT::Image::current()) {
+        // hostDidCreateRealm() runs lazy property builders, which ask for the thread's default global object.
+        if (!defaultGlobalObject())
+            Bun__setDefaultGlobalObject(this);
+        JSC::AOT::hostDidCreateRealm(this);
+    }
+#endif
+
     ASSERT(classInfo());
 }
 
@@ -3599,12 +3622,8 @@ template void GlobalObject::visitOutputConstraints(JSCell*, SlotVisitor&);
 
 void GlobalObject::clearModuleRegistry()
 {
-    {
-        auto* moduleLoader = this->moduleLoader();
-        // JSModuleLoader::visitChildrenImpl iterates these maps on the GC thread under cellLock().
-        WTF::Locker locker { moduleLoader->cellLock() };
-        moduleLoader->clearAll();
-    }
+    // JSModuleLoader::clearAll() acquires moduleLoader->cellLock() internally.
+    this->moduleLoader()->clearAll();
     this->requireMap()->clear(this);
 }
 

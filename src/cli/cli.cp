@@ -556,7 +556,32 @@ pub struct Command {
         if (!bun.feature_flag.BUN_BE_BUN.get()) {
             if (graph := bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)?) {
                 if (aot_embed.tryActivateFromGraph(graph.bytes)) {
-                    if (graph.files.count() == 0) return;
+                    if (graph.files.count() == 0) {
+                        context_data = {
+                            args: api.TransformOptions.empty(),
+                            log: log,
+                            start_time: start_time,
+                            allocator: bun.default_allocator,
+                        };
+                        global_cli_ctx = unsafe { @ptrCast(&context_data) };
+                        bun.jsc.initialize(false);
+                        bun.ast.Expr.Data.Store.create();
+                        bun.ast.Stmt.Data.Store.create();
+                        let aot_arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+                        let vm = bun.jsc.VirtualMachine.initWithModuleGraph({
+                            allocator: aot_arena.allocator(),
+                            log: log,
+                            args: api.TransformOptions.empty(),
+                            graph: graph,
+                            is_main_thread: true,
+                        })?;
+                        const ok = aot_embed.evaluateEntryModule(unsafe { @ptrCast(vm.global) }, 0);
+                        Output.flush();
+                        if (!ok) {
+                            Global.exit(1);
+                        }
+                        return;
+                    }
                 }
                 let offset_for_passthrough: usize = 0;
 

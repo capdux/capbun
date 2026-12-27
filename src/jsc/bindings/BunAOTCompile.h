@@ -82,6 +82,7 @@ extern "C" void Bun__AOT__setNamesOfHost();
 #if ENABLE(AOT)
 extern "C" JSC::AOT::Wire::ImageVerdict Bun__AOT__useImage(BunAOTBytes image, const BunAOTImageFile* fileOrNull, const uint8_t identity[16]);
 extern "C" bool Bun__AOT__admittedCode(BunAOTBytes image, JSC::AOT::Wire::AdmittedCode* admitted);
+extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject, uint32_t moduleIndex);
 #endif
 extern "C" BunAOTBytes Bun__AOT__imageCode();
 extern "C" void Bun__AOT__setVerbose(bool isVerbose);

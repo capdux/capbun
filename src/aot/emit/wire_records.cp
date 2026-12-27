@@ -42,7 +42,14 @@ pub const TYPE_ARRAY: u32 = 15;
 pub const BLOCK_ROLE_ORDINARY: u32 = 0;
 pub const BLOCK_FREQUENCY_NORMAL: u32 = 0;
 pub const OPCODE_UNDEFINED: u32 = 0;
+pub const OPCODE_STRING: u32 = 6;
+pub const OPCODE_BUILTIN: u32 = 8;
+pub const OPCODE_PROP_GET: u32 = 32;
+pub const OPCODE_CALL: u32 = 96;
 pub const TERMINATOR_RETURN: u32 = 4;
+
+pub const BUILTIN_GLOBAL_THIS: u32 = 0;
+pub const PROPERTY_KEY_KIND_TEXT: u32 = 0;
 
 pub const TYPE_WORDS: usize = 18;
 pub const CLASS_PART_WORDS: usize = 3;
@@ -50,7 +57,10 @@ pub const DECLARED_TYPE_WORDS: usize = 3;
 pub const MODULE_WORDS: usize = 37;
 pub const FUNCTION_WORDS: usize = 30;
 pub const ENTRY_WORDS: usize = 3;
+pub const PROPERTY_KEY_WORDS: usize = 6;
 pub const MINIMAL_BODY_CODE_WORDS: usize = 12;
+pub const CONSOLE_LOG_HELLO_CODE_WORDS: usize = 41;
+pub const CONSOLE_LOG_HELLO_VALUE_COUNT: u32 = 6;
 
 pub struct TypeRecord {
     words: [18]u32,
@@ -166,6 +176,15 @@ pub struct EntryRecord {
     }
 }
 
+pub struct PropertyKeyRecord {
+    words: [6]u32,
+
+    static fn text(string_id: u32): PropertyKeyRecord {
+        let w: [6]u32 = [ PROPERTY_KEY_KIND_TEXT, string_id, NONE, NONE, NONE, NONE ];
+        return PropertyKeyRecord{ words: w };
+    }
+}
+
 pub fn writeWellKnownTypes(sections: *tables.SectionWriter)! {
     const i32_min: u64 = (@as(u64, 0xFFFF_FFFF) << 32) | 0x8000_0000;
     const types: [17]TypeRecord = [
@@ -201,6 +220,30 @@ pub fn writeMinimalUndefinedBody(sections: *tables.SectionWriter)! {
         TERMINATOR_RETURN, NONE, 0, 0,
     ];
     sections.pushRecords(.Code, code[0..MINIMAL_BODY_CODE_WORDS], MINIMAL_BODY_CODE_WORDS)?;
+}
+
+/// Emits a 1-block module body evaluating `console.log("hello")` and returning `undefined`.
+/// Expects PropertyKey 0 = "console", PropertyKey 1 = "log", String `hello_str_id` = "hello".
+pub fn writeConsoleLogHelloBody(sections: *tables.SectionWriter, hello_str_id: u32)! {
+    const code: [41]u32 = [
+        // Block header (6w): 0 params, 6 instructions, ordinary, no handler, loop_depth=0, normal freq
+        0, 6, BLOCK_ROLE_ORDINARY, NONE, 0, BLOCK_FREQUENCY_NORMAL,
+        // v0 = Builtin(is_not_read_from_holder=false, BuiltinId::GlobalThis=0) (4w)
+        OPCODE_BUILTIN, NONE, 0, BUILTIN_GLOBAL_THIS,
+        // v1 = PropGet(flags=0, obj=v0, key=PropertyKey[0]="console") (5w)
+        OPCODE_PROP_GET, 0, 0, 0, 0,
+        // v2 = PropGet(flags=0, obj=v1, key=PropertyKey[1]="log") (5w)
+        OPCODE_PROP_GET, 0, 0, 1, 1,
+        // v3 = String(hello_str_id) (3w)
+        OPCODE_STRING, NONE, hello_str_id,
+        // v4 = Call(flags=0, callee=v2, this=v1, argc=1, arg0=v3, key=1, name=NONE, expected=NONE, builtin=NONE, call_num=NONE) (12w)
+        OPCODE_CALL, 0, 0, 2, 1, 1, 3, 1, NONE, NONE, NONE, NONE,
+        // v5 = Undefined (2w)
+        OPCODE_UNDEFINED, NONE,
+        // TerminatorHead(Return, NONE, targetCount=0) + returnValue=v5 (4w)
+        TERMINATOR_RETURN, NONE, 0, 5,
+    ];
+    sections.pushRecords(.Code, code[0..CONSOLE_LOG_HELLO_CODE_WORDS], CONSOLE_LOG_HELLO_CODE_WORDS)?;
 }
 
 pub fn writeU32LE(buf: []u8, offset: usize, value: u32) {

@@ -514,6 +514,26 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                     _ = &graph;
                     if (aot_embed.tryActivateFromGraph(graph.bytes)) {
                         if ((graph.files.count() == 0)) {
+                            context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator };
+                            global_cli_ctx = (blk_u_3: {
+                            break :blk_u_3 @ptrCast((&context_data));
+
+});
+                            _ = bun.jsc.initialize(false);
+                            _ = bun.ast.Expr.Data.Store.create();
+                            _ = bun.ast.Stmt.Data.Store.create();
+                            var aot_arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+                            _ = &aot_arena;
+                            var vm = try bun.jsc.VirtualMachine.initWithModuleGraph(.{ .allocator = aot_arena.allocator(), .log = log, .args = api.TransformOptions.empty(), .graph = graph, .is_main_thread = true });
+                            _ = &vm;
+                            const ok = aot_embed.evaluateEntryModule((blk_u_4: {
+                            break :blk_u_4 @ptrCast(vm.global);
+
+}), 0);
+                            _ = Output.flush();
+                            if ((!ok)) {
+                                _ = Global.exit(1);
+                            }
                             return;
                         }
                     }
@@ -537,8 +557,8 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                         break :brk result;
                     }
                     context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator };
-                    global_cli_ctx = (blk_u_3: {
-                    break :blk_u_3 @ptrCast((&context_data));
+                    global_cli_ctx = (blk_u_5: {
+                    break :blk_u_5 @ptrCast((&context_data));
 
 });
                     offset_for_passthrough = @min(1, bun.argv.len);

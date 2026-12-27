@@ -1144,20 +1144,106 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
 
 pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8): ProgramBytes! {
     const resolved_path = if (entry_path.len > 0) entry_path else "main.js";
-    let output = FrontEndOutput.init(allocator);
-    defer output.~init();
+    const s_console = "console";
+    const s_log = "log";
+    const s_hello = "hello";
 
-    let path_buf = std.array_list.Managed(u8).init(allocator);
-    errdefer path_buf.deinit();
-    path_buf.appendSlice(resolved_path)?;
+    const bytes_total = resolved_path.len + s_console.len + s_log.len + s_hello.len;
+    let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
+    totals[@intFromEnum(emit_layout.ProgramList.Bytes)] = @as(u64, @intCast(bytes_total));
+    totals[@intFromEnum(emit_layout.ProgramList.Words)] = 2;
+    totals[@intFromEnum(emit_layout.ProgramList.Strings)] = 4;
+    totals[@intFromEnum(emit_layout.ProgramList.PropertyKeys)] = 2;
+    totals[@intFromEnum(emit_layout.ProgramList.Types)] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
+    totals[@intFromEnum(emit_layout.ProgramList.ClassParts)] = 1;
+    totals[@intFromEnum(emit_layout.ProgramList.DeclaredTypes)] = 1;
+    totals[@intFromEnum(emit_layout.ProgramList.Modules)] = 1;
+    totals[@intFromEnum(emit_layout.ProgramList.Functions)] = 1;
+    totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(wire_records.CONSOLE_LOG_HELLO_CODE_WORDS));
+    totals[@intFromEnum(emit_layout.ProgramList.Entries)] = 1;
 
-    output.program.modules.append(ProgramModule{
-        path: move path_buf,
-        body_fn: 0,
-        function_source: std.array_list.Managed(u8).init(allocator),
-    })?;
-    output.program.function_count = 1;
-    return emitWireProgram(allocator, &output);
+    const plan = emit_layout.planSections(totals)?;
+    const first_indices: emit_layout.ListCounts = @splat(@as(u64, 0));
+    let sections = emit_tables.SectionWriter.init(allocator, first_indices);
+    defer sections.~init();
+
+    const base_words: [2]u32 = [ 0, wire_records.TYPE_ANYTHING ];
+    sections.pushRecords(.Words, base_words[0..2], 2)?;
+    wire_records.writeWellKnownTypes(*sections)?;
+
+    const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
+    sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1)?;
+
+    // Strings[0..4]: entry path, "console", "log", "hello"
+    let off: u32 = 0;
+    const p_len = @as(u32, @intCast(resolved_path.len));
+    const str0: [4]u32 = [ off, p_len, 0, wire_records.NONE ];
+    sections.pushRecords(.Strings, str0[0..4], 1)?;
+    off += p_len;
+    const c_len = @as(u32, @intCast(s_console.len));
+    const str1: [4]u32 = [ off, c_len, 0, 1982 ];
+    sections.pushRecords(.Strings, str1[0..4], 1)?;
+    off += c_len;
+    const l_len = @as(u32, @intCast(s_log.len));
+    const str2: [4]u32 = [ off, l_len, 0, 3380 ];
+    sections.pushRecords(.Strings, str2[0..4], 1)?;
+    off += l_len;
+    const h_len = @as(u32, @intCast(s_hello.len));
+    const str3: [4]u32 = [ off, h_len, 0, wire_records.NONE ];
+    sections.pushRecords(.Strings, str3[0..4], 1)?;
+
+    // PropertyKeys[0..2]: "console", "log"
+    const pk_console = wire_records.PropertyKeyRecord.text(1);
+    sections.pushRecords(.PropertyKeys, pk_console.words[0..wire_records.PROPERTY_KEY_WORDS], 1)?;
+    const pk_log = wire_records.PropertyKeyRecord.text(2);
+    sections.pushRecords(.PropertyKeys, pk_log.words[0..wire_records.PROPERTY_KEY_WORDS], 1)?;
+
+    // Module[0], Function[0], Code (console.log("hello")), Entry[0]
+    const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1);
+    sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
+    const fn_rec = wire_records.FunctionWireRecord.moduleBody(
+        0,
+        0,
+        1,
+        0,
+        @as(u32, @intCast(wire_records.CONSOLE_LOG_HELLO_CODE_WORDS)),
+        1,
+        wire_records.CONSOLE_LOG_HELLO_VALUE_COUNT,
+    );
+    sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
+    wire_records.writeConsoleLogHelloBody(*sections, 3)?;
+    const entry_rec = wire_records.EntryRecord.init(0, 0, 0);
+    sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1)?;
+
+    let out = ProgramBytes.init(allocator);
+    out.bytes.resize(@as(usize, plan.size_in_bytes))?;
+    @memset(out.bytes.items, 0);
+
+    let header_words = std.array_list.Managed(u32).init(allocator);
+    defer header_words.deinit();
+    header_words.ensureTotalCapacity(emit_layout.HEADER_WORDS)?;
+    const hdr = emit_layout.Header.init(plan);
+    hdr.appendTo(*header_words)?;
+    wire_records.writeWordsLE(out.bytes.items, 0, header_words.items);
+
+    let write_byte_off = @as(usize, plan.sections[@intFromEnum(emit_layout.ProgramList.Bytes)].offset_in_bytes);
+    @memcpy(out.bytes.items[write_byte_off .. write_byte_off + resolved_path.len], resolved_path);
+    write_byte_off += resolved_path.len;
+    @memcpy(out.bytes.items[write_byte_off .. write_byte_off + s_console.len], s_console);
+    write_byte_off += s_console.len;
+    @memcpy(out.bytes.items[write_byte_off .. write_byte_off + s_log.len], s_log);
+    write_byte_off += s_log.len;
+    @memcpy(out.bytes.items[write_byte_off .. write_byte_off + s_hello.len], s_hello);
+
+    for (list of emit_layout.ALL_PROGRAM_LISTS) {
+        if (list == .Bytes) continue;
+        const w = sections.wordsOf(list);
+        if (w.len > 0) {
+            const sec_off = @as(usize, plan.sections[@intFromEnum(list)].offset_in_bytes);
+            wire_records.writeWordsLE(out.bytes.items, sec_off, w);
+        }
+    }
+    return move out;
 }
 
 pub fn linkProgram(

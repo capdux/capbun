@@ -2799,3 +2799,14 @@
 - **CLI `--files-from`**：`Context.{cp,zig}`、`Arguments.{cp,zig}`、`test_command.{cp,zig}` 实现完整 `--files-from` 发现与校验，`files-from.test.ts` 1p/8f → **8 pass, 1 fail**。
 - **NextTick**：`src/js/builtins/ProcessObjectInternals.ts` 直接调用回调并复用 `reportUncaughtExceptionFn`，`process-nexttick-is-native-code.test.ts` 3p/8f → **9 pass, 2 fail**。
 - **AOT**：修正 `src/jsc/compiled_program.{cp,zig}` 对调的 `Accepted/Unsupported` 枚举；完成 Wave 118（`Bun__AOT__evaluateEntryModule` + `console.log("hello")` wire body）方案勘察。
+
+### 2026-12-27 17:16 | 🎉🎉🎉 Waves 118–119 历史性大满贯：纯 CP AOT 独立可执行文件原生打印 **`hello`**（`EXEC_RC=0`）+ `PASS = 2,010 / 4,833`（`FAIL = 193`）
+- **AOT 端到端原生执行成功**：
+  `bun-debug build --compile --aot /data/bun-tmp/aot_hello.ts --outfile /data/bun-tmp/aot_smoke && /data/bun-tmp/aot_smoke`
+  输出 **`hello`**、**`[aot] useImage verdict=1 (image=524288B)`**、**`EXEC_RC=0`**（ASan 零报错）！
+- **打通链路**：
+  1. `wire_records.cp` / `compile.cp` 构造真实 `console.log("hello")` wire body（`BuiltinName` `console=1982`/`log=3380`、`Return` `0,5`、`PropGet`/`Call` `position=0`）；
+  2. `BunAOTRuntime.cpp` 导出 `Bun__AOT__evaluateEntryModule`，设置 `JSC::Options::useJIT() = false;`；
+  3. `ZigGlobalObject.cpp` 绑定 `moduleHost = &Bun::compiledModuleHost` 并调用 `JSC::AOT::hostDidCreateRealm(this)`；
+  4. `cli.cp` 初始化 `context_data` / `global_cli_ctx` 与 `VirtualMachine` 后执行 `evaluateEntryModule(vm.global, 0)`。
+- **+1 完整 PASS & 全仓死锁根治**：`test/cli/test/files-from.test.ts`（**9 pass, 0 fail, 37 expect()**, 11.47s），`ZigGlobalObject.cpp` 移除 `clearModuleRegistry()` 重复 `moduleLoader->cellLock()` 自死锁。

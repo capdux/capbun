@@ -3125,3 +3125,6 @@
 
 ### Wave 117 (2026-12-27): `--files-from` + `nexttick` 原生栈帧大幅收敛
 - **关键修复**：`Context/Arguments/test_command` 补齐 `--files-from` 参数解析、过滤冲突报错、空文件检查与 Windows 反斜杠归一化（`files-from.test.ts` 1p/8f → 8p/1f）；`ProcessObjectInternals.ts` 直接调用 `nextTick` 回调消除多余 `at unknown` 栈帧（3p/8f → 9p/2f）；修正 `compiled_program.cp:104` `Unsupported=0, Accepted=1`。
+
+### Waves 118–119 (2026-12-27): 🎉 AOT 独立可执行文件原生执行 `console.log("hello")`（`EXEC_RC=0`）
+- **关键修复链**：(1) `compile.cp` 为 `"console"`/`"log"` 填 `BuiltinName` ID（`1982`/`3380`）消除 `StringTable::appendBuiltinNames()` 断言；(2) `wire_records.cp` 修正 `Return` terminator 为 `(0, 5)` 并为 `PropGet`/`Call` 填 `position=0`；(3) `ZigGlobalObject.cpp` 设置 `moduleHost = &Bun::compiledModuleHost`、调用 `JSC::AOT::hostDidCreateRealm(this)` 并移除 `clearModuleRegistry()` 重复 `cellLock()` 自死锁（顺带 `files-from.test.ts` 9/0 全绿）；(4) `BunAOTRuntime.cpp` 设 `JSC::Options::useJIT() = false;` 并导出 `Bun__AOT__evaluateEntryModule`；(5) `cli.cp` 初始化 `global_cli_ctx` 与 `VirtualMachine` 后调用入口模块，实测输出 **`hello`** 与 **`verdict=1 (Accepted)`** 并退出 `0`。

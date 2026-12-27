@@ -96,6 +96,8 @@ const TRAILER = "\n---- Bun! ----\n";
 
 extern "c" fn Bun__AOT__useImage(image: AotFfiSlice, file_or_null: ?*const AotImageFile, identity: *const u8) callconv(.c) u32;
 
+extern "c" fn Bun__AOT__evaluateEntryModule(global_object: *bun.jsc.JSGlobalObject, module_index: u32) callconv(.c) bool;
+
 pub fn alignUp(value: usize, alignment: usize) usize {
         const rem = (value % alignment);
         if ((rem == 0)) {
@@ -294,4 +296,11 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
             }
         }
         return true;
+}
+
+pub fn evaluateEntryModule(global: *bun.jsc.JSGlobalObject, module_index: u32) bool {
+        return (blk_u_5: {
+        break :blk_u_5 Bun__AOT__evaluateEntryModule(global, module_index);
+
+});
 }

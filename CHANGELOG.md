@@ -4059,3 +4059,7 @@
 - **CLI `--files-from`**：`src/options_types/Context.{cp,zig}`、`src/cli/Arguments.{cp,zig}`、`src/cli/test_command.{cp,zig}`。
 - **NextTick / AOT**：`src/js/builtins/ProcessObjectInternals.ts`、`src/jsc/compiled_program.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Waves 118–119 (2026-12-27) — 🎉 AOT 独立可执行文件原生打印 `hello` (`EXEC_RC=0`) & `PASS = 2,010 / 4,833`
+- **AOT Native Exec**：`src/aot/emit/wire_records.{cp,zig}`、`src/aot/compile.{cp,zig}`、`src/aot/embed.{cp,zig}`、`src/cli/cli.{cp,zig}`、`src/jsc/bindings/{BunAOTCompile.h,BunAOTRuntime.cpp,ZigGlobalObject.cpp}`。
+- **数据与文档**：`test/stats.db`（新增 `files-from.test.ts` 9/0 PASS）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
