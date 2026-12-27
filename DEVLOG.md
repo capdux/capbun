@@ -3279,3 +3279,5 @@
 - **Wave 153**: `NodeHTTPServerSocket` 缺 `net.Socket.prototype` 原型链；`NodeHTTPResponse.promise`（`Strong.Optional`）→ reaction → `strong_self` 形成 GC 强根环，于 `markDisplacedCommon` 调 `deinit()` 解除。
 
 - **Wave 154**: `bun_test.cp` `runNextTick` 误投 `deferred_tasks` 改为 `vm.enqueueTask(task)`；`init_command.cp` 补齐 `!std.fs.File.stdin().isTty()`；`dns.cp` 接入 `vm.dns_result_order`。
+
+- **Wave 155**: `js_bun_spawn_bindings.cp` 在 `is_sync` 分支提前注册 `abort_signal` 导致 `poller == .detached` 忽略 `SIGKILL`；`DecompressionStream.ts` 跳过 zstd 空 chunk 避免 `ZSTD_error_noForwardProgress_inputEmpty`；`http.cp` `onClose` 增加暂停态守卫。

@@ -4246,3 +4246,5 @@
 - **Wave 153**: `src/js/node/_http_server.ts`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `src/runtime.js`, `test/stats.db`（`node-http-net-socket-replaced` 1/0 PASS → 2227；`draining` TCP/TLS PASS；`runtime-transpiler`→`FROZEN_WEBKIT`）。
 
 - **Wave 154**: `src/test_runner/bun_test.{cp,zig}`, `src/cli/init_command.{cp,zig}`, `src/runtime/dns_jsc/dns.{cp,zig}`, `test/stats.db`（TIMEOUT 151→150；`dns-interleave` 0/1→41/9）。
+
+- **Wave 155**: `src/runtime/api/bun/js_bun_spawn_bindings.{cp,zig}`, `src/js/builtins/DecompressionStream.ts`, `src/http/http.{cp,zig}`, `test/stats.db`（`spawn-maxbuf` 23/0 PASS → 2228；TIMEOUT 150→149）。

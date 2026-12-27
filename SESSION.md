@@ -2999,3 +2999,9 @@
 - `src/cli/init_command.cp:611-613`：非 TTY stdin 自动回退 `--yes`（并解决 `JSON` 内置冲突），`bun init falls back to --yes when stdin is not a TTY` **PASS (837.44ms)**。
 - `src/runtime/dns_jsc/dns.cp:1605-1613`：`processResults` 补齐 `dns_result_order`（`.ipv4first`/`.ipv6first`/`.verbatim`）；`dns-interleave.test.ts` 由 0/1 提升至 **41/9 FAIL (11.76s)**。
 - 统计：`PASS=2227` / `TIMEOUT=150`（**-21**） / `FAIL=193` / `FROZEN_WEBKIT=1640`。
+
+### Wave 155 (2026-12-28)
+- `src/runtime/api/bun/js_bun_spawn_bindings.cp:1087-1122`：将 `abort_signal` 监听注册移入 `if (comptime !is_sync)` 内，避免 `Bun.spawnSync` 在 `watchOrReap()` 前 `poller == .detached` 静默丢弃 `SIGKILL`；`spawn-maxbuf.test.ts` **23/0 PASS (14.63s, 160 expect() calls)**。
+- `src/js/builtins/DecompressionStream.ts:191`：添加 `if (isZstd && input.byteLength === 0) return;` 消除 zstd 连续 20 个空 chunk 报错，`compression.test.ts` 由 8/0 TIMEOUT 跃升至 22+ PASS（仅剩 `deflate: nothing may follow` 5s 超时）。
+- `src/http/http.cp:785-805`：`onClose` 补充 `isReceivePaused()` 守卫，防止暂停态持满 256KB 时多解压一次。
+- 统计：`PASS=2228` / `TIMEOUT=149`（**-22**，正式跌破 150！） / `FAIL=193` / `FROZEN_WEBKIT=1640`。

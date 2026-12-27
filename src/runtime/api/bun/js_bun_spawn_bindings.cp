@@ -1084,16 +1084,15 @@ pub fn spawnMaybeSync(
 
     should_close_memfd = false;
 
-    // Once everything is set up, we can add the abort listener
-    // Adding the abort listener may call the onAbortSignal callback immediately if it was already aborted
-    // Therefore, we must do this at the very end.
-    if (signal := abort_signal) {
-        signal.pendingActivityRef();
-        subprocess.abort_signal = signal.addListener(subprocess, Subprocess.onAbortSignal);
-        abort_signal = null;
-    }
-
     if (comptime !is_sync) {
+        // Once everything is set up, we can add the abort listener
+        // Adding the abort listener may call the onAbortSignal callback immediately if it was already aborted
+        // Therefore, we must do this at the very end.
+        if (signal := abort_signal) {
+            signal.pendingActivityRef();
+            subprocess.abort_signal = signal.addListener(subprocess, Subprocess.onAbortSignal);
+            abort_signal = null;
+        }
         if (watch_err == null && !subprocess.process.hasExited()) {
             jsc_vm.onSubprocessSpawn(subprocess.process);
         }

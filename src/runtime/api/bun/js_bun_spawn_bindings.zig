@@ -1217,13 +1217,13 @@ _ = subprocess.process.killAndReap();
             }
         }
         should_close_memfd = false;
-        if (abort_signal) |signal| {
-            _ = &signal;
-            _ = signal.pendingActivityRef();
-            subprocess.abort_signal = signal.addListener(subprocess, Subprocess.onAbortSignal);
-            abort_signal = null;
-        }
         if (comptime (!is_sync)) {
+            if (abort_signal) |signal| {
+                _ = &signal;
+                _ = signal.pendingActivityRef();
+                subprocess.abort_signal = signal.addListener(subprocess, Subprocess.onAbortSignal);
+                abort_signal = null;
+            }
             if (((watch_err == null) and (!subprocess.process.hasExited()))) {
                 _ = jsc_vm.onSubprocessSpawn(subprocess.process);
             }

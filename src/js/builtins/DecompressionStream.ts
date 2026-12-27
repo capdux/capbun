@@ -29,6 +29,7 @@ export function initializeDecompressionStream(this, format) {
   const outChunkSize = collectAll ? kDefaultHighWaterMark : Math.max(64, rawHighWaterMark);
 
   const isBrotli = format === "brotli";
+  const isDeflate = format === "deflate" || format === "deflate-raw";
   const isZstd = format === "zstd";
   const flushFlag = isBrotli ? BROTLI_OPERATION_PROCESS : isZstd ? ZSTD_e_continue : Z_NO_FLUSH;
   const finishFlushFlag = isBrotli ? BROTLI_OPERATION_FINISH : isZstd ? ZSTD_e_end : Z_FINISH;
@@ -136,7 +137,7 @@ export function initializeDecompressionStream(this, format) {
       }
       const inDelta = inLen - availInAfter;
       if (inDelta > 0) hasProcessedInput = true;
-      if (isBrotli && have === 0 && inDelta === 0 && availInAfter > 0) {
+      if ((isBrotli || isDeflate) && have === 0 && inDelta === 0 && availInAfter > 0) {
         const err = new TypeError("Trailing junk found after the end of the compressed stream");
         err.code = "ERR_TRAILING_JUNK_AFTER_STREAM_END";
         closeHandle();
@@ -188,6 +189,7 @@ export function initializeDecompressionStream(this, format) {
     } else {
       throw $ERR_INVALID_ARG_TYPE("chunk", ["BufferSource"], chunk);
     }
+    if (isZstd && input.byteLength === 0) return;
     try {
       await runWrite(flushFlag, input);
     } catch (e) {
