@@ -407,6 +407,8 @@ private:
             selectedRouter->getUserData() = {(HttpResponse<SSL> *) s, httpRequest};
             if (!selectedRouter->route(httpRequest->getCaseSensitiveMethod(), httpRequest->getUrl())) {
                 /* We have to force close this socket as we have no handler for it */
+                static constexpr char response501[] = "HTTP/1.1 501 Not Implemented\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+                us_socket_write((us_socket_t *) s, response501, (int) (sizeof(response501) - 1));
                 us_socket_close((us_socket_t *) s, 0, nullptr);
                 return nullptr;
             }

@@ -445,6 +445,7 @@ pub fn init(self: *NativeBrotli, globalThis: *jsc.JSGlobalObject, callframe: *js
             return globalThis.throwInvalidArgumentTypeValue("params", "Uint32Array", params_value);
         }
         self.write_result = writeResult;
+        _ = this_value.put(globalThis, "_writeState", writeResult_value);
         _ = js.writeCallbackSetCached(this_value, globalThis, writeCallback.withAsyncContextIfNeeded(globalThis));
         var e = self.stream.init();
         _ = &e;

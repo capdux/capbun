@@ -290,6 +290,7 @@ pub struct Context {
         }
 
         _.write_result = writeResult;
+        this_value.put(globalThis, "_writeState", writeResult_value);
 
         js.writeCallbackSetCached(this_value, globalThis, writeCallback.withAsyncContextIfNeeded(globalThis));
 

@@ -574,8 +574,31 @@ pub fn getUsocketsOptions(): i32 {
 }
 
 static fn validateRouteName(global: *jsc.JSGlobalObject, path: []const u8): !void {
-    * = global;
     bun.debugAssert(path.len > 0 && path[0] == '/');
+
+    let remaining = path;
+    let duped_route_names = bun.StringHashMap(void).init(bun.default_allocator);
+    defer duped_route_names.deinit();
+    while (remaining.len > 0) {
+        if (remaining[0] == '/') {
+            remaining = remaining[1..];
+            continue;
+        }
+        const end = strings.indexOfChar(remaining, '/') ?? remaining.len;
+        const seg = remaining[0..end];
+        if (seg.len > 1 && seg[0] == ':' && strings.indexOfChar(seg[1..], ':') == null) {
+            const route_name = seg[1..];
+            if (std.ascii.isDigit(route_name[0])) {
+                return global.throwTODO("Route parameter names cannot start with a number.\n\nIf you run into this, please file an issue and we will add support for it.");
+            }
+
+            const entry = bun.handleOom(duped_route_names.getOrPut(route_name));
+            if (entry.found_existing) {
+                return global.throwTODO("Support for duplicate route parameter names is not yet implemented.\n\nIf you run into this, please file an issue and we will add support for it.");
+            }
+        }
+        remaining = remaining[end..];
+    }
 }
 
 

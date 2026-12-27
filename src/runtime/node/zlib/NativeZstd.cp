@@ -300,6 +300,7 @@ pub struct Context {
             return globalThis.ERR(.INVALID_ARG_VALUE, "writeState must be a Uint32Array with at least 2 elements", .{}).throw();
         }
         _.write_result = writeState_slice.ptr;
+        this_value.put(globalThis, "_writeState", writeState_value);
 
         const write_js_callback = validators.validateFunction(globalThis, "processCallback", processCallback_value)?;
         js.writeCallbackSetCached(this_value, globalThis, write_js_callback.withAsyncContextIfNeeded(globalThis));

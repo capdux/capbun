@@ -3120,3 +3120,8 @@
   - **`test/js/bun/resolve/query-with-a-slash.test.ts`**: `3/18` → `19/2` → `20/1` → **`PASS 21/0`（`PASS` 升至 2,235）**。
   - **`test/js/web/fetch/fetch.tls.wildcard.test.ts`**: `218/29` → `236/11` → **`246/1`（累计 +28 PASS / -28 FAIL，仅余 1 项 HTTP/3）**。
   - **`test/js/bun/http/bun-serve-headers.test.ts`**: `25/32` → `27/30` → **`38/19`（单波 +11 PASS / -11 FAIL，全部 `Connection: close` 与基础 `gzip`/`deflate`/`br`/`zstd`/`clone`/`static route` 均已 PASS）**。
+
+## Wave 176 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m8s）并完成 2 套件验收：
+  - **`test/js/node/zlib/zlib-handle-bounds-check.test.ts`**: `94/27` → `106/15` → `119/2` → `120/1` → **`PASS 121/0`（`PASS` 升至 2,236，`FAIL` 降至 82）**。
+  - **`test/js/bun/http/bun-serve-routes.test.ts`**: `72/20` → `74/18` → **`81/11`（单波 +7 PASS / -7 FAIL，`501 Not Implemented` 与全部参数校验测试均已 PASS）**。

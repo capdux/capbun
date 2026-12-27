@@ -3334,3 +3334,7 @@
 ### Wave 175 技术要点
 - `query-with-a-slash.test.ts` 最后 1 项根因：`build.onResolve({ filter: /^plugin:/ })` 未指定 `namespace` 时注册在 `fileNamespace`，而 `extractNamespace("plugin:x")` 拆分后查 `group("plugin")` 未命中直接跳过；补一次 `fileNamespace` 回退匹配后一次全绿。
 - `bun-serve-headers.test.ts` 全部 `Connection: close`（graceful `stop`、`Connection: close`、`HTTP/1.0`、`big.bin` sendfile）均已全绿，剩余集中在 `Content-Encoding` 边界（`x-gzip`、`identity, gzip`、`HTMLRewriter.transform()`、`HEAD 200`）。
+
+### Wave 176 技术要点
+- `zlib-handle-bounds-check.test.ts` 最后 1 项根因：重新 `init()` 传入新 `state` 后未同步更新 JS 属性 `_writeState`，导致 `updateWriteState()` 写入 `createDeflate()` 旧数组，补齐 1 行 `this_value.put(globalThis, "_writeState", ...)` 后全量 **121/0 PASS**。
+- `bun-serve-routes.test.ts` 仅余 11 项（9 项 `/*` 方法回退 + 2 项裸非 ASCII UTF-8 参数字节）。

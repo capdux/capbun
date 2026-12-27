@@ -486,6 +486,7 @@ pub fn init(self: *NativeZlib, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
             dictionary = dict_ab.byteSlice();
         }
         self.write_result = writeResult;
+        _ = this_value.put(globalThis, "_writeState", writeResult_value);
         _ = js.writeCallbackSetCached(this_value, globalThis, writeCallback.withAsyncContextIfNeeded(globalThis));
         if ((dictionary != null)) {
             _ = js.dictionarySetCached(this_value, globalThis, arguments[6]);

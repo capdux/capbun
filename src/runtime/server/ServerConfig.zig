@@ -668,8 +668,33 @@ pub fn getUsocketsOptions(self: ServerConfig) i32 {
 }
 
 pub fn validateRouteName(global: *jsc.JSGlobalObject, path: []const u8) !void {
-        _ = &global;
         _ = bun.debugAssert(((path.len > 0) and (path[0] == 47)));
+        var remaining = path;
+        _ = &remaining;
+        var duped_route_names = bun.StringHashMap(void).init(bun.default_allocator);
+        _ = &duped_route_names;
+        defer {
+        _ = duped_route_names.deinit();
+        }
+        while ((remaining.len > 0)) {
+            if ((remaining[0] == 47)) {
+                remaining = remaining[1..];
+                continue;
+            }
+            const end = ((strings.indexOfChar(remaining, 47)) orelse (remaining.len));
+            const seg = remaining[0..end];
+            if ((((seg.len > 1) and (seg[0] == 58)) and (strings.indexOfChar(seg[1..], 58) == null))) {
+                const route_name = seg[1..];
+                if (std.ascii.isDigit(route_name[0])) {
+                    return global.throwTODO("Route parameter names cannot start with a number.\n\nIf you run into this, please file an issue and we will add support for it.");
+                }
+                const entry = bun.handleOom(duped_route_names.getOrPut(route_name));
+                if (entry.found_existing) {
+                    return global.throwTODO("Support for duplicate route parameter names is not yet implemented.\n\nIf you run into this, please file an issue and we will add support for it.");
+                }
+            }
+            remaining = remaining[end..];
+        }
 }
 
 pub fn getRoutesObject(global: *jsc.JSGlobalObject, arg: jsc.JSValue) bun.JSError!?jsc.JSValue {

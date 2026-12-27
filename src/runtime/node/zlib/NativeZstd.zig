@@ -419,6 +419,7 @@ pub fn init(self: *NativeZstd, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
             return globalThis.ERR(.INVALID_ARG_VALUE, "writeState must be a Uint32Array with at least 2 elements", .{}).throw();
         }
         self.write_result = writeState_slice.ptr;
+        _ = this_value.put(globalThis, "_writeState", writeState_value);
         const write_js_callback = try validators.validateFunction(globalThis, "processCallback", processCallback_value);
         _ = js.writeCallbackSetCached(this_value, globalThis, write_js_callback.withAsyncContextIfNeeded(globalThis));
         var pledged_src_size: u64 = std.math.maxInt(u64);

@@ -4312,3 +4312,8 @@
 - `src/js/node/tls.ts`, `src/boringssl/boringssl.{cp,zig}`: 拦截 URL 分隔符与全角 IP，保留合法 Unicode 句点（`fetch.tls.wildcard` **`246/1`**）。
 - `src/uws_sys/libuwsockets.cpp`, `src/http/http.{cp,zig}`, `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`, `src/runtime/webcore/Response.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`, `src/runtime/server/StaticRoute.{cp,zig}`: `uws_res_prepare_for_sendfile` 补发 `Connection: close` + `decoded_content_encoding` 全链路透传（`bun-serve-headers` **`38/19`**）。
 - `test/stats.db`: 同步 3 套件结果（`PASS` → **2,235**，`FAIL` → **83**）。
+
+### Wave 176
+- `src/runtime/node/zlib/NativeZlib.{cp,zig}`, `src/runtime/node/zlib/NativeBrotli.{cp,zig}`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`: 重新 `init()` 时同步更新 `this_value._writeState`（`zlib-handle-bounds-check` 全量 **121/0 PASS**）。
+- `packages/bun-uws/src/HttpContext.h`, `src/runtime/server/ServerConfig.{cp,zig}`: `!selectedRouter->route(...)` 返回 `501 Not Implemented`、`validateRouteName` 精确区分 `/test/:123` 与 `/:a:0`（`bun-serve-routes` **`81/11`**）。
+- `test/stats.db`: 同步 2 套件结果（`PASS` → **2,236**，`FAIL` → **82**）。
