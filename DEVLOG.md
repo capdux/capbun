@@ -3089,3 +3089,6 @@
 ### Wave 102 (2026-12-27): AOT Phase 2C 解码 `InternalErrorRecord` & WebP 容器校验
 - **AOT Phase 2C**：`smoke_wire.cp` 严格按 `AOTWire.h` 构造 768B 最小程序（`Module=148B`/`Function=120B`/`Type=72B`/`Code=48B`/`Entries=12B`），`build_command.cp` 解码打印出 `kind=25 msg="module 0 is not a valid module record"`，进入精准逐字段对齐 `image > 0B` 阶段。
 - **WebP**：`codec_webp.cp` 用零拷贝 RIFF/VP8X `ICCP` 遍历替代 `WebPDemuxInternal`，并在 `codec_webp.cp`/`codecs.cp` 补齐 `u64` 防溢出 `validateRiffChunks`（`webp-rules.test.ts` 64p/4f）。
+
+### Wave 104 (2026-12-27): 根治 `--compile --bytecode --format=esm` WebKit ABI 崩溃
+- **关键修复**：WebKit `98ba5155` 的 `JSC::JSModuleLoader::makeModule` 向 `extern "C" Bun__analyzeTranspiledModule` 传入 5 参数（新增第 2 参 `JSModuleLoader*`），旧 4 参签名导致 `sourceCode` 误接 `moduleKey` 并在 `+0x138` 读到 `"iseCapab"` 引发 ASan SEGV。补齐参数后 `type-export.test.ts`（78p/18s/4f）与 `compile-bytecode-tooling.test.ts`（3p/1t/2f）全线消除崩溃。

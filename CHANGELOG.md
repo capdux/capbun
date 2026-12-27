@@ -4007,3 +4007,7 @@
 - **AOT Phase 2C**：新增 `src/aot/smoke_wire.{cp,zig}`，更新 `src/cli/build_command.{cp,zig}` 解码 `InternalErrorRecord` 与 `Text` 段。
 - **WebP**：`src/runtime/image/codec_webp.{cp,zig}`、`src/runtime/image/codecs.{cp,zig}`。
 - **数据与文档**：`test/stats.db`（`webp-rules.test.ts` 64p/4f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 104 (2026-12-27) — `--compile --bytecode --format=esm` ABI 崩溃根治
+- **JSC Bindings**：`src/jsc/bindings/BunAnalyzeTranspiledModule.cpp`（补齐 `JSModuleLoader*` 第 2 参数对齐 WebKit `98ba5155`）。
+- **数据与文档**：`test/stats.db`（`type-export.test.ts` 78p/18s/4f、`compile-bytecode-tooling.test.ts` 3p/1t/2f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

@@ -2738,3 +2738,8 @@
 ### 2026-12-27 14:51 | Wave 102：AOT Phase 2C 解码真实 `InternalErrorRecord` + WebP 容器 +2 修复
 - **AOT 里程碑**：新建 `src/aot/smoke_wire.{cp,zig}`（768B 最小 1 模块/1 函数/1 入口 wire 程序），`build_command.cp` 解码打印真实 JSC 校验报错：`wire=768B image=0B internal_errs=44B text=37B msg="module 0 is not a valid module record"`，正式打通与 `JSC::AOT::compileProgram` 的语义交互反馈。
 - **WebP**：`webp-rules.test.ts` 62p/6f → **64 pass, 4 fail**（零拷贝 `extractIccProfile` + `validateRiffChunks`）。
+
+### 2026-12-27 15:10 | Wave 104：根治 `--compile --bytecode --format=esm` WebKit ABI ASan 崩溃
+- **用户提问**：`AOT Phase 2C：先用最小 1 模块 / 1 函数的 wire 程序打通 image > 0B... 这个解决了吗`
+- **主智能体回应**：如实说明已打通 `smoke_wire.cp` 与 `InternalErrorRecord` 解码（`kind=25 InvalidModule`），`image > 0B` 正在由 `W104 AOT smoke_wire SourceText` 攻坚，统一 4 阶段尚未开始。
+- **重大修复**：`src/jsc/bindings/BunAnalyzeTranspiledModule.cpp:153` 补齐 WebKit `98ba5155` 新增的第 2 参数 `JSModuleLoader*`，根治 `--compile --bytecode --format=esm` 全部 ASan SEGV（`type-export.test.ts` 全部 `compile > works` 通过、78p/18s/4f；`compile-bytecode-tooling.test.ts` 3p/1t/2f 无崩溃）。
