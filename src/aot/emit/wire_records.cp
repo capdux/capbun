@@ -64,6 +64,9 @@ pub const OPCODE_EQ: u32 = 75;
 pub const OPCODE_STRICT_EQ: u32 = 76;
 pub const OPCODE_LOGICAL_NOT: u32 = 79;
 pub const OPCODE_CALL: u32 = 96;
+pub const OPCODE_LOOP_HINT: u32 = 105;
+pub const TERMINATOR_JUMP: u32 = 0;
+pub const TERMINATOR_BRANCH: u32 = 1;
 pub const TERMINATOR_RETURN: u32 = 4;
 
 pub const BUILTIN_GLOBAL_THIS: u32 = 0;

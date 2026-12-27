@@ -1203,7 +1203,7 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
         1,
         0,
         @as(u32, @intCast(code_count)),
-        1,
+        lowered.block_count,
         lowered.next_val,
     );
     sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;

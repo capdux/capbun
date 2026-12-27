@@ -92,13 +92,57 @@ pub const LocalBinding = struct {
     name: []const u8,
     val_id: u32,
 };
+pub const EdgeTarget = struct {
+    block_id: u32,
+    args: std.array_list.Managed(u32),
+    __cp_dropped: bool = false,
+
+pub fn init(allocator: std.mem.Allocator, block_id: u32) EdgeTarget {
+            return EdgeTarget{ .block_id = block_id, .args = std.array_list.Managed(u32).init(allocator) };
+    }
+
+pub fn __cp_deinit(self: *@This()) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            _ = self.args.deinit();
+    }
+};
+pub const IRBlock = struct {
+    param_count: u32,
+    inst_count: u32,
+    code: std.array_list.Managed(u32),
+    terminated: bool,
+    term_kind: u32,
+    term_pos: u32,
+    term_val: u32,
+    target0: EdgeTarget,
+    target1: EdgeTarget,
+    __cp_dropped: bool = false,
+
+pub fn init(allocator: std.mem.Allocator) IRBlock {
+            return IRBlock{ .param_count = 0, .inst_count = 0, .code = std.array_list.Managed(u32).init(allocator), .terminated = false, .term_kind = wire_records.TERMINATOR_RETURN, .term_pos = wire_records.NONE, .term_val = 0, .target0 = EdgeTarget.init(allocator, wire_records.NONE), .target1 = EdgeTarget.init(allocator, wire_records.NONE) };
+    }
+
+pub fn __cp_deinit(self: *@This()) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            _ = self.code.deinit();
+            _ = self.target0.__cp_deinit();
+            _ = self.target1.__cp_deinit();
+    }
+};
+var empty_u32_buf: [0]u32 = undefined;
 pub const LoweredModule = struct {
     allocator: std.mem.Allocator,
     bytes: std.array_list.Managed(u8),
     strings: std.array_list.Managed(StringEntry),
     prop_keys: std.array_list.Managed(u32),
     code: std.array_list.Managed(u32),
+    blocks: std.array_list.Managed(IRBlock),
     locals: std.array_list.Managed(LocalBinding),
+    cur_block: u32,
+    cur_terminated: bool,
+    block_count: u32,
     next_val: u32,
     inst_count: u32,
     global_this_val: u32,
@@ -109,12 +153,18 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
 
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .has_return = false, .return_val = 0, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .has_return = false, .return_val = 0, .source = source, .pos = 0 };
     }
 
 pub fn __cp_deinit(self: *@This()) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
+            var bi: usize = 0;
+            _ = &bi;
+            while ((bi < self.blocks.items.len)) : (bi = (bi + 1)) {
+                _ = self.blocks.items[@as(usize, @intCast(bi))].__cp_deinit();
+            }
+            _ = self.blocks.deinit();
             _ = self.bytes.deinit();
             _ = self.strings.deinit();
             _ = self.prop_keys.deinit();
@@ -162,17 +212,94 @@ pub fn internPropKey(self: *@This(), name: []const u8) !u32 {
             return pk_id;
     }
 
+pub fn createBlock(self: *@This()) !u32 {
+            const bid = @as(u32, @intCast(self.blocks.items.len));
+            _ = try self.blocks.append(IRBlock.init(self.allocator));
+            return bid;
+    }
+
+pub fn setCurrentBlock(self: *@This(), bid: u32) void {
+            self.cur_block = bid;
+            self.cur_terminated = self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid))))].terminated;
+    }
+
+pub fn addBlockParam(self: *@This(), bid: u32) u32 {
+            const id = self.next_val;
+            self.next_val = (self.next_val + 1);
+            self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid))))].param_count = (self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid))))].param_count + 1);
+            return id;
+    }
+
+pub fn setJump(self: *@This(), bid: u32, target: u32, args: []const u32) !void {
+            const idx = (if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid));
+            self.blocks.items[@as(usize, @intCast(idx))].terminated = true;
+            self.blocks.items[@as(usize, @intCast(idx))].term_kind = wire_records.TERMINATOR_JUMP;
+            self.blocks.items[@as(usize, @intCast(idx))].term_pos = wire_records.NONE;
+            self.blocks.items[@as(usize, @intCast(idx))].term_val = 0;
+            self.blocks.items[@as(usize, @intCast(idx))].target0.block_id = target;
+            _ = self.blocks.items[@as(usize, @intCast(idx))].target0.args.clearRetainingCapacity();
+            _ = try self.blocks.items[@as(usize, @intCast(idx))].target0.args.appendSlice(args);
+            if ((bid == self.cur_block)) {
+                self.cur_terminated = true;
+            }
+    }
+
+pub fn setBranch(self: *@This(), bid: u32, cond: u32, taken_id: u32, not_taken_id: u32) !void {
+            const idx = (if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid));
+            self.blocks.items[@as(usize, @intCast(idx))].terminated = true;
+            self.blocks.items[@as(usize, @intCast(idx))].term_kind = wire_records.TERMINATOR_BRANCH;
+            self.blocks.items[@as(usize, @intCast(idx))].term_pos = 0;
+            self.blocks.items[@as(usize, @intCast(idx))].term_val = cond;
+            self.blocks.items[@as(usize, @intCast(idx))].target0.block_id = taken_id;
+            _ = self.blocks.items[@as(usize, @intCast(idx))].target0.args.clearRetainingCapacity();
+            self.blocks.items[@as(usize, @intCast(idx))].target1.block_id = not_taken_id;
+            _ = self.blocks.items[@as(usize, @intCast(idx))].target1.args.clearRetainingCapacity();
+            if ((bid == self.cur_block)) {
+                self.cur_terminated = true;
+            }
+    }
+
+pub fn setReturn(self: *@This(), bid: u32, val: u32) void {
+            const idx = (if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid));
+            self.blocks.items[@as(usize, @intCast(idx))].terminated = true;
+            self.blocks.items[@as(usize, @intCast(idx))].term_kind = wire_records.TERMINATOR_RETURN;
+            self.blocks.items[@as(usize, @intCast(idx))].term_pos = wire_records.NONE;
+            self.blocks.items[@as(usize, @intCast(idx))].term_val = val;
+            if ((bid == self.cur_block)) {
+                self.cur_terminated = true;
+            }
+    }
+
+pub fn setTarget0(self: *@This(), bid: u32, target: u32, args: []const u32) !void {
+            const idx = (if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid));
+            self.blocks.items[@as(usize, @intCast(idx))].target0.block_id = target;
+            _ = self.blocks.items[@as(usize, @intCast(idx))].target0.args.clearRetainingCapacity();
+            _ = try self.blocks.items[@as(usize, @intCast(idx))].target0.args.appendSlice(args);
+    }
+
+pub fn setTarget1(self: *@This(), bid: u32, target: u32, args: []const u32) !void {
+            const idx = (if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid));
+            self.blocks.items[@as(usize, @intCast(idx))].target1.block_id = target;
+            _ = self.blocks.items[@as(usize, @intCast(idx))].target1.args.clearRetainingCapacity();
+            _ = try self.blocks.items[@as(usize, @intCast(idx))].target1.args.appendSlice(args);
+    }
+
 pub fn emitWord(self: *@This(), w: u32) !void {
-            _ = try self.code.append(w);
+            _ = try self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(self.cur_block)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.cur_block)) else if (comptime @typeInfo(@TypeOf(self.cur_block)) == .pointer and @typeInfo(@TypeOf(self.cur_block)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.cur_block)) else cp_cast_int(usize, self.cur_block))))].code.append(w);
     }
 
 pub fn beginInst(self: *@This(), opcode: u32, pos_word: u32) !u32 {
             const id = self.next_val;
             self.next_val = (self.next_val + 1);
             self.inst_count = (self.inst_count + 1);
+            self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(self.cur_block)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.cur_block)) else if (comptime @typeInfo(@TypeOf(self.cur_block)) == .pointer and @typeInfo(@TypeOf(self.cur_block)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.cur_block)) else cp_cast_int(usize, self.cur_block))))].inst_count = (self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(self.cur_block)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.cur_block)) else if (comptime @typeInfo(@TypeOf(self.cur_block)) == .pointer and @typeInfo(@TypeOf(self.cur_block)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.cur_block)) else cp_cast_int(usize, self.cur_block))))].inst_count + 1);
             _ = try self.emitWord(opcode);
             _ = try self.emitWord(pos_word);
             return id;
+    }
+
+pub fn emitLoopHint(self: *@This()) !void {
+            _ = try self.beginInst(wire_records.OPCODE_LOOP_HINT, wire_records.NONE);
     }
 
 pub fn emitUndefined(self: *@This()) !u32 {
@@ -627,8 +754,42 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
             return obj;
     }
 
+pub fn getOrGlobal(self: *@This(), name: []const u8) !u32 {
+            if (self.findLocal(name)) |val| {
+                _ = &val;
+                return val;
+            }
+            const g = try self.emitGlobalThis();
+            const pk = try self.internPropKey(name);
+            return self.emitPropGet(g, pk);
+    }
+
 pub fn parseUnary(self: *@This()) anyerror!u32 {
             _ = self.skipWsAndComments();
+            if (((self.peek() == 43) and (self.peekAt(1) == 43))) {
+                self.pos = (self.pos + 2);
+                const name = self.readIdent();
+                if ((name.len > 0)) {
+                    const old = try self.getOrGlobal(name);
+                    const one = try self.emitInteger(1);
+                    const next = try self.emitBinary(wire_records.OPCODE_ADD, 0, old, one);
+                    _ = try self.setLocal(name, next);
+                    return next;
+                }
+                return self.emitUndefined();
+            }
+            if (((self.peek() == 45) and (self.peekAt(1) == 45))) {
+                self.pos = (self.pos + 2);
+                const name = self.readIdent();
+                if ((name.len > 0)) {
+                    const old = try self.getOrGlobal(name);
+                    const one = try self.emitInteger(1);
+                    const next = try self.emitBinary(wire_records.OPCODE_SUB, 0, old, one);
+                    _ = try self.setLocal(name, next);
+                    return next;
+                }
+                return self.emitUndefined();
+            }
             if (((self.peek() == 45) and (self.peekAt(1) != 45))) {
                 self.pos = (self.pos + 1);
                 const operand = try self.parseUnary();
@@ -762,8 +923,170 @@ pub fn parseEq(self: *@This()) anyerror!u32 {
             return lhs;
     }
 
+pub fn parseAnd(self: *@This()) anyerror!u32 {
+            var lhs = try self.parseEq();
+            _ = &lhs;
+            while (true) {
+                _ = self.skipWsAndComments();
+                if (((self.peek() == 38) and (self.peekAt(1) == 38))) {
+                    self.pos = (self.pos + 2);
+                    const entry_id = self.cur_block;
+                    const rhs_id = try self.createBlock();
+                    _ = try self.setBranch(entry_id, lhs, rhs_id, wire_records.NONE);
+                    _ = self.setCurrentBlock(rhs_id);
+                    const rhs = try self.parseEq();
+                    const rhs_exit = self.cur_block;
+                    const merge_id = try self.createBlock();
+                    const res = self.addBlockParam(merge_id);
+                    const lhs_arg: [1]u32 = [1]u32{ lhs };
+                    const rhs_arg: [1]u32 = [1]u32{ rhs };
+                    _ = try self.setTarget1(entry_id, merge_id, lhs_arg[0..1]);
+                    _ = try self.setJump(rhs_exit, merge_id, rhs_arg[0..1]);
+                    _ = self.setCurrentBlock(merge_id);
+                    lhs = res;
+                } else {
+                    break;
+                }
+            }
+            return lhs;
+    }
+
+pub fn parseOr(self: *@This()) anyerror!u32 {
+            var lhs = try self.parseAnd();
+            _ = &lhs;
+            while (true) {
+                _ = self.skipWsAndComments();
+                if (((self.peek() == 124) and (self.peekAt(1) == 124))) {
+                    self.pos = (self.pos + 2);
+                    const entry_id = self.cur_block;
+                    const rhs_id = try self.createBlock();
+                    _ = try self.setBranch(entry_id, lhs, wire_records.NONE, rhs_id);
+                    _ = self.setCurrentBlock(rhs_id);
+                    const rhs = try self.parseAnd();
+                    const rhs_exit = self.cur_block;
+                    const merge_id = try self.createBlock();
+                    const res = self.addBlockParam(merge_id);
+                    const lhs_arg: [1]u32 = [1]u32{ lhs };
+                    const rhs_arg: [1]u32 = [1]u32{ rhs };
+                    _ = try self.setTarget0(entry_id, merge_id, lhs_arg[0..1]);
+                    _ = try self.setJump(rhs_exit, merge_id, rhs_arg[0..1]);
+                    _ = self.setCurrentBlock(merge_id);
+                    lhs = res;
+                } else {
+                    break;
+                }
+            }
+            return lhs;
+    }
+
+pub fn parseNullish(self: *@This()) anyerror!u32 {
+            var lhs = try self.parseOr();
+            _ = &lhs;
+            while (true) {
+                _ = self.skipWsAndComments();
+                if (((self.peek() == 63) and (self.peekAt(1) == 63))) {
+                    self.pos = (self.pos + 2);
+                    const null_val = try self.emitNull();
+                    const is_null = try self.emitBinary(wire_records.OPCODE_EQ, 0, lhs, null_val);
+                    const entry_id = self.cur_block;
+                    const rhs_id = try self.createBlock();
+                    _ = try self.setBranch(entry_id, is_null, rhs_id, wire_records.NONE);
+                    _ = self.setCurrentBlock(rhs_id);
+                    const rhs = try self.parseOr();
+                    const rhs_exit = self.cur_block;
+                    const merge_id = try self.createBlock();
+                    const res = self.addBlockParam(merge_id);
+                    const lhs_arg: [1]u32 = [1]u32{ lhs };
+                    const rhs_arg: [1]u32 = [1]u32{ rhs };
+                    _ = try self.setTarget1(entry_id, merge_id, lhs_arg[0..1]);
+                    _ = try self.setJump(rhs_exit, merge_id, rhs_arg[0..1]);
+                    _ = self.setCurrentBlock(merge_id);
+                    lhs = res;
+                } else {
+                    break;
+                }
+            }
+            return lhs;
+    }
+
+pub fn parseAssign(self: *@This()) anyerror!u32 {
+            _ = self.skipWsAndComments();
+            const saved = self.pos;
+            if (isIdentStart(self.peek())) {
+                const name = self.readIdent();
+                const is_kw = ((((std.mem.eql(u8, name, "true") or std.mem.eql(u8, name, "false")) or std.mem.eql(u8, name, "null")) or std.mem.eql(u8, name, "undefined")) or std.mem.eql(u8, name, "globalThis"));
+                if (((!is_kw) and (name.len > 0))) {
+                    _ = self.skipWsAndComments();
+                    if (((self.peek() == 43) and (self.peekAt(1) == 43))) {
+                        self.pos = (self.pos + 2);
+                        const old = try self.getOrGlobal(name);
+                        const one = try self.emitInteger(1);
+                        const next = try self.emitBinary(wire_records.OPCODE_ADD, 0, old, one);
+                        _ = try self.setLocal(name, next);
+                        return old;
+                    }
+                    if (((self.peek() == 45) and (self.peekAt(1) == 45))) {
+                        self.pos = (self.pos + 2);
+                        const old = try self.getOrGlobal(name);
+                        const one = try self.emitInteger(1);
+                        const next = try self.emitBinary(wire_records.OPCODE_SUB, 0, old, one);
+                        _ = try self.setLocal(name, next);
+                        return old;
+                    }
+                    if (((self.peek() == 43) and (self.peekAt(1) == 61))) {
+                        self.pos = (self.pos + 2);
+                        const rhs = try self.parseAssign();
+                        const old = try self.getOrGlobal(name);
+                        const next = try self.emitBinary(wire_records.OPCODE_ADD, 0, old, rhs);
+                        _ = try self.setLocal(name, next);
+                        return next;
+                    }
+                    if (((self.peek() == 45) and (self.peekAt(1) == 61))) {
+                        self.pos = (self.pos + 2);
+                        const rhs = try self.parseAssign();
+                        const old = try self.getOrGlobal(name);
+                        const next = try self.emitBinary(wire_records.OPCODE_SUB, 0, old, rhs);
+                        _ = try self.setLocal(name, next);
+                        return next;
+                    }
+                    if (((self.peek() == 42) and (self.peekAt(1) == 61))) {
+                        self.pos = (self.pos + 2);
+                        const rhs = try self.parseAssign();
+                        const old = try self.getOrGlobal(name);
+                        const next = try self.emitBinary(wire_records.OPCODE_MUL, 0, old, rhs);
+                        _ = try self.setLocal(name, next);
+                        return next;
+                    }
+                    if (((self.peek() == 47) and (self.peekAt(1) == 61))) {
+                        self.pos = (self.pos + 2);
+                        const rhs = try self.parseAssign();
+                        const old = try self.getOrGlobal(name);
+                        const next = try self.emitBinary(wire_records.OPCODE_DIV, 0, old, rhs);
+                        _ = try self.setLocal(name, next);
+                        return next;
+                    }
+                    if (((self.peek() == 37) and (self.peekAt(1) == 61))) {
+                        self.pos = (self.pos + 2);
+                        const rhs = try self.parseAssign();
+                        const old = try self.getOrGlobal(name);
+                        const next = try self.emitBinary(wire_records.OPCODE_MOD, 0, old, rhs);
+                        _ = try self.setLocal(name, next);
+                        return next;
+                    }
+                    if (((self.peek() == 61) and (self.peekAt(1) != 61))) {
+                        self.pos = (self.pos + 1);
+                        const rhs = try self.parseAssign();
+                        _ = try self.setLocal(name, rhs);
+                        return rhs;
+                    }
+                }
+                self.pos = saved;
+            }
+            return self.parseNullish();
+    }
+
 pub fn parseExpr(self: *@This()) anyerror!u32 {
-            return self.parseEq();
+            return self.parseAssign();
     }
 
 pub fn skipTypeAnnotation(self: *@This()) void {
@@ -792,7 +1115,396 @@ pub fn skipTypeAnnotation(self: *@This()) void {
             }
     }
 
-pub fn parseStatement(self: *@This()) !void {
+pub fn snapshotLocalVals(self: *@This(), count: usize) !std.array_list.Managed(u32) {
+            var out = std.array_list.Managed(u32).init(self.allocator);
+            _ = &out;
+            errdefer {
+            _ = out.deinit();
+            }
+            var i: usize = 0;
+            _ = &i;
+            while ((i < count)) : (i = (i + 1)) {
+                _ = try out.append(self.locals.items[@as(usize, @intCast(i))].val_id);
+            }
+            return out;
+    }
+
+pub fn restoreLocalVals(self: *@This(), vals: []const u32) void {
+            _ = self.locals.shrinkRetainingCapacity(vals.len);
+            var i: usize = 0;
+            _ = &i;
+            while ((i < vals.len)) : (i = (i + 1)) {
+                self.locals.items[@as(usize, @intCast(i))].val_id = vals[@as(usize, @intCast(i))];
+            }
+    }
+
+pub fn skipRemainingBlock(self: *@This()) void {
+            var depth: usize = 1;
+            _ = &depth;
+            while (((self.pos < self.source.len) and (depth > 0))) {
+                const c = self.source[@as(usize, @intCast(self.pos))];
+                if ((((c == 34) or (c == 39)) or (c == 96))) {
+                    const quote = c;
+                    self.pos = (self.pos + 1);
+                    while ((self.pos < self.source.len)) {
+                        const sc = self.source[@as(usize, @intCast(self.pos))];
+                        self.pos = (self.pos + 1);
+                        if (((sc == 92) and (self.pos < self.source.len))) {
+                            self.pos = (self.pos + 1);
+                        } else {
+                            if ((sc == quote)) {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (((c == 47) and (self.peekAt(1) == 47))) {
+                    self.pos = (self.pos + 2);
+                    while (((self.pos < self.source.len) and (self.source[@as(usize, @intCast(self.pos))] != 10))) {
+                        self.pos = (self.pos + 1);
+                    }
+                    continue;
+                }
+                if (((c == 47) and (self.peekAt(1) == 42))) {
+                    self.pos = (self.pos + 2);
+                    while (((self.pos + 1) < self.source.len)) {
+                        if (((self.source[@as(usize, @intCast(self.pos))] == 42) and (self.source[@as(usize, @intCast((self.pos + 1)))] == 47))) {
+                            self.pos = (self.pos + 2);
+                            break;
+                        }
+                        self.pos = (self.pos + 1);
+                    }
+                    continue;
+                }
+                if ((c == 123)) {
+                    depth = (depth + 1);
+                } else {
+                    if ((c == 125)) {
+                        depth = (depth - 1);
+                    }
+                }
+                self.pos = (self.pos + 1);
+            }
+    }
+
+pub fn parseBlockOrStatement(self: *@This()) anyerror!void {
+            _ = self.skipWsAndComments();
+            if (self.matchByte(123)) {
+                while ((!self.atEnd())) {
+                    _ = self.skipWsAndComments();
+                    if (self.matchByte(125)) {
+                        break;
+                    }
+                    if (self.cur_terminated) {
+                        _ = self.skipRemainingBlock();
+                        break;
+                    }
+                    const before = self.pos;
+                    _ = try self.parseStatement();
+                    if ((self.pos == before)) {
+                        self.pos = (self.pos + 1);
+                    }
+                }
+                return;
+            }
+            _ = try self.parseStatement();
+    }
+
+pub fn parseVarDecl(self: *@This()) anyerror!void {
+            const kw = self.readIdent();
+            _ = &kw;
+            const name = self.readIdent();
+            _ = self.skipTypeAnnotation();
+            var val = wire_records.NONE;
+            _ = &val;
+            if (self.matchByte(61)) {
+                val = try self.parseExpr();
+            } else {
+                val = try self.emitUndefined();
+            }
+            if ((name.len > 0)) {
+                _ = try self.setLocal(name, val);
+            }
+            _ = self.matchByte(59);
+    }
+
+pub fn parseIf(self: *@This()) anyerror!void {
+            const kw = self.readIdent();
+            _ = &kw;
+            _ = self.matchByte(40);
+            const cond = try self.parseExpr();
+            _ = self.matchByte(41);
+            const snap_len = self.locals.items.len;
+            var before_vals = try self.snapshotLocalVals(snap_len);
+            _ = &before_vals;
+            defer {
+            _ = before_vals.deinit();
+            }
+            const cond_block = self.cur_block;
+            const then_id = try self.createBlock();
+            _ = try self.setBranch(cond_block, cond, then_id, wire_records.NONE);
+            _ = self.setCurrentBlock(then_id);
+            _ = try self.parseBlockOrStatement();
+            const then_terminated = self.cur_terminated;
+            const then_exit = self.cur_block;
+            var then_vals = try self.snapshotLocalVals(snap_len);
+            _ = &then_vals;
+            defer {
+            _ = then_vals.deinit();
+            }
+            _ = self.skipWsAndComments();
+            const has_else = self.peekKeyword("else");
+            var else_terminated = false;
+            _ = &else_terminated;
+            var else_exit = cond_block;
+            _ = &else_exit;
+            var else_vals = std.array_list.Managed(u32).init(self.allocator);
+            _ = &else_vals;
+            defer {
+            _ = else_vals.deinit();
+            }
+            if (has_else) {
+                const ekw = self.readIdent();
+                _ = &ekw;
+                _ = self.restoreLocalVals(before_vals.items);
+                const else_id = try self.createBlock();
+                _ = try self.setTarget1(cond_block, else_id, empty_u32_buf[0..0]);
+                _ = self.setCurrentBlock(else_id);
+                _ = try self.parseBlockOrStatement();
+                else_terminated = self.cur_terminated;
+                else_exit = self.cur_block;
+                var ev = try self.snapshotLocalVals(snap_len);
+                _ = &ev;
+                defer {
+                _ = ev.deinit();
+                }
+                _ = try else_vals.appendSlice(ev.items);
+            } else {
+                _ = try else_vals.appendSlice(before_vals.items);
+            }
+            if (((then_terminated and has_else) and else_terminated)) {
+                _ = self.locals.shrinkRetainingCapacity(snap_len);
+                self.cur_terminated = true;
+                return;
+            }
+            if (then_terminated) {
+                const merge_id = try self.createBlock();
+                if (has_else) {
+                    _ = try self.setJump(else_exit, merge_id, empty_u32_buf[0..0]);
+                    _ = self.restoreLocalVals(else_vals.items);
+                } else {
+                    _ = try self.setTarget1(cond_block, merge_id, empty_u32_buf[0..0]);
+                    _ = self.restoreLocalVals(before_vals.items);
+                }
+                _ = self.setCurrentBlock(merge_id);
+                return;
+            }
+            if ((has_else and else_terminated)) {
+                const merge_id = try self.createBlock();
+                _ = try self.setJump(then_exit, merge_id, empty_u32_buf[0..0]);
+                _ = self.restoreLocalVals(then_vals.items);
+                _ = self.setCurrentBlock(merge_id);
+                return;
+            }
+            const merge_id = try self.createBlock();
+            var phi_indices = std.array_list.Managed(usize).init(self.allocator);
+            _ = &phi_indices;
+            defer {
+            _ = phi_indices.deinit();
+            }
+            var merged_vals = std.array_list.Managed(u32).init(self.allocator);
+            _ = &merged_vals;
+            defer {
+            _ = merged_vals.deinit();
+            }
+            var i: usize = 0;
+            _ = &i;
+            while ((i < snap_len)) : (i = (i + 1)) {
+                if ((then_vals.items[@as(usize, @intCast(i))] != else_vals.items[@as(usize, @intCast(i))])) {
+                    _ = try phi_indices.append(i);
+                    _ = try merged_vals.append(self.addBlockParam(merge_id));
+                } else {
+                    _ = try merged_vals.append(then_vals.items[@as(usize, @intCast(i))]);
+                }
+            }
+            var then_args = std.array_list.Managed(u32).init(self.allocator);
+            _ = &then_args;
+            defer {
+            _ = then_args.deinit();
+            }
+            var else_args = std.array_list.Managed(u32).init(self.allocator);
+            _ = &else_args;
+            defer {
+            _ = else_args.deinit();
+            }
+            for (phi_indices.items) |idx| {
+                _ = &idx;
+                _ = try then_args.append(then_vals.items[@as(usize, @intCast(idx))]);
+                _ = try else_args.append(else_vals.items[@as(usize, @intCast(idx))]);
+            }
+            _ = try self.setJump(then_exit, merge_id, then_args.items);
+            if (has_else) {
+                _ = try self.setJump(else_exit, merge_id, else_args.items);
+            } else {
+                _ = try self.setTarget1(cond_block, merge_id, else_args.items);
+            }
+            _ = self.restoreLocalVals(merged_vals.items);
+            _ = self.setCurrentBlock(merge_id);
+    }
+
+pub fn parseWhile(self: *@This()) anyerror!void {
+            const kw = self.readIdent();
+            _ = &kw;
+            const snap_len = self.locals.items.len;
+            var pre_vals = try self.snapshotLocalVals(snap_len);
+            _ = &pre_vals;
+            defer {
+            _ = pre_vals.deinit();
+            }
+            const pre_block = self.cur_block;
+            const header_id = try self.createBlock();
+            var header_vals = std.array_list.Managed(u32).init(self.allocator);
+            _ = &header_vals;
+            defer {
+            _ = header_vals.deinit();
+            }
+            var k: usize = 0;
+            _ = &k;
+            while ((k < snap_len)) : (k = (k + 1)) {
+                _ = try header_vals.append(self.addBlockParam(header_id));
+            }
+            _ = try self.setJump(pre_block, header_id, pre_vals.items);
+            _ = self.restoreLocalVals(header_vals.items);
+            _ = self.setCurrentBlock(header_id);
+            _ = try self.emitLoopHint();
+            _ = self.matchByte(40);
+            const cond = try self.parseExpr();
+            _ = self.matchByte(41);
+            const body_id = try self.createBlock();
+            _ = try self.setBranch(header_id, cond, body_id, wire_records.NONE);
+            _ = self.setCurrentBlock(body_id);
+            _ = try self.parseBlockOrStatement();
+            if ((!self.cur_terminated)) {
+                var back_vals = try self.snapshotLocalVals(snap_len);
+                _ = &back_vals;
+                defer {
+                _ = back_vals.deinit();
+                }
+                _ = try self.setJump(self.cur_block, header_id, back_vals.items);
+            }
+            const exit_id = try self.createBlock();
+            _ = try self.setTarget1(header_id, exit_id, empty_u32_buf[0..0]);
+            _ = self.restoreLocalVals(header_vals.items);
+            _ = self.setCurrentBlock(exit_id);
+    }
+
+pub fn parseFor(self: *@This()) anyerror!void {
+            const kw = self.readIdent();
+            _ = &kw;
+            _ = self.matchByte(40);
+            const outer_len = self.locals.items.len;
+            _ = self.skipWsAndComments();
+            if (self.matchByte(59)) {
+            } else {
+                if (((self.peekKeyword("const") or self.peekKeyword("let")) or self.peekKeyword("var"))) {
+                    _ = try self.parseVarDecl();
+                } else {
+                    _ = try self.parseExpr();
+                    _ = self.matchByte(59);
+                }
+            }
+            const snap_len = self.locals.items.len;
+            var pre_vals = try self.snapshotLocalVals(snap_len);
+            _ = &pre_vals;
+            defer {
+            _ = pre_vals.deinit();
+            }
+            const pre_block = self.cur_block;
+            const header_id = try self.createBlock();
+            var header_vals = std.array_list.Managed(u32).init(self.allocator);
+            _ = &header_vals;
+            defer {
+            _ = header_vals.deinit();
+            }
+            var k: usize = 0;
+            _ = &k;
+            while ((k < snap_len)) : (k = (k + 1)) {
+                _ = try header_vals.append(self.addBlockParam(header_id));
+            }
+            _ = try self.setJump(pre_block, header_id, pre_vals.items);
+            _ = self.restoreLocalVals(header_vals.items);
+            _ = self.setCurrentBlock(header_id);
+            _ = try self.emitLoopHint();
+            _ = self.skipWsAndComments();
+            var cond = wire_records.NONE;
+            _ = &cond;
+            if (self.matchByte(59)) {
+                cond = try self.emitBoolean(true);
+            } else {
+                cond = try self.parseExpr();
+                _ = self.matchByte(59);
+            }
+            const step_pos = self.pos;
+            var depth: usize = 0;
+            _ = &depth;
+            while ((self.pos < self.source.len)) {
+                const c = self.source[@as(usize, @intCast(self.pos))];
+                if ((c == 40)) {
+                    depth = (depth + 1);
+                } else {
+                    if ((c == 41)) {
+                        if ((depth == 0)) {
+                            break;
+                        }
+                        depth = (depth - 1);
+                    }
+                }
+                self.pos = (self.pos + 1);
+            }
+            const step_end_pos = self.pos;
+            if (((self.pos < self.source.len) and (self.source[@as(usize, @intCast(self.pos))] == 41))) {
+                self.pos = (self.pos + 1);
+            }
+            const body_id = try self.createBlock();
+            _ = try self.setBranch(header_id, cond, body_id, wire_records.NONE);
+            _ = self.setCurrentBlock(body_id);
+            _ = try self.parseBlockOrStatement();
+            const after_body_pos = self.pos;
+            if ((!self.cur_terminated)) {
+                if ((step_pos < step_end_pos)) {
+                    const orig_source = self.source;
+                    self.source = orig_source[0..step_end_pos];
+                    self.pos = step_pos;
+                    while ((self.pos < step_end_pos)) {
+                        _ = self.skipWsAndComments();
+                        if ((self.pos >= step_end_pos)) {
+                            break;
+                        }
+                        const sbefore = self.pos;
+                        _ = try self.parseExpr();
+                        _ = self.matchByte(44);
+                        if ((self.pos == sbefore)) {
+                            self.pos = (self.pos + 1);
+                        }
+                    }
+                    self.source = orig_source;
+                    self.pos = after_body_pos;
+                }
+                var back_vals = try self.snapshotLocalVals(snap_len);
+                _ = &back_vals;
+                defer {
+                _ = back_vals.deinit();
+                }
+                _ = try self.setJump(self.cur_block, header_id, back_vals.items);
+            }
+            const exit_id = try self.createBlock();
+            _ = try self.setTarget1(header_id, exit_id, empty_u32_buf[0..0]);
+            _ = self.restoreLocalVals(header_vals.items[0..outer_len]);
+            _ = self.setCurrentBlock(exit_id);
+    }
+
+pub fn parseStatement(self: *@This()) anyerror!void {
             _ = self.skipWsAndComments();
             if (self.atEnd()) {
                 return;
@@ -800,38 +1512,39 @@ pub fn parseStatement(self: *@This()) !void {
             if (self.matchByte(59)) {
                 return;
             }
+            if ((self.peek() == 123)) {
+                _ = try self.parseBlockOrStatement();
+                return;
+            }
+            if (self.peekKeyword("if")) {
+                _ = try self.parseIf();
+                return;
+            }
+            if (self.peekKeyword("while")) {
+                _ = try self.parseWhile();
+                return;
+            }
+            if (self.peekKeyword("for")) {
+                _ = try self.parseFor();
+                return;
+            }
             if (((self.peekKeyword("const") or self.peekKeyword("let")) or self.peekKeyword("var"))) {
-                const kw = self.readIdent();
-                _ = &kw;
-                const name = self.readIdent();
-                _ = self.skipTypeAnnotation();
-                var val = wire_records.NONE;
-                _ = &val;
-                if (self.matchByte(61)) {
-                    val = try self.parseExpr();
-                } else {
-                    val = try self.emitUndefined();
-                }
-                if ((name.len > 0)) {
-                    _ = try self.setLocal(name, val);
-                }
-                _ = self.matchByte(59);
+                _ = try self.parseVarDecl();
                 return;
             }
             if (self.peekKeyword("return")) {
                 const kw = self.readIdent();
                 _ = &kw;
                 _ = self.skipWsAndComments();
-                if ((self.atEnd() or (self.peek() == 59))) {
+                if (((self.atEnd() or (self.peek() == 59)) or (self.peek() == 125))) {
                     _ = self.matchByte(59);
-                    self.return_val = try self.emitUndefined();
-                    self.has_return = true;
+                    const undef_val = try self.emitUndefined();
+                    _ = self.setReturn(self.cur_block, undef_val);
                     return;
                 }
                 const val = try self.parseExpr();
                 _ = self.matchByte(59);
-                self.return_val = val;
-                self.has_return = true;
+                _ = self.setReturn(self.cur_block, val);
                 return;
             }
             if (self.peekKeyword("export")) {
@@ -846,36 +1559,67 @@ pub fn parseStatement(self: *@This()) !void {
 
 pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             _ = try self.internString(entry_path);
-            var h: usize = 0;
-            _ = &h;
-            while ((h < 6)) : (h = (h + 1)) {
-                _ = try self.emitWord(0);
-            }
-            while ((!self.atEnd())) {
+            const entry_id = try self.createBlock();
+            _ = self.setCurrentBlock(entry_id);
+            _ = try self.emitGlobalThis();
+            while (((!self.atEnd()) and (!self.cur_terminated))) {
                 const before = self.pos;
                 _ = try self.parseStatement();
-                if (self.has_return) {
-                    break;
-                }
                 if ((self.pos == before)) {
                     self.pos = (self.pos + 1);
                 }
             }
-            var ret_val = self.return_val;
-            _ = &ret_val;
-            if ((!self.has_return)) {
-                ret_val = try self.emitUndefined();
+            if ((!self.cur_terminated)) {
+                const ret_val = try self.emitUndefined();
+                _ = self.setReturn(self.cur_block, ret_val);
             }
-            self.code.items[cp_cast_int(usize, 0)] = 0;
-            self.code.items[cp_cast_int(usize, 1)] = self.inst_count;
-            self.code.items[cp_cast_int(usize, 2)] = wire_records.BLOCK_ROLE_ORDINARY;
-            self.code.items[cp_cast_int(usize, 3)] = wire_records.NONE;
-            self.code.items[cp_cast_int(usize, 4)] = 0;
-            self.code.items[cp_cast_int(usize, 5)] = wire_records.BLOCK_FREQUENCY_NORMAL;
-            _ = try self.emitWord(wire_records.TERMINATOR_RETURN);
-            _ = try self.emitWord(wire_records.NONE);
-            _ = try self.emitWord(0);
-            _ = try self.emitWord(ret_val);
+            self.block_count = @as(u32, @intCast(self.blocks.items.len));
+            var bi: usize = 0;
+            _ = &bi;
+            while ((bi < self.blocks.items.len)) : (bi = (bi + 1)) {
+                const b = (&self.blocks.items[@as(usize, @intCast(bi))]);
+                _ = try self.code.append(b.param_count);
+                _ = try self.code.append(b.inst_count);
+                _ = try self.code.append(wire_records.BLOCK_ROLE_ORDINARY);
+                _ = try self.code.append(wire_records.NONE);
+                _ = try self.code.append(0);
+                _ = try self.code.append(wire_records.BLOCK_FREQUENCY_NORMAL);
+                var pi: u32 = 0;
+                _ = &pi;
+                while ((pi < b.param_count)) : (pi = (pi + 1)) {
+                    _ = try self.code.append(wire_records.TYPE_ANYTHING);
+                }
+                _ = try self.code.appendSlice(b.code.items);
+                if ((b.term_kind == wire_records.TERMINATOR_JUMP)) {
+                    _ = try self.code.append(wire_records.TERMINATOR_JUMP);
+                    _ = try self.code.append(b.term_pos);
+                    _ = try self.code.append(1);
+                    _ = try self.code.append(b.target0.block_id);
+                    _ = try self.code.append(@as(u32, @intCast(b.target0.args.items.len)));
+                    _ = try self.code.append(0);
+                    _ = try self.code.appendSlice(b.target0.args.items);
+                } else {
+                    if ((b.term_kind == wire_records.TERMINATOR_BRANCH)) {
+                        _ = try self.code.append(wire_records.TERMINATOR_BRANCH);
+                        _ = try self.code.append(b.term_pos);
+                        _ = try self.code.append(2);
+                        _ = try self.code.append(b.term_val);
+                        _ = try self.code.append(b.target0.block_id);
+                        _ = try self.code.append(@as(u32, @intCast(b.target0.args.items.len)));
+                        _ = try self.code.append(0);
+                        _ = try self.code.appendSlice(b.target0.args.items);
+                        _ = try self.code.append(b.target1.block_id);
+                        _ = try self.code.append(@as(u32, @intCast(b.target1.args.items.len)));
+                        _ = try self.code.append(0);
+                        _ = try self.code.appendSlice(b.target1.args.items);
+                    } else {
+                        _ = try self.code.append(wire_records.TERMINATOR_RETURN);
+                        _ = try self.code.append(b.term_pos);
+                        _ = try self.code.append(0);
+                        _ = try self.code.append(b.term_val);
+                    }
+                }
+            }
     }
 };
 var empty_source_buf: [0]u8 = undefined;

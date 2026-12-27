@@ -1412,7 +1412,7 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
         }
         const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1);
         _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
-        const fn_rec = wire_records.FunctionWireRecord.moduleBody(0, 0, 1, 0, @as(u32, @intCast(code_count)), 1, lowered.next_val);
+        const fn_rec = wire_records.FunctionWireRecord.moduleBody(0, 0, 1, 0, @as(u32, @intCast(code_count)), lowered.block_count, lowered.next_val);
         _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
         _ = try sections.pushRecords(.Code, lowered.code.items, code_count);
         const entry_rec = wire_records.EntryRecord.init(0, 0, 0);

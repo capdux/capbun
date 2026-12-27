@@ -3131,3 +3131,6 @@
 
 ### Wave 120 (2026-12-27): 🎉 AOT Phase 2G Batch 1 真实 JS/TS 源文件→IR lowering
 - **核心交付**：新增纯安全 CP `src/aot/emit/ast_lower.cp`（支持注释、`const`/`let`/`var` + TS 类型注解、字面量、`globalThis`、属性链、多参数调用、一元/二元运算与优先级、多语句、字符串/PropertyKey 去重与 70+ `BuiltinName` 映射），接入 `compile.cp:emitProgramFromEntry`。实测多语句 `const a = 40; const b = 2; console.log(...)` 产出 `wire=2680B` / `image=524288B`（0 错误），独立可执行文件原生输出 `sum: 42 mul: 42 true null` / `line2 true true 7 4` 并退出 `0`。
+
+### Wave 121 (2026-12-27): 🎉 AOT Phase 2G Batch 2 多基本块 SSA 控制流原生执行
+- **核心交付**：`ast_lower.cp` 升级为 `EdgeTarget` + `IRBlock` 多基本块 SSA 构建器（支持 `if`/`else if`/`else`、`while`、`for`、`&&`/`||`/`??`、复合赋值与 `++`/`--`、`LoopHint`、提前 `return`），`compile.cp` 传入真实 `lowered.block_count`。实测输出 `x: 12 sum: 10 c: 0 fb: 99 done!`（`wire=3680B image=524288B`，`EXEC_RC=0`，ASan 零报错）。

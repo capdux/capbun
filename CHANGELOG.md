@@ -4067,3 +4067,7 @@
 ## Wave 120 (2026-12-27) — 🎉 AOT Phase 2G Batch 1 真实多语句 JS→IR 原生执行成功 (`EXEC_RC=0`)
 - **AOT Phase 2G**：新增 `src/aot/emit/ast_lower.{cp,zig}`，更新 `src/aot/emit/wire_records.{cp,zig}`、`src/aot/compile.{cp,zig}`。
 - **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 121 (2026-12-27) — 🎉 AOT Phase 2G Batch 2 多基本块 SSA 控制流原生执行成功 (`EXEC_RC=0`)
+- **AOT Phase 2G Batch 2**：`src/aot/emit/ast_lower.{cp,zig}`、`src/aot/emit/wire_records.{cp,zig}`、`src/aot/compile.{cp,zig}`。
+- **数据与文档**：`test/stats.db`（`webkit-upgrade-fc50d56f0c.test.ts` 8p/1f）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

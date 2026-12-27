@@ -2821,3 +2821,10 @@
 - **端到端实测**：
   - `const a = 40; const b = 2; console.log("sum:", a + b, "mul:", 6 * 7, true, null); console.log("line2", a === 40, b !== 99, 10 - 3, 8 / 2);`
   - 输出：`sum: 42 mul: 42 true null` / `line2 true true 7 4` / `[aot] useImage verdict=1 (image=524288B)` / **`EXEC_RC=0`**（ASan 零报错）！
+
+### 2026-12-27 18:19 | 🎉🎉🎉 Wave 121：AOT Phase 2G Batch 2 多基本块 SSA 控制流一次通过并原生执行（`EXEC_RC=0`）
+- **用户提问**：`AOT 所有测试可用解冻了吗`
+- **主智能体回应**：如实说明正扩充 Batch 2 多基本块控制流，全部 1,837 个仍需继续补齐函数/对象/数组/异常/多模块。
+- **核心交付**：`src/aot/emit/ast_lower.{cp,zig}`、`src/aot/emit/wire_records.{cp,zig}`、`src/aot/compile.{cp,zig}` 新增完整多基本块 SSA IR（`if`/`else if`/`else`、`while`、`for`、`&&`/`||`/`??`、`=`/`+=`/`-=`/`*=`/`/=`/`%=`/`++`/`--`、`{ ... }`、提前 `return`、`LoopHint`）；6 个递归 `parse*` 补显式 `anyerror`。
+- **端到端实测**：`let x=10; if(x>5&&true){x+=2;}else{x-=1;} let sum=0; for(let i=0;i<5;i++){sum+=i;} let c=3; while(c>0){c--;} const fallback=null??99; console.log(...)` → `wire=3680B image=524288B`（0 错误），原生输出 **`x: 12 sum: 10 c: 0 fb: 99 done!`**、**`EXEC_RC=0`**！
+- **另**：记录 `webkit-upgrade-fc50d56f0c.test.ts` 已更新为 **8p/1f**（`stats.db`），发现字符串 `"ok"` 在 `AOTBuiltinTableNames.cpp` 中为 `3803`，下一波将接上 C++ `Bun__AOT__lookupBuiltinName` 永久覆盖全部 5,000+ 内置名！
