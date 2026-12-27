@@ -2823,7 +2823,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
   if (this[kQueued]) {
     if (!handle?.aborted && !(handle?.flags & NodeHTTPResponseFlags.closed_or_completed)) {
       const bytes = recordPipelineQueuedBytes(this, chunk, encoding);
-      (this[kPipelinePending] ??= []).push({ type: "end", chunk, encoding, callback, bytes });
+      (this[kPipelinePending] ??= []).push({ type: "end", chunk: clonePipelineChunk(chunk), encoding, callback, bytes });
       return this;
     }
     this[kQueued] = false;
@@ -2988,7 +2988,7 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
   if (this[kQueued]) {
     if (!handle?.aborted && !(handle?.flags & NodeHTTPResponseFlags.closed_or_completed)) {
       const bytes = recordPipelineQueuedBytes(this, chunk, encoding);
-      (this[kPipelinePending] ??= []).push({ type: "write", chunk, encoding, callback, bytes });
+      (this[kPipelinePending] ??= []).push({ type: "write", chunk: clonePipelineChunk(chunk), encoding, callback, bytes });
       return true;
     }
     this[kQueued] = false;
@@ -3322,6 +3322,16 @@ function getChunkByteLength(chunk, encoding) {
   if (!chunk) return 0;
   if (typeof chunk === "string") return Buffer.byteLength(chunk, encoding);
   return chunk.byteLength ?? chunk.length ?? 0;
+}
+
+function clonePipelineChunk(chunk) {
+  if (chunk != null && typeof chunk !== "string" && ArrayBuffer.isView(chunk)) {
+    if (chunk instanceof Uint8Array) return Buffer.from(chunk);
+    const copy = Buffer.allocUnsafe(chunk.byteLength);
+    copy.set(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+    return copy;
+  }
+  return chunk;
 }
 
 function recordPipelineQueuedBytes(res, chunk, encoding) {

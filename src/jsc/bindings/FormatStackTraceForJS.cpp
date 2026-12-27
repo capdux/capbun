@@ -320,7 +320,19 @@ WTF::String formatStackTrace(
         remappedFrame.position.byte_position = -1;
         originalLineColumns[i] = {};
 
-        if (!frame.hasLineAndColumnInfo()) continue;
+        if (!frame.hasLineAndColumnInfo()) {
+            if (frame.isAsyncFrame()) {
+                if (auto* callee = frame.callee()) {
+                    if (auto* jsFunction = dynamicDowncast<JSC::JSFunction>(callee); jsFunction && !jsFunction->isHostFunction()) {
+                        if (auto* executable = jsFunction->jsExecutable()) {
+                            originalLineColumns[i] = { static_cast<unsigned>(executable->firstLine()), static_cast<unsigned>(executable->startColumn()) };
+                            sourceURLs[i] = Zig::sourceURL(vm, jsFunction);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
 
         originalLineColumns[i] = frame.computeLineAndColumn();
 
@@ -358,7 +370,7 @@ WTF::String formatStackTrace(
         unsigned int flags = static_cast<unsigned int>(FunctionNameFlags::AddNewKeyword);
 
         JSC::JSGlobalObject* globalObjectForFrame = lexicalGlobalObject;
-        if (frame.hasLineAndColumnInfo()) {
+        if (frame.hasLineAndColumnInfo() || originalLineColumns[i].line > 0) {
             if (auto* callee = frame.callee()) {
                 if (auto* object = callee->getObject()) {
                     globalObjectForFrame = object->globalObject();
@@ -373,7 +385,7 @@ WTF::String formatStackTrace(
         OrdinalNumber displayColumn = {};
         WTF::String sourceURLForFrame = sourceURLs[i];
 
-        if (frame.hasLineAndColumnInfo()) {
+        if (frame.hasLineAndColumnInfo() || originalLineColumns[i].line > 0) {
             originalLine = OrdinalNumber::fromOneBasedInt(originalLineColumns[i].line);
             originalColumn = OrdinalNumber::fromOneBasedInt(originalLineColumns[i].column);
             displayLine = originalLine;

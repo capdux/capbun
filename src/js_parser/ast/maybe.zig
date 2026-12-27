@@ -191,6 +191,9 @@ if (p.options.bundle) {
                 if (((!p.is_control_flow_dead) and id.ref.eql(p.module_ref))) {
                     if ((identifier_opts.is_call_target and strings.eqlComptime(name, "require"))) {
                         _ = p.ignoreUsage(p.module_ref);
+                        if ((!p.options.bundle)) {
+                            _ = p.recordUsage(p.require_ref);
+                        }
                         return p.valueForRequire(name_loc);
                     } else {
                         if (((!p.commonjs_named_exports_deoptimized) and strings.eqlComptime(name, "exports"))) {

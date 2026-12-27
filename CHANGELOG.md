@@ -3946,3 +3946,7 @@
 ## Wave 86 (2026-12-27) — 零拷贝 `ElfFile.initOwned` + `dns-prefetch` 5p/3f + `router` 修复
 - **Standalone / DNS / Router / Resolver**：`src/standalone_graph/StandaloneModuleGraph.{cp,zig}`、`src/runtime/dns_jsc/dns.{cp,zig}`、`src/router/{router,route_types}.{cp,zig}`、`src/resolver/resolver.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 87 (2026-12-27) — 3/3 大满贯 +3 PASS (`PASS = 1,982`, `FAIL = 235`)
+- **HTTP / Parser / StackTrace**：`src/js/node/_http_server.ts`、`src/jsc/bindings/{bindings,ZigException,ErrorStackTrace,CallSite,FormatStackTraceForJS}.cpp`、`src/js_parser/ast/maybe.{cp,zig}`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

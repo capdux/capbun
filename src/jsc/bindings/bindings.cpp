@@ -3572,8 +3572,6 @@ static PinKind pinStorage(JSC::JSValue value)
     else if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(value)) {
         if (view->isDetached())
             return PinKind::None;
-        if (!view->hasArrayBuffer() && view->mode() == JSC::OversizeTypedArray)
-            return PinKind::Held;
         buf = view->possiblySharedBuffer();
     }
     if (!buf || buf->isDetached())

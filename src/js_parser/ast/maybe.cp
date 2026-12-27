@@ -124,6 +124,7 @@ pub fn AstMaybe(
                         // This also makes correctness a little easier.
                         if (identifier_opts.is_call_target && strings.eqlComptime(name, "require")) {
                             p.ignoreUsage(p.module_ref);
+                            if (!p.options.bundle) p.recordUsage(p.require_ref);
                             return p.valueForRequire(name_loc);
                         } else if (!p.commonjs_named_exports_deoptimized && strings.eqlComptime(name, "exports")) {
                             if (identifier_opts.assign_target != .none) {

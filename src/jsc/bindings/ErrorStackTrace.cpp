@@ -299,6 +299,14 @@ JSCStackFrame::JSCStackFrame(JSC::VM& vm, const JSC::StackFrame& frame)
         if (codeType == JSC::FunctionCode || codeType == JSC::EvalCode) {
             m_isFunctionOrEval = true;
         }
+    } else if (!m_codeBlock && m_isAsync && m_callee) {
+        if (auto* jsFunction = dynamicDowncast<JSC::JSFunction>(m_callee); jsFunction && !jsFunction->isHostFunction()) {
+            if (auto* executable = jsFunction->jsExecutable()) {
+                m_isFunctionOrEval = true;
+                m_sourcePositions = { OrdinalNumber::fromOneBasedInt(executable->firstLine()), OrdinalNumber::fromOneBasedInt(executable->startColumn()) };
+                m_sourcePositionsState = SourcePositionsState::Calculated;
+            }
+        }
     }
 }
 
@@ -352,6 +360,14 @@ ALWAYS_INLINE String JSCStackFrame::retrieveSourceURL()
     }
 
     if (!m_codeBlock) {
+        if (m_isAsync && m_callee) {
+            if (auto* jsFunction = dynamicDowncast<JSC::JSFunction>(m_callee)) {
+                WTF::String url = Zig::sourceURL(m_vm, jsFunction);
+                if (!url.isEmpty()) {
+                    return url;
+                }
+            }
+        }
         return "[native code]"_s;
     }
 
@@ -494,6 +510,16 @@ String sourceURL(JSC::VM& vm, const JSC::StackFrame& frame)
     }
 
     if (!frame.hasLineAndColumnInfo()) [[unlikely]] {
+        if (frame.isAsyncFrame()) {
+            if (auto* callee = frame.callee()) {
+                if (auto* jsFunction = dynamicDowncast<JSC::JSFunction>(callee)) {
+                    WTF::String url = Zig::sourceURL(vm, jsFunction);
+                    if (!url.isEmpty()) {
+                        return url;
+                    }
+                }
+            }
+        }
         return "[native code]"_s;
     }
 

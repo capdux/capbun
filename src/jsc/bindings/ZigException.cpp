@@ -65,6 +65,19 @@ enum PopulateStackTraceFlags {
 
 using Zig::FinalizerSafety;
 
+static JSC::FunctionExecutable* suspendedAsyncFunctionExecutable(const JSC::StackFrame& stackFrame)
+{
+    if (!stackFrame.isAsyncFrame() || stackFrame.codeBlock())
+        return nullptr;
+    auto* callee = stackFrame.callee();
+    if (!callee)
+        return nullptr;
+    auto* jsFunction = dynamicDowncast<JSC::JSFunction>(callee);
+    if (!jsFunction || jsFunction->isHostFunction())
+        return nullptr;
+    return jsFunction->jsExecutable();
+}
+
 static void populateStackFrameMetadata(JSC::VM& vm, JSC::JSGlobalObject* globalObject, const JSC::StackFrame& stackFrame, ZigStackFrame& frame, FinalizerSafety finalizerSafety)
 {
     if (stackFrame.isWasmFrame()) {
@@ -108,6 +121,8 @@ static void populateStackFrameMetadata(JSC::VM& vm, JSC::JSGlobalObject* globalO
         default:
             ASSERT_NOT_REACHED();
         }
+    } else if (suspendedAsyncFunctionExecutable(stackFrame)) {
+        frame.code_type = ZigStackFrameCodeFunction;
     }
 
     WTF::String functionName;
@@ -132,8 +147,14 @@ static void populateStackFramePosition(const JSC::StackFrame& stackFrame, BunStr
     ZigStackFramePosition& position, JSC::SourceProvider** referenced_source_provider, PopulateStackTraceFlags flags)
 {
     auto code = stackFrame.codeBlock();
-    if (!code)
+    if (!code) {
+        if (auto* executable = suspendedAsyncFunctionExecutable(stackFrame)) {
+            position.line_zero_based = OrdinalNumber::fromOneBasedInt(executable->firstLine()).zeroBasedInt();
+            position.column_zero_based = OrdinalNumber::fromOneBasedInt(executable->startColumn()).zeroBasedInt();
+            position.byte_position = -1;
+        }
         return;
+    }
 
     auto* provider = code->source().provider();
     if (!provider) [[unlikely]]
@@ -433,7 +454,7 @@ static void populateStackTrace(JSC::VM& vm, const WTF::Vector<JSC::StackFrame>& 
 
         while (frame_i < frame_count && stack_frame_i < total_frame_count) {
             // Skip native frames
-            while (stack_frame_i < total_frame_count && !(frames.at(stack_frame_i).hasLineAndColumnInfo()) && !(frames.at(stack_frame_i).isWasmFrame())) {
+            while (stack_frame_i < total_frame_count && !(frames.at(stack_frame_i).hasLineAndColumnInfo()) && !(frames.at(stack_frame_i).isWasmFrame()) && !suspendedAsyncFunctionExecutable(frames.at(stack_frame_i))) {
                 stack_frame_i++;
             }
             if (stack_frame_i >= total_frame_count)
@@ -626,6 +647,8 @@ static void fromErrorInstance(ZigException& except, JSC::JSGlobalObject* global,
                             current.code_type = ZigStackFrameCodeConstructor;
                         } else if (frame.isGlobalCode) {
                             current.code_type = ZigStackFrameCodeGlobal;
+                        } else if (!frame.functionName.isEmpty() || frame.sourceURL != "unknown"_s) {
+                            current.code_type = ZigStackFrameCodeFunction;
                         }
 
                         except.stack.frames_len += 1;

@@ -3042,3 +3042,6 @@
 
 ### Wave 86 (2026-12-27): 零拷贝 `ElfFile.initOwned` 落地 + `dns-prefetch` 5p/3f
 - **关键修复**：`StandaloneModuleGraph.cp:1203-1215` 改为零拷贝 `ElfFile.initOwned(move input_buf)` 接管 `input_result.bytes` 所有权（峰值 2.6GB → 1.3GB，`bun-debug build --compile` 稳定 `17.16s`）；`dns.cp:1925` 移除绕过 `global_cache` 的 `isLocalhostName(h)` 分支（2 个 `prefetch` 全绿）；`router.cp`/`route_types.cp` 对齐 missing bracket 文案。
+
+### Wave 87 (2026-12-27): 3/3 大满贯（`PASS = 1,982`）
+- **关键修复**：`_http_server.ts` `clonePipelineChunk` + `bindings.cpp:3575` 统一 `pinStorage()` 返回 `PinKind::Pinned`（`node-http-pinned-write` 15/0）；`maybe.cp:127` 非打包模式 `module.require` 补 `recordUsage(require_ref)`（`commonjs-by-module-require` 14/0）；`ZigException.cpp` / `ErrorStackTrace.cpp` / `CallSite.cpp` / `FormatStackTraceForJS.cpp` 恢复 suspended async frame 与 `code_type`（`stack.test.ts` 12/0）。

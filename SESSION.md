@@ -2677,3 +2677,6 @@
 ### 2026-12-27 12:47 | Wave 86 验收完成：零拷贝 `ElfFile.initOwned` + `dns-prefetch` 5p/3f + `router` 修复
 - **零拷贝 `--compile`**：`StandaloneModuleGraph.cp:1203-1215` 改为 `ElfFile.initOwned(move input_buf)`（砍掉 1.3GB 冗余拷贝，实测 `bun-debug build --compile` 稳定完成 `17.16s`）。
 - **验证**：`dns-prefetch.test.ts` 3p/5f → **5p/3f**（2 个 prefetch 全绿）；`filesystem_router.test.ts` `invalid route filenames` 通过；`bun bd` `1.5.0-debug` EXIT 0。
+
+### 2026-12-27 12:55 | Wave 87 3/3 大满贯验收（`PASS = 1,982`, 41.01% / 可执行 83.63%, `FAIL = 235`）
+- **+3 完整 PASS**：`node-http-pinned-write.test.ts`（**15 pass, 0 fail**, 8.12s）、`commonjs-by-module-require.test.ts`（**14 pass, 0 fail**, 5.27s）、`test/js/bun/test/stack.test.ts`（**12 pass, 1 todo, 0 fail**, 7.67s）。`PASS` 突破 **`1,982 / 4,833`（41.01% / 可执行 83.63%）**，`FAIL` 降至 **`235`**，距 `2,000` 仅差 **18** 个！
