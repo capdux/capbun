@@ -3078,3 +3078,7 @@
 
 ### Wave 98 (2026-12-27): 🎉 正式突破 `PASS = 2,000 / 4,833`（可执行 84.39%, `FAIL = 217`）
 - **关键修复**：`scripts/build/deps/zlib.ts` 移除 `INFLATE_STRICT` 并重生成 `build.ninja` 对齐上游 zlib（`zlib/fuzzed/inflate.test.ts` 49/0 全绿）；`ZigGlobalObject.cpp:371` 设置 `useNonExtensibleAppliesToPrivate() = false`（`webkit-upgrade-0c44a1d1ab` 18/0 全绿）；7 个 `src/js_parser/` `.cp` 修复让 `runtime-transpiler` 15p/8f → 22p/1f。
+
+### Wave 99 (2026-12-27): `zlib-rules-inflate` 153/0 全绿（`PASS = 2,001`）
+- **关键修复**：`BunObject.cp:2049` 在 `JSZlib.gunzipOrInflateSync` 中将 raw deflate（`-15..-8`）规范化为 `-15`、gzip（`24..31`）规范化为 `31`（保留 `17`/`23` 为无效参数），解决输出缓冲区中途扩容触发 512B 窗口限制导致的 `invalid distance too far back`。
+- **归因排查**：确认 `runtime-transpiler` 末尾 1 项与 `vm-proxy-in-global-prototype` 均为预编译 WebKit/JSC 行为；`macros-beside-tests` 缺未接线的 `expect.getState`；`Blob.cp:485` 尝试改动会导致 `blob.test.ts` 回退故立即回滚。

@@ -705,7 +705,8 @@ pub fn gunzipOrInflateSync(globalThis: *JSGlobalObject, buffer_value: JSValue, o
 .zlib => {
 var ulist = list.moveToUnmanaged();
             _ = &ulist;
-            var reader = (blk_catch_0: { break :blk_catch_0 ((zlib.ZlibReaderArrayList.initWithOptions(compressed, (&ulist), allocator, .{ .windowBits = opts.windowBits, .level = opts.level })) catch |e| { _ = &e; _ = ulist.deinit(allocator);
+            const window_bits: c_int = (if (((opts.windowBits >= -15) and (opts.windowBits <= -8))) -15 else (if (((opts.windowBits >= 24) and (opts.windowBits <= 31))) 31 else opts.windowBits));
+            var reader = (blk_catch_0: { break :blk_catch_0 ((zlib.ZlibReaderArrayList.initWithOptions(compressed, (&ulist), allocator, .{ .windowBits = window_bits, .level = opts.level })) catch |e| { _ = &e; _ = ulist.deinit(allocator);
             if ((e == error.InvalidArgument)) {
                 return globalThis.throw("Zlib error: Invalid argument", .{});
             }
@@ -2157,7 +2158,7 @@ else => {
 inline else => |has_ssl_config| {
 switch (config.isDevelopment()) {
 inline else => |development| {
-const ServerType = (comptime (if (development) (if (has_ssl_config) jsc.API.DebugHTTPSServer else jsc.API.DebugHTTPServer) else (if (has_ssl_config) jsc.API.HTTPSServer else jsc.API.HTTPServer)));
+const ServerType = (if (comptime development) (if (has_ssl_config) jsc.API.DebugHTTPSServer else jsc.API.DebugHTTPServer) else (if (has_ssl_config) jsc.API.HTTPSServer else jsc.API.HTTPServer));
         const on_request_to_protect = config.onRequest;
         const on_error_to_protect = config.onError;
         const on_node_http_to_protect = config.onNodeHTTPRequest;

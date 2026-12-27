@@ -2722,3 +2722,9 @@
 ### 2026-12-27 14:15 | 🎉 Wave 98 历史性里程碑：正式突破 `PASS = 2,000 / 4,833`（41.38% / 可执行 84.39%, `FAIL = 217`）
 - **+2 完整 PASS（第 1,999 与第 2,000 个！）**：`webkit-upgrade-0c44a1d1ab.test.ts`（**18 pass, 0 fail, 57 expect()**, 13.06s）、`test/js/node/zlib/fuzzed/inflate.test.ts`（**49 pass, 0 fail, 49 expect()**, 19.27s）。
 - **大幅推进**：`runtime-transpiler.test.ts` 15p/8f → **22 pass, 1 skip, 1 fail**（7/8 处清零！）。自 Wave 64（1,893）以来已累计新增 **+107 个完整 PASS 套件**，`FAIL` 从 310 降至 **217**！
+
+### 2026-12-27 14:32 | 用户询问测试统计 & Wave 99 进展（`PASS = 2,001 / 4,833`, `FAIL = 202`, `TIMEOUT = 171`）
+- **用户指令**：`测试通过了多少, 多少个没有通过`
+- **主智能体回应**：依据 `test/stats.db` 实时汇总：`PASS = 2,001`（41.40% / 可执行 2,374 个的 84.29%）；未通过 **2,832** 个（`FAIL = 202`、`TIMEOUT = 171`、`FROZEN_WEBKIT = 1,837`、`FROZEN_UNIMPLEMENTED = 464`、`FROZEN_DEP = 150`、`FROZEN_ENV = 8`）。
+- **Wave 99 +1 完整 PASS**：`test/js/node/zlib/zlib-golden/zlib-rules-inflate.test.ts`（**153 pass, 0 fail, 3,093 expect()**, 16.14s）；`src/runtime/api/BunObject.cp` 规范化 `windowBits`（`-15..-8` → `-15`、`24..31` → `31`），同时保留无效 `17`/`23` 报错。
+- **排雷结果**：20 个原误报 `ENOENT reading "bun:internal-for-testing"` 的用例在 Debug 下重测全部解除该误报（更新为 4 `FAIL` / 14 `TIMEOUT` / 1 `CRASH` 记入 `FAIL`）；`FormData-multipart-serialization` 改动 `Blob.cp:485` 回归 `blob.test.ts`（164/0 → 158p/6f）已立即回滚并复验恢复 164/0。

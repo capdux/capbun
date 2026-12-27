@@ -2046,8 +2046,14 @@ pub struct JSZlib {
         switch (library) {
             .zlib => {
                 let ulist = list.moveToUnmanaged();
+                const window_bits: c_int = if (opts.windowBits >= -15 && opts.windowBits <= -8)
+                    -15
+                else if (opts.windowBits >= 24 && opts.windowBits <= 31)
+                    31
+                else
+                    opts.windowBits;
                 let reader = zlib.ZlibReaderArrayList.initWithOptions(compressed, &ulist, allocator, {
-                    windowBits: opts.windowBits,
+                    windowBits: window_bits,
                     level: opts.level,
                 }) catch e => {
                     ulist.deinit(allocator);

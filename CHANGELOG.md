@@ -3994,3 +3994,7 @@
 ## Wave 98 (2026-12-27) — 🎉 突破 `PASS = 2,000 / 4,833` (`FAIL = 217`)
 - **Zlib / JSC / Parser**：`scripts/build/deps/zlib.ts`（移除 `INFLATE_STRICT`）、`src/jsc/bindings/ZigGlobalObject.cpp`（`useNonExtensibleAppliesToPrivate() = false`）、`src/js_parser/{lexer,parser}.{cp,zig}`、`src/js_parser/ast/{Expr,P,SideEffects,visit,visitStmt}.{cp,zig}`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 99 (2026-12-27) — `PASS = 2,001 / 4,833` (`FAIL = 202`, `TIMEOUT = 171`)
+- **Zlib windowBits**：`src/runtime/api/BunObject.{cp,zig}`（`JSZlib.gunzipOrInflateSync` 规范化 `-15..-8` → `-15`、`24..31` → `31`）。
+- **数据与文档**：`test/stats.db`（新增 `zlib-rules-inflate.test.ts` 153/0 PASS，更新 18 个 `bun:internal-for-testing` Debug 实测状态）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
