@@ -1,13 +1,7 @@
 export function initializeCompressionStream(this, format) {
   const zlib = require("node:zlib");
-  const {
-    Z_NO_FLUSH,
-    Z_FINISH,
-    BROTLI_OPERATION_PROCESS,
-    BROTLI_OPERATION_FINISH,
-    ZSTD_e_continue,
-    ZSTD_e_end,
-  } = zlib.constants;
+  const { Z_NO_FLUSH, Z_FINISH, BROTLI_OPERATION_PROCESS, BROTLI_OPERATION_FINISH, ZSTD_e_continue, ZSTD_e_end } =
+    zlib.constants;
 
   const builders = {
     "deflate": zlib.createDeflate,
@@ -45,7 +39,9 @@ export function initializeCompressionStream(this, format) {
     const minLevel = isZstd ? 1 : 0;
     const maxLevel = isBrotli ? 11 : isZstd ? 22 : 9;
     if (typeof level !== "number" || !Number.isInteger(level) || level < minLevel || level > maxLevel) {
-      throw new RangeError(`The compression level must be an integer between ${minLevel} and ${maxLevel} for ${format}`);
+      throw new RangeError(
+        `The compression level must be an integer between ${minLevel} and ${maxLevel} for ${format}`,
+      );
     }
     if (isBrotli) {
       streamOpts.params = { [zlib.constants.BROTLI_PARAM_QUALITY]: level };
@@ -87,6 +83,23 @@ export function initializeCompressionStream(this, format) {
   };
 
   function writeStep(flag, input, inOff, inLen, outBuf, outLen) {
+    if (inLen <= 128 * 1024) {
+      const prevCallback = nodeStream._webStreamCallback;
+      let syncErr = null;
+      nodeStream._webStreamCallback = err => {
+        if (err) syncErr = err;
+      };
+      try {
+        handle.writeSync(flag, input, inOff, inLen, outBuf, 0, outLen);
+      } catch (e) {
+        syncErr = e;
+      } finally {
+        nodeStream._webStreamCallback = prevCallback;
+      }
+      if (syncErr) return Promise.$reject(syncErr);
+      const state = nodeStream._writeState;
+      return Promise.$resolve({ availOutAfter: state[0], availInAfter: state[1] });
+    }
     return new Promise((resolve, reject) => {
       pendingResolve = resolve;
       pendingReject = reject;
@@ -100,6 +113,7 @@ export function initializeCompressionStream(this, format) {
   abortCapability.promise.catch(() => {});
   let transform;
   let isFlushing = false;
+  let readableAborted = false;
 
   function isCancelledOrErrored() {
     const readable = $getByIdDirectPrivate(transform, "readable");
@@ -115,6 +129,12 @@ export function initializeCompressionStream(this, format) {
     let inOff = 0;
     let inLen = input ? input.byteLength : 0;
     const collected = collectAll ? [] : null;
+    if (readableAborted) {
+      closeHandle();
+      throw new TypeError(
+        "Cannot enqueue a chunk into a TransformStream whose readable side is closed or has already requested close",
+      );
+    }
     while (true) {
       if (isCancelledOrErrored()) {
         closeHandle();
@@ -219,7 +239,15 @@ export function initializeCompressionStream(this, format) {
     closedCapability.reject.$call(undefined, e);
   };
 
-  $putByIdDirectPrivate(this, "compressionStreamReadable", $getByIdDirectPrivate(transform, "readable"));
+  const readable = $getByIdDirectPrivate(transform, "readable");
+  readable[Symbol.for("nodejs.webstream.controllerErrorFunction")] = e => {
+    readableAborted = true;
+    closeHandle();
+    abortCapability.resolve.$call();
+    $readableStreamDefaultControllerError($getByIdDirectPrivate(readable, "readableStreamController"), e);
+  };
+
+  $putByIdDirectPrivate(this, "compressionStreamReadable", readable);
   $putByIdDirectPrivate(this, "compressionStreamWritable", writable);
 
   return this;

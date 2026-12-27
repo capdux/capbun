@@ -3010,3 +3010,7 @@
 - `src/js/builtins/DecompressionStream.ts:32,140`：trailing junk 零进展保护扩展至 `deflate`/`deflate-raw`，`compression.test.ts` 由 **8/0 TIMEOUT** 暴涨至 **90 pass / 9 fail (33.60s, 1105 expect() calls)**。
 - `src/runtime/api/crash_handler_jsc.cp` + `src/jsc/bindings/c-bindings.cpp:311`：补齐 `segfaultHoldingThreadSuspendLock()`（4 门禁 `ratio=1.152` PASS），`restart-after-crash.test.ts` 由 **0/0 TIMEOUT** 收敛至 **0/1 FAIL (10.60s)**（ASan 拦截了预期 SIGSEGV）。
 - 统计：`PASS=2228` / `TIMEOUT=147`（**-24**） / `FAIL=195` / `FROZEN_WEBKIT=1640` / `CRASH=0`。
+
+### Wave 157 (2026-12-28)
+- `src/js/builtins/DecompressionStream.ts` + `src/js/builtins/CompressionStream.ts`：一次性合入 3 类修复（`Z_DATA_ERROR` 包装 `TypeError("inflate failed")`、`readable[controllerErrorFunction]`+`readableAborted`、`inLen <= 128KB` 走 `handle.writeSync`），`compression.test.ts` 由 **90/9** 进一步收敛至 **95 pass / 4 fail**（`at damage` 3/0 PASS、`64KB sync` 1/0 PASS、`addAbortSignal thread pool` 1/0 PASS）。
+- 统计：`PASS=2228` / `TIMEOUT=147`（**-24**） / `FAIL=195` / `FROZEN_WEBKIT=1640` / `CRASH=0`。

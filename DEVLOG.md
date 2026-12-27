@@ -3283,3 +3283,5 @@
 - **Wave 155**: `js_bun_spawn_bindings.cp` 在 `is_sync` 分支提前注册 `abort_signal` 导致 `poller == .detached` 忽略 `SIGKILL`；`DecompressionStream.ts` 跳过 zstd 空 chunk 避免 `ZSTD_error_noForwardProgress_inputEmpty`；`http.cp` `onClose` 增加暂停态守卫。
 
 - **Wave 156**: `DecompressionStream.ts` 对 `deflate`/`deflate-raw` 补充 trailing junk 零进展保护；`crash_handler_jsc` 补齐缺失的 `segfaultHoldingThreadSuspendLock` 绑定。
+
+- **Wave 157**: `DecompressionStream.ts` `Z_DATA_ERROR` 映射 `TypeError("inflate failed")`；`CompressionStream.ts`/`DecompressionStream.ts` 补齐 `readable` 的 `controllerErrorFunction`；`CompressionStream.ts` `<=128KB` 走 `handle.writeSync`。

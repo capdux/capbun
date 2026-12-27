@@ -79,6 +79,12 @@ export function initializeDecompressionStream(this, format) {
         Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
         typeErr.code = "ERR_TRAILING_JUNK_AFTER_STREAM_END";
         err = typeErr;
+      } else if (!isBrotli && !isZstd && err.code === "Z_DATA_ERROR") {
+        const typeErr = new TypeError("inflate failed");
+        Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
+        typeErr.code = err.code;
+        if ("errno" in err) typeErr.errno = err.errno;
+        err = typeErr;
       }
       if (reject) reject(err);
     } else if (resolve) {
@@ -100,6 +106,7 @@ export function initializeDecompressionStream(this, format) {
   abortCapability.promise.catch(() => {});
   let transform;
   let isFlushing = false;
+  let readableAborted = false;
 
   function isCancelledOrErrored() {
     const readable = $getByIdDirectPrivate(transform, "readable");
@@ -115,6 +122,12 @@ export function initializeDecompressionStream(this, format) {
     let inOff = 0;
     let inLen = input ? input.byteLength : 0;
     const collected = collectAll ? [] : null;
+    if (readableAborted) {
+      closeHandle();
+      throw new TypeError(
+        "Cannot enqueue a chunk into a TransformStream whose readable side is closed or has already requested close",
+      );
+    }
     while (true) {
       if (isCancelledOrErrored()) {
         closeHandle();
@@ -241,7 +254,15 @@ export function initializeDecompressionStream(this, format) {
     closedCapability.reject.$call(undefined, e);
   };
 
-  $putByIdDirectPrivate(this, "decompressionStreamReadable", $getByIdDirectPrivate(transform, "readable"));
+  const readable = $getByIdDirectPrivate(transform, "readable");
+  readable[Symbol.for("nodejs.webstream.controllerErrorFunction")] = e => {
+    readableAborted = true;
+    closeHandle();
+    abortCapability.resolve.$call();
+    $readableStreamDefaultControllerError($getByIdDirectPrivate(readable, "readableStreamController"), e);
+  };
+
+  $putByIdDirectPrivate(this, "decompressionStreamReadable", readable);
   $putByIdDirectPrivate(this, "decompressionStreamWritable", writable);
 
   return this;

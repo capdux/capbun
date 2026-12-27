@@ -4250,3 +4250,5 @@
 - **Wave 155**: `src/runtime/api/bun/js_bun_spawn_bindings.{cp,zig}`, `src/js/builtins/DecompressionStream.ts`, `src/http/http.{cp,zig}`, `test/stats.db`（`spawn-maxbuf` 23/0 PASS → 2228；TIMEOUT 150→149）。
 
 - **Wave 156**: `src/js/builtins/DecompressionStream.ts`, `src/runtime/api/crash_handler_jsc.{cp,zig}`, `src/jsc/bindings/c-bindings.cpp`, `test/stats.db`（`compression` 8/0 TIMEOUT→90/9；`restart-after-crash` 0/0 TIMEOUT→0/1；TIMEOUT 149→147）。
+
+- **Wave 157**: `src/js/builtins/DecompressionStream.ts`, `src/js/builtins/CompressionStream.ts`, `test/stats.db`（`compression.test.ts` 90/9 → **95/4**）。
