@@ -492,6 +492,18 @@ pub const LoweredModule = struct {
         return id;
     }
 
+    fn emitConstruct(*_, callee: u32, args: []const u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_CONSTRUCT, 0)?;
+        _.emitValWord(callee)?;
+        _.emitWord(wire_records.NONE)?;
+        _.emitWord(@as(u32, @intCast(args.len)))?;
+        for (arg of args) {
+            _.emitValWord(arg)?;
+        }
+        _.emitWord(wire_records.NONE)?;
+        return id;
+    }
+
     fn emitNewClosure(*_, fn_id: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_NEW_CLOSURE, 0)?;
         _.emitWord(fn_id)?;
@@ -1205,6 +1217,71 @@ pub const LoweredModule = struct {
         let last_this = wire_records.NONE;
         let last_key = wire_records.NONE;
         _.skipWsAndComments();
+        if (_.peekKeyword("new")) {
+            const kw = _.readIdent();
+            * = kw;
+            obj = _.parsePrimary()?;
+            while (true) {
+                _.skipWsAndComments();
+                if (_.peek() == '.' && _.peekAt(1) != '.') {
+                    _.pos += 1;
+                    const prop = _.readIdent();
+                    if (prop.len == 0) break;
+                    const pk = _.internPropKey(prop)?;
+                    obj = _.emitPropGet(obj, pk)?;
+                    continue;
+                }
+                if (_.peek() == '[') {
+                    _.pos += 1;
+                    const idx = _.parseExpr()?;
+                    * = _.matchByte(']');
+                    obj = _.emitElemGet(obj, idx)?;
+                    continue;
+                }
+                break;
+            }
+            if (_.matchByte('(')) {
+                let ctor_args = _.parseCallArgs()?;
+                defer ctor_args.deinit();
+                obj = _.emitConstruct(obj, ctor_args.items)?;
+            } else {
+                const empty_ctor_args: [0]u32 = undefined;
+                obj = _.emitConstruct(obj, empty_ctor_args[0..0])?;
+            }
+            while (true) {
+                _.skipWsAndComments();
+                if (_.peek() == '.' && _.peekAt(1) != '.') {
+                    _.pos += 1;
+                    const prop = _.readIdent();
+                    if (prop.len == 0) break;
+                    const pk = _.internPropKey(prop)?;
+                    last_this = obj;
+                    last_key = pk;
+                    obj = _.emitPropGet(obj, pk)?;
+                    continue;
+                }
+                if (_.peek() == '[') {
+                    _.pos += 1;
+                    const idx = _.parseExpr()?;
+                    * = _.matchByte(']');
+                    last_this = obj;
+                    last_key = wire_records.NONE;
+                    obj = _.emitElemGet(obj, idx)?;
+                    continue;
+                }
+                if (_.peek() == '(') {
+                    _.pos += 1;
+                    let next_args = _.parseCallArgs()?;
+                    defer next_args.deinit();
+                    obj = _.emitCall(obj, last_this, next_args.items, last_key)?;
+                    last_this = wire_records.NONE;
+                    last_key = wire_records.NONE;
+                    continue;
+                }
+                break;
+            }
+            return obj;
+        }
         if (isIdentStart(_.peek())) {
             const saved_pos = _.pos;
             const ident = _.readIdent();
@@ -1414,6 +1491,16 @@ pub const LoweredModule = struct {
                 _.pos += 1;
                 const rhs = _.parseAdd()?;
                 lhs = _.emitBinary(wire_records.OPCODE_GREATER, 0, lhs, rhs)?;
+            } else if (_.peekKeyword("instanceof")) {
+                const kw = _.readIdent();
+                * = kw;
+                const rhs = _.parseAdd()?;
+                lhs = _.emitBinary(wire_records.OPCODE_INSTANCE_OF, 0, lhs, rhs)?;
+            } else if (_.peekKeyword("in")) {
+                const kw = _.readIdent();
+                * = kw;
+                const rhs = _.parseAdd()?;
+                lhs = _.emitBinary(wire_records.OPCODE_ELEM_HAS, 0, rhs, lhs)?;
             } else {
                 break;
             }
@@ -1973,6 +2060,78 @@ pub const LoweredModule = struct {
         _.setCurrentBlock(exit_id);
     }
 
+    fn parseDoWhile(*_): void!anyerror {
+        const kw = _.readIdent();
+        * = kw;
+
+        const snap_len = _.locals.items.len;
+        let pre_vals = _.snapshotLocalVals(snap_len)?;
+        defer pre_vals.deinit();
+
+        const pre_block = _.cur_block;
+        const body_id = _.createBlock()?;
+        let body_vals = std.array_list.Managed(u32).init(_.allocator);
+        defer body_vals.deinit();
+        let k: usize = 0;
+        while (k < snap_len) : (k += 1) {
+            body_vals.append(_.addBlockParam(body_id))?;
+        }
+        const cond_id = _.createBlock()?;
+        let cond_vals = std.array_list.Managed(u32).init(_.allocator);
+        defer cond_vals.deinit();
+        let ck: usize = 0;
+        while (ck < snap_len) : (ck += 1) {
+            cond_vals.append(_.addBlockParam(cond_id))?;
+        }
+        const exit_id = _.createBlock()?;
+        let exit_vals = std.array_list.Managed(u32).init(_.allocator);
+        defer exit_vals.deinit();
+        let ek: usize = 0;
+        while (ek < snap_len) : (ek += 1) {
+            exit_vals.append(_.addBlockParam(exit_id))?;
+        }
+
+        _.setJump(pre_block, body_id, pre_vals.items)?;
+        _.restoreLocalVals(body_vals.items);
+        _.setCurrentBlock(body_id);
+        _.emitLoopHint()?;
+
+        _.loop_stack.append(LoopContext{
+            continue_block: cond_id,
+            break_block: exit_id,
+            snap_len: snap_len,
+            has_for_step: false,
+            step_pos: 0,
+            step_end_pos: 0,
+        })?;
+        _.parseBlockOrStatement()?;
+        * = _.loop_stack.pop();
+
+        if (!_.cur_terminated) {
+            let to_cond_vals = _.snapshotLocalVals(snap_len)?;
+            defer to_cond_vals.deinit();
+            _.setJump(_.cur_block, cond_id, to_cond_vals.items)?;
+        }
+
+        _.restoreLocalVals(cond_vals.items);
+        _.setCurrentBlock(cond_id);
+        _.skipWsAndComments();
+        if (_.peekKeyword("while")) {
+            const wkw = _.readIdent();
+            * = wkw;
+        }
+        * = _.matchByte('(');
+        const cond = _.parseExpr()?;
+        * = _.matchByte(')');
+        * = _.matchByte(';');
+        _.setBranch(_.cur_block, cond, body_id, exit_id)?;
+        _.setTarget0(_.cur_block, body_id, cond_vals.items)?;
+        _.setTarget1(_.cur_block, exit_id, cond_vals.items)?;
+
+        _.restoreLocalVals(exit_vals.items);
+        _.setCurrentBlock(exit_id);
+    }
+
     fn parseFor(*_): void!anyerror {
         const kw = _.readIdent();
         * = kw;
@@ -2427,6 +2586,11 @@ pub const LoweredModule = struct {
 
         if (_.peekKeyword("while")) {
             _.parseWhile()?;
+            return;
+        }
+
+        if (_.peekKeyword("do")) {
+            _.parseDoWhile()?;
             return;
         }
 
@@ -2903,8 +3067,9 @@ pub const LoweredModule = struct {
                 _.skipWsAndComments();
                 if (_.matchByte(')') || _.matchStr("=>")) break;
                 const pname = _.readIdent();
+                let pid: u32 = wire_records.NONE;
                 if (pname.len > 0) {
-                    const pid = _.addBlockParam(fn_entry);
+                    pid = _.addBlockParam(fn_entry);
                     _.setLocal(pname, pid)?;
                 }
                 _.skipWsAndComments();
@@ -2912,7 +3077,7 @@ pub const LoweredModule = struct {
                     let td: usize = 0;
                     while (_.pos < _.source.len) {
                         const tc = _.source[_.pos];
-                        if (tc == '=' && _.pos + 1 < _.source.len && _.source[_.pos + 1] == '>' && td == 0) {
+                        if (tc == '=' && td == 0) {
                             break;
                         }
                         if (tc == '<' || tc == '(' || tc == '[' || tc == '{') {
@@ -2924,6 +3089,64 @@ pub const LoweredModule = struct {
                             break;
                         }
                         _.pos += 1;
+                    }
+                }
+                _.skipWsAndComments();
+                if (_.peek() == '=' && _.peekAt(1) != '>') {
+                    _.pos += 1;
+                    _.skipWsAndComments();
+                    const def_start = _.pos;
+                    let dd: usize = 0;
+                    while (_.pos < _.source.len) {
+                        const dc = _.source[_.pos];
+                        if (dc == '\'' || dc == '"' || dc == '`') {
+                            const quote = dc;
+                            _.pos += 1;
+                            while (_.pos < _.source.len) {
+                                const sc = _.source[_.pos];
+                                if (sc == '\\') {
+                                    _.pos += 2;
+                                    continue;
+                                }
+                                if (sc == quote) {
+                                    _.pos += 1;
+                                    break;
+                                }
+                                _.pos += 1;
+                            }
+                            continue;
+                        }
+                        if (dc == '(' || dc == '[' || dc == '{') {
+                            dd += 1;
+                        } else if (dc == ')' || dc == ']' || dc == '}') {
+                            if (dd == 0) break;
+                            dd -= 1;
+                        } else if (dd == 0 && dc == ',') {
+                            break;
+                        }
+                        _.pos += 1;
+                    }
+                    const def_end = _.pos;
+                    if (pname.len > 0 && pid != wire_records.NONE && def_end > def_start) {
+                        const undef_val = _.emitUndefined()?;
+                        const is_undef = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, pid, undef_val)?;
+                        const use_def_id = _.createBlock()?;
+                        const cont_id = _.createBlock()?;
+                        const merged_pid = _.addBlockParam(cont_id);
+                        const branch_block = _.cur_block;
+                        _.setBranch(branch_block, is_undef, use_def_id, cont_id)?;
+                        const pass_cur: [1]u32 = [pid];
+                        _.setTarget1(branch_block, cont_id, pass_cur[0..1])?;
+                        _.setCurrentBlock(use_def_id);
+                        _.source = orig_source[0..def_end];
+                        _.pos = def_start;
+                        const def_val = _.parseExpr()?;
+                        _.source = orig_source;
+                        const pass_def: [1]u32 = [def_val];
+                        _.setJump(_.cur_block, cont_id, pass_def[0..1])?;
+                        _.setCurrentBlock(cont_id);
+                        _.setLocal(pname, merged_pid)?;
+                        _.pos = def_end;
                     }
                 }
                 _.skipWsAndComments();

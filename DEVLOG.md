@@ -3150,3 +3150,7 @@
 ## Wave 127 — AOT Batch 4 (`typeof` / Template Literals / `switch` / Arrow Functions)
 - Verified `Opcode::TypeOf = 80` and `Opcode::ToString = 81` directly from `build/debug/codegen/aot_schema_builtins.rs` (lines 19, 348).
 - `parseAssign()` checked `_.peek() == '=' && _.peekAt(1) != '='`, which mistakenly grabbed `x =` inside single-param unparenthesized arrow functions `x => x * x`. Adding `&& _.peekAt(1) != '>'` fixed it in 1 line, making `add 3 / typeof function function function number string / label two-or-three / greet hello bun! / sq 25` execute cleanly (`EXEC_RC=0`, ASan clean).
+
+## Wave 128 — AOT Batch 5 (`instanceof` / `in` / `do...while` / `new Ctor` / Default Params)
+- Verified opcodes and operand layouts from `build/debug/codegen/aot_schema_builtins.rs` and `aot_schema.rs`: `ElemHas=39` expects `[object, key]` (reversed vs JS `key in obj`), `InstanceOf=77` expects `[value, ctor]`, `Construct=97` expects `[callee, new_target(NONE), argc, ...args, callee_name(NONE)]`.
+- All 4 features passed end-to-end on the first `bun bd` run (`true boom / true false / 4 8 / 13 7 6 10`, `EXEC_RC=0`, ASan clean).

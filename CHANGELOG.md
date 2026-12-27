@@ -4092,3 +4092,7 @@
 ### Wave 127 — AOT Batch 4 (`typeof` / Template Literals / `switch` / Arrow Functions)
 - `src/aot/emit/wire_records.{cp,zig}`: Added `OPCODE_TYPE_OF = 80` and `OPCODE_TO_STRING = 81` (verified against `build/debug/codegen/aot_schema_builtins.rs`).
 - `src/aot/emit/ast_lower.{cp,zig}`: Implemented `typeof expr`, `` `hello ${x}` `` template literals, `switch`/`case`/`default` with fallthrough & `break`, arrow functions `(a, b) => expr` / `(a, b) => { ... }` / `x => expr`, and fixed `parseAssign()` to exclude `=>` (so single-param unparenthesized arrows parse cleanly). Verified end-to-end: `wire=4736B image=524288B verdict=1`, `EXEC_RC=0`.
+
+### Wave 128 — AOT Batch 5 (`instanceof` / `in` / `do...while` / `new Ctor` / Default Params)
+- `src/aot/emit/wire_records.{cp,zig}`: Added `OPCODE_PROP_HAS = 35`, `OPCODE_ELEM_HAS = 39`, `OPCODE_INSTANCE_OF = 77`, `OPCODE_CONSTRUCT = 97`.
+- `src/aot/emit/ast_lower.{cp,zig}`: Implemented `instanceof`, `in` (operand order `[rhs, lhs]`), `do { ... } while (cond);` with `continue`/`break` and SSA block-param merging, `new Ctor(args)` constructor calls (supporting member chains & trailing postfix chains), and default parameter values for both `function` and arrow functions via 3-block `=== undefined` diamond. Verified end-to-end: `wire=4488B image=540672B verdict=1`, `EXEC_RC=0`.
