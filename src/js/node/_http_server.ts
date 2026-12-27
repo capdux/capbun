@@ -3132,7 +3132,7 @@ ServerResponse.prototype.detachSocket = function (socket) {
         socket[kActiveResponseHandle]?.resumeReads?.();
         socket[kHandle]?.resume?.();
       }
-      if (socket.server?.keepAliveTimeout > 0) {
+      if (socket.server.keepAliveTimeout > 0) {
         socket.setTimeout(socket.server.keepAliveTimeout);
         socket[kKeepAliveTimerArmed] = true;
       }

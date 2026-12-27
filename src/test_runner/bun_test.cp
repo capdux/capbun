@@ -75,11 +75,14 @@ pub struct js_fns {
     pub const Signature = JsFnsSignature;
 
     static fn getActiveTestRoot(globalThis: *jsc.JSGlobalObject, cfg: GetActiveCfg): bun.JSError!*BunTestRoot {
+        const vm = globalThis.bunVM();
+        if (vm.macro_mode) {
+            return globalThis.throw("Cannot use {f} in a macro.", .{ cfg.signature });
+        }
         if (bun.jsc.Jest.Jest.runner == null) {
             return globalThis.throw("Cannot use {f} outside of the test runner. Run \"bun test\" to run tests.", .{ cfg.signature });
         }
         const bunTestRoot = &bun.jsc.Jest.Jest.runner.?.bun_test_root;
-        const vm = globalThis.bunVM();
         if (!vm.isMainThread()) {
             return globalThis.throw("Cannot use {f} in a Worker.", .{ cfg.signature });
         }

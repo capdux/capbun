@@ -371,6 +371,7 @@ pub enum Tag: u8 {
     ioctl_ficlone,
     accept,
     bind2,
+    bind,
     connect2,
     listen,
     pipe,

@@ -3033,3 +3033,6 @@
 ### Wave 82–83 (2026-12-27): `urlpattern` 441/0 + `scope-mismatch-panic` 29/0（`PASS = 1,977`）
 - **关键修复**：`URLPatternConstructorStringParser.cpp:307` 在 `performParse` 循环内补齐 `NeedWatchdogCheck` + `handleTraps`，使 `node:vm` timeout 正常中断 O(N²) 解析；`scope-mismatch-panic`（depth=200）实测 Release 29/0 全绿（Debug+ASan 单帧 13KB 导致 worker 4MB 栈溢出）。
 - **AOT 现状评估**：`W82-A` 确认 `emit/` 41-section encoder 已就绪，但 `load/bind/lower/link_stage.cp` 尚未统一类型并接入真实 JS→IR lowering，后续分阶段推进 `emit` 最小非空程序与低风险 `FAIL` 扫荡并行提速。
+
+### Wave 84 (2026-12-27): `serve-stream-body-error` 34/0 + `Tag.bind`（`PASS = 1,978`）
+- **关键修复**：`RequestContext.cp` 恢复异步 rejection 后的 `defaultOnUnhandledRejection` 并在空 body 时提前 `renderMetadata`（`serve-stream-body-error` 34/0 全绿）；`src/sys/sys.{cp,zig}` 补齐 `Tag.bind`（`serve-epoll-add-fail` 7p/1f）；`bun_test.cp`/`expect.cp`/`jest.cp` 隔离 `vm.macro_mode` 跨线程访问消除 `ThreadLock` panic。

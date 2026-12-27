@@ -1945,10 +1945,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 }
             } else {
                 if (server := req.server) {
-                    if (is_sync && !req.flags.has_called_error_handler) {
-                        if (!err.isEmptyOrUndefinedOrNull()) {
-                            jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, err);
-                        }
+                    if (!err.isEmptyOrUndefinedOrNull()) {
+                        jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, err);
                     }
                 }
             }
@@ -2133,6 +2131,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 _.blob.detach();
                                 if (_.response_buf_owned.items.len > 0) {
                                     resp.runCorkedWithType(&_.*, drainResponseBufferAndMetadata);
+                                } else {
+                                    resp.runCorkedWithType(&_.*, renderMetadata);
                                 }
                                 return;
                             },

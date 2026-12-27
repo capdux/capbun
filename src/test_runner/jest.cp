@@ -352,6 +352,9 @@ pub struct Jest {
 
         const timeout_ms: u32 = @intCast(@max(arguments[0].coerce(i32, globalObject)?, 0));
 
+        if (globalObject.bunVM().macro_mode) {
+            return JSValue.js_undefined;
+        }
         if (test_runner := Jest.runner) {
             test_runner.default_timeout_override = timeout_ms;
         }
@@ -360,6 +363,9 @@ pub struct Jest {
     }
 
     static fn jsMarkNodeTest(globalObject: *JSGlobalObject, _: *CallFrame): bun.JSError!JSValue {
+        if (globalObject.bunVM().macro_mode) {
+            return JSValue.js_undefined;
+        }
         if (test_runner := Jest.runner) {
             if (globalObject.bunVM().worker == null) {
                 test_runner.has_node_test = true;
@@ -375,6 +381,7 @@ pub struct Jest {
 
 pub struct on_unhandled_rejection {
     pub static fn onUnhandledRejection(jsc_vm: *VirtualMachine, globalObject: *JSGlobalObject, rejection: JSValue) {
+        if (jsc_vm.macro_mode) return;
         if (buntest_strong_ := bun.jsc.Jest.bun_test.cloneActiveStrong()) {
             let buntest_strong = buntest_strong_;
             let _g_buntest = DeinitGuard<@TypeOf(buntest_strong)>{ ptr: unsafe { &buntest_strong } };
@@ -529,6 +536,7 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
 }
 
 pub fn captureTestLineNumber(callframe: *jsc.CallFrame, globalThis: *JSGlobalObject): u32 {
+    if (globalThis.bunVM().macro_mode) return 0;
     if (runner := Jest.runner) {
         if (runner.test_options.reporters.junit) {
             return bun.cpp.Bun__CallFrame__getLineNumber(callframe, globalThis);

@@ -2483,6 +2483,7 @@ pub fn onRejectStream(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
     }
 
 pub fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: JSValue, is_sync: bool) void {
+        _ = is_sync;
             _ = streamLog("handleRejectStream", .{});
             var sink_done = false;
             _ = &sink_done;
@@ -2565,10 +2566,8 @@ pub fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: J
             } else {
                 if (req.server) |server| {
                     _ = &server;
-                    if ((is_sync and (!req.flags.has_called_error_handler))) {
-                        if ((!err.isEmptyOrUndefinedOrNull())) {
-                            _ = jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, err);
-                        }
+                    if ((!err.isEmptyOrUndefinedOrNull())) {
+                        _ = jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, err);
                     }
                 }
             }
@@ -2768,6 +2767,8 @@ if ((self.resp == null)) {
                 _ = self.blob.detach();
                 if ((self.response_buf_owned.items.len > 0)) {
                     _ = resp.runCorkedWithType((&self.*), drainResponseBufferAndMetadata);
+                } else {
+                    _ = resp.runCorkedWithType((&self.*), renderMetadata);
                 }
                 return;
 },

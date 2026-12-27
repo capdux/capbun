@@ -790,13 +790,15 @@ pub fn call(globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSVa
             _ = &entry_ref_guard;
             var __entry_ref_guard_moved = false; _ = &__entry_ref_guard_moved;
             defer if (!__entry_ref_guard_moved) { __entry_ref_guard_moved = true; const __T = @TypeOf(entry_ref_guard); if (@typeInfo(__T) == .optional) { if (entry_ref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { entry_ref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = entry_ref_guard; _drop_val.__cp_deinit(); } };
-            if (bun.jsc.Jest.bun_test.cloneActiveStrong()) |buntest_strong_| {
-                _ = &buntest_strong_;
-                var buntest_strong = DeinitGuard(bun.jsc.Jest.bun_test.BunTestPtr){ .val = buntest_strong_ };
-                _ = &buntest_strong;
-                var __buntest_strong_moved = false; _ = &__buntest_strong_moved;
-                defer if (!__buntest_strong_moved) { __buntest_strong_moved = true; const __T = @TypeOf(buntest_strong); if (@typeInfo(__T) == .optional) { if (buntest_strong) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { buntest_strong.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = buntest_strong; _drop_val.__cp_deinit(); } };
-                entry_ref_guard.val = bun.jsc.Jest.bun_test.BunTest.ref(buntest_strong.val, buntest_strong.val.get().getCurrentStateData());
+            if ((!globalThis.bunVM().macro_mode)) {
+                if (bun.jsc.Jest.bun_test.cloneActiveStrong()) |buntest_strong_| {
+                    _ = &buntest_strong_;
+                    var buntest_strong = DeinitGuard(bun.jsc.Jest.bun_test.BunTestPtr){ .val = buntest_strong_ };
+                    _ = &buntest_strong;
+                    var __buntest_strong_moved = false; _ = &__buntest_strong_moved;
+                    defer if (!__buntest_strong_moved) { __buntest_strong_moved = true; const __T = @TypeOf(buntest_strong); if (@typeInfo(__T) == .optional) { if (buntest_strong) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { buntest_strong.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = buntest_strong; _drop_val.__cp_deinit(); } };
+                    entry_ref_guard.val = bun.jsc.Jest.bun_test.BunTest.ref(buntest_strong.val, buntest_strong.val.get().getCurrentStateData());
+                }
             }
             expect.* = .{ .custom_label = custom_label, .parent = entry_ref_guard.take() };
             const expect_js_value = expect.toJS(globalThis);
@@ -1111,7 +1113,7 @@ pub fn trimLeadingWhitespaceForInlineSnapshot(str_in: []const u8, trimmed_buf: [
     }
 
 pub fn inlineSnapshot(self: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFrame, value: JSValue, property_matchers: ?JSValue, result: ?[]const u8, comptime fn_name: []const u8) bun.JSError!JSValue {
-            if ((Jest.runner == null)) {
+            if ((globalThis.bunVM().macro_mode or (Jest.runner == null))) {
                 const signature = (comptime Expect.getSignature(fn_name, "", false));
                 return self.throw(globalThis, signature, "\n\n<b>Matcher error<r>: Snapshot matchers cannot be used outside of a test\n", .{});
             }
@@ -1535,7 +1537,7 @@ pub fn hasAssertions(globalThis: *JSGlobalObject, callFrame: *CallFrame) bun.JSE
             defer {
             _ = globalThis.bunVM().autoGarbageCollect();
             }
-            const buntest_strong_opt = bun.jsc.Jest.bun_test.cloneActiveStrong();
+            const buntest_strong_opt = (if (globalThis.bunVM().macro_mode) null else bun.jsc.Jest.bun_test.cloneActiveStrong());
             if ((buntest_strong_opt == null)) {
                 return globalThis.throw("expect.assertions() must be called within a test", .{});
             }
@@ -1578,7 +1580,7 @@ pub fn assertions(globalThis: *JSGlobalObject, callFrame: *CallFrame) bun.JSErro
                 return globalThis.throw("Expected value must be a non-negative integer: {f}", .{ expected.toFmt((&fmt)) });
             }
             const unsigned_expected_assertions: u32 = @intFromFloat(expected_assertions);
-            const buntest_strong_opt2 = bun.jsc.Jest.bun_test.cloneActiveStrong();
+            const buntest_strong_opt2 = (if (globalThis.bunVM().macro_mode) null else bun.jsc.Jest.bun_test.cloneActiveStrong());
             if ((buntest_strong_opt2 == null)) {
                 return globalThis.throw("expect.assertions() must be called within a test", .{});
             }

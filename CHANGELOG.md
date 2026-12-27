@@ -3934,3 +3934,7 @@
 ## Wave 82–83 (2026-12-27) — +2 PASS (`PASS = 1,977`, `FAIL = 240`)
 - **URLPattern / Server**：`src/jsc/bindings/webcore/URLPatternConstructorStringParser.cpp`（`NeedWatchdogCheck` + `handleTraps`）、`test/js/web/urlpattern/urlpattern.test.ts`（WebKit `98ba5155` 小写 `symbol`）、`src/runtime/server/server.{cp,zig}`（`.listen` → `.bind`）。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 84 (2026-12-27) — +1 PASS (`PASS = 1,978`, `FAIL = 239`)
+- **Server / Test Runner / Node / Sys**：`src/runtime/server/RequestContext.{cp,zig}`、`src/test_runner/{bun_test,expect,jest}.{cp,zig}`、`src/js/node/_http_server.ts`、`src/js/internal/streams/duplex.ts`、`src/sys/sys.{cp,zig}`（补 `Tag.bind`）。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

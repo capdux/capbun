@@ -602,9 +602,11 @@ pub struct Expect {
         };
 
         let entry_ref_guard = OptDerefGuard<ExpectRefDataPtr>{};
-        if (buntest_strong_ := bun.jsc.Jest.bun_test.cloneActiveStrong()) {
-            let buntest_strong = DeinitGuard<bun.jsc.Jest.bun_test.BunTestPtr>{ val: buntest_strong_ };
-            entry_ref_guard.val = bun.jsc.Jest.bun_test.BunTest.ref(buntest_strong.val, buntest_strong.val.get().getCurrentStateData());
+        if (!globalThis.bunVM().macro_mode) {
+            if (buntest_strong_ := bun.jsc.Jest.bun_test.cloneActiveStrong()) {
+                let buntest_strong = DeinitGuard<bun.jsc.Jest.bun_test.BunTestPtr>{ val: buntest_strong_ };
+                entry_ref_guard.val = bun.jsc.Jest.bun_test.BunTest.ref(buntest_strong.val, buntest_strong.val.get().getCurrentStateData());
+            }
         }
 
         expect.* = {
@@ -1002,7 +1004,7 @@ pub struct Expect {
         comptime fn_name: []const u8,
     ): bun.JSError!JSValue {
         // jest counts inline snapshots towards the snapshot counter for some reason
-        if (Jest.runner == null) {
+        if (globalThis.bunVM().macro_mode || Jest.runner == null) {
             const signature = comptime getSignature(fn_name, "", false);
             return _.throw(globalThis, signature, "\n\n<b>Matcher error<r>: Snapshot matchers cannot be used outside of a test\n", .{});
         }
@@ -1452,7 +1454,7 @@ pub struct Expect {
         * = callFrame;
         defer globalThis.bunVM().autoGarbageCollect();
 
-        const buntest_strong_opt = bun.jsc.Jest.bun_test.cloneActiveStrong();
+        const buntest_strong_opt = if (globalThis.bunVM().macro_mode) null else bun.jsc.Jest.bun_test.cloneActiveStrong();
         if (buntest_strong_opt == null) {
             return globalThis.throw("expect.assertions() must be called within a test", .{});
         }
@@ -1494,7 +1496,7 @@ pub struct Expect {
 
         const unsigned_expected_assertions: u32 = @intFromFloat(expected_assertions);
 
-        const buntest_strong_opt2 = bun.jsc.Jest.bun_test.cloneActiveStrong();
+        const buntest_strong_opt2 = if (globalThis.bunVM().macro_mode) null else bun.jsc.Jest.bun_test.cloneActiveStrong();
         if (buntest_strong_opt2 == null) {
             return globalThis.throw("expect.assertions() must be called within a test", .{});
         }
