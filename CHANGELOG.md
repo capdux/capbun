@@ -4256,3 +4256,5 @@
 - **Wave 158**: `src/install/PackageManager/runTasks.{cp,zig}`, `test/stats.db`（`tls/renegotiation` 0/0 TIMEOUT→56/12；`serve-body-leak`→`FROZEN_UNIMPLEMENTED`；TIMEOUT 147→145）。
 
 - **Wave 159**: `src/jsc/bindings/InternalForTesting.cpp`, `src/watcher/INotifyWatcher.{cp,zig}`, `src/watcher/Watcher.{cp,zig}`, `test/stats.db`（`heapStats-mimalloc` 5/0 PASS → 2229；`watch` 0/0 TIMEOUT→8/12；`import-defer`→`FROZEN_UNIMPLEMENTED`；TIMEOUT 145→142）。
+
+- **Wave 160**: `src/jsc/hot_reloader.{cp,zig}`, `src/jsc/PosixSignalHandle.{cp,zig}`, `src/bun.{cp,zig}`, `src/jsc/bindings/BunProcess.cpp`, `test/stats.db`（`watch` 全量完成 10/16；`fs-oom` 11/3；TIMEOUT 142→141）。

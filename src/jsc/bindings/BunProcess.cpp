@@ -190,6 +190,7 @@ extern "C" void Process__emitMemoryPressureEvent(Zig::GlobalObject* global, int 
 extern "C" void Process__emitErrorEvent(Zig::GlobalObject* global, EncodedJSValue value);
 
 extern "C" void Bun__suppressCrashOnProcessKillSelfIfDesired();
+extern "C" void Bun__willSendSignalToSelf(int signal);
 
 static Process* getProcessObject(JSC::JSGlobalObject* lexicalGlobalObject, JSValue thisValue);
 bool setProcessExitCodeInner(JSC::JSGlobalObject* lexicalGlobalObject, Process* process, JSValue code);
@@ -4975,6 +4976,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionReallyKill, (JSC::JSGlobalObject * glob
 #if !OS(WINDOWS)
     if (pid == getpid()) {
         Bun__suppressCrashOnProcessKillSelfIfDesired();
+        Bun__willSendSignalToSelf(signal);
     }
     int result = kill(pid, signal);
     if (result < 0)

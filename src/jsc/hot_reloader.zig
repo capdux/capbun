@@ -252,6 +252,14 @@ const jsc = bun.jsc;
 const MarkedArrayBuffer = bun.jsc.MarkedArrayBuffer;
 const VirtualMachine = jsc.VirtualMachine;
 
+pub fn fileWatcherErrName(e: anyerror) []const u8 {
+        return (switch (e) {
+error.ProcessFdQuotaExceeded => "EMFILE",
+error.SystemResources => "EAGAIN",
+else => @errorName(e),
+});
+}
+
 pub fn recordChangedPath(path: []const u8) void {
         const set = ((watch_changed_paths) orelse { return; });
         if ((path.len == 0)) {
@@ -375,9 +383,13 @@ pub fn init(ctx: *Ctx, fs: *bun.fs.FileSystem, verbose: bool, clear_screen_flag:
             const reloader = bun.new(Reloader, .{ .ctx = ctx, .verbose = (Environment.enable_logs or verbose) });
             clear_screen = clear_screen_flag;
             const watcher = (blk_catch_0: { break :blk_catch_0 ((Watcher.init(Reloader, reloader, fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-            break :blk_catch_0 Output.panic("Failed to enable File Watcher: {s}", .{ @errorName(e) }); }); });
+            _ = Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
+            _ = Output.flush();
+            break :blk_catch_0 bun.Global.exit(1); }); });
             if (watcher.start()) |_| {} else |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-            _ = Output.panic("Failed to start File Watcher: {s}", .{ @errorName(e) }); }
+            _ = Output.errGeneric("Failed to start File Watcher: {s}", .{ fileWatcherErrName(e) });
+            _ = Output.flush();
+            _ = bun.Global.exit(1); }
             return watcher;
     }
 
@@ -414,8 +426,12 @@ pub fn enableHotModuleReloading(ctx: *Ctx, entry_path: ?[]const u8) void {
             _ = &reloader;
             if (comptime (@TypeOf(ctx.bun_watcher) == ImportWatcher)) {
                 ctx.bun_watcher = (if (reload_immediately) ImportWatcher{ .watch = (blk_catch_2: { break :blk_catch_2 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                break :blk_catch_2 Output.panic("Failed to enable File Watcher: {s}", .{ @errorName(e) }); }); }) } else ImportWatcher{ .hot = (blk_catch_3: { break :blk_catch_3 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                break :blk_catch_3 Output.panic("Failed to enable File Watcher: {s}", .{ @errorName(e) }); }); }) });
+                _ = Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
+                _ = Output.flush();
+                break :blk_catch_2 bun.Global.exit(1); }); }) } else ImportWatcher{ .hot = (blk_catch_3: { break :blk_catch_3 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+                _ = Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
+                _ = Output.flush();
+                break :blk_catch_3 bun.Global.exit(1); }); }) });
                 const WatcherPtr = @FieldType(struct {
     p: *Watcher,
 }, "p");
@@ -429,12 +445,16 @@ pub fn enableHotModuleReloading(ctx: *Ctx, entry_path: ?[]const u8) void {
     p: *Watcher,
 }, "p");
                 ctx.bun_watcher = (blk_catch_4: { break :blk_catch_4 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                break :blk_catch_4 Output.panic("Failed to enable File Watcher: {s}", .{ @errorName(e) }); }); });
+                _ = Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
+                _ = Output.flush();
+                break :blk_catch_4 bun.Global.exit(1); }); });
                 ctx.transpiler.resolver.watcher = bun.resolver.ResolveWatcher(WatcherPtr, Watcher.onMaybeWatchDirectory).init(ctx.bun_watcher.?);
             }
             clear_screen = (!ctx.transpiler.env.hasSetNoClearTerminalOnReload((!Output.enable_ansi_colors_stdout)));
             if (reloader.getContext().start()) |_| {} else |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-            _ = Output.panic("Failed to start File Watcher: {s}", .{ @errorName(e) }); }
+            _ = Output.errGeneric("Failed to start File Watcher: {s}", .{ fileWatcherErrName(e) });
+            _ = Output.flush();
+            _ = bun.Global.exit(1); }
     }
 
 pub fn putTombstone(self: *@This(), key: []const u8, value: *bun.fs.FileSystem.RealFS.EntriesOption) void {

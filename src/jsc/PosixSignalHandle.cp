@@ -133,6 +133,12 @@ fn sendUnseenSignalsAgain() {
             if (sig >= 0 && sig < 32) {
                 const bit: u32 = @as(u32, 1) << @intCast(sig);
                 if ((unseen & bit) != 0) {
+                    let dfl = std.posix.Sigaction{
+                        handler: { handler: std.posix.SIG.DFL },
+                        mask: std.posix.sigemptyset(),
+                        flags: 0,
+                    };
+                    std.posix.sigaction(@intCast(sig), &dfl, null);
                     * = std.c.kill(std.c.getpid(), sig);
                 }
             }

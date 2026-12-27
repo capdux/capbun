@@ -194,6 +194,9 @@ pub fn sendUnseenSignalsAgain() void {
                 if (((sig >= 0) and (sig < 32))) {
                     const bit: u32 = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), sig);
                     if (((unseen & bit) != 0)) {
+                        var dfl = std.posix.Sigaction{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
+                        _ = &dfl;
+                        _ = std.posix.sigaction(@intCast(sig), (&dfl), null);
                         _ = std.c.kill(std.c.getpid(), sig);
                     }
                 }

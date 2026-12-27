@@ -26,6 +26,14 @@ struct EnqueueGuard<T> {
     }
 }
 
+fn fileWatcherErrName(e: anyerror): []const u8 {
+    return switch (e) {
+        error.ProcessFdQuotaExceeded => "EMFILE",
+        error.SystemResources => "EAGAIN",
+        else => @errorName(e),
+    };
+}
+
 pub union(enum) ImportWatcher {
     none: void,
     hot: *Watcher,
@@ -299,11 +307,15 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
             clear_screen = clear_screen_flag;
             const watcher = Watcher.init(Reloader, reloader, fs, bun.default_allocator) catch e => {
                 bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                Output.panic("Failed to enable File Watcher: {s}", .{ @errorName(e)});
+                Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
+                Output.flush();
+                bun.Global.exit(1);
             };
             watcher.start() catch e => {
                 bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                Output.panic("Failed to start File Watcher: {s}", .{ @errorName(e)});
+                Output.errGeneric("Failed to start File Watcher: {s}", .{ fileWatcherErrName(e) });
+                Output.flush();
+                bun.Global.exit(1);
             };
             return watcher;
         }
@@ -356,7 +368,9 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
                         bun.default_allocator,
                     ) catch e => {
                         bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                        Output.panic("Failed to enable File Watcher: {s}", .{ @errorName(e)});
+                        Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
+                        Output.flush();
+                        bun.Global.exit(1);
                     } }
                 else
                     ImportWatcher{ hot: Watcher.init(
@@ -366,7 +380,9 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
                         bun.default_allocator,
                     ) catch e => {
                         bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                        Output.panic("Failed to enable File Watcher: {s}", .{ @errorName(e)});
+                        Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
+                        Output.flush();
+                        bun.Global.exit(1);
                     } };
 
                 const WatcherPtr = @FieldType(struct { p: *Watcher }, "p");
@@ -384,7 +400,9 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
                     bun.default_allocator,
                 ) catch e => {
                     bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                    Output.panic("Failed to enable File Watcher: {s}", .{ @errorName(e)});
+                    Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
+                    Output.flush();
+                    bun.Global.exit(1);
                 };
                 ctx.transpiler.resolver.watcher = bun.resolver.ResolveWatcher(WatcherPtr, Watcher.onMaybeWatchDirectory).init(ctx.bun_watcher.?);
             }
@@ -393,7 +411,9 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
 
             reloader.getContext().start() catch e => {
                 bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                Output.panic("Failed to start File Watcher: {s}", .{ @errorName(e)});
+                Output.errGeneric("Failed to start File Watcher: {s}", .{ fileWatcherErrName(e) });
+                Output.flush();
+                bun.Global.exit(1);
             };
         }
 

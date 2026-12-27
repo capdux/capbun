@@ -1550,7 +1550,6 @@ pub inline fn clampFloat(_self: anytype, min: @TypeOf(_self), max: @TypeOf(_self
 
 pub fn intFromFloat(comptime Int: type, value: anytype) Int {
         const Float = @TypeOf(value);
-        _ = &Float;
         comptime {
         if ((!((Float == f32) or (Float == f64)))) {
             _ = @compileError("intFromFloat: value must be f32 or f64");
@@ -1752,7 +1751,6 @@ pub fn span(pointer: anytype) Span(@TypeOf(pointer)) {
 
 });
             const s = s_ptr_cast.*;
-            _ = &s;
             return pointer[0..l :s];
         } else {
             return pointer[0..l];
@@ -2132,7 +2130,9 @@ pub fn isMissingIOUring() bool {
         }
         return ((is_missing_io_uring_cache) orelse (brk: {
         const kernel = analytics.GenerateHeader.GeneratePlatform.kernelVersion();
+        _ = &kernel;
         const result = ((kernel.major < 5) or ((kernel.major == 5) and (kernel.minor < 3)));
+        _ = &result;
         is_missing_io_uring_cache = result;
         break :brk result;
 }));
@@ -2394,7 +2394,6 @@ pub fn sliceTo(pointer: anytype, comptime end: std.@"meta".Elem(@TypeOf(pointer)
 
 });
             const s = sp.*;
-            _ = &s;
             return pointer[0..length :s];
         } else {
             return pointer[0..length];
@@ -2469,6 +2468,8 @@ pub noinline fn maybeHandlePanicDuringProcessReload() void {
 
 extern "c" fn on_before_reload_process_linux() callconv(.c) void;
 
+extern "c" fn Bun__willRestartProcess() callconv(.c) void;
+
 pub fn reloadProcess(allocator: std.mem.Allocator, clear_terminal: bool, comptime may_return: bool) if (may_return) void else noreturn {
         _ = __reload_in_progress__.store(true, .monotonic);
         __reload_in_progress__on_current_thread = true;
@@ -2529,6 +2530,9 @@ pub fn reloadProcess(allocator: std.mem.Allocator, clear_terminal: bool, comptim
         break :blk_u_36 @as(ArgvPtr, @ptrCast(environ.ptr));
 
 });
+        {
+            _ = Bun__willRestartProcess();
+        }
         if (comptime Environment.isMac) {
             var actions = ((spawn.Actions.init()) catch unreachable);
             _ = &actions;
@@ -3436,7 +3440,7 @@ pub fn memmove(output: []u8, input: []const u8) void {
 pub fn tagName(comptime Enum: type, value: Enum) ?[:0]const u8 {
         inline for (@typeInfo(Enum).@"enum".fields) |f| {
             if ((@intFromEnum(value) == (if (@typeInfo(@TypeOf(f)) == .@"enum") @intFromEnum(f) else f.value))) {
-                return (if (comptime @typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (comptime @typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name);
+                return (if (@typeInfo(@TypeOf(f)) == .@"enum" or @typeInfo(@TypeOf(f)) == .@"union") @tagName(f) else if (@typeInfo(@TypeOf(f)) == .pointer and @typeInfo(@TypeOf(f)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(f)).pointer.child) == .@"union")) @tagName(f.*) else f.name);
             }
         }
         return null;

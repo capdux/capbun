@@ -3026,3 +3026,9 @@
 - `src/watcher/INotifyWatcher.cp:165-173`：`wake()` 后排空 `eventfd` 并检查 `pfds[0].revents` 消除 `ppoll()` 100% CPU 忙等；`src/watcher/Watcher.cp:471` 补齐 `bun.O.CLOEXEC`；`watch.test.ts` 由 **0/0 TIMEOUT** 收敛至 **8/12 FAIL**，`hot.test.ts` 前 3 项均 605~801ms PASS。
 - `test/js/bun/resolve/import-defer.test.ts`：确认缺失 `BunModuleSource.cpp` 与 `import.defer`/`import.source` 运行时，归类 `FROZEN_UNIMPLEMENTED`。
 - 统计：`PASS=2229`（**+16**） / `TIMEOUT=142`（**-29**） / `FAIL=197` / `FROZEN_UNIMPLEMENTED=467` / `FROZEN_WEBKIT=1640` / `CRASH=0`。
+
+### Wave 160 (2026-12-28)
+- `src/jsc/hot_reloader.cp`：6 处 `Output.panic` 改为 `Output.errGeneric` + `Output.flush()` + `bun.Global.exit(1)`（`EMFILE`/`EAGAIN` 映射，4 门禁 `ratio=1.123` PASS）。
+- `src/jsc/PosixSignalHandle.cp:135`（`SIG_DFL` 重置防重入）+ `src/bun.cp:1691,1770`（接入 `Bun__willRestartProcess()`）+ `src/jsc/bindings/BunProcess.cpp:4976`（接入 `Bun__willSendSignalToSelf()`）。
+- `test/cli/watch/watch.test.ts` 全量 27 用例跑完（**10 pass / 16 fail / 1 skip, 72.30s**）；`test/js/node/fs/fs-oom.test.ts` 由 `TIMEOUT` 转为 **11 pass / 3 fail**。
+- 统计：`PASS=2229`（**+16**） / `TIMEOUT=141`（**-30**） / `FAIL=198` / `FROZEN_UNIMPLEMENTED=467` / `FROZEN_WEBKIT=1640` / `CRASH=0`。

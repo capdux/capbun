@@ -1690,6 +1690,7 @@ type ArgvPtr = [*:null]OptCStr;
 
 @c {
     fn on_before_reload_process_linux();
+    fn Bun__willRestartProcess();
 }
 
 /// Reload Bun's process. This clones envp, argv, and gets the current
@@ -1766,6 +1767,8 @@ pub fn reloadProcess(
 
     // we clone envp so that the memory address of environment variables isn't the same as the libc one
     const envp = unsafe { @as(ArgvPtr, @ptrCast(environ.ptr)) };
+
+    unsafe { Bun__willRestartProcess(); }
 
     // macOS doesn't have CLOEXEC, so we must go through posix_spawn
     if (comptime Environment.isMac) {
