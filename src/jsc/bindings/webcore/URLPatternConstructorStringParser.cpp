@@ -32,6 +32,7 @@
 #include "URLPatternInit.h"
 #include "URLPatternParser.h"
 #include "URLPatternTokenizer.h"
+#include <JavaScriptCore/Watchdog.h>
 
 namespace WebCore {
 using namespace JSC;
@@ -307,6 +308,10 @@ void URLPatternConstructorStringParser::performParse(ScriptExecutionContext& con
     while (m_tokenIndex < m_tokenList.size()) {
         if (vm.hasTerminationRequest() || vm.hasPendingTerminationException() || vm.traps().needHandling(JSC::VMTraps::NeedTermination)) [[unlikely]]
             return;
+        if (vm.traps().needHandling(JSC::VMTraps::NeedWatchdogCheck)) [[unlikely]] {
+            if (vm.traps().handleTraps(JSC::VMTraps::NeedWatchdogCheck) && (vm.hasTerminationRequest() || vm.hasPendingTerminationException()))
+                return;
+        }
         m_tokenIncrement = 1;
 
         if (m_tokenList[m_tokenIndex].type == URLPatternUtilities::TokenType::End) {

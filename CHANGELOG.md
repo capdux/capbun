@@ -3930,3 +3930,7 @@
 ## Wave 81 (2026-12-27) — 首个真实 `bun build --compile --aot` → `JSC::AOT::compileProgram` 往返跑通
 - **端到端接线与修复**：`src/aot/emit/tables.{cp,zig}`（`writeStrings` 16B）、`src/aot/compile.{cp,zig}`（344B Header + `engine.compileProgram`）、`src/cli/build_command.{cp,zig}`（实调 `Bun__AOT__compile`）、`src/jsc/bindings/BunAOTCompile.cpp`（`JSC::initialize()`）。
 - **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 82–83 (2026-12-27) — +2 PASS (`PASS = 1,977`, `FAIL = 240`)
+- **URLPattern / Server**：`src/jsc/bindings/webcore/URLPatternConstructorStringParser.cpp`（`NeedWatchdogCheck` + `handleTraps`）、`test/js/web/urlpattern/urlpattern.test.ts`（WebKit `98ba5155` 小写 `symbol`）、`src/runtime/server/server.{cp,zig}`（`.listen` → `.bind`）。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

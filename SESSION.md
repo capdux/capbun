@@ -2661,3 +2661,7 @@
 ### 2026-12-27 12:20 | Wave 81 里程碑：首个真实 `bun build --compile --aot` → `JSC::AOT::compileProgram` 往返跑通（EXIT 0, ASan 零报错）
 - **实测证据**：`bun-debug build --compile --aot /data/bun-tmp/aot_hello.ts --outfile /data/bun-tmp/aot_hello_bin` → **`Command exited with code 0`**，输出 **`aot round-trip ok: image=0B user_diags=0B internal_errs=44B`**！
 - **关键修复**：`src/jsc/bindings/BunAOTCompile.cpp` 的 `ensureHostBindings()` 中补齐 `JSC::initialize()`（消除 `verifyAOTMachineCode()` 的 `isFinalized` 断言）；`src/aot/emit/tables.cp` `writeStrings` 对齐 16B；`src/aot/compile.cp` 接入 `emit_layout.Header` + `engine.compileProgram(...)`；`src/cli/build_command.cp` 接入 `aot_engine` 实调 `Bun__AOT__compile`。
+
+### 2026-12-27 12:27 | Wave 82–83 验收完成：`urlpattern` 441/0 + `scope-mismatch-panic` 29/0（`PASS = 1,977`, `FAIL = 240`）
+- **+2 完整 PASS**：`test/bundler/transpiler/scope-mismatch-panic.test.ts`（Release **29 pass, 0 fail**, 455ms）、`test/js/web/urlpattern/urlpattern.test.ts`（Debug **441 pass, 0 fail, 6377 expect()**, 10.14s）。
+- **其他验证与修复**：`DEV:html-4` 与 `DEV:plugins-4` 定向通过；`src/runtime/server/server.cp:3963` 修正 HTTP/3 UDP `ENOSPC` 错误 `syscall: "listen"` → `"bind"`。`PASS` 升至 **`1,977 / 4,833`（40.91% / 可执行 83.42%）**，`FAIL` 降至 **`240`**，距 `2,000` 仅差 23 个。

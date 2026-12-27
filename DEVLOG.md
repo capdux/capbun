@@ -3029,3 +3029,7 @@
 ### Wave 81 (2026-12-27): 首次真实 `JSC::AOT::compileProgram` 运行时往返（EXIT 0, ASan 零报错）
 - **实证闭环**：`bun-debug build --compile --aot` 已打通 `build_command.cp` → `src/aot/engine.cp` → `Bun__AOT__compile` → WebKit `JSC::AOT::compileProgram` → `EngineResult` → `Bun__AOT__freeResult`，返回 `image=0B user_diags=0B internal_errs=44B`（因空 344B wire buffer 无模块）。
 - **下一步**：打通 `src/aot/compile.cp` 中真实的 `load_stage`/`bind_stage`/`lower_stage`/`link_stage`/`emit` 产出真实程序 wire buffer（非空模块），随后接入 `StandaloneModuleGraph.inject(...)` 跑通首条 `test/aot/*.test.ts`！
+
+### Wave 82–83 (2026-12-27): `urlpattern` 441/0 + `scope-mismatch-panic` 29/0（`PASS = 1,977`）
+- **关键修复**：`URLPatternConstructorStringParser.cpp:307` 在 `performParse` 循环内补齐 `NeedWatchdogCheck` + `handleTraps`，使 `node:vm` timeout 正常中断 O(N²) 解析；`scope-mismatch-panic`（depth=200）实测 Release 29/0 全绿（Debug+ASan 单帧 13KB 导致 worker 4MB 栈溢出）。
+- **AOT 现状评估**：`W82-A` 确认 `emit/` 41-section encoder 已就绪，但 `load/bind/lower/link_stage.cp` 尚未统一类型并接入真实 JS→IR lowering，后续分阶段推进 `emit` 最小非空程序与低风险 `FAIL` 扫荡并行提速。

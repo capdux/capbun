@@ -4709,7 +4709,7 @@ var host: ?[*:0]const u8 = null;
                             if (comptime Environment.isLinux) {
                                 const code = Sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
                                 if ((code == bun.sys.E.NOSPC)) {
-                                    const sys_err = bun.sys.Error.fromCode(code, .listen);
+                                    const sys_err = bun.sys.Error.fromCode(code, .bind);
                                     if (((sys_err.toJS(globalThis)) catch null)) |err_val| {
                                         _ = &err_val;
                                         switch (globalThis.throwValue(err_val)) {

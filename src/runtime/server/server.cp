@@ -3960,7 +3960,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                     if (comptime Environment.isLinux) {
                                         const code = Sys.getErrno(@as(i32, -1));
                                         if (code == bun.sys.E.NOSPC) {
-                                            const sys_err = bun.sys.Error.fromCode(code, .listen);
+                                            const sys_err = bun.sys.Error.fromCode(code, .bind);
                                             if (err_val := sys_err.toJS(globalThis) catch null) {
                                                 switch (globalThis.throwValue(err_val)) { else => {} }
                                             }

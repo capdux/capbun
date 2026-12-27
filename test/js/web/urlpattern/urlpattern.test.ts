@@ -198,7 +198,7 @@ describe("URLPattern", () => {
         relative,
         "example.com",
         invalid,
-        "TypeError: Cannot convert a Symbol value to a string",
+        "TypeError: Cannot convert a symbol to a string",
         invalid,
         "example.com",
         "TypeError: Type error",
