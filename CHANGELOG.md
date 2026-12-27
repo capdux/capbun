@@ -4084,3 +4084,7 @@
 ## Wave 124 (2026-12-27) — 🎉 首批 `test/aot/` +5 PASS（`PASS = 2,016 / 4,833`）+ AOT Batch 3C
 - **AOT Batch 3C**：`src/aot/emit/{wire_records,ast_lower}.{cp,zig}`（`ternary`/`break`/`continue`/`throw`/`try`/`catch`）。
 - **数据与文档**：`test/stats.db`（新增 5 个 `test/aot/` PASS，`FROZEN_WEBKIT` 降至 1,832）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Waves 125–126 (2026-12-27) — 🎉 AOT RPO + `ValueId` 重映射 (`10 20 13 3 boom`) & `PASS = 2,020 / 4,833`
+- **AOT RPO + ValueId Remap**：`src/aot/emit/ast_lower.{cp,zig}`。
+- **数据与文档**：`test/stats.db`（新增 4 个 `test/aot/` PASS，`FROZEN_WEBKIT` 降至 1,828）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

@@ -61,6 +61,9 @@ pub const IRBlock = struct {
     role: u32,
     has_handler: bool,
     handler_target: EdgeTarget,
+    param_vals: std.array_list.Managed(u32),
+    inst_vals: std.array_list.Managed(u32),
+    val_operand_offsets: std.array_list.Managed(u32),
     code: std.array_list.Managed(u32),
     terminated: bool,
     term_kind: u32,
@@ -76,6 +79,9 @@ pub const IRBlock = struct {
             role: wire_records.BLOCK_ROLE_ORDINARY,
             has_handler: false,
             handler_target: EdgeTarget.init(allocator, wire_records.NONE),
+            param_vals: std.array_list.Managed(u32).init(allocator),
+            inst_vals: std.array_list.Managed(u32).init(allocator),
+            val_operand_offsets: std.array_list.Managed(u32).init(allocator),
             code: std.array_list.Managed(u32).init(allocator),
             terminated: false,
             term_kind: wire_records.TERMINATOR_RETURN,
@@ -88,6 +94,9 @@ pub const IRBlock = struct {
 
     ~init() {
         _.handler_target.~init();
+        _.param_vals.deinit();
+        _.inst_vals.deinit();
+        _.val_operand_offsets.deinit();
         _.code.deinit();
         _.target0.~init();
         _.target1.~init();
@@ -228,7 +237,9 @@ pub const LoweredModule = struct {
     fn addBlockParam(*_, bid: u32): u32 {
         const id = _.next_val;
         _.next_val += 1;
-        _.blocks.items[@as(usize, bid)].param_count += 1;
+        const idx = @as(usize, bid);
+        _.blocks.items[idx].param_count += 1;
+        _.blocks.items[idx].param_vals.append(id) catch unreachable;
         return id;
     }
 
@@ -293,11 +304,20 @@ pub const LoweredModule = struct {
         _.blocks.items[@as(usize, _.cur_block)].code.append(w)?;
     }
 
+    fn emitValWord(*_, val: u32)! {
+        const idx = @as(usize, _.cur_block);
+        const off = @as(u32, @intCast(_.blocks.items[idx].code.items.len));
+        _.blocks.items[idx].val_operand_offsets.append(off)?;
+        _.blocks.items[idx].code.append(val)?;
+    }
+
     fn beginInst(*_, opcode: u32, pos_word: u32): u32! {
         const id = _.next_val;
         _.next_val += 1;
         _.inst_count += 1;
-        _.blocks.items[@as(usize, _.cur_block)].inst_count += 1;
+        const idx = @as(usize, _.cur_block);
+        _.blocks.items[idx].inst_count += 1;
+        _.blocks.items[idx].inst_vals.append(id)?;
         _.emitWord(opcode)?;
         _.emitWord(pos_word)?;
         return id;
@@ -362,7 +382,7 @@ pub const LoweredModule = struct {
     fn emitPropGet(*_, obj: u32, key_id: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_PROP_GET, 0)?;
         _.emitWord(0)?;
-        _.emitWord(obj)?;
+        _.emitValWord(obj)?;
         _.emitWord(key_id)?;
         return id;
     }
@@ -370,43 +390,43 @@ pub const LoweredModule = struct {
     fn emitPropSet(*_, obj: u32, key_id: u32, mode: u32, val: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_PROP_SET, 0)?;
         _.emitWord(0)?;
-        _.emitWord(obj)?;
+        _.emitValWord(obj)?;
         _.emitWord(key_id)?;
         _.emitWord(mode)?;
-        _.emitWord(val)?;
+        _.emitValWord(val)?;
         _.emitWord(wire_records.NONE)?;
         return id;
     }
 
     fn emitPropDefine(*_, obj: u32, key_id: u32, val: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_PROP_DEFINE, 0)?;
-        _.emitWord(obj)?;
+        _.emitValWord(obj)?;
         _.emitWord(key_id)?;
-        _.emitWord(val)?;
+        _.emitValWord(val)?;
         return id;
     }
 
     fn emitElemGet(*_, obj: u32, key_val: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_ELEM_GET, 0)?;
-        _.emitWord(obj)?;
-        _.emitWord(key_val)?;
+        _.emitValWord(obj)?;
+        _.emitValWord(key_val)?;
         return id;
     }
 
     fn emitElemSet(*_, obj: u32, key_val: u32, mode: u32, val: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_ELEM_SET, 0)?;
-        _.emitWord(obj)?;
-        _.emitWord(key_val)?;
+        _.emitValWord(obj)?;
+        _.emitValWord(key_val)?;
         _.emitWord(mode)?;
-        _.emitWord(val)?;
+        _.emitValWord(val)?;
         return id;
     }
 
     fn emitElemDefine(*_, obj: u32, key_val: u32, val: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_ELEM_DEFINE, 0)?;
-        _.emitWord(obj)?;
-        _.emitWord(key_val)?;
-        _.emitWord(val)?;
+        _.emitValWord(obj)?;
+        _.emitValWord(key_val)?;
+        _.emitValWord(val)?;
         _.emitWord(wire_records.NONE)?;
         return id;
     }
@@ -417,7 +437,7 @@ pub const LoweredModule = struct {
         _.emitWord(0)?;
         _.emitWord(@as(u32, @intCast(elems.len)))?;
         for (elem of elems) {
-            _.emitWord(elem)?;
+            _.emitValWord(elem)?;
         }
         return id;
     }
@@ -428,33 +448,33 @@ pub const LoweredModule = struct {
 
     fn emitFinishObject(*_, obj: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_FINISH_OBJECT, 0)?;
-        _.emitWord(obj)?;
+        _.emitValWord(obj)?;
         return id;
     }
 
     fn emitBinary(*_, opcode: u32, pos_word: u32, lhs: u32, rhs: u32): u32! {
         * = pos_word;
         const id = _.beginInst(opcode, 0)?;
-        _.emitWord(lhs)?;
-        _.emitWord(rhs)?;
+        _.emitValWord(lhs)?;
+        _.emitValWord(rhs)?;
         return id;
     }
 
     fn emitUnary(*_, opcode: u32, pos_word: u32, operand: u32): u32! {
         * = pos_word;
         const id = _.beginInst(opcode, 0)?;
-        _.emitWord(operand)?;
+        _.emitValWord(operand)?;
         return id;
     }
 
     fn emitCall(*_, callee: u32, this_val: u32, args: []const u32, callee_key: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_CALL, 0)?;
         _.emitWord(0)?;
-        _.emitWord(callee)?;
-        _.emitWord(this_val)?;
+        _.emitValWord(callee)?;
+        _.emitValWord(this_val)?;
         _.emitWord(@as(u32, @intCast(args.len)))?;
         for (arg of args) {
-            _.emitWord(arg)?;
+            _.emitValWord(arg)?;
         }
         _.emitWord(callee_key)?;
         _.emitWord(wire_records.NONE)?;
@@ -476,7 +496,7 @@ pub const LoweredModule = struct {
         _.emitWord(fn_id)?;
         _.emitWord(@as(u32, @intCast(args.len)))?;
         for (arg of args) {
-            _.emitWord(arg)?;
+            _.emitValWord(arg)?;
         }
         return id;
     }
@@ -2068,10 +2088,112 @@ pub const LoweredModule = struct {
 
     fn flattenCurrentBlocks(*_): u32! {
         const code_start = _.code.items.len;
-        _.block_count = @as(u32, @intCast(_.blocks.items.len));
+        const n = _.blocks.items.len;
+        if (n == 0) {
+            _.block_count = 0;
+            return 0;
+        }
+
+        // Compute reachable blocks in reverse postorder (RPO) from block 0.
+        const visited = _.allocator.alloc(bool, n)?;
+        defer _.allocator.free(visited);
+        let vi: usize = 0;
+        while (vi < n) : (vi += 1) {
+            visited[vi] = false;
+        }
+
+        const remap = _.allocator.alloc(u32, n)?;
+        defer _.allocator.free(remap);
+        let mi: usize = 0;
+        while (mi < n) : (mi += 1) {
+            remap[mi] = wire_records.NONE;
+        }
+
+        let postorder = std.array_list.Managed(u32).init(_.allocator);
+        defer postorder.deinit();
+        let stack_bid = std.array_list.Managed(u32).init(_.allocator);
+        defer stack_bid.deinit();
+        let stack_edge = std.array_list.Managed(u8).init(_.allocator);
+        defer stack_edge.deinit();
+
+        visited[0] = true;
+        stack_bid.append(0)?;
+        stack_edge.append(0)?;
+
+        while (stack_bid.items.len > 0) {
+            const top = stack_bid.items.len - 1;
+            const bid = stack_bid.items[top];
+            const edge = stack_edge.items[top];
+            const blk = &_.blocks.items[@as(usize, bid)];
+            let next_target: u32 = wire_records.NONE;
+
+            if (edge == 0) {
+                stack_edge.items[top] = 1;
+                if (blk.has_handler) {
+                    next_target = blk.handler_target.block_id;
+                }
+            } else if (edge == 1) {
+                stack_edge.items[top] = 2;
+                if (blk.term_kind == wire_records.TERMINATOR_JUMP || blk.term_kind == wire_records.TERMINATOR_BRANCH) {
+                    next_target = blk.target0.block_id;
+                }
+            } else if (edge == 2) {
+                stack_edge.items[top] = 3;
+                if (blk.term_kind == wire_records.TERMINATOR_BRANCH) {
+                    next_target = blk.target1.block_id;
+                }
+            } else {
+                * = stack_bid.pop();
+                * = stack_edge.pop();
+                postorder.append(bid)?;
+                continue;
+            }
+
+            if (next_target != wire_records.NONE && @as(usize, next_target) < n && !visited[@as(usize, next_target)]) {
+                visited[@as(usize, next_target)] = true;
+                stack_bid.append(next_target)?;
+                stack_edge.append(0)?;
+            }
+        }
+
+        // Order reachable blocks in reverse postorder (RPO) so CFG edges (incl. try/catch) satisfy verifier.
+        const kept = postorder.items.len;
+        const rpo = _.allocator.alloc(u32, kept)?;
+        defer _.allocator.free(rpo);
+        let ri: usize = 0;
+        while (ri < kept) : (ri += 1) {
+            const old_id = postorder.items[kept - 1 - ri];
+            rpo[ri] = old_id;
+            remap[@as(usize, old_id)] = @as(u32, @intCast(ri));
+        }
+
+        // First pass: assign sequential ValueIds in RPO block/param/instruction order.
+        const val_count = @as(usize, _.next_val);
+        const val_remap = _.allocator.alloc(u32, val_count)?;
+        defer _.allocator.free(val_remap);
+        let vm: usize = 0;
+        while (vm < val_count) : (vm += 1) {
+            val_remap[vm] = wire_records.NONE;
+        }
+        let next_new_val: u32 = 0;
+        let vbi: usize = 0;
+        while (vbi < kept) : (vbi += 1) {
+            const vb = &_.blocks.items[@as(usize, rpo[vbi])];
+            for (pv of vb.param_vals.items) {
+                val_remap[@as(usize, pv)] = next_new_val;
+                next_new_val += 1;
+            }
+            for (iv of vb.inst_vals.items) {
+                val_remap[@as(usize, iv)] = next_new_val;
+                next_new_val += 1;
+            }
+        }
+        _.next_val = next_new_val;
+
+        _.block_count = @as(u32, @intCast(kept));
         let bi: usize = 0;
-        while (bi < _.blocks.items.len) : (bi += 1) {
-            const b = &_.blocks.items[bi];
+        while (bi < kept) : (bi += 1) {
+            const b = &_.blocks.items[@as(usize, rpo[bi])];
             // BlockHead (6w): param_count, inst_count, role, subject, has_handler, frequency
             _.code.append(b.param_count)?;
             _.code.append(b.inst_count)?;
@@ -2086,45 +2208,58 @@ pub const LoweredModule = struct {
             }
             // Optional handler edge target
             if (b.has_handler) {
-                _.code.append(b.handler_target.block_id)?;
+                _.code.append(remap[@as(usize, b.handler_target.block_id)])?;
                 _.code.append(@as(u32, @intCast(b.handler_target.args.items.len)))?;
                 _.code.append(0)?;
-                _.code.appendSlice(b.handler_target.args.items)?;
+                for (arg of b.handler_target.args.items) {
+                    _.code.append(remapValue(val_remap, arg))?;
+                }
             }
-            // Instructions
+            // Instructions with remapped ValueId operands
+            const inst_code_start = _.code.items.len;
             _.code.appendSlice(b.code.items)?;
+            for (off of b.val_operand_offsets.items) {
+                const w_idx = inst_code_start + @as(usize, off);
+                _.code.items[w_idx] = remapValue(val_remap, _.code.items[w_idx]);
+            }
             // Terminator
             if (b.term_kind == wire_records.TERMINATOR_JUMP) {
                 _.code.append(wire_records.TERMINATOR_JUMP)?;
                 _.code.append(b.term_pos)?;
                 _.code.append(1)?;
-                _.code.append(b.target0.block_id)?;
+                _.code.append(remap[@as(usize, b.target0.block_id)])?;
                 _.code.append(@as(u32, @intCast(b.target0.args.items.len)))?;
                 _.code.append(0)?;
-                _.code.appendSlice(b.target0.args.items)?;
+                for (arg of b.target0.args.items) {
+                    _.code.append(remapValue(val_remap, arg))?;
+                }
             } else if (b.term_kind == wire_records.TERMINATOR_BRANCH) {
                 _.code.append(wire_records.TERMINATOR_BRANCH)?;
                 _.code.append(b.term_pos)?;
                 _.code.append(2)?;
-                _.code.append(b.term_val)?;
-                _.code.append(b.target0.block_id)?;
+                _.code.append(remapValue(val_remap, b.term_val))?;
+                _.code.append(remap[@as(usize, b.target0.block_id)])?;
                 _.code.append(@as(u32, @intCast(b.target0.args.items.len)))?;
                 _.code.append(0)?;
-                _.code.appendSlice(b.target0.args.items)?;
-                _.code.append(b.target1.block_id)?;
+                for (arg of b.target0.args.items) {
+                    _.code.append(remapValue(val_remap, arg))?;
+                }
+                _.code.append(remap[@as(usize, b.target1.block_id)])?;
                 _.code.append(@as(u32, @intCast(b.target1.args.items.len)))?;
                 _.code.append(0)?;
-                _.code.appendSlice(b.target1.args.items)?;
+                for (arg of b.target1.args.items) {
+                    _.code.append(remapValue(val_remap, arg))?;
+                }
             } else if (b.term_kind == wire_records.TERMINATOR_THROW) {
                 _.code.append(wire_records.TERMINATOR_THROW)?;
                 _.code.append(b.term_pos)?;
                 _.code.append(0)?;
-                _.code.append(b.term_val)?;
+                _.code.append(remapValue(val_remap, b.term_val))?;
             } else {
                 _.code.append(wire_records.TERMINATOR_RETURN)?;
                 _.code.append(b.term_pos)?;
                 _.code.append(0)?;
-                _.code.append(b.term_val)?;
+                _.code.append(remapValue(val_remap, b.term_val))?;
             }
         }
         return @as(u32, @intCast(_.code.items.len - code_start));
@@ -2275,6 +2410,14 @@ pub const LoweredModule = struct {
         _.next_val = _.module_value_count;
     }
 };
+
+fn remapValue(val_remap: []const u32, old_v: u32): u32 {
+    if (old_v != wire_records.NONE && @as(usize, old_v) < val_remap.len) {
+        const mapped = val_remap[@as(usize, old_v)];
+        if (mapped != wire_records.NONE) return mapped;
+    }
+    return old_v;
+}
 
 fn isIdentStart(c: u8): bool {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$';

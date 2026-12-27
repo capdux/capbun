@@ -140,6 +140,9 @@ pub const IRBlock = struct {
     role: u32,
     has_handler: bool,
     handler_target: EdgeTarget,
+    param_vals: std.array_list.Managed(u32),
+    inst_vals: std.array_list.Managed(u32),
+    val_operand_offsets: std.array_list.Managed(u32),
     code: std.array_list.Managed(u32),
     terminated: bool,
     term_kind: u32,
@@ -150,13 +153,16 @@ pub const IRBlock = struct {
     __cp_dropped: bool = false,
 
 pub fn init(allocator: std.mem.Allocator) IRBlock {
-            return IRBlock{ .param_count = 0, .inst_count = 0, .role = wire_records.BLOCK_ROLE_ORDINARY, .has_handler = false, .handler_target = EdgeTarget.init(allocator, wire_records.NONE), .code = std.array_list.Managed(u32).init(allocator), .terminated = false, .term_kind = wire_records.TERMINATOR_RETURN, .term_pos = wire_records.NONE, .term_val = 0, .target0 = EdgeTarget.init(allocator, wire_records.NONE), .target1 = EdgeTarget.init(allocator, wire_records.NONE) };
+            return IRBlock{ .param_count = 0, .inst_count = 0, .role = wire_records.BLOCK_ROLE_ORDINARY, .has_handler = false, .handler_target = EdgeTarget.init(allocator, wire_records.NONE), .param_vals = std.array_list.Managed(u32).init(allocator), .inst_vals = std.array_list.Managed(u32).init(allocator), .val_operand_offsets = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .terminated = false, .term_kind = wire_records.TERMINATOR_RETURN, .term_pos = wire_records.NONE, .term_val = 0, .target0 = EdgeTarget.init(allocator, wire_records.NONE), .target1 = EdgeTarget.init(allocator, wire_records.NONE) };
     }
 
 pub fn __cp_deinit(self: *@This()) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             _ = self.handler_target.__cp_deinit();
+            _ = self.param_vals.deinit();
+            _ = self.inst_vals.deinit();
+            _ = self.val_operand_offsets.deinit();
             _ = self.code.deinit();
             _ = self.target0.__cp_deinit();
             _ = self.target1.__cp_deinit();
@@ -272,7 +278,9 @@ pub fn setCurrentBlock(self: *@This(), bid: u32) void {
 pub fn addBlockParam(self: *@This(), bid: u32) u32 {
             const id = self.next_val;
             self.next_val = (self.next_val + 1);
-            self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid))))].param_count = (self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid))))].param_count + 1);
+            const idx = (if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid));
+            self.blocks.items[@as(usize, @intCast(idx))].param_count = (self.blocks.items[@as(usize, @intCast(idx))].param_count + 1);
+            _ = (self.blocks.items[@as(usize, @intCast(idx))].param_vals.append(id)) catch unreachable;
             return id;
     }
 
@@ -345,11 +353,20 @@ pub fn emitWord(self: *@This(), w: u32) !void {
             _ = try self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(self.cur_block)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.cur_block)) else if (comptime @typeInfo(@TypeOf(self.cur_block)) == .pointer and @typeInfo(@TypeOf(self.cur_block)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.cur_block)) else cp_cast_int(usize, self.cur_block))))].code.append(w);
     }
 
+pub fn emitValWord(self: *@This(), val: u32) !void {
+            const idx = (if (comptime @typeInfo(@TypeOf(self.cur_block)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.cur_block)) else if (comptime @typeInfo(@TypeOf(self.cur_block)) == .pointer and @typeInfo(@TypeOf(self.cur_block)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.cur_block)) else cp_cast_int(usize, self.cur_block));
+            const off = @as(u32, @intCast(self.blocks.items[@as(usize, @intCast(idx))].code.items.len));
+            _ = try self.blocks.items[@as(usize, @intCast(idx))].val_operand_offsets.append(off);
+            _ = try self.blocks.items[@as(usize, @intCast(idx))].code.append(val);
+    }
+
 pub fn beginInst(self: *@This(), opcode: u32, pos_word: u32) !u32 {
             const id = self.next_val;
             self.next_val = (self.next_val + 1);
             self.inst_count = (self.inst_count + 1);
-            self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(self.cur_block)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.cur_block)) else if (comptime @typeInfo(@TypeOf(self.cur_block)) == .pointer and @typeInfo(@TypeOf(self.cur_block)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.cur_block)) else cp_cast_int(usize, self.cur_block))))].inst_count = (self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(self.cur_block)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.cur_block)) else if (comptime @typeInfo(@TypeOf(self.cur_block)) == .pointer and @typeInfo(@TypeOf(self.cur_block)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.cur_block)) else cp_cast_int(usize, self.cur_block))))].inst_count + 1);
+            const idx = (if (comptime @typeInfo(@TypeOf(self.cur_block)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.cur_block)) else if (comptime @typeInfo(@TypeOf(self.cur_block)) == .pointer and @typeInfo(@TypeOf(self.cur_block)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.cur_block)) else cp_cast_int(usize, self.cur_block));
+            self.blocks.items[@as(usize, @intCast(idx))].inst_count = (self.blocks.items[@as(usize, @intCast(idx))].inst_count + 1);
+            _ = try self.blocks.items[@as(usize, @intCast(idx))].inst_vals.append(id);
             _ = try self.emitWord(opcode);
             _ = try self.emitWord(pos_word);
             return id;
@@ -414,7 +431,7 @@ pub fn emitGlobalThis(self: *@This()) !u32 {
 pub fn emitPropGet(self: *@This(), obj: u32, key_id: u32) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_PROP_GET, 0);
             _ = try self.emitWord(0);
-            _ = try self.emitWord(obj);
+            _ = try self.emitValWord(obj);
             _ = try self.emitWord(key_id);
             return id;
     }
@@ -422,43 +439,43 @@ pub fn emitPropGet(self: *@This(), obj: u32, key_id: u32) !u32 {
 pub fn emitPropSet(self: *@This(), obj: u32, key_id: u32, mode: u32, val: u32) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_PROP_SET, 0);
             _ = try self.emitWord(0);
-            _ = try self.emitWord(obj);
+            _ = try self.emitValWord(obj);
             _ = try self.emitWord(key_id);
             _ = try self.emitWord(mode);
-            _ = try self.emitWord(val);
+            _ = try self.emitValWord(val);
             _ = try self.emitWord(wire_records.NONE);
             return id;
     }
 
 pub fn emitPropDefine(self: *@This(), obj: u32, key_id: u32, val: u32) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_PROP_DEFINE, 0);
-            _ = try self.emitWord(obj);
+            _ = try self.emitValWord(obj);
             _ = try self.emitWord(key_id);
-            _ = try self.emitWord(val);
+            _ = try self.emitValWord(val);
             return id;
     }
 
 pub fn emitElemGet(self: *@This(), obj: u32, key_val: u32) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_ELEM_GET, 0);
-            _ = try self.emitWord(obj);
-            _ = try self.emitWord(key_val);
+            _ = try self.emitValWord(obj);
+            _ = try self.emitValWord(key_val);
             return id;
     }
 
 pub fn emitElemSet(self: *@This(), obj: u32, key_val: u32, mode: u32, val: u32) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_ELEM_SET, 0);
-            _ = try self.emitWord(obj);
-            _ = try self.emitWord(key_val);
+            _ = try self.emitValWord(obj);
+            _ = try self.emitValWord(key_val);
             _ = try self.emitWord(mode);
-            _ = try self.emitWord(val);
+            _ = try self.emitValWord(val);
             return id;
     }
 
 pub fn emitElemDefine(self: *@This(), obj: u32, key_val: u32, val: u32) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_ELEM_DEFINE, 0);
-            _ = try self.emitWord(obj);
-            _ = try self.emitWord(key_val);
-            _ = try self.emitWord(val);
+            _ = try self.emitValWord(obj);
+            _ = try self.emitValWord(key_val);
+            _ = try self.emitValWord(val);
             _ = try self.emitWord(wire_records.NONE);
             return id;
     }
@@ -470,7 +487,7 @@ pub fn emitNewArray(self: *@This(), elems: []const u32) !u32 {
             _ = try self.emitWord(@as(u32, @intCast(elems.len)));
             for (cp_iter_slice(elems)) |elem| {
                 _ = &elem;
-                _ = try self.emitWord(elem);
+                _ = try self.emitValWord(elem);
             }
             return id;
     }
@@ -481,34 +498,34 @@ pub fn emitNewDictionary(self: *@This()) !u32 {
 
 pub fn emitFinishObject(self: *@This(), obj: u32) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_FINISH_OBJECT, 0);
-            _ = try self.emitWord(obj);
+            _ = try self.emitValWord(obj);
             return id;
     }
 
 pub fn emitBinary(self: *@This(), opcode: u32, pos_word: u32, lhs: u32, rhs: u32) !u32 {
             _ = &pos_word;
             const id = try self.beginInst(opcode, 0);
-            _ = try self.emitWord(lhs);
-            _ = try self.emitWord(rhs);
+            _ = try self.emitValWord(lhs);
+            _ = try self.emitValWord(rhs);
             return id;
     }
 
 pub fn emitUnary(self: *@This(), opcode: u32, pos_word: u32, operand: u32) !u32 {
             _ = &pos_word;
             const id = try self.beginInst(opcode, 0);
-            _ = try self.emitWord(operand);
+            _ = try self.emitValWord(operand);
             return id;
     }
 
 pub fn emitCall(self: *@This(), callee: u32, this_val: u32, args: []const u32, callee_key: u32) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_CALL, 0);
             _ = try self.emitWord(0);
-            _ = try self.emitWord(callee);
-            _ = try self.emitWord(this_val);
+            _ = try self.emitValWord(callee);
+            _ = try self.emitValWord(this_val);
             _ = try self.emitWord(@as(u32, @intCast(args.len)));
             for (cp_iter_slice(args)) |arg| {
                 _ = &arg;
-                _ = try self.emitWord(arg);
+                _ = try self.emitValWord(arg);
             }
             _ = try self.emitWord(callee_key);
             _ = try self.emitWord(wire_records.NONE);
@@ -531,7 +548,7 @@ pub fn emitCallDirect(self: *@This(), fn_id: u32, args: []const u32) !u32 {
             _ = try self.emitWord(@as(u32, @intCast(args.len)));
             for (cp_iter_slice(args)) |arg| {
                 _ = &arg;
-                _ = try self.emitWord(arg);
+                _ = try self.emitValWord(arg);
             }
             return id;
     }
@@ -753,7 +770,7 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                         break;
                     }
                 }
-                const parsed = (blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
+                const parsed = (blk_catch_1: { break :blk_catch_1 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 0; }); });
                 return self.emitInteger(parsed);
             }
             while ((self.pos < self.source.len)) {
@@ -787,10 +804,10 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
             }
             _ = &start;
             if (is_float) {
-                const fval = (blk_catch_1: { break :blk_catch_1 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 0.0; }); });
+                const fval = (blk_catch_2: { break :blk_catch_2 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 0.0; }); });
                 return self.emitDouble(fval);
             }
-            const ival = (blk_catch_2: { break :blk_catch_2 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_2| { _ = &__ce_2; const fval = (blk_catch_3: { break :blk_catch_3 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 0.0; }); });
+            const ival = (blk_catch_3: { break :blk_catch_3 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_3| { _ = &__ce_3; const fval = (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 0.0; }); });
             return self.emitDouble(fval); }); });
             if (((ival >= -2147483648) and (ival <= 2147483647))) {
                 return self.emitInteger(ival);
@@ -2314,11 +2331,130 @@ pub fn clearBlocks(self: *@This()) void {
 
 pub fn flattenCurrentBlocks(self: *@This()) !u32 {
             const code_start = self.code.items.len;
-            self.block_count = @as(u32, @intCast(self.blocks.items.len));
+            const n = self.blocks.items.len;
+            if ((n == 0)) {
+                self.block_count = 0;
+                return 0;
+            }
+            const visited = try self.allocator.alloc(bool, n);
+            defer {
+            _ = self.allocator.free(visited);
+            }
+            var vi: usize = 0;
+            _ = &vi;
+            while ((vi < n)) : (vi = (vi + 1)) {
+                visited[cp_cast_int(usize, vi)] = false;
+            }
+            const remap = try self.allocator.alloc(u32, n);
+            defer {
+            _ = self.allocator.free(remap);
+            }
+            var mi: usize = 0;
+            _ = &mi;
+            while ((mi < n)) : (mi = (mi + 1)) {
+                remap[cp_cast_int(usize, mi)] = wire_records.NONE;
+            }
+            var postorder = std.array_list.Managed(u32).init(self.allocator);
+            _ = &postorder;
+            defer {
+            _ = postorder.deinit();
+            }
+            var stack_bid = std.array_list.Managed(u32).init(self.allocator);
+            _ = &stack_bid;
+            defer {
+            _ = stack_bid.deinit();
+            }
+            var stack_edge = std.array_list.Managed(u8).init(self.allocator);
+            _ = &stack_edge;
+            defer {
+            _ = stack_edge.deinit();
+            }
+            visited[cp_cast_int(usize, 0)] = true;
+            _ = try stack_bid.append(0);
+            _ = try stack_edge.append(0);
+            while ((stack_bid.items.len > 0)) {
+                const top = (stack_bid.items.len - 1);
+                const bid = stack_bid.items[@as(usize, @intCast(top))];
+                const edge = stack_edge.items[@as(usize, @intCast(top))];
+                const blk = (&self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(bid)) == .@"enum") cp_cast_int(usize, @intFromEnum(bid)) else if (comptime @typeInfo(@TypeOf(bid)) == .pointer and @typeInfo(@TypeOf(bid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bid)) else cp_cast_int(usize, bid))))]);
+                var next_target: u32 = wire_records.NONE;
+                _ = &next_target;
+                if ((edge == 0)) {
+                    stack_edge.items[cp_cast_int(usize, top)] = 1;
+                    if (blk.has_handler) {
+                        next_target = blk.handler_target.block_id;
+                    }
+                } else {
+                    if ((edge == 1)) {
+                        stack_edge.items[cp_cast_int(usize, top)] = 2;
+                        if (((blk.term_kind == wire_records.TERMINATOR_JUMP) or (blk.term_kind == wire_records.TERMINATOR_BRANCH))) {
+                            next_target = blk.target0.block_id;
+                        }
+                    } else {
+                        if ((edge == 2)) {
+                            stack_edge.items[cp_cast_int(usize, top)] = 3;
+                            if ((blk.term_kind == wire_records.TERMINATOR_BRANCH)) {
+                                next_target = blk.target1.block_id;
+                            }
+                        } else {
+                            _ = stack_bid.pop();
+                            _ = stack_edge.pop();
+                            _ = try postorder.append(bid);
+                            continue;
+                        }
+                    }
+                }
+                if ((((next_target != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(next_target)) == .@"enum") cp_cast_int(usize, @intFromEnum(next_target)) else if (comptime @typeInfo(@TypeOf(next_target)) == .pointer and @typeInfo(@TypeOf(next_target)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(next_target)) else cp_cast_int(usize, next_target)) < n)) and (!visited[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(next_target)) == .@"enum") cp_cast_int(usize, @intFromEnum(next_target)) else if (comptime @typeInfo(@TypeOf(next_target)) == .pointer and @typeInfo(@TypeOf(next_target)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(next_target)) else cp_cast_int(usize, next_target))))]))) {
+                    visited[cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(next_target)) == .@"enum") cp_cast_int(usize, @intFromEnum(next_target)) else if (comptime @typeInfo(@TypeOf(next_target)) == .pointer and @typeInfo(@TypeOf(next_target)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(next_target)) else cp_cast_int(usize, next_target)))] = true;
+                    _ = try stack_bid.append(next_target);
+                    _ = try stack_edge.append(0);
+                }
+            }
+            const kept = postorder.items.len;
+            const rpo = try self.allocator.alloc(u32, kept);
+            defer {
+            _ = self.allocator.free(rpo);
+            }
+            var ri: usize = 0;
+            _ = &ri;
+            while ((ri < kept)) : (ri = (ri + 1)) {
+                const old_id = postorder.items[@as(usize, @intCast(((kept - 1) - ri)))];
+                rpo[cp_cast_int(usize, ri)] = old_id;
+                remap[cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(old_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(old_id)) else if (comptime @typeInfo(@TypeOf(old_id)) == .pointer and @typeInfo(@TypeOf(old_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(old_id)) else cp_cast_int(usize, old_id)))] = @as(u32, @intCast(ri));
+            }
+            const val_count = (if (comptime @typeInfo(@TypeOf(self.next_val)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.next_val)) else if (comptime @typeInfo(@TypeOf(self.next_val)) == .pointer and @typeInfo(@TypeOf(self.next_val)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.next_val)) else cp_cast_int(usize, self.next_val));
+            const val_remap = try self.allocator.alloc(u32, val_count);
+            defer {
+            _ = self.allocator.free(val_remap);
+            }
+            var vm: usize = 0;
+            _ = &vm;
+            while ((vm < val_count)) : (vm = (vm + 1)) {
+                val_remap[cp_cast_int(usize, vm)] = wire_records.NONE;
+            }
+            var next_new_val: u32 = 0;
+            _ = &next_new_val;
+            var vbi: usize = 0;
+            _ = &vbi;
+            while ((vbi < kept)) : (vbi = (vbi + 1)) {
+                const vb = (&self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(rpo[@as(usize, @intCast(vbi))])) == .@"enum") cp_cast_int(usize, @intFromEnum(rpo[@as(usize, @intCast(vbi))])) else if (comptime @typeInfo(@TypeOf(rpo[@as(usize, @intCast(vbi))])) == .pointer and @typeInfo(@TypeOf(rpo[@as(usize, @intCast(vbi))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rpo[@as(usize, @intCast(vbi))])) else cp_cast_int(usize, rpo[@as(usize, @intCast(vbi))]))))]);
+                for (vb.param_vals.items) |pv| {
+                    _ = &pv;
+                    val_remap[cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(pv)) == .@"enum") cp_cast_int(usize, @intFromEnum(pv)) else if (comptime @typeInfo(@TypeOf(pv)) == .pointer and @typeInfo(@TypeOf(pv)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pv)) else cp_cast_int(usize, pv)))] = next_new_val;
+                    next_new_val = (next_new_val + 1);
+                }
+                for (vb.inst_vals.items) |iv| {
+                    _ = &iv;
+                    val_remap[cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(iv)) == .@"enum") cp_cast_int(usize, @intFromEnum(iv)) else if (comptime @typeInfo(@TypeOf(iv)) == .pointer and @typeInfo(@TypeOf(iv)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(iv)) else cp_cast_int(usize, iv)))] = next_new_val;
+                    next_new_val = (next_new_val + 1);
+                }
+            }
+            self.next_val = next_new_val;
+            self.block_count = @as(u32, @intCast(kept));
             var bi: usize = 0;
             _ = &bi;
-            while ((bi < self.blocks.items.len)) : (bi = (bi + 1)) {
-                const b = (&self.blocks.items[@as(usize, @intCast(bi))]);
+            while ((bi < kept)) : (bi = (bi + 1)) {
+                const b = (&self.blocks.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(rpo[@as(usize, @intCast(bi))])) == .@"enum") cp_cast_int(usize, @intFromEnum(rpo[@as(usize, @intCast(bi))])) else if (comptime @typeInfo(@TypeOf(rpo[@as(usize, @intCast(bi))])) == .pointer and @typeInfo(@TypeOf(rpo[@as(usize, @intCast(bi))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rpo[@as(usize, @intCast(bi))])) else cp_cast_int(usize, rpo[@as(usize, @intCast(bi))]))))]);
                 _ = try self.code.append(b.param_count);
                 _ = try self.code.append(b.inst_count);
                 _ = try self.code.append(b.role);
@@ -2331,45 +2467,63 @@ pub fn flattenCurrentBlocks(self: *@This()) !u32 {
                     _ = try self.code.append(wire_records.TYPE_ANYTHING);
                 }
                 if (b.has_handler) {
-                    _ = try self.code.append(b.handler_target.block_id);
+                    _ = try self.code.append(remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(b.handler_target.block_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(b.handler_target.block_id)) else if (comptime @typeInfo(@TypeOf(b.handler_target.block_id)) == .pointer and @typeInfo(@TypeOf(b.handler_target.block_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(b.handler_target.block_id)) else cp_cast_int(usize, b.handler_target.block_id))))]);
                     _ = try self.code.append(@as(u32, @intCast(b.handler_target.args.items.len)));
                     _ = try self.code.append(0);
-                    _ = try self.code.appendSlice(b.handler_target.args.items);
+                    for (b.handler_target.args.items) |arg| {
+                        _ = &arg;
+                        _ = try self.code.append(remapValue(val_remap, arg));
+                    }
                 }
+                const inst_code_start = self.code.items.len;
                 _ = try self.code.appendSlice(b.code.items);
+                for (b.val_operand_offsets.items) |off| {
+                    _ = &off;
+                    const w_idx = (inst_code_start + (if (comptime @typeInfo(@TypeOf(off)) == .@"enum") cp_cast_int(usize, @intFromEnum(off)) else if (comptime @typeInfo(@TypeOf(off)) == .pointer and @typeInfo(@TypeOf(off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(off)) else cp_cast_int(usize, off)));
+                    self.code.items[cp_cast_int(usize, w_idx)] = remapValue(val_remap, self.code.items[@as(usize, @intCast(w_idx))]);
+                }
                 if ((b.term_kind == wire_records.TERMINATOR_JUMP)) {
                     _ = try self.code.append(wire_records.TERMINATOR_JUMP);
                     _ = try self.code.append(b.term_pos);
                     _ = try self.code.append(1);
-                    _ = try self.code.append(b.target0.block_id);
+                    _ = try self.code.append(remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(b.target0.block_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(b.target0.block_id)) else if (comptime @typeInfo(@TypeOf(b.target0.block_id)) == .pointer and @typeInfo(@TypeOf(b.target0.block_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(b.target0.block_id)) else cp_cast_int(usize, b.target0.block_id))))]);
                     _ = try self.code.append(@as(u32, @intCast(b.target0.args.items.len)));
                     _ = try self.code.append(0);
-                    _ = try self.code.appendSlice(b.target0.args.items);
+                    for (b.target0.args.items) |arg| {
+                        _ = &arg;
+                        _ = try self.code.append(remapValue(val_remap, arg));
+                    }
                 } else {
                     if ((b.term_kind == wire_records.TERMINATOR_BRANCH)) {
                         _ = try self.code.append(wire_records.TERMINATOR_BRANCH);
                         _ = try self.code.append(b.term_pos);
                         _ = try self.code.append(2);
-                        _ = try self.code.append(b.term_val);
-                        _ = try self.code.append(b.target0.block_id);
+                        _ = try self.code.append(remapValue(val_remap, b.term_val));
+                        _ = try self.code.append(remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(b.target0.block_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(b.target0.block_id)) else if (comptime @typeInfo(@TypeOf(b.target0.block_id)) == .pointer and @typeInfo(@TypeOf(b.target0.block_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(b.target0.block_id)) else cp_cast_int(usize, b.target0.block_id))))]);
                         _ = try self.code.append(@as(u32, @intCast(b.target0.args.items.len)));
                         _ = try self.code.append(0);
-                        _ = try self.code.appendSlice(b.target0.args.items);
-                        _ = try self.code.append(b.target1.block_id);
+                        for (b.target0.args.items) |arg| {
+                            _ = &arg;
+                            _ = try self.code.append(remapValue(val_remap, arg));
+                        }
+                        _ = try self.code.append(remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(b.target1.block_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(b.target1.block_id)) else if (comptime @typeInfo(@TypeOf(b.target1.block_id)) == .pointer and @typeInfo(@TypeOf(b.target1.block_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(b.target1.block_id)) else cp_cast_int(usize, b.target1.block_id))))]);
                         _ = try self.code.append(@as(u32, @intCast(b.target1.args.items.len)));
                         _ = try self.code.append(0);
-                        _ = try self.code.appendSlice(b.target1.args.items);
+                        for (b.target1.args.items) |arg| {
+                            _ = &arg;
+                            _ = try self.code.append(remapValue(val_remap, arg));
+                        }
                     } else {
                         if ((b.term_kind == wire_records.TERMINATOR_THROW)) {
                             _ = try self.code.append(wire_records.TERMINATOR_THROW);
                             _ = try self.code.append(b.term_pos);
                             _ = try self.code.append(0);
-                            _ = try self.code.append(b.term_val);
+                            _ = try self.code.append(remapValue(val_remap, b.term_val));
                         } else {
                             _ = try self.code.append(wire_records.TERMINATOR_RETURN);
                             _ = try self.code.append(b.term_pos);
                             _ = try self.code.append(0);
-                            _ = try self.code.append(b.term_val);
+                            _ = try self.code.append(remapValue(val_remap, b.term_val));
                         }
                     }
                 }
@@ -2524,6 +2678,16 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
     }
 };
 var empty_source_buf: [0]u8 = undefined;
+
+pub fn remapValue(val_remap: []const u32, old_v: u32) u32 {
+        if (((old_v != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(old_v)) == .@"enum") cp_cast_int(usize, @intFromEnum(old_v)) else if (comptime @typeInfo(@TypeOf(old_v)) == .pointer and @typeInfo(@TypeOf(old_v)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(old_v)) else cp_cast_int(usize, old_v)) < val_remap.len))) {
+            const mapped = val_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(old_v)) == .@"enum") cp_cast_int(usize, @intFromEnum(old_v)) else if (comptime @typeInfo(@TypeOf(old_v)) == .pointer and @typeInfo(@TypeOf(old_v)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(old_v)) else cp_cast_int(usize, old_v))))];
+            if ((mapped != wire_records.NONE)) {
+                return mapped;
+            }
+        }
+        return old_v;
+}
 
 pub fn isIdentStart(c: u8) bool {
         return (((((c >= 97) and (c <= 122)) or ((c >= 65) and (c <= 90))) or (c == 95)) or (c == 36));

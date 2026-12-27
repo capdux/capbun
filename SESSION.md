@@ -2842,3 +2842,7 @@
 ### 2026-12-27 18:41 | 🎉 Wave 124：首批 `test/aot/` 试跑 5/10 直接通过（`PASS = 2,016 / 4,833`, `FROZEN_WEBKIT = 1,832`）+ Batch 3C 编码完成
 - **+5 完整 `test/aot/` PASS**：`fold/constant-expressions.test.ts`（1/0）、`host-object-accessors.test.ts`（1/0）、`plain-bun-passes-over-a-flag-that-begins-with-aot-in-capitals.test.ts`（3/0）、`runs-without-tests.test.ts`（3/0）、`jsx-in-a-test-file-without-react.test.ts`（1/0）。
 - **AOT Batch 3C**：`wire_records.{cp,zig}` / `ast_lower.{cp,zig}` 新增三元运算符 `cond ? a : b`、`break`/`continue`、`throw` 与 `try`/`catch`（全部通过 `cpc --lib` + `ast-check` + 0 违例与 wire 校验，仅剩 `b19` 不可达块裁剪待 Wave 125 处理）。
+
+### 2026-12-27 18:50 | 🎉🎉🎉 Waves 125–126：AOT Batch 3C 全合集（`10 20 13 3 boom`, `EXEC_RC=0`）+ `test/aot/` 再收割 +4 PASS（`PASS = 2,020 / 4,833`）
+- **AOT RPO + ValueId 重映射**：`src/aot/emit/ast_lower.{cp,zig}` 在 `IRBlock` 上精确记录 `param_vals`/`inst_vals`/`val_operand_offsets`，在 `flattenCurrentBlocks()` 中完成真 DFS RPO 重排 + 双遍 `ValueId` 重映射；`ternary` + `break`/`continue` + `try`/`catch`/`throw` 全合集一次通过并输出 **`10 20 13 3 boom`**、`wire=4024B image=524288B`、`verdict=1`、**`EXEC_RC=0`**（ASan 零报错）！
+- **+4 完整 `test/aot/` PASS**：`the-folder-of-a-program-has-a-short-name.test.ts`（1/0）、`fuzzer-accepted-differences.test.ts`（19/0）、`the-tests-that-run-as-users-build-are-listed.test.ts`（1/0）、`perf/measures-are-listed.test.ts`（3/0）。

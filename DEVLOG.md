@@ -3143,3 +3143,6 @@
 
 ### Wave 124 (2026-12-27): 首批 `test/aot/` 5/10 PASS & Batch 3C 异常/跳转编码
 - **关键进展**：首批 `test/aot/` 10 文件顺序试跑直接通过 5 个（`PASS = 2,016 / 4,833`），证实当前 `bun-debug` 已具备大量 `test/aot/` 独立测试通过能力；`ast_lower.cp`/`wire_records.cp` 完成 `ternary`/`break`/`continue`/`throw`/`try`/`catch` 编码，定位 `kind=48` 不可达块裁剪待 Wave 125 收尾。
+
+### Waves 125–126 (2026-12-27): 🎉 真 DFS RPO + `ValueId` 双遍重映射 (`10 20 13 3 boom`) & `PASS = 2,020`
+- **核心交付**：`IRBlock` 精确记录 `param_vals`/`inst_vals`/`val_operand_offsets`，`emitValWord` 统一标记全部操作数；`flattenCurrentBlocks()` 执行真 DFS RPO 重排（清除 `kind=48`）与双遍 `ValueId` 重映射（清除 `kind=59`），`ternary`/`break`/`continue`/`try`/`catch`/`throw` 全合集一次通过（`EXEC_RC=0`，ASan 零报错）。`test/aot/` 30 文件批测再收割 +4 PASS（`FROZEN_WEBKIT = 1,828`）。
