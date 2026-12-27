@@ -46,9 +46,21 @@ pub const EdgeTarget = struct {
     }
 };
 
+pub const LoopContext = struct {
+    continue_block: u32,
+    break_block: u32,
+    snap_len: usize,
+    has_for_step: bool,
+    step_pos: usize,
+    step_end_pos: usize,
+};
+
 pub const IRBlock = struct {
     param_count: u32,
     inst_count: u32,
+    role: u32,
+    has_handler: bool,
+    handler_target: EdgeTarget,
     code: std.array_list.Managed(u32),
     terminated: bool,
     term_kind: u32,
@@ -61,6 +73,9 @@ pub const IRBlock = struct {
         return IRBlock{
             param_count: 0,
             inst_count: 0,
+            role: wire_records.BLOCK_ROLE_ORDINARY,
+            has_handler: false,
+            handler_target: EdgeTarget.init(allocator, wire_records.NONE),
             code: std.array_list.Managed(u32).init(allocator),
             terminated: false,
             term_kind: wire_records.TERMINATOR_RETURN,
@@ -72,6 +87,7 @@ pub const IRBlock = struct {
     }
 
     ~init() {
+        _.handler_target.~init();
         _.code.deinit();
         _.target0.~init();
         _.target1.~init();
@@ -89,6 +105,8 @@ pub const LoweredModule = struct {
     blocks: std.array_list.Managed(IRBlock),
     locals: std.array_list.Managed(LocalBinding),
     functions: std.array_list.Managed(FuncDef),
+    loop_stack: std.array_list.Managed(LoopContext),
+    active_handler: u32,
     declared_type_count: u32,
     module_code_count: u32,
     module_block_count: u32,
@@ -114,6 +132,8 @@ pub const LoweredModule = struct {
             blocks: std.array_list.Managed(IRBlock).init(allocator),
             locals: std.array_list.Managed(LocalBinding).init(allocator),
             functions: std.array_list.Managed(FuncDef).init(allocator),
+            loop_stack: std.array_list.Managed(LoopContext).init(allocator),
+            active_handler: wire_records.NONE,
             declared_type_count: 1,
             module_code_count: 0,
             module_block_count: 0,
@@ -143,6 +163,7 @@ pub const LoweredModule = struct {
         _.code.deinit();
         _.locals.deinit();
         _.functions.deinit();
+        _.loop_stack.deinit();
     }
 
     fn stringSlice(idx: u32): []const u8 {
@@ -190,7 +211,12 @@ pub const LoweredModule = struct {
 
     fn createBlock(*_): u32! {
         const bid = @as(u32, @intCast(_.blocks.items.len));
-        _.blocks.append(IRBlock.init(_.allocator))?;
+        let blk = IRBlock.init(_.allocator);
+        if (_.active_handler != wire_records.NONE) {
+            blk.has_handler = true;
+            blk.handler_target.block_id = _.active_handler;
+        }
+        _.blocks.append(move blk)?;
         return bid;
     }
 
@@ -240,6 +266,15 @@ pub const LoweredModule = struct {
         if (bid == _.cur_block) _.cur_terminated = true;
     }
 
+    fn setThrow(*_, bid: u32, val: u32) {
+        const idx = @as(usize, bid);
+        _.blocks.items[idx].terminated = true;
+        _.blocks.items[idx].term_kind = wire_records.TERMINATOR_THROW;
+        _.blocks.items[idx].term_pos = 0;
+        _.blocks.items[idx].term_val = val;
+        if (bid == _.cur_block) _.cur_terminated = true;
+    }
+
     fn setTarget0(*_, bid: u32, target: u32, args: []const u32)! {
         const idx = @as(usize, bid);
         _.blocks.items[idx].target0.block_id = target;
@@ -270,6 +305,10 @@ pub const LoweredModule = struct {
 
     fn emitLoopHint(*_)! {
         * = _.beginInst(wire_records.OPCODE_LOOP_HINT, wire_records.NONE)?;
+    }
+
+    fn emitCatchValue(*_): u32! {
+        return _.beginInst(wire_records.OPCODE_CATCH_VALUE, 0);
     }
 
     fn emitUndefined(*_): u32! {
@@ -1162,6 +1201,35 @@ pub const LoweredModule = struct {
         return lhs;
     }
 
+    fn parseConditional(*_): u32!anyerror {
+        let cond = _.parseNullish()?;
+        _.skipWsAndComments();
+        if (_.peek() == '?' && _.peekAt(1) != '?' && _.peekAt(1) != '.') {
+            _.pos += 1;
+            const entry_id = _.cur_block;
+            const then_id = _.createBlock()?;
+            _.setBranch(entry_id, cond, then_id, wire_records.NONE)?;
+            _.setCurrentBlock(then_id);
+            const then_val = _.parseAssign()?;
+            const then_exit = _.cur_block;
+            * = _.matchByte(':');
+            const else_id = _.createBlock()?;
+            _.setTarget1(entry_id, else_id, empty_u32_buf[0..0])?;
+            _.setCurrentBlock(else_id);
+            const else_val = _.parseAssign()?;
+            const else_exit = _.cur_block;
+            const merge_id = _.createBlock()?;
+            const res = _.addBlockParam(merge_id);
+            const then_arg: [1]u32 = [ then_val ];
+            const else_arg: [1]u32 = [ else_val ];
+            _.setJump(then_exit, merge_id, then_arg[0..1])?;
+            _.setJump(else_exit, merge_id, else_arg[0..1])?;
+            _.setCurrentBlock(merge_id);
+            return res;
+        }
+        return cond;
+    }
+
     fn parseAssign(*_): u32!anyerror {
         _.skipWsAndComments();
         const saved = _.pos;
@@ -1258,7 +1326,7 @@ pub const LoweredModule = struct {
                         }
                     }
                     _.pos = saved;
-                    return _.parseNullish();
+                    return _.parseConditional();
                 }
                 if (_.peek() == '=' && _.peekAt(1) != '=') {
                     _.pos += 1;
@@ -1269,7 +1337,7 @@ pub const LoweredModule = struct {
             }
             _.pos = saved;
         }
-        return _.parseNullish();
+        return _.parseConditional();
     }
 
     fn parseExpr(*_): u32!anyerror {
@@ -1500,6 +1568,24 @@ pub const LoweredModule = struct {
         _.setCurrentBlock(merge_id);
     }
 
+    fn parseForStep(*_, step_pos: usize, step_end_pos: usize): void!anyerror {
+        if (step_pos >= step_end_pos) return;
+        const saved_source = _.source;
+        const saved_pos = _.pos;
+        _.source = saved_source[0..step_end_pos];
+        _.pos = step_pos;
+        while (_.pos < step_end_pos) {
+            _.skipWsAndComments();
+            if (_.pos >= step_end_pos) break;
+            const sbefore = _.pos;
+            * = _.parseExpr()?;
+            * = _.matchByte(',');
+            if (_.pos == sbefore) _.pos += 1;
+        }
+        _.source = saved_source;
+        _.pos = saved_pos;
+    }
+
     fn parseWhile(*_): void!anyerror {
         const kw = _.readIdent();
         * = kw;
@@ -1525,20 +1611,37 @@ pub const LoweredModule = struct {
         const cond = _.parseExpr()?;
         * = _.matchByte(')');
 
+        const exit_id = _.createBlock()?;
+        let exit_vals = std.array_list.Managed(u32).init(_.allocator);
+        defer exit_vals.deinit();
+        let ek: usize = 0;
+        while (ek < snap_len) : (ek += 1) {
+            exit_vals.append(_.addBlockParam(exit_id))?;
+        }
+
         const body_id = _.createBlock()?;
-        _.setBranch(header_id, cond, body_id, wire_records.NONE)?;
+        _.setBranch(header_id, cond, body_id, exit_id)?;
+        _.setTarget1(header_id, exit_id, header_vals.items)?;
         _.setCurrentBlock(body_id);
 
+        _.loop_stack.append(LoopContext{
+            continue_block: header_id,
+            break_block: exit_id,
+            snap_len: snap_len,
+            has_for_step: false,
+            step_pos: 0,
+            step_end_pos: 0,
+        })?;
         _.parseBlockOrStatement()?;
+        * = _.loop_stack.pop();
+
         if (!_.cur_terminated) {
             let back_vals = _.snapshotLocalVals(snap_len)?;
             defer back_vals.deinit();
             _.setJump(_.cur_block, header_id, back_vals.items)?;
         }
 
-        const exit_id = _.createBlock()?;
-        _.setTarget1(header_id, exit_id, empty_u32_buf[0..0])?;
-        _.restoreLocalVals(header_vals.items);
+        _.restoreLocalVals(exit_vals.items);
         _.setCurrentBlock(exit_id);
     }
 
@@ -1601,38 +1704,149 @@ pub const LoweredModule = struct {
             _.pos += 1;
         }
 
+        const exit_id = _.createBlock()?;
+        let exit_vals = std.array_list.Managed(u32).init(_.allocator);
+        defer exit_vals.deinit();
+        let ek: usize = 0;
+        while (ek < snap_len) : (ek += 1) {
+            exit_vals.append(_.addBlockParam(exit_id))?;
+        }
+
         const body_id = _.createBlock()?;
-        _.setBranch(header_id, cond, body_id, wire_records.NONE)?;
+        _.setBranch(header_id, cond, body_id, exit_id)?;
+        _.setTarget1(header_id, exit_id, header_vals.items)?;
         _.setCurrentBlock(body_id);
 
+        _.loop_stack.append(LoopContext{
+            continue_block: header_id,
+            break_block: exit_id,
+            snap_len: snap_len,
+            has_for_step: step_pos < step_end_pos,
+            step_pos: step_pos,
+            step_end_pos: step_end_pos,
+        })?;
         _.parseBlockOrStatement()?;
-        const after_body_pos = _.pos;
+        * = _.loop_stack.pop();
 
         if (!_.cur_terminated) {
             if (step_pos < step_end_pos) {
-                const orig_source = _.source;
-                _.source = orig_source[0..step_end_pos];
-                _.pos = step_pos;
-                while (_.pos < step_end_pos) {
-                    _.skipWsAndComments();
-                    if (_.pos >= step_end_pos) break;
-                    const sbefore = _.pos;
-                    * = _.parseExpr()?;
-                    * = _.matchByte(',');
-                    if (_.pos == sbefore) _.pos += 1;
-                }
-                _.source = orig_source;
-                _.pos = after_body_pos;
+                _.parseForStep(step_pos, step_end_pos)?;
             }
             let back_vals = _.snapshotLocalVals(snap_len)?;
             defer back_vals.deinit();
             _.setJump(_.cur_block, header_id, back_vals.items)?;
         }
 
-        const exit_id = _.createBlock()?;
-        _.setTarget1(header_id, exit_id, empty_u32_buf[0..0])?;
-        _.restoreLocalVals(header_vals.items[0..outer_len]);
+        _.restoreLocalVals(exit_vals.items[0..outer_len]);
         _.setCurrentBlock(exit_id);
+    }
+
+    fn parseTry(*_): void!anyerror {
+        const kw = _.readIdent();
+        * = kw;
+
+        const snap_len = _.locals.items.len;
+        let before_vals = _.snapshotLocalVals(snap_len)?;
+        defer before_vals.deinit();
+
+        const prev_handler = _.active_handler;
+        const catch_id = _.createBlock()?;
+        _.blocks.items[@as(usize, catch_id)].role = wire_records.BLOCK_ROLE_CATCH_HANDLER;
+
+        _.active_handler = catch_id;
+        const try_id = _.createBlock()?;
+        _.setJump(_.cur_block, try_id, empty_u32_buf[0..0])?;
+        _.setCurrentBlock(try_id);
+
+        _.parseBlockOrStatement()?;
+        const try_terminated = _.cur_terminated;
+        const try_exit = _.cur_block;
+        let try_vals = _.snapshotLocalVals(snap_len)?;
+        defer try_vals.deinit();
+
+        _.active_handler = prev_handler;
+
+        _.skipWsAndComments();
+        let catch_terminated = false;
+        let catch_exit = catch_id;
+        let catch_vals = std.array_list.Managed(u32).init(_.allocator);
+        defer catch_vals.deinit();
+
+        _.restoreLocalVals(before_vals.items);
+        _.setCurrentBlock(catch_id);
+        const caught_val = _.emitCatchValue()?;
+
+        if (_.peekKeyword("catch")) {
+            const ckw = _.readIdent();
+            * = ckw;
+            _.skipWsAndComments();
+            if (_.matchByte('(')) {
+                const err_name = _.readIdent();
+                * = _.matchByte(')');
+                if (err_name.len > 0) {
+                    _.setLocal(err_name, caught_val)?;
+                }
+            }
+            _.parseBlockOrStatement()?;
+            catch_terminated = _.cur_terminated;
+            catch_exit = _.cur_block;
+            let cv = _.snapshotLocalVals(snap_len)?;
+            defer cv.deinit();
+            catch_vals.appendSlice(cv.items)?;
+        } else {
+            catch_vals.appendSlice(before_vals.items)?;
+        }
+
+        if (try_terminated && catch_terminated) {
+            _.locals.shrinkRetainingCapacity(snap_len);
+            _.cur_terminated = true;
+            return;
+        }
+
+        if (try_terminated) {
+            const merge_id = _.createBlock()?;
+            _.setJump(catch_exit, merge_id, empty_u32_buf[0..0])?;
+            _.restoreLocalVals(catch_vals.items);
+            _.setCurrentBlock(merge_id);
+            return;
+        }
+
+        if (catch_terminated) {
+            const merge_id = _.createBlock()?;
+            _.setJump(try_exit, merge_id, empty_u32_buf[0..0])?;
+            _.restoreLocalVals(try_vals.items);
+            _.setCurrentBlock(merge_id);
+            return;
+        }
+
+        const merge_id = _.createBlock()?;
+        let phi_indices = std.array_list.Managed(usize).init(_.allocator);
+        defer phi_indices.deinit();
+        let merged_vals = std.array_list.Managed(u32).init(_.allocator);
+        defer merged_vals.deinit();
+        let i: usize = 0;
+        while (i < snap_len) : (i += 1) {
+            if (try_vals.items[i] != catch_vals.items[i]) {
+                phi_indices.append(i)?;
+                merged_vals.append(_.addBlockParam(merge_id))?;
+            } else {
+                merged_vals.append(try_vals.items[i])?;
+            }
+        }
+
+        let try_args = std.array_list.Managed(u32).init(_.allocator);
+        defer try_args.deinit();
+        let catch_args = std.array_list.Managed(u32).init(_.allocator);
+        defer catch_args.deinit();
+        for (idx of phi_indices.items) {
+            try_args.append(try_vals.items[idx])?;
+            catch_args.append(catch_vals.items[idx])?;
+        }
+
+        _.setJump(try_exit, merge_id, try_args.items)?;
+        _.setJump(catch_exit, merge_id, catch_args.items)?;
+        _.restoreLocalVals(merged_vals.items);
+        _.setCurrentBlock(merge_id);
     }
 
     fn parseStatement(*_): void!anyerror {
@@ -1657,6 +1871,49 @@ pub const LoweredModule = struct {
 
         if (_.peekKeyword("for")) {
             _.parseFor()?;
+            return;
+        }
+
+        if (_.peekKeyword("try")) {
+            _.parseTry()?;
+            return;
+        }
+
+        if (_.peekKeyword("break")) {
+            const kw = _.readIdent();
+            * = kw;
+            * = _.matchByte(';');
+            if (_.loop_stack.items.len > 0) {
+                const ctx = _.loop_stack.items[_.loop_stack.items.len - 1];
+                let break_vals = _.snapshotLocalVals(ctx.snap_len)?;
+                defer break_vals.deinit();
+                _.setJump(_.cur_block, ctx.break_block, break_vals.items)?;
+            }
+            return;
+        }
+
+        if (_.peekKeyword("continue")) {
+            const kw = _.readIdent();
+            * = kw;
+            * = _.matchByte(';');
+            if (_.loop_stack.items.len > 0) {
+                const ctx = _.loop_stack.items[_.loop_stack.items.len - 1];
+                if (ctx.has_for_step) {
+                    _.parseForStep(ctx.step_pos, ctx.step_end_pos)?;
+                }
+                let cont_vals = _.snapshotLocalVals(ctx.snap_len)?;
+                defer cont_vals.deinit();
+                _.setJump(_.cur_block, ctx.continue_block, cont_vals.items)?;
+            }
+            return;
+        }
+
+        if (_.peekKeyword("throw")) {
+            const kw = _.readIdent();
+            * = kw;
+            const val = _.parseExpr()?;
+            * = _.matchByte(';');
+            _.setThrow(_.cur_block, val);
             return;
         }
 
@@ -1818,14 +2075,21 @@ pub const LoweredModule = struct {
             // BlockHead (6w): param_count, inst_count, role, subject, has_handler, frequency
             _.code.append(b.param_count)?;
             _.code.append(b.inst_count)?;
-            _.code.append(wire_records.BLOCK_ROLE_ORDINARY)?;
+            _.code.append(b.role)?;
             _.code.append(wire_records.NONE)?;
-            _.code.append(0)?;
+            _.code.append(if (b.has_handler) @as(u32, 1) else @as(u32, 0))?;
             _.code.append(wire_records.BLOCK_FREQUENCY_NORMAL)?;
             // ParameterHead (1w each)
             let pi: u32 = 0;
             while (pi < b.param_count) : (pi += 1) {
                 _.code.append(wire_records.TYPE_ANYTHING)?;
+            }
+            // Optional handler edge target
+            if (b.has_handler) {
+                _.code.append(b.handler_target.block_id)?;
+                _.code.append(@as(u32, @intCast(b.handler_target.args.items.len)))?;
+                _.code.append(0)?;
+                _.code.appendSlice(b.handler_target.args.items)?;
             }
             // Instructions
             _.code.appendSlice(b.code.items)?;
@@ -1851,6 +2115,11 @@ pub const LoweredModule = struct {
                 _.code.append(@as(u32, @intCast(b.target1.args.items.len)))?;
                 _.code.append(0)?;
                 _.code.appendSlice(b.target1.args.items)?;
+            } else if (b.term_kind == wire_records.TERMINATOR_THROW) {
+                _.code.append(wire_records.TERMINATOR_THROW)?;
+                _.code.append(b.term_pos)?;
+                _.code.append(0)?;
+                _.code.append(b.term_val)?;
             } else {
                 _.code.append(wire_records.TERMINATOR_RETURN)?;
                 _.code.append(b.term_pos)?;
@@ -1933,6 +2202,8 @@ pub const LoweredModule = struct {
 
             _.clearBlocks();
             _.locals.clearRetainingCapacity();
+            _.loop_stack.clearRetainingCapacity();
+            _.active_handler = wire_records.NONE;
             _.next_val = 0;
             _.inst_count = 0;
             _.global_this_val = wire_records.NONE;

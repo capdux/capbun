@@ -4080,3 +4080,7 @@
 - **AOT Functions**：`src/aot/emit/{wire_records,ast_lower}.{cp,zig}`、`src/aot/compile.{cp,zig}`。
 - **UnsafeObject**：`src/runtime/api/UnsafeObject.{cp,zig}`（`setJITPolicy` 参数校验）。
 - **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 124 (2026-12-27) — 🎉 首批 `test/aot/` +5 PASS（`PASS = 2,016 / 4,833`）+ AOT Batch 3C
+- **AOT Batch 3C**：`src/aot/emit/{wire_records,ast_lower}.{cp,zig}`（`ternary`/`break`/`continue`/`throw`/`try`/`catch`）。
+- **数据与文档**：`test/stats.db`（新增 5 个 `test/aot/` PASS，`FROZEN_WEBKIT` 降至 1,832）、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

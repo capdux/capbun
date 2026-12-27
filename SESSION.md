@@ -2838,3 +2838,7 @@
 - **AOT Batch 3B**：`wire_records.cp`、`ast_lower.cp`、`compile.cp` 新增 3 遍 lowering（提升顶层 `function` 声明、`FUNCTION_KIND_PLAIN`、`OPCODE_NEW_CLOSURE`、`OPCODE_CALL_DIRECT`）；实测 `add(20, 22)`、`fact(6)` 与 `const f = add; f(10, 5)` 一次通过并输出 **`ok 42 720 15`**、`image=524288B`、`verdict=1`、**`EXEC_RC=0`**（ASan 零报错）！
 - **JITPolicy**：`src/runtime/api/UnsafeObject.{cp,zig}` 补齐 `Bun.unsafe.setJITPolicy` 完整参数校验。
 - **回滚记录**：`evalMode` 禁并发 JIT 导致 `webkit-upgrade-2a7d2c3b26` 另一条 `-e` Worker 测试回退，已精确回滚保持基线稳定。
+
+### 2026-12-27 18:41 | 🎉 Wave 124：首批 `test/aot/` 试跑 5/10 直接通过（`PASS = 2,016 / 4,833`, `FROZEN_WEBKIT = 1,832`）+ Batch 3C 编码完成
+- **+5 完整 `test/aot/` PASS**：`fold/constant-expressions.test.ts`（1/0）、`host-object-accessors.test.ts`（1/0）、`plain-bun-passes-over-a-flag-that-begins-with-aot-in-capitals.test.ts`（3/0）、`runs-without-tests.test.ts`（3/0）、`jsx-in-a-test-file-without-react.test.ts`（1/0）。
+- **AOT Batch 3C**：`wire_records.{cp,zig}` / `ast_lower.{cp,zig}` 新增三元运算符 `cond ? a : b`、`break`/`continue`、`throw` 与 `try`/`catch`（全部通过 `cpc --lib` + `ast-check` + 0 违例与 wire 校验，仅剩 `b19` 不可达块裁剪待 Wave 125 处理）。

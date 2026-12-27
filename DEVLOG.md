@@ -3140,3 +3140,6 @@
 
 ### Wave 123 (2026-12-27): 🎉 AOT Batch 3B 用户函数 / `CallDirect` / `NewClosure` / 递归
 - **核心交付**：`ast_lower.cp` 升级为 3 遍 lowering（提升顶层 `function` 声明 → 降级 `Function[0]` 模块体 → 降级 `Function[1..N]` 用户函数），支持 `CallDirect`（含递归）与 `NewClosure`（一等函数值），`compile.cp` 写出全部 `DeclaredTypes` 与 `FunctionWireRecord.plain`。实测输出 **`ok 42 720 15`**（`wire=3048B image=524288B`，`EXEC_RC=0`，ASan 零报错）。`UnsafeObject.cp` 补齐 `setJITPolicy` 校验。
+
+### Wave 124 (2026-12-27): 首批 `test/aot/` 5/10 PASS & Batch 3C 异常/跳转编码
+- **关键进展**：首批 `test/aot/` 10 文件顺序试跑直接通过 5 个（`PASS = 2,016 / 4,833`），证实当前 `bun-debug` 已具备大量 `test/aot/` 独立测试通过能力；`ast_lower.cp`/`wire_records.cp` 完成 `ternary`/`break`/`continue`/`throw`/`try`/`catch` 编码，定位 `kind=48` 不可达块裁剪待 Wave 125 收尾。
