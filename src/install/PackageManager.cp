@@ -691,7 +691,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                     const full_package_json_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}/package.json", .{ this_cwd }));
                     defer unsafe { bun.default_allocator.free(full_package_json_path); }
                     Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "could not open \"{s}\"", .{ full_package_json_path });
-                    return error.NameTooLong;
+                    Global.crash();
                 }
                 @memcpy(package_json_path_buf[0..this_cwd.len], this_cwd);
                 @memcpy(package_json_path_buf[this_cwd.len .. this_cwd.len + "/package.json".len], "/package.json");

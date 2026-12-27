@@ -915,7 +915,9 @@ pub fn s_return(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Return) 
                 if ((where.len > 0)) {
                     _ = (p.log.addRangeError(p.source, where, "Top-level return cannot be used inside an ECMAScript module")) catch unreachable;
                 } else {
-                    p.has_top_level_return = true;
+                    if ((!p.is_control_flow_dead)) {
+                        p.has_top_level_return = true;
+                    }
                 }
             }
             if ((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)) |val| {

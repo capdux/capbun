@@ -189,7 +189,7 @@ fn addGlobError(
         source,
         loc,
         allocator,
-        "Failed to run workspace pattern <b>{s}<r> due to error <b>{s}<r> ({s} \"{s}\")",
+        "Failed to run workspace pattern <b>{s}<r>: <b>{s}<r> ({s} \"{s}\")",
         [ user_pattern, e.name(), @tagName(e.syscall), failed_path ],
     ) catch {};
     return error.InstallFailed;
@@ -285,8 +285,8 @@ pub fn processNamesArray(
                     source,
                     loc,
                     allocator,
-                    "{s} reading package.json for workspace package \"{s}\"",
-                    [ @errorName(e), input_path ],
+                    "{s} reading package.json for workspace package \"{s}\" from \"{s}\"",
+                    [ @errorName(e), input_path, source.path.name.dir ],
                 ) catch {};
             }
 

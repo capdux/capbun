@@ -3974,3 +3974,7 @@
 ## Wave 93 (2026-12-27) — +2 PASS (`PASS = 1,990`, `FAIL = 227`) + `run-cjs` 13p/1f
 - **Fetch / HTTP / Server / Parser / uSockets**：`src/runtime/server/server.{cp,zig}`、`src/runtime/webcore/fetch.{cp,zig}`、`src/http/{HTTPContext,http}.{cp,zig}`、`src/js_parser/ast/{visit,parse,P,visitStmt}.{cp,zig}`、`packages/bun-usockets/src/socket.c`。
 - **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Wave 94 (2026-12-27) — +2 PASS (`PASS = 1,992`, `FAIL = 225`) + `bad-workspace` 47p/1f
+- **Parser / Install / Cache / CLI**：`src/js_parser/ast/visitStmt.{cp,zig}`、`src/install/lockfile/Package/WorkspaceMap.{cp,zig}`、`src/install/PackageManager.{cp,zig}`、`src/cli/{pm_trusted_command,pm_licenses_command}.{cp,zig}`、`src/bundler/cache.{cp,zig}`、`src/jsc/RuntimeTranspilerCache.{cp,zig}`。
+- **数据与文档**：`test/stats.db`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

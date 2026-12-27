@@ -3063,3 +3063,6 @@
 
 ### Wave 93 (2026-12-27): `fetch.unix` 23/0 + `fetch-session` 36/0 + `run-cjs` 13p/1f（`PASS = 1,990`）
 - **关键修复**：`server.cp` 放行 Linux abstract namespace + `fetch.cp` 放行 falsy `unix` 与更新 `fetch_error_no_args` + `HTTPContext.cp` `closeNow()` + `http.cp` 直连 TLS 复用键（`fetch.unix` 23/0、`fetch-session` 36/0 全绿）；`visit.cp`/`parse.cp`/`P.cp`/`visitStmt.cp` 修复严格模式指令保留与 ESM 顶层 `this`（`run-cjs` 13p/1f）；`socket.c` 补齐 `shutdown(SHUT_WR)` + 有界排空。
+
+### Wave 94 (2026-12-27): `run-eval` 57/0 + `run-cjs` 14/0 + `bad-workspace` 47p/1f（`PASS = 1,992`）
+- **关键修复**：`visitStmt.cp:995` 增加 `!p.is_control_flow_dead`（`run-cjs` 14/0 全绿）；`WorkspaceMap.cp`、`PackageManager.cp`、`pm_trusted_command.cp`、`pm_licenses_command.cp` 清掉 `bad-workspace` 8/9 处失败；`cache.cp` + `RuntimeTranspilerCache.cp` 定向 2/0 通过。

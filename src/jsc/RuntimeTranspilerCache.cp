@@ -564,10 +564,14 @@ pub struct RuntimeTranspilerCache {
     }
 
     static fn checkedCacheDir(parts: []const []const u8, buf: *bun.PathBuffer, max_cache_filename_len: usize): [:0]const u8 {
-        const path = bun.fs.FileSystem.instance.absBufChecked(parts, buf[0 .. buf.len - 1]) ?? return "";
-        if (path.len + 1 + max_cache_filename_len >= bun.MAX_PATH_BYTES) return "";
-        buf[path.len] = 0;
-        return buf[0..path.len :0];
+        const path = if (parts.len > 0 && std.fs.path.isAbsolute(parts[0]))
+            bun.path.joinAbsStringBufChecked(bun.fs.FileSystem.instance.top_level_dir, buf[0 .. buf.len - 1], parts, .auto)
+        else
+            bun.fs.FileSystem.instance.absBufChecked(parts, buf[0 .. buf.len - 1]);
+        const resolved = path ?? return "";
+        if (resolved.len + 1 + max_cache_filename_len >= bun.MAX_PATH_BYTES) return "";
+        buf[resolved.len] = 0;
+        return buf[0..resolved.len :0];
     }
 
     static fn reallyGetCacheDir(buf: *bun.PathBuffer): [:0]const u8 {

@@ -278,7 +278,10 @@ pub struct JavaScript {
             temp_log.appendToMaybeRecycled(log, source) catch {};
             return null;
         };
-        bun.debugAssert(temp_log.errors == 0);
+        if (temp_log.errors > 0) {
+            temp_log.appendToMaybeRecycled(log, source) catch {};
+            return null;
+        }
 
         temp_log.appendToMaybeRecycled(log, source) catch {};
         return result;

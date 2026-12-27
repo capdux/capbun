@@ -452,6 +452,14 @@ fn readPackageInfoAt(
     segments: []const []const u8,
     log: *logger.Log,
 ): PackageInfo?! {
+    let projected: usize = base_len;
+    for (seg of segments) {
+        projected += 1 + seg.len;
+    }
+    projected += 1 + pkg_json_file_str.len;
+    if (projected >= bun.MAX_PATH_BYTES) {
+        return null;
+    }
     path.setLength(base_len);
     for (seg of segments) {
         path.appendJoin(seg);

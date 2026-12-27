@@ -129,6 +129,9 @@ pub struct UntrustedCommand {
             const node_modules_path_save = node_modules_path.save();
             defer node_modules_path_save.restore();
 
+            if (node_modules_path.len() + 1 + node_modules.relative_path.len >= bun.MAX_PATH_BYTES) {
+                return error.ENAMETOOLONG;
+            }
             node_modules_path.append(node_modules.relative_path);
 
             for (dep_id of node_modules.dependencies) {
@@ -146,6 +149,9 @@ pub struct UntrustedCommand {
 
                     const folder_name_save = node_modules_path.save();
                     defer folder_name_save.restore();
+                    if (node_modules_path.len() + 1 + alias.len >= bun.MAX_PATH_BYTES) {
+                        return error.ENAMETOOLONG;
+                    }
                     node_modules_path.append(alias);
 
                     const maybe_scripts_list = package_scripts.getList(

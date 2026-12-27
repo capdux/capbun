@@ -286,8 +286,11 @@ pub fn parse(_: *const JavaScript, allocator: std.mem.Allocator, opts: js_parser
             }
             if (temp_log.appendToMaybeRecycled(log, source)) |_| {} else |__ce_11| { _ = &__ce_11;  }
             return null; }); });
-            _ = bun.debugAssert((temp_log.errors == 0));
-            if (temp_log.appendToMaybeRecycled(log, source)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+            if ((temp_log.errors > 0)) {
+                if (temp_log.appendToMaybeRecycled(log, source)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                return null;
+            }
+            if (temp_log.appendToMaybeRecycled(log, source)) |_| {} else |__ce_13| { _ = &__ce_13;  }
             return result;
     }
 
@@ -310,7 +313,7 @@ pub fn scan(_: *JavaScript, allocator: std.mem.Allocator, scan_pass_result: *js_
             _ = &_temp_log_guard;
             var ___temp_log_guard_moved = false; _ = &___temp_log_guard_moved;
             defer if (!___temp_log_guard_moved) { ___temp_log_guard_moved = true; const __T = @TypeOf(_temp_log_guard); if (@typeInfo(__T) == .optional) { if (_temp_log_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _temp_log_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _temp_log_guard; _drop_val.__cp_deinit(); } };
-            var parser = (blk_catch_13: { break :blk_catch_13 ((js_parser.Parser.init(opts, (&temp_log), source, defines, allocator)) catch |__ce_13| { _ = &__ce_13; return; }); });
+            var parser = (blk_catch_14: { break :blk_catch_14 ((js_parser.Parser.init(opts, (&temp_log), source, defines, allocator)) catch |__ce_14| { _ = &__ce_14; return; }); });
             _ = &parser;
             return try parser.scanImports(scan_pass_result);
     }

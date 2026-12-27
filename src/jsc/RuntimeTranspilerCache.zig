@@ -599,12 +599,13 @@ pub fn getCacheFilePath(buf: *bun.PathBuffer, input_hash: u64) !PathZ {
     }
 
 pub fn checkedCacheDir(parts: []const []const u8, buf: *bun.PathBuffer, max_cache_filename_len: usize) [:0]const u8 {
-            const path = ((bun.fs.FileSystem.instance.absBufChecked(parts, buf[0..(buf.len - 1)])) orelse { return ""; });
-            if ((((path.len + 1) + max_cache_filename_len) >= bun.MAX_PATH_BYTES)) {
+            const path = (if (((parts.len > 0) and std.fs.path.isAbsolute(parts[0]))) bun.path.joinAbsStringBufChecked(bun.fs.FileSystem.instance.top_level_dir, buf[0..(buf.len - 1)], parts, .auto) else bun.fs.FileSystem.instance.absBufChecked(parts, buf[0..(buf.len - 1)]));
+            const resolved = ((path) orelse { return ""; });
+            if ((((resolved.len + 1) + max_cache_filename_len) >= bun.MAX_PATH_BYTES)) {
                 return "";
             }
-            buf[cp_cast_int(usize, path.len)] = 0;
-            return buf[0..path.len :0];
+            buf[cp_cast_int(usize, resolved.len)] = 0;
+            return buf[0..resolved.len :0];
     }
 
 pub fn reallyGetCacheDir(buf: *bun.PathBuffer) [:0]const u8 {

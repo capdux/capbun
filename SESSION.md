@@ -2704,3 +2704,7 @@
 ### 2026-12-27 13:37 | Wave 93 验收完成：`fetch.unix` 23/0 + `fetch-session` 36/0 + `run-cjs` 13p/1f（`PASS = 1,990`, `FAIL = 227`）
 - **+2 完整 PASS**：`fetch.unix.test.ts`（**23 pass, 0 fail, 307 expect()**, 10.91s）、`fetch-session.test.ts`（**36 pass, 0 fail, 138 expect()**, 12.57s）。
 - **大幅推进**：`run-cjs.test.ts` 5p/9f → **13p/1f**（8/9 处清零！）；`tls-close-notify-backpressure` 全部 `no TLS` 用例转绿；`run-eval` leading `"use strict"` 转绿。`PASS` 正式突破 **`1,990 / 4,833`（41.18% / 可执行 83.97%）**，`FAIL` 降至 **`227`**，距 `2,000` 仅差 **10** 个！
+
+### 2026-12-27 13:43 | Wave 94 验收完成：`run-eval` 57/0 + `run-cjs` 14/0 + `bad-workspace` 47p/1f（`PASS = 1,992`, `FAIL = 225`）
+- **+2 完整 PASS**：`run-eval.test.ts`（**57 pass, 0 fail**）、`run-cjs.test.ts`（**14 pass, 0 fail**, 5.33s）。
+- **大幅推进**：`bad-workspace.test.ts` 39p/9f → **47p/1f**（8/9 处清零！）；`transpiler-cache.test.ts` 2/0 定向通过。`PASS` 升至 **`1,992 / 4,833`（41.22% / 可执行 84.05%）**，`FAIL` 降至 **`225`**，距 `2,000` **仅差 8 个！**

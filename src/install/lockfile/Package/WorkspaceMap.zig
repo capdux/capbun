@@ -265,7 +265,7 @@ pub fn addGlobError(log: *logger.Log, source: *const logger.Source, loc: logger.
         const err_path = e.path;
         const raw_failed_path = (if ((err_path.len > 0)) (if (std.fs.path.isAbsolute(err_path)) err_path else Path.joinAbsStringBuf(cwd, (&path_buf), (&.{ err_path }), .auto)) else cwd);
         const failed_path = (if ((raw_failed_path.len > 1)) strings.withoutTrailingSlash(raw_failed_path) else raw_failed_path);
-        if (log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{s}<r> ({s} \"{s}\")", .{ user_pattern, e.name(), @tagName(if (comptime @typeInfo(@TypeOf(e.syscall)) == .pointer) e.syscall.* else e.syscall), failed_path })) |_| {} else |__ce_0| { _ = &__ce_0;  }
+        if (log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r>: <b>{s}<r> ({s} \"{s}\")", .{ user_pattern, e.name(), @tagName(if (comptime @typeInfo(@TypeOf(e.syscall)) == .pointer) e.syscall.* else e.syscall), failed_path })) |_| {} else |__ce_0| { _ = &__ce_0;  }
         return error.InstallFailed;
 }
 
@@ -322,7 +322,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                 if ((e == error.MissingPackageName)) {
                     if (log.addErrorFmt(source, loc, allocator, "Missing \"name\" from package.json in {s}", .{ input_path })) |_| {} else |__ce_6| { _ = &__ce_6;  }
                 } else {
-                    if (log.addErrorFmt(source, loc, allocator, "{s} reading package.json for workspace package \"{s}\"", .{ @errorName(e), input_path })) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                    if (log.addErrorFmt(source, loc, allocator, "{s} reading package.json for workspace package \"{s}\" from \"{s}\"", .{ @errorName(e), input_path, (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir })) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 }
             }
             continue; }); });

@@ -986,7 +986,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                 }
                 }
                 _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "could not open \"{s}\"", .{ full_package_json_path });
-                return error.NameTooLong;
+                _ = Global.crash();
             }
             _ = @memcpy(package_json_path_buf[0..this_cwd.len], this_cwd);
             _ = @memcpy(package_json_path_buf[this_cwd.len..(this_cwd.len + "/package.json".len)], "/package.json");
