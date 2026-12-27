@@ -1,38 +1,40 @@
 // Source: bun-v1.5.0 src/aot/compile/bind_stage.rs | Eco: decouple
-pub const FileId = u32;
-pub const ExprId = u32;
-pub const StmtId = u32;
-pub const FnId = u32;
-pub const SymbolId = u32;
-pub const Atom = u32;
-pub const CallId = u32;
-pub const VarDeclId = u32;
+import stage_types from "./stage_types.cp";
+
+pub const FileId = stage_types.FileId;
+pub const ExprId = stage_types.ExprId;
+pub const StmtId = stage_types.StmtId;
+pub const FnId = stage_types.FnId;
+pub const SymbolId = stage_types.SymbolId;
+pub const Atom = stage_types.Atom;
+pub const CallId = stage_types.CallId;
+pub const VarDeclId = stage_types.VarDeclId;
 pub const CaseId = u32;
 pub const PropId = u32;
 pub const ParamId = u32;
 pub const SyntheticId = u32;
-pub const BuiltinId = u16;
-pub const NO_FILE: FileId = std.math.maxInt(u32);
-pub const EXPLAIN_TEXT: u8 = 1 << 0;
-pub const EXPLAIN_JSON: u8 = 1 << 1;
+pub const BuiltinId = stage_types.BuiltinId;
+pub const NO_FILE: FileId = stage_types.NO_FILE;
+pub const EXPLAIN_TEXT: u8 = stage_types.EXPLAIN_TEXT;
+pub const EXPLAIN_JSON: u8 = stage_types.EXPLAIN_JSON;
 pub const FN_FLAG_USES_ARGUMENTS: u32 = 1 << 0;
 pub const PARAM_FLAG_REST: u32 = 1 << 0;
-pub const BUILTIN_RESETS_MODULES: BuiltinId = 300;
+pub const BUILTIN_RESETS_MODULES: BuiltinId = @as(BuiltinId, 300);
 pub const JSON_PARSE_ERROR_FOR_BLANK_TEXT: []const u8 = "JSON Parse error: Unexpected EOF";
-pub enum Stage { BindModules }
-pub enum ProjectId { Application, Runtime }
-pub enum Platform { Linux, MacOs, Windows }
+pub const Stage = stage_types.Stage;
+pub const ProjectId = stage_types.ProjectId;
+pub const Platform = stage_types.Platform;
 pub enum CompiledOutput { WithRuntime, ProgramFile }
 pub enum Loader { Js, Ts, Json, Html, Text, File, Wasm, Napi, Other }
-pub enum ModuleKind { EsModule, CommonJs, SourceText, Data, Other }
-pub enum Shape { EsModule, Names, Value, AsToday }
+pub const ModuleKind = stage_types.ModuleKind;
+pub const Shape = stage_types.Shape;
 pub enum ModuleRequestKind { Import, Require, DynamicImport, Other }
 pub enum CodeImportKind { Import, Require, Other }
 pub enum PathAccess { Query, Contents }
 pub enum DiskUse { Program, WorkingFolder, Other }
 pub enum FoundBecause { MayStartWorker, SureWorker, Other }
 pub enum RuntimeModule { BunTest, NodePath, NodeFs, Other }
-pub enum CommonJsVariable { Dirname, Filename, Module, Exports, Require }
+pub const CommonJsVariable = stage_types.CommonJsVariable;
 pub enum ReferentCertainty { Proven, Possible, Unknown }
 pub enum DiagnosticCode {
     ModulesLoadAgainUncompiled,
@@ -56,8 +58,8 @@ pub enum DiagnosticCode {
     LoadMessage,
 }
 pub struct Sym { file: FileId, id: SymbolId }
-pub struct FunctionRef { file: FileId, function: FnId }
-pub struct FileExprPair { file: FileId, expr: ExprId }
+pub const FunctionRef = stage_types.FunctionRef;
+pub const FileExprPair = stage_types.FileExprPair;
 pub struct ImporterTargetPair { importer: FileId, target: FileId }
 pub struct FileAtomPair { operand: ExprId, atom: Atom }
 pub struct ExprPatternTriple { operand: ExprId, prefix: Atom, suffix: Atom }
@@ -152,15 +154,7 @@ pub fn range_of_node(hir: Hir, node: NodeData): SpanRange {
         .Stmt id => if (id < hir.stmts.len) SpanRange{ start: hir.stmts[id].pos, end: hir.stmts[id].end } else SpanRange{ start: 0, end: 0 },
     };
 }
-pub struct DiagnosticArg {
-    bytes: std.array_list.Managed(u8),
-    static fn from_slice(allocator: std.mem.Allocator, text: []const u8): DiagnosticArg! {
-        let out = std.array_list.Managed(u8).init(allocator); errdefer out.deinit();
-        out.appendSlice(text)?;
-        return DiagnosticArg{ bytes: out };
-    }
-    ~init() { _.bytes.deinit(); }
-}
+pub const DiagnosticArg = stage_types.DiagnosticArg;
 pub struct Diagnostic {
     code: DiagnosticCode, span: Span?, arguments: std.array_list.Managed(DiagnosticArg),
     static fn init(allocator: std.mem.Allocator, code: DiagnosticCode, span: Span?, args: []const []const u8): Diagnostic! {
@@ -190,15 +184,8 @@ pub struct Diagnostics {
     fn forgive_unasked_comments(*_, count: usize) { _.silenced_forgiven += count; }
     ~init() { for (*d of _.items.items) d.~init(); _.items.deinit(); }
 }
-pub struct StepClock {
-    stage: Stage, steps_recorded: u32,
-    static fn init(stage: Stage): StepClock { return StepClock{ stage: stage, steps_recorded: 0 }; }
-    fn end(*_, label: []const u8) { * = label; _.steps_recorded += 1; }
-}
-pub struct AtomTable {
-    entries: []const []const u8,
-    fn bytes(atom: Atom): []const u8 { return if (atom < _.entries.len) _.entries[atom] else ""; }
-}
+pub const StepClock = stage_types.StepClock;
+pub const AtomTable = stage_types.AtomTable;
 pub struct Hir {
     exprs: []const HirExpr, stmts: []const HirStmt, calls: []const CallExpr, call_args: []const ExprId,
     pats: []const HirPat, params: []const HirParam, fns: []const HirFn, text: []const u8,
@@ -323,7 +310,7 @@ pub struct ProgramFiles {
         return null;
     }
 }
-pub struct ModulePaths { display_path: []const u8, public_path: []const u8, diagnostic_path: []const u8 }
+pub const ModulePaths = stage_types.ModulePaths;
 pub struct FileMetaSource { paths: ModulePaths, loader: Loader, is_data: bool, has_source_path: bool, byte_count: usize }
 pub struct Sources {
     per_file: []const FileMetaSource, entry_point_files: []const FileId,
@@ -700,7 +687,7 @@ pub fn key_names_no_file_of_program(allocator: std.mem.Allocator, files: *const 
         key_opt = hir.index_member_key(hir.skip_type_assertions(kod));
     } else if (mk := hir.member_key(entry)) { key_opt = mk.key; }
     if (key_opt == null) return false;
-    let path_atom: Atom = 0;
+    let path_atom: Atom = @as(Atom, 0);
     switch (key_opt.?) {
         .Name text => { path_atom = text; },
         .PrivateName text => { path_atom = text; },

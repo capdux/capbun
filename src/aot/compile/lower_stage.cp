@@ -11,23 +11,25 @@ pub const REPEATED_NAME_CODES: [4]u32 = [1117, 1118, 2300, 2717];
 pub const BYTES_OF_LARGE_FILE: usize = 256 << 10;
 pub const SOURCE_BYTES_PER_THREAD: usize = 256 << 10;
 
-pub const NO_FILE: FileId = std.math.maxInt(u32);
-pub const NO_SYMBOL: SymbolId = std.math.maxInt(u32);
+import stage_types from "./stage_types.cp";
 
-pub const FileId = u32;
-pub const SymbolId = u32;
-pub const ExprId = u32;
-pub const FnId = u32;
-pub const Atom = u32;
-pub const BuiltinId = u16;
-pub const VarDeclId = u32;
+pub const NO_FILE: FileId = stage_types.NO_FILE;
+pub const NO_SYMBOL: SymbolId = stage_types.NO_SYMBOL;
 
-pub const KNOWN_MISSING: Atom = 1;
-pub const BUILTIN_NODE_MODULE_RESOLVE_FILENAME: BuiltinId = 42;
+pub const FileId = stage_types.FileId;
+pub const SymbolId = stage_types.SymbolId;
+pub const ExprId = stage_types.ExprId;
+pub const FnId = stage_types.FnId;
+pub const Atom = stage_types.Atom;
+pub const BuiltinId = stage_types.BuiltinId;
+pub const VarDeclId = stage_types.VarDeclId;
 
-pub enum ProjectId { Application, Runtime, }
+pub const KNOWN_MISSING: Atom = @as(Atom, 1);
+pub const BUILTIN_NODE_MODULE_RESOLVE_FILENAME: BuiltinId = @as(BuiltinId, 42);
 
-pub enum Stage { Check, Lower, }
+pub const ProjectId = stage_types.ProjectId;
+
+pub const Stage = stage_types.Stage;
 
 pub enum StatisticId {
     DependencyFilesNotVerified, FunctionsLowered, ValuesLowered, KnownHelperFunctions, KnownHelperCalls,
@@ -44,17 +46,17 @@ pub enum DiagnosticCategory { Error, Warning, Suggestion, }
 
 pub enum Effect { StopsBuild, Warns, WithdrawsTrust, None, }
 
-pub enum DependencyTypeErrors { NotChecked, Listed, Counted, }
+pub const DependencyTypeErrors = stage_types.DependencyTypeErrors;
 
 pub enum ReactCompilerMode { Disabled, Enabled, }
 
-pub enum ModuleKind { EsModule, CommonJs, Data, Other, }
+pub const ModuleKind = stage_types.ModuleKind;
 
 pub enum ModuleOrigin { Program, Dependency, Runtime, }
 
 pub enum FunctionRole { Normal, Signature, Entry, }
 
-pub enum CodeLoadedAtRunTime { None, Announced, ByUnknownNamesAlone, }
+pub const CodeLoadedAtRunTime = stage_types.CodeLoadedAtRunTime;
 
 pub enum HirDiagnosticKind { Syntax, Js, Other, }
 
@@ -62,7 +64,7 @@ pub enum SourceLoweringKind { Program, Module, Data, }
 
 pub enum ScriptKind { Js, Ts, Jsx, Tsx, }
 
-pub enum CommonJsVariable { Module, Exports, Require, Filename, Dirname, }
+pub const CommonJsVariable = stage_types.CommonJsVariable;
 
 pub union(enum) Binding { Symbol: SymbolId, CommonJs: CommonJsVariable, Free, Arguments, }
 
@@ -72,9 +74,9 @@ pub union(enum) IncompleteBecause { NestedTooDeeply: u32?, OutOfStack: u32, Inte
 
 pub struct Incomplete { path: []const u8, because: IncompleteBecause, }
 
-pub struct FunctionRef { file: FileId, function: FnId, }
+pub const FunctionRef = stage_types.FunctionRef;
 
-pub struct ProgramFile { project: ProjectId, file: FileId, }
+pub const ProgramFile = stage_types.ProgramFile;
 
 pub struct KnownHelpersLowered { functions: u64, calls: u64, }
 

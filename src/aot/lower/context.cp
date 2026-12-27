@@ -408,9 +408,8 @@ pub struct FileLoweringState {
     }
 
     ~init() {
-        if (cp := _.counted_places) {
-            let owned = move cp;
-            drop(owned);
+        if (_.counted_places != null) {
+            _.counted_places.?.~init();
         }
         _.written_path.deinit();
         _.namespaces_with_two_tables.deinit();

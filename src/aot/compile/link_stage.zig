@@ -110,34 +110,7 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 
 pub const table = @import("../builtins/table.zig");
 pub const paths = @import("./paths.zig");
-pub const Stage = enum {
-    LinkAndEmit,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const ProjectId = enum {
-    Application,
-    Runtime,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const Shape = enum {
-    Names,
-    Value,
-    EsModule,
-    AsToday,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
+pub const stage_types = @import("./stage_types.zig");
 pub const NameClass = enum {
     Normal,
     Index,
@@ -146,21 +119,6 @@ pub const NameClass = enum {
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const ModuleKind = enum {
-    Code,
-    Data,
-    Other,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const ProgramFile = struct {
-    project: ProjectId,
-    file: FileId,
 };
 
 pub const AdjacentWasm = struct {
@@ -491,13 +449,18 @@ pub fn collect_source_stamps(self: *LinkStageState, program: *LinkProgramState) 
 pub const BuiltinId = table.BuiltinId;
 pub const EntryPointPaths = paths.EntryPointPaths;
 pub const FolderPaths = paths.FolderPaths;
-pub const FileId = u32;
-pub const ModuleId = u32;
-pub const StringId = u32;
-pub const EXPLAIN_TEXT: u8 = 1;
-pub const EXPLAIN_JSON: u8 = 2;
+pub const FileId = stage_types.FileId;
+pub const ModuleId = stage_types.ModuleId;
+pub const StringId = stage_types.StringId;
+pub const Stage = stage_types.Stage;
+pub const ProjectId = stage_types.ProjectId;
+pub const Shape = stage_types.Shape;
+pub const ModuleKind = stage_types.ModuleKind;
+pub const EXPLAIN_TEXT: u8 = stage_types.EXPLAIN_TEXT;
+pub const EXPLAIN_JSON: u8 = stage_types.EXPLAIN_JSON;
 pub const MODULE_FLAG_IS_LIBRARY: u32 = cp_shl(1, 0);
 pub const MODULE_FLAG_MAY_BE_EVICTED: u32 = cp_shl(1, 1);
+pub const ProgramFile = stage_types.ProgramFile;
 
 pub fn strip_form_suffix(path: []const u8) ?[]const u8 {
         if (std.mem.indexOfScalar(u8, path, 63)) |q| {

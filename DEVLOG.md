@@ -3095,3 +3095,7 @@
 
 ### Wave 106 (2026-12-27): 🎉 AOT Phase 2C 突破 `image=524288B`（0 诊断 / 0 内部错误）
 - **根因链**：(1) `ProgramVerifier::verifyModule` 要求 `Types[0..16]` 17 个 well-known 类型（含 `ClassParts[0]` `Array`）且 `Module.body.results[0].written() == TypeTable::anything (13)`；(2) `Wire::Function.this_type.ty` 为非可选 `TypeId`，传 `NONE` 会触发 `Vector<TypeID>::at(0xFFFFFFFF)` `CrashOnOverflow`，正确值为 `TYPE_ANYTHING (13)`；(3) `engine.cp` 向 `ParallelLoops(width=16)` 传了同步执行回调 `syncSchedule` 导致 `futex_do_wait` 死锁，改为传 `null` 启用 JSC `WTF::WorkerPool` 后干净产出 **512 KiB** 镜像。
+
+### Waves 107–108 (2026-12-27): AOT Phase 2D 阶段共享类型统一 & `lower/mod.cp` 全量导出
+- **阶段统一**：新增 `stage_types.cp` 收敛 4 阶段重复定义的 ID/枚举/结构体，并修正 `load_stage.cp`（`Diagnostics.~init` 与 `stop_at_internal_error`）的 2 处 `E0200` 借用移动报错。
+- **Lower 导出**：`context.cp:410` 与 `parts.cp:91` 改为 `!= null` + `.?.~init()/.?.deinit()` 规避 `E0200`，`mod.cp` 正式 `pub import` 全部 10 个根模块通过 `cpc --lib` + `ast-check`。

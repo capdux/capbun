@@ -2,29 +2,27 @@
 
 import table from "../builtins/table.cp";
 import paths from "./paths.cp";
+import stage_types from "./stage_types.cp";
 
 pub const BuiltinId = table.BuiltinId;
 pub const EntryPointPaths = paths.EntryPointPaths;
 pub const FolderPaths = paths.FolderPaths;
-pub const FileId = u32;
-pub const ModuleId = u32;
-pub const StringId = u32;
+pub const FileId = stage_types.FileId;
+pub const ModuleId = stage_types.ModuleId;
+pub const StringId = stage_types.StringId;
 
-pub enum Stage { LinkAndEmit }
-pub enum ProjectId { Application, Runtime }
-pub enum Shape { Names, Value, EsModule, AsToday }
+pub const Stage = stage_types.Stage;
+pub const ProjectId = stage_types.ProjectId;
+pub const Shape = stage_types.Shape;
 pub enum NameClass { Normal, Index, CanonicalNumericString }
-pub enum ModuleKind { Code, Data, Other }
+pub const ModuleKind = stage_types.ModuleKind;
 
-pub const EXPLAIN_TEXT: u8 = 1;
-pub const EXPLAIN_JSON: u8 = 2;
+pub const EXPLAIN_TEXT: u8 = stage_types.EXPLAIN_TEXT;
+pub const EXPLAIN_JSON: u8 = stage_types.EXPLAIN_JSON;
 pub const MODULE_FLAG_IS_LIBRARY: u32 = 1 << 0;
 pub const MODULE_FLAG_MAY_BE_EVICTED: u32 = 1 << 1;
 
-pub struct ProgramFile {
-    project: ProjectId,
-    file: FileId,
-}
+pub const ProgramFile = stage_types.ProgramFile;
 
 pub struct AdjacentWasm {
     file: FileId,

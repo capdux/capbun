@@ -118,33 +118,7 @@ pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) 
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
-pub const Stage = enum {
-    BindModules,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const ProjectId = enum {
-    Application,
-    Runtime,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const Platform = enum {
-    Linux,
-    MacOs,
-    Windows,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
+pub const stage_types = @import("./stage_types.zig");
 pub const CompiledOutput = enum {
     WithRuntime,
     ProgramFile,
@@ -164,29 +138,6 @@ pub const Loader = enum {
     Wasm,
     Napi,
     Other,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const ModuleKind = enum {
-    EsModule,
-    CommonJs,
-    SourceText,
-    Data,
-    Other,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const Shape = enum {
-    EsModule,
-    Names,
-    Value,
-    AsToday,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -254,18 +205,6 @@ pub const RuntimeModule = enum {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
-pub const CommonJsVariable = enum {
-    Dirname,
-    Filename,
-    Module,
-    Exports,
-    Require,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
 pub const ReferentCertainty = enum {
     Proven,
     Possible,
@@ -305,16 +244,6 @@ pub const DiagnosticCode = enum {
 pub const Sym = struct {
     file: FileId,
     id: SymbolId,
-};
-
-pub const FunctionRef = struct {
-    file: FileId,
-    function: FnId,
-};
-
-pub const FileExprPair = struct {
-    file: FileId,
-    expr: ExprId,
 };
 
 pub const ImporterTargetPair = struct {
@@ -569,27 +498,6 @@ pub fn of_node(hir: Hir, file: FileId, node: NodeData) Span {
     }
 };
 
-pub const DiagnosticArg = struct {
-    bytes: std.array_list.Managed(u8),
-    __cp_dropped: bool = false,
-
-pub fn from_slice(allocator: std.mem.Allocator, text: []const u8) !DiagnosticArg {
-            var out = std.array_list.Managed(u8).init(allocator);
-            _ = &out;
-            errdefer {
-            _ = out.deinit();
-            }
-            _ = try out.appendSlice(text);
-            return DiagnosticArg{ .bytes = out };
-    }
-
-pub fn __cp_deinit(self: *DiagnosticArg) void {
-        if (self.__cp_dropped) return;
-        self.__cp_dropped = true;
-            _ = self.bytes.deinit();
-    }
-};
-
 pub const Diagnostic = struct {
     code: DiagnosticCode,
     span: ?Span,
@@ -612,9 +520,7 @@ pub fn init(allocator: std.mem.Allocator, code: DiagnosticCode, span: ?Span, arg
                 _ = &arg;
                 var owned = try DiagnosticArg.from_slice(allocator, arg);
                 _ = &owned;
-                var __owned_moved = false; _ = &__owned_moved;
-                defer if (!__owned_moved) { __owned_moved = true; const __T = @TypeOf(owned); if (@typeInfo(__T) == .optional) { if (owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = owned; _drop_val.__cp_deinit(); } };
-                _ = try list.append((blk_mv_2: { __owned_moved = true; break :blk_mv_2 (blk: { __owned_moved = true; break :blk owned; }); }));
+                _ = try list.append(owned);
             }
             return Diagnostic{ .code = code, .span = span, .arguments = list };
     }
@@ -631,9 +537,7 @@ pub fn clone(self: Diagnostic, allocator: std.mem.Allocator) !Diagnostic {
                 _ = &arg;
                 var a = try DiagnosticArg.from_slice(allocator, arg.bytes.items);
                 _ = &a;
-                var __a_moved = false; _ = &__a_moved;
-                defer if (!__a_moved) { __a_moved = true; const __T = @TypeOf(a); if (@typeInfo(__T) == .optional) { if (a) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { a.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = a; _drop_val.__cp_deinit(); } };
-                _ = try out.arguments.append((blk_mv_4: { __a_moved = true; break :blk_mv_4 (blk: { __a_moved = true; break :blk a; }); }));
+                _ = try out.arguments.append(a);
             }
             __out_moved = true;
             return out;
@@ -662,7 +566,7 @@ pub fn init(allocator: std.mem.Allocator) Diagnostics {
 pub fn add(self: *Diagnostics, diag: Diagnostic) !void {
         var __diag_moved = false; _ = &__diag_moved;
         defer if (!__diag_moved) { __diag_moved = true; const __T = @TypeOf(diag); if (@typeInfo(__T) == .optional) { if (diag) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { diag.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = diag; _drop_val.__cp_deinit(); } };
-            _ = try self.items.append((blk_mv_6: { __diag_moved = true; break :blk_mv_6 (blk: { __diag_moved = true; break :blk diag; }); }));
+            _ = try self.items.append((blk_mv_4: { __diag_moved = true; break :blk_mv_4 (blk: { __diag_moved = true; break :blk diag; }); }));
     }
 
 pub fn render(allocator: std.mem.Allocator, diag: *const Diagnostic) !std.array_list.Managed(u8) {
@@ -689,28 +593,6 @@ pub fn __cp_deinit(self: *Diagnostics) void {
                 _ = (d.*).__cp_deinit();
             }
             _ = self.items.deinit();
-    }
-};
-
-pub const StepClock = struct {
-    stage: Stage,
-    steps_recorded: u32,
-
-pub fn init(stage: Stage) StepClock {
-            return StepClock{ .stage = stage, .steps_recorded = 0 };
-    }
-
-pub fn end(self: *StepClock, label: []const u8) void {
-            _ = &label;
-            self.steps_recorded = (self.steps_recorded + 1);
-    }
-};
-
-pub const AtomTable = struct {
-    entries: []const []const u8,
-
-pub fn bytes(self: *const AtomTable, atom: Atom) []const u8 {
-            return (if ((atom < self.entries.len)) self.entries[@as(usize, @intCast(atom))] else "");
     }
 };
 
@@ -1041,12 +923,6 @@ pub fn find_by_path(self: ProgramFiles, path: []const u8) ?FileId {
     }
 };
 
-pub const ModulePaths = struct {
-    display_path: []const u8,
-    public_path: []const u8,
-    diagnostic_path: []const u8,
-};
-
 pub const FileMetaSource = struct {
     paths: ModulePaths,
     loader: Loader,
@@ -1075,7 +951,7 @@ pub fn byte_count(self: Sources, file: FileId) usize {
             return (if ((file < self.per_file.len)) self.per_file[@as(usize, @intCast(file))].byte_count else 0);
     }
 
-pub fn module_paths(self: *const Sources, file: FileId) ModulePaths {
+pub fn module_paths(self: Sources, file: FileId) ModulePaths {
             if ((file < self.per_file.len)) {
                 return self.per_file[@as(usize, @intCast(file))].paths;
             }
@@ -1341,7 +1217,7 @@ pub fn warn_if_not_embedded(self: *SourceProvider, path: []const u8, warning: st
         var __warning_moved = false; _ = &__warning_moved;
         defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
             _ = &path;
-            _ = try self.deferred_warnings.append((blk_mv_23: { __warning_moved = true; break :blk_mv_23 warning; }));
+            _ = try self.deferred_warnings.append((blk_mv_21: { __warning_moved = true; break :blk_mv_21 warning; }));
     }
 
 pub fn __cp_deinit(self: *SourceProvider) void {
@@ -1764,7 +1640,7 @@ pub fn add(self: *NamedFiles, file: FileId, operand: ExprId, path: []const u8) !
             _ = &entry;
             var __entry_moved = false; _ = &__entry_moved;
             defer if (!__entry_moved) { __entry_moved = true; const __T = @TypeOf(entry); if (@typeInfo(__T) == .optional) { if (entry) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { entry.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = entry; _drop_val.__cp_deinit(); } };
-            _ = try self.found.append((blk_mv_39: { __entry_moved = true; break :blk_mv_39 (blk: { __entry_moved = true; break :blk entry; }); }));
+            _ = try self.found.append((blk_mv_37: { __entry_moved = true; break :blk_mv_37 (blk: { __entry_moved = true; break :blk entry; }); }));
     }
 
 pub fn describe(self: *NamedFiles, allocator: std.mem.Allocator, diagnostics: *Diagnostics, view: *const ProgramView, project_root: []const u8, provider: *const SourceProvider, noted: *std.AutoHashMap(u64, void)) !void {
@@ -1803,7 +1679,7 @@ pub fn describe(self: *NamedFiles, allocator: std.mem.Allocator, diagnostics: *D
                     _ = &note;
                     var __note_moved = false; _ = &__note_moved;
                     defer if (!__note_moved) { __note_moved = true; const __T = @TypeOf(note); if (@typeInfo(__T) == .optional) { if (note) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { note.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = note; _drop_val.__cp_deinit(); } };
-                    _ = try diagnostics.add((blk_mv_40: { __note_moved = true; break :blk_mv_40 (blk: { __note_moved = true; break :blk note; }); }));
+                    _ = try diagnostics.add((blk_mv_38: { __note_moved = true; break :blk_mv_38 (blk: { __note_moved = true; break :blk note; }); }));
                 }
                 i = j;
             }
@@ -2092,7 +1968,7 @@ pub fn say_why_forms_under_written_types_are_refused(self: *Build, files: *const
                             _ = &diag;
                             var __diag_moved = false; _ = &__diag_moved;
                             defer if (!__diag_moved) { __diag_moved = true; const __T = @TypeOf(diag); if (@typeInfo(__T) == .optional) { if (diag) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { diag.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = diag; _drop_val.__cp_deinit(); } };
-                            _ = try self.diagnostics.add((blk_mv_45: { __diag_moved = true; break :blk_mv_45 (blk: { __diag_moved = true; break :blk diag; }); }));
+                            _ = try self.diagnostics.add((blk_mv_43: { __diag_moved = true; break :blk_mv_43 (blk: { __diag_moved = true; break :blk diag; }); }));
                         }
                     }
                 }
@@ -2114,7 +1990,7 @@ pub fn describe_guesses(self: *Build, view: *const ProgramView, graph: *const Mo
                         _ = &warning;
                         var __warning_moved = false; _ = &__warning_moved;
                         defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
-                        _ = try self.diagnostics.add((blk_mv_48: { __warning_moved = true; break :blk_mv_48 (blk: { __warning_moved = true; break :blk warning; }); }));
+                        _ = try self.diagnostics.add((blk_mv_46: { __warning_moved = true; break :blk_mv_46 (blk: { __warning_moved = true; break :blk warning; }); }));
                         break;
                     }
                 }
@@ -2233,7 +2109,7 @@ pub fn bind_project(self: *Build, project: ProjectId, view: *const ProgramView, 
                     _ = &diag;
                     var __diag_moved = false; _ = &__diag_moved;
                     defer if (!__diag_moved) { __diag_moved = true; const __T = @TypeOf(diag); if (@typeInfo(__T) == .optional) { if (diag) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { diag.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = diag; _drop_val.__cp_deinit(); } };
-                    _ = try self.diagnostics.add((blk_mv_54: { __diag_moved = true; break :blk_mv_54 (blk: { __diag_moved = true; break :blk diag; }); }));
+                    _ = try self.diagnostics.add((blk_mv_52: { __diag_moved = true; break :blk_mv_52 (blk: { __diag_moved = true; break :blk diag; }); }));
                 }
             }
             _ = steps.end("failures of modules, errors of folding");
@@ -2260,7 +2136,7 @@ pub fn bind_project(self: *Build, project: ProjectId, view: *const ProgramView, 
                         _ = &warning;
                         var __warning_moved = false; _ = &__warning_moved;
                         defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
-                        _ = try self.diagnostics.add((blk_mv_57: { __warning_moved = true; break :blk_mv_57 (blk: { __warning_moved = true; break :blk warning; }); }));
+                        _ = try self.diagnostics.add((blk_mv_55: { __warning_moved = true; break :blk_mv_55 (blk: { __warning_moved = true; break :blk warning; }); }));
                     }
                 }
                 if (((!runs_tests) and (!self.options.runs_in_place))) {
@@ -2274,7 +2150,7 @@ pub fn bind_project(self: *Build, project: ProjectId, view: *const ProgramView, 
                         _ = &warning;
                         var __warning_moved = false; _ = &__warning_moved;
                         defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
-                        _ = try self.diagnostics.add((blk_mv_59: { __warning_moved = true; break :blk_mv_59 (blk: { __warning_moved = true; break :blk warning; }); }));
+                        _ = try self.diagnostics.add((blk_mv_57: { __warning_moved = true; break :blk_mv_57 (blk: { __warning_moved = true; break :blk warning; }); }));
                     }
                     for (cp_iter_slice(reached.stores_into_module_cache)) |pair| {
                         _ = &pair;
@@ -2286,7 +2162,7 @@ pub fn bind_project(self: *Build, project: ProjectId, view: *const ProgramView, 
                         _ = &warning;
                         var __warning_moved = false; _ = &__warning_moved;
                         defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
-                        _ = try self.diagnostics.add((blk_mv_61: { __warning_moved = true; break :blk_mv_61 (blk: { __warning_moved = true; break :blk warning; }); }));
+                        _ = try self.diagnostics.add((blk_mv_59: { __warning_moved = true; break :blk_mv_59 (blk: { __warning_moved = true; break :blk warning; }); }));
                     }
                     const linked = LinkedProject{ .files = view.files, .graph = graph, .platform = self.platform, .may_replace_evaluators = can_load_code_at_run_time };
                     for (cp_iter_slice(reached.places_that_hand_module_cache_on)) |pair| {
@@ -2299,7 +2175,7 @@ pub fn bind_project(self: *Build, project: ProjectId, view: *const ProgramView, 
                         _ = &warning;
                         var __warning_moved = false; _ = &__warning_moved;
                         defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
-                        _ = try self.diagnostics.add((blk_mv_63: { __warning_moved = true; break :blk_mv_63 (blk: { __warning_moved = true; break :blk warning; }); }));
+                        _ = try self.diagnostics.add((blk_mv_61: { __warning_moved = true; break :blk_mv_61 (blk: { __warning_moved = true; break :blk warning; }); }));
                     }
                 }
                 _ = try warn_where_modules_are_reset((&self.diagnostics), view, left_out);
@@ -2391,26 +2267,38 @@ pub fn __cp_deinit(self: *Build) void {
     }
 };
 
-pub const FileId = u32;
-pub const ExprId = u32;
-pub const StmtId = u32;
-pub const FnId = u32;
-pub const SymbolId = u32;
-pub const Atom = u32;
-pub const CallId = u32;
-pub const VarDeclId = u32;
+pub const FileId = stage_types.FileId;
+pub const ExprId = stage_types.ExprId;
+pub const StmtId = stage_types.StmtId;
+pub const FnId = stage_types.FnId;
+pub const SymbolId = stage_types.SymbolId;
+pub const Atom = stage_types.Atom;
+pub const CallId = stage_types.CallId;
+pub const VarDeclId = stage_types.VarDeclId;
 pub const CaseId = u32;
 pub const PropId = u32;
 pub const ParamId = u32;
 pub const SyntheticId = u32;
-pub const BuiltinId = u16;
-pub const NO_FILE: FileId = std.math.maxInt(u32);
-pub const EXPLAIN_TEXT: u8 = cp_shl(1, 0);
-pub const EXPLAIN_JSON: u8 = cp_shl(1, 1);
+pub const BuiltinId = stage_types.BuiltinId;
+pub const NO_FILE: FileId = stage_types.NO_FILE;
+pub const EXPLAIN_TEXT: u8 = stage_types.EXPLAIN_TEXT;
+pub const EXPLAIN_JSON: u8 = stage_types.EXPLAIN_JSON;
 pub const FN_FLAG_USES_ARGUMENTS: u32 = cp_shl(1, 0);
 pub const PARAM_FLAG_REST: u32 = cp_shl(1, 0);
-pub const BUILTIN_RESETS_MODULES: BuiltinId = 300;
+pub const BUILTIN_RESETS_MODULES: BuiltinId = (if (@typeInfo(BuiltinId) == .@"enum" and (@typeInfo(@TypeOf(300)) == .int or @typeInfo(@TypeOf(300)) == .comptime_int)) @as(BuiltinId, @enumFromInt(300)) else @as(BuiltinId, 300));
 pub const JSON_PARSE_ERROR_FOR_BLANK_TEXT: []const u8 = "JSON Parse error: Unexpected EOF";
+pub const Stage = stage_types.Stage;
+pub const ProjectId = stage_types.ProjectId;
+pub const Platform = stage_types.Platform;
+pub const ModuleKind = stage_types.ModuleKind;
+pub const Shape = stage_types.Shape;
+pub const CommonJsVariable = stage_types.CommonJsVariable;
+pub const FunctionRef = stage_types.FunctionRef;
+pub const FileExprPair = stage_types.FileExprPair;
+pub const DiagnosticArg = stage_types.DiagnosticArg;
+pub const StepClock = stage_types.StepClock;
+pub const AtomTable = stage_types.AtomTable;
+pub const ModulePaths = stage_types.ModulePaths;
 
 pub fn range_of_node(hir: Hir, node: NodeData) SpanRange {
         return (switch (node) {
@@ -2571,7 +2459,7 @@ else => {
         if ((key_opt == null)) {
             return false;
         }
-        var path_atom: Atom = 0;
+        var path_atom: Atom = (if (comptime @typeInfo(Atom) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(Atom, @enumFromInt(0)) else @as(Atom, 0));
         _ = &path_atom;
         switch (key_opt.?) {
 .Name => |text| {
@@ -2913,7 +2801,7 @@ pub fn warn_where_modules_are_reset(diagnostics: *Diagnostics, view: *const Prog
                         _ = &diag;
                         var __diag_moved = false; _ = &__diag_moved;
                         defer if (!__diag_moved) { __diag_moved = true; const __T = @TypeOf(diag); if (@typeInfo(__T) == .optional) { if (diag) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { diag.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = diag; _drop_val.__cp_deinit(); } };
-                        _ = try diagnostics.add((blk_mv_85: { __diag_moved = true; break :blk_mv_85 (blk: { __diag_moved = true; break :blk diag; }); }));
+                        _ = try diagnostics.add((blk_mv_83: { __diag_moved = true; break :blk_mv_83 (blk: { __diag_moved = true; break :blk diag; }); }));
                     }
                 }
             }
@@ -3029,7 +2917,7 @@ else => continue,
                 _ = &note;
                 var __note_moved = false; _ = &__note_moved;
                 defer if (!__note_moved) { __note_moved = true; const __T = @TypeOf(note); if (@typeInfo(__T) == .optional) { if (note) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { note.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = note; _drop_val.__cp_deinit(); } };
-                _ = try diagnostics.add((blk_mv_88: { __note_moved = true; break :blk_mv_88 (blk: { __note_moved = true; break :blk note; }); }));
+                _ = try diagnostics.add((blk_mv_86: { __note_moved = true; break :blk_mv_86 (blk: { __note_moved = true; break :blk note; }); }));
             }
         }
         return has_found_data;
@@ -3503,7 +3391,7 @@ pub fn find_adjacent_web_assembly(allocator: std.mem.Allocator, files: *const Pr
                     _ = &entry;
                     var __entry_moved = false; _ = &__entry_moved;
                     defer if (!__entry_moved) { __entry_moved = true; const __T = @TypeOf(entry); if (@typeInfo(__T) == .optional) { if (entry) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { entry.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = entry; _drop_val.__cp_deinit(); } };
-                    _ = try found.append((blk_mv_114: { __entry_moved = true; break :blk_mv_114 (blk: { __entry_moved = true; break :blk entry; }); }));
+                    _ = try found.append((blk_mv_112: { __entry_moved = true; break :blk_mv_112 (blk: { __entry_moved = true; break :blk entry; }); }));
                 }
             }
         }
@@ -4409,7 +4297,7 @@ pub fn warn_about_kept_paths(allocator: std.mem.Allocator, diagnostics: *Diagnos
             _ = &warning;
             var __warning_moved = false; _ = &__warning_moved;
             defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
-            _ = try diagnostics.add((blk_mv_154: { __warning_moved = true; break :blk_mv_154 (blk: { __warning_moved = true; break :blk warning; }); }));
+            _ = try diagnostics.add((blk_mv_152: { __warning_moved = true; break :blk_mv_152 (blk: { __warning_moved = true; break :blk warning; }); }));
         }
 }
 
@@ -4670,14 +4558,14 @@ pub fn warn_about_unembedded_reads(allocator: std.mem.Allocator, diagnostics: *D
                         _ = &note;
                         var __note_moved = false; _ = &__note_moved;
                         defer if (!__note_moved) { __note_moved = true; const __T = @TypeOf(note); if (@typeInfo(__T) == .optional) { if (note) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { note.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = note; _drop_val.__cp_deinit(); } };
-                        _ = try diagnostics.add((blk_mv_171: { __note_moved = true; break :blk_mv_171 (blk: { __note_moved = true; break :blk note; }); }));
+                        _ = try diagnostics.add((blk_mv_169: { __note_moved = true; break :blk_mv_169 (blk: { __note_moved = true; break :blk note; }); }));
                     } else {
                         const args: [1][]const u8 = [1][]const u8{ name };
                         var note = try Diagnostic.init(diagnostics.items.allocator, .FileEmbeddedImplicitly, span, args[0..]);
                         _ = &note;
                         var __note_moved = false; _ = &__note_moved;
                         defer if (!__note_moved) { __note_moved = true; const __T = @TypeOf(note); if (@typeInfo(__T) == .optional) { if (note) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { note.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = note; _drop_val.__cp_deinit(); } };
-                        _ = try diagnostics.add((blk_mv_172: { __note_moved = true; break :blk_mv_172 (blk: { __note_moved = true; break :blk note; }); }));
+                        _ = try diagnostics.add((blk_mv_170: { __note_moved = true; break :blk_mv_170 (blk: { __note_moved = true; break :blk note; }); }));
                     }
                     _ = try noted.put(hash_bytes(path), {});
                     continue;
@@ -4696,7 +4584,7 @@ pub fn warn_about_unembedded_reads(allocator: std.mem.Allocator, diagnostics: *D
                         _ = &diag;
                         var __diag_moved = false; _ = &__diag_moved;
                         defer if (!__diag_moved) { __diag_moved = true; const __T = @TypeOf(diag); if (@typeInfo(__T) == .optional) { if (diag) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { diag.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = diag; _drop_val.__cp_deinit(); } };
-                        _ = try diagnostics.add((blk_mv_173: { __diag_moved = true; break :blk_mv_173 (blk: { __diag_moved = true; break :blk diag; }); }));
+                        _ = try diagnostics.add((blk_mv_171: { __diag_moved = true; break :blk_mv_171 (blk: { __diag_moved = true; break :blk diag; }); }));
                     }
                     continue;
                 }
@@ -4717,7 +4605,7 @@ pub fn warn_about_unembedded_reads(allocator: std.mem.Allocator, diagnostics: *D
                     var __warning_moved = false; _ = &__warning_moved;
                     defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
                     if (is_not_embedded) {
-                        _ = try diagnostics.add((blk_mv_174: { __warning_moved = true; break :blk_mv_174 (blk: { __warning_moved = true; break :blk warning; }); }));
+                        _ = try diagnostics.add((blk_mv_172: { __warning_moved = true; break :blk_mv_172 (blk: { __warning_moved = true; break :blk warning; }); }));
                     } else {
                         var rendered = try Diagnostics.render(allocator, (&warning));
                         _ = &rendered;
@@ -4730,7 +4618,7 @@ pub fn warn_about_unembedded_reads(allocator: std.mem.Allocator, diagnostics: *D
                     var __warning_moved = false; _ = &__warning_moved;
                     defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
                     if (is_not_embedded) {
-                        _ = try diagnostics.add((blk_mv_175: { __warning_moved = true; break :blk_mv_175 (blk: { __warning_moved = true; break :blk warning; }); }));
+                        _ = try diagnostics.add((blk_mv_173: { __warning_moved = true; break :blk_mv_173 (blk: { __warning_moved = true; break :blk warning; }); }));
                     } else {
                         var rendered = try Diagnostics.render(allocator, (&warning));
                         _ = &rendered;
@@ -4800,7 +4688,7 @@ pub fn warn_about_unembedded_reads(allocator: std.mem.Allocator, diagnostics: *D
                     _ = &warning;
                     var __warning_moved = false; _ = &__warning_moved;
                     defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
-                    _ = try diagnostics.add((blk_mv_182: { __warning_moved = true; break :blk_mv_182 (blk: { __warning_moved = true; break :blk warning; }); }));
+                    _ = try diagnostics.add((blk_mv_180: { __warning_moved = true; break :blk_mv_180 (blk: { __warning_moved = true; break :blk warning; }); }));
                 }
             }
             const analysis = files.analysis(file);
@@ -4835,7 +4723,7 @@ pub fn warn_about_unembedded_reads(allocator: std.mem.Allocator, diagnostics: *D
                         _ = &warning;
                         var __warning_moved = false; _ = &__warning_moved;
                         defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
-                        _ = try diagnostics.add((blk_mv_184: { __warning_moved = true; break :blk_mv_184 (blk: { __warning_moved = true; break :blk warning; }); }));
+                        _ = try diagnostics.add((blk_mv_182: { __warning_moved = true; break :blk_mv_182 (blk: { __warning_moved = true; break :blk warning; }); }));
                     }
                 } else {
                     if (((!pattern.matches_every_file()) or lists_own_folder(files, file, reads.items))) {
@@ -4859,7 +4747,7 @@ pub fn warn_about_unembedded_reads(allocator: std.mem.Allocator, diagnostics: *D
                             _ = &warning;
                             var __warning_moved = false; _ = &__warning_moved;
                             defer if (!__warning_moved) { __warning_moved = true; const __T = @TypeOf(warning); if (@typeInfo(__T) == .optional) { if (warning) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warning.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warning; _drop_val.__cp_deinit(); } };
-                            _ = try diagnostics.add((blk_mv_187: { __warning_moved = true; break :blk_mv_187 (blk: { __warning_moved = true; break :blk warning; }); }));
+                            _ = try diagnostics.add((blk_mv_185: { __warning_moved = true; break :blk_mv_185 (blk: { __warning_moved = true; break :blk warning; }); }));
                         }
                     }
                 }

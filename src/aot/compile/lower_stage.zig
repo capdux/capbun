@@ -33,6 +33,7 @@ fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -109,24 +110,7 @@ fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime
 }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
-pub const ProjectId = enum {
-    Application,
-    Runtime,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const Stage = enum {
-    Check,
-    Lower,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
+pub const stage_types = @import("./stage_types.zig");
 pub const StatisticId = enum {
     DependencyFilesNotVerified,
     FunctionsLowered,
@@ -196,30 +180,9 @@ pub const Effect = enum {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
-pub const DependencyTypeErrors = enum {
-    NotChecked,
-    Listed,
-    Counted,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
 pub const ReactCompilerMode = enum {
     Disabled,
     Enabled,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const ModuleKind = enum {
-    EsModule,
-    CommonJs,
-    Data,
-    Other,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -240,16 +203,6 @@ pub const FunctionRole = enum {
     Normal,
     Signature,
     Entry,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
-pub const CodeLoadedAtRunTime = enum {
-    None,
-    Announced,
-    ByUnknownNamesAlone,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -287,18 +240,6 @@ pub const ScriptKind = enum {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
-pub const CommonJsVariable = enum {
-    Module,
-    Exports,
-    Require,
-    Filename,
-    Dirname,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-};
-
 pub const Binding = union(enum) {
     Symbol: SymbolId,
     CommonJs: CommonJsVariable,
@@ -323,16 +264,6 @@ pub const IncompleteBecause = union(enum) {
 pub const Incomplete = struct {
     path: []const u8,
     because: IncompleteBecause,
-};
-
-pub const FunctionRef = struct {
-    file: FileId,
-    function: FnId,
-};
-
-pub const ProgramFile = struct {
-    project: ProjectId,
-    file: FileId,
 };
 
 pub const KnownHelpersLowered = struct {
@@ -1837,17 +1768,25 @@ pub const TEXT_BYTES_OF_ONE_PASS: u64 = cp_shl(256, 20);
 pub const REPEATED_NAME_CODES: [4]u32 = .{ 1117, 1118, 2300, 2717 };
 pub const BYTES_OF_LARGE_FILE: usize = cp_shl(256, 10);
 pub const SOURCE_BYTES_PER_THREAD: usize = cp_shl(256, 10);
-pub const NO_FILE: FileId = std.math.maxInt(u32);
-pub const NO_SYMBOL: SymbolId = std.math.maxInt(u32);
-pub const FileId = u32;
-pub const SymbolId = u32;
-pub const ExprId = u32;
-pub const FnId = u32;
-pub const Atom = u32;
-pub const BuiltinId = u16;
-pub const VarDeclId = u32;
-pub const KNOWN_MISSING: Atom = 1;
-pub const BUILTIN_NODE_MODULE_RESOLVE_FILENAME: BuiltinId = 42;
+pub const NO_FILE: FileId = stage_types.NO_FILE;
+pub const NO_SYMBOL: SymbolId = stage_types.NO_SYMBOL;
+pub const FileId = stage_types.FileId;
+pub const SymbolId = stage_types.SymbolId;
+pub const ExprId = stage_types.ExprId;
+pub const FnId = stage_types.FnId;
+pub const Atom = stage_types.Atom;
+pub const BuiltinId = stage_types.BuiltinId;
+pub const VarDeclId = stage_types.VarDeclId;
+pub const KNOWN_MISSING: Atom = (if (@typeInfo(Atom) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(Atom, @enumFromInt(1)) else @as(Atom, 1));
+pub const BUILTIN_NODE_MODULE_RESOLVE_FILENAME: BuiltinId = (if (@typeInfo(BuiltinId) == .@"enum" and (@typeInfo(@TypeOf(42)) == .int or @typeInfo(@TypeOf(42)) == .comptime_int)) @as(BuiltinId, @enumFromInt(42)) else @as(BuiltinId, 42));
+pub const ProjectId = stage_types.ProjectId;
+pub const Stage = stage_types.Stage;
+pub const DependencyTypeErrors = stage_types.DependencyTypeErrors;
+pub const ModuleKind = stage_types.ModuleKind;
+pub const CodeLoadedAtRunTime = stage_types.CodeLoadedAtRunTime;
+pub const CommonJsVariable = stage_types.CommonJsVariable;
+pub const FunctionRef = stage_types.FunctionRef;
+pub const ProgramFile = stage_types.ProgramFile;
 
 pub fn reads_source_paths(ctx: *const ProjectContext) bool {
         for (cp_iter_slice(ctx.compiled_files)) |file| {

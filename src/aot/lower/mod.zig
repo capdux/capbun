@@ -124,6 +124,16 @@ pub const template = @import("./template.zig");
 pub const types_mod = @import("./types.zig");
 pub const typescript = @import("./typescript.zig");
 pub const yield_star = @import("./yield_star.zig");
+pub const call = @import("./call.zig");
+pub const condition = @import("./condition.zig");
+pub const context = @import("./context.zig");
+pub const counted_places = @import("./counted_places.zig");
+pub const definitions_of_getters = @import("./definitions_of_getters.zig");
+pub const expression = @import("./expression.zig");
+pub const fragment = @import("./fragment.zig");
+pub const known_call = @import("./known_call.zig");
+pub const parts = @import("./parts.zig");
+pub const quoted_source = @import("./quoted_source.zig");
 pub const ir_gen = @import("../ir/generated.zig");
 pub const ir_ids = @import("../ir/ids.zig");
 pub const ir_keys = @import("../ir/keys.zig");
@@ -161,8 +171,8 @@ pub const LoweredFile = struct {
     written_function_names: std.array_list.Managed(u8),
     __cp_dropped: bool = false,
 
-pub fn init(allocator: std.mem.Allocator, fragment: ?*anyopaque, diagnostics: DiagnosticBuffer, queries: QueryStatistics, known_helpers: KnownHelpersLowered, function_sources_reparsed: u64) LoweredFile {
-            return LoweredFile{ .fragment = fragment, .diagnostics = diagnostics, .queries = queries, .known_helpers = known_helpers, .function_sources_reparsed = function_sources_reparsed, .written_function_names = std.array_list.Managed(u8).init(allocator) };
+pub fn init(allocator: std.mem.Allocator, _p_fragment: ?*anyopaque, diagnostics: DiagnosticBuffer, queries: QueryStatistics, known_helpers: KnownHelpersLowered, function_sources_reparsed: u64) LoweredFile {
+            return LoweredFile{ .fragment = _p_fragment, .diagnostics = diagnostics, .queries = queries, .known_helpers = known_helpers, .function_sources_reparsed = function_sources_reparsed, .written_function_names = std.array_list.Managed(u8).init(allocator) };
     }
 
 pub fn __cp_deinit(self: *LoweredFile) void {
@@ -200,7 +210,7 @@ pub const FileId = u32;
 pub const FnId = u32;
 pub const CheckerTypeId = u32;
 
-pub fn lower_file(allocator: std.mem.Allocator, inputs: anytype, checker: anytype, file: FileId, parts: anytype, parts_mod: anytype, file_lowering_mod: anytype) ?LoweredFile {
+pub fn lower_file(allocator: std.mem.Allocator, inputs: anytype, checker: anytype, file: FileId, _p_parts: anytype, parts_mod: anytype, file_lowering_mod: anytype) ?LoweredFile {
         var task_state = tables.take_task_state(allocator, checker);
         _ = &task_state;
         const query_inputs = inputs.query_inputs();
@@ -215,7 +225,7 @@ pub fn lower_file(allocator: std.mem.Allocator, inputs: anytype, checker: anytyp
             }
             var handled = false;
             _ = &handled;
-            if (parts) |parts_val| {
+            if (_p_parts) |parts_val| {
                 _ = &parts_val;
                 if (lower_in_parts(inputs, queries, file, (&task_state), parts_val, parts_mod, file_lowering_mod)) |in_parts| {
                     _ = &in_parts;

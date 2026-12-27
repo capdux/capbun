@@ -187,11 +187,8 @@ pub const Request = struct {
 pub fn __cp_deinit(self: *Request) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
-            if (self.name) |buf| {
-                _ = &buf;
-                var owned = buf;
-                _ = &owned;
-                _ = owned.deinit();
+            if ((self.name != null)) {
+                _ = self.name.?.deinit();
             }
     }
 };

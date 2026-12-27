@@ -89,9 +89,8 @@ pub struct Request {
     declaration: Declaration,
 
     ~init() {
-        if (buf := _.name) {
-            let owned = move buf;
-            owned.deinit();
+        if (_.name != null) {
+            _.name.?.deinit();
         }
     }
 }

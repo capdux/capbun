@@ -12,47 +12,49 @@ pub const DEFAULT_THREAD_STACK_SIZE: usize = 8 * 1024 * 1024;
 /// Virtual root prefix for runtime library sources.
 pub const VIRTUAL_ROOT: []const u8 = "/$bun/";
 
-pub const FileId = u32;
-pub const ExprId = u32;
-pub const StmtId = u32;
-pub const CallId = u32;
-pub const SymbolId = u32;
-pub const Atom = u32;
-pub const BuiltinId = u16;
-pub const NO_FILE: FileId = std.math.maxInt(u32);
-pub const KNOWN_TYPE_ATOM: Atom = 1;
+import stage_types from "./stage_types.cp";
 
-pub const EXPLAIN_TEXT: u8 = 1 << 0;
-pub const EXPLAIN_JSON: u8 = 1 << 1;
+pub const FileId = stage_types.FileId;
+pub const ExprId = stage_types.ExprId;
+pub const StmtId = stage_types.StmtId;
+pub const CallId = stage_types.CallId;
+pub const SymbolId = stage_types.SymbolId;
+pub const Atom = stage_types.Atom;
+pub const BuiltinId = stage_types.BuiltinId;
+pub const NO_FILE: FileId = stage_types.NO_FILE;
+pub const KNOWN_TYPE_ATOM: Atom = @as(Atom, 1);
 
-pub const BUILTIN_NODE_MODULE: BuiltinId = 100;
-pub const BUILTIN_NODE_MODULE_CREATE_REQUIRE: BuiltinId = 101;
-pub const BUILTIN_MODULE_REQUIRE_EXTENSIONS: BuiltinId = 102;
-pub const BUILTIN_MODULE_REQUIRE_PROTOTYPE_EXTENSIONS: BuiltinId = 103;
-pub const BUILTIN_NODE_MODULE_EXTENSIONS: BuiltinId = 104;
-pub const BUILTIN_NODE_MODULE_LOAD: BuiltinId = 105;
-pub const BUILTIN_NODE_MODULE_RESOLVE_FILENAME: BuiltinId = 106;
-pub const BUILTIN_BUN_RESOLVE_SYNC: BuiltinId = 200;
-pub const BUILTIN_BUN_RESOLVE: BuiltinId = 201;
+pub const EXPLAIN_TEXT: u8 = stage_types.EXPLAIN_TEXT;
+pub const EXPLAIN_JSON: u8 = stage_types.EXPLAIN_JSON;
+
+pub const BUILTIN_NODE_MODULE: BuiltinId = @as(BuiltinId, 100);
+pub const BUILTIN_NODE_MODULE_CREATE_REQUIRE: BuiltinId = @as(BuiltinId, 101);
+pub const BUILTIN_MODULE_REQUIRE_EXTENSIONS: BuiltinId = @as(BuiltinId, 102);
+pub const BUILTIN_MODULE_REQUIRE_PROTOTYPE_EXTENSIONS: BuiltinId = @as(BuiltinId, 103);
+pub const BUILTIN_NODE_MODULE_EXTENSIONS: BuiltinId = @as(BuiltinId, 104);
+pub const BUILTIN_NODE_MODULE_LOAD: BuiltinId = @as(BuiltinId, 105);
+pub const BUILTIN_NODE_MODULE_RESOLVE_FILENAME: BuiltinId = @as(BuiltinId, 106);
+pub const BUILTIN_BUN_RESOLVE_SYNC: BuiltinId = @as(BuiltinId, 200);
+pub const BUILTIN_BUN_RESOLVE: BuiltinId = @as(BuiltinId, 201);
 
 pub const RUNTIME_MODULE_BUN_TEST: u32 = 1;
 pub const RUNTIME_MODULE_NODE_PATH: u32 = 2;
 
 pub enum AssetReads { FinishedByLoad, FinishedLater, }
 
-pub enum Stage { Load, BindModules, Check, Lower, LinkAndEmit, }
+pub const Stage = stage_types.Stage;
 
-pub enum ProjectId { Application, Runtime, }
+pub const ProjectId = stage_types.ProjectId;
 
-pub enum CodeLoadedAtRunTime { None, Announced, ByUnknownNamesAlone, }
+pub const CodeLoadedAtRunTime = stage_types.CodeLoadedAtRunTime;
 
 pub enum CodeOfWorkers { NoneNamed, Compiled, Unseen, }
 
-pub enum DependencyTypeErrors { NotChecked, Listed, Counted, }
+pub const DependencyTypeErrors = stage_types.DependencyTypeErrors;
 
 pub enum FileOrigin { TestedSource, NoFile, Runtime, }
 
-pub enum Platform { Linux, MacOs, Windows, }
+pub const Platform = stage_types.Platform;
 
 pub enum WorkerConstructorUse { None, Named, HandedOn, }
 
@@ -77,7 +79,7 @@ pub enum DiagnosticCode {
     InternalError,
 }
 
-pub enum CommonJsVariable { Dirname, Filename, Module, Exports, Require, }
+pub const CommonJsVariable = stage_types.CommonJsVariable;
 
 pub union(enum) Binding { Symbol: SymbolId, CommonJs: CommonJsVariable, Free, Other, }
 
@@ -149,16 +151,7 @@ pub struct Span {
     }
 }
 
-pub struct DiagnosticArg {
-    bytes: std.array_list.Managed(u8),
-    static fn from_slice(allocator: std.mem.Allocator, text: []const u8): DiagnosticArg! {
-        let out = std.array_list.Managed(u8).init(allocator);
-        errdefer out.deinit();
-        out.appendSlice(text)?;
-        return DiagnosticArg{ bytes: out };
-    }
-    ~init() { _.bytes.deinit(); }
-}
+pub const DiagnosticArg = stage_types.DiagnosticArg;
 
 pub struct Diagnostic {
     code: DiagnosticCode, span: Span?, arguments: std.array_list.Managed(DiagnosticArg),
@@ -305,19 +298,12 @@ pub struct Diagnostics {
     ~init() {
         for (*d of _.items.items) d.~init();
         _.items.deinit();
-        for (*e of _.internal_errors.items) e.~init();
+        for (*ie of _.internal_errors.items) ie.~init();
         _.internal_errors.deinit();
     }
 }
 
-pub struct StepClock {
-    stage: Stage, steps_recorded: u32,
-    static fn init(stage: Stage): StepClock { return StepClock{ stage: stage, steps_recorded: 0 }; }
-    fn end(*_, label: []const u8) {
-        * = label;
-        _.steps_recorded += 1;
-    }
-}
+pub const StepClock = stage_types.StepClock;
 
 pub struct BuildClock {
     current: Stage?, started_count: u32,
@@ -328,13 +314,7 @@ pub struct BuildClock {
     }
 }
 
-pub struct AtomTable {
-    entries: []const []const u8,
-    fn bytes(atom: Atom): []const u8 {
-        if (atom < _.entries.len) return _.entries[atom];
-        return "";
-    }
-}
+pub const AtomTable = stage_types.AtomTable;
 
 pub struct ImportAttributeEntry { attr_list_id: u32, key: Atom, value: Atom, }
 
@@ -465,7 +445,7 @@ pub struct ProgramFiles {
     }
 }
 
-pub struct ModulePaths { display_path: []const u8, public_path: []const u8, diagnostic_path: []const u8, }
+pub const ModulePaths = stage_types.ModulePaths;
 
 pub struct Sources {
     root_of_executable: ([]const u8)?, levels_above_root_count: usize, per_file: []const ModulePaths,
@@ -604,7 +584,7 @@ pub struct NameLeftOut { leads_to: []const u8, written_in: []const u8, written_a
 
 pub struct NameOfLoad { file: FileId, expr: ExprId, name: []const u8, }
 
-pub struct FileExprPair { file: FileId, expr: ExprId, }
+pub const FileExprPair = stage_types.FileExprPair;
 
 pub struct FoundEntryPoint { is_guess: bool, only_matches_pattern: bool, starts: []const FileExprPair, }
 
@@ -1997,9 +1977,9 @@ pub struct Build {
             found_entry_points: found_entry_points, levels_above_root: null,
         };
     }
-    fn stop_at_internal_error(*_, internal: LoadFault?)! {
-        if (e := internal) {
-            _.diagnostics.add_internal_error(move e)?;
+    fn stop_at_internal_error(*_, move internal: LoadFault?)! {
+        if (internal != null) {
+            _.diagnostics.add_internal_error(internal.?)?;
             return error.LoadStageFailed;
         }
     }

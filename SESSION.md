@@ -2751,3 +2751,7 @@
   2. `src/aot/smoke_wire.cp` 将 `Functions[0].thisType.type` 改为非可选 `TYPE_ANYTHING (13)`，越过 `kind=79` 与 `Vector<TypeID>::at(0xFFFFFFFF)` 溢出崩溃；
   3. `src/aot/engine.cp` 将 `thread_pool` 改为可空 `(*const HostThreadPool)?` 并传 `null`（让 `JSC::AOT::ParallelLoops` 使用真实 `WTF::WorkerPool`），彻底消除同步回调 `syncSchedule` 在 `thread_count=16` 下的 `futex_do_wait` 死锁。
 - **下一步**：进入 AOT Phase 2D — 统一 `src/aot/compile/{load,bind,lower,link}_stage.cp` 4 阶段并补齐 `src/aot/lower/mod.cp` 剩余 10 个根模块，让真实 JS/TS 文件降级出 IR 并逐步解冻 1,837 个 `test/aot/` 测试。
+
+### 2026-12-27 15:33 | Waves 107–108：AOT Phase 2D 阶段共享类型统一 + `lower/mod.cp` 10/10 根模块导出
+- **阶段统一**：新增 `src/aot/compile/stage_types.{cp,zig}`（128L），更新 `{load,bind,lower,link}_stage.{cp,zig}` 统一引用共享类型，修复 `load_stage.cp` 2 处 `E0200`，全部通过 `cpc --lib` + `ast-check` + 0 违例。
+- **Lower 根模块**：验证全部 10/10 根模块（`call`、`condition`、`context`、`counted_places`、`definitions_of_getters`、`expression`、`fragment`、`known_call`、`parts`、`quoted_source`，行数均在 ±20% 内），修复 `context.cp` 与 `parts.cp` 各 1 处 `E0200`，并在 `src/aot/lower/mod.{cp,zig}` 正式 `pub import` 导出（`MOD_OK`）。

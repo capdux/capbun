@@ -4015,3 +4015,8 @@
 ## Wave 106 (2026-12-27) — 🎉 AOT Phase 2C 突破 `image=524288B`（512 KiB, 0 错误）
 - **AOT Wire & Engine**：`src/aot/smoke_wire.{cp,zig}`（补齐 17 个 well-known 类型、`ClassParts[0]`、`this_type.ty=TYPE_ANYTHING`）、`src/aot/engine.{cp,zig}`（`thread_pool` 改可空并传 `null`，移除同步 `syncSchedule`）。
 - **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。
+
+## Waves 107–108 (2026-12-27) — AOT Phase 2D 阶段共享类型统一 + `lower/mod.cp` 10/10 根模块导出
+- **Compile Stages**：新增 `src/aot/compile/stage_types.{cp,zig}`，更新 `src/aot/compile/{load,bind,lower,link}_stage.{cp,zig}`。
+- **Lower Root Modules**：`src/aot/lower/{context,parts,mod}.{cp,zig}`。
+- **文档**：`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`。

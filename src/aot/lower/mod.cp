@@ -39,9 +39,16 @@ pub import types_mod from "./types.cp";
 pub import typescript from "./typescript.cp";
 pub import yield_star from "./yield_star.cp";
 
-// Pending Batch 3 root modules:
-// call, condition, context, counted_places, definitions_of_getters,
-// expression, fragment, known_call, parts, quoted_source
+pub import call from "./call.cp";
+pub import condition from "./condition.cp";
+pub import context from "./context.cp";
+pub import counted_places from "./counted_places.cp";
+pub import definitions_of_getters from "./definitions_of_getters.cp";
+pub import expression from "./expression.cp";
+pub import fragment from "./fragment.cp";
+pub import known_call from "./known_call.cp";
+pub import parts from "./parts.cp";
+pub import quoted_source from "./quoted_source.cp";
 
 import ir_gen from "../ir/generated.cp";
 import ir_ids from "../ir/ids.cp";
