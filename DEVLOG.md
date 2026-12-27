@@ -3189,3 +3189,6 @@
 ## Wave 134 — AOT Batch 8 (Destructuring / Spread / Module Closure Capture / Class Self-Ref)
 - Verified native `AppendElement=21`, `AppendSpread=22`, `AppendHole=23`, `CopyDataProperties=48`, `CopyObject=49` directly from `aot_schema_builtins.rs` & `aot_schema.rs`.
 - `ModuleBinding` (`__bun_aot_m_<name>` slots on `globalThis`) enabled both `let calls = 0` mutation inside methods/functions and `Counter.zero().inc().inc()` self-reference while keeping lexical shadowing and inner-block SSA locals intact. Passed on first try (`EXEC_RC=0`, ASan clean).
+
+## Wave 135 — `test/aot/` Harvest Batch 6 (+17 PASS)
+- Including lightweight `./harness/run` & `./harness/default-timeout` `<6KB` files unlocked an 846-file candidate pool with a **42.5% real PASS yield** (17/40 real PASS, 4/40 0-test, only 4/40 timeouts), pushing `PASS` to `2,074 / 4,833` (42.91%) and `FROZEN_WEBKIT` down to `1,774`.

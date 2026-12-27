@@ -4136,3 +4136,6 @@
 ### Wave 134 — AOT Batch 8 (Destructuring / Spread / Module Closure Capture / Class Self-Ref)
 - `src/aot/emit/wire_records.{cp,zig}`: Added `OPCODE_APPEND_ELEMENT = 21`, `OPCODE_APPEND_SPREAD = 22`, `OPCODE_APPEND_HOLE = 23`, `OPCODE_COPY_DATA_PROPERTIES = 48`, `OPCODE_COPY_OBJECT = 49`.
 - `src/aot/emit/ast_lower.{cp,zig}`: Implemented array & object destructuring (defaults, aliases, nesting, `...rest` via `.slice`/native `CopyObject`), native array & object spread (`AppendSpread`/`CopyDataProperties`), and `ModuleBinding` module-level mutable variable capture & `class` static self-reference. Verified end-to-end on first try: `destruct: 10 20 30,40 1 2 99 3 5 7 / spread: 0,1,2,3,30,40 2 3 4 / class: 2 true 3`, `EXEC_RC=0`.
+
+### Wave 135 — `test/aot/` Harvest Batch 6 (+17 PASS, `PASS = 2,074`)
+- `test/stats.db`: Recorded 17 newly passing standalone `test/aot/` suites (42.5% real PASS yield across 40 `<6KB` suites, unlocking an 846-file lightweight candidate pool).
