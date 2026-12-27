@@ -163,8 +163,13 @@ pub struct MutexUnlockGuard<T> {
                     ];
                     const poll_rc = std.posix.ppoll(&pfds, null, null) catch 0;
                     if (poll_rc > 0 && (pfds[1].revents & std.posix.POLL.IN) != 0) {
-                        let empty_ptrs: [0]UnalignedEventPtr = undefined;
-                        return { result: empty_ptrs[0..0] };
+                        let wake_buf: u64 = 0;
+                        const wake_bytes = std.mem.asBytes(&wake_buf);
+                        * = std.posix.system.read(_.eventfd.cast(), wake_bytes.ptr, wake_bytes.len);
+                        if ((pfds[0].revents & std.posix.POLL.IN) == 0) {
+                            let empty_ptrs: [0]UnalignedEventPtr = undefined;
+                            return { result: empty_ptrs[0..0] };
+                        }
                     }
                 } else {
                     Futex.waitForever(&_.watch_count, 0);

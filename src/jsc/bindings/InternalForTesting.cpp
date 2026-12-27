@@ -15,6 +15,10 @@
 #include <unistd.h>
 #endif
 
+#if !defined(ASAN_ENABLED) && ((defined(__has_feature) && __has_feature(address_sanitizer)) || defined(__SANITIZE_ADDRESS__))
+#define ASAN_ENABLED 1
+#endif
+
 #if ASAN_ENABLED
 #include <sanitizer/lsan_interface.h>
 #endif

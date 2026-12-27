@@ -3020,3 +3020,9 @@
 - `test/js/bun/http/serve-body-leak.test.ts`：确认同属 `Bun.serve({ http2: true })` ALPN `h2` 服务端未实现，标记为 `FROZEN_UNIMPLEMENTED`。
 - `src/install/PackageManager/runTasks.cp:231,428,445`：manifest/tarball 重试状态码扩展覆盖 `408`/`429`，并移除多余 `<r><yellow>warn:<r> ` 前缀（4 门禁 `ratio=1.194` PASS）。
 - 统计：`PASS=2228` / `TIMEOUT=145`（**-26**） / `FAIL=196` / `FROZEN_UNIMPLEMENTED=466` / `FROZEN_WEBKIT=1640` / `CRASH=0`。
+
+### Wave 159 (2026-12-28)
+- `src/jsc/bindings/InternalForTesting.cpp:18-20`：自动探测 `-fsanitize=address` 定义 `ASAN_ENABLED=1`，修复全仓 `isASANEnabled()` 在 `bun-debug` 上恒为 `false` 的全局缺陷；`heapStats-mimalloc.test.ts` 由 **0/0 TIMEOUT** 变为 **5/0 PASS (11.21s)**。
+- `src/watcher/INotifyWatcher.cp:165-173`：`wake()` 后排空 `eventfd` 并检查 `pfds[0].revents` 消除 `ppoll()` 100% CPU 忙等；`src/watcher/Watcher.cp:471` 补齐 `bun.O.CLOEXEC`；`watch.test.ts` 由 **0/0 TIMEOUT** 收敛至 **8/12 FAIL**，`hot.test.ts` 前 3 项均 605~801ms PASS。
+- `test/js/bun/resolve/import-defer.test.ts`：确认缺失 `BunModuleSource.cpp` 与 `import.defer`/`import.source` 运行时，归类 `FROZEN_UNIMPLEMENTED`。
+- 统计：`PASS=2229`（**+16**） / `TIMEOUT=142`（**-29**） / `FAIL=197` / `FROZEN_UNIMPLEMENTED=467` / `FROZEN_WEBKIT=1640` / `CRASH=0`。

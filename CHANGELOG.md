@@ -4254,3 +4254,5 @@
 - **Wave 157**: `src/js/builtins/DecompressionStream.ts`, `src/js/builtins/CompressionStream.ts`, `test/stats.db`（`compression.test.ts` 90/9 → **95/4**）。
 
 - **Wave 158**: `src/install/PackageManager/runTasks.{cp,zig}`, `test/stats.db`（`tls/renegotiation` 0/0 TIMEOUT→56/12；`serve-body-leak`→`FROZEN_UNIMPLEMENTED`；TIMEOUT 147→145）。
+
+- **Wave 159**: `src/jsc/bindings/InternalForTesting.cpp`, `src/watcher/INotifyWatcher.{cp,zig}`, `src/watcher/Watcher.{cp,zig}`, `test/stats.db`（`heapStats-mimalloc` 5/0 PASS → 2229；`watch` 0/0 TIMEOUT→8/12；`import-defer`→`FROZEN_UNIMPLEMENTED`；TIMEOUT 145→142）。

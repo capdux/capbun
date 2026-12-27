@@ -3287,3 +3287,5 @@
 - **Wave 157**: `DecompressionStream.ts` `Z_DATA_ERROR` 映射 `TypeError("inflate failed")`；`CompressionStream.ts`/`DecompressionStream.ts` 补齐 `readable` 的 `controllerErrorFunction`；`CompressionStream.ts` `<=128KB` 走 `handle.writeSync`。
 
 - **Wave 158**: `runTasks.cp` 增加 `408`/`429` 重试码并去重 `warn:` 前缀；`tls/renegotiation.test.ts` 恢复至 56/12 有限执行。
+
+- **Wave 159**: `InternalForTesting.cpp` 自动探测 `ASAN_ENABLED`；`INotifyWatcher.cp` 排空 `eventfd` 根治 `ppoll` 忙等；`Watcher.cp` 补齐 `O_CLOEXEC`。

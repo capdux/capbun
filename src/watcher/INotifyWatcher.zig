@@ -250,9 +250,15 @@ pub fn read(self: *INotifyWatcher) bun.sys.Maybe(ConstUnalignedEventSlice) {
                     _ = &pfds;
                     const poll_rc = (blk_catch_0: { break :blk_catch_0 ((std.posix.ppoll((&pfds), null, null)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
                     if (((poll_rc > 0) and ((pfds[1].revents & std.posix.POLL.IN) != 0))) {
-                        var empty_ptrs: [0]UnalignedEventPtr = undefined;
-                        _ = &empty_ptrs;
-                        return .{ .result = empty_ptrs[0..0] };
+                        var wake_buf: u64 = 0;
+                        _ = &wake_buf;
+                        const wake_bytes = std.mem.asBytes((&wake_buf));
+                        _ = std.posix.system.read(self.eventfd.cast(), wake_bytes.ptr, wake_bytes.len);
+                        if (((pfds[0].revents & std.posix.POLL.IN) == 0)) {
+                            var empty_ptrs: [0]UnalignedEventPtr = undefined;
+                            _ = &empty_ptrs;
+                            return .{ .result = empty_ptrs[0..0] };
+                        }
                     }
                 } else {
                     _ = Futex.waitForever((&self.watch_count), 0);

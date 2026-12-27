@@ -516,7 +516,7 @@ pub fn appendDirectoryAssumeCapacity(self: *Watcher, stored_fd: bun.FD, file_pat
         if (stored_fd.isValid()) {
             break :brk stored_fd;
         }
-        break :brk (switch (bun.sys.openA(file_path, 0, 0)) {
+        break :brk (switch (bun.sys.openA(file_path, bun.O.CLOEXEC, 0)) {
 .err => |e| {
 return .{ .err = e };
 },
