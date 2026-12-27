@@ -33,6 +33,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -110,6 +111,214 @@ fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const defines = @import("../bundler/defines.zig");
+pub const js_runtime = @import("../js_parser/runtime.zig");
+pub const PathAlias = struct {
+    key: []const u8,
+    targets: []const []const u8,
+};
+
+pub const TsConfigInfo = struct {
+    dir: []const u8,
+    valid: bool = true,
+    has_files: bool = false,
+    files: []const []const u8 = &.{},
+    has_include: bool = false,
+    include: []const []const u8 = &.{},
+    allow_js: bool = false,
+    jsx: []const u8 = "",
+    jsx_import_source: []const u8 = "",
+    base_url: []const u8 = "",
+    paths: []const PathAlias = &.{},
+};
+
+pub const SiteEntry = struct {
+    specifier: ?[]const u8,
+    kind: []const u8,
+    answer: []const u8,
+    external_kind: ?[]const u8 = null,
+};
+
+pub const FileNode = struct {
+    path: []const u8,
+    role: []const u8,
+    is_library: bool = false,
+    is_compiled: bool = false,
+    is_in_types_program: bool = true,
+    is_aot_source: bool = false,
+    code_parsed: bool = false,
+    type_parsed: bool = false,
+    type_edges: std.array_list.Managed([]const u8),
+    code_edges: std.array_list.Managed([]const u8),
+    sites: std.array_list.Managed(SiteEntry),
+    module_format: ?[]const u8 = null,
+};
+
+pub const UnresolvedEntry = struct {
+    index: usize,
+    failure: []const u8,
+};
+
+pub const ExportsMatch = struct {
+    target: []const u8,
+    used_aot: bool,
+};
+
+pub const ResolvedTarget = struct {
+    path: []const u8,
+    is_aot_source: bool = false,
+};
+
+pub const PkgCopyEntry = struct {
+    key: []const u8,
+    path: []const u8,
+};
+
+pub const DirTsConfigEntry = struct {
+    dir: []const u8,
+    info: ?*TsConfigInfo,
+};
+
+pub const TypeImportSpec = struct {
+    specifier: []const u8,
+    is_require: bool = false,
+};
+
+pub const CodeGraphCtx = struct {
+    vm: *jsc.VirtualMachine,
+    arena: Allocator,
+    working_dir: []const u8,
+    conditions: []const []const u8,
+    root_tsconfig: ?*TsConfigInfo = null,
+    default_allow_js: bool = true,
+    build_jsx_development: bool = true,
+    nodes: std.array_list.Managed(*FileNode),
+    node_map: std.StringHashMap(usize),
+    host_modules: std.array_list.Managed([]const u8),
+    pkg_copies: std.array_list.Managed(PkgCopyEntry),
+    tsconfig_cache: std.array_list.Managed(DirTsConfigEntry),
+    code_queue: std.array_list.Managed(usize),
+    type_queue: std.array_list.Managed(usize),
+
+pub fn findNodeIndex(self: CodeGraphCtx, path: []const u8) ?usize {
+            return self.node_map.get(path);
+    }
+
+pub fn getOrCreateNode(self: *CodeGraphCtx, path: []const u8, is_aot_source: bool) !usize {
+            if (self.node_map.get(path)) |idx| {
+                _ = &idx;
+                if (is_aot_source) {
+                    self.nodes.items[@as(usize, @intCast(idx))].is_aot_source = true;
+                }
+                return idx;
+            }
+            const duped = try self.arena.dupe(u8, path);
+            const node = (blk_u_0: {
+            break :blk_u_0 try self.arena.create(FileNode);
+
+});
+            node.* = FileNode{ .path = duped, .role = roleForPath(duped), .is_library = false, .is_compiled = false, .is_in_types_program = true, .is_aot_source = is_aot_source, .code_parsed = false, .type_parsed = false, .type_edges = std.array_list.Managed([]const u8).init(self.arena), .code_edges = std.array_list.Managed([]const u8).init(self.arena), .sites = std.array_list.Managed(SiteEntry).init(self.arena), .module_format = null };
+            const idx = self.nodes.items.len;
+            _ = try self.nodes.append(node);
+            _ = try self.node_map.put(duped, idx);
+            return idx;
+    }
+
+pub fn enqueueCode(self: *CodeGraphCtx, path: []const u8, is_aot_source: bool) !usize {
+            const idx = try self.getOrCreateNode(path, is_aot_source);
+            const node = self.nodes.items[@as(usize, @intCast(idx))];
+            if (((!isTypesOnlyPath(node.path)) and (!node.is_library))) {
+                if ((!node.is_compiled)) {
+                    node.is_compiled = true;
+                    node.module_format = moduleFormatForPath(node.path);
+                    _ = try self.code_queue.append(idx);
+                }
+            }
+            if ((!node.type_parsed)) {
+                _ = try self.type_queue.append(idx);
+            }
+            return idx;
+    }
+
+pub fn enqueueType(self: *CodeGraphCtx, path: []const u8, is_aot_source: bool) !usize {
+            const idx = try self.getOrCreateNode(path, is_aot_source);
+            const node = self.nodes.items[@as(usize, @intCast(idx))];
+            if ((!node.type_parsed)) {
+                _ = try self.type_queue.append(idx);
+            }
+            return idx;
+    }
+
+pub fn addHostModule(self: *CodeGraphCtx, name: []const u8) !void {
+            if ((!containsSlice(self.host_modules.items, name))) {
+                const duped = try self.arena.dupe(u8, name);
+                _ = try self.host_modules.append(duped);
+            }
+    }
+
+pub fn dedupePkgCopy(self: *CodeGraphCtx, pkg_name: []const u8, pkg_version: []const u8, rel_subpath: []const u8, target_path: []const u8) ![]const u8 {
+            if ((((!isTypesOnlyPath(target_path)) or (pkg_name.len == 0)) or (pkg_version.len == 0))) {
+                return target_path;
+            }
+            const key = try std.fmt.allocPrint(self.arena, "{s}\x00{s}\x00{s}", .{ pkg_name, pkg_version, rel_subpath });
+            for (self.pkg_copies.items) |entry| {
+                _ = &entry;
+                if (std.mem.eql(u8, entry.key, key)) {
+                    return entry.path;
+                }
+            }
+            const duped_target = try self.arena.dupe(u8, target_path);
+            _ = try self.pkg_copies.append(PkgCopyEntry{ .key = key, .path = duped_target });
+            return duped_target;
+    }
+
+pub fn governingTsConfig(self: *CodeGraphCtx, file_dir: []const u8) ?*TsConfigInfo {
+            for (self.tsconfig_cache.items) |entry| {
+                _ = &entry;
+                if (std.mem.eql(u8, entry.dir, file_dir)) {
+                    return entry.info;
+                }
+            }
+            var cur: []const u8 = file_dir;
+            _ = &cur;
+            var found: ?*TsConfigInfo = null;
+            _ = &found;
+            while (true) {
+                const join_parts: [2][]const u8 = [2][]const u8{ cur, "tsconfig.json" };
+                const candidate = (blk_catch_0: { break :blk_catch_0 ((std.fs.path.join(self.arena, join_parts[0..2])) catch |__ce_0| { _ = &__ce_0; break; }); });
+                if (isExistingFile(candidate)) {
+                    const parsed = parseTsConfigFile(self.arena, candidate);
+                    if (parsed) |info| {
+                        _ = &info;
+                        if (info.valid) {
+                            found = info;
+                            break;
+                        }
+                    }
+                    found = self.root_tsconfig;
+                    break;
+                }
+                if (std.mem.eql(u8, cur, self.working_dir)) {
+                    break;
+                }
+                const parent = ((std.fs.path.dirname(cur)) orelse break);
+                if (std.mem.eql(u8, parent, cur)) {
+                    break;
+                }
+                if (((self.working_dir.len > 0) and (!std.mem.startsWith(u8, parent, self.working_dir)))) {
+                    break;
+                }
+                cur = parent;
+            }
+            if ((found == null)) {
+                found = self.root_tsconfig;
+            }
+            const dir_duped = (blk_catch_1: { break :blk_catch_1 ((self.arena.dupe(u8, file_dir)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 file_dir; }); });
+            if (self.tsconfig_cache.append(DirTsConfigEntry{ .dir = dir_duped, .info = found })) |_| {} else |__ce_2| { _ = &__ce_2;  }
+            return found;
+    }
+};
+
 const jsc = bun.jsc;
 const logger = bun.logger;
 const js_parser = bun.js_parser;
@@ -133,18 +342,32 @@ pub fn loaderForPath(path: []const u8) bun.options.Loader {
         if (hasSuffix(path, ".json")) {
             return .json;
         }
-        return .js;
+        if (((hasSuffix(path, ".js") or hasSuffix(path, ".mjs")) or hasSuffix(path, ".cjs"))) {
+            return .js;
+        }
+        return .jsx;
 }
 
 pub fn isTypesOnlyPath(path: []const u8) bool {
         return ((hasSuffix(path, ".d.ts") or hasSuffix(path, ".d.mts")) or hasSuffix(path, ".d.cts"));
 }
 
+pub fn isTypeScriptSourcePath(path: []const u8) bool {
+        if (isTypesOnlyPath(path)) {
+            return false;
+        }
+        return (((hasSuffix(path, ".ts") or hasSuffix(path, ".tsx")) or hasSuffix(path, ".mts")) or hasSuffix(path, ".cts"));
+}
+
+pub fn isJsSourcePath(path: []const u8) bool {
+        return (((hasSuffix(path, ".js") or hasSuffix(path, ".jsx")) or hasSuffix(path, ".mjs")) or hasSuffix(path, ".cjs"));
+}
+
 pub fn roleForPath(path: []const u8) []const u8 {
         if (isTypesOnlyPath(path)) {
             return "TypesOnly";
         }
-        if ((((hasSuffix(path, ".ts") or hasSuffix(path, ".tsx")) or hasSuffix(path, ".mts")) or hasSuffix(path, ".cts"))) {
+        if (isTypeScriptSourcePath(path)) {
             return "Checked";
         }
         return "Inferred";
@@ -155,6 +378,21 @@ pub fn moduleFormatForPath(path: []const u8) []const u8 {
             return "CommonJs";
         }
         return "Esm";
+}
+
+pub fn isExistingFile(path: []const u8) bool {
+        const st = (blk_catch_3: { break :blk_catch_3 ((std.fs.cwd().statFile(path)) catch |__ce_3| { _ = &__ce_3; return false; }); });
+        return (st.kind == .file);
+}
+
+pub fn isExistingDir(path: []const u8) bool {
+        const st = (blk_catch_4: { break :blk_catch_4 ((std.fs.cwd().statFile(path)) catch |__ce_4| { _ = &__ce_4; return false; }); });
+        return (st.kind == .directory);
+}
+
+pub fn canonicalPath(arena: Allocator, path: []const u8) ![]const u8 {
+        const resolved = (blk_catch_5: { break :blk_catch_5 ((std.fs.cwd().realpathAlloc(arena, path)) catch |__ce_5| { _ = &__ce_5; return arena.dupe(u8, path); }); });
+        return resolved;
 }
 
 pub fn appendJsonString(out: *std.array_list.Managed(u8), text: []const u8) !void {
@@ -201,6 +439,10 @@ pub fn containsSlice(list: []const []const u8, needle: []const u8) bool {
         return false;
 }
 
+pub fn stringLessThan(_: void, a: []const u8, b: []const u8) bool {
+        return (std.mem.order(u8, a, b) == .lt);
+}
+
 pub fn argToUtf8(global: *jsc.JSGlobalObject, args: []const jsc.JSValue, idx: usize, allocator: Allocator) bun.JSError![]const u8 {
         if ((idx >= args.len)) {
             return "";
@@ -217,21 +459,777 @@ pub fn argToUtf8(global: *jsc.JSGlobalObject, args: []const jsc.JSValue, idx: us
         defer {
         _ = slice.deinit();
         }
-        return (blk_catch_0: { break :blk_catch_0 ((allocator.dupe(u8, slice.slice())) catch |__ce_0| { _ = &__ce_0; return global.throwOutOfMemory(); }); });
+        return (blk_catch_6: { break :blk_catch_6 ((allocator.dupe(u8, slice.slice())) catch |__ce_6| { _ = &__ce_6; return global.throwOutOfMemory(); }); });
 }
 
-pub fn resolveSiteAnswer(vm: *jsc.VirtualMachine, arena: Allocator, file_dir: []const u8, spec: []const u8, resolve_kind: bun.ImportKind, host_modules: *std.array_list.Managed([]const u8), code_edges: *std.array_list.Managed([]const u8), queue: *std.array_list.Managed([]const u8)) ![]const u8 {
+pub fn parseTsConfigFile(arena: Allocator, path: []const u8) ?*TsConfigInfo {
+        const contents = (blk_catch_7: { break :blk_catch_7 ((std.fs.cwd().readFileAlloc(arena, path, ((4 * 1024) * 1024))) catch |__ce_7| { _ = &__ce_7; return null; }); });
+        const dir = ((std.fs.path.dirname(path)) orelse (@as([]const u8, ".")));
+        const info = (blk_u_5: {
+        break :blk_u_5 (blk_catch_8: { break :blk_catch_8 ((arena.create(TsConfigInfo)) catch |__ce_8| { _ = &__ce_8; return null; }); });
+
+});
+        info.* = TsConfigInfo{ .dir = (blk_catch_9: { break :blk_catch_9 ((arena.dupe(u8, dir)) catch |__ce_9| { _ = &__ce_9; return null; }); }), .valid = true };
+        const parsed = (blk_catch_10: { break :blk_catch_10 ((std.json.parseFromSlice(std.json.Value, arena, contents, .{ .ignore_unknown_fields = true })) catch |__ce_10| { _ = &__ce_10; info.valid = false;
+        return info; }); });
+        if (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value) != .object)) {
+            info.valid = false;
+            return info;
+        }
+        const root_obj = (if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value).object;
+        if (root_obj.get("extends")) |ext_val| {
+            _ = &ext_val;
+            if ((ext_val == .string)) {
+                const ext_str = ext_val.string;
+                const join_parts: [2][]const u8 = [2][]const u8{ info.dir, ext_str };
+                const ext_path = (blk_catch_11: { break :blk_catch_11 ((std.fs.path.resolve(arena, join_parts[0..2])) catch |__ce_11| { _ = &__ce_11; info.valid = false;
+                return info; }); });
+                if ((!isExistingFile(ext_path))) {
+                    info.valid = false;
+                    return info;
+                }
+            }
+        }
+        if (root_obj.get("files")) |files_val| {
+            _ = &files_val;
+            if ((files_val == .array)) {
+                info.has_files = true;
+                var list = std.array_list.Managed([]const u8).init(arena);
+                _ = &list;
+                for (files_val.array.items) |item| {
+                    _ = &item;
+                    if ((item == .string)) {
+                        const parts: [2][]const u8 = [2][]const u8{ info.dir, item.string };
+                        const resolved = (blk_catch_12: { break :blk_catch_12 ((std.fs.path.resolve(arena, parts[0..2])) catch |__ce_12| { _ = &__ce_12; continue; }); });
+                        if (list.append(resolved)) |_| {} else |__ce_13| { _ = &__ce_13;  }
+                    }
+                }
+                info.files = list.items;
+            }
+        }
+        if (root_obj.get("include")) |inc_val| {
+            _ = &inc_val;
+            if ((inc_val == .array)) {
+                info.has_include = true;
+                var list = std.array_list.Managed([]const u8).init(arena);
+                _ = &list;
+                for (inc_val.array.items) |item| {
+                    _ = &item;
+                    if ((item == .string)) {
+                        const duped = (blk_catch_14: { break :blk_catch_14 ((arena.dupe(u8, item.string)) catch |__ce_14| { _ = &__ce_14; continue; }); });
+                        if (list.append(duped)) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                    }
+                }
+                info.include = list.items;
+            }
+        }
+        if (root_obj.get("compilerOptions")) |co_val| {
+            _ = &co_val;
+            if ((co_val == .object)) {
+                const co = co_val.object;
+                if (co.get("allowJs")) |aj| {
+                    _ = &aj;
+                    if ((aj == .bool)) {
+                        info.allow_js = aj.bool;
+                    }
+                }
+                if (co.get("jsx")) |jx| {
+                    _ = &jx;
+                    if ((jx == .string)) {
+                        info.jsx = (blk_catch_16: { break :blk_catch_16 ((arena.dupe(u8, jx.string)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 ""; }); });
+                    }
+                }
+                if (co.get("jsxImportSource")) |jis| {
+                    _ = &jis;
+                    if ((jis == .string)) {
+                        info.jsx_import_source = (blk_catch_17: { break :blk_catch_17 ((arena.dupe(u8, jis.string)) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 ""; }); });
+                    }
+                }
+                if (co.get("baseUrl")) |bu| {
+                    _ = &bu;
+                    if ((bu == .string)) {
+                        info.base_url = (blk_catch_18: { break :blk_catch_18 ((arena.dupe(u8, bu.string)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 ""; }); });
+                    }
+                }
+                if (co.get("paths")) |pv| {
+                    _ = &pv;
+                    if ((pv == .object)) {
+                        var aliases = std.array_list.Managed(PathAlias).init(arena);
+                        _ = &aliases;
+                        var it = pv.object.iterator();
+                        _ = &it;
+                        while (it.next()) |kv| {
+                            if ((kv.value_ptr.* == .array)) {
+                                var targets = std.array_list.Managed([]const u8).init(arena);
+                                _ = &targets;
+                                for (kv.value_ptr.*.array.items) |t| {
+                                    _ = &t;
+                                    if ((t == .string)) {
+                                        const td = (blk_catch_19: { break :blk_catch_19 ((arena.dupe(u8, t.string)) catch |__ce_19| { _ = &__ce_19; continue; }); });
+                                        if (targets.append(td)) |_| {} else |__ce_20| { _ = &__ce_20;  }
+                                    }
+                                }
+                                const kd = (blk_catch_21: { break :blk_catch_21 ((arena.dupe(u8, kv.key_ptr.*)) catch |__ce_21| { _ = &__ce_21; continue; }); });
+                                if (aliases.append(PathAlias{ .key = kd, .targets = targets.items })) |_| {} else |__ce_22| { _ = &__ce_22;  }
+                            }
+                        }
+                        info.paths = aliases.items;
+                    }
+                }
+            }
+        }
+        return info;
+}
+
+pub fn collectDirSourceFiles(arena: Allocator, dir_path: []const u8, include_js: bool, out: *std.array_list.Managed([]const u8)) !void {
+        const dir_opt = (blk_catch_23: { break :blk_catch_23 ((std.fs.openDirAbsolute(dir_path, .{ .iterate = true })) catch |__ce_23| { _ = &__ce_23; return; }); });
+        var dir_handle = dir_opt;
+        _ = &dir_handle;
+        defer {
+        _ = dir_handle.close();
+        }
+        var subdirs = std.array_list.Managed([]const u8).init(arena);
+        _ = &subdirs;
+        var files = std.array_list.Managed([]const u8).init(arena);
+        _ = &files;
+        var it = dir_handle.iterate();
+        _ = &it;
+        while (((it.next()) catch null)) |entry| {
+            if ((std.mem.eql(u8, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), "node_modules") or std.mem.startsWith(u8, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), "."))) {
+                continue;
+            }
+            const parts: [2][]const u8 = [2][]const u8{ dir_path, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) };
+            const full = try std.fs.path.join(arena, parts[0..2]);
+            if ((entry.kind == .directory)) {
+                _ = try subdirs.append(full);
+            } else {
+                if ((entry.kind == .file)) {
+                    if (((isTypesOnlyPath(full) or isTypeScriptSourcePath(full)) or (include_js and isJsSourcePath(full)))) {
+                        _ = try files.append(full);
+                    }
+                }
+            }
+        }
+        const empty_sort_ctx: void = undefined;
+        _ = std.sort.pdq([]const u8, files.items, empty_sort_ctx, stringLessThan);
+        _ = std.sort.pdq([]const u8, subdirs.items, empty_sort_ctx, stringLessThan);
+        for (files.items) |f| {
+            _ = &f;
+            const canon = try canonicalPath(arena, f);
+            if ((!containsSlice(out.items, canon))) {
+                _ = try out.append(canon);
+            }
+        }
+        for (subdirs.items) |sd| {
+            _ = &sd;
+            _ = try collectDirSourceFiles(arena, sd, include_js, out);
+        }
+}
+
+pub fn collectTsConfigRootFiles(arena: Allocator, tc: *const TsConfigInfo, out: *std.array_list.Managed([]const u8)) !void {
+        if (tc.has_files) {
+            for (cp_iter_slice(tc.files)) |f| {
+                _ = &f;
+                if (isExistingFile(f)) {
+                    const canon = try canonicalPath(arena, f);
+                    if ((!containsSlice(out.items, canon))) {
+                        _ = try out.append(canon);
+                    }
+                }
+            }
+        }
+        if (tc.has_include) {
+            for (cp_iter_slice(tc.include)) |inc| {
+                _ = &inc;
+                var clean = inc;
+                _ = &clean;
+                if (std.mem.endsWith(u8, clean, "/**/*")) {
+                    clean = clean[0..(clean.len - 5)];
+                } else {
+                    if (std.mem.endsWith(u8, clean, "/*")) {
+                        clean = clean[0..(clean.len - 2)];
+                    }
+                }
+                const parts: [2][]const u8 = [2][]const u8{ tc.dir, clean };
+                const target = try std.fs.path.resolve(arena, parts[0..2]);
+                if (isExistingDir(target)) {
+                    _ = try collectDirSourceFiles(arena, target, tc.allow_js, out);
+                } else {
+                    if (isExistingFile(target)) {
+                        const canon = try canonicalPath(arena, target);
+                        if ((!containsSlice(out.items, canon))) {
+                            _ = try out.append(canon);
+                        }
+                    }
+                }
+            }
+        }
+        if (((!tc.has_files) and (!tc.has_include))) {
+            _ = try collectDirSourceFiles(arena, tc.dir, tc.allow_js, out);
+        }
+}
+
+pub fn tryResolveFileWithExts(arena: Allocator, base_path: []const u8, for_types: bool, allow_js: bool) ?[]const u8 {
+        if (isExistingFile(base_path)) {
+            if (((((!for_types) or isTypesOnlyPath(base_path)) or isTypeScriptSourcePath(base_path)) or allow_js)) {
+                return ((canonicalPath(arena, base_path)) catch null);
+            }
+        }
+        if (for_types) {
+            if (hasSuffix(base_path, ".js")) {
+                const stem = base_path[0..(base_path.len - 3)];
+                const ts_exts: [3][]const u8 = [3][]const u8{ ".ts", ".tsx", ".d.ts" };
+                for (cp_iter_slice(ts_exts)) |ext| {
+                    _ = &ext;
+                    const cand = (blk_catch_26: { break :blk_catch_26 ((std.fmt.allocPrint(arena, "{s}{s}", .{ stem, ext })) catch |__ce_26| { _ = &__ce_26; continue; }); });
+                    if (isExistingFile(cand)) {
+                        return ((canonicalPath(arena, cand)) catch null);
+                    }
+                }
+                if ((allow_js and isExistingFile(base_path))) {
+                    return ((canonicalPath(arena, base_path)) catch null);
+                }
+                return null;
+            }
+            if (hasSuffix(base_path, ".mjs")) {
+                const stem = base_path[0..(base_path.len - 4)];
+                const mts_exts: [2][]const u8 = [2][]const u8{ ".mts", ".d.mts" };
+                for (cp_iter_slice(mts_exts)) |ext| {
+                    _ = &ext;
+                    const cand = (blk_catch_29: { break :blk_catch_29 ((std.fmt.allocPrint(arena, "{s}{s}", .{ stem, ext })) catch |__ce_29| { _ = &__ce_29; continue; }); });
+                    if (isExistingFile(cand)) {
+                        return ((canonicalPath(arena, cand)) catch null);
+                    }
+                }
+                if ((allow_js and isExistingFile(base_path))) {
+                    return ((canonicalPath(arena, base_path)) catch null);
+                }
+                return null;
+            }
+            if (hasSuffix(base_path, ".cjs")) {
+                const stem = base_path[0..(base_path.len - 4)];
+                const cts_exts: [2][]const u8 = [2][]const u8{ ".cts", ".d.cts" };
+                for (cp_iter_slice(cts_exts)) |ext| {
+                    _ = &ext;
+                    const cand = (blk_catch_32: { break :blk_catch_32 ((std.fmt.allocPrint(arena, "{s}{s}", .{ stem, ext })) catch |__ce_32| { _ = &__ce_32; continue; }); });
+                    if (isExistingFile(cand)) {
+                        return ((canonicalPath(arena, cand)) catch null);
+                    }
+                }
+                if ((allow_js and isExistingFile(base_path))) {
+                    return ((canonicalPath(arena, base_path)) catch null);
+                }
+                return null;
+            }
+            const type_exts: [8][]const u8 = [8][]const u8{ ".ts", ".tsx", ".d.ts", ".mts", ".cts", "/index.ts", "/index.tsx", "/index.d.ts" };
+            for (cp_iter_slice(type_exts)) |ext| {
+                _ = &ext;
+                const cand = (blk_catch_35: { break :blk_catch_35 ((std.fmt.allocPrint(arena, "{s}{s}", .{ base_path, ext })) catch |__ce_35| { _ = &__ce_35; continue; }); });
+                if (isExistingFile(cand)) {
+                    return ((canonicalPath(arena, cand)) catch null);
+                }
+            }
+            if (allow_js) {
+                const js_exts: [6][]const u8 = [6][]const u8{ ".js", ".jsx", ".mjs", ".cjs", "/index.js", "/index.jsx" };
+                for (cp_iter_slice(js_exts)) |ext| {
+                    _ = &ext;
+                    const cand = (blk_catch_37: { break :blk_catch_37 ((std.fmt.allocPrint(arena, "{s}{s}", .{ base_path, ext })) catch |__ce_37| { _ = &__ce_37; continue; }); });
+                    if (isExistingFile(cand)) {
+                        return ((canonicalPath(arena, cand)) catch null);
+                    }
+                }
+            }
+            return null;
+        }
+        const code_exts: [12][]const u8 = [12][]const u8{ ".tsx", ".ts", ".jsx", ".js", ".mjs", ".cjs", ".json", "/index.tsx", "/index.ts", "/index.jsx", "/index.js", "/index.json" };
+        for (cp_iter_slice(code_exts)) |ext| {
+            _ = &ext;
+            const cand = (blk_catch_39: { break :blk_catch_39 ((std.fmt.allocPrint(arena, "{s}{s}", .{ base_path, ext })) catch |__ce_39| { _ = &__ce_39; continue; }); });
+            if (isExistingFile(cand)) {
+                return ((canonicalPath(arena, cand)) catch null);
+            }
+        }
+        return null;
+}
+
+pub fn matchTsConfigPaths(arena: Allocator, tc: *const TsConfigInfo, spec: []const u8, for_types: bool, allow_js: bool) ?[]const u8 {
+        if ((tc.paths.len == 0)) {
+            return null;
+        }
+        const base_dir = (if ((tc.base_url.len > 0)) brk: {
+        const bp: [2][]const u8 = [2][]const u8{ tc.dir, tc.base_url };
+        break :brk (blk_catch_41: { break :blk_catch_41 ((std.fs.path.resolve(arena, bp[0..2])) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 tc.dir; }); });
+} else tc.dir);
+        for (cp_iter_slice(tc.paths)) |alias| {
+            _ = &alias;
+            if (std.mem.indexOfScalar(u8, alias.key, 42)) |star_idx| {
+                _ = &star_idx;
+                const prefix = alias.key[0..star_idx];
+                const suffix = alias.key[(star_idx + 1)..];
+                if ((((spec.len >= (prefix.len + suffix.len)) and std.mem.startsWith(u8, spec, prefix)) and std.mem.endsWith(u8, spec, suffix))) {
+                    const matched = spec[prefix.len..(spec.len - suffix.len)];
+                    for (cp_iter_slice(alias.targets)) |target| {
+                        _ = &target;
+                        const expanded = (if (std.mem.indexOfScalar(u8, target, 42)) |t_star| (blk_catch_42: { break :blk_catch_42 ((std.fmt.allocPrint(arena, "{s}{s}{s}", .{ target[0..t_star], matched, target[(t_star + 1)..] })) catch |__ce_42| { _ = &__ce_42; continue; }); }) else target);
+                        const parts: [2][]const u8 = [2][]const u8{ base_dir, expanded };
+                        const abs = (blk_catch_43: { break :blk_catch_43 ((std.fs.path.resolve(arena, parts[0..2])) catch |__ce_43| { _ = &__ce_43; continue; }); });
+                        if (tryResolveFileWithExts(arena, abs, for_types, allow_js)) |res| {
+                            _ = &res;
+                            return res;
+                        }
+                    }
+                }
+            } else {
+                if (std.mem.eql(u8, alias.key, spec)) {
+                    for (cp_iter_slice(alias.targets)) |target| {
+                        _ = &target;
+                        const parts: [2][]const u8 = [2][]const u8{ base_dir, target };
+                        const abs = (blk_catch_44: { break :blk_catch_44 ((std.fs.path.resolve(arena, parts[0..2])) catch |__ce_44| { _ = &__ce_44; continue; }); });
+                        if (tryResolveFileWithExts(arena, abs, for_types, allow_js)) |res| {
+                            _ = &res;
+                            return res;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+}
+
+pub fn siblingDeclarationForJs(arena: Allocator, js_path: []const u8) ?[]const u8 {
+        if (hasSuffix(js_path, ".mjs")) {
+            const cand = (blk_catch_45: { break :blk_catch_45 ((std.fmt.allocPrint(arena, "{s}.d.mts", .{ js_path[0..(js_path.len - 4)] })) catch |__ce_45| { _ = &__ce_45; return null; }); });
+            if (isExistingFile(cand)) {
+                return ((canonicalPath(arena, cand)) catch null);
+            }
+        } else {
+            if (hasSuffix(js_path, ".cjs")) {
+                const cand = (blk_catch_47: { break :blk_catch_47 ((std.fmt.allocPrint(arena, "{s}.d.cts", .{ js_path[0..(js_path.len - 4)] })) catch |__ce_47| { _ = &__ce_47; return null; }); });
+                if (isExistingFile(cand)) {
+                    return ((canonicalPath(arena, cand)) catch null);
+                }
+            } else {
+                if (hasSuffix(js_path, ".js")) {
+                    const cand = (blk_catch_49: { break :blk_catch_49 ((std.fmt.allocPrint(arena, "{s}.d.ts", .{ js_path[0..(js_path.len - 3)] })) catch |__ce_49| { _ = &__ce_49; return null; }); });
+                    if (isExistingFile(cand)) {
+                        return ((canonicalPath(arena, cand)) catch null);
+                    }
+                }
+            }
+        }
+        return null;
+}
+
+pub fn substituteStar(arena: Allocator, template: []const u8, matched: []const u8) []const u8 {
+        if (std.mem.indexOfScalar(u8, template, 42)) |star_idx| {
+            _ = &star_idx;
+            return (blk_catch_51: { break :blk_catch_51 ((std.fmt.allocPrint(arena, "{s}{s}{s}", .{ template[0..star_idx], matched, template[(star_idx + 1)..] })) catch |__ce_51| { _ = &__ce_51; break :blk_catch_51 template; }); });
+        }
+        return template;
+}
+
+pub fn resolveExportsValueForAot(arena: Allocator, val: std.json.Value, kind_cond: []const u8, custom_conds: []const []const u8, matched_star: []const u8) ?ExportsMatch {
+        if ((val == .string)) {
+            return ExportsMatch{ .target = substituteStar(arena, val.string, matched_star), .used_aot = false };
+        }
+        if ((val != .object)) {
+            return null;
+        }
+        const obj = val.object;
+        if (obj.get("aot")) |aot_val| {
+            _ = &aot_val;
+            if ((aot_val == .string)) {
+                return ExportsMatch{ .target = substituteStar(arena, aot_val.string, matched_star), .used_aot = true };
+            }
+            if (resolveExportsValueForAot(arena, aot_val, kind_cond, custom_conds, matched_star)) |sub| {
+                _ = &sub;
+                return ExportsMatch{ .target = sub.target, .used_aot = true };
+            }
+        }
+        var it = obj.iterator();
+        _ = &it;
+        while (it.next()) |kv| {
+            const k = kv.key_ptr.*;
+            if ((std.mem.eql(u8, k, "types") or std.mem.eql(u8, k, "aot"))) {
+                continue;
+            }
+            const allowed = ((((std.mem.eql(u8, k, kind_cond) or std.mem.eql(u8, k, "bun")) or std.mem.eql(u8, k, "node")) or std.mem.eql(u8, k, "default")) or containsSlice(custom_conds, k));
+            if ((!allowed)) {
+                continue;
+            }
+            if (resolveExportsValueForAot(arena, kv.value_ptr.*, kind_cond, custom_conds, matched_star)) |sub| {
+                _ = &sub;
+                if (sub.used_aot) {
+                    return sub;
+                }
+            }
+        }
+        return null;
+}
+
+pub fn resolveExportsValueWithConds(arena: Allocator, val: std.json.Value, active_conds: []const []const u8, matched_star: []const u8) ?[]const u8 {
+        if ((val == .string)) {
+            return substituteStar(arena, val.string, matched_star);
+        }
+        if ((val != .object)) {
+            return null;
+        }
+        var it = val.object.iterator();
+        _ = &it;
+        while (it.next()) |kv| {
+            if (containsSlice(active_conds, kv.key_ptr.*)) {
+                if (resolveExportsValueWithConds(arena, kv.value_ptr.*, active_conds, matched_star)) |res| {
+                    _ = &res;
+                    return res;
+                }
+            }
+        }
+        return null;
+}
+
+pub fn lookupExportsSubpath(exports_val: std.json.Value, subpath: []const u8, matched_star_out: *[]const u8) ?std.json.Value {
+        matched_star_out.* = "";
+        if ((exports_val == .string)) {
+            if (std.mem.eql(u8, subpath, ".")) {
+                return exports_val;
+            }
+            return null;
+        }
+        if ((exports_val != .object)) {
+            return null;
+        }
+        const obj = exports_val.object;
+        var has_dot_keys = false;
+        _ = &has_dot_keys;
+        var check_it = obj.iterator();
+        _ = &check_it;
+        while (check_it.next()) |kv| {
+            if (std.mem.startsWith(u8, kv.key_ptr.*, ".")) {
+                has_dot_keys = true;
+                break;
+            }
+        }
+        if ((!has_dot_keys)) {
+            if (std.mem.eql(u8, subpath, ".")) {
+                return exports_val;
+            }
+            return null;
+        }
+        if (obj.get(subpath)) |exact| {
+            _ = &exact;
+            return exact;
+        }
+        var it = obj.iterator();
+        _ = &it;
+        while (it.next()) |kv| {
+            const k = kv.key_ptr.*;
+            if (std.mem.indexOfScalar(u8, k, 42)) |star_idx| {
+                _ = &star_idx;
+                const prefix = k[0..star_idx];
+                const suffix = k[(star_idx + 1)..];
+                if ((((subpath.len >= (prefix.len + suffix.len)) and std.mem.startsWith(u8, subpath, prefix)) and std.mem.endsWith(u8, subpath, suffix))) {
+                    matched_star_out.* = subpath[prefix.len..(subpath.len - suffix.len)];
+                    return kv.value_ptr.*;
+                }
+            }
+        }
+        return null;
+}
+
+pub fn splitPackageSpecifier(spec: []const u8, pkg_name_out: *[]const u8, subpath_out: *[]const u8) bool {
+        if (((((spec.len == 0) or (spec[0] == 46)) or (spec[0] == 47)) or (spec[0] == 35))) {
+            return false;
+        }
+        if ((spec[0] == 64)) {
+            const first_slash = ((std.mem.indexOfScalar(u8, spec, 47)) orelse { return false; });
+            const rest = spec[(first_slash + 1)..];
+            if (std.mem.indexOfScalar(u8, rest, 47)) |second_slash| {
+                _ = &second_slash;
+                pkg_name_out.* = spec[0..((first_slash + 1) + second_slash)];
+                subpath_out.* = rest[(second_slash + 1)..];
+            } else {
+                pkg_name_out.* = spec;
+                subpath_out.* = "";
+            }
+            return true;
+        }
+        if (std.mem.indexOfScalar(u8, spec, 47)) |slash| {
+            _ = &slash;
+            pkg_name_out.* = spec[0..slash];
+            subpath_out.* = spec[(slash + 1)..];
+        } else {
+            pkg_name_out.* = spec;
+            subpath_out.* = "";
+        }
+        return true;
+}
+
+pub fn findPackageDir(arena: Allocator, start_dir: []const u8, pkg_name: []const u8) ?[]const u8 {
+        var cur = start_dir;
+        _ = &cur;
+        while (true) {
+            const parts: [3][]const u8 = [3][]const u8{ cur, "node_modules", pkg_name };
+            const cand = (blk_catch_52: { break :blk_catch_52 ((std.fs.path.join(arena, parts[0..3])) catch |__ce_52| { _ = &__ce_52; return null; }); });
+            if (isExistingDir(cand)) {
+                return cand;
+            }
+            const parent = ((std.fs.path.dirname(cur)) orelse { return null; });
+            if (std.mem.eql(u8, parent, cur)) {
+                return null;
+            }
+            cur = parent;
+        }
+}
+
+pub fn findNearestPackageJson(arena: Allocator, start_dir: []const u8) ?[]const u8 {
+        var cur = start_dir;
+        _ = &cur;
+        while (true) {
+            const parts: [2][]const u8 = [2][]const u8{ cur, "package.json" };
+            const cand = (blk_catch_53: { break :blk_catch_53 ((std.fs.path.join(arena, parts[0..2])) catch |__ce_53| { _ = &__ce_53; return null; }); });
+            if (isExistingFile(cand)) {
+                return cand;
+            }
+            const parent = ((std.fs.path.dirname(cur)) orelse { return null; });
+            if (std.mem.eql(u8, parent, cur)) {
+                return null;
+            }
+            cur = parent;
+        }
+}
+
+pub fn tryResolvePackageImportsHash(ctx: *CodeGraphCtx, file_dir: []const u8, spec: []const u8, kind_cond: []const u8, for_types: bool) ?ResolvedTarget {
+        const pkg_json_path = ((findNearestPackageJson(ctx.arena, file_dir)) orelse { return null; });
+        const pkg_dir = ((std.fs.path.dirname(pkg_json_path)) orelse { return null; });
+        const contents = (blk_catch_54: { break :blk_catch_54 ((std.fs.cwd().readFileAlloc(ctx.arena, pkg_json_path, ((4 * 1024) * 1024))) catch |__ce_54| { _ = &__ce_54; return null; }); });
+        const parsed = (blk_catch_55: { break :blk_catch_55 ((std.json.parseFromSlice(std.json.Value, ctx.arena, contents, .{ .ignore_unknown_fields = true })) catch |__ce_55| { _ = &__ce_55; return null; }); });
+        if (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value) != .object)) {
+            return null;
+        }
+        const imports_val = (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value).object.get("imports")) orelse { return null; });
+        if ((imports_val != .object)) {
+            return null;
+        }
+        const entry_val = ((imports_val.object.get(spec)) orelse { return null; });
+        if (resolveExportsValueForAot(ctx.arena, entry_val, kind_cond, ctx.conditions, "")) |aot_match| {
+            _ = &aot_match;
+            if (aot_match.used_aot) {
+                if (std.mem.startsWith(u8, aot_match.target, "./")) {
+                    const parts: [2][]const u8 = [2][]const u8{ pkg_dir, aot_match.target };
+                    const abs = (blk_catch_56: { break :blk_catch_56 ((std.fs.path.resolve(ctx.arena, parts[0..2])) catch |__ce_56| { _ = &__ce_56; return null; }); });
+                    if (isExistingFile(abs)) {
+                        const canon = (blk_catch_57: { break :blk_catch_57 ((canonicalPath(ctx.arena, abs)) catch |__ce_57| { _ = &__ce_57; return null; }); });
+                        return ResolvedTarget{ .path = canon, .is_aot_source = true };
+                    }
+                }
+            }
+        }
+        if (for_types) {
+            var conds = std.array_list.Managed([]const u8).init(ctx.arena);
+            _ = &conds;
+            if (conds.append("types")) |_| {} else |__ce_58| { _ = &__ce_58; return null; }
+            for (cp_iter_slice(ctx.conditions)) |c| {
+                _ = &c;
+                if (conds.append(c)) |_| {} else |__ce_59| { _ = &__ce_59;  }
+            }
+            if (conds.append(kind_cond)) |_| {} else |__ce_60| { _ = &__ce_60;  }
+            if (conds.append("default")) |_| {} else |__ce_61| { _ = &__ce_61;  }
+            if (resolveExportsValueWithConds(ctx.arena, entry_val, conds.items, "")) |target| {
+                _ = &target;
+                if (std.mem.startsWith(u8, target, "./")) {
+                    const parts: [2][]const u8 = [2][]const u8{ pkg_dir, target };
+                    const abs = (blk_catch_62: { break :blk_catch_62 ((std.fs.path.resolve(ctx.arena, parts[0..2])) catch |__ce_62| { _ = &__ce_62; return null; }); });
+                    if (tryResolveFileWithExts(ctx.arena, abs, true, ctx.default_allow_js)) |res| {
+                        _ = &res;
+                        return ResolvedTarget{ .path = res, .is_aot_source = false };
+                    }
+                }
+            }
+            return null;
+        }
+        var code_conds = std.array_list.Managed([]const u8).init(ctx.arena);
+        _ = &code_conds;
+        for (cp_iter_slice(ctx.conditions)) |c| {
+            _ = &c;
+            if (code_conds.append(c)) |_| {} else |__ce_63| { _ = &__ce_63;  }
+        }
+        if (code_conds.append("bun")) |_| {} else |__ce_64| { _ = &__ce_64;  }
+        if (code_conds.append(kind_cond)) |_| {} else |__ce_65| { _ = &__ce_65;  }
+        if (code_conds.append("node")) |_| {} else |__ce_66| { _ = &__ce_66;  }
+        if (code_conds.append("default")) |_| {} else |__ce_67| { _ = &__ce_67;  }
+        if (resolveExportsValueWithConds(ctx.arena, entry_val, code_conds.items, "")) |target| {
+            _ = &target;
+            if (jsc.ModuleLoader.HardcodedModule.Alias.get(target, .bun, .{})) |alias| {
+                _ = &alias;
+                if (ctx.addHostModule(alias.path)) |_| {} else |__ce_68| { _ = &__ce_68;  }
+                const ans = (blk_catch_69: { break :blk_catch_69 ((std.fmt.allocPrint(ctx.arena, "builtin:{s}", .{ alias.path })) catch |__ce_69| { _ = &__ce_69; return null; }); });
+                return ResolvedTarget{ .path = ans, .is_aot_source = false };
+            }
+            if ((std.mem.startsWith(u8, target, "node:") or std.mem.startsWith(u8, target, "bun:"))) {
+                return ResolvedTarget{ .path = "not found (BuiltinModuleNotFound)", .is_aot_source = false };
+            }
+            if ((((!std.mem.startsWith(u8, target, "./")) and (!std.mem.startsWith(u8, target, "../"))) and (!std.mem.startsWith(u8, target, "/")))) {
+                var pname: []const u8 = "";
+                _ = &pname;
+                var psub: []const u8 = "";
+                _ = &psub;
+                if (splitPackageSpecifier(target, (&pname), (&psub))) {
+                    if ((findPackageDir(ctx.arena, pkg_dir, pname) == null)) {
+                        if (((psub.len == 0) and (!std.mem.startsWith(u8, pname, "@")))) {
+                            return ResolvedTarget{ .path = "not found (PackageNotFound)", .is_aot_source = false };
+                        }
+                        return ResolvedTarget{ .path = "not found (ModuleNotFound)", .is_aot_source = false };
+                    }
+                }
+            }
+        }
+        return null;
+}
+
+pub fn tryResolvePackageExportsCode(ctx: *CodeGraphCtx, file_dir: []const u8, spec: []const u8, kind_cond: []const u8) ?ResolvedTarget {
+        var pkg_name: []const u8 = "";
+        _ = &pkg_name;
+        var subpath_raw: []const u8 = "";
+        _ = &subpath_raw;
+        if ((!splitPackageSpecifier(spec, (&pkg_name), (&subpath_raw)))) {
+            return null;
+        }
+        const pkg_dir = ((findPackageDir(ctx.arena, file_dir, pkg_name)) orelse { return null; });
+        const pj_parts: [2][]const u8 = [2][]const u8{ pkg_dir, "package.json" };
+        const pj_path = (blk_catch_70: { break :blk_catch_70 ((std.fs.path.join(ctx.arena, pj_parts[0..2])) catch |__ce_70| { _ = &__ce_70; return null; }); });
+        const contents = (blk_catch_71: { break :blk_catch_71 ((std.fs.cwd().readFileAlloc(ctx.arena, pj_path, ((4 * 1024) * 1024))) catch |__ce_71| { _ = &__ce_71; return null; }); });
+        const parsed = (blk_catch_72: { break :blk_catch_72 ((std.json.parseFromSlice(std.json.Value, ctx.arena, contents, .{ .ignore_unknown_fields = true })) catch |__ce_72| { _ = &__ce_72; return null; }); });
+        if (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value) != .object)) {
+            return null;
+        }
+        const exports_val = (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value).object.get("exports")) orelse { return null; });
+        const subpath = (if ((subpath_raw.len == 0)) "." else (blk_catch_73: { break :blk_catch_73 ((std.fmt.allocPrint(ctx.arena, "./{s}", .{ subpath_raw })) catch |__ce_73| { _ = &__ce_73; return null; }); }));
+        var matched_star: []const u8 = "";
+        _ = &matched_star;
+        const sub_val = ((lookupExportsSubpath(exports_val, subpath, (&matched_star))) orelse { return null; });
+        if (resolveExportsValueForAot(ctx.arena, sub_val, kind_cond, ctx.conditions, matched_star)) |aot_match| {
+            _ = &aot_match;
+            if ((aot_match.used_aot and std.mem.startsWith(u8, aot_match.target, "./"))) {
+                const parts: [2][]const u8 = [2][]const u8{ pkg_dir, aot_match.target };
+                const abs = (blk_catch_74: { break :blk_catch_74 ((std.fs.path.resolve(ctx.arena, parts[0..2])) catch |__ce_74| { _ = &__ce_74; return null; }); });
+                if (isExistingFile(abs)) {
+                    const canon = (blk_catch_75: { break :blk_catch_75 ((canonicalPath(ctx.arena, abs)) catch |__ce_75| { _ = &__ce_75; return null; }); });
+                    return ResolvedTarget{ .path = canon, .is_aot_source = true };
+                }
+            }
+        }
+        if ((ctx.conditions.len > 0)) {
+            var conds = std.array_list.Managed([]const u8).init(ctx.arena);
+            _ = &conds;
+            for (cp_iter_slice(ctx.conditions)) |c| {
+                _ = &c;
+                if (conds.append(c)) |_| {} else |__ce_76| { _ = &__ce_76;  }
+            }
+            if (conds.append("bun")) |_| {} else |__ce_77| { _ = &__ce_77;  }
+            if (conds.append(kind_cond)) |_| {} else |__ce_78| { _ = &__ce_78;  }
+            if (conds.append("node")) |_| {} else |__ce_79| { _ = &__ce_79;  }
+            if (conds.append("default")) |_| {} else |__ce_80| { _ = &__ce_80;  }
+            if (resolveExportsValueWithConds(ctx.arena, sub_val, conds.items, matched_star)) |target| {
+                _ = &target;
+                if (std.mem.startsWith(u8, target, "./")) {
+                    const parts: [2][]const u8 = [2][]const u8{ pkg_dir, target };
+                    const abs = (blk_catch_81: { break :blk_catch_81 ((std.fs.path.resolve(ctx.arena, parts[0..2])) catch |__ce_81| { _ = &__ce_81; return null; }); });
+                    if (isExistingFile(abs)) {
+                        const canon = (blk_catch_82: { break :blk_catch_82 ((canonicalPath(ctx.arena, abs)) catch |__ce_82| { _ = &__ce_82; return null; }); });
+                        return ResolvedTarget{ .path = canon, .is_aot_source = false };
+                    }
+                }
+            }
+        }
+        return null;
+}
+
+pub fn resolveSiteAnswer(ctx: *CodeGraphCtx, file_dir: []const u8, importer_is_aot: bool, spec: []const u8, resolve_kind: bun.ImportKind, code_edges: *std.array_list.Managed([]const u8)) ![]const u8 {
+        if ((((std.mem.startsWith(u8, spec, "https://") or std.mem.startsWith(u8, spec, "http://")) or std.mem.startsWith(u8, spec, "//")) or std.mem.startsWith(u8, spec, "data:"))) {
+            return "external";
+        }
+        if (((std.mem.startsWith(u8, spec, "./") or std.mem.startsWith(u8, spec, "../")) and (std.mem.indexOfScalar(u8, spec, 63) != null))) {
+            return "not found (QueryString)";
+        }
         if (jsc.ModuleLoader.HardcodedModule.Alias.get(spec, .bun, .{})) |alias| {
             _ = &alias;
-            if ((!containsSlice(host_modules.items, alias.path))) {
-                _ = try host_modules.append(alias.path);
+            _ = try ctx.addHostModule(alias.path);
+            return std.fmt.allocPrint(ctx.arena, "builtin:{s}", .{ alias.path });
+        }
+        if ((std.mem.startsWith(u8, spec, "node:") or std.mem.startsWith(u8, spec, "bun:"))) {
+            return "not found (BuiltinModuleNotFound)";
+        }
+        const kind_cond: []const u8 = (if (((resolve_kind == .require) or (resolve_kind == .require_resolve))) "require" else "import");
+        if (std.mem.startsWith(u8, spec, "#")) {
+            if (tryResolvePackageImportsHash(ctx, file_dir, spec, kind_cond, false)) |hash_res| {
+                _ = &hash_res;
+                if ((std.mem.startsWith(u8, hash_res.path, "builtin:") or std.mem.startsWith(u8, hash_res.path, "not found ("))) {
+                    return hash_res.path;
+                }
+                if ((!containsSlice(code_edges.items, hash_res.path))) {
+                    _ = try code_edges.append(hash_res.path);
+                }
+                _ = try ctx.enqueueCode(hash_res.path, hash_res.is_aot_source);
+                return hash_res.path;
             }
-            return std.fmt.allocPrint(arena, "builtin:{s}", .{ alias.path });
         }
-        const resolved = (blk_catch_1: { break :blk_catch_1 ((vm.transpiler.resolver.resolve(file_dir, spec, resolve_kind)) catch |e| { _ = &e; if (((e == error.ModuleNotFound) and (vm.transpiler.resolver.last_esm_failure_reason.len > 0))) {
-            return std.fmt.allocPrint(arena, "not found ({s})", .{ vm.transpiler.resolver.last_esm_failure_reason });
+        if (ctx.governingTsConfig(file_dir)) |tc| {
+            _ = &tc;
+            if (matchTsConfigPaths(ctx.arena, tc, spec, false, true)) |aliased| {
+                _ = &aliased;
+                if ((!containsSlice(code_edges.items, aliased))) {
+                    _ = try code_edges.append(aliased);
+                }
+                _ = try ctx.enqueueCode(aliased, importer_is_aot);
+                return aliased;
+            }
         }
-        return std.fmt.allocPrint(arena, "not found ({s})", .{ @errorName(e) }); }); });
+        if ((importer_is_aot and (std.mem.startsWith(u8, spec, "./") or std.mem.startsWith(u8, spec, "../")))) {
+            const parts: [2][]const u8 = [2][]const u8{ file_dir, spec };
+            if (((std.fs.path.resolve(ctx.arena, parts[0..2])) catch null)) |abs| {
+                _ = &abs;
+                if (hasSuffix(abs, ".mjs")) {
+                    const cand = (blk_catch_84: { break :blk_catch_84 ((std.fmt.allocPrint(ctx.arena, "{s}.mts", .{ abs[0..(abs.len - 4)] })) catch |__ce_84| { _ = &__ce_84; break :blk_catch_84 ""; }); });
+                    if (((cand.len > 0) and isExistingFile(cand))) {
+                        const canon = try canonicalPath(ctx.arena, cand);
+                        if ((!containsSlice(code_edges.items, canon))) {
+                            _ = try code_edges.append(canon);
+                        }
+                        _ = try ctx.enqueueCode(canon, true);
+                        return canon;
+                    }
+                } else {
+                    if (hasSuffix(abs, ".js")) {
+                        const cand = (blk_catch_85: { break :blk_catch_85 ((std.fmt.allocPrint(ctx.arena, "{s}.ts", .{ abs[0..(abs.len - 3)] })) catch |__ce_85| { _ = &__ce_85; break :blk_catch_85 ""; }); });
+                        if (((cand.len > 0) and isExistingFile(cand))) {
+                            const canon = try canonicalPath(ctx.arena, cand);
+                            if ((!containsSlice(code_edges.items, canon))) {
+                                _ = try code_edges.append(canon);
+                            }
+                            _ = try ctx.enqueueCode(canon, true);
+                            return canon;
+                        }
+                    }
+                }
+            }
+        }
+        if (tryResolvePackageExportsCode(ctx, file_dir, spec, kind_cond)) |pkg_res| {
+            _ = &pkg_res;
+            if ((!containsSlice(code_edges.items, pkg_res.path))) {
+                _ = try code_edges.append(pkg_res.path);
+            }
+            _ = try ctx.enqueueCode(pkg_res.path, pkg_res.is_aot_source);
+            return pkg_res.path;
+        }
+        const resolved = (blk_catch_86: { break :blk_catch_86 ((ctx.vm.transpiler.resolver.resolve(file_dir, spec, resolve_kind)) catch |e| { _ = &e; if ((e == error.ModuleNotFound)) {
+            if ((ctx.vm.transpiler.resolver.last_esm_failure_reason.len > 0)) {
+                return std.fmt.allocPrint(ctx.arena, "not found ({s})", .{ ctx.vm.transpiler.resolver.last_esm_failure_reason });
+            }
+            if (((((((spec.len > 0) and (spec[0] != 46)) and (spec[0] != 47)) and (spec[0] != 35)) and (spec[0] != 64)) and (std.mem.indexOfScalar(u8, spec, 47) == null))) {
+                return "not found (PackageNotFound)";
+            }
+        }
+        return std.fmt.allocPrint(ctx.arena, "not found ({s})", .{ @errorName(e) }); }); });
         if (resolved.pathConst()) |p| {
             _ = &p;
             const is_node_ns = std.mem.eql(u8, p.namespace, "node");
@@ -239,22 +1237,533 @@ pub fn resolveSiteAnswer(vm: *jsc.VirtualMachine, arena: Allocator, file_dir: []
             const has_builtin_prefix = (std.mem.startsWith(u8, p.text, "node:") or std.mem.startsWith(u8, p.text, "bun:"));
             const ext_alias = (if (resolved.flags.is_external) jsc.ModuleLoader.HardcodedModule.Alias.get(p.text, .bun, .{}) else null);
             if ((((is_node_ns or is_bun_ns) or has_builtin_prefix) or (ext_alias != null))) {
-                const builtin_name = (if (has_builtin_prefix) try arena.dupe(u8, p.text) else (if (is_node_ns) try std.fmt.allocPrint(arena, "node:{s}", .{ p.text }) else (if (is_bun_ns) try std.fmt.allocPrint(arena, "bun:{s}", .{ p.text }) else (if (ext_alias) |a| try arena.dupe(u8, a.path) else try arena.dupe(u8, p.text)))));
-                if ((!containsSlice(host_modules.items, builtin_name))) {
-                    _ = try host_modules.append(builtin_name);
-                }
-                return std.fmt.allocPrint(arena, "builtin:{s}", .{ builtin_name });
+                const builtin_name = (if (has_builtin_prefix) try ctx.arena.dupe(u8, p.text) else (if (is_node_ns) try std.fmt.allocPrint(ctx.arena, "node:{s}", .{ p.text }) else (if (is_bun_ns) try std.fmt.allocPrint(ctx.arena, "bun:{s}", .{ p.text }) else (if (ext_alias) |a| try ctx.arena.dupe(u8, a.path) else try ctx.arena.dupe(u8, p.text)))));
+                _ = try ctx.addHostModule(builtin_name);
+                return std.fmt.allocPrint(ctx.arena, "builtin:{s}", .{ builtin_name });
             }
-            const target = try arena.dupe(u8, p.text);
+            const target = try canonicalPath(ctx.arena, p.text);
+            const target_is_aot = (importer_is_aot and (std.mem.startsWith(u8, spec, "./") or std.mem.startsWith(u8, spec, "../")));
             if ((!containsSlice(code_edges.items, target))) {
                 _ = try code_edges.append(target);
             }
-            if ((!containsSlice(queue.items, target))) {
-                _ = try queue.append(target);
-            }
+            _ = try ctx.enqueueCode(target, target_is_aot);
             return target;
         }
         return "not found (ModuleNotFound)";
+}
+
+pub fn resolveTypeEdge(ctx: *CodeGraphCtx, file_dir: []const u8, importer_is_aot: bool, spec: []const u8, is_require: bool) ?ResolvedTarget {
+        if ((spec.len == 0)) {
+            return null;
+        }
+        if ((((((std.mem.startsWith(u8, spec, "node:") or std.mem.startsWith(u8, spec, "bun:")) or std.mem.startsWith(u8, spec, "https://")) or std.mem.startsWith(u8, spec, "http://")) or std.mem.startsWith(u8, spec, "//")) or std.mem.startsWith(u8, spec, "data:"))) {
+            return null;
+        }
+        if ((jsc.ModuleLoader.HardcodedModule.Alias.get(spec, .bun, .{}) != null)) {
+            return null;
+        }
+        const tc = ctx.governingTsConfig(file_dir);
+        const allow_js = (if (tc) |t| t.allow_js else ctx.default_allow_js);
+        const kind_cond: []const u8 = (if (is_require) "require" else "import");
+        if (std.mem.startsWith(u8, spec, "#")) {
+            return tryResolvePackageImportsHash(ctx, file_dir, spec, kind_cond, true);
+        }
+        if (tc) |t| {
+            _ = &t;
+            if (matchTsConfigPaths(ctx.arena, t, spec, true, allow_js)) |aliased| {
+                _ = &aliased;
+                return ResolvedTarget{ .path = aliased, .is_aot_source = importer_is_aot };
+            }
+        }
+        if (((std.mem.startsWith(u8, spec, "./") or std.mem.startsWith(u8, spec, "../")) or (spec[0] == 47))) {
+            if ((std.mem.indexOfScalar(u8, spec, 63) != null)) {
+                return null;
+            }
+            const parts: [2][]const u8 = [2][]const u8{ file_dir, spec };
+            const abs = (blk_catch_87: { break :blk_catch_87 ((std.fs.path.resolve(ctx.arena, parts[0..2])) catch |__ce_87| { _ = &__ce_87; return null; }); });
+            if (tryResolveFileWithExts(ctx.arena, abs, true, allow_js)) |res| {
+                _ = &res;
+                return ResolvedTarget{ .path = res, .is_aot_source = importer_is_aot };
+            }
+            return null;
+        }
+        var pkg_name: []const u8 = "";
+        _ = &pkg_name;
+        var subpath_raw: []const u8 = "";
+        _ = &subpath_raw;
+        if ((!splitPackageSpecifier(spec, (&pkg_name), (&subpath_raw)))) {
+            return null;
+        }
+        if (findPackageDir(ctx.arena, file_dir, pkg_name)) |pkg_dir| {
+            _ = &pkg_dir;
+            const pj_parts: [2][]const u8 = [2][]const u8{ pkg_dir, "package.json" };
+            const pj_path = (blk_catch_88: { break :blk_catch_88 ((std.fs.path.join(ctx.arena, pj_parts[0..2])) catch |__ce_88| { _ = &__ce_88; return null; }); });
+            var pkg_version: []const u8 = "";
+            _ = &pkg_version;
+            if (isExistingFile(pj_path)) {
+                const contents = (blk_catch_89: { break :blk_catch_89 ((std.fs.cwd().readFileAlloc(ctx.arena, pj_path, ((4 * 1024) * 1024))) catch |__ce_89| { _ = &__ce_89; break :blk_catch_89 ""; }); });
+                if (((std.json.parseFromSlice(std.json.Value, ctx.arena, contents, .{ .ignore_unknown_fields = true })) catch null)) |parsed| {
+                    _ = &parsed;
+                    if (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value) == .object)) {
+                        const obj = (if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value).object;
+                        if (obj.get("version")) |v| {
+                            _ = &v;
+                            if ((v == .string)) {
+                                pkg_version = v.string;
+                            }
+                        }
+                        if (obj.get("exports")) |exports_val| {
+                            _ = &exports_val;
+                            const subpath = (if ((subpath_raw.len == 0)) "." else (blk_catch_91: { break :blk_catch_91 ((std.fmt.allocPrint(ctx.arena, "./{s}", .{ subpath_raw })) catch |__ce_91| { _ = &__ce_91; return null; }); }));
+                            var matched_star: []const u8 = "";
+                            _ = &matched_star;
+                            if (lookupExportsSubpath(exports_val, subpath, (&matched_star))) |sub_val| {
+                                _ = &sub_val;
+                                if (resolveExportsValueForAot(ctx.arena, sub_val, kind_cond, ctx.conditions, matched_star)) |aot_match| {
+                                    _ = &aot_match;
+                                    if ((aot_match.used_aot and std.mem.startsWith(u8, aot_match.target, "./"))) {
+                                        const tparts: [2][]const u8 = [2][]const u8{ pkg_dir, aot_match.target };
+                                        const abs = (blk_catch_92: { break :blk_catch_92 ((std.fs.path.resolve(ctx.arena, tparts[0..2])) catch |__ce_92| { _ = &__ce_92; return null; }); });
+                                        if (isExistingFile(abs)) {
+                                            const canon = (blk_catch_93: { break :blk_catch_93 ((canonicalPath(ctx.arena, abs)) catch |__ce_93| { _ = &__ce_93; return null; }); });
+                                            if (isJsSourcePath(canon)) {
+                                                if (siblingDeclarationForJs(ctx.arena, canon)) |sib| {
+                                                    _ = &sib;
+                                                    const deduped = (blk_catch_94: { break :blk_catch_94 ((ctx.dedupePkgCopy(pkg_name, pkg_version, sib, sib)) catch |__ce_94| { _ = &__ce_94; break :blk_catch_94 @as([]const u8, sib); }); });
+                                                    return ResolvedTarget{ .path = deduped, .is_aot_source = false };
+                                                }
+                                            }
+                                            return ResolvedTarget{ .path = canon, .is_aot_source = true };
+                                        }
+                                    }
+                                }
+                                var conds = std.array_list.Managed([]const u8).init(ctx.arena);
+                                _ = &conds;
+                                if (conds.append("types")) |_| {} else |__ce_95| { _ = &__ce_95; return null; }
+                                for (cp_iter_slice(ctx.conditions)) |c| {
+                                    _ = &c;
+                                    if (conds.append(c)) |_| {} else |__ce_96| { _ = &__ce_96;  }
+                                }
+                                if (conds.append(kind_cond)) |_| {} else |__ce_97| { _ = &__ce_97;  }
+                                if (conds.append("default")) |_| {} else |__ce_98| { _ = &__ce_98;  }
+                                if (resolveExportsValueWithConds(ctx.arena, sub_val, conds.items, matched_star)) |target| {
+                                    _ = &target;
+                                    if (std.mem.startsWith(u8, target, "./")) {
+                                        const tparts: [2][]const u8 = [2][]const u8{ pkg_dir, target };
+                                        const abs = (blk_catch_99: { break :blk_catch_99 ((std.fs.path.resolve(ctx.arena, tparts[0..2])) catch |__ce_99| { _ = &__ce_99; return null; }); });
+                                        if (tryResolveFileWithExts(ctx.arena, abs, true, allow_js)) |res| {
+                                            _ = &res;
+                                            const rel_sub = (if (std.mem.startsWith(u8, res, pkg_dir)) res[pkg_dir.len..] else res);
+                                            const deduped = (blk_catch_100: { break :blk_catch_100 ((ctx.dedupePkgCopy(pkg_name, pkg_version, rel_sub, res)) catch |__ce_100| { _ = &__ce_100; break :blk_catch_100 @as([]const u8, res); }); });
+                                            return ResolvedTarget{ .path = deduped, .is_aot_source = false };
+                                        }
+                                    }
+                                }
+                                return null;
+                            }
+                        }
+                        if ((subpath_raw.len == 0)) {
+                            const types_field = ((obj.get("types")) orelse (obj.get("typings")));
+                            if (types_field) |tf| {
+                                _ = &tf;
+                                if ((tf == .string)) {
+                                    const tparts: [2][]const u8 = [2][]const u8{ pkg_dir, tf.string };
+                                    const abs = (blk_catch_101: { break :blk_catch_101 ((std.fs.path.resolve(ctx.arena, tparts[0..2])) catch |__ce_101| { _ = &__ce_101; return null; }); });
+                                    if (tryResolveFileWithExts(ctx.arena, abs, true, false)) |res| {
+                                        _ = &res;
+                                        const rel_sub = (if (std.mem.startsWith(u8, res, pkg_dir)) res[pkg_dir.len..] else res);
+                                        const deduped = (blk_catch_102: { break :blk_catch_102 ((ctx.dedupePkgCopy(pkg_name, pkg_version, rel_sub, res)) catch |__ce_102| { _ = &__ce_102; break :blk_catch_102 @as([]const u8, res); }); });
+                                        return ResolvedTarget{ .path = deduped, .is_aot_source = false };
+                                    }
+                                }
+                            }
+                            if (obj.get("main")) |mf| {
+                                _ = &mf;
+                                if ((mf == .string)) {
+                                    const mparts: [2][]const u8 = [2][]const u8{ pkg_dir, mf.string };
+                                    const abs = (blk_catch_103: { break :blk_catch_103 ((std.fs.path.resolve(ctx.arena, mparts[0..2])) catch |__ce_103| { _ = &__ce_103; return null; }); });
+                                    if (siblingDeclarationForJs(ctx.arena, abs)) |sib| {
+                                        _ = &sib;
+                                        const rel_sub = (if (std.mem.startsWith(u8, sib, pkg_dir)) sib[pkg_dir.len..] else sib);
+                                        const deduped = (blk_catch_104: { break :blk_catch_104 ((ctx.dedupePkgCopy(pkg_name, pkg_version, rel_sub, sib)) catch |__ce_104| { _ = &__ce_104; break :blk_catch_104 @as([]const u8, sib); }); });
+                                        return ResolvedTarget{ .path = deduped, .is_aot_source = false };
+                                    }
+                                }
+                            }
+                        } else {
+                            const sparts: [2][]const u8 = [2][]const u8{ pkg_dir, subpath_raw };
+                            const abs = (blk_catch_105: { break :blk_catch_105 ((std.fs.path.resolve(ctx.arena, sparts[0..2])) catch |__ce_105| { _ = &__ce_105; return null; }); });
+                            if (tryResolveFileWithExts(ctx.arena, abs, true, allow_js)) |res| {
+                                _ = &res;
+                                const rel_sub = (if (std.mem.startsWith(u8, res, pkg_dir)) res[pkg_dir.len..] else res);
+                                const deduped = (blk_catch_106: { break :blk_catch_106 ((ctx.dedupePkgCopy(pkg_name, pkg_version, rel_sub, res)) catch |__ce_106| { _ = &__ce_106; break :blk_catch_106 @as([]const u8, res); }); });
+                                return ResolvedTarget{ .path = deduped, .is_aot_source = false };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (((pkg_name.len > 0) and (!std.mem.startsWith(u8, pkg_name, "@")))) {
+            const at_types_name = (blk_catch_107: { break :blk_catch_107 ((std.fmt.allocPrint(ctx.arena, "@types/{s}", .{ pkg_name })) catch |__ce_107| { _ = &__ce_107; return null; }); });
+            if (findPackageDir(ctx.arena, file_dir, at_types_name)) |types_dir| {
+                _ = &types_dir;
+                const tpj_parts: [2][]const u8 = [2][]const u8{ types_dir, "package.json" };
+                const tpj_path = (blk_catch_108: { break :blk_catch_108 ((std.fs.path.join(ctx.arena, tpj_parts[0..2])) catch |__ce_108| { _ = &__ce_108; return null; }); });
+                if (isExistingFile(tpj_path)) {
+                    const contents = (blk_catch_109: { break :blk_catch_109 ((std.fs.cwd().readFileAlloc(ctx.arena, tpj_path, ((4 * 1024) * 1024))) catch |__ce_109| { _ = &__ce_109; break :blk_catch_109 ""; }); });
+                    if (((std.json.parseFromSlice(std.json.Value, ctx.arena, contents, .{ .ignore_unknown_fields = true })) catch null)) |parsed| {
+                        _ = &parsed;
+                        if (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value) == .object)) {
+                            const types_field = (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value).object.get("types")) orelse ((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value).object.get("typings")));
+                            if (types_field) |tf| {
+                                _ = &tf;
+                                if ((tf == .string)) {
+                                    const tparts: [2][]const u8 = [2][]const u8{ types_dir, tf.string };
+                                    const abs = (blk_catch_111: { break :blk_catch_111 ((std.fs.path.resolve(ctx.arena, tparts[0..2])) catch |__ce_111| { _ = &__ce_111; return null; }); });
+                                    if (isExistingFile(abs)) {
+                                        const canon = (blk_catch_112: { break :blk_catch_112 ((canonicalPath(ctx.arena, abs)) catch |__ce_112| { _ = &__ce_112; return null; }); });
+                                        return ResolvedTarget{ .path = canon, .is_aot_source = false };
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                const idx_parts: [2][]const u8 = [2][]const u8{ types_dir, "index.d.ts" };
+                const idx_path = (blk_catch_113: { break :blk_catch_113 ((std.fs.path.join(ctx.arena, idx_parts[0..2])) catch |__ce_113| { _ = &__ce_113; return null; }); });
+                if (isExistingFile(idx_path)) {
+                    const canon = (blk_catch_114: { break :blk_catch_114 ((canonicalPath(ctx.arena, idx_path)) catch |__ce_114| { _ = &__ce_114; return null; }); });
+                    return ResolvedTarget{ .path = canon, .is_aot_source = false };
+                }
+            }
+        }
+        return null;
+}
+
+pub fn isIdentChar(ch: u8) bool {
+        return ((((((ch >= 97) and (ch <= 122)) or ((ch >= 65) and (ch <= 90))) or ((ch >= 48) and (ch <= 57))) or (ch == 95)) or (ch == 36));
+}
+
+pub fn skipWsAndComments(src: []const u8, pos_in: usize) usize {
+        var i = pos_in;
+        _ = &i;
+        while ((i < src.len)) {
+            const c = src[@as(usize, @intCast(i))];
+            if (((((c == 32) or (c == 9)) or (c == 13)) or (c == 10))) {
+                i = (i + 1);
+                continue;
+            }
+            if ((((c == 47) and ((i + 1) < src.len)) and (src[@as(usize, @intCast((i + 1)))] == 47))) {
+                i = (i + 2);
+                while (((i < src.len) and (src[@as(usize, @intCast(i))] != 10))) {
+                    i = (i + 1);
+                }
+                continue;
+            }
+            if ((((c == 47) and ((i + 1) < src.len)) and (src[@as(usize, @intCast((i + 1)))] == 42))) {
+                i = (i + 2);
+                while ((((i + 1) < src.len) and (!((src[@as(usize, @intCast(i))] == 42) and (src[@as(usize, @intCast((i + 1)))] == 47))))) {
+                    i = (i + 1);
+                }
+                if (((i + 1) < src.len)) {
+                    i = (i + 2);
+                }
+                continue;
+            }
+            break;
+        }
+        return i;
+}
+
+pub fn readQuotedString(src: []const u8, pos: usize, end_out: *usize) ?[]const u8 {
+        if ((pos >= src.len)) {
+            return null;
+        }
+        const quote = src[@as(usize, @intCast(pos))];
+        if (((quote != 34) and (quote != 39))) {
+            return null;
+        }
+        var i = (pos + 1);
+        _ = &i;
+        while ((i < src.len)) : (i = (i + 1)) {
+            if (((src[@as(usize, @intCast(i))] == 92) and ((i + 1) < src.len))) {
+                i = (i + 1);
+                continue;
+            }
+            if ((src[@as(usize, @intCast(i))] == quote)) {
+                end_out.* = (i + 1);
+                return src[(pos + 1)..i];
+            }
+        }
+        return null;
+}
+
+pub fn collectTypeImportSpecifiers(arena: Allocator, src: []const u8) !std.array_list.Managed(TypeImportSpec) {
+        var out = std.array_list.Managed(TypeImportSpec).init(arena);
+        _ = &out;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < src.len)) {
+            const c = src[@as(usize, @intCast(i))];
+            if ((((c == 47) and ((i + 1) < src.len)) and (src[@as(usize, @intCast((i + 1)))] == 47))) {
+                i = (i + 2);
+                while (((i < src.len) and (src[@as(usize, @intCast(i))] != 10))) {
+                    i = (i + 1);
+                }
+                continue;
+            }
+            if ((((c == 47) and ((i + 1) < src.len)) and (src[@as(usize, @intCast((i + 1)))] == 42))) {
+                i = (i + 2);
+                while ((((i + 1) < src.len) and (!((src[@as(usize, @intCast(i))] == 42) and (src[@as(usize, @intCast((i + 1)))] == 47))))) {
+                    i = (i + 1);
+                }
+                if (((i + 1) < src.len)) {
+                    i = (i + 2);
+                }
+                continue;
+            }
+            if ((((c == 34) or (c == 39)) or (c == 96))) {
+                const q = c;
+                i = (i + 1);
+                while ((i < src.len)) : (i = (i + 1)) {
+                    if (((src[@as(usize, @intCast(i))] == 92) and ((i + 1) < src.len))) {
+                        i = (i + 1);
+                        continue;
+                    }
+                    if ((src[@as(usize, @intCast(i))] == q)) {
+                        i = (i + 1);
+                        break;
+                    }
+                }
+                continue;
+            }
+            const prev_ok = ((i == 0) or ((!isIdentChar(src[@as(usize, @intCast((i - 1)))])) and (src[@as(usize, @intCast((i - 1)))] != 46)));
+            if (((prev_ok and std.mem.startsWith(u8, src[i..], "import")) and (((i + 6) >= src.len) or (!isIdentChar(src[@as(usize, @intCast((i + 6)))]))))) {
+                var j = skipWsAndComments(src, (i + 6));
+                _ = &j;
+                var next_pos: usize = 0;
+                _ = &next_pos;
+                if (readQuotedString(src, j, (&next_pos))) |lit| {
+                    _ = &lit;
+                    _ = try out.append(TypeImportSpec{ .specifier = lit, .is_require = false });
+                    i = next_pos;
+                    continue;
+                }
+                if (((j < src.len) and (src[@as(usize, @intCast(j))] == 40))) {
+                    const k = skipWsAndComments(src, (j + 1));
+                    if (readQuotedString(src, k, (&next_pos))) |lit| {
+                        _ = &lit;
+                        _ = try out.append(TypeImportSpec{ .specifier = lit, .is_require = false });
+                        i = next_pos;
+                        continue;
+                    }
+                }
+                var scan = j;
+                _ = &scan;
+                while ((((scan < src.len) and (src[@as(usize, @intCast(scan))] != 59)) and (src[@as(usize, @intCast(scan))] != 10))) {
+                    if (((((scan > j) and (!isIdentChar(src[@as(usize, @intCast((scan - 1)))]))) and std.mem.startsWith(u8, src[scan..], "from")) and (((scan + 4) >= src.len) or (!isIdentChar(src[@as(usize, @intCast((scan + 4)))]))))) {
+                        const k = skipWsAndComments(src, (scan + 4));
+                        if (readQuotedString(src, k, (&next_pos))) |lit| {
+                            _ = &lit;
+                            _ = try out.append(TypeImportSpec{ .specifier = lit, .is_require = false });
+                            i = next_pos;
+                            scan = src.len;
+                            break;
+                        }
+                    }
+                    scan = (scan + 1);
+                }
+                if ((scan == src.len)) {
+                    continue;
+                }
+                i = (i + 6);
+                continue;
+            }
+            if (((prev_ok and std.mem.startsWith(u8, src[i..], "export")) and (((i + 6) >= src.len) or (!isIdentChar(src[@as(usize, @intCast((i + 6)))]))))) {
+                var scan = skipWsAndComments(src, (i + 6));
+                _ = &scan;
+                var next_pos: usize = 0;
+                _ = &next_pos;
+                while ((((scan < src.len) and (src[@as(usize, @intCast(scan))] != 59)) and (src[@as(usize, @intCast(scan))] != 10))) {
+                    if (((((scan > (i + 6)) and (!isIdentChar(src[@as(usize, @intCast((scan - 1)))]))) and std.mem.startsWith(u8, src[scan..], "from")) and (((scan + 4) >= src.len) or (!isIdentChar(src[@as(usize, @intCast((scan + 4)))]))))) {
+                        const k = skipWsAndComments(src, (scan + 4));
+                        if (readQuotedString(src, k, (&next_pos))) |lit| {
+                            _ = &lit;
+                            _ = try out.append(TypeImportSpec{ .specifier = lit, .is_require = false });
+                            i = next_pos;
+                            scan = src.len;
+                            break;
+                        }
+                    }
+                    scan = (scan + 1);
+                }
+                if ((scan == src.len)) {
+                    continue;
+                }
+                i = (i + 6);
+                continue;
+            }
+            if (((prev_ok and std.mem.startsWith(u8, src[i..], "require")) and (((i + 7) >= src.len) or (!isIdentChar(src[@as(usize, @intCast((i + 7)))]))))) {
+                const j = skipWsAndComments(src, (i + 7));
+                if (((j < src.len) and (src[@as(usize, @intCast(j))] == 40))) {
+                    const k = skipWsAndComments(src, (j + 1));
+                    var next_pos: usize = 0;
+                    _ = &next_pos;
+                    if (readQuotedString(src, k, (&next_pos))) |lit| {
+                        _ = &lit;
+                        _ = try out.append(TypeImportSpec{ .specifier = lit, .is_require = true });
+                        i = next_pos;
+                        continue;
+                    }
+                }
+                i = (i + 7);
+                continue;
+            }
+            i = (i + 1);
+        }
+        return out;
+}
+
+pub fn configureJsxForFile(ctx: *CodeGraphCtx, file_dir: []const u8, loader: bun.options.Loader) bun.options.JSX.Pragma {
+        var pragma = bun.options.JSX.Pragma{  };
+        _ = &pragma;
+        pragma.development = ctx.build_jsx_development;
+        pragma.parse = loader.isJSX();
+        if ((!loader.isJSX())) {
+            return pragma;
+        }
+        if (ctx.governingTsConfig(file_dir)) |tc| {
+            _ = &tc;
+            if ((std.mem.eql(u8, tc.jsx, "react") or std.mem.eql(u8, tc.jsx, "classic"))) {
+                pragma.runtime = .classic;
+            } else {
+                pragma.runtime = .automatic;
+            }
+            if ((tc.jsx_import_source.len > 0)) {
+                pragma.package_name = tc.jsx_import_source;
+                _ = bun.options.JSX.Pragma.setImportSource((&pragma), ctx.arena);
+            }
+        }
+        return pragma;
+}
+
+pub fn buildDefineFromArg(arena: Allocator, defines_arg: []const u8) !*defines.Define {
+        if ((defines_arg.len == 0)) {
+            return defines.Define.init(arena, null, null, false, false);
+        }
+        var raw = defines.RawDefines.init(arena);
+        _ = &raw;
+        var it = std.mem.splitScalar(u8, defines_arg, 10);
+        _ = &it;
+        while (it.next()) |line| {
+            if ((line.len == 0)) {
+                continue;
+            }
+            if (std.mem.indexOfScalar(u8, line, 61)) |eq_idx| {
+                _ = &eq_idx;
+                const key = line[0..eq_idx];
+                const val = line[(eq_idx + 1)..];
+                const js_val = (if ((std.mem.eql(u8, val, "true") or std.mem.eql(u8, val, "false"))) val else brk: {
+                var q = std.array_list.Managed(u8).init(arena);
+                _ = &q;
+                _ = try appendJsonString((&q), val);
+                break :brk q.items;
+});
+                _ = try raw.put(key, js_val);
+            }
+        }
+        var define_log = logger.Log.init(arena);
+        _ = &define_log;
+        var empty_drop: [0][]const u8 = undefined;
+        _ = &empty_drop;
+        const user_defines = (blk_catch_115: { break :blk_catch_115 ((defines.DefineData.fromInput(raw, empty_drop[0..0], (&define_log), arena)) catch |__ce_115| { _ = &__ce_115; return defines.Define.init(arena, null, null, false, false); }); });
+        return defines.Define.init(arena, user_defines, null, false, false);
+}
+
+pub fn dfsCompiledFiles(ctx: *const CodeGraphCtx, node_idx: usize, visited: []bool, out: *std.array_list.Managed([]const u8)) !void {
+        if (visited[@as(usize, @intCast(node_idx))]) {
+            return;
+        }
+        visited[cp_cast_int(usize, node_idx)] = true;
+        const node = ctx.nodes.items[@as(usize, @intCast(node_idx))];
+        for (node.code_edges.items) |edge_path| {
+            _ = &edge_path;
+            if (ctx.findNodeIndex(edge_path)) |child_idx| {
+                _ = &child_idx;
+                _ = try dfsCompiledFiles(ctx, child_idx, visited, out);
+            }
+        }
+        if (((node.is_compiled and (!isTypesOnlyPath(node.path))) and (!node.is_library))) {
+            _ = try out.append(node.path);
+        }
+}
+
+pub fn writeFileNodeJson(out: *std.array_list.Managed(u8), node: *const FileNode) !void {
+        _ = try out.appendSlice("{\"path\":");
+        _ = try appendJsonString(out, node.path);
+        _ = try out.appendSlice(",\"role\":");
+        _ = try appendJsonString(out, node.role);
+        _ = try out.appendSlice(",\"isLibrary\":");
+        _ = try out.appendSlice((if (node.is_library) "true" else "false"));
+        _ = try out.appendSlice(",\"isCompiled\":");
+        _ = try out.appendSlice((if (node.is_compiled) "true" else "false"));
+        _ = try out.appendSlice(",\"isInTypesProgram\":");
+        _ = try out.appendSlice((if (node.is_in_types_program) "true" else "false"));
+        _ = try out.appendSlice(",\"typeEdges\":[");
+        var i: usize = 0;
+        _ = &i;
+        while ((i < node.type_edges.items.len)) : (i = (i + 1)) {
+            if ((i > 0)) {
+                _ = try out.append(44);
+            }
+            _ = try appendJsonString(out, node.type_edges.items[@as(usize, @intCast(i))]);
+        }
+        _ = try out.appendSlice("],\"codeEdges\":[");
+        i = 0;
+        while ((i < node.code_edges.items.len)) : (i = (i + 1)) {
+            if ((i > 0)) {
+                _ = try out.append(44);
+            }
+            _ = try appendJsonString(out, node.code_edges.items[@as(usize, @intCast(i))]);
+        }
+        _ = try out.appendSlice("],\"loader\":0,\"moduleFormat\":");
+        if (node.module_format) |mf| {
+            _ = &mf;
+            _ = try appendJsonString(out, mf);
+        } else {
+            _ = try out.appendSlice("null");
+        }
+        _ = try out.appendSlice(",\"sites\":[");
+        i = 0;
+        while ((i < node.sites.items.len)) : (i = (i + 1)) {
+            if ((i > 0)) {
+                _ = try out.append(44);
+            }
+            const s = node.sites.items[@as(usize, @intCast(i))];
+            _ = try out.appendSlice("{\"specifier\":");
+            if (s.specifier) |sp| {
+                _ = &sp;
+                _ = try appendJsonString(out, sp);
+            } else {
+                _ = try out.appendSlice("null");
+            }
+            _ = try out.appendSlice(",\"kind\":");
+            _ = try appendJsonString(out, s.kind);
+            _ = try out.appendSlice(",\"answer\":");
+            _ = try appendJsonString(out, s.answer);
+            _ = try out.appendSlice(",\"externalKind\":");
+            if (s.external_kind) |ek| {
+                _ = &ek;
+                _ = try appendJsonString(out, ek);
+            } else {
+                _ = try out.appendSlice("null");
+            }
+            _ = try out.append(125);
+        }
+        _ = try out.appendSlice("],\"impliedAnswers\":[],\"isAotSource\":");
+        _ = try out.appendSlice((if (node.is_aot_source) "true" else "false"));
+        _ = try out.append(125);
 }
 
 pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -266,17 +1775,70 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
         const arena = arena_state.allocator();
         const args = callframe.arguments();
         const entry_points_arg = try argToUtf8(global, args, 0, arena);
-        const _conditions_arg = try argToUtf8(global, args, 1, arena);
-        _ = &_conditions_arg;
-        const _defines_arg = try argToUtf8(global, args, 3, arena);
-        _ = &_defines_arg;
-        const _features_arg = try argToUtf8(global, args, 4, arena);
-        _ = &_features_arg;
-        const _working_dir_arg = try argToUtf8(global, args, 5, arena);
-        _ = &_working_dir_arg;
+        const conditions_arg = try argToUtf8(global, args, 1, arena);
+        const defines_arg = try argToUtf8(global, args, 3, arena);
+        const features_arg = try argToUtf8(global, args, 4, arena);
+        const working_dir_arg = try argToUtf8(global, args, 5, arena);
+        var cond_list = std.array_list.Managed([]const u8).init(arena);
+        _ = &cond_list;
+        var cond_it = std.mem.splitScalar(u8, conditions_arg, 10);
+        _ = &cond_it;
+        while (cond_it.next()) |line| {
+            if ((line.len > 0)) {
+                if (cond_list.append(line)) |_| {} else |__ce_116| { _ = &__ce_116; return global.throwOutOfMemory(); }
+            }
+        }
+        var feat_list = std.array_list.Managed([]const u8).init(arena);
+        _ = &feat_list;
+        var feat_it = std.mem.splitScalar(u8, features_arg, 10);
+        _ = &feat_it;
+        while (feat_it.next()) |line| {
+            if ((line.len > 0)) {
+                if (feat_list.append(line)) |_| {} else |__ce_117| { _ = &__ce_117; return global.throwOutOfMemory(); }
+            }
+        }
+        const bundler_feature_flags = js_runtime.Runtime.Features.initBundlerFeatureFlags(arena, feat_list.items);
+        var entry_points = std.array_list.Managed([]const u8).init(arena);
+        _ = &entry_points;
+        var unresolved = std.array_list.Managed(UnresolvedEntry).init(arena);
+        _ = &unresolved;
+        var ep_idx: usize = 0;
+        _ = &ep_idx;
+        var ep_it = std.mem.splitScalar(u8, entry_points_arg, 10);
+        _ = &ep_it;
+        while (ep_it.next()) |line| {
+            if ((line.len == 0)) {
+                continue;
+            }
+            if ((!isExistingFile(line))) {
+                if (unresolved.append(UnresolvedEntry{ .index = ep_idx, .failure = "ModuleNotFound" })) |_| {} else |__ce_118| { _ = &__ce_118; return global.throwOutOfMemory(); }
+            } else {
+                const canon = (blk_catch_119: { break :blk_catch_119 ((canonicalPath(arena, line)) catch |__ce_119| { _ = &__ce_119; return global.throwOutOfMemory(); }); });
+                if (entry_points.append(canon)) |_| {} else |__ce_120| { _ = &__ce_120; return global.throwOutOfMemory(); }
+            }
+            ep_idx = (ep_idx + 1);
+        }
+        if ((unresolved.items.len > 0)) {
+            var fail_out = std.array_list.Managed(u8).init(arena);
+            _ = &fail_out;
+            if (fail_out.appendSlice("{\"files\":[],\"entryPoints\":[],\"compiledFiles\":[],\"hostModules\":[],\"unresolvedEntryPoints\":[")) |_| {} else |__ce_121| { _ = &__ce_121; return global.throwOutOfMemory(); }
+            var ui: usize = 0;
+            _ = &ui;
+            while ((ui < unresolved.items.len)) : (ui = (ui + 1)) {
+                if ((ui > 0)) {
+                    if (fail_out.append(44)) |_| {} else |__ce_122| { _ = &__ce_122; return global.throwOutOfMemory(); }
+                }
+                const u = unresolved.items[@as(usize, @intCast(ui))];
+                const entry_str = (blk_catch_123: { break :blk_catch_123 ((std.fmt.allocPrint(arena, "{{\"index\":{d},\"failure\":\"{s}\"}}", .{ u.index, u.failure })) catch |__ce_123| { _ = &__ce_123; return global.throwOutOfMemory(); }); });
+                if (fail_out.appendSlice(entry_str)) |_| {} else |__ce_124| { _ = &__ce_124; return global.throwOutOfMemory(); }
+            }
+            if (fail_out.appendSlice("],\"diagnostics\":[]}")) |_| {} else |__ce_125| { _ = &__ce_125; return global.throwOutOfMemory(); }
+            return jsc.ZigString.initUTF8(fail_out.items).toJS(global);
+        }
+        const working_dir = (if ((working_dir_arg.len > 0)) (blk_catch_126: { break :blk_catch_126 ((canonicalPath(arena, working_dir_arg)) catch |__ce_126| { _ = &__ce_126; return global.throwOutOfMemory(); }); }) else (if ((entry_points.items.len > 0)) ((std.fs.path.dirname(entry_points.items[0])) orelse (@as([]const u8, "."))) else "."));
         const vm = global.bunVM();
-        var ast_memory_allocator = (blk_u_2: {
-        break :blk_u_2 (blk_catch_2: { break :blk_catch_2 ((arena.create(ast.ASTMemoryAllocator)) catch |__ce_2| { _ = &__ce_2; return global.throwOutOfMemory(); }); });
+        var ast_memory_allocator = (blk_u_27: {
+        break :blk_u_27 (blk_catch_127: { break :blk_catch_127 ((arena.create(ast.ASTMemoryAllocator)) catch |__ce_127| { _ = &__ce_127; return global.throwOutOfMemory(); }); });
 
 });
         _ = &ast_memory_allocator;
@@ -287,60 +1849,78 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
         if ((vm.transpiler.macro_context == null)) {
             vm.transpiler.macro_context = ast.Macro.MacroContext.init((&vm.transpiler));
         }
-        const define = (blk_catch_3: { break :blk_catch_3 ((bun.options.Define.init(arena, null, null, false, false)) catch |__ce_3| { _ = &__ce_3; return global.throwOutOfMemory(); }); });
-        var queue = std.array_list.Managed([]const u8).init(arena);
-        _ = &queue;
-        var entry_points = std.array_list.Managed([]const u8).init(arena);
-        _ = &entry_points;
-        var compiled_files = std.array_list.Managed([]const u8).init(arena);
-        _ = &compiled_files;
-        var host_modules = std.array_list.Managed([]const u8).init(arena);
-        _ = &host_modules;
-        var diagnostics = std.array_list.Managed([]const u8).init(arena);
-        _ = &diagnostics;
-        var ep_it = std.mem.splitScalar(u8, entry_points_arg, 10);
-        _ = &ep_it;
-        while (ep_it.next()) |line| {
-            if ((line.len == 0)) {
-                continue;
-            }
-            const duped = (blk_catch_4: { break :blk_catch_4 ((arena.dupe(u8, line)) catch |__ce_4| { _ = &__ce_4; return global.throwOutOfMemory(); }); });
-            if (entry_points.append(duped)) |_| {} else |__ce_5| { _ = &__ce_5; return global.throwOutOfMemory(); }
-            if ((!containsSlice(queue.items, duped))) {
-                if (queue.append(duped)) |_| {} else |__ce_6| { _ = &__ce_6; return global.throwOutOfMemory(); }
+        const define = (blk_catch_128: { break :blk_catch_128 ((buildDefineFromArg(arena, defines_arg)) catch |__ce_128| { _ = &__ce_128; return global.throwOutOfMemory(); }); });
+        var ctx = CodeGraphCtx{ .vm = vm, .arena = arena, .working_dir = working_dir, .conditions = cond_list.items, .root_tsconfig = null, .default_allow_js = true, .build_jsx_development = true, .nodes = std.array_list.Managed(*FileNode).init(arena), .node_map = std.StringHashMap(usize).init(arena), .host_modules = std.array_list.Managed([]const u8).init(arena), .pkg_copies = std.array_list.Managed(PkgCopyEntry).init(arena), .tsconfig_cache = std.array_list.Managed(DirTsConfigEntry).init(arena), .code_queue = std.array_list.Managed(usize).init(arena), .type_queue = std.array_list.Managed(usize).init(arena) };
+        _ = &ctx;
+        const root_tc_parts: [2][]const u8 = [2][]const u8{ working_dir, "tsconfig.json" };
+        const root_tc_path = (blk_catch_129: { break :blk_catch_129 ((std.fs.path.join(arena, root_tc_parts[0..2])) catch |__ce_129| { _ = &__ce_129; return global.throwOutOfMemory(); }); });
+        if (isExistingFile(root_tc_path)) {
+            if (parseTsConfigFile(arena, root_tc_path)) |parsed_tc| {
+                _ = &parsed_tc;
+                if (parsed_tc.valid) {
+                    ctx.default_allow_js = parsed_tc.allow_js;
+                    if (std.mem.eql(u8, parsed_tc.jsx, "react-jsx")) {
+                        ctx.build_jsx_development = false;
+                    }
+                    ctx.root_tsconfig = parsed_tc;
+                }
             }
         }
-        var files_json = std.array_list.Managed(u8).init(arena);
-        _ = &files_json;
-        if (files_json.append(91)) |_| {} else |__ce_7| { _ = &__ce_7; return global.throwOutOfMemory(); }
-        var q_idx: usize = 0;
-        _ = &q_idx;
-        var first_file = true;
-        _ = &first_file;
-        while ((q_idx < queue.items.len)) : (q_idx = (q_idx + 1)) {
-            const file_path = queue.items[@as(usize, @intCast(q_idx))];
-            const contents = (blk_catch_8: { break :blk_catch_8 ((std.fs.cwd().readFileAlloc(arena, file_path, ((64 * 1024) * 1024))) catch |__ce_8| { _ = &__ce_8; continue; }); });
-            const role = roleForPath(file_path);
-            const is_compiled = (!isTypesOnlyPath(file_path));
-            if ((is_compiled and (!containsSlice(compiled_files.items, file_path)))) {
-                if (compiled_files.append(file_path)) |_| {} else |__ce_9| { _ = &__ce_9; return global.throwOutOfMemory(); }
+        if (ctx.root_tsconfig) |root_tc| {
+            _ = &root_tc;
+            var root_files = std.array_list.Managed([]const u8).init(arena);
+            _ = &root_files;
+            if (collectTsConfigRootFiles(arena, root_tc, (&root_files))) |_| {} else |__ce_130| { _ = &__ce_130; return global.throwOutOfMemory(); }
+            for (root_files.items) |rf| {
+                _ = &rf;
+                if (ctx.enqueueType(rf, false)) |_| {} else |__ce_131| { _ = &__ce_131; return global.throwOutOfMemory(); }
             }
-            var code_edges = std.array_list.Managed([]const u8).init(arena);
-            _ = &code_edges;
-            var sites_json = std.array_list.Managed(u8).init(arena);
-            _ = &sites_json;
-            if (sites_json.append(91)) |_| {} else |__ce_10| { _ = &__ce_10; return global.throwOutOfMemory(); }
-            const loader = loaderForPath(file_path);
-            if ((loader != .json)) {
+        }
+        var entry_indices = std.array_list.Managed(usize).init(arena);
+        _ = &entry_indices;
+        for (entry_points.items) |ep| {
+            _ = &ep;
+            const idx = (blk_catch_132: { break :blk_catch_132 ((ctx.enqueueCode(ep, false)) catch |__ce_132| { _ = &__ce_132; return global.throwOutOfMemory(); }); });
+            if (entry_indices.append(idx)) |_| {} else |__ce_133| { _ = &__ce_133; return global.throwOutOfMemory(); }
+        }
+        var code_cursor: usize = 0;
+        _ = &code_cursor;
+        var type_cursor: usize = 0;
+        _ = &type_cursor;
+        while (((code_cursor < ctx.code_queue.items.len) or (type_cursor < ctx.type_queue.items.len))) {
+            while ((code_cursor < ctx.code_queue.items.len)) : (code_cursor = (code_cursor + 1)) {
+                const idx = ctx.code_queue.items[@as(usize, @intCast(code_cursor))];
+                const node = ctx.nodes.items[@as(usize, @intCast(idx))];
+                if (node.code_parsed) {
+                    continue;
+                }
+                node.code_parsed = true;
+                const contents = (blk_catch_134: { break :blk_catch_134 ((std.fs.cwd().readFileAlloc(arena, node.path, ((64 * 1024) * 1024))) catch |__ce_134| { _ = &__ce_134; continue; }); });
+                const loader = loaderForPath(node.path);
+                if ((loader == .json)) {
+                    continue;
+                }
+                const file_dir = ((std.fs.path.dirname(node.path)) orelse (@as([]const u8, ".")));
                 _ = ast_memory_allocator.reset();
-                const source = logger.Source.initPathString(file_path, contents);
-                var opts = js_parser.Parser.Options.init(.{}, loader);
+                const source = logger.Source.initPathString(node.path, contents);
+                const jsx_pragma = configureJsxForFile((&ctx), file_dir, loader);
+                var opts = js_parser.Parser.Options.init(jsx_pragma, loader);
                 _ = &opts;
                 opts.features.no_macros = true;
-                opts.features.trim_unused_imports = false;
+                opts.features.dead_code_elimination = true;
+                opts.features.inlining = true;
+                opts.features.trim_unused_imports = loader.isTypeScript();
+                opts.features.auto_import_jsx = loader.isJSX();
+                opts.features.bundler_feature_flags = bundler_feature_flags;
                 opts.transform_only = true;
                 opts.suppress_warnings_about_weird_code = true;
+                opts.warn_about_unbundled_modules = true;
                 opts.macro_context = (&vm.transpiler.macro_context.?);
+                if ((entry_points.items.len == 1)) {
+                    opts.import_meta_main_value = std.mem.eql(u8, node.path, entry_points.items[0]);
+                } else {
+                    opts.import_meta_main_value = null;
+                }
                 var log = logger.Log.init(arena);
                 _ = &log;
                 const parser_opt = ((js_parser.Parser.init(opts, (&log), (&source), define, arena)) catch null);
@@ -352,12 +1932,29 @@ pub fn jsDescribeCodeGraph(global: *jsc.JSGlobalObject, callframe: *jsc.CallFram
                     if (parse_opt) |parse_res| {
                         _ = &parse_res;
                         if ((parse_res == .ast)) {
-                            const file_dir = ((std.fs.path.dirname(file_path)) orelse (@as([]const u8, ".")));
-                            var first_site = true;
-                            _ = &first_site;
-                            for (cp_iter_slice(parse_res.ast.import_records.slice())) |rec| {
+                            const records = parse_res.ast.import_records.slice();
+                            for (cp_iter_slice(records)) |rec| {
                                 _ = &rec;
-                                if (rec.flags.is_internal) {
+                                if ((rec.flags.is_internal or rec.flags.is_unused)) {
+                                    continue;
+                                }
+                                if ((rec.range.len != 0)) {
+                                    continue;
+                                }
+                                const spec = rec.path.text;
+                                if (((!hasSuffix(spec, "/jsx-dev-runtime")) and (!hasSuffix(spec, "/jsx-runtime")))) {
+                                    continue;
+                                }
+                                const answer = (blk_catch_137: { break :blk_catch_137 ((resolveSiteAnswer((&ctx), file_dir, node.is_aot_source, spec, .stmt, (&node.code_edges))) catch |__ce_137| { _ = &__ce_137; return global.throwOutOfMemory(); }); });
+                                if (node.sites.append(SiteEntry{ .specifier = (blk_catch_138: { break :blk_catch_138 ((arena.dupe(u8, spec)) catch |__ce_138| { _ = &__ce_138; return global.throwOutOfMemory(); }); }), .kind = "import", .answer = answer, .external_kind = null })) |_| {} else |__ce_139| { _ = &__ce_139; return global.throwOutOfMemory(); }
+                            }
+                            for (cp_iter_slice(records)) |rec| {
+                                _ = &rec;
+                                if ((rec.flags.is_internal or rec.flags.is_unused)) {
+                                    continue;
+                                }
+                                const spec = rec.path.text;
+                                if (((rec.range.len == 0) and (hasSuffix(spec, "/jsx-dev-runtime") or hasSuffix(spec, "/jsx-runtime")))) {
                                     continue;
                                 }
                                 var kind_str: []const u8 = "import";
@@ -374,92 +1971,109 @@ kind_str = "import";
                                 resolve_kind = .stmt;
 },
 else => {
-continue;
+_ = continue;
 },
 }
-                                const spec = rec.path.text;
-                                const answer = (blk_catch_13: { break :blk_catch_13 ((resolveSiteAnswer(vm, arena, file_dir, spec, resolve_kind, (&host_modules), (&code_edges), (&queue))) catch |__ce_13| { _ = &__ce_13; return global.throwOutOfMemory(); }); });
-                                if ((!first_site)) {
-                                    if (sites_json.append(44)) |_| {} else |__ce_14| { _ = &__ce_14; return global.throwOutOfMemory(); }
+                                const answer = (blk_catch_140: { break :blk_catch_140 ((resolveSiteAnswer((&ctx), file_dir, node.is_aot_source, spec, resolve_kind, (&node.code_edges))) catch |__ce_140| { _ = &__ce_140; return global.throwOutOfMemory(); }); });
+                                if (node.sites.append(SiteEntry{ .specifier = (blk_catch_141: { break :blk_catch_141 ((arena.dupe(u8, spec)) catch |__ce_141| { _ = &__ce_141; return global.throwOutOfMemory(); }); }), .kind = kind_str, .answer = answer, .external_kind = null })) |_| {} else |__ce_142| { _ = &__ce_142; return global.throwOutOfMemory(); }
+                            }
+                            for (log.msgs.items) |msg| {
+                                _ = &msg;
+                                if ((std.mem.indexOf(u8, msg.data.text, "argument is not a string literal") != null)) {
+                                    if (node.sites.append(SiteEntry{ .specifier = null, .kind = "import", .answer = "computed", .external_kind = null })) |_| {} else |__ce_143| { _ = &__ce_143; return global.throwOutOfMemory(); }
                                 }
-                                first_site = false;
-                                if (sites_json.appendSlice("{\"specifier\":")) |_| {} else |__ce_15| { _ = &__ce_15; return global.throwOutOfMemory(); }
-                                if (appendJsonString((&sites_json), spec)) |_| {} else |__ce_16| { _ = &__ce_16; return global.throwOutOfMemory(); }
-                                if (sites_json.appendSlice(",\"kind\":")) |_| {} else |__ce_17| { _ = &__ce_17; return global.throwOutOfMemory(); }
-                                if (appendJsonString((&sites_json), kind_str)) |_| {} else |__ce_18| { _ = &__ce_18; return global.throwOutOfMemory(); }
-                                if (sites_json.appendSlice(",\"answer\":")) |_| {} else |__ce_19| { _ = &__ce_19; return global.throwOutOfMemory(); }
-                                if (appendJsonString((&sites_json), answer)) |_| {} else |__ce_20| { _ = &__ce_20; return global.throwOutOfMemory(); }
-                                if (sites_json.appendSlice(",\"externalKind\":null}")) |_| {} else |__ce_21| { _ = &__ce_21; return global.throwOutOfMemory(); }
                             }
                         }
                     }
                 }
             }
-            if (sites_json.append(93)) |_| {} else |__ce_22| { _ = &__ce_22; return global.throwOutOfMemory(); }
-            if ((!first_file)) {
-                if (files_json.append(44)) |_| {} else |__ce_23| { _ = &__ce_23; return global.throwOutOfMemory(); }
-            }
-            first_file = false;
-            if (files_json.appendSlice("{\"path\":")) |_| {} else |__ce_24| { _ = &__ce_24; return global.throwOutOfMemory(); }
-            if (appendJsonString((&files_json), file_path)) |_| {} else |__ce_25| { _ = &__ce_25; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"role\":")) |_| {} else |__ce_26| { _ = &__ce_26; return global.throwOutOfMemory(); }
-            if (appendJsonString((&files_json), role)) |_| {} else |__ce_27| { _ = &__ce_27; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"isLibrary\":false,\"isCompiled\":")) |_| {} else |__ce_28| { _ = &__ce_28; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice((if (is_compiled) "true" else "false"))) |_| {} else |__ce_29| { _ = &__ce_29; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"isInTypesProgram\":true,\"typeEdges\":[],\"codeEdges\":[")) |_| {} else |__ce_30| { _ = &__ce_30; return global.throwOutOfMemory(); }
-            var edge_idx: usize = 0;
-            _ = &edge_idx;
-            while ((edge_idx < code_edges.items.len)) : (edge_idx = (edge_idx + 1)) {
-                if ((edge_idx > 0)) {
-                    if (files_json.append(44)) |_| {} else |__ce_31| { _ = &__ce_31; return global.throwOutOfMemory(); }
+            while ((type_cursor < ctx.type_queue.items.len)) : (type_cursor = (type_cursor + 1)) {
+                const idx = ctx.type_queue.items[@as(usize, @intCast(type_cursor))];
+                const node = ctx.nodes.items[@as(usize, @intCast(idx))];
+                if (node.type_parsed) {
+                    continue;
                 }
-                if (appendJsonString((&files_json), code_edges.items[@as(usize, @intCast(edge_idx))])) |_| {} else |__ce_32| { _ = &__ce_32; return global.throwOutOfMemory(); }
+                node.type_parsed = true;
+                if (node.is_library) {
+                    continue;
+                }
+                if (std.mem.eql(u8, node.role, "Inferred")) {
+                    if ((std.mem.indexOf(u8, node.path, "/node_modules/") != null)) {
+                        if (siblingDeclarationForJs(arena, node.path)) |sib| {
+                            _ = &sib;
+                            if ((!containsSlice(node.type_edges.items, sib))) {
+                                if (node.type_edges.append(sib)) |_| {} else |__ce_144| { _ = &__ce_144; return global.throwOutOfMemory(); }
+                            }
+                            if (ctx.enqueueType(sib, false)) |_| {} else |__ce_145| { _ = &__ce_145; return global.throwOutOfMemory(); }
+                        }
+                    }
+                    continue;
+                }
+                const contents = (blk_catch_146: { break :blk_catch_146 ((std.fs.cwd().readFileAlloc(arena, node.path, ((64 * 1024) * 1024))) catch |__ce_146| { _ = &__ce_146; continue; }); });
+                const file_dir = ((std.fs.path.dirname(node.path)) orelse (@as([]const u8, ".")));
+                const specs = (blk_catch_147: { break :blk_catch_147 ((collectTypeImportSpecifiers(arena, contents)) catch |__ce_147| { _ = &__ce_147; return global.throwOutOfMemory(); }); });
+                for (specs.items) |sp| {
+                    _ = &sp;
+                    if (resolveTypeEdge((&ctx), file_dir, node.is_aot_source, sp.specifier, sp.is_require)) |resolved| {
+                        _ = &resolved;
+                        if ((!containsSlice(node.type_edges.items, resolved.path))) {
+                            if (node.type_edges.append(resolved.path)) |_| {} else |__ce_148| { _ = &__ce_148; return global.throwOutOfMemory(); }
+                        }
+                        if (ctx.enqueueType(resolved.path, resolved.is_aot_source)) |_| {} else |__ce_149| { _ = &__ce_149; return global.throwOutOfMemory(); }
+                    }
+                }
             }
-            if (files_json.appendSlice("],\"loader\":0,\"moduleFormat\":")) |_| {} else |__ce_33| { _ = &__ce_33; return global.throwOutOfMemory(); }
-            if (appendJsonString((&files_json), moduleFormatForPath(file_path))) |_| {} else |__ce_34| { _ = &__ce_34; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"sites\":")) |_| {} else |__ce_35| { _ = &__ce_35; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(sites_json.items)) |_| {} else |__ce_36| { _ = &__ce_36; return global.throwOutOfMemory(); }
-            if (files_json.appendSlice(",\"impliedAnswers\":[],\"isAotSource\":false}")) |_| {} else |__ce_37| { _ = &__ce_37; return global.throwOutOfMemory(); }
         }
-        if (files_json.append(93)) |_| {} else |__ce_38| { _ = &__ce_38; return global.throwOutOfMemory(); }
+        var compiled_files = std.array_list.Managed([]const u8).init(arena);
+        _ = &compiled_files;
+        const visited = (blk_catch_150: { break :blk_catch_150 ((arena.alloc(bool, ctx.nodes.items.len)) catch |__ce_150| { _ = &__ce_150; return global.throwOutOfMemory(); }); });
+        _ = @memset(visited, false);
+        for (entry_indices.items) |e_idx| {
+            _ = &e_idx;
+            if (dfsCompiledFiles((&ctx), e_idx, visited, (&compiled_files))) |_| {} else |__ce_151| { _ = &__ce_151; return global.throwOutOfMemory(); }
+        }
+        const lib_node = (blk_u_35: {
+        break :blk_u_35 (blk_catch_152: { break :blk_catch_152 ((arena.create(FileNode)) catch |__ce_152| { _ = &__ce_152; return global.throwOutOfMemory(); }); });
+
+});
+        lib_node.* = FileNode{ .path = "/bundled/lib.esnext.d.ts", .role = "TypesOnly", .is_library = true, .is_compiled = false, .is_in_types_program = true, .is_aot_source = false, .code_parsed = true, .type_parsed = true, .type_edges = std.array_list.Managed([]const u8).init(arena), .code_edges = std.array_list.Managed([]const u8).init(arena), .sites = std.array_list.Managed(SiteEntry).init(arena), .module_format = null };
+        if (ctx.nodes.append(lib_node)) |_| {} else |__ce_153| { _ = &__ce_153; return global.throwOutOfMemory(); }
         var out = std.array_list.Managed(u8).init(arena);
         _ = &out;
-        if (out.appendSlice("{\"files\":")) |_| {} else |__ce_39| { _ = &__ce_39; return global.throwOutOfMemory(); }
-        if (out.appendSlice(files_json.items)) |_| {} else |__ce_40| { _ = &__ce_40; return global.throwOutOfMemory(); }
-        if (out.appendSlice(",\"entryPoints\":[")) |_| {} else |__ce_41| { _ = &__ce_41; return global.throwOutOfMemory(); }
+        if (out.appendSlice("{\"files\":[")) |_| {} else |__ce_154| { _ = &__ce_154; return global.throwOutOfMemory(); }
         var i: usize = 0;
         _ = &i;
+        while ((i < ctx.nodes.items.len)) : (i = (i + 1)) {
+            if ((i > 0)) {
+                if (out.append(44)) |_| {} else |__ce_155| { _ = &__ce_155; return global.throwOutOfMemory(); }
+            }
+            if (writeFileNodeJson((&out), ctx.nodes.items[@as(usize, @intCast(i))])) |_| {} else |__ce_156| { _ = &__ce_156; return global.throwOutOfMemory(); }
+        }
+        if (out.appendSlice("],\"entryPoints\":[")) |_| {} else |__ce_157| { _ = &__ce_157; return global.throwOutOfMemory(); }
+        i = 0;
         while ((i < entry_points.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_42| { _ = &__ce_42; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_158| { _ = &__ce_158; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), entry_points.items[@as(usize, @intCast(i))])) |_| {} else |__ce_43| { _ = &__ce_43; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), entry_points.items[@as(usize, @intCast(i))])) |_| {} else |__ce_159| { _ = &__ce_159; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"compiledFiles\":[")) |_| {} else |__ce_44| { _ = &__ce_44; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"compiledFiles\":[")) |_| {} else |__ce_160| { _ = &__ce_160; return global.throwOutOfMemory(); }
         i = 0;
         while ((i < compiled_files.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_45| { _ = &__ce_45; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_161| { _ = &__ce_161; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), compiled_files.items[@as(usize, @intCast(i))])) |_| {} else |__ce_46| { _ = &__ce_46; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), compiled_files.items[@as(usize, @intCast(i))])) |_| {} else |__ce_162| { _ = &__ce_162; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"hostModules\":[")) |_| {} else |__ce_47| { _ = &__ce_47; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"hostModules\":[")) |_| {} else |__ce_163| { _ = &__ce_163; return global.throwOutOfMemory(); }
         i = 0;
-        while ((i < host_modules.items.len)) : (i = (i + 1)) {
+        while ((i < ctx.host_modules.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_48| { _ = &__ce_48; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_164| { _ = &__ce_164; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), host_modules.items[@as(usize, @intCast(i))])) |_| {} else |__ce_49| { _ = &__ce_49; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), ctx.host_modules.items[@as(usize, @intCast(i))])) |_| {} else |__ce_165| { _ = &__ce_165; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("],\"unresolvedEntryPoints\":[],\"diagnostics\":[")) |_| {} else |__ce_50| { _ = &__ce_50; return global.throwOutOfMemory(); }
-        i = 0;
-        while ((i < diagnostics.items.len)) : (i = (i + 1)) {
-            if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_51| { _ = &__ce_51; return global.throwOutOfMemory(); }
-            }
-            if (appendJsonString((&out), diagnostics.items[@as(usize, @intCast(i))])) |_| {} else |__ce_52| { _ = &__ce_52; return global.throwOutOfMemory(); }
-        }
-        if (out.appendSlice("]}")) |_| {} else |__ce_53| { _ = &__ce_53; return global.throwOutOfMemory(); }
+        if (out.appendSlice("],\"unresolvedEntryPoints\":[],\"diagnostics\":[]}")) |_| {} else |__ce_166| { _ = &__ce_166; return global.throwOutOfMemory(); }
         return jsc.ZigString.initUTF8(out.items).toJS(global);
 }
 
@@ -485,13 +2099,13 @@ pub fn jsResolveComputedSpecifier(global: *jsc.JSGlobalObject, callframe: *jsc.C
         var out = std.array_list.Managed(u8).init(arena);
         _ = &out;
         if (((prefix.len == 0) or ((!std.mem.startsWith(u8, prefix, "./")) and (!std.mem.startsWith(u8, prefix, "../"))))) {
-            if (out.appendSlice("{\"kind\":\"all\",\"cause\":\"NoConstantPrefix\"}")) |_| {} else |__ce_54| { _ = &__ce_54; return global.throwOutOfMemory(); }
+            if (out.appendSlice("{\"kind\":\"all\",\"cause\":\"NoConstantPrefix\"}")) |_| {} else |__ce_167| { _ = &__ce_167; return global.throwOutOfMemory(); }
             return jsc.ZigString.initUTF8(out.items).toJS(global);
         }
         const prefix_dir = ((std.fs.path.dirname(prefix)) orelse (@as([]const u8, ".")));
         const prefix_base = (if (std.mem.endsWith(u8, prefix, "/")) "" else std.fs.path.basename(prefix));
         const resolve_parts: [2][]const u8 = [2][]const u8{ dir_path, prefix_dir };
-        const search_dir = (blk_catch_55: { break :blk_catch_55 ((std.fs.path.resolve(arena, resolve_parts[0..2])) catch |__ce_55| { _ = &__ce_55; return global.throwOutOfMemory(); }); });
+        const search_dir = (blk_catch_168: { break :blk_catch_168 ((std.fs.path.resolve(arena, resolve_parts[0..2])) catch |__ce_168| { _ = &__ce_168; return global.throwOutOfMemory(); }); });
         var candidates = std.array_list.Managed([]const u8).init(arena);
         _ = &candidates;
         const dir_opt = ((std.fs.openDirAbsolute(search_dir, .{ .iterate = true })) catch null);
@@ -515,19 +2129,19 @@ pub fn jsResolveComputedSpecifier(global: *jsc.JSGlobalObject, callframe: *jsc.C
                     continue;
                 }
                 const join_parts: [2][]const u8 = [2][]const u8{ search_dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) };
-                const full = (blk_catch_58: { break :blk_catch_58 ((std.fs.path.join(arena, join_parts[0..2])) catch |__ce_58| { _ = &__ce_58; return global.throwOutOfMemory(); }); });
-                if (candidates.append(full)) |_| {} else |__ce_59| { _ = &__ce_59; return global.throwOutOfMemory(); }
+                const full = (blk_catch_171: { break :blk_catch_171 ((std.fs.path.join(arena, join_parts[0..2])) catch |__ce_171| { _ = &__ce_171; return global.throwOutOfMemory(); }); });
+                if (candidates.append(full)) |_| {} else |__ce_172| { _ = &__ce_172; return global.throwOutOfMemory(); }
             }
         }
-        if (out.appendSlice("{\"kind\":\"computed\",\"candidates\":[")) |_| {} else |__ce_60| { _ = &__ce_60; return global.throwOutOfMemory(); }
+        if (out.appendSlice("{\"kind\":\"computed\",\"candidates\":[")) |_| {} else |__ce_173| { _ = &__ce_173; return global.throwOutOfMemory(); }
         var i: usize = 0;
         _ = &i;
         while ((i < candidates.items.len)) : (i = (i + 1)) {
             if ((i > 0)) {
-                if (out.append(44)) |_| {} else |__ce_61| { _ = &__ce_61; return global.throwOutOfMemory(); }
+                if (out.append(44)) |_| {} else |__ce_174| { _ = &__ce_174; return global.throwOutOfMemory(); }
             }
-            if (appendJsonString((&out), candidates.items[@as(usize, @intCast(i))])) |_| {} else |__ce_62| { _ = &__ce_62; return global.throwOutOfMemory(); }
+            if (appendJsonString((&out), candidates.items[@as(usize, @intCast(i))])) |_| {} else |__ce_175| { _ = &__ce_175; return global.throwOutOfMemory(); }
         }
-        if (out.appendSlice("]}")) |_| {} else |__ce_63| { _ = &__ce_63; return global.throwOutOfMemory(); }
+        if (out.appendSlice("]}")) |_| {} else |__ce_176| { _ = &__ce_176; return global.throwOutOfMemory(); }
         return jsc.ZigString.initUTF8(out.items).toJS(global);
 }
