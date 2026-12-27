@@ -174,6 +174,24 @@ const literal = self.lexer.raw();
             _ = try self.lexer.next();
             return self.e(E.String{ .data = literal }, loc);
 },
+.t_minus => {
+const start = self.lexer.start;
+            var end = self.lexer.end;
+            _ = &end;
+            _ = try self.lexer.next();
+            while (((!self.lexer.has_newline_before) and (self.lexer.start == end))) {
+                switch (self.lexer.token) {
+.t_minus, .t_identifier, .t_numeric_literal, .t_true, .t_false => {
+end = self.lexer.end;
+                _ = try self.lexer.next();
+},
+else => {
+break;
+},
+}
+            }
+            return self.e(E.String{ .data = self.source().contents[start..end] }, loc);
+},
 else => {
 return null;
 },

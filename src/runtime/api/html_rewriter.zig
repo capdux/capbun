@@ -434,7 +434,7 @@ pub fn writeBytes(self: *BufferOutputInputSink, bytes: bun.ByteList, comptime de
                 _ = &mut_bytes;
                 _ = mut_bytes.deinit(bun.default_allocator);
             }
-            if ((!ok)) {
+            if ((((!ok) or self.owner.cancelled) or self.owner.failed)) {
                 return (if (comptime deinit_) jsc.WebCore.streams.Result.Writable{ .owned_and_done = len } else jsc.WebCore.streams.Result.Writable{ .temporary_and_done = len });
             }
             if (comptime is_done) {
@@ -644,8 +644,10 @@ pub fn detachInputStream(self: *BufferOutputSinkImpl, cancel_stream: bool) void 
             if (self.input_js_sink) |buffer_stream| {
                 _ = &buffer_stream;
                 _ = buffer_stream.detach(self.global);
-                _ = buffer_stream.sink.destroy();
-                self.input_js_sink = null;
+                if ((!self.in_input_write)) {
+                    _ = buffer_stream.sink.destroy();
+                    self.input_js_sink = null;
+                }
             }
             if (self.input_readable_stream_ref.get(self.global)) |rs| {
                 _ = &rs;

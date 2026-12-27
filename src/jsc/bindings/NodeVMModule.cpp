@@ -353,7 +353,7 @@ JSC_DEFINE_HOST_FUNCTION(jsNodeVmModuleGetError, (JSC::JSGlobalObject * globalOb
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    if (auto* thisObject = uncheckedDowncast<NodeVMSourceTextModule>(callFrame->thisValue())) {
+    if (auto* thisObject = dynamicDowncast<NodeVMSourceTextModule>(callFrame->thisValue())) {
         if (JSC::Exception* exception = thisObject->evaluationException()) {
             return JSValue::encode(exception->value());
         }

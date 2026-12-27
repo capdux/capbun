@@ -662,8 +662,9 @@ pub fn serialize(writer: *bun.io.StreamBuffer, global: *jsc.JSGlobalObject, valu
 pub const Handle = struct {
     fd: bun.FD,
     js: jsc.JSValue,
+    keep_open: bool = false,
 
-pub fn init(fd: bun.FD, js: jsc.JSValue) ?Handle {
+pub fn init(fd: bun.FD, js: jsc.JSValue, keep_open: bool) ?Handle {
             const duped_fd = (switch (bun.sys.dup(fd)) {
 .result => |f| f,
 .err => {
@@ -671,7 +672,7 @@ return null;
 },
 });
             _ = js.protect();
-            return Handle{ .fd = duped_fd, .js = js };
+            return Handle{ .fd = duped_fd, .js = js, .keep_open = keep_open };
     }
 
 pub fn deinit(self: *Handle) void {
@@ -995,6 +996,15 @@ pub fn onAckNack(self: *SendQueue, global: *JSGlobalObject, ack_nack: AckNack) v
                     }
                 }
             }
+            if (item.handle) |h| {
+                _ = &h;
+                if ((!h.keep_open)) {
+                    if (bun.jsc.API.TCPSocket.fromJS(h.js)) |tcp_socket| {
+                        _ = &tcp_socket;
+                        _ = tcp_socket.teardownForReconnect(global.bunVM());
+                    }
+                }
+            }
             _ = item.complete(global);
             self.waiting_for_ack = null;
             _ = log("IPC call continueSend() from onAckNack success", .{});
@@ -1138,12 +1148,24 @@ pub fn serializeAndSend(self: *SendQueue, global: *JSGlobalObject, value: JSValu
             _ = &h_opt;
             const payload_length = (blk_catch_5: { break :blk_catch_5 ((serialize(self.mode, (&temp_buf), global, value, is_internal)) catch |__ce_5| { _ = &__ce_5; if (h_opt) |*h| {
                 _ = &h;
+                if ((!(h.*).keep_open)) {
+                    if (bun.jsc.API.TCPSocket.fromJS((h.*).js)) |tcp_socket| {
+                        _ = &tcp_socket;
+                        _ = tcp_socket.teardownForReconnect(global.bunVM());
+                    }
+                }
                 _ = (h.*).deinit();
             }
             return .failure; }); });
             const indicate_backoff = ((self.waiting_for_ack != null) and (self.queue.items.len > 0));
             const msg = (blk_catch_6: { break :blk_catch_6 ((self.startMessage(global, callback, handle)) catch |__ce_6| { _ = &__ce_6; if (h_opt) |*h| {
                 _ = &h;
+                if ((!(h.*).keep_open)) {
+                    if (bun.jsc.API.TCPSocket.fromJS((h.*).js)) |tcp_socket| {
+                        _ = &tcp_socket;
+                        _ = tcp_socket.teardownForReconnect(global.bunVM());
+                    }
+                }
                 _ = (h.*).deinit();
             }
             return .failure; }); });
@@ -1652,7 +1674,7 @@ pub fn doSend(ipc: ?*SendQueue, globalObject: *jsc.JSGlobalObject, callFrame: *j
                     switch (listener.listener) {
 .uws => |socket_uws| {
 const fd = socket_uws.getSocket().getFd();
-                    zig_handle = Handle.init(fd, handle);
+                    zig_handle = Handle.init(fd, handle, keep_open);
 },
 .namedPipe => |namedPipe| {
 _ = &namedPipe;
@@ -1666,7 +1688,7 @@ _ = &namedPipe;
                         _ = &tcp_socket;
                         const fd = tcp_socket.socket.fd();
                         if ((fd != bun.invalid_fd)) {
-                            zig_handle = Handle.init(fd, handle);
+                            zig_handle = Handle.init(fd, handle, keep_open);
                         }
                     } else {
                         if (bun.jsc.API.UDPSocket.fromJS(handle)) |udp_socket| {
@@ -1675,7 +1697,7 @@ _ = &namedPipe;
                                 _ = &udp_sock;
                                 const fd = udp_sock.fd();
                                 if ((fd != bun.invalid_fd)) {
-                                    zig_handle = Handle.init(fd, handle);
+                                    zig_handle = Handle.init(fd, handle, keep_open);
                                 }
                             }
                         } else {

@@ -88,27 +88,32 @@ pub struct TOML {
             },
             .t_false => {
                 _.lexer.next()?;
-                return _.e(
-                    E.String{
-                        data: "false",
-                    },
-                    loc,
-                );
+                return _.e(E.String{ data: "false" }, loc);
             },
             .t_true => {
                 _.lexer.next()?;
-                return _.e(
-                    E.String{
-                        data: "true",
-                    },
-                    loc,
-                );
+                return _.e(E.String{ data: "true" }, loc);
             },
             // what we see as a number here could actually be a string
             .t_numeric_literal => {
                 const literal = _.lexer.raw();
                 _.lexer.next()?;
                 return _.e(E.String{ data: literal }, loc);
+            },
+            .t_minus => {
+                const start = _.lexer.start;
+                let end = _.lexer.end;
+                _.lexer.next()?;
+                while (!_.lexer.has_newline_before && _.lexer.start == end) {
+                    switch (_.lexer.token) {
+                        .t_minus, .t_identifier, .t_numeric_literal, .t_true, .t_false => {
+                            end = _.lexer.end;
+                            _.lexer.next()?;
+                        },
+                        else => break,
+                    }
+                }
+                return _.e(E.String{ data: _.source().contents[start..end] }, loc);
             },
 
             else => return null,

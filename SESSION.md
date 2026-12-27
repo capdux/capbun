@@ -3055,3 +3055,11 @@
 - `serve-pending-promise-abort-leak.test.ts`：**0/0 UAF → 30/10 (25.65s)**，仅剩 204/304 `cancel()` 时 `server.stop(true)` 命中 `RequestContext.zig:769:54`。
 - `html-rewriter-leak.test.ts` 精确暴露 `Sink.zig:301:50` (`writeBytes`)；`child_process_ipc_handle.test.ts` 44/10（已确认需将 `teardownForReconnect` 迁至 `onAckNack`/序列化失败分支）。
 - 统计：`PASS=2233` / `CRASH=7`（-1） / `FAIL=80` / `TIMEOUT=246`。
+
+### Wave 166 批修验证 (2026-12-28)
+- 单次编译合入 8 文件（`NodeVM.cpp`、`NodeVMSourceTextModule.cpp`、`NodeVMModule.cpp`、`toml.cp`、`worker_threads.ts`、`html_rewriter.cp`、`RequestContext.cp`、`ipc.cp`）+ `scripts/build.ts` TDZ 修复。
+- `html-rewriter-leak.test.ts`：**ASan `use-after-poison` (`Sink.zig:301`) 彻底消除**（`CRASH`→`FAIL`）。
+- `serve-pending-promise-abort-leak.test.ts`：`RequestContext.zig:769` 双重 `deref` 彻底消除（定位到下一步 `HttpResponse.h:913` `clearOnWritable` UAF）。
+- `child_process_ipc_handle.test.ts`：恢复至 **46/8 (18.24s)**；`globals.test.js`：消除 `URL.createObjectURL` 崩溃（**20/4, 12.34s**）。
+- `scripts/build.ts --help` 消除 `USAGE` TDZ（exit 0）。
+- 统计：`PASS=2233` / `CRASH=6`（**-2**） / `FAIL=81` / `TIMEOUT=246`。

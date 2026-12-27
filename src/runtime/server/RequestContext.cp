@@ -1565,7 +1565,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             req_ctx.setResponse(response);
             if (HTTPStatusText.isNullBody(response.statusCode())) {
                 if (srv := req_ctx.server) {
+                    req_ctx.ref(); const _guard_cancel = DerefGuard<*RequestContext>{ val: req_ctx };
                     cancelUnreadBody(response, srv.globalThis);
+                    if (req_ctx.isAbortedOrEnded()) return;
                 }
                 req_ctx.doRenderNullBodyStatusCorked();
                 return;
@@ -2787,7 +2789,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             _.setResponse(response);
             if (HTTPStatusText.isNullBody(response.statusCode())) {
                 if (srv := _.server) {
+                    _.ref(); const _guard_cancel = DerefGuard<*RequestContext>{ val: &_.* };
                     cancelUnreadBody(response, srv.globalThis);
+                    if (_.isAbortedOrEnded()) return;
                 }
                 _.doRenderNullBodyStatus();
                 return;

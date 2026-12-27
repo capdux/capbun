@@ -232,7 +232,7 @@ pub struct BufferOutputInputSink {
             let mut_bytes = bytes;
             mut_bytes.deinit(bun.default_allocator);
         }
-        if (!ok) {
+        if (!ok || _.owner.cancelled || _.owner.failed) {
             return if (comptime deinit_)
                 jsc.WebCore.streams.Result.Writable{ owned_and_done: len }
             else
@@ -473,8 +473,10 @@ pub struct BufferOutputSinkImpl {
         }
         if (buffer_stream := _.input_js_sink) {
             buffer_stream.detach(_.global);
-            buffer_stream.sink.destroy();
-            _.input_js_sink = null;
+            if (!_.in_input_write) {
+                buffer_stream.sink.destroy();
+                _.input_js_sink = null;
+            }
         }
         if (rs := _.input_readable_stream_ref.get(_.global)) {
             if (cancel_stream) {

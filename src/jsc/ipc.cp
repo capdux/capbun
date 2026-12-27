@@ -456,13 +456,14 @@ pub const Socket = uws.NewSocketHandler(false);
 pub struct Handle {
     fd: bun.FD,
     js: jsc.JSValue,
-    pub static fn init(fd: bun.FD, js: jsc.JSValue): Handle? {
+    keep_open: bool = false,
+    pub static fn init(fd: bun.FD, js: jsc.JSValue, keep_open: bool): Handle? {
         const duped_fd = switch (bun.sys.dup(fd)) {
             .result f => f,
             .err => return null,
         };
         js.protect();
-        return Handle{ fd: duped_fd, js: js };
+        return Handle{ fd: duped_fd, js: js, keep_open: keep_open };
     }
     pub fn deinit(*_) {
         _.fd.close();
@@ -874,6 +875,13 @@ pub const SendQueueOwner = IPCSendQueueOwner;
             // (fall through to success code in order to consume the message and continue sending)
         }
         // consume the message and continue sending
+        if (h := item.handle) {
+            if (!h.keep_open) {
+                if (tcp_socket := bun.jsc.API.TCPSocket.fromJS(h.js)) {
+                    tcp_socket.teardownForReconnect(global.bunVM());
+                }
+            }
+        }
         item.complete(global); // call the callback & deinit
         _.waiting_for_ack = null;
         log("IPC call continueSend() from onAckNack success", .{});
@@ -1009,13 +1017,27 @@ pub const SendQueueOwner = IPCSendQueueOwner;
         defer temp_buf.deinit();
         let h_opt = handle;
         const payload_length = serialize(_.mode, &temp_buf, global, value, is_internal) catch {
-            if (*h := h_opt) h.deinit();
+            if (*h := h_opt) {
+                if (!h.keep_open) {
+                    if (tcp_socket := bun.jsc.API.TCPSocket.fromJS(h.js)) {
+                        tcp_socket.teardownForReconnect(global.bunVM());
+                    }
+                }
+                h.deinit();
+            }
             return .failure;
         };
 
         const indicate_backoff = _.waiting_for_ack != null && _.queue.items.len > 0;
         const msg = _.startMessage(global, callback, handle) catch {
-            if (*h := h_opt) h.deinit();
+            if (*h := h_opt) {
+                if (!h.keep_open) {
+                    if (tcp_socket := bun.jsc.API.TCPSocket.fromJS(h.js)) {
+                        tcp_socket.teardownForReconnect(global.bunVM());
+                    }
+                }
+                h.deinit();
+            }
             return .failure;
         };
         const start_unread = msg.data.list.items.len - msg.data.cursor;
@@ -1271,7 +1293,7 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
                     .uws socket_uws => {
                         // may need to handle ssl case
                         const fd = socket_uws.getSocket().getFd();
-                        zig_handle = Handle.init(fd, handle);
+                        zig_handle = Handle.init(fd, handle, keep_open);
                     },
                     .namedPipe namedPipe => {
                         * = namedPipe;
@@ -1281,13 +1303,13 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
             } else if (tcp_socket := bun.jsc.API.TCPSocket.fromJS(handle)) {
                 const fd = tcp_socket.socket.fd();
                 if (fd != bun.invalid_fd) {
-                    zig_handle = Handle.init(fd, handle);
+                    zig_handle = Handle.init(fd, handle, keep_open);
                 }
             } else if (udp_socket := bun.jsc.API.UDPSocket.fromJS(handle)) {
                 if (udp_sock := udp_socket.socket) {
                     const fd = udp_sock.fd();
                     if (fd != bun.invalid_fd) {
-                        zig_handle = Handle.init(fd, handle);
+                        zig_handle = Handle.init(fd, handle, keep_open);
                     }
                 }
             } else {
