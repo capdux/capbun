@@ -3195,3 +3195,6 @@
 
 ## Wave 134 — `test/aot/loader/` Code/Type Graph Upgrade (+4 PASS, 43.00%)
 - Reached **`PASS = 2,078 / 4,833` (43.00%)** with 4 more full `test/aot/loader/` PASSes (`23/23` assertions green) and 4 ultra-near-PASS suites (`jsx-imports` 19p/1f, `code-and-types-answers` 8p/1f, `package-copies` 2p/1f, `governing-tsconfig` 3p/2f) queued for quick follow-up polish.
+
+## Wave 136 — AOT Batch 9 (`class` get/set, `extends`/`super`, `for...in`, `export`)
+- Verified end-to-end on first try (`15 shelf shelf 1 12 ok:12 1 a1b2c3`, `EXEC_RC=0`, ASan clean, zero stderr noise).

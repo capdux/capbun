@@ -115,6 +115,9 @@ pub const FuncDef = struct {
     decl_body_pos: usize,
     decl_body_end: usize,
     is_expr_body: bool,
+    super_base_start: usize,
+    super_base_end: usize,
+    is_default_derived_ctor: bool,
 };
 pub const SwitchClause = struct {
     is_default: bool,
@@ -153,7 +156,9 @@ pub const FinallyContext = struct {
 pub const ClassMethodEntry = struct {
     name: []const u8,
     fn_id: u32,
+    setter_fn_id: u32,
     is_static: bool,
+    is_accessor: bool,
 };
 pub const IRBlock = struct {
     param_count: u32,
@@ -216,6 +221,8 @@ pub const LoweredModule = struct {
     inst_count: u32,
     global_this_val: u32,
     current_this_val: u32,
+    cur_super_start: usize,
+    cur_super_end: usize,
     has_return: bool,
     return_val: u32,
     orig_source: []const u8,
@@ -224,7 +231,7 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
 
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
     }
 
 pub fn __cp_deinit(self: *@This()) void {
@@ -1358,7 +1365,7 @@ pub fn parseArrowFunc(self: *@This(), has_parens: bool) anyerror!u32 {
             const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
-            _ = try self.functions.append(FuncDef{ .name = "<arrow>", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = is_expr_body });
+            _ = try self.functions.append(FuncDef{ .name = "<arrow>", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = is_expr_body, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false });
             return self.emitNewClosure(fn_id);
     }
 
@@ -1559,7 +1566,7 @@ pub fn parseFuncDefWithName(self: *@This(), display_name: []const u8) anyerror!u
             const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
-            _ = try self.functions.append(FuncDef{ .name = "", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false });
+            _ = try self.functions.append(FuncDef{ .name = "", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false });
             return fn_id;
     }
 
@@ -1583,11 +1590,53 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 class_name = self.readIdent();
             }
             _ = self.skipWsAndComments();
+            var base_val: u32 = wire_records.NONE;
+            _ = &base_val;
+            var base_expr_start: usize = 0;
+            _ = &base_expr_start;
+            var base_expr_end: usize = 0;
+            _ = &base_expr_end;
             if (self.peekKeyword("extends")) {
                 const ekw = self.readIdent();
                 _ = &ekw;
-                while (((self.pos < self.source.len) and (self.source[@as(usize, @intCast(self.pos))] != 123))) {
+                _ = self.skipWsAndComments();
+                base_expr_start = self.pos;
+                var edepth: usize = 0;
+                _ = &edepth;
+                while ((self.pos < self.source.len)) {
+                    const ec = self.source[@as(usize, @intCast(self.pos))];
+                    if (((ec == 40) or (ec == 91))) {
+                        edepth = (edepth + 1);
+                    } else {
+                        if (((ec == 41) or (ec == 93))) {
+                            if ((edepth > 0)) {
+                                edepth = (edepth - 1);
+                            }
+                        } else {
+                            if (((ec == 123) and (edepth == 0))) {
+                                break;
+                            }
+                        }
+                    }
                     self.pos = (self.pos + 1);
+                }
+                base_expr_end = self.pos;
+                while ((base_expr_end > base_expr_start)) {
+                    const lc = self.source[@as(usize, @intCast((base_expr_end - 1)))];
+                    if (((((lc == 32) or (lc == 9)) or (lc == 13)) or (lc == 10))) {
+                        base_expr_end = (base_expr_end - 1);
+                    } else {
+                        break;
+                    }
+                }
+                if ((base_expr_end > base_expr_start)) {
+                    const saved_source = self.source;
+                    const saved_after = self.pos;
+                    self.source = saved_source[0..base_expr_end];
+                    self.pos = base_expr_start;
+                    base_val = try self.parseExpr();
+                    self.source = saved_source;
+                    self.pos = saved_after;
                 }
             }
             _ = self.matchByte(123);
@@ -1615,13 +1664,17 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                     is_static = true;
                     _ = self.skipWsAndComments();
                 }
+                var accessor_kind: u8 = 0;
+                _ = &accessor_kind;
                 if ((self.peekKeyword("get") or self.peekKeyword("set"))) {
                     const saved_gs = self.pos;
                     const gskw = self.readIdent();
-                    _ = &gskw;
                     _ = self.skipWsAndComments();
-                    if ((self.peek() == 40)) {
+                    const nc = self.peek();
+                    if ((((((nc == 40) or (nc == 61)) or (nc == 59)) or (nc == 125)) or (nc == 10))) {
                         self.pos = saved_gs;
+                    } else {
+                        accessor_kind = (if (std.mem.eql(u8, gskw, "get")) 1 else 2);
                     }
                 }
                 var member_name: []const u8 = "";
@@ -1648,10 +1701,35 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 if ((self.peek() == 40)) {
                     const disp = (if ((member_name.len > 0)) member_name else "<method>");
                     const m_fn_id = try self.parseFuncDefWithName(disp);
-                    if (((!is_static) and std.mem.eql(u8, member_name, "constructor"))) {
+                    if ((base_expr_end > base_expr_start)) {
+                        self.functions.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((m_fn_id - 1))) else if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .pointer and @typeInfo(@TypeOf((m_fn_id - 1))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((m_fn_id - 1))) else cp_cast_int(usize, (m_fn_id - 1)))))].super_base_start = base_expr_start;
+                        self.functions.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((m_fn_id - 1))) else if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .pointer and @typeInfo(@TypeOf((m_fn_id - 1))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((m_fn_id - 1))) else cp_cast_int(usize, (m_fn_id - 1)))))].super_base_end = base_expr_end;
+                    }
+                    if ((((!is_static) and (accessor_kind == 0)) and std.mem.eql(u8, member_name, "constructor"))) {
                         ctor_fn_id = m_fn_id;
                     } else {
-                        _ = try methods.append(ClassMethodEntry{ .name = member_name, .fn_id = m_fn_id, .is_static = is_static });
+                        if ((accessor_kind != 0)) {
+                            var merged = false;
+                            _ = &merged;
+                            var mi: usize = 0;
+                            _ = &mi;
+                            while ((mi < methods.items.len)) : (mi = (mi + 1)) {
+                                if (((methods.items[@as(usize, @intCast(mi))].is_accessor and (methods.items[@as(usize, @intCast(mi))].is_static == is_static)) and std.mem.eql(u8, (if (@typeInfo(@TypeOf(methods.items[@as(usize, @intCast(mi))])) == .@"enum" or @typeInfo(@TypeOf(methods.items[@as(usize, @intCast(mi))])) == .@"union") @tagName(methods.items[@as(usize, @intCast(mi))]) else if (@typeInfo(@TypeOf(methods.items[@as(usize, @intCast(mi))])) == .pointer and @typeInfo(@TypeOf(methods.items[@as(usize, @intCast(mi))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(methods.items[@as(usize, @intCast(mi))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(methods.items[@as(usize, @intCast(mi))])).pointer.child) == .@"union")) @tagName(methods.items[@as(usize, @intCast(mi))].*) else methods.items[@as(usize, @intCast(mi))].name), member_name))) {
+                                    if ((accessor_kind == 1)) {
+                                        methods.items[@as(usize, @intCast(mi))].fn_id = m_fn_id;
+                                    } else {
+                                        methods.items[@as(usize, @intCast(mi))].setter_fn_id = m_fn_id;
+                                    }
+                                    merged = true;
+                                    break;
+                                }
+                            }
+                            if ((!merged)) {
+                                _ = try methods.append(ClassMethodEntry{ .name = member_name, .fn_id = (if ((accessor_kind == 1)) m_fn_id else wire_records.NONE), .setter_fn_id = (if ((accessor_kind == 2)) m_fn_id else wire_records.NONE), .is_static = is_static, .is_accessor = true });
+                            }
+                        } else {
+                            _ = try methods.append(ClassMethodEntry{ .name = member_name, .fn_id = m_fn_id, .setter_fn_id = wire_records.NONE, .is_static = is_static, .is_accessor = false });
+                        }
                     }
                 } else {
                     while ((self.pos < self.source.len)) {
@@ -1672,7 +1750,7 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 const name_sid = try self.internString(cname);
                 ctor_fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
                 const params_first = self.declared_type_count;
-                _ = try self.functions.append(FuncDef{ .name = "", .name_str_id = name_sid, .fn_id = ctor_fn_id, .param_count = 0, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = empty_pos, .decl_body_pos = empty_pos, .decl_body_end = empty_pos, .is_expr_body = false });
+                _ = try self.functions.append(FuncDef{ .name = "", .name_str_id = name_sid, .fn_id = ctor_fn_id, .param_count = 0, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = empty_pos, .decl_body_pos = empty_pos, .decl_body_end = empty_pos, .is_expr_body = false, .super_base_start = base_expr_start, .super_base_end = base_expr_end, .is_default_derived_ctor = (base_expr_end > base_expr_start) });
             }
             const ctor_val = try self.emitNewClosure(ctor_fn_id);
             if (((!is_expr) and (class_name.len > 0))) {
@@ -1680,18 +1758,79 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
             }
             var proto_val: u32 = wire_records.NONE;
             _ = &proto_val;
+            var object_val: u32 = wire_records.NONE;
+            _ = &object_val;
+            var define_prop_fn: u32 = wire_records.NONE;
+            _ = &define_prop_fn;
+            var define_prop_pk: u32 = wire_records.NONE;
+            _ = &define_prop_pk;
+            if ((base_val != wire_records.NONE)) {
+                const proto_pk = try self.internPropKey("prototype");
+                proto_val = try self.emitPropGet(ctor_val, proto_pk);
+                const base_proto = try self.emitPropGet(base_val, proto_pk);
+                const g = try self.emitGlobalThis();
+                const obj_pk = try self.internPropKey("Object");
+                object_val = try self.emitPropGet(g, obj_pk);
+                const sp_pk = try self.internPropKey("setPrototypeOf");
+                const sp_fn = try self.emitPropGet(object_val, sp_pk);
+                const sp_args1: [2]u32 = [2]u32{ proto_val, base_proto };
+                _ = try self.emitCall(sp_fn, object_val, sp_args1[0..2], sp_pk);
+                const sp_args2: [2]u32 = [2]u32{ ctor_val, base_val };
+                _ = try self.emitCall(sp_fn, object_val, sp_args2[0..2], sp_pk);
+            }
             for (methods.items) |m| {
                 _ = &m;
-                const m_fn = try self.emitNewClosure(m.fn_id);
-                const m_pk = try self.internPropKey((if (@typeInfo(@TypeOf(m)) == .@"enum" or @typeInfo(@TypeOf(m)) == .@"union") @tagName(m) else if (@typeInfo(@TypeOf(m)) == .pointer and @typeInfo(@TypeOf(m)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(m)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(m)).pointer.child) == .@"union")) @tagName(m.*) else m.name));
-                if (m.is_static) {
-                    _ = try self.emitPropSet(ctor_val, m_pk, 0, m_fn);
-                } else {
-                    if ((proto_val == wire_records.NONE)) {
-                        const proto_pk = try self.internPropKey("prototype");
-                        proto_val = try self.emitPropGet(ctor_val, proto_pk);
+                if (m.is_accessor) {
+                    if ((object_val == wire_records.NONE)) {
+                        const g = try self.emitGlobalThis();
+                        const obj_pk = try self.internPropKey("Object");
+                        object_val = try self.emitPropGet(g, obj_pk);
                     }
-                    _ = try self.emitPropSet(proto_val, m_pk, 0, m_fn);
+                    if ((define_prop_fn == wire_records.NONE)) {
+                        define_prop_pk = try self.internPropKey("defineProperty");
+                        define_prop_fn = try self.emitPropGet(object_val, define_prop_pk);
+                    }
+                    var target_val: u32 = ctor_val;
+                    _ = &target_val;
+                    if ((!m.is_static)) {
+                        if ((proto_val == wire_records.NONE)) {
+                            const proto_pk = try self.internPropKey("prototype");
+                            proto_val = try self.emitPropGet(ctor_val, proto_pk);
+                        }
+                        target_val = proto_val;
+                    }
+                    const desc = try self.emitNewDictionary();
+                    if ((m.fn_id != wire_records.NONE)) {
+                        const get_fn = try self.emitNewClosure(m.fn_id);
+                        const get_pk = try self.internPropKey("get");
+                        _ = try self.emitPropDefine(desc, get_pk, get_fn);
+                    }
+                    if ((m.setter_fn_id != wire_records.NONE)) {
+                        const set_fn = try self.emitNewClosure(m.setter_fn_id);
+                        const set_pk = try self.internPropKey("set");
+                        _ = try self.emitPropDefine(desc, set_pk, set_fn);
+                    }
+                    const cfg_pk = try self.internPropKey("configurable");
+                    const true_val = try self.emitBoolean(true);
+                    _ = try self.emitPropDefine(desc, cfg_pk, true_val);
+                    const enum_pk = try self.internPropKey("enumerable");
+                    const false_val = try self.emitBoolean(false);
+                    _ = try self.emitPropDefine(desc, enum_pk, false_val);
+                    const key_str = try self.emitString((if (@typeInfo(@TypeOf(m)) == .@"enum" or @typeInfo(@TypeOf(m)) == .@"union") @tagName(m) else if (@typeInfo(@TypeOf(m)) == .pointer and @typeInfo(@TypeOf(m)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(m)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(m)).pointer.child) == .@"union")) @tagName(m.*) else m.name));
+                    const def_args: [3]u32 = [3]u32{ target_val, key_str, desc };
+                    _ = try self.emitCall(define_prop_fn, object_val, def_args[0..3], define_prop_pk);
+                } else {
+                    const m_fn = try self.emitNewClosure(m.fn_id);
+                    const m_pk = try self.internPropKey((if (@typeInfo(@TypeOf(m)) == .@"enum" or @typeInfo(@TypeOf(m)) == .@"union") @tagName(m) else if (@typeInfo(@TypeOf(m)) == .pointer and @typeInfo(@TypeOf(m)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(m)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(m)).pointer.child) == .@"union")) @tagName(m.*) else m.name));
+                    if (m.is_static) {
+                        _ = try self.emitPropSet(ctor_val, m_pk, 0, m_fn);
+                    } else {
+                        if ((proto_val == wire_records.NONE)) {
+                            const proto_pk = try self.internPropKey("prototype");
+                            proto_val = try self.emitPropGet(ctor_val, proto_pk);
+                        }
+                        _ = try self.emitPropSet(proto_val, m_pk, 0, m_fn);
+                    }
                 }
             }
             return ctor_val;
@@ -2076,6 +2215,71 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                     break;
                 }
                 return obj;
+            }
+            if (self.peekKeyword("super")) {
+                const skw = self.readIdent();
+                _ = &skw;
+                _ = self.skipWsAndComments();
+                if (self.matchByte(40)) {
+                    var sargs = try self.parseCallArgs();
+                    _ = &sargs;
+                    defer {
+                    _ = sargs.deinit();
+                    }
+                    const this_v = (if ((self.current_this_val != wire_records.NONE)) self.current_this_val else try self.emitUndefined());
+                    if ((self.cur_super_end > self.cur_super_start)) {
+                        const saved_source = self.source;
+                        const saved_pos = self.pos;
+                        self.source = self.orig_source[0..self.cur_super_end];
+                        self.pos = self.cur_super_start;
+                        const base_ctor = try self.parseExpr();
+                        self.source = saved_source;
+                        self.pos = saved_pos;
+                        const call_pk = try self.internPropKey("call");
+                        const call_fn = try self.emitPropGet(base_ctor, call_pk);
+                        var call_args = std.array_list.Managed(u32).init(self.allocator);
+                        _ = &call_args;
+                        defer {
+                        _ = call_args.deinit();
+                        }
+                        _ = try call_args.append(this_v);
+                        for (sargs.items) |a| {
+                            _ = &a;
+                            _ = try call_args.append(a);
+                        }
+                        _ = try self.emitCall(call_fn, base_ctor, call_args.items, call_pk);
+                    }
+                    return this_v;
+                }
+                if (((self.peek() == 46) and (self.peekAt(1) != 46))) {
+                    self.pos = (self.pos + 1);
+                    const prop = self.readIdent();
+                    if (((self.cur_super_end > self.cur_super_start) and (prop.len > 0))) {
+                        const saved_source = self.source;
+                        const saved_pos = self.pos;
+                        self.source = self.orig_source[0..self.cur_super_end];
+                        self.pos = self.cur_super_start;
+                        const base_ctor = try self.parseExpr();
+                        self.source = saved_source;
+                        self.pos = saved_pos;
+                        const proto_pk = try self.internPropKey("prototype");
+                        const base_proto = try self.emitPropGet(base_ctor, proto_pk);
+                        const m_pk = try self.internPropKey(prop);
+                        const m_val = try self.emitPropGet(base_proto, m_pk);
+                        _ = self.skipWsAndComments();
+                        if (self.matchByte(40)) {
+                            var margs = try self.parseCallArgs();
+                            _ = &margs;
+                            defer {
+                            _ = margs.deinit();
+                            }
+                            const this_v = (if ((self.current_this_val != wire_records.NONE)) self.current_this_val else try self.emitUndefined());
+                            return self.emitCall(m_val, this_v, margs.items, m_pk);
+                        }
+                        return m_val;
+                    }
+                }
+                return self.emitUndefined();
             }
             if (isIdentStart(self.peek())) {
                 const saved_pos = self.pos;
@@ -3544,9 +3748,19 @@ pub fn parseDoWhile(self: *@This()) anyerror!void {
             _ = self.setCurrentBlock(exit_id);
     }
 
-pub fn parseForOfBody(self: *@This(), outer_len: usize, iter_name: []const u8) anyerror!void {
-            const arr_val = try self.parseExpr();
+pub fn parseForOfBody(self: *@This(), outer_len: usize, iter_name: []const u8, is_for_in: bool) anyerror!void {
+            var arr_val = try self.parseExpr();
+            _ = &arr_val;
             _ = self.matchByte(41);
+            if (is_for_in) {
+                const g = try self.emitGlobalThis();
+                const obj_pk = try self.internPropKey("Object");
+                const obj_ctor = try self.emitPropGet(g, obj_pk);
+                const keys_pk = try self.internPropKey("keys");
+                const keys_fn = try self.emitPropGet(obj_ctor, keys_pk);
+                const k_args: [1]u32 = [1]u32{ arr_val };
+                arr_val = try self.emitCall(keys_fn, obj_ctor, k_args[0..1], keys_pk);
+            }
             const len_pk = try self.internPropKey("length");
             const len_val = try self.emitPropGet(arr_val, len_pk);
             const zero = try self.emitInteger(0);
@@ -3652,10 +3866,32 @@ pub fn parseFor(self: *@This()) anyerror!void {
                     if (self.peekKeyword("of")) {
                         const okw = self.readIdent();
                         _ = &okw;
-                        return self.parseForOfBody(outer_len, iter_name);
+                        return self.parseForOfBody(outer_len, iter_name, false);
+                    }
+                    if (self.peekKeyword("in")) {
+                        const ikw = self.readIdent();
+                        _ = &ikw;
+                        return self.parseForOfBody(outer_len, iter_name, true);
                     }
                 }
                 self.pos = for_saved;
+            } else {
+                if (isIdentStart(self.peek())) {
+                    const for_saved = self.pos;
+                    const iter_name = self.readIdent();
+                    _ = self.skipWsAndComments();
+                    if (self.peekKeyword("of")) {
+                        const okw = self.readIdent();
+                        _ = &okw;
+                        return self.parseForOfBody(outer_len, iter_name, false);
+                    }
+                    if (self.peekKeyword("in")) {
+                        const ikw = self.readIdent();
+                        _ = &ikw;
+                        return self.parseForOfBody(outer_len, iter_name, true);
+                    }
+                    self.pos = for_saved;
+                }
             }
             if (self.matchByte(59)) {
             } else {
@@ -4383,11 +4619,105 @@ pub fn parseStatement(self: *@This()) anyerror!void {
             if (self.peekKeyword("export")) {
                 const kw = self.readIdent();
                 _ = &kw;
+                _ = self.skipWsAndComments();
+                if (self.peekKeyword("default")) {
+                    const dkw = self.readIdent();
+                    _ = &dkw;
+                    _ = self.skipWsAndComments();
+                    if (self.peekKeyword("function")) {
+                        const saved_fn = self.pos;
+                        const fkw = self.readIdent();
+                        _ = &fkw;
+                        _ = self.skipWsAndComments();
+                        const has_fn_name = isIdentStart(self.peek());
+                        self.pos = saved_fn;
+                        if (has_fn_name) {
+                            _ = self.skipFuncDecl();
+                        } else {
+                            const fkw2 = self.readIdent();
+                            _ = &fkw2;
+                            const fn_val = try self.parseFunctionExpr();
+                            _ = &fn_val;
+                            _ = self.matchByte(59);
+                        }
+                        return;
+                    }
+                    if (self.peekKeyword("class")) {
+                        const ckw = self.readIdent();
+                        _ = &ckw;
+                        _ = try self.parseClass(false);
+                        return;
+                    }
+                    const def_val = try self.parseExpr();
+                    _ = &def_val;
+                    _ = self.matchByte(59);
+                    return;
+                }
+                if (((self.peek() == 123) or (self.peek() == 42))) {
+                    _ = self.skipImportOrExportClause();
+                    return;
+                }
+                _ = try self.parseStatement();
                 return;
+            }
+            if (self.peekKeyword("import")) {
+                const saved_imp = self.pos;
+                const ikw = self.readIdent();
+                _ = &ikw;
+                _ = self.skipWsAndComments();
+                if (((self.peek() != 40) and (self.peek() != 46))) {
+                    _ = self.skipImportOrExportClause();
+                    return;
+                }
+                self.pos = saved_imp;
             }
             const expr_val = try self.parseExpr();
             _ = &expr_val;
             _ = self.matchByte(59);
+    }
+
+pub fn skipImportOrExportClause(self: *@This()) void {
+            var bdepth: usize = 0;
+            _ = &bdepth;
+            while ((self.pos < self.source.len)) {
+                const c = self.source[@as(usize, @intCast(self.pos))];
+                if ((((c == 39) or (c == 34)) or (c == 96))) {
+                    const quote = c;
+                    self.pos = (self.pos + 1);
+                    while ((self.pos < self.source.len)) {
+                        const sc = self.source[@as(usize, @intCast(self.pos))];
+                        self.pos = (self.pos + 1);
+                        if (((sc == 92) and (self.pos < self.source.len))) {
+                            self.pos = (self.pos + 1);
+                        } else {
+                            if ((sc == quote)) {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if ((c == 123)) {
+                    bdepth = (bdepth + 1);
+                } else {
+                    if ((c == 125)) {
+                        if ((bdepth > 0)) {
+                            bdepth = (bdepth - 1);
+                        }
+                    } else {
+                        if (((c == 59) and (bdepth == 0))) {
+                            self.pos = (self.pos + 1);
+                            return;
+                        } else {
+                            if (((c == 10) and (bdepth == 0))) {
+                                self.pos = (self.pos + 1);
+                                return;
+                            }
+                        }
+                    }
+                }
+                self.pos = (self.pos + 1);
+            }
     }
 
 pub fn skipFuncDecl(self: *@This()) void {
@@ -4487,7 +4817,7 @@ pub fn hoistFunctionDecl(self: *@This()) !void {
             const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
-            _ = try self.functions.append(FuncDef{ .name = name, .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false });
+            _ = try self.functions.append(FuncDef{ .name = name, .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false });
     }
 
 pub fn clearBlocks(self: *@This()) void {
@@ -4736,6 +5066,23 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                     stmt_start = false;
                     continue;
                 }
+                if ((((((brace_depth == 0) and (paren_depth == 0)) and (bracket_depth == 0)) and stmt_start) and self.peekKeyword("export"))) {
+                    const ekw = self.readIdent();
+                    _ = &ekw;
+                    _ = self.skipWsAndComments();
+                    if (self.peekKeyword("default")) {
+                        const dkw = self.readIdent();
+                        _ = &dkw;
+                        _ = self.skipWsAndComments();
+                    }
+                    if (self.peekKeyword("function")) {
+                        _ = try self.hoistFunctionDecl();
+                        stmt_start = true;
+                        continue;
+                    }
+                    stmt_start = false;
+                    continue;
+                }
                 if ((((((brace_depth == 0) and (paren_depth == 0)) and (bracket_depth == 0)) and stmt_start) and self.peekKeyword("function"))) {
                     _ = try self.hoistFunctionDecl();
                     stmt_start = true;
@@ -4827,6 +5174,8 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 self.inst_count = 0;
                 self.global_this_val = wire_records.NONE;
                 self.current_this_val = wire_records.NONE;
+                self.cur_super_start = self.functions.items[@as(usize, @intCast(fi))].super_base_start;
+                self.cur_super_end = self.functions.items[@as(usize, @intCast(fi))].super_base_end;
                 self.cur_block = 0;
                 self.cur_terminated = false;
                 const fn_entry = try self.createBlock();
@@ -4954,6 +5303,17 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                     const ret_val = try self.parseExpr();
                     _ = self.setReturn(self.cur_block, ret_val);
                 } else {
+                    if ((self.functions.items[@as(usize, @intCast(fi))].is_default_derived_ctor and (self.cur_super_end > self.cur_super_start))) {
+                        self.source = orig_source[0..self.cur_super_end];
+                        self.pos = self.cur_super_start;
+                        const base_ctor = try self.parseExpr();
+                        self.source = orig_source[0..body_end];
+                        self.pos = body_pos;
+                        const call_pk = try self.internPropKey("call");
+                        const call_fn = try self.emitPropGet(base_ctor, call_pk);
+                        const super_args: [1]u32 = [1]u32{ self.current_this_val };
+                        _ = try self.emitCall(call_fn, base_ctor, super_args[0..1], call_pk);
+                    }
                     while (((!self.atEnd()) and (!self.cur_terminated))) {
                         const before = self.pos;
                         _ = try self.parseStatement();
@@ -4975,6 +5335,8 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             }
             self.source = orig_source;
             self.current_this_val = wire_records.NONE;
+            self.cur_super_start = 0;
+            self.cur_super_end = 0;
             self.block_count = self.module_block_count;
             self.next_val = self.module_value_count;
     }

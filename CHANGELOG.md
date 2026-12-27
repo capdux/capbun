@@ -4143,3 +4143,6 @@
 ### Wave 134 — `test/aot/loader/` Code/Type Graph Upgrade (+4 PASS, `PASS = 2,078`)
 - `src/runtime/code_resolver_testing.{cp,zig}`: Added post-order DFS `compiledFiles`, `realpath` canonicalization & unresolved entry point handling, bundled TS lib node, root/governing `tsconfig.json` parsing, dual code/type graph with `TypesOnly` package-copy dedup, `"aot"` condition propagation, `defines`/`features`/`import.meta.main`/JSX auto-import wiring.
 - `test/stats.db`: Recorded 4 newly passing `test/aot/loader/` suites (`library-roots` 1/0, `javascript-with-type-task` 1/0, `file-roles` 10/0, `aot-condition` 11/0; plus 4 near-PASS suites: `jsx-imports` 19/1, `code-and-types-answers` 8/1, `package-copies` 2/1, `governing-tsconfig` 3/2).
+
+### Wave 136 — AOT Batch 9 (`class` get/set, `extends`/`super`, `for...in`, `export`)
+- `src/aot/emit/ast_lower.{cp,zig}`: Implemented instance & static `get`/`set` accessors via `Object.defineProperty`, `class Sub extends Base` (`Object.setPrototypeOf` + `super(...)` + default derived constructor), `for (const k in obj)` via `Object.keys`, and top-level `export`/`import` handling. Verified end-to-end on first try: `15 shelf shelf 1 12 ok:12 1 a1b2c3`, `EXEC_RC=0`.
