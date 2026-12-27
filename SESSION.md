@@ -3140,3 +3140,7 @@
 - 单次合并编译（`1.5.0-debug`，1m6s）并完成 2 套件验收：
   - **`test/js/bun/http/bun-serve-headers.test.ts`**: `25/32` → `27/30` → `38/19` → `44/13` → **`47/10`（累计 +22 PASS / -22 FAIL，`GET 304` `res`/`clone`/`new Response` 全部 PASS）**。
   - `test/js/web/fetch/fetch.tls.test.ts`: 保持 `61/7`（3 项 `DEPTH_ZERO_SELF_SIGNED_CERT` 已验证功能生效）。
+
+## Wave 182 (2026-12-28)
+- 增量编译（`1.5.0-debug`，1m8s）并验收：
+  - **`test/js/web/html/FormData-multipart-serialization.test.ts`**: `5/1` → **`PASS 6/0`（6.8s，`PASS` 升至 2,237，`FAIL` 降至 81）**。

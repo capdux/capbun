@@ -4332,3 +4332,7 @@
 - `src/http/http.{cp,zig}`: `handleResponseMetadata` 解析 `Content-Range`，完整范围压缩响应 `206 -> 200`。
 - `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`: retired realm 拒绝路径补齐 `scheduleShutdown` 与取消标记。
 - `test/stats.db`: 同步 `bun-serve-headers` (`47/10`)。
+
+### Wave 182
+- `src/runtime/webcore/Blob.{cp,zig}`: 4 处 `joiner.pushCloned` → `joiner.pushStatic`（对齐 `Blob_.zig`），消除 `new Blob([bytes, "x"])` 128MB 临时克隆（`FormData-multipart-serialization` 全量 **6/0 PASS**）。
+- `test/stats.db`: 同步 `FormData-multipart-serialization` (`PASS 6/0`)，`PASS` → **2,237**，`FAIL` → **81**。

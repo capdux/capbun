@@ -3190,13 +3190,13 @@ var sliced = try item.toSlice(global, bun.default_allocator);
 could_have_non_ascii = true;
             var buf = (item.asArrayBuffer(global)).?;
             _ = &buf;
-            _ = joiner.pushCloned(buf.byteSlice());
+            _ = joiner.pushStatic(buf.byteSlice());
 },
 .DOMWrapper => {
 if (item.as(Blob)) |blob| {
                 _ = &blob;
                 could_have_non_ascii = (could_have_non_ascii or (blob.charset != .all_ascii));
-                _ = joiner.pushCloned(blob.sharedView());
+                _ = joiner.pushStatic(blob.sharedView());
             } else {
                 const sliced = try item.toSliceClone(global);
                 const allocator = sliced.allocator.get();
@@ -3228,7 +3228,7 @@ var sliced = (blk_catch_12: { break :blk_catch_12 ((item.toSlice(global, bun.def
 if (current.as(Blob)) |blob| {
             _ = &blob;
             could_have_non_ascii = (could_have_non_ascii or (blob.charset != .all_ascii));
-            _ = joiner.pushCloned(blob.sharedView());
+            _ = joiner.pushStatic(blob.sharedView());
         } else {
             const sliced = try current.toSliceClone(global);
             const allocator = sliced.allocator.get();
@@ -3239,7 +3239,7 @@ if (current.as(Blob)) |blob| {
 .ArrayBuffer, .Int8Array, .Uint8Array, .Uint8ClampedArray, .Int16Array, .Uint16Array, .Int32Array, .Uint32Array, .Float16Array, .Float32Array, .Float64Array, .BigInt64Array, .BigUint64Array, .DataView => {
 var buf = (current.asArrayBuffer(global)).?;
         _ = &buf;
-        _ = joiner.pushCloned(buf.slice());
+        _ = joiner.pushStatic(buf.slice());
         could_have_non_ascii = true;
 },
 else => {

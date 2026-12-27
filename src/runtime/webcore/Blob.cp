@@ -4235,12 +4235,12 @@ pub struct BlobExternalSharedDescriptor {
                         .DataView => {
                             could_have_non_ascii = true;
                             let buf = item.asArrayBuffer(global).?;
-                            joiner.pushCloned(buf.byteSlice());
+                            joiner.pushStatic(buf.byteSlice());
                         },
                         .DOMWrapper => {
                             if (blob := item.as(Blob)) {
                                 could_have_non_ascii = could_have_non_ascii || blob.charset != .all_ascii;
-                                joiner.pushCloned(blob.sharedView());
+                                joiner.pushStatic(blob.sharedView());
                             } else {
                                 const sliced = item.toSliceClone(global)?;
                                 const allocator = sliced.allocator.get();
@@ -4269,7 +4269,7 @@ pub struct BlobExternalSharedDescriptor {
             .DOMWrapper => {
                 if (blob := current.as(Blob)) {
                     could_have_non_ascii = could_have_non_ascii || blob.charset != .all_ascii;
-                    joiner.pushCloned(blob.sharedView());
+                    joiner.pushStatic(blob.sharedView());
                 } else {
                     const sliced = current.toSliceClone(global)?;
                     const allocator = sliced.allocator.get();
@@ -4293,7 +4293,7 @@ pub struct BlobExternalSharedDescriptor {
             .BigUint64Array,
             .DataView => {
                 let buf = current.asArrayBuffer(global).?;
-                joiner.pushCloned(buf.slice());
+                joiner.pushStatic(buf.slice());
                 could_have_non_ascii = true;
             },
 

@@ -3342,3 +3342,6 @@
 ### Wave 177 技术要点
 - `http.cp:1661` `pool_bypass` 直连 HTTPS 判断写反（`_.http_proxy != null`），改为 `== null` 后 3 项 per-request `checkServerIdentity` 连接池隔离测试一次全绿。
 - `bun-serve-headers.test.ts` 剩余 13 项集中在 `GET 304`（`doRenderNullBodyStatusCorked`）、`{ status, headers }` / `new Headers(res.headers)` 与 `206 -> 200`。
+
+### Wave 182 技术要点
+- `FormData-multipart-serialization.test.ts` RSS 异常并非序列化本身重复拷贝，而是 `new Blob([bytes, "x"])` 在 `before = peakRssMB()` 前多出 128MB 临时克隆抬高了 `VmHWM`；恢复 `pushStatic` 后单次 **6/0 PASS**。
