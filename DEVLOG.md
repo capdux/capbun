@@ -3185,3 +3185,7 @@
 
 ## Wave 133 — `test/aot/` Harvest Batch 5
 - Sequential 40-file `test/aot/` probe yielded 6 more real PASSes (`PASS = 2,057`, `FROZEN_WEBKIT = 1,791`). Next high-leverage target: closing the remaining 14 `test/aot/loader/` suites (which share `describeCodeGraph` with the now 100%-green `test/aot/resolver/`).
+
+## Wave 134 — AOT Batch 8 (Destructuring / Spread / Module Closure Capture / Class Self-Ref)
+- Verified native `AppendElement=21`, `AppendSpread=22`, `AppendHole=23`, `CopyDataProperties=48`, `CopyObject=49` directly from `aot_schema_builtins.rs` & `aot_schema.rs`.
+- `ModuleBinding` (`__bun_aot_m_<name>` slots on `globalThis`) enabled both `let calls = 0` mutation inside methods/functions and `Counter.zero().inc().inc()` self-reference while keeping lexical shadowing and inner-block SSA locals intact. Passed on first try (`EXEC_RC=0`, ASan clean).

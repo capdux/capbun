@@ -4132,3 +4132,7 @@
 
 ### Wave 133 — `test/aot/` Harvest Batch 5 (+6 PASS, `PASS = 2,057`)
 - `test/stats.db`: Recorded 6 newly passing standalone `test/aot/` suites (`text-that-a-test-compiles-into-a-module-requires-what-it-names`, `import-behind-describe`, `a-program-of-thousands-of-files-loads-any-of-them-by-name`, `a-file-that-a-test-has-rewritten-uses-what-nothing-else-in-the-run-uses`, `ci-lists`, `the-variables-of-a-file-that-may-run-again-hang-on-its-scope-in-a-heap-snapshot`).
+
+### Wave 134 — AOT Batch 8 (Destructuring / Spread / Module Closure Capture / Class Self-Ref)
+- `src/aot/emit/wire_records.{cp,zig}`: Added `OPCODE_APPEND_ELEMENT = 21`, `OPCODE_APPEND_SPREAD = 22`, `OPCODE_APPEND_HOLE = 23`, `OPCODE_COPY_DATA_PROPERTIES = 48`, `OPCODE_COPY_OBJECT = 49`.
+- `src/aot/emit/ast_lower.{cp,zig}`: Implemented array & object destructuring (defaults, aliases, nesting, `...rest` via `.slice`/native `CopyObject`), native array & object spread (`AppendSpread`/`CopyDataProperties`), and `ModuleBinding` module-level mutable variable capture & `class` static self-reference. Verified end-to-end on first try: `destruct: 10 20 30,40 1 2 99 3 5 7 / spread: 0,1,2,3,30,40 2 3 4 / class: 2 true 3`, `EXEC_RC=0`.
