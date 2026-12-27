@@ -91,6 +91,7 @@ pub const Context = struct {
     remaining: u64 = 0,
 
 pub fn init(self: *Context, pledged_src_size: u64) Error {
+            self.remaining = 0;
             switch (self.mode) {
 .ZSTD_COMPRESS => {
 self.pledged_src_size = pledged_src_size;
@@ -169,6 +170,7 @@ _ = @panic("unreachable");
     }
 
 pub fn reset(self: *Context) Error {
+            self.remaining = 0;
             if ((self.state != null)) {
                 _ = self.deinitState();
             }
@@ -240,7 +242,7 @@ pub fn hasZstdFrameMagic(src: [*]const u8, pos: usize, size: usize) bool {
     }
 
 pub fn doWork(self: *Context) void {
-            if ((self.state == null)) {
+            if (((self.state == null) or (c.ZSTD_isError(self.remaining) > 0))) {
                 return;
             }
             {
@@ -273,9 +275,6 @@ pub fn updateWriteResult(self: *Context, avail_in: *u32, avail_out: *u32) void {
     }
 
 pub fn getErrorInfo(self: *Context) Error {
-            defer {
-            self.remaining = 0;
-            }
             const e = c.ZSTD_getErrorCode(self.remaining);
             if ((e == 0)) {
                 return .ok;
@@ -382,10 +381,11 @@ pub fn estimatedSize(self: *NativeZstd) usize {
 }
 
 pub fn init(self: *NativeZstd, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
-        const arguments = callframe.argumentsAsArray(4);
+        const arguments = callframe.argumentsAsArray(5);
         const this_value = callframe.this();
-        if ((callframe.argumentsCount() != 4)) {
-            return globalThis.ERR(.MISSING_ARGS, "init(initParamsArray, pledgedSrcSize, writeState, processCallback)", .{}).throw();
+        const argc = callframe.argumentsCount();
+        if (((argc < 4) or (argc > 5))) {
+            return globalThis.ERR(.MISSING_ARGS, "init(initParamsArray, pledgedSrcSize, writeState, processCallback[, dictionary])", .{}).throw();
         }
         _ = try StreamImpl.throwUnlessIdle(self, globalThis);
         const initParamsArray_value = arguments[0];
@@ -415,6 +415,8 @@ pub fn init(self: *NativeZstd, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
         var e = self.stream.init(pledged_src_size);
         _ = &e;
         if (e.isError()) {
+            _ = self.stream.close();
+            self.closed = true;
             _ = StreamImpl.emitError(self, globalThis, this_value, e);
             return jsc.JSValue.@"false";
         }
@@ -436,12 +438,34 @@ pub fn init(self: *NativeZstd, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
                 if ((x == std.math.maxInt(u32))) {
                     continue;
                 }
+                if ((((self.stream.mode == .ZSTD_COMPRESS) and (i == 1006)) or ((self.stream.mode == .ZSTD_DECOMPRESS) and (i == 1001)))) {
+                    _ = self.stream.close();
+                    self.closed = true;
+                    return globalThis.ERR(.ZLIB_INITIALIZATION_FAILED, "Setting parameter failed", .{}).throw();
+                }
                 const err_ = self.stream.setParams(@intCast(i), x);
                 if (err_.isError()) {
                     _ = self.stream.close();
                     self.closed = true;
                     return globalThis.ERR(.ZLIB_INITIALIZATION_FAILED, "{s}", .{ std.mem.sliceTo(err_.msg.?, 0) }).throw();
                 }
+            }
+        }
+        if ((((argc == 5) and (!arguments[4].isUndefined())) and (!arguments[4].isNull()))) {
+            const dict_ab = ((arguments[4].asArrayBuffer(globalThis)) orelse { return globalThis.throwInvalidArgumentTypeValue("dictionary", "Buffer, TypedArray, or DataView", arguments[4]); });
+            const dict_slice = dict_ab.byteSlice();
+            const dict_res = (blk_u_8: {
+            break :blk_u_8 (switch (self.stream.mode) {
+.ZSTD_COMPRESS => Context.c.ZSTD_CCtx_loadDictionary(@ptrCast(self.stream.state), dict_slice.ptr, dict_slice.len),
+.ZSTD_DECOMPRESS => Context.c.ZSTD_DCtx_loadDictionary(@ptrCast(self.stream.state), dict_slice.ptr, dict_slice.len),
+else => unreachable,
+});
+
+});
+            if ((Context.c.ZSTD_isError(dict_res) > 0)) {
+                _ = self.stream.close();
+                self.closed = true;
+                return globalThis.ERR(.ZLIB_INITIALIZATION_FAILED, "Failed to load dictionary", .{}).throw();
             }
         }
         return jsc.JSValue.@"true";

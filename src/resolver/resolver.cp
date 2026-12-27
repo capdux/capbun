@@ -1193,8 +1193,8 @@ pub struct Resolver {
         r.last_esm_failure_reason = "";
         let tmp = r.resolveWithoutSymlinks(source_dir_normalized, import_path, kind, global_cache);
 
-        // Fragments in URLs in CSS imports are technically expected to work
-        if (tmp == .not_found && kind.isFromCSS()) {
+        // Retry without URL query/hash suffix when direct path lookup fails
+        if (tmp == .not_found) {
             // If resolution failed, try again with the URL query and/or hash removed
             const maybe_suffix = bun.strings.indexOfAny(import_path, "?#");
             if (maybe_suffix != null && maybe_suffix.? >= 1) {

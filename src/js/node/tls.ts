@@ -353,6 +353,16 @@ function splitEscapedAltNames(altNames) {
   return result;
 }
 
+function isNonCanonicalIPv4(host) {
+  const parts = StringPrototypeSplit.$call(host, ".");
+  if (parts.length === 0 || parts.length > 4) return false;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.length === 0 || RegExpPrototypeExec.$call(/^(?:[0-9]+|0[xX][0-9a-fA-F]*)$/, p) === null) return false;
+  }
+  return true;
+}
+
 function checkServerIdentity(hostname, cert) {
   const subject = cert.subject;
   const altNames = cert.subjectaltname;
@@ -385,6 +395,8 @@ function checkServerIdentity(hostname, cert) {
     const canon = canonicalizeIP(addr);
     valid = typeof canon === "string" && ArrayPrototypeIncludes.$call(ips, canon);
     if (!valid) reason = `IP: ${hostname} is not in the cert's list: ` + ArrayPrototypeJoin.$call(ips, ", ");
+  } else if (isNonCanonicalIPv4(hostname)) {
+    reason = `IP: ${hostname} is not in the cert's list: ` + ArrayPrototypeJoin.$call(ips, ", ");
   } else if (dnsNames.length > 0 || subject?.CN) {
     let normalizedHost = hostname;
     if (RegExpPrototypeExec.$call(/[^\x00-\x7F]/, normalizedHost) !== null) {

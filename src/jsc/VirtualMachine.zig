@@ -2355,6 +2355,18 @@ pub fn normalizeSpecifierForResolution(specifier_: []const u8, query_string: *[]
         return specifier;
 }
 
+pub fn resolveSourcePathWithoutQuery(resolver: *Resolver.Resolver, source: []const u8) []const u8 {
+        if (strings.indexOfChar(source, 63)) |q| {
+            _ = &q;
+            const raw_dir = Fs.PathName.init(source).dirWithTrailingSlash();
+            if ((resolver.readDirInfoIgnoreError(raw_dir) != null)) {
+                return source;
+            }
+            return source[0..q];
+        }
+        return source;
+}
+
 pub fn _resolve(jsc_vm: *VirtualMachine, ret: *ResolveFunctionResult, specifier: []const u8, source: []const u8, is_esm: bool, comptime is_a_file_path: bool) !void {
         if (strings.eqlComptime(std.fs.path.basename(specifier), Runtime.Runtime.Imports.alt_name)) {
             ret.path = Runtime.Runtime.Imports.Name;
@@ -2417,7 +2429,7 @@ pub fn _resolve(jsc_vm: *VirtualMachine, ret: *ResolveFunctionResult, specifier:
         var query_string: []const u8 = "";
         _ = &query_string;
         const normalized_specifier = normalizeSpecifierForResolution(specifier, @as(*[]const u8, @ptrCast(@alignCast(&(query_string)))));
-        const source_to_use = (if ((!is_special_source)) (if (is_a_file_path) Fs.PathName.init(source).dirWithTrailingSlash() else source) else jsc_vm.transpiler.fs.top_level_dir);
+        const source_to_use = (if ((!is_special_source)) (if (is_a_file_path) Fs.PathName.init(resolveSourcePathWithoutQuery((&jsc_vm.transpiler.resolver), source)).dirWithTrailingSlash() else source) else jsc_vm.transpiler.fs.top_level_dir);
         var result: Resolver.Result = undefined;
         _ = &result;
         var retry_on_not_found = std.fs.path.isAbsolute(source_to_use);
@@ -2521,7 +2533,18 @@ pub fn resolveMaybeNeedsTrailingSlash(res: *ErrorableString, global: *JSGlobalOb
             if (PluginRunner.couldBePlugin(specifier_utf8.slice())) {
                 const namespace = PluginRunner.extractNamespace(specifier_utf8.slice());
                 const after_namespace = (if ((namespace.len == 0)) specifier_utf8.slice() else specifier_utf8.slice()[(namespace.len + 1)..specifier_utf8.len]);
-                if (try plugin_runner.onResolveJSC(bun.String.init(namespace), bun.String.borrowUTF8(after_namespace), source, .bun)) |resolved_path| {
+                var plugin_source = source;
+                _ = &plugin_source;
+                const src_slice = source_utf8.slice();
+                if ((strings.indexOfChar(src_slice, 63) != null)) {
+                    const normalized_src = normalizeSource(src_slice);
+                    const stripped = resolveSourcePathWithoutQuery((&jsc_vm.transpiler.resolver), normalized_src);
+                    if ((stripped.len != normalized_src.len)) {
+                        const prefix_len = (src_slice.len - normalized_src.len);
+                        plugin_source = bun.String.borrowUTF8(src_slice[0..(prefix_len + stripped.len)]);
+                    }
+                }
+                if (try plugin_runner.onResolveJSC(bun.String.init(namespace), bun.String.borrowUTF8(after_namespace), plugin_source, .bun)) |resolved_path| {
                     _ = &resolved_path;
                     res.* = resolved_path;
                     return;

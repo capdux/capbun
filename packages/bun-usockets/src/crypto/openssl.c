@@ -1796,6 +1796,10 @@ static void ssl_update_handshake(struct us_socket_t *s) {
   if (ssl_gone(s)) return;
 
   if (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN) {
+    if (result <= 0) {
+      ssl_trigger_handshake_econnreset(s);
+      if (ssl_gone(s)) return;
+    }
     ssl_close(s, 0, NULL);
     return;
   }

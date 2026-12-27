@@ -264,10 +264,10 @@ pub struct Context {
     }
 
     fn init(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-        const arguments = callframe.argumentsUndef(3).slice();
+        const arguments = callframe.argumentsUndef(4).slice();
         const this_value = callframe.this();
-        if (arguments.len != 3) {
-            return globalThis.ERR(.MISSING_ARGS, "init(params, writeResult, writeCallback)", {}).throw();
+        if (arguments.len < 3 || arguments.len > 4) {
+            return globalThis.ERR(.MISSING_ARGS, "init(params, writeResult, writeCallback[, dictionary])", {}).throw();
         }
         StreamImpl.throwUnlessIdle(_, globalThis)?;
 
@@ -308,6 +308,17 @@ pub struct Context {
             }
             e = _.stream.setParams(@intCast(i), d);
             if (e.isError()) {
+                _.stream.close();
+                _.closed = true;
+                return jsc.JSValue.false;
+            }
+        }
+
+        if (arguments.len == 4 && !arguments[3].isUndefined() && !arguments[3].isNull()) {
+            const dict_ab = arguments[3].asArrayBuffer(globalThis) ?? return globalThis.throwInvalidArgumentTypeValue("dictionary", "Buffer, TypedArray, or DataView", arguments[3]);
+            if (dict_ab.byte_len > (1 << 30)) {
+                const msg = if (_.stream.mode == .BROTLI_ENCODE) "Failed to prepare brotli dictionary" else "Failed to attach brotli dictionary";
+                StreamImpl.emitError(_, globalThis, this_value, unsafe { Error.init(@constCast(msg), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED")) });
                 _.stream.close();
                 _.closed = true;
                 return jsc.JSValue.false;

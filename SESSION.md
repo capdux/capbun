@@ -3085,3 +3085,11 @@
   - `test/js/node/zlib/zlib-handle-bounds-check.test.ts`: 90s 收割脱离 `TIMEOUT` → `FAIL 94/27`。
   - `test/js/web/fetch/fetch.tls.test.ts`: 90s 收割脱离 `TIMEOUT` → `FAIL 58/10`。
   - `test/bundler/transpiler/macro-test.test.ts`: 已移除 `Macro.cp` 中跨 `waitForPromise` 的 `MarkedArgumentBuffer.run`，仍触发 `!m_topGCOwnedDataScope`（待定位外层作用域持有者）。
+
+## Wave 170 (2026-12-28)
+- 单次合并编译（仅修 1 处 `VirtualMachine.cp:2162` `*Resolver.Resolver` 类型笔误）并完成 5 套件批量验收：
+  - `test/js/bun/resolve/query-with-a-slash.test.ts`: `3/18` → **`19/2`（+16 PASS，-16 FAIL）**。
+  - `test/js/node/zlib/zlib-handle-bounds-check.test.ts`: `94/27` → **`106/15`（+12 PASS，-12 FAIL）**。
+  - `test/js/web/fetch/fetch.tls.test.ts`: 握手期 `close_notify` 断连已修复，余 `58/10`。
+  - `test/js/web/fetch/fetch.tls.wildcard.test.ts`: `0177.0.0.1` / `127.1.` IP 简写绕过已修复，余 `218/29`。
+  - `test/js/bun/http/bun-serve-routes.test.ts`: `73/19` → `71/21`（定位到 `decodeURIComponentSIMD.cpp` 原死代码 `leadByte == 0xF0 && (value & 0x040000) == 0` 误拒 4 字节 UTF-8 `U+10000..U+3FFFF`，已删除冗余掩码合入 Wave 171）。

@@ -127,6 +127,32 @@ pub fn ip2String(ip: *boring.ASN1_OCTET_STRING, outIP: *IPTextBuf): string? {
 
 fn unfqdn(h: string): string { return if (h.len > 0 && h[h.len - 1] == '.') h[0..(h.len - 1)] else h; }
 
+fn isNonCanonicalIPv4(s: string): bool {
+    if (s.len == 0) return false;
+    let parts: usize = 0;
+    let i: usize = 0;
+    while (i <= s.len) {
+        let start = i;
+        while (i < s.len && s[i] != '.') : (i += 1) {}
+        const part = s[start..i];
+        if (part.len == 0) return false;
+        parts += 1;
+        if (parts > 4) return false;
+        const is_hex = part.len >= 2 && part[0] == '0' && (part[1] == 'x' || part[1] == 'X');
+        if (is_hex) {
+            for (ch of part[2..]) {
+                if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F'))) return false;
+            }
+        } else {
+            for (ch of part) {
+                if (!(ch >= '0' && ch <= '9')) return false;
+            }
+        }
+        i += 1;
+    }
+    return true;
+}
+
 fn isValidDnsLabels(s: string, is_pattern: bool): bool {
     if (s.len == 0 || s[0] == '.' || s[s.len - 1] == '.') return false;
     let prev_dot = false;
@@ -175,10 +201,12 @@ pub fn checkX509ServerIdentity(x509: *boring.X509, hostname: string): bool {
     let ascii_host_buf: [u8; 2048] = undefined;
     let normalized_host = host_unfqdn;
     if (!host_is_ip) {
+        if (isNonCanonicalIPv4(host_unfqdn)) return false;
         if (!strings.isAllASCII(host_unfqdn)) {
             const converted_len = Bun__uidnaNameToASCII(host_unfqdn.ptr, host_unfqdn.len, &ascii_host_buf, ascii_host_buf.len);
             if (converted_len <= 0) return false;
             normalized_host = unfqdn(ascii_host_buf[0..@intCast(converted_len)]);
+            if (isNonCanonicalIPv4(normalized_host)) return false;
         }
         if (!isValidDnsLabels(normalized_host, false)) return false;
     }

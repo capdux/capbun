@@ -2159,6 +2159,19 @@ fn normalizeSpecifierForResolution(specifier_: []const u8, query_string: *[]cons
     return specifier;
 }
 
+fn resolveSourcePathWithoutQuery(resolver: *Resolver.Resolver, source: []const u8): []const u8 {
+    // Fast path: no `?` means no query string to strip.
+    if (q := strings.indexOfChar(source, '?')) {
+        const raw_dir = Fs.PathName.init(source).dirWithTrailingSlash();
+        // Preserve real directories containing `?` (e.g. `what?/main.js`).
+        if (resolver.readDirInfoIgnoreError(raw_dir) != null) {
+            return source;
+        }
+        return source[0..q];
+    }
+    return source;
+}
+
 const specifier_cache_resolver_bufs = bun.ThreadlocalBuffers(struct { buf: bun.PathBuffer = undefined });
 fn _resolve(
     jsc_vm: *VirtualMachine,
@@ -2209,7 +2222,7 @@ fn _resolve(
     const normalized_specifier = normalizeSpecifierForResolution(specifier, @as(*[]const u8, &query_string));
     const source_to_use = if (!is_special_source)
         if (is_a_file_path)
-            Fs.PathName.init(source).dirWithTrailingSlash()
+            Fs.PathName.init(resolveSourcePathWithoutQuery(&jsc_vm.transpiler.resolver, source)).dirWithTrailingSlash()
         else
             source
     else
@@ -2362,7 +2375,18 @@ pub fn resolveMaybeNeedsTrailingSlash(
             else
                 specifier_utf8.slice()[namespace.len + 1 .. specifier_utf8.len];
 
-            if (resolved_path := plugin_runner.onResolveJSC(bun.String.init(namespace), bun.String.borrowUTF8(after_namespace), source, .bun)?) {
+            let plugin_source = source;
+            const src_slice = source_utf8.slice();
+            if (strings.indexOfChar(src_slice, '?') != null) {
+                const normalized_src = normalizeSource(src_slice);
+                const stripped = resolveSourcePathWithoutQuery(&jsc_vm.transpiler.resolver, normalized_src);
+                if (stripped.len != normalized_src.len) {
+                    const prefix_len = src_slice.len - normalized_src.len;
+                    plugin_source = bun.String.borrowUTF8(src_slice[0 .. prefix_len + stripped.len]);
+                }
+            }
+
+            if (resolved_path := plugin_runner.onResolveJSC(bun.String.init(namespace), bun.String.borrowUTF8(after_namespace), plugin_source, .bun)?) {
                 res.* = resolved_path;
                 return;
             }

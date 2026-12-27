@@ -669,8 +669,8 @@ pub fn getUsocketsOptions(self: ServerConfig) i32 {
 
 pub fn validateRouteName(global: *jsc.JSGlobalObject, path: []const u8) !void {
         _ = bun.debugAssert(((path.len > 0) and (path[0] == 47)));
-        var remaining = path;
-        _ = &remaining;
+        var segment_start: usize = 0;
+        _ = &segment_start;
         var duped_route_names = bun.StringHashMap(void).init(bun.default_allocator);
         _ = &duped_route_names;
         var _guard_route_names = DeinitGuard(@TypeOf(duped_route_names)){ .ptr = (blk_u_10: {
@@ -680,18 +680,29 @@ pub fn validateRouteName(global: *jsc.JSGlobalObject, path: []const u8) !void {
         _ = &_guard_route_names;
         var ___guard_route_names_moved = false; _ = &___guard_route_names_moved;
         defer if (!___guard_route_names_moved) { ___guard_route_names_moved = true; const __T = @TypeOf(_guard_route_names); if (@typeInfo(__T) == .optional) { if (_guard_route_names) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_route_names.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_route_names; _drop_val.__cp_deinit(); } };
-        while (strings.indexOfChar(remaining, 58)) |index| {
-            remaining = remaining[(index + 1)..];
-            const end = ((strings.indexOfChar(remaining, 47)) orelse (remaining.len));
-            const route_name = remaining[0..end];
-            if (((route_name.len > 0) and std.ascii.isDigit(route_name[0]))) {
-                return global.throwTODO("Route parameter names cannot start with a number.\n\nIf you run into this, please file an issue and we will add support for it.");
+        while ((segment_start <= path.len)) {
+            var segment_end: usize = path.len;
+            _ = &segment_end;
+            if (strings.indexOfChar(path[segment_start..], 47)) |rel| {
+                _ = &rel;
+                segment_end = (segment_start + rel);
             }
-            const entry = bun.handleOom(duped_route_names.getOrPut(route_name));
-            if (entry.found_existing) {
-                return global.throwTODO("Support for duplicate route parameter names is not yet implemented.\n\nIf you run into this, please file an issue and we will add support for it.");
+            const seg = path[segment_start..segment_end];
+            if (((seg.len > 0) and (seg[0] == 58))) {
+                const last_colon = ((strings.lastIndexOfChar(seg, 58)) orelse (0));
+                const route_name = seg[(last_colon + 1)..];
+                if (((route_name.len > 0) and std.ascii.isDigit(route_name[0]))) {
+                    return global.throwTODO("Route parameter names cannot start with a number.\n\nIf you run into this, please file an issue and we will add support for it.");
+                }
+                const entry = bun.handleOom(duped_route_names.getOrPut(route_name));
+                if (entry.found_existing) {
+                    return global.throwTODO("Support for duplicate route parameter names is not yet implemented.\n\nIf you run into this, please file an issue and we will add support for it.");
+                }
             }
-            remaining = remaining[end..];
+            if ((segment_end == path.len)) {
+                break;
+            }
+            segment_start = (segment_end + 1);
         }
 }
 

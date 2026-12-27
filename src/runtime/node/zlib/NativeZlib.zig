@@ -118,6 +118,18 @@ pub fn init(self: *Context, level: c_int, windowBits: c_int, memLevel: c_int, st
             _ = self.endState();
             self.flush = .NoFlush;
             self.e = .Ok;
+            const valid_args = (switch (self.mode) {
+.DEFLATE => ((((((((windowBits >= 8) and (windowBits <= 15)) and (level >= -1)) and (level <= 9)) and (memLevel >= 1)) and (memLevel <= 9)) and (strategy >= 0)) and (strategy <= 4)),
+.GZIP, .DEFLATERAW => ((((((((windowBits >= 9) and (windowBits <= 15)) and (level >= -1)) and (level <= 9)) and (memLevel >= 1)) and (memLevel <= 9)) and (strategy >= 0)) and (strategy <= 4)),
+.INFLATE => ((windowBits == 0) or ((windowBits >= 8) and (windowBits <= 15))),
+.GUNZIP, .UNZIP, .INFLATERAW => ((windowBits >= 8) and (windowBits <= 15)),
+else => unreachable,
+});
+            if ((!valid_args)) {
+                self.mode = .NONE;
+                self.e = .StreamError;
+                return;
+            }
             const windowBitsActual = (switch (self.mode) {
 .NONE => unreachable,
 .DEFLATE, .INFLATE => windowBits,
@@ -187,7 +199,7 @@ pub fn setParams(self: *Context, level: c_int, strategy: c_int) Error {
             _ = &dummy;
             _ = self.setBuffers(null, dummy[0..0]);
             switch (self.mode) {
-.DEFLATE, .DEFLATERAW, .GZIP => {
+.DEFLATE, .DEFLATERAW => {
 self.e = c.deflateParams((&self.state), level, strategy);
 },
 else => {

@@ -96,6 +96,11 @@ pub fn CompressionStream(comptime T: type): type {
             }
         }
 
+        static fn checkNotOverlapping(in_start: usize, in_end: usize, out_buf: jsc.ArrayBuffer, out_off: u32, out_len: u32, globalThis: *jsc.JSGlobalObject): bun.JSError!void {
+            const out_start = unsafe { @intFromPtr(out_buf.ptr) } + @as(usize, out_off);
+            if (in_start < out_start + @as(usize, out_len) && out_start < in_end) return globalThis.ERR(.INVALID_ARG_VALUE, "The \"in\" and \"out\" ranges must not overlap", .{}).throw();
+        }
+
         static fn validateFlush(flush: u32, globalThis: *jsc.JSGlobalObject): bun.JSError!void {
             const StreamType = @TypeOf(@as(T, undefined).stream);
             if (comptime @hasField(StreamType, "pledged_src_size")) {
@@ -135,6 +140,8 @@ pub fn CompressionStream(comptime T: type): type {
             flush = arguments[0].toU32();
             validateFlush(flush, globalThis)?;
 
+            let in_start: usize = 0;
+            let in_end: usize = 0;
             if (arguments[1].isNull()) {
                 // just a flush
                 in_len = 0;
@@ -149,6 +156,8 @@ pub fn CompressionStream(comptime T: type): type {
                 if (in_buf.byte_len < @as(usize, in_off) + @as(usize, in_len)) {
                     return globalThis.ERR(.OUT_OF_RANGE, "in_off + in_len ({d}) exceeds input buffer length ({d})", .{ @as(usize, in_off) + @as(usize, in_len), in_buf.byte_len }).throw();
                 }
+                in_start = unsafe { @intFromPtr(in_buf.ptr) } + @as(usize, in_off);
+                in_end = in_start + @as(usize, in_len);
             }
 
             const out_buf = arguments[4].asArrayBuffer(globalThis) ?? {
@@ -160,6 +169,7 @@ pub fn CompressionStream(comptime T: type): type {
             if (out_buf.byte_len < @as(usize, out_off) + @as(usize, out_len)) {
                 return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ @as(usize, out_off) + @as(usize, out_len), out_buf.byte_len }).throw();
             }
+            if (in_len > 0 && out_len > 0) checkNotOverlapping(in_start, in_end, out_buf, out_off, out_len, globalThis)?;
 
             throwUnlessIdle(stream, globalThis)?;
 
@@ -273,6 +283,8 @@ pub fn CompressionStream(comptime T: type): type {
             flush = arguments[0].toU32();
             validateFlush(flush, globalThis)?;
 
+            let in_start: usize = 0;
+            let in_end: usize = 0;
             if (arguments[1].isNull()) {
                 // just a flush
                 in_slice = null;
@@ -288,6 +300,8 @@ pub fn CompressionStream(comptime T: type): type {
                     return globalThis.ERR(.OUT_OF_RANGE, "in_off + in_len ({d}) exceeds input buffer length ({d})", .{ @as(usize, in_off) + @as(usize, in_len), in_buf.byte_len }).throw();
                 }
                 in_slice = in_buf.byteSlice()[in_off..][0..in_len];
+                in_start = unsafe { @intFromPtr(in_buf.ptr) } + @as(usize, in_off);
+                in_end = in_start + @as(usize, in_len);
             }
 
             const out_buf = arguments[4].asArrayBuffer(globalThis) ?? {
@@ -299,8 +313,10 @@ pub fn CompressionStream(comptime T: type): type {
             if (out_buf.byte_len < @as(usize, out_off) + @as(usize, out_len)) {
                 return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ @as(usize, out_off) + @as(usize, out_len), out_buf.byte_len }).throw();
             }
+            if (in_len > 0 && out_len > 0) checkNotOverlapping(in_start, in_end, out_buf, out_off, out_len, globalThis)?;
             out = out_buf.byteSlice()[out_off..][0..out_len];
 
+            throwUnlessIdle(stream, globalThis)?;
             if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) } == 0) return globalThis.throwOutOfMemory();
             defer unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
             if (!arguments[1].isNull()) {
@@ -310,7 +326,6 @@ pub fn CompressionStream(comptime T: type): type {
             defer if (!arguments[1].isNull()) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[1]); }
             out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
 
-            throwUnlessIdle(stream, globalThis)?;
             stream.write_in_progress = true;
             stream.ref();
 

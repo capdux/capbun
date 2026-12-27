@@ -21,6 +21,7 @@ pub struct Context {
     remaining: u64 = 0,
 
     pub fn init(*_, pledged_src_size: u64): Error {
+        _.remaining = 0;
         switch (_.mode) {
             .ZSTD_COMPRESS => {
                 _.pledged_src_size = pledged_src_size;
@@ -66,6 +67,7 @@ pub struct Context {
     }
 
     pub fn reset(*_): Error {
+        _.remaining = 0;
         if (_.state != null) {
             _.deinitState();
         }
@@ -113,7 +115,7 @@ pub struct Context {
     }
 
     fn doWork(*_) {
-        if (_.state == null) return;
+        if (_.state == null || c.ZSTD_isError(_.remaining) > 0) return;
         unsafe {
             switch (_.mode) {
                 .ZSTD_COMPRESS => _.remaining = c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &_.input, @intCast(_.flush)),
@@ -136,7 +138,6 @@ pub struct Context {
     }
 
     pub fn getErrorInfo(*_): Error {
-        defer _.remaining = 0;
         const e = c.ZSTD_getErrorCode(_.remaining);
         if (e == 0) {
             return .ok;
@@ -266,9 +267,10 @@ pub struct Context {
     }
 
     pub fn init(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-        const arguments = callframe.argumentsAsArray(4);
+        const arguments = callframe.argumentsAsArray(5);
         const this_value = callframe.this();
-        if (callframe.argumentsCount() != 4) return globalThis.ERR(.MISSING_ARGS, "init(initParamsArray, pledgedSrcSize, writeState, processCallback)", {}).throw();
+        const argc = callframe.argumentsCount();
+        if (argc < 4 || argc > 5) return globalThis.ERR(.MISSING_ARGS, "init(initParamsArray, pledgedSrcSize, writeState, processCallback[, dictionary])", {}).throw();
         StreamImpl.throwUnlessIdle(_, globalThis)?;
 
         const initParamsArray_value = arguments[0];
@@ -296,6 +298,8 @@ pub struct Context {
 
         let e = _.stream.init(pledged_src_size);
         if (e.isError()) {
+            _.stream.close();
+            _.closed = true;
             StreamImpl.emitError(_, globalThis, this_value, e);
             return jsc.JSValue.false;
         }
@@ -308,11 +312,33 @@ pub struct Context {
         for (i of 0..params_u32.len) {
             const x = params_u32[i];
             if (x == std.math.maxInt(u32)) continue;
+            if ((_.stream.mode == .ZSTD_COMPRESS && i == 1006) || (_.stream.mode == .ZSTD_DECOMPRESS && i == 1001)) {
+                _.stream.close();
+                _.closed = true;
+                return globalThis.ERR(.ZLIB_INITIALIZATION_FAILED, "Setting parameter failed", .{}).throw();
+            }
             const err_ = _.stream.setParams(@intCast(i), x);
             if (err_.isError()) {
                 _.stream.close();
                 _.closed = true;
                 return globalThis.ERR(.ZLIB_INITIALIZATION_FAILED, "{s}", [std.mem.sliceTo(err_.msg.?, 0)]).throw();
+            }
+        }
+
+        if (argc == 5 && !arguments[4].isUndefined() && !arguments[4].isNull()) {
+            const dict_ab = arguments[4].asArrayBuffer(globalThis) ?? return globalThis.throwInvalidArgumentTypeValue("dictionary", "Buffer, TypedArray, or DataView", arguments[4]);
+            const dict_slice = dict_ab.byteSlice();
+            const dict_res = unsafe {
+                switch (_.stream.mode) {
+                    .ZSTD_COMPRESS => Context.c.ZSTD_CCtx_loadDictionary(@ptrCast(_.stream.state), dict_slice.ptr, dict_slice.len),
+                    .ZSTD_DECOMPRESS => Context.c.ZSTD_DCtx_loadDictionary(@ptrCast(_.stream.state), dict_slice.ptr, dict_slice.len),
+                    else => unreachable,
+                }
+            };
+            if (Context.c.ZSTD_isError(dict_res) > 0) {
+                _.stream.close();
+                _.closed = true;
+                return globalThis.ERR(.ZLIB_INITIALIZATION_FAILED, "Failed to load dictionary", .{}).throw();
             }
         }
 

@@ -156,8 +156,7 @@ slow_path:
                 cursor += 3;
 
                 // Check for overlong encoding and surrogate range
-                if (value < 0x800 || value > 0xFFFF || (value >= 0xD800 && value <= 0xDFFF) || // Surrogate range check
-                    (byte == 0xE0 && (value & 0x1F00) == 0)) // Overlong check for E0
+                if (value < 0x800 || value > 0xFFFF || (value >= 0xD800 && value <= 0xDFFF)) // Surrogate range check
                 {
                     result.append(replacementChar);
                     continue;
@@ -227,8 +226,7 @@ slow_path:
                 cursor += 3;
 
                 // Check for overlong encoding and maximum valid code point
-                if (value < 0x10000 || value > 0x10FFFF || (byte == 0xF0 && (value & 0x040000) == 0) || // Overlong check for F0
-                    (byte == 0xF4 && value > 0x10FFFF)) // Max code point check
+                if (value < 0x10000 || value > 0x10FFFF) // Overlong & max code point check
                 {
                     result.append(replacementChar);
                     continue;

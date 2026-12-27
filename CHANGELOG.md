@@ -4280,3 +4280,10 @@
 - `src/bundler/linker_context/generateChunksInParallel.{cp,zig}`: 多线程 `generateChunk` 前预初始化 `source.path.pretty`，根治 `bundler_files` `ThreadLock` 断言。
 - `src/js_parser_jsc/Macro.{cp,zig}`: 移除跨 `waitForPromise` 的 `MarkedArgumentBuffer.run`，改用 `Strong.Optional` 保护 promise。
 - `test/stats.db`: 同步 `x509`、`bundler_files`、`zlib-handle-bounds-check`、`fetch.tls` 等实测结果。
+
+### Wave 170
+- `src/jsc/VirtualMachine.{cp,zig}`, `src/resolver/resolver.{cp,zig}`: `_resolve`/`onResolveJSC` 剥离 `?query`（保留真实 `what?/` 目录），非 CSS 导入 `.not_found` 时剥离 `?#` 重试。
+- `src/runtime/node/zlib/NativeZlib.{cp,zig}`, `src/runtime/node/node_zlib_binding.{cp,zig}`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`, `src/runtime/node/zlib/NativeBrotli.{cp,zig}`: zlib 参数范围校验与 `setParams` 去 `.GZIP`、`in`/`out` 重叠校验、zstd 粘滞错误/实验参数拦截与可选 `dictionary`、brotli 可选 `dictionary` 长度校验。
+- `src/js/node/tls.ts`, `src/boringssl/boringssl.{cp,zig}`: 拦截非规范 IPv4 简写/前导零/末尾点号绕过 DNS 匹配。
+- `packages/bun-usockets/src/crypto/openssl.c`: 握手期 `SSL_RECEIVED_SHUTDOWN` 补发 `ssl_trigger_handshake_econnreset`。
+- `src/runtime/server/ServerConfig.{cp,zig}`, `src/jsc/bindings/decodeURIComponentSIMD.cpp`: `validateRouteName` 按段首 `:` 校验；清理 `decodeURIComponentSIMD.cpp` 过长编码冗余掩码（合入 Wave 171 验证）。

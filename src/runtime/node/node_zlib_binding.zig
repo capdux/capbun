@@ -241,6 +241,16 @@ pub fn checkNotResizable(buf: jsc.ArrayBuffer, val: jsc.JSValue, globalThis: *js
             }
     }
 
+pub fn checkNotOverlapping(in_start: usize, in_end: usize, out_buf: jsc.ArrayBuffer, out_off: u32, out_len: u32, globalThis: *jsc.JSGlobalObject) bun.JSError!void {
+            const out_start = ((blk_u_1: {
+            break :blk_u_1 @intFromPtr(out_buf.ptr);
+
+}) + (if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else if (comptime @typeInfo(@TypeOf(out_off)) == .pointer and @typeInfo(@TypeOf(out_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_off)) else cp_cast_int(usize, out_off)));
+            if (((in_start < (out_start + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else if (comptime @typeInfo(@TypeOf(out_len)) == .pointer and @typeInfo(@TypeOf(out_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_len)) else cp_cast_int(usize, out_len)))) and (out_start < in_end))) {
+                return globalThis.ERR(.INVALID_ARG_VALUE, "The \"in\" and \"out\" ranges must not overlap", .{}).throw();
+            }
+    }
+
 pub fn validateFlush(flush: u32, globalThis: *jsc.JSGlobalObject) bun.JSError!void {
             const StreamType = @TypeOf((if (comptime @typeInfo(T) == .@"enum" and (@typeInfo(@TypeOf(undefined)) == .int or @typeInfo(@TypeOf(undefined)) == .comptime_int)) @as(T, @enumFromInt(undefined)) else @as(T, undefined)).stream);
             if (comptime @hasField(StreamType, "pledged_src_size")) {
@@ -303,6 +313,10 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
             }
             flush = arguments[0].toU32();
             _ = try validateFlush(flush, globalThis);
+            var in_start: usize = 0;
+            _ = &in_start;
+            var in_end: usize = 0;
+            _ = &in_end;
             if (arguments[1].isNull()) {
                 in_len = 0;
                 in_off = 0;
@@ -316,6 +330,11 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                 if ((in_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len))))) {
                     return globalThis.ERR(.OUT_OF_RANGE, "in_off + in_len ({d}) exceeds input buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len))), in_buf.byte_len }).throw();
                 }
+                in_start = ((blk_u_2: {
+                break :blk_u_2 @intFromPtr(in_buf.ptr);
+
+}) + (if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)));
+                in_end = (in_start + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len)));
             }
             const out_buf = ((arguments[4].asArrayBuffer(globalThis)) orelse {
             return globalThis.ERR(.INVALID_ARG_TYPE, "The \"out\" argument must be a TypedArray or DataView", .{}).throw();
@@ -326,21 +345,24 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
             if ((out_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else if (comptime @typeInfo(@TypeOf(out_off)) == .pointer and @typeInfo(@TypeOf(out_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else if (comptime @typeInfo(@TypeOf(out_len)) == .pointer and @typeInfo(@TypeOf(out_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_len)) else cp_cast_int(usize, out_len))))) {
                 return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else if (comptime @typeInfo(@TypeOf(out_off)) == .pointer and @typeInfo(@TypeOf(out_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else if (comptime @typeInfo(@TypeOf(out_len)) == .pointer and @typeInfo(@TypeOf(out_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_len)) else cp_cast_int(usize, out_len))), out_buf.byte_len }).throw();
             }
+            if (((in_len > 0) and (out_len > 0))) {
+                _ = try checkNotOverlapping(in_start, in_end, out_buf, out_off, out_len, globalThis);
+            }
             _ = try throwUnlessIdle(stream, globalThis);
-            if (((blk_u_1: {
-            break :blk_u_1 JSC__JSValue__pinArrayBuffer(arguments[4]);
+            if (((blk_u_3: {
+            break :blk_u_3 JSC__JSValue__pinArrayBuffer(arguments[4]);
 
 }) == 0)) {
                 return globalThis.throwOutOfMemory();
             }
             if ((!arguments[1].isNull())) {
-                if ((blk_u_2: {
-                break :blk_u_2 JSC__JSValue__isWasmMemory(arguments[1]);
+                if ((blk_u_4: {
+                break :blk_u_4 JSC__JSValue__isWasmMemory(arguments[1]);
 
 })) {
                     const in_buf = (arguments[1].asArrayBuffer(globalThis)).?;
-                    const wasm_copy = (blk_catch_1: { break :blk_catch_1 (((blk_u_3: {
-                    break :blk_u_3 bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]);
+                    const wasm_copy = (blk_catch_1: { break :blk_catch_1 (((blk_u_5: {
+                    break :blk_u_5 bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]);
 
 })) catch |__ce_1| { _ = &__ce_1; {
                         _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
@@ -349,8 +371,8 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                     stream.wasm_in_buf = wasm_copy;
                     in_slice = wasm_copy;
                 } else {
-                    if (((blk_u_4: {
-                    break :blk_u_4 JSC__JSValue__pinArrayBuffer(arguments[1]);
+                    if (((blk_u_6: {
+                    break :blk_u_6 JSC__JSValue__pinArrayBuffer(arguments[1]);
 
 }) == 0)) {
                         {
@@ -382,11 +404,11 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
 pub fn runFromJSThread(stream: *T) void {
             const global: *jsc.JSGlobalObject = stream.globalThis;
             const vm = global.bunVM();
-            var _run_guard = StreamRunGuard(T){ .stream = (blk_u_5: {
-            break :blk_u_5 stream;
+            var _run_guard = StreamRunGuard(T){ .stream = (blk_u_7: {
+            break :blk_u_7 stream;
 
-}), .vm = (blk_u_6: {
-            break :blk_u_6 vm;
+}), .vm = (blk_u_8: {
+            break :blk_u_8 vm;
 
 }) };
             _ = &_run_guard;
@@ -477,6 +499,10 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             }
             flush = arguments[0].toU32();
             _ = try validateFlush(flush, globalThis);
+            var in_start: usize = 0;
+            _ = &in_start;
+            var in_end: usize = 0;
+            _ = &in_end;
             if (arguments[1].isNull()) {
                 in_slice = null;
                 in_len = 0;
@@ -491,6 +517,11 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                     return globalThis.ERR(.OUT_OF_RANGE, "in_off + in_len ({d}) exceeds input buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len))), in_buf.byte_len }).throw();
                 }
                 in_slice = in_buf.byteSlice()[in_off..][0..in_len];
+                in_start = ((blk_u_9: {
+                break :blk_u_9 @intFromPtr(in_buf.ptr);
+
+}) + (if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else if (comptime @typeInfo(@TypeOf(in_off)) == .pointer and @typeInfo(@TypeOf(in_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_off)) else cp_cast_int(usize, in_off)));
+                in_end = (in_start + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else if (comptime @typeInfo(@TypeOf(in_len)) == .pointer and @typeInfo(@TypeOf(in_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_len)) else cp_cast_int(usize, in_len)));
             }
             const out_buf = ((arguments[4].asArrayBuffer(globalThis)) orelse {
             return globalThis.ERR(.INVALID_ARG_TYPE, "The \"out\" argument must be a TypedArray or DataView", .{}).throw();
@@ -501,9 +532,13 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             if ((out_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else if (comptime @typeInfo(@TypeOf(out_off)) == .pointer and @typeInfo(@TypeOf(out_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else if (comptime @typeInfo(@TypeOf(out_len)) == .pointer and @typeInfo(@TypeOf(out_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_len)) else cp_cast_int(usize, out_len))))) {
                 return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else if (comptime @typeInfo(@TypeOf(out_off)) == .pointer and @typeInfo(@TypeOf(out_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else if (comptime @typeInfo(@TypeOf(out_len)) == .pointer and @typeInfo(@TypeOf(out_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(out_len)) else cp_cast_int(usize, out_len))), out_buf.byte_len }).throw();
             }
+            if (((in_len > 0) and (out_len > 0))) {
+                _ = try checkNotOverlapping(in_start, in_end, out_buf, out_off, out_len, globalThis);
+            }
             out = out_buf.byteSlice()[out_off..][0..out_len];
-            if (((blk_u_7: {
-            break :blk_u_7 JSC__JSValue__pinArrayBuffer(arguments[4]);
+            _ = try throwUnlessIdle(stream, globalThis);
+            if (((blk_u_10: {
+            break :blk_u_10 JSC__JSValue__pinArrayBuffer(arguments[4]);
 
 }) == 0)) {
                 return globalThis.throwOutOfMemory();
@@ -514,8 +549,8 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             }
             }
             if ((!arguments[1].isNull())) {
-                if (((blk_u_8: {
-                break :blk_u_8 JSC__JSValue__pinArrayBuffer(arguments[1]);
+                if (((blk_u_11: {
+                break :blk_u_11 JSC__JSValue__pinArrayBuffer(arguments[1]);
 
 }) == 0)) {
                     return globalThis.throwOutOfMemory();
@@ -530,7 +565,6 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             }
             }
             out = (arguments[4].asArrayBuffer(globalThis)).?.byteSlice()[out_off..][0..out_len];
-            _ = try throwUnlessIdle(stream, globalThis);
             stream.write_in_progress = true;
             _ = stream.ref();
             _ = stream.stream.setBuffers(in_slice, out);

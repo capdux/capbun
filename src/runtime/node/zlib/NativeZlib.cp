@@ -45,6 +45,15 @@ pub struct Context {
         _.flush = .NoFlush;
         _.e = .Ok;
 
+        const valid_args = switch (_.mode) {
+            .DEFLATE => windowBits >= 8 && windowBits <= 15 && level >= -1 && level <= 9 && memLevel >= 1 && memLevel <= 9 && strategy >= 0 && strategy <= 4,
+            .GZIP, .DEFLATERAW => windowBits >= 9 && windowBits <= 15 && level >= -1 && level <= 9 && memLevel >= 1 && memLevel <= 9 && strategy >= 0 && strategy <= 4,
+            .INFLATE => windowBits == 0 || (windowBits >= 8 && windowBits <= 15),
+            .GUNZIP, .UNZIP, .INFLATERAW => windowBits >= 8 && windowBits <= 15,
+            else => unreachable,
+        };
+        if (!valid_args) { _.mode = .NONE; _.e = .StreamError; return; }
+
         const windowBitsActual = switch (_.mode) {
             .NONE => unreachable,
             .DEFLATE, .INFLATE => windowBits,
@@ -101,7 +110,7 @@ pub struct Context {
         let dummy: [1]u8 = [0];
         _.setBuffers(null, dummy[0..0]);
         switch (_.mode) {
-            .DEFLATE, .DEFLATERAW, .GZIP => {
+            .DEFLATE, .DEFLATERAW => {
                 _.e = c.deflateParams(&_.state, level, strategy);
             },
             else => {},

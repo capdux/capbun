@@ -1189,7 +1189,7 @@ else => r.opts.extension_order.default.default,
             r.last_esm_failure_reason = "";
             var tmp = r.resolveWithoutSymlinks(source_dir_normalized, import_path, kind, global_cache);
             _ = &tmp;
-            if (((tmp == .not_found) and kind.isFromCSS())) {
+            if ((tmp == .not_found)) {
                 const maybe_suffix = bun.strings.indexOfAny(import_path, "?#");
                 if (((maybe_suffix != null) and (maybe_suffix.? >= 1))) {
                     const suffix = maybe_suffix.?;

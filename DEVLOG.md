@@ -3310,3 +3310,7 @@
 - `bundler_files.test.ts` `ThreadLock` 根因：`ThreadPool.eachImpl` 工作线程调用 `LinkerContext.generateIsolatedHash` -> `pathWithPrettyInitialized` -> `graph.allocator`；通过在主线程 `generateChunksInParallel` 派发前预初始化 `source.path.pretty` 彻底消除跨线程分配与数据竞争。
 - `x509.test.ts` `validFromDate`/`validToDate`：直接复用 `ncrypto.cpp` 的 `ASN1_TIME_to_posix` 毫秒时间戳，规避 `WTF::parseDate` 对 `0000`/`0050` 两位年份的偏移。
 - `Macro.cp` 移除 `MarkedArgumentBuffer.run` 后 `macro-test.test.ts` 仍触发 `!m_topGCOwnedDataScope`，说明外层另有 `GCOwnedDataScope` 持有者待进一步定位。
+
+### Wave 170 技术要点
+- `decodeURIComponentSIMD.cpp` 踩坑：原 `(byte == 0xF0 && (value & 0x040000) == 0)` 因 `byte` 已被续字节覆写而长期为死代码，改为 `leadByte` 激活后误杀 `U+10000..U+3FFFF`（含常见 emoji）；因前置 `value < 0x10000 || value > 0x10FFFF` 已精确覆盖，直接删除冗余掩码。
+- `VirtualMachine.cp` 剥离 `?query` 时通过 `readDirInfoIgnoreError(raw_dir)` 区分真实含 `?` 目录与查询参数，兼顾 `what?/main.js` 与 `x.cjs?a/b`。
