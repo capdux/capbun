@@ -3149,3 +3149,8 @@
 - 单次合并编译（`1.5.0-debug`，1m6s）并完成 2 套件验收：
   - **`test/js/bun/http/bun-serve-html-hot-reload-drop.test.ts`**: `1/2` → **`PASS 3/0`（10.3s，`PASS` 升至 2,238，`FAIL` 降至 80）**。
   - **`test/js/bun/image/webp-golden/webp-rules.test.ts`**: `64/4` → **`65/3`**（VP8 首字节 0xFF 分区拦截与解码/编码 `ERR_OUT_OF_MEMORY` 全部 PASS，余下 3 项均为 `ALPH` 块）。
+
+## Wave 185 (2026-12-28)
+- 单次合并编译（`1.5.0-debug`，1m7s）并完成 2 套件验收：
+  - `test/js/bun/http/serve-pending-promise-abort-leak.test.ts`: `30/10` → **`31/9`**（`endWithoutBody` 安全清理 `_.sink` + `detachResponse` 补清 `onWritable`）。
+  - `test/js/node/child_process/child_process_ipc_handle.test.ts`: 保持 `46/8`（`onFd` 覆盖前 `close()` 旧 fd + `doSend` 重入复检连接态，并记录全部 8 条精确失败用例名）。

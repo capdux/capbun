@@ -1350,8 +1350,10 @@ pub fn onFd(send_queue: *SendQueue, _: Socket, fd: c_int) void {
                 return;
             }
             _ = log("onFd: {d}", .{ fd });
-            if ((send_queue.incoming_fd != null)) {
+            if (bun.take((&send_queue.incoming_fd))) |old_fd| {
+                _ = &old_fd;
                 _ = log("onFd: incoming_fd already set; overwriting", .{});
+                _ = old_fd.close();
             }
             send_queue.incoming_fd = bun.FD.fromNative(fd);
     }
@@ -1629,13 +1631,8 @@ pub fn doSend(ipc: ?*SendQueue, globalObject: *jsc.JSGlobalObject, callFrame: *j
         }
         const connected = ((ipc != null) and ipc.?.isConnected());
         if ((!connected)) {
-            const msg_str: []const u8 = (switch (origin) {
-.process => "Channel closed",
-.subprocess => "Channel closed",
-.subprocess_exited => "Subprocess.send() cannot be used after the process has exited.",
-});
-            const ex = globalObject.ERR(.IPC_CHANNEL_CLOSED, "{s}", .{ msg_str }).toJS();
-            return doSendErr(globalObject, callback, ex, origin);
+            const msg_str: []const u8 = (if ((origin == .subprocess_exited)) "Subprocess.send() cannot be used after the process has exited." else "Channel closed");
+            return doSendErr(globalObject, callback, globalObject.ERR(.IPC_CHANNEL_CLOSED, "{s}", .{ msg_str }).toJS(), origin);
         }
         if (ipc) |*ipc_data| {
             _ = &ipc_data;
@@ -1655,6 +1652,10 @@ pub fn doSend(ipc: ?*SendQueue, globalObject: *jsc.JSGlobalObject, callFrame: *j
                     const serialized_message = try serialized_array.getIndex(globalObject, 1);
                     handle = serialized_handle;
                     message = serialized_message;
+                }
+                if ((!(ipc_data.*).isConnected())) {
+                    const msg_str: []const u8 = (if ((origin == .subprocess_exited)) "Subprocess.send() cannot be used after the process has exited." else "Channel closed");
+                    return doSendErr(globalObject, callback, globalObject.ERR(.IPC_CHANNEL_CLOSED, "{s}", .{ msg_str }).toJS(), origin);
                 }
             }
             var keep_open = false;

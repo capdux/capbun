@@ -1044,6 +1044,20 @@ pub fn endWithoutBody(self: *@This(), closeConnection: bool) void {
                     _ = self.response_body_readable_stream_ref.deinit();
                     _ = self.deref();
                 }
+                if (self.sink) |wrapper| {
+                    _ = &wrapper;
+                    self.sink = null;
+                    wrapper.sink.done = true;
+                    wrapper.sink.res = null;
+                    wrapper.sink.aborted = true;
+                    wrapper.sink.onEnd = null;
+                    wrapper.sink.end_ctx = null;
+                    wrapper.sink.onFirstWrite = null;
+                    wrapper.sink.ctx = null;
+                    _ = wrapper.sink.abort();
+                    _ = wrapper.detach(wrapper.sink.globalThis);
+                    _ = wrapper.sink.destroy();
+                }
                 if (self.additional_on_abort) |abort| {
                     _ = &abort;
                     var _guard_abort = DerefGuard(@TypeOf(abort)){ .val = abort };
@@ -2113,6 +2127,7 @@ pub fn detachResponse(self: *@This()) void {
                     _ = resp.clearTimeout();
                     self.flags.has_timeout_handler = false;
                 }
+                _ = resp.clearOnWritable();
             }
     }
 

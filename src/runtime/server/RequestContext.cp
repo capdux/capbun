@@ -636,6 +636,19 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.response_body_readable_stream_ref.deinit();
                 _.deref();
             }
+                if (wrapper := _.sink) {
+                    _.sink = null;
+                    wrapper.sink.done = true;
+                    wrapper.sink.res = null;
+                    wrapper.sink.aborted = true;
+                    wrapper.sink.onEnd = null;
+                    wrapper.sink.end_ctx = null;
+                    wrapper.sink.onFirstWrite = null;
+                    wrapper.sink.ctx = null;
+                    wrapper.sink.abort();
+                    wrapper.detach(wrapper.sink.globalThis);
+                    wrapper.sink.destroy();
+                }
                 if (abort := _.additional_on_abort) {
                     const _guard_abort = DerefGuard<@TypeOf(abort)>{ val: abort };
                     _.additional_on_abort = null;
@@ -1550,6 +1563,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     resp.clearTimeout();
                     _.flags.has_timeout_handler = false;
                 }
+                resp.clearOnWritable();
             }
         }
         fn isAbortedOrEnded(): bool {

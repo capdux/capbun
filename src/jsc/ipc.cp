@@ -1248,13 +1248,8 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
 
     const connected = ipc != null && ipc.?.isConnected();
     if (!connected) {
-        const msg_str: []const u8 = switch (origin) {
-            .process => "Channel closed",
-            .subprocess => "Channel closed",
-            .subprocess_exited => "Subprocess.send() cannot be used after the process has exited.",
-        };
-        const ex = globalObject.ERR(.IPC_CHANNEL_CLOSED, "{s}", .{ msg_str }).toJS();
-        return doSendErr(globalObject, callback, ex, origin);
+        const msg_str: []const u8 = if (origin == .subprocess_exited) "Subprocess.send() cannot be used after the process has exited." else "Channel closed";
+        return doSendErr(globalObject, callback, globalObject.ERR(.IPC_CHANNEL_CLOSED, "{s}", .{ msg_str }).toJS(), origin);
     }
 
     if (*ipc_data := ipc) {
@@ -1275,6 +1270,10 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
                 const serialized_message = (serialized_array.getIndex(globalObject, 1))?;
                 handle = serialized_handle;
                 message = serialized_message;
+            }
+            if (!ipc_data.isConnected()) {
+                const msg_str: []const u8 = if (origin == .subprocess_exited) "Subprocess.send() cannot be used after the process has exited." else "Channel closed";
+                return doSendErr(globalObject, callback, globalObject.ERR(.IPC_CHANNEL_CLOSED, "{s}", .{ msg_str }).toJS(), origin);
             }
         }
 
@@ -1620,8 +1619,9 @@ pub struct IPCPosixSocketHandler {
         // still type-checked, and `FD.fromNative` takes `*!` there.
         if (comptime bun.Environment.isWindows) return;
         log("onFd: {d}", .{ fd });
-        if (send_queue.incoming_fd != null) {
+        if (old_fd := bun.take(&send_queue.incoming_fd)) {
             log("onFd: incoming_fd already set; overwriting", .{});
+            old_fd.close();
         }
         send_queue.incoming_fd = bun.FD.fromNative(fd);
     }

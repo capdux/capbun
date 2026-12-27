@@ -4341,3 +4341,8 @@
 - `src/watcher/Watcher.{cp,zig}`, `src/bake/DevServer/WatcherAtomics.{cp,zig}`: `threadMain` 退出无条件调用 `_.platform.stop()` 修复 `inotify`/`eventfd` 泄漏；覆盖 `pending_event` 前合并旧事件消除事件丢失（`bun-serve-html-hot-reload-drop` 全量 **3/0 PASS**）。
 - `src/runtime/image/codec_webp.{cp,zig}`: 新增 `VP8 ` 分区首字节 `0xff` 校验并改用 `WebPDecode`/`WebPEncode` 返回 `error.OutOfMemory`（`webp-rules` **`65/3`**）。
 - `test/stats.db`: 同步 2 套件结果（`PASS` → **2,238**，`FAIL` → **80**）。
+
+### Wave 185
+- `src/jsc/ipc.{cp,zig}`: `onFd` 覆盖 `incoming_fd` 前关闭旧 fd；`doSend` 在 `ipcSerialize` 后复检 `ipc_data.isConnected()`。
+- `src/runtime/server/RequestContext.{cp,zig}`: `endWithoutBody` 安全清理 `_.sink`（覆盖 `413` 路径）；`detachResponse` 补齐 `resp.clearOnWritable()`。
+- `test/stats.db`: 同步 `serve-pending-promise-abort-leak` (`31/9`) 与 `child_process_ipc_handle` (`46/8`)。
