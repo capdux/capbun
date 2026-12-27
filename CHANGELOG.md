@@ -4103,3 +4103,6 @@
 ### Wave 129 — AOT Batch 6 (Bitwise / `**` / `void` / `delete` / `for...of` / `NameClass`)
 - `src/aot/emit/wire_records.{cp,zig}`: Added `OPCODE_PROP_DELETE = 36`, `OPCODE_ELEM_DELETE = 40`, `OPCODE_POW = 58`, `OPCODE_BIT_AND..UR_SHIFT = 59..64`, `OPCODE_BIT_NOT = 69`.
 - `src/aot/emit/ast_lower.{cp,zig}`: Implemented bitwise & `**` operators + compound assignments, `void` & `delete obj.prop`/`delete obj[idx]`, `for (const/let/var x of arr)` with dedicated `step_id` block & hidden `idx_slot`, and `classifyNameClass()` fixing `internString()` for all special `NameClass` keys (`__proto__`, `constructor`, `Object.prototype` members, `length`, `prototype`, `call`/`apply`, `bind`, `lastIndex`, `then`, `toJSON`). Verified end-to-end: `wire=4488B image=540672B verdict=1`, `EXEC_RC=0`.
+
+### Wave 129 — `test/aot/` Harvest Batch 4 (+11 PASS, `PASS = 2,038`)
+- `test/stats.db`: Recorded 11 newly passing standalone `test/aot/` suites (`test-file-names`, `left-import-order`, `helper-flavor`, `import-list-broken`, `an-entry-of-the-cache-of-require-shows-its-children-and-its-parent`, `a-package-of-test-helpers-mocks-a-module-by-a-path-that-it-is-handed`, `harness/where-a-child-is`, `import-cycles`, `messages-quote-hoisted-imports`, `tool-loads-a-plugin`, `harness/temporary-folders`).

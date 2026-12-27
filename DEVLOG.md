@@ -3161,3 +3161,6 @@
 ## Wave 129 — AOT Batch 6 (Bitwise / `**` / `void` / `delete` / `for...of` / `NameClass`)
 - `for...of` exposed a latent bug in `internString()`: `name_class` was hardcoded to `0` (`Ordinary`), which failed JSC AOT verification with `string N has the wrong name class` on `"length"`. Added `classifyNameClass()` matching `NameClass` in `build/debug/codegen/aot_schema_builtins.rs:882`.
 - Full combined test passed (`1 7 6 20 2 15 -6 512 / 11 undefined / 5 3 42 true undefined true undefined / 40`, `EXEC_RC=0`, ASan clean).
+
+## Wave 129 — `test/aot/` Harvest Batch 4
+- Sequential 40-file `test/aot/` probe yielded 11 real `pass_count >= 1` PASSes (27.5% yield, plus 2 empty 0-test suites kept uncounted). Also discovered `aotBuiltinEntries` missing from `bun:internal-for-testing` and `scripts/build/trim/report` missing in 1 trim-feature test.
