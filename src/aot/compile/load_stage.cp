@@ -241,7 +241,8 @@ pub struct Diagnostics {
         for (entry of messages.entries.items) {
             if (entry.is_error) { _.has_error = true; }
             const code: DiagnosticCode = if (entry.is_error) .LoadFailed else .FilesLeftOutByPattern;
-            let diag = Diagnostic.init(_.items.allocator, code, null, &[1][]const u8{ entry.text.items })?;
+            const args: [1][]const u8 = [ entry.text.items ];
+            let diag = Diagnostic.init(_.items.allocator, code, null, args[0..])?;
             _.items.append(move diag)?;
         }
     }
@@ -268,7 +269,8 @@ pub struct Diagnostics {
             msg.appendSlice(": ")?;
             msg.appendSlice(entry_point_names[0])?;
         }
-        let diag = Diagnostic.init(_.items.allocator, .LoadFailed, null, &[1][]const u8{ msg.items })?;
+        const args: [1][]const u8 = [ msg.items ];
+        let diag = Diagnostic.init(_.items.allocator, .LoadFailed, null, args[0..])?;
         _.items.append(move diag)?;
     }
     fn leave_out_errors(*_, refused_files: []const FileId) {
@@ -356,17 +358,17 @@ pub struct Hir {
         return null;
     }
     fn call_arg_slice(call: CallId): []const ExprId {
-        if (call >= _.calls.len) return "";
+        if (call >= _.calls.len) return &[];
         const c = _.calls[call];
         const start: usize = c.args_start;
         const end: usize = start + c.args_len;
-        if (end > _.call_args.len) return "";
+        if (end > _.call_args.len) return &[];
         return _.call_args[start..end];
     }
     fn range_slice(range: ExprRange): []const ExprId {
         const start: usize = range.start;
         const end: usize = start + range.len;
-        if (end > _.call_args.len) return "";
+        if (end > _.call_args.len) return &[];
         return _.call_args[start..end];
     }
 }
@@ -1502,7 +1504,7 @@ pub fn collect_entry_point_aliases(
         if (is_named) {
             alias.~init();
         } else {
-            names_written.items[write_i] = alias.*;
+            names_written.items[write_i] = alias;
             write_i += 1;
         }
     }
@@ -1533,9 +1535,9 @@ pub fn collect_entry_point_aliases(
         } else {
             const path0 = names_written.items[i].source_path.items;
             const path1 = names_written.items[i + 1].source_path.items;
-            let first = path0;
+            let first: []const u8 = path0;
             if (f0 := begun_at.get(hash_bytes(path0))) { first = sources.module_paths(f0).display_path; }
-            let second = path1;
+            let second: []const u8 = path1;
             if (f1 := begun_at.get(hash_bytes(path1))) { second = sources.module_paths(f1).display_path; }
             const args: [3][]const u8 = [
                 names_written.items[i].public_path.items,

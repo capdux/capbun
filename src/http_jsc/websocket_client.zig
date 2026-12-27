@@ -759,13 +759,11 @@ pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: 
                 const reject_unauthorized = ws.rejectUnauthorized();
                 if (reject_unauthorized) {
                     if ((ssl_error.error_no != 0)) {
-                        self.outgoing_websocket = null;
-                        _ = ws.didAbruptClose(ErrorCode.failed_to_connect);
+                        _ = self.fail(ErrorCode.failed_to_connect);
                         return;
                     }
                     if ((!authorized)) {
-                        self.outgoing_websocket = null;
-                        _ = ws.didAbruptClose(ErrorCode.failed_to_connect);
+                        _ = self.fail(ErrorCode.failed_to_connect);
                         return;
                     }
                     const ssl_ptr = (blk_u_0: {
@@ -779,8 +777,7 @@ pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: 
 
 });
                         if ((!checkServerIdentityOrFallback(ws, self.globalThis, ssl_ptr, hostname))) {
-                            self.outgoing_websocket = null;
-                            _ = ws.didAbruptClose(ErrorCode.failed_to_connect);
+                            _ = self.fail(ErrorCode.failed_to_connect);
                         }
                     }
                 }

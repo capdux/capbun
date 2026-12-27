@@ -297,7 +297,7 @@ pub struct AotOptions {
             heap: .Standard,
             embeds_function_source: true,
             explain: ExplainSet.empty(),
-            trim: TrimRequest.init(),
+            trim: TrimRequest.initDefault(),
             erases_types: false,
             takes_first_texts: false,
             emits_symbols: false,
@@ -350,7 +350,6 @@ pub struct AotOptions {
     }
 
     ~init() {
-        _.trim.~init();
         _.features_of_embedded_options.~init();
         if (_.ir_output_path != null) { _.ir_output_path.?.~init(); }
         _.order_files.~init();

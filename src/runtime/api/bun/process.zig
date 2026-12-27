@@ -33,36 +33,52 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub extern "c" var Bun__currentSyncPID: i64;
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
     const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
     if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
     if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
     if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
     if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
     if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
     if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
-    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
-    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
-    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
     if (comptime __cp_Ta != __cp_Tb) return false;
     return __cp_a == __cp_b;
 }
-fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
-fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
@@ -71,9 +87,13 @@ fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const
 fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val << shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -81,9 +101,13 @@ fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val << shift;
 }
-fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val >> shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -91,7 +115,7 @@ fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val >> shift;
 }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const multi_run = @import("../../../cli/multi_run.zig");
 pub const filter_run = @import("../../../cli/filter_run.zig");
@@ -180,8 +204,8 @@ pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
                 if (self.remove) {
-                    _ = self.active.orderedRemove((blk: {
-                    break :blk self.i.*;
+                    _ = self.active.orderedRemove((blk_u_0: {
+                    break :blk_u_0 self.i.*;
 
 }));
                 } else {
@@ -326,8 +350,8 @@ pub fn __cp_deinit(self: *MacNoOrphansKqGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             if (comptime Environment.isMac) {
-                if (((blk: {
-                break :blk self.no_orphans_kq.*;
+                if (((blk_u_5: {
+                break :blk_u_5 self.no_orphans_kq.*;
 
 }) != bun.invalid_fd)) {
                     _ = Bun__noOrphans_releaseKq();
@@ -395,8 +419,8 @@ pub fn __cp_deinit(self: *SpawnPosixCleanupGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             if ((!self.success)) {
-                for (cp_mut_slice(&(blk: {
-                break :blk self.out.*;
+                for (cp_mut_slice(&(blk_u_7: {
+                break :blk_u_7 self.out.*;
 
 }))) |*array_list| {
                     _ = &array_list;
@@ -404,8 +428,8 @@ pub fn __cp_deinit(self: *SpawnPosixCleanupGuard) void {
                 }
                 _ = std.c.kill(self.pid, 1);
             }
-            for (cp_iter_slice((blk: {
-            break :blk self.out_fds.*;
+            for (cp_iter_slice((blk_u_9: {
+            break :blk_u_9 self.out_fds.*;
 
 }))) |fd| {
                 _ = &fd;
@@ -757,10 +781,28 @@ _ = self.poller.fd.disableKeepingProcessAlive(self.event_loop);
 
 pub fn rewatchPosix(self: *Process) bun.sys.Maybe(void) {
             if (WaiterThread.shouldUseWaiterThread()) {
-                if ((self.poller != .waiter_thread)) {
+                var had_ref = false;
+                _ = &had_ref;
+                if ((self.poller == .fd)) {
+                    had_ref = self.poller.fd.canEnableKeepingProcessAlive();
+                    _ = self.poller.fd.disableKeepingProcessAlive(self.event_loop);
+                    _ = self.poller.fd.deinit();
+                    if (comptime Environment.isLinux) {
+                        if (((self.pidfd != (if (@typeInfo(@TypeOf(bun.invalid_fd)) == .@"enum") @intFromEnum(bun.invalid_fd) else bun.invalid_fd.value).as_system) and (self.pidfd > 0))) {
+                            _ = bun.FD.fromNative(self.pidfd).close();
+                            self.pidfd = (if (@typeInfo(@TypeOf(bun.invalid_fd)) == .@"enum") @intFromEnum(bun.invalid_fd) else bun.invalid_fd.value).as_system;
+                        }
+                    }
                     self.poller = .{ .waiter_thread = .{} };
+                } else {
+                    if ((self.poller == .detached)) {
+                        had_ref = true;
+                        self.poller = .{ .waiter_thread = .{} };
+                    }
                 }
-                _ = self.poller.waiter_thread.ref(self.event_loop);
+                if (had_ref) {
+                    _ = self.poller.waiter_thread.ref(self.event_loop);
+                }
                 _ = self.ref();
                 switch (WaiterThread.append(self)) {
 .result => {
@@ -793,7 +835,7 @@ pub fn onExitUV(process: *uv.uv_process_t, exit_status: i64, term_signal: c_int)
             const poller: *PollerWindows = @fieldParentPtr("uv", process);
             var proc: *Process = @fieldParentPtr("poller", poller);
             _ = &proc;
-            const exit_code: u8 = (if ((exit_status >= 0)) @as(u8, @truncate((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else cp_cast_int(i32, exit_status)))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else cp_cast_int(i32, exit_status)))) else cp_cast_int(u64, (if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else cp_cast_int(i32, exit_status)))))) else 0);
+            const exit_code: u8 = (if ((exit_status >= 0)) @as(u8, @truncate((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else if (comptime @typeInfo(@TypeOf(exit_status)) == .pointer and @typeInfo(@TypeOf(exit_status)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(exit_status)) else cp_cast_int(i32, exit_status)))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else if (comptime @typeInfo(@TypeOf(exit_status)) == .pointer and @typeInfo(@TypeOf(exit_status)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(exit_status)) else cp_cast_int(i32, exit_status)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else if (comptime @typeInfo(@TypeOf(exit_status)) == .pointer and @typeInfo(@TypeOf(exit_status)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(exit_status)) else cp_cast_int(i32, exit_status)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else if (comptime @typeInfo(@TypeOf(exit_status)) == .pointer and @typeInfo(@TypeOf(exit_status)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(exit_status)) else cp_cast_int(i32, exit_status)))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else if (comptime @typeInfo(@TypeOf(exit_status)) == .pointer and @typeInfo(@TypeOf(exit_status)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(exit_status)) else cp_cast_int(i32, exit_status)))) else cp_cast_int(u64, (if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else if (comptime @typeInfo(@TypeOf(exit_status)) == .pointer and @typeInfo(@TypeOf(exit_status)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(exit_status)) else cp_cast_int(i32, exit_status)))))) else 0);
             const signal_code: ?bun.SignalCode = (if (((term_signal > 0) and (term_signal < @intFromEnum(bun.SignalCode.SIGSYS)))) @enumFromInt(term_signal) else null);
             const rusage = uv_getrusage(process);
             _ = bun.windows.libuv.log("Process.onExit({d}) code: {d}, signal: {?}", .{ process.pid, exit_code, signal_code });
@@ -806,7 +848,7 @@ pub fn onExitUV(process: *uv.uv_process_t, exit_status: i64, term_signal: c_int)
                     _ = proc.close();
                     _ = proc.onExit(.{ .exited = .{ .code = exit_code, .signal = @enumFromInt(0), .raw = @intCast(exit_status) } }, (&rusage));
                 } else {
-                    _ = proc.onExit(.{ .@"err" = bun.sys.Error.fromCode((if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else cp_cast_int(i32, exit_status)), .waitpid) }, (&rusage));
+                    _ = proc.onExit(.{ .@"err" = bun.sys.Error.fromCode((if (comptime @typeInfo(@TypeOf(exit_status)) == .@"enum") cp_cast_int(i32, @intFromEnum(exit_status)) else if (comptime @typeInfo(@TypeOf(exit_status)) == .pointer and @typeInfo(@TypeOf(exit_status)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(exit_status)) else cp_cast_int(i32, exit_status)), .waitpid) }, (&rusage));
                 }
             }
     }
@@ -1279,7 +1321,7 @@ _ = instance.js_process.append(process);
 _ = @compileError("Unknown Process type");
 }
             if (comptime Environment.isLinux) {
-                const one = @as([8]u8, @bitCast((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else cp_cast_int(usize, 1))));
+                const one = @as([8]u8, @bitCast((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(1)) else cp_cast_int(usize, 1))));
                 if (std.posix.write(instance.eventfd.cast(), (&one))) |_| {} else |__ce_2| { _ = &__ce_2; @panic("Failed to write to eventfd"); }
             }
             return .success;
@@ -1326,7 +1368,7 @@ pub fn init() bun.sys.Maybe(void) {
     }
 
 pub fn wakeup(_: c_int) callconv(.c) void {
-            const one = @as([8]u8, @bitCast((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else cp_cast_int(usize, 1))));
+            const one = @as([8]u8, @bitCast((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(1)) else cp_cast_int(usize, 1))));
             if (bun.sys.write(instance.eventfd, (&one)).unwrap()) |_| {} else |__ce_5| { _ = &__ce_5; _ = 0; }
     }
 
@@ -1352,7 +1394,7 @@ pub fn loop() void {
                 _ = inst.js_process.loop();
                 if (comptime Environment.isLinux) {
                     const poll_fd: std.posix.pollfd = .{ .fd = inst.eventfd.cast(), .events = (std.posix.POLL.IN | std.posix.POLL.ERR), .revents = 0 };
-                    var polls: [1]std.posix.pollfd = .{ poll_fd };
+                    var polls: [1]std.posix.pollfd = [1]std.posix.pollfd{ poll_fd };
                     _ = &polls;
                     var buf: [8]u8 = undefined;
                     _ = &buf;
@@ -1575,9 +1617,9 @@ pub fn pifdFromPid(self: *PosixSpawnResult) bun.sys.Maybe(PidFDType) {
             const pidfd_flags = PosixSpawnResult.pidfdFlagsForLinux();
             while (true) {
                 switch (brk: {
-                const rc = bun.sys.pidfd_open((if (comptime @typeInfo(@TypeOf(self.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.pid)) else cp_cast_int(i32, self.pid)), pidfd_flags);
+                const rc = bun.sys.pidfd_open((if (comptime @typeInfo(@TypeOf(self.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.pid)) else if (comptime @typeInfo(@TypeOf(self.pid)) == .pointer and @typeInfo(@TypeOf(self.pid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.pid)) else cp_cast_int(i32, self.pid)), pidfd_flags);
                 if (((rc == .err) and (rc.getErrno() == .INVAL))) {
-                    break :brk bun.sys.pidfd_open((if (comptime @typeInfo(@TypeOf(self.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.pid)) else cp_cast_int(i32, self.pid)), 0);
+                    break :brk bun.sys.pidfd_open((if (comptime @typeInfo(@TypeOf(self.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.pid)) else if (comptime @typeInfo(@TypeOf(self.pid)) == .pointer and @typeInfo(@TypeOf(self.pid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.pid)) else cp_cast_int(i32, self.pid)), 0);
                 }
                 break :brk rc;
 }) {
@@ -1760,8 +1802,8 @@ pub fn onAlloc(_: *SyncWindowsPipeReader, suggested_size: usize) []u8 {
     }
 
 pub fn onRead(self: *SyncWindowsPipeReader, data: []const u8) void {
-            _ = bun.handleOom(self.chunks.append((blk: {
-            break :blk @constCast(data);
+            _ = bun.handleOom(self.chunks.append((blk_u_12: {
+            break :blk_u_12 @constCast(data);
 
 })));
     }
@@ -1856,14 +1898,14 @@ return .{ .err = e };
             defer if (!__win_proc_guard_moved) { __win_proc_guard_moved = true; const __T = @TypeOf(win_proc_guard); if (@typeInfo(__T) == .optional) { if (win_proc_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { win_proc_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = win_proc_guard; _drop_val.__cp_deinit(); } };
             _ = win_proc.process.enableKeepingEventLoopAlive();
             inline for (.{ .stdout, .stderr }) |tag| {
-                if ((@field(spawned, @tagName(tag)) == .buffer)) {
-                    var reader = SyncWindowsPipeReader.new(.{ .context = win_proc, .tag = tag, .pipe = @field(spawned, @tagName(tag)).buffer });
+                if ((@field(spawned, @tagName(if (@typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag)) == .buffer)) {
+                    var reader = SyncWindowsPipeReader.new(.{ .context = win_proc, .tag = tag, .pipe = @field(spawned, @tagName(if (@typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag)).buffer });
                     _ = &reader;
                     win_proc.waiting_count = (win_proc.waiting_count + 1);
                     switch (reader.start()) {
 .err => |e| {
 _ = win_proc.process.kill(1);
-                    _ = Output.panic("Unexpected error starting {s} pipe reader\n{f}", .{ @tagName(tag), e });
+                    _ = Output.panic("Unexpected error starting {s} pipe reader\n{f}", .{ @tagName(if (comptime @typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag), e });
 },
 .result => {
 
@@ -1892,8 +1934,8 @@ pub fn spawnWithArgv(options: *const Options, argv: [*:null]OptCStr, envp: [*:nu
     }
 
 pub fn spawn(options: *const Options) !Maybe(Result) {
-            const envp = ((options.envp) orelse ((blk: {
-            break :blk @as([*:null]OptCStr, @alignCast(@ptrCast(std.c.environ)));
+            const envp = ((options.envp) orelse ((blk_u_15: {
+            break :blk_u_15 @as([*:null]OptCStr, @alignCast(@ptrCast(std.c.environ)));
 
 })));
             const argv = options.argv;
@@ -1916,17 +1958,17 @@ pub fn spawn(options: *const Options) !Maybe(Result) {
             defer if (!__args_guard_moved) { __args_guard_moved = true; const __T = @TypeOf(args_guard); if (@typeInfo(__T) == .optional) { if (args_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { args_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = args_guard; _drop_val.__cp_deinit(); } };
             for (cp_iter_slice(argv)) |arg| {
                 _ = &arg;
-                _ = args.appendAssumeCapacity((blk: {
-                break :blk @constCast(string_builder.appendZ(arg).ptr);
+                _ = args.appendAssumeCapacity((blk_u_18: {
+                break :blk_u_18 @constCast(string_builder.appendZ(arg).ptr);
 
 }));
             }
             _ = args.appendAssumeCapacity(null);
-            return spawnWithArgv(options, (blk: {
-            break :blk @ptrCast(args.items.ptr);
+            return spawnWithArgv(options, (blk_u_19: {
+            break :blk_u_19 @ptrCast(args.items.ptr);
 
-}), (blk: {
-            break :blk @ptrCast(envp);
+}), (blk_u_20: {
+            break :blk_u_20 @ptrCast(envp);
 
 }));
     }
@@ -1971,7 +2013,7 @@ return .{ .err = e };
 },
 .result => |proces| proces,
 });
-            Bun__currentSyncPID = (if (no_orphans) (-(if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else cp_cast_int(i32, process.pid)))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else cp_cast_int(i32, process.pid)))) else cp_cast_int(i64, (if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else cp_cast_int(i32, process.pid))))) else (if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else cp_cast_int(i32, process.pid)));
+            Bun__currentSyncPID = (if (no_orphans) (-(if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else if (comptime @typeInfo(@TypeOf(process.pid)) == .pointer and @typeInfo(@TypeOf(process.pid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(process.pid)) else cp_cast_int(i32, process.pid)))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else if (comptime @typeInfo(@TypeOf(process.pid)) == .pointer and @typeInfo(@TypeOf(process.pid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(process.pid)) else cp_cast_int(i32, process.pid)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else if (comptime @typeInfo(@TypeOf(process.pid)) == .pointer and @typeInfo(@TypeOf(process.pid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(process.pid)) else cp_cast_int(i32, process.pid)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else if (comptime @typeInfo(@TypeOf(process.pid)) == .pointer and @typeInfo(@TypeOf(process.pid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(process.pid)) else cp_cast_int(i32, process.pid)))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr((if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else if (comptime @typeInfo(@TypeOf(process.pid)) == .pointer and @typeInfo(@TypeOf(process.pid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(process.pid)) else cp_cast_int(i32, process.pid)))) else cp_cast_int(i64, (if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else if (comptime @typeInfo(@TypeOf(process.pid)) == .pointer and @typeInfo(@TypeOf(process.pid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(process.pid)) else cp_cast_int(i32, process.pid))))) else (if (comptime @typeInfo(@TypeOf(process.pid)) == .@"enum") cp_cast_int(i32, @intFromEnum(process.pid)) else if (comptime @typeInfo(@TypeOf(process.pid)) == .pointer and @typeInfo(@TypeOf(process.pid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(process.pid)) else cp_cast_int(i32, process.pid)));
             var jc: JobControl = .{};
             _ = &jc;
             const pgid_pushed = (no_orphans and bun.ParentDeathWatchdog.pushSyncPgid(process.pid));
@@ -1988,15 +2030,15 @@ return .{ .err = e };
             var __post_spawn_guard_moved = false; _ = &__post_spawn_guard_moved;
             defer if (!__post_spawn_guard_moved) { __post_spawn_guard_moved = true; const __T = @TypeOf(post_spawn_guard); if (@typeInfo(__T) == .optional) { if (post_spawn_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { post_spawn_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = post_spawn_guard; _drop_val.__cp_deinit(); } };
             _ = Bun__sendPendingSignalIfNecessary();
-            var out: [2]std.array_list.Managed(u8) = .{ std.array_list.Managed(u8).init(bun.default_allocator), std.array_list.Managed(u8).init(bun.default_allocator) };
+            var out: [2]std.array_list.Managed(u8) = [2]std.array_list.Managed(u8){ std.array_list.Managed(u8).init(bun.default_allocator), std.array_list.Managed(u8).init(bun.default_allocator) };
             _ = &out;
-            var out_fds: [2]bun.FD = .{ ((process.stdout) orelse (bun.invalid_fd)), ((process.stderr) orelse (bun.invalid_fd)) };
+            var out_fds: [2]bun.FD = [2]bun.FD{ ((process.stdout) orelse (bun.invalid_fd)), ((process.stderr) orelse (bun.invalid_fd)) };
             _ = &out_fds;
             var cleanup_guard = SpawnPosixCleanupGuard{ .out = (&out), .out_fds = (&out_fds), .pid = process.pid, .pidfd = process.pidfd };
             _ = &cleanup_guard;
             var __cleanup_guard_moved = false; _ = &__cleanup_guard_moved;
             defer if (!__cleanup_guard_moved) { __cleanup_guard_moved = true; const __T = @TypeOf(cleanup_guard); if (@typeInfo(__T) == .optional) { if (cleanup_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { cleanup_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = cleanup_guard; _drop_val.__cp_deinit(); } };
-            var out_fds_to_wait_for: [2]bun.FD = .{ ((process.stdout) orelse (bun.invalid_fd)), ((process.stderr) orelse (bun.invalid_fd)) };
+            var out_fds_to_wait_for: [2]bun.FD = [2]bun.FD{ ((process.stdout) orelse (bun.invalid_fd)), ((process.stderr) orelse (bun.invalid_fd)) };
             _ = &out_fds_to_wait_for;
             if (process.memfds[1]) {
                 out_fds_to_wait_for[cp_cast_int(usize, 0)] = bun.invalid_fd;
@@ -2024,8 +2066,8 @@ break :blk st;
                 {
                     var i: i32 = 0;
                     _ = &i;
-                    const __end_12 = 2;
-                    while (i < __end_12) : (i += 1) {
+                    const __end_21 = 2;
+                    while (i < __end_21) : (i += 1) {
                         if (drainFd((&out_fds_to_wait_for[@as(usize, @intCast(i))]), (&out_fds[@as(usize, @intCast(i))]), (&out[@as(usize, @intCast(i))]))) |e| {
                             _ = &e;
                             return .{ .err = e };
@@ -2042,7 +2084,7 @@ break :blk st;
                         continue;
                     }
                     poll_fds.len = (poll_fds.len + 1);
-                    poll_fds[cp_cast_int(usize, (poll_fds.len - 1))] = .{ .fd = (if (comptime @typeInfo(@TypeOf(fd.cast())) == .@"enum") cp_cast_int(i32, @intFromEnum(fd.cast())) else cp_cast_int(i32, fd.cast())), .events = ((std.posix.POLL.IN | std.posix.POLL.ERR) | std.posix.POLL.HUP), .revents = 0 };
+                    poll_fds[cp_cast_int(usize, (poll_fds.len - 1))] = .{ .fd = (if (comptime @typeInfo(@TypeOf(fd.cast())) == .@"enum") cp_cast_int(i32, @intFromEnum(fd.cast())) else if (comptime @typeInfo(@TypeOf(fd.cast())) == .pointer and @typeInfo(@TypeOf(fd.cast())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(fd.cast())) else cp_cast_int(i32, fd.cast())), .events = ((std.posix.POLL.IN | std.posix.POLL.ERR) | std.posix.POLL.HUP), .revents = 0 };
                 }
                 if ((poll_fds.len == 0)) {
                     break;
@@ -2066,8 +2108,8 @@ return .{ .err = bun.sys.Error.fromCode(e, .poll) };
                 {
                     var i: i32 = 0;
                     _ = &i;
-                    const __end_14 = 2;
-                    while (i < __end_14) : (i += 1) {
+                    const __end_23 = 2;
+                    while (i < __end_23) : (i += 1) {
                         if (process.memfds[@as(usize, @intCast((1 + i)))]) {
                             out[cp_cast_int(usize, i)] = bun.sys.File.@"from"(out_fds[@as(usize, @intCast(i))]).readToEnd(bun.default_allocator).bytes;
                         }
@@ -2092,20 +2134,20 @@ pub fn waitMacKqueue(child: std.c.pid_t, ppid: std.c.pid_t, jc: *const JobContro
             _ = &changes;
             const add = kqueueAddEvent;
             if ((ppid > 1)) {
-                _ = add((&changes), (if (comptime @typeInfo(@TypeOf(ppid)) == .@"enum") cp_cast_int(i32, @intFromEnum(ppid)) else cp_cast_int(i32, ppid)), std.c.EVFILT.PROC, std.c.NOTE.EXIT, TAG_PPID);
+                _ = add((&changes), (if (comptime @typeInfo(@TypeOf(ppid)) == .@"enum") cp_cast_int(i32, @intFromEnum(ppid)) else if (comptime @typeInfo(@TypeOf(ppid)) == .pointer and @typeInfo(@TypeOf(ppid)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(ppid)) else cp_cast_int(i32, ppid)), std.c.EVFILT.PROC, std.c.NOTE.EXIT, TAG_PPID);
             }
-            _ = add((&changes), (if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else cp_cast_int(i32, child)), std.c.EVFILT.PROC, (std.c.NOTE.FORK | std.c.NOTE.EXIT), 0);
+            _ = add((&changes), (if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else if (comptime @typeInfo(@TypeOf(child)) == .pointer and @typeInfo(@TypeOf(child)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(child)) else cp_cast_int(i32, child)), std.c.EVFILT.PROC, (std.c.NOTE.FORK | std.c.NOTE.EXIT), 0);
             if (jc.isActive()) {
                 _ = add((&changes), std.posix.SIG.CHLD, std.c.EVFILT.SIGNAL, 0, 0);
             }
             {
                 var i: i32 = 0;
                 _ = &i;
-                const __end_15 = 2;
-                while (i < __end_15) : (i += 1) {
+                const __end_24 = 2;
+                while (i < __end_24) : (i += 1) {
                     const fd = out_fds_to_wait_for[@as(usize, @intCast(i))];
                     if ((fd != bun.invalid_fd)) {
-                        _ = add((&changes), (if (comptime @typeInfo(@TypeOf(fd.cast())) == .@"enum") cp_cast_int(i32, @intFromEnum(fd.cast())) else cp_cast_int(i32, fd.cast())), std.c.EVFILT.READ, 0, i);
+                        _ = add((&changes), (if (comptime @typeInfo(@TypeOf(fd.cast())) == .@"enum") cp_cast_int(i32, @intFromEnum(fd.cast())) else if (comptime @typeInfo(@TypeOf(fd.cast())) == .pointer and @typeInfo(@TypeOf(fd.cast())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(fd.cast())) else cp_cast_int(i32, fd.cast())), std.c.EVFILT.READ, 0, i);
                     }
                 }
             }
@@ -2165,8 +2207,8 @@ return .{ .err = e };
                             saw_fork = true;
                         }
                         if ((ev.fflags & (std.c.NOTE.EXIT != 0))) {
-                            _ = Bun__noOrphans_onExit((if (comptime @typeInfo(@TypeOf(ev.ident)) == .@"enum") cp_cast_int(i32, @intFromEnum(ev.ident)) else cp_cast_int(i32, ev.ident)));
-                            if ((ev.ident == (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else cp_cast_int(i32, child)))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else cp_cast_int(i32, child)))) else cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else cp_cast_int(i32, child)))))) {
+                            _ = Bun__noOrphans_onExit((if (comptime @typeInfo(@TypeOf(ev.ident)) == .@"enum") cp_cast_int(i32, @intFromEnum(ev.ident)) else if (comptime @typeInfo(@TypeOf(ev.ident)) == .pointer and @typeInfo(@TypeOf(ev.ident)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(ev.ident)) else cp_cast_int(i32, ev.ident)));
+                            if ((ev.ident == (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else if (comptime @typeInfo(@TypeOf(child)) == .pointer and @typeInfo(@TypeOf(child)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(child)) else cp_cast_int(i32, child)))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else if (comptime @typeInfo(@TypeOf(child)) == .pointer and @typeInfo(@TypeOf(child)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(child)) else cp_cast_int(i32, child)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else if (comptime @typeInfo(@TypeOf(child)) == .pointer and @typeInfo(@TypeOf(child)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(child)) else cp_cast_int(i32, child)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else if (comptime @typeInfo(@TypeOf(child)) == .pointer and @typeInfo(@TypeOf(child)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(child)) else cp_cast_int(i32, child)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else if (comptime @typeInfo(@TypeOf(child)) == .pointer and @typeInfo(@TypeOf(child)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(child)) else cp_cast_int(i32, child)))) else cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(child)) == .@"enum") cp_cast_int(i32, @intFromEnum(child)) else if (comptime @typeInfo(@TypeOf(child)) == .pointer and @typeInfo(@TypeOf(child)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(child)) else cp_cast_int(i32, child)))))) {
                                 child_exited = true;
                             }
                         }
@@ -2200,8 +2242,8 @@ return .{ .err = e };
                     {
                         var i: i32 = 0;
                         _ = &i;
-                        const __end_18 = 2;
-                        while (i < __end_18) : (i += 1) {
+                        const __end_27 = 2;
+                        while (i < __end_27) : (i += 1) {
                             _ = drainFd((&out_fds_to_wait_for[@as(usize, @intCast(i))]), (&out_fds[@as(usize, @intCast(i))]), (&out[@as(usize, @intCast(i))]));
                         }
                     }
@@ -2231,7 +2273,7 @@ pub fn waitLinuxSignalfd(child: std.c.pid_t, ppid: std.c.pid_t, jc: *const JobCo
             _ = linux.sigaddset((&kmask), std.posix.SIG.CHLD);
             const rc = linux.signalfd(-1, (&kmask), (linux.SFD.CLOEXEC | linux.SFD.NONBLOCK));
             break :blk (switch (linux.E.init(rc)) {
-.SUCCESS => break :blk bun.FD.fromNative((if (comptime @typeInfo(@TypeOf(rc)) == .@"enum") cp_cast_int(i32, @intFromEnum(rc)) else cp_cast_int(i32, rc))),
+.SUCCESS => break :blk bun.FD.fromNative((if (comptime @typeInfo(@TypeOf(rc)) == .@"enum") cp_cast_int(i32, @intFromEnum(rc)) else if (comptime @typeInfo(@TypeOf(rc)) == .pointer and @typeInfo(@TypeOf(rc)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(rc)) else cp_cast_int(i32, rc))),
 else => break :blk bun.invalid_fd,
 });
 
@@ -2269,11 +2311,11 @@ if ((e.getErrno() == .SRCH)) {
                 _ = bun.Global.exit(bun.ParentDeathWatchdog.exit_code);
             }
             const need_ppid_fallback = ((ppid > 1) and (ppid_fd == bun.invalid_fd));
-            const timeout_ms: i32 = (if ((need_ppid_fallback or (chld_fd == bun.invalid_fd))) 100 else -1);
+            const timeout_ms: i32 = (if ((need_ppid_fallback or (chld_fd == bun.invalid_fd))) @as(i32, 100) else -1);
             var child_status: ?Status = null;
             _ = &child_status;
             while (true) {
-                const wopts = (std.posix.W.NOHANG | (if (jc.isActive()) std.posix.W.UNTRACED else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else cp_cast_int(u32, 0))));
+                const wopts = (std.posix.W.NOHANG | (if (jc.isActive()) std.posix.W.UNTRACED else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0))));
                 while (true) {
                     const r = PosixSpawn.wait4(-1, wopts, null);
                     const w = (switch (r) {
@@ -2298,8 +2340,8 @@ if ((e.getErrno() == .SRCH)) {
                 {
                     var i: i32 = 0;
                     _ = &i;
-                    const __end_19 = 2;
-                    while (i < __end_19) : (i += 1) {
+                    const __end_28 = 2;
+                    while (i < __end_28) : (i += 1) {
                         if (drainFd((&out_fds_to_wait_for[@as(usize, @intCast(i))]), (&out_fds[@as(usize, @intCast(i))]), (&out[@as(usize, @intCast(i))]))) |e| {
                             _ = &e;
                             return .{ .err = e };
@@ -2350,8 +2392,8 @@ return .{ .err = bun.sys.Error.fromCode(e, .poll) };
             {
                 var i: i32 = 0;
                 _ = &i;
-                const __end_21 = 2;
-                while (i < __end_21) : (i += 1) {
+                const __end_30 = 2;
+                while (i < __end_30) : (i += 1) {
                     _ = drainFd((&out_fds_to_wait_for[@as(usize, @intCast(i))]), (&out_fds[@as(usize, @intCast(i))]), (&out[@as(usize, @intCast(i))]));
                 }
             }
@@ -2477,16 +2519,16 @@ pub fn uv_getrusage(process: *uv.uv_process_t) win_rusage {
         var usertime: WinTime = undefined;
         _ = &usertime;
         if ((bun.windows.GetProcessTimes(process_pid, (&starttime), (&exittime), (&kerneltime), (&usertime)) == 1)) {
-            var temp: u64 = (cp_shl((if (comptime @typeInfo(@TypeOf(kerneltime.dwHighDateTime)) == .@"enum") cp_cast_int(u64, @intFromEnum(kerneltime.dwHighDateTime)) else cp_cast_int(u64, kerneltime.dwHighDateTime)), 32) | kerneltime.dwLowDateTime);
+            var temp: u64 = (cp_shl((if (comptime @typeInfo(@TypeOf(kerneltime.dwHighDateTime)) == .@"enum") cp_cast_int(u64, @intFromEnum(kerneltime.dwHighDateTime)) else if (comptime @typeInfo(@TypeOf(kerneltime.dwHighDateTime)) == .pointer and @typeInfo(@TypeOf(kerneltime.dwHighDateTime)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(kerneltime.dwHighDateTime)) else cp_cast_int(u64, kerneltime.dwHighDateTime)), 32) | kerneltime.dwLowDateTime);
             _ = &temp;
             if ((temp > 0)) {
-                usage_info.stime.sec = (if (comptime @typeInfo(@TypeOf((temp / 10000000))) == .@"enum") cp_cast_int(i32, @intFromEnum((temp / 10000000))) else cp_cast_int(i32, (temp / 10000000)));
-                usage_info.stime.usec = (if (comptime @typeInfo(@TypeOf((temp % 1000000))) == .@"enum") cp_cast_int(i32, @intFromEnum((temp % 1000000))) else cp_cast_int(i32, (temp % 1000000)));
+                usage_info.stime.sec = (if (comptime @typeInfo(@TypeOf((temp / 10000000))) == .@"enum") cp_cast_int(i32, @intFromEnum((temp / 10000000))) else if (comptime @typeInfo(@TypeOf((temp / 10000000))) == .pointer and @typeInfo(@TypeOf((temp / 10000000))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((temp / 10000000))) else cp_cast_int(i32, (temp / 10000000)));
+                usage_info.stime.usec = (if (comptime @typeInfo(@TypeOf((temp % 1000000))) == .@"enum") cp_cast_int(i32, @intFromEnum((temp % 1000000))) else if (comptime @typeInfo(@TypeOf((temp % 1000000))) == .pointer and @typeInfo(@TypeOf((temp % 1000000))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((temp % 1000000))) else cp_cast_int(i32, (temp % 1000000)));
             }
-            temp = (cp_shl((if (comptime @typeInfo(@TypeOf(usertime.dwHighDateTime)) == .@"enum") cp_cast_int(u64, @intFromEnum(usertime.dwHighDateTime)) else cp_cast_int(u64, usertime.dwHighDateTime)), 32) | usertime.dwLowDateTime);
+            temp = (cp_shl((if (comptime @typeInfo(@TypeOf(usertime.dwHighDateTime)) == .@"enum") cp_cast_int(u64, @intFromEnum(usertime.dwHighDateTime)) else if (comptime @typeInfo(@TypeOf(usertime.dwHighDateTime)) == .pointer and @typeInfo(@TypeOf(usertime.dwHighDateTime)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(usertime.dwHighDateTime)) else cp_cast_int(u64, usertime.dwHighDateTime)), 32) | usertime.dwLowDateTime);
             if ((temp > 0)) {
-                usage_info.utime.sec = (if (comptime @typeInfo(@TypeOf((temp / 10000000))) == .@"enum") cp_cast_int(i32, @intFromEnum((temp / 10000000))) else cp_cast_int(i32, (temp / 10000000)));
-                usage_info.utime.usec = (if (comptime @typeInfo(@TypeOf((temp % 1000000))) == .@"enum") cp_cast_int(i32, @intFromEnum((temp % 1000000))) else cp_cast_int(i32, (temp % 1000000)));
+                usage_info.utime.sec = (if (comptime @typeInfo(@TypeOf((temp / 10000000))) == .@"enum") cp_cast_int(i32, @intFromEnum((temp / 10000000))) else if (comptime @typeInfo(@TypeOf((temp / 10000000))) == .pointer and @typeInfo(@TypeOf((temp / 10000000))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((temp / 10000000))) else cp_cast_int(i32, (temp / 10000000)));
+                usage_info.utime.usec = (if (comptime @typeInfo(@TypeOf((temp % 1000000))) == .@"enum") cp_cast_int(i32, @intFromEnum((temp % 1000000))) else if (comptime @typeInfo(@TypeOf((temp % 1000000))) == .pointer and @typeInfo(@TypeOf((temp % 1000000))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((temp % 1000000))) else cp_cast_int(i32, (temp % 1000000)));
             }
         }
         var counters: IO_COUNTERS = .{};
@@ -2506,7 +2548,7 @@ pub fn kqueueAddEvent(list: []std.c.Kevent, ident: usize, filter: i16, fflags: u
 
 pub fn pushPollFd(l: *PollFdSlice, fd: bun.FD) void {
         l.len = (l.len + 1);
-        l.*[cp_cast_int(usize, (l.len - 1))] = .{ .fd = (if (comptime @typeInfo(@TypeOf(fd.cast())) == .@"enum") cp_cast_int(i32, @intFromEnum(fd.cast())) else cp_cast_int(i32, fd.cast())), .events = ((std.posix.POLL.IN | std.posix.POLL.ERR) | std.posix.POLL.HUP), .revents = 0 };
+        l.*[cp_cast_int(usize, (l.len - 1))] = .{ .fd = (if (comptime @typeInfo(@TypeOf(fd.cast())) == .@"enum") cp_cast_int(i32, @intFromEnum(fd.cast())) else if (comptime @typeInfo(@TypeOf(fd.cast())) == .pointer and @typeInfo(@TypeOf(fd.cast())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(fd.cast())) else cp_cast_int(i32, fd.cast())), .events = ((std.posix.POLL.IN | std.posix.POLL.ERR) | std.posix.POLL.HUP), .revents = 0 };
 }
 
 pub fn spawnProcess(options: *const SpawnOptions, argv: [*:null]OptCStr, envp: [*:null]OptCStr) !bun.sys.Maybe(SpawnProcessResult) {
@@ -2555,7 +2597,7 @@ pub fn spawnProcessPosix(options: *const PosixSpawnOptions, argv: [*:null]OptCSt
         if (Environment.isLinux) {
             if (options.linux_pdeathsig) |sig| {
                 _ = &sig;
-                attr.linux_pdeathsig = (if (comptime @typeInfo(@TypeOf(sig)) == .@"enum") cp_cast_int(i32, @intFromEnum(sig)) else cp_cast_int(i32, sig));
+                attr.linux_pdeathsig = (if (comptime @typeInfo(@TypeOf(sig)) == .@"enum") cp_cast_int(i32, @intFromEnum(sig)) else if (comptime @typeInfo(@TypeOf(sig)) == .pointer and @typeInfo(@TypeOf(sig)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(sig)) else cp_cast_int(i32, sig));
             } else {
                 if (bun.ParentDeathWatchdog.shouldDefaultSpawnPdeathsig()) {
                     attr.linux_pdeathsig = std.posix.SIG.KILL;
@@ -2601,18 +2643,18 @@ pub fn spawnProcessPosix(options: *const PosixSpawnOptions, argv: [*:null]OptCSt
         }
         const Stdio = PosixSpawnOptions.Stdio;
         _ = &Stdio;
-        const stdio_options: [3]Stdio = .{ options.stdin, options.stdout, options.stderr };
-        const stdios: [3]*OptFD = .{ (&spawned.stdin), (&spawned.stdout), (&spawned.stderr) };
+        const stdio_options: [3]Stdio = [3]Stdio{ options.stdin, options.stdout, options.stderr };
+        const stdios: [3]*OptFD = [3]*OptFD{ (&spawned.stdin), (&spawned.stdout), (&spawned.stderr) };
         var dup_stdout_to_stderr: bool = false;
         _ = &dup_stdout_to_stderr;
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_22 = 3;
-            while (i < __end_22) : (i += 1) {
+            const __end_31 = 3;
+            while (i < __end_31) : (i += 1) {
                 const stdio = stdios[@as(usize, @intCast(i))];
-                const fileno = bun.FD.fromNative((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(i32, @intFromEnum(i)) else cp_cast_int(i32, i)));
-                const flag = (if ((i == 0)) (if (comptime @typeInfo(@TypeOf(bun.O.RDONLY)) == .@"enum") cp_cast_int(u32, @intFromEnum(bun.O.RDONLY)) else cp_cast_int(u32, bun.O.RDONLY)) else (if (comptime @typeInfo(@TypeOf(bun.O.WRONLY)) == .@"enum") cp_cast_int(u32, @intFromEnum(bun.O.WRONLY)) else cp_cast_int(u32, bun.O.WRONLY)));
+                const fileno = bun.FD.fromNative((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(i32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(i)) else cp_cast_int(i32, i)));
+                const flag = (if ((i == 0)) (if (comptime @typeInfo(@TypeOf(bun.O.RDONLY)) == .@"enum") cp_cast_int(u32, @intFromEnum(bun.O.RDONLY)) else if (comptime @typeInfo(@TypeOf(bun.O.RDONLY)) == .pointer and @typeInfo(@TypeOf(bun.O.RDONLY)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(bun.O.RDONLY)) else cp_cast_int(u32, bun.O.RDONLY)) else (if (comptime @typeInfo(@TypeOf(bun.O.WRONLY)) == .@"enum") cp_cast_int(u32, @intFromEnum(bun.O.WRONLY)) else if (comptime @typeInfo(@TypeOf(bun.O.WRONLY)) == .pointer and @typeInfo(@TypeOf(bun.O.WRONLY)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(bun.O.WRONLY)) else cp_cast_int(u32, bun.O.WRONLY)));
                 switch (stdio_options[@as(usize, @intCast(i))]) {
 .dup2 => |dup2| {
 if (((i == 1) and (dup2.to == .stderr))) {
@@ -2659,8 +2701,8 @@ else => "spawn_stdio_generic",
                 }
                 break :brk2 pair_res.result;
 };
-                const idx0: usize = (if ((i == 0)) 1 else 0);
-                const idx1: usize = (if ((i == 0)) 0 else 1);
+                const idx0: usize = (if ((i == 0)) @as(usize, 1) else 0);
+                const idx1: usize = (if ((i == 0)) @as(usize, 0) else 1);
                 break :brk .{ pair[@as(usize, @intCast(idx0))], pair[@as(usize, @intCast(idx1))] };
 };
                 if (comptime Environment.isMac) {
@@ -2695,14 +2737,14 @@ _ = try actions.dup2(fd, fileno);
         if (dup_stdout_to_stderr) {
             _ = try actions.dup2(stdio_options[1].dup2.to.toFd(), stdio_options[1].dup2.out.toFd());
         }
-        const min_safe_fd: i32 = (if (comptime @typeInfo(@TypeOf((3 + options.extra_fds.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + options.extra_fds.len))) else cp_cast_int(i32, (3 + options.extra_fds.len)));
+        const min_safe_fd: i32 = (if (comptime @typeInfo(@TypeOf((3 + options.extra_fds.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + options.extra_fds.len))) else if (comptime @typeInfo(@TypeOf((3 + options.extra_fds.len))) == .pointer and @typeInfo(@TypeOf((3 + options.extra_fds.len))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((3 + options.extra_fds.len))) else cp_cast_int(i32, (3 + options.extra_fds.len)));
         {
-            var i: i32 = 0;
+            var i: usize = 0;
             _ = &i;
-            const __end_23 = options.extra_fds.len;
-            while (i < __end_23) : (i += 1) {
+            const __end_32 = options.extra_fds.len;
+            while (i < __end_32) : (i += 1) {
                 const ipc = options.extra_fds[@as(usize, @intCast(i))];
-                const fileno = bun.FD.fromNative((if (comptime @typeInfo(@TypeOf((3 + i))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + i))) else cp_cast_int(i32, (3 + i))));
+                const fileno = bun.FD.fromNative((if (comptime @typeInfo(@TypeOf((3 + i))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + i))) else if (comptime @typeInfo(@TypeOf((3 + i))) == .pointer and @typeInfo(@TypeOf((3 + i))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((3 + i))) else cp_cast_int(i32, (3 + i))));
                 switch (ipc) {
 .dup2 => {
 _ = @panic("TODO dup2 extra fd");
@@ -2728,10 +2770,10 @@ const extra_pair_res = bun.sys.socketpair(std.posix.AF.UNIX, std.posix.SOCK.STRE
                 _ = &fds;
                 if ((fds[1].native() < min_safe_fd)) {
                     const FcntlArgType = (if (comptime Environment.isLinux) usize else c_int);
-                    switch (bun.sys.fcntl(fds[1], (if (comptime @typeInfo(@TypeOf(bun.c.F_DUPFD_CLOEXEC)) == .@"enum") cp_cast_int(i32, @intFromEnum(bun.c.F_DUPFD_CLOEXEC)) else cp_cast_int(i32, bun.c.F_DUPFD_CLOEXEC)), @as(FcntlArgType, @intCast(min_safe_fd)))) {
+                    switch (bun.sys.fcntl(fds[1], (if (comptime @typeInfo(@TypeOf(bun.c.F_DUPFD_CLOEXEC)) == .@"enum") cp_cast_int(i32, @intFromEnum(bun.c.F_DUPFD_CLOEXEC)) else if (comptime @typeInfo(@TypeOf(bun.c.F_DUPFD_CLOEXEC)) == .pointer and @typeInfo(@TypeOf(bun.c.F_DUPFD_CLOEXEC)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bun.c.F_DUPFD_CLOEXEC)) else cp_cast_int(i32, bun.c.F_DUPFD_CLOEXEC)), @as(FcntlArgType, @intCast(min_safe_fd)))) {
 .result => |safe_fd| {
 _ = fds[1].close();
-                    fds[cp_cast_int(usize, 1)] = bun.FD.fromNative((if (comptime @typeInfo(@TypeOf(safe_fd)) == .@"enum") cp_cast_int(i32, @intFromEnum(safe_fd)) else cp_cast_int(i32, safe_fd)));
+                    fds[cp_cast_int(usize, 1)] = bun.FD.fromNative((if (comptime @typeInfo(@TypeOf(safe_fd)) == .@"enum") cp_cast_int(i32, @intFromEnum(safe_fd)) else if (comptime @typeInfo(@TypeOf(safe_fd)) == .pointer and @typeInfo(@TypeOf(safe_fd)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(safe_fd)) else cp_cast_int(i32, safe_fd)));
 },
 .err => {
 
@@ -2757,12 +2799,12 @@ _ = try actions.dup2(fd, fileno);
             }
         }
         {
-            var i: i32 = 0;
+            var i: usize = 0;
             _ = &i;
-            const __end_24 = options.extra_fds.len;
-            while (i < __end_24) : (i += 1) {
+            const __end_33 = options.extra_fds.len;
+            while (i < __end_33) : (i += 1) {
                 if ((options.extra_fds[@as(usize, @intCast(i))] == .ignore)) {
-                    _ = try actions.close(bun.FD.fromNative((if (comptime @typeInfo(@TypeOf((3 + i))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + i))) else cp_cast_int(i32, (3 + i)))));
+                    _ = try actions.close(bun.FD.fromNative((if (comptime @typeInfo(@TypeOf((3 + i))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + i))) else if (comptime @typeInfo(@TypeOf((3 + i))) == .pointer and @typeInfo(@TypeOf((3 + i))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((3 + i))) else cp_cast_int(i32, (3 + i)))));
                 }
             }
         }
@@ -2851,8 +2893,8 @@ pub fn spawnProcessWindows(options: *const WindowsSpawnOptions, argv: [*:null]Op
         const stdios: struct { *anyopaque, *anyopaque, *anyopaque } = .{ (&stdio_containers.items[0]), (&stdio_containers.items[1]), (&stdio_containers.items[2]) };
         const Stdio = WindowsSpawnOptions.Stdio;
         _ = &Stdio;
-        const stdio_options: [3]Stdio = .{ options.stdin, options.stdout, options.stderr };
-        var dup_fds: [2]uv.uv_file = .{ (if (comptime @typeInfo(uv.uv_file) == .@"enum" and (@typeInfo(@TypeOf(-1)) == .int or @typeInfo(@TypeOf(-1)) == .comptime_int)) @as(uv.uv_file, @enumFromInt(-1)) else @as(uv.uv_file, -1)), (if (comptime @typeInfo(uv.uv_file) == .@"enum" and (@typeInfo(@TypeOf(-1)) == .int or @typeInfo(@TypeOf(-1)) == .comptime_int)) @as(uv.uv_file, @enumFromInt(-1)) else @as(uv.uv_file, -1)) };
+        const stdio_options: [3]Stdio = [3]Stdio{ options.stdin, options.stdout, options.stderr };
+        var dup_fds: [2]uv.uv_file = [2]uv.uv_file{ (if (comptime @typeInfo(uv.uv_file) == .@"enum" and (@typeInfo(@TypeOf(-1)) == .int or @typeInfo(@TypeOf(-1)) == .comptime_int)) @as(uv.uv_file, @enumFromInt(-1)) else @as(uv.uv_file, -1)), (if (comptime @typeInfo(uv.uv_file) == .@"enum" and (@typeInfo(@TypeOf(-1)) == .int or @typeInfo(@TypeOf(-1)) == .comptime_int)) @as(uv.uv_file, @enumFromInt(-1)) else @as(uv.uv_file, -1)) };
         _ = &dup_fds;
         var dup_src: ?u32 = null;
         _ = &dup_src;
@@ -2861,7 +2903,7 @@ pub fn spawnProcessWindows(options: *const WindowsSpawnOptions, argv: [*:null]Op
         inline for (0..3) |fd_i| {
             const pipe_flags = ((uv.UV_CREATE_PIPE | uv.UV_READABLE_PIPE) | uv.UV_WRITABLE_PIPE);
             const stdio: *uv.uv_stdio_container_t = stdios[@as(usize, @intCast(fd_i))];
-            const flag = (if ((fd_i == 0)) (if (comptime @typeInfo(@TypeOf(uv.O.RDONLY)) == .@"enum") cp_cast_int(u32, @intFromEnum(uv.O.RDONLY)) else cp_cast_int(u32, uv.O.RDONLY)) else (if (comptime @typeInfo(@TypeOf(uv.O.WRONLY)) == .@"enum") cp_cast_int(u32, @intFromEnum(uv.O.WRONLY)) else cp_cast_int(u32, uv.O.WRONLY)));
+            const flag = (if ((fd_i == 0)) (if (comptime @typeInfo(@TypeOf(uv.O.RDONLY)) == .@"enum") cp_cast_int(u32, @intFromEnum(uv.O.RDONLY)) else if (comptime @typeInfo(@TypeOf(uv.O.RDONLY)) == .pointer and @typeInfo(@TypeOf(uv.O.RDONLY)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(uv.O.RDONLY)) else cp_cast_int(u32, uv.O.RDONLY)) else (if (comptime @typeInfo(@TypeOf(uv.O.WRONLY)) == .@"enum") cp_cast_int(u32, @intFromEnum(uv.O.WRONLY)) else if (comptime @typeInfo(@TypeOf(uv.O.WRONLY)) == .pointer and @typeInfo(@TypeOf(uv.O.WRONLY)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(uv.O.WRONLY)) else cp_cast_int(u32, uv.O.WRONLY)));
             var treat_as_dup: bool = false;
             _ = &treat_as_dup;
             if (((fd_i == 1) and (stdio_options[2] == .dup2))) {
@@ -2908,8 +2950,8 @@ var req = uv.fs_t.uninitialized;
 .buffer => |my_pipe| {
 _ = try my_pipe.init(loop, false).unwrap();
                     stdio.flags = pipe_flags;
-                    stdio.data.stream = (blk: {
-                    break :blk @ptrCast(my_pipe);
+                    stdio.data.stream = (blk_u_34: {
+                    break :blk_u_34 @ptrCast(my_pipe);
 
 });
 },
@@ -2932,20 +2974,20 @@ stdio.flags = uv.UV_INHERIT_FD;
             }
         }
         {
-            var i: i32 = 0;
+            var i: usize = 0;
             _ = &i;
-            const __end_25 = options.extra_fds.len;
-            while (i < __end_25) : (i += 1) {
+            const __end_35 = options.extra_fds.len;
+            while (i < __end_35) : (i += 1) {
                 const ipc = options.extra_fds[@as(usize, @intCast(i))];
                 const stdio: *uv.uv_stdio_container_t = (&stdio_containers.items[@as(usize, @intCast((3 + i)))]);
-                const flag = (if (comptime @typeInfo(@TypeOf(uv.O.RDWR)) == .@"enum") cp_cast_int(u32, @intFromEnum(uv.O.RDWR)) else cp_cast_int(u32, uv.O.RDWR));
+                const flag = (if (comptime @typeInfo(@TypeOf(uv.O.RDWR)) == .@"enum") cp_cast_int(u32, @intFromEnum(uv.O.RDWR)) else if (comptime @typeInfo(@TypeOf(uv.O.RDWR)) == .pointer and @typeInfo(@TypeOf(uv.O.RDWR)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(uv.O.RDWR)) else cp_cast_int(u32, uv.O.RDWR));
                 switch (ipc) {
 .dup2 => {
 _ = @panic("TODO dup2 extra fd");
 },
 .inherit => {
 stdio.flags = uv.StdioFlags.inherit_fd;
-                stdio.data.fd = (if (comptime @typeInfo(@TypeOf((3 + i))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + i))) else cp_cast_int(i32, (3 + i)));
+                stdio.data.fd = (if (comptime @typeInfo(@TypeOf((3 + i))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + i))) else if (comptime @typeInfo(@TypeOf((3 + i))) == .pointer and @typeInfo(@TypeOf((3 + i))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((3 + i))) else cp_cast_int(i32, (3 + i)));
 },
 .ignore => {
 stdio.flags = uv.UV_IGNORE;
@@ -2971,16 +3013,16 @@ var req = uv.fs_t.uninitialized;
 .ipc => |my_pipe| {
 _ = try my_pipe.init(loop, true).unwrap();
                 stdio.flags = (((uv.UV_CREATE_PIPE | uv.UV_WRITABLE_PIPE) | uv.UV_READABLE_PIPE) | uv.UV_OVERLAPPED_PIPE);
-                stdio.data.stream = (blk: {
-                break :blk @ptrCast(my_pipe);
+                stdio.data.stream = (blk_u_36: {
+                break :blk_u_36 @ptrCast(my_pipe);
 
 });
 },
 .buffer => |my_pipe| {
 _ = try my_pipe.init(loop, false).unwrap();
                 stdio.flags = (((uv.UV_CREATE_PIPE | uv.UV_WRITABLE_PIPE) | uv.UV_READABLE_PIPE) | uv.UV_OVERLAPPED_PIPE);
-                stdio.data.stream = (blk: {
-                break :blk @ptrCast(my_pipe);
+                stdio.data.stream = (blk_u_37: {
+                break :blk_u_37 @ptrCast(my_pipe);
 
 });
 },
@@ -2992,7 +3034,7 @@ stdio.flags = uv.StdioFlags.inherit_fd;
             }
         }
         uv_process_options.stdio = stdio_containers.items.ptr;
-        uv_process_options.stdio_count = (if (comptime @typeInfo(@TypeOf(stdio_containers.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(stdio_containers.items.len)) else cp_cast_int(i32, stdio_containers.items.len));
+        uv_process_options.stdio_count = (if (comptime @typeInfo(@TypeOf(stdio_containers.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(stdio_containers.items.len)) else if (comptime @typeInfo(@TypeOf(stdio_containers.items.len)) == .pointer and @typeInfo(@TypeOf(stdio_containers.items.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(stdio_containers.items.len)) else cp_cast_int(i32, stdio_containers.items.len));
         uv_process_options.exit_cb = (&Process.onExitUV);
         const process = bun.new(Process, .{ .ref_count = .init(), .event_loop = options.windows.loop, .pid = 0 });
         var process_err_guard = WinProcessOnErrGuard{ .process = process };
@@ -3014,7 +3056,7 @@ stdio.flags = uv.StdioFlags.inherit_fd;
         _ = &result;
         const StdioResult = WindowsSpawnResult.StdioResult;
         _ = &StdioResult;
-        const result_stdios: [3]*const StdioResult = .{ (&result.stdin), (&result.stdout), (&result.stderr) };
+        const result_stdios: [3]*const StdioResult = [3]*const StdioResult{ (&result.stdin), (&result.stdout), (&result.stderr) };
         inline for (0..3) |i| {
             const stdio = stdio_containers.items[@as(usize, @intCast(i))];
             const result_stdio = result_stdios[@as(usize, @intCast(i))];
@@ -3026,8 +3068,8 @@ stdio.flags = uv.StdioFlags.inherit_fd;
                 } else {
                     switch (stdio_options[@as(usize, @intCast(i))]) {
 .buffer => {
-result_stdio.* = .{ .buffer = (blk: {
-                    break :blk @ptrCast(stdio.data.stream);
+result_stdio.* = .{ .buffer = (blk_u_38: {
+                    break :blk_u_38 @ptrCast(stdio.data.stream);
 
 }) };
 },
@@ -3039,15 +3081,15 @@ result_stdio.* = .unavailable;
             }
         }
         {
-            var i: i32 = 0;
+            var i: usize = 0;
             _ = &i;
-            const __end_26 = options.extra_fds.len;
-            while (i < __end_26) : (i += 1) {
+            const __end_39 = options.extra_fds.len;
+            while (i < __end_39) : (i += 1) {
                 const input = (&options.extra_fds[@as(usize, @intCast(i))]);
                 switch (input.*) {
 .ipc, .buffer => {
-_ = result.extra_pipes.appendAssumeCapacity(.{ .buffer = (blk: {
-                break :blk @ptrCast(stdio_containers.items[@as(usize, @intCast((3 + i)))].data.stream);
+_ = result.extra_pipes.appendAssumeCapacity(.{ .buffer = (blk_u_40: {
+                break :blk_u_40 @ptrCast(stdio_containers.items[@as(usize, @intCast((3 + i)))].data.stream);
 
 }) });
 },

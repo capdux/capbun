@@ -461,7 +461,8 @@ pub fn add_load_messages(self: *Diagnostics, messages: *const LoadMessages) !voi
                     self.has_error = true;
                 }
                 const code: DiagnosticCode = (if (entry.is_error) .LoadFailed else .FilesLeftOutByPattern);
-                var diag = try Diagnostic.init(self.items.allocator, code, null, *const [1][]const u8, .{ entry.text.items });
+                const args: [1][]const u8 = [1][]const u8{ entry.text.items };
+                var diag = try Diagnostic.init(self.items.allocator, code, null, args[0..]);
                 _ = &diag;
                 var __diag_moved = false; _ = &__diag_moved;
                 defer if (!__diag_moved) { __diag_moved = true; const __T = @TypeOf(diag); if (@typeInfo(__T) == .optional) { if (diag) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { diag.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = diag; _drop_val.__cp_deinit(); } };
@@ -507,7 +508,8 @@ pub fn add_load_failure(self: *Diagnostics, failure_msg: []const u8, entry_point
                 _ = try msg.appendSlice(": ");
                 _ = try msg.appendSlice(entry_point_names[0]);
             }
-            var diag = try Diagnostic.init(self.items.allocator, .LoadFailed, null, *const [1][]const u8, .{ msg.items });
+            const args: [1][]const u8 = [1][]const u8{ msg.items };
+            var diag = try Diagnostic.init(self.items.allocator, .LoadFailed, null, args[0..]);
             _ = &diag;
             var __diag_moved = false; _ = &__diag_moved;
             defer if (!__diag_moved) { __diag_moved = true; const __T = @TypeOf(diag); if (@typeInfo(__T) == .optional) { if (diag) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { diag.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = diag; _drop_val.__cp_deinit(); } };
@@ -644,13 +646,13 @@ pub fn import_attribute(self: Hir, attr_list_id: u32, key: Atom) ?Atom {
 
 pub fn call_arg_slice(self: *const Hir, call: CallId) []const ExprId {
             if ((call >= self.calls.len)) {
-                return "";
+                return &.{};
             }
             const c = self.calls[@as(usize, @intCast(call))];
             const start: usize = c.args_start;
             const end: usize = (start + c.args_len);
             if ((end > self.call_args.len)) {
-                return "";
+                return &.{};
             }
             return self.call_args[start..end];
     }
@@ -659,7 +661,7 @@ pub fn range_slice(self: *const Hir, range: ExprRange) []const ExprId {
             const start: usize = range.start;
             const end: usize = (start + range.len);
             if ((end > self.call_args.len)) {
-                return "";
+                return &.{};
             }
             return self.call_args[start..end];
     }
@@ -2944,7 +2946,7 @@ pub fn collect_entry_point_aliases(allocator: std.mem.Allocator, files: *const P
             if (is_named) {
                 _ = (alias.*).__cp_deinit();
             } else {
-                names_written.items[cp_cast_int(usize, write_i)] = (alias.*).*;
+                names_written.items[cp_cast_int(usize, write_i)] = (alias.*);
                 write_i = (write_i + 1);
             }
         }
@@ -2989,13 +2991,13 @@ pub fn collect_entry_point_aliases(allocator: std.mem.Allocator, files: *const P
             } else {
                 const path0 = names_written.items[@as(usize, @intCast(i))].source_path.items;
                 const path1 = names_written.items[@as(usize, @intCast((i + 1)))].source_path.items;
-                var first = path0;
+                var first: []const u8 = path0;
                 _ = &first;
                 if (begun_at.get(hash_bytes(path0))) |f0| {
                     _ = &f0;
                     first = sources.module_paths(f0).display_path;
                 }
-                var second = path1;
+                var second: []const u8 = path1;
                 _ = &second;
                 if (begun_at.get(hash_bytes(path1))) |f1| {
                     _ = &f1;

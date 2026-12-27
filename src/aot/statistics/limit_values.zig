@@ -106,8 +106,9 @@ pub fn forTarget(architecture: Architecture) LimitValues {
             _ = &out;
             var i: usize = 0;
             _ = &i;
+            const all_limits = LimitId.ALL;
             while ((i < LimitId.COUNT)) : (i = (i + 1)) {
-                out[cp_cast_int(usize, i)] = LimitId.ALL(i).value(architecture);
+                out[cp_cast_int(usize, i)] = all_limits[@as(usize, @intCast(i))].value(architecture);
             }
             return LimitValues{ .values = out };
     }

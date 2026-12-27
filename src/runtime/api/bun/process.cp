@@ -673,9 +673,24 @@ pub struct Process {
 
     fn rewatchPosix(*_): bun.sys.Maybe(void) {
         if (WaiterThread.shouldUseWaiterThread()) {
-            if (_.poller != .waiter_thread)
+            let had_ref = false;
+            if (_.poller == .fd) {
+                had_ref = _.poller.fd.canEnableKeepingProcessAlive();
+                _.poller.fd.disableKeepingProcessAlive(_.event_loop);
+                _.poller.fd.deinit();
+                if (comptime Environment.isLinux) {
+                    if (_.pidfd != bun.invalid_fd.value.as_system && _.pidfd > 0) {
+                        bun.FD.fromNative(_.pidfd).close();
+                        _.pidfd = bun.invalid_fd.value.as_system;
+                    }
+                }
                 _.poller = { waiter_thread: {} };
-            _.poller.waiter_thread.ref(_.event_loop);
+            } else if (_.poller == .detached) {
+                had_ref = true;
+                _.poller = { waiter_thread: {} };
+            }
+            if (had_ref)
+                _.poller.waiter_thread.ref(_.event_loop);
             _.ref();
             switch (WaiterThread.append(_)) {
                 .result => return .success,

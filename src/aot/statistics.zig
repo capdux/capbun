@@ -85,10 +85,10 @@ pub const builtin = @import("builtin");
 pub const limit_values_mod = @import("./statistics/limit_values.zig");
 pub const gen = @import("./interface/generated.zig");
 pub const Statistics = struct {
-    values: [StatisticId.COUNT]u64,
+    values: [STATISTIC_COUNT]u64,
 
 pub fn init() Statistics {
-            return Statistics{ .values = [0]**StatisticId.COUNT };
+            return Statistics{ .values = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0))) };
     }
 
 pub fn get(self: Statistics, id: StatisticId) u64 {
@@ -103,11 +103,13 @@ pub fn count(self: *Statistics, id: StatisticId, amount: u64) void {
     }
 
 pub fn addTime(self: *Statistics, stage: Stage, nanoseconds: u64) void {
-            _ = self.count(stage.time(), nanoseconds);
+        _ = self;
+            _ = &stage;
+            _ = &nanoseconds;
     }
 
 pub fn addValues(self: *Statistics, incoming: []const u64) void {
-            const len = @min(incoming.len, StatisticId.COUNT);
+            const len = @min(incoming.len, STATISTIC_COUNT);
             {
                 var i: i32 = 0;
                 _ = &i;
@@ -202,14 +204,14 @@ pub const RunningStage = struct {
 };
 
 pub const StageClock = struct {
-    times_ns: [Stage.COUNT]u64,
+    times_ns: [STAGE_COUNT]u64,
     running: ?RunningStage,
     cpu_at_start_ns: u64,
     kernel_time_at_start_ns: u64,
     instructions_at_start: ?Instructions,
 
 pub fn init() StageClock {
-            return StageClock{ .times_ns = [0]**Stage.COUNT, .running = null, .cpu_at_start_ns = 0, .kernel_time_at_start_ns = 0, .instructions_at_start = null };
+            return StageClock{ .times_ns = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0))), .running = null, .cpu_at_start_ns = 0, .kernel_time_at_start_ns = 0, .instructions_at_start = null };
     }
 
 pub fn start(self: *StageClock, stage: Stage) void {
@@ -242,7 +244,7 @@ pub fn stop(self: *StageClock) void {
                 const info = processInfo();
                 const cpu = (info.cpu_ns -| self.cpu_at_start_ns);
                 const in_kernel = (info.in_kernel_ns -| self.kernel_time_at_start_ns);
-                const stderr = std.io.getStdErr().writer();
+                const stderr = std.fs.File.stderr().deprecatedWriter();
                 if (stderr.print("AOT phase times: front end | {s} | wall {d:.6} ms | cpu {d:.6} ms | in the kernel {d:.6} ms | resident {d} MB | peak {d} MB\n", .{ active.stage.name(), nsToMs(wall), nsToMs(cpu), nsToMs(in_kernel), cp_shr(info.resident, 20), cp_shr(info.peak, 20) })) |_| {} else |__ce_4| { _ = &__ce_4;  }
                 _ = last_line_mutex.lock();
                 end_of_last_line = beginStep();
@@ -256,7 +258,7 @@ pub fn timeOf(self: StageClock, stage: Stage) u64 {
 
 pub fn addTo(self: *StageClock, statistics: *Statistics) void {
             _ = self.stop();
-            for (cp_iter_slice(Stage.ALL)) |stage| {
+            for (cp_iter_slice(STAGE_ALL)) |stage| {
                 _ = &stage;
                 _ = statistics.addTime(stage, self.timeOf(stage));
             }
@@ -281,7 +283,7 @@ pub fn end(self: *StepClock, step: []const u8) void {
             const wall = elapsedNs(snap.timestamp_ns, now);
             const info = processInfo();
             const cpu = (info.cpu_ns -| snap.cpu_ns);
-            const stderr = std.io.getStdErr().writer();
+            const stderr = std.fs.File.stderr().deprecatedWriter();
             if (stderr.print("AOT phase times: front end | {s}: {s} | wall {d:.6} ms | cpu {d:.6} ms | resident {d} MB | peak {d} MB\n", .{ self.stage.name(), step, nsToMs(wall), nsToMs(cpu), cp_shr(info.resident, 20), cp_shr(info.peak, 20) })) |_| {} else |__ce_5| { _ = &__ce_5;  }
             self.began = beginStep();
     }
@@ -295,6 +297,9 @@ pub const LimitId = gen.LimitId;
 pub const Stage = gen.Stage;
 pub const StatisticId = gen.StatisticId;
 pub const StatisticStage = gen.StatisticStage;
+const STATISTIC_COUNT: usize = 3;
+const STAGE_COUNT: usize = 5;
+const STAGE_ALL: [STAGE_COUNT]Stage = .{ .Load, .Sema, .Lower, .Emit, .Link };
 pub const PERF_INHERIT: u64 = cp_shl(1, 1);
 pub const PERF_INHERIT_IN_THREADS_ALONE: u64 = cp_shl(1, 35);
 var last_line_mutex: std.Thread.Mutex = std.Thread.Mutex{  };
@@ -392,7 +397,7 @@ pub fn openThreadTaskIds(allocator: std.mem.Allocator) !std.array_list.Managed(i
 }
 
 pub fn logFileSteps(stage: Stage, counts: []const FileStepCount) void {
-        const stderr = std.io.getStdErr().writer();
+        const stderr = std.fs.File.stderr().deprecatedWriter();
         for (cp_iter_slice(counts)) |entry| {
             _ = &entry;
             const millions = (@as(f64, @floatFromInt(entry.instructions)) / 1000000.0);
@@ -460,7 +465,7 @@ pub fn logTimeOutsideStages(name: []const u8) void {
             wall = elapsedNs(p.timestamp_ns, now);
             cpu_start = p.cpu_ns;
         }
-        const stderr = std.io.getStdErr().writer();
+        const stderr = std.fs.File.stderr().deprecatedWriter();
         if (stderr.print("AOT phase times: front end | {s} | wall {d:.6} ms | cpu {d:.6} ms | resident {d} MB | peak {d} MB | since the process began {d:.6} ms\n", .{ name, nsToMs(wall), nsToMs((info.cpu_ns -| cpu_start)), cp_shr(info.resident, 20), cp_shr(info.peak, 20), nsToMs(since_began) })) |_| {} else |__ce_13| { _ = &__ce_13;  }
         _ = last_line_mutex.lock();
         end_of_last_line = StepSnapshot{ .timestamp_ns = now, .cpu_ns = info.cpu_ns, .instructions = instructions };
@@ -494,7 +499,7 @@ pub fn logPartOutsideStages(name: []const u8) void {
             }
         }
         const snap = ((latest) orelse { return; });
-        const stderr = std.io.getStdErr().writer();
+        const stderr = std.fs.File.stderr().deprecatedWriter();
         if (stderr.print("AOT phase times: front end | {s} | wall {d:.6} ms | cpu {d:.6} ms | resident {d} MB | peak {d} MB\n", .{ name, nsToMs(elapsedNs(snap.timestamp_ns, now)), nsToMs((info.cpu_ns -| snap.cpu_ns)), cp_shr(info.resident, 20), cp_shr(info.peak, 20) })) |_| {} else |__ce_14| { _ = &__ce_14;  }
         _ = last_part_mutex.lock();
         end_of_last_part = StepSnapshot{ .timestamp_ns = now, .cpu_ns = info.cpu_ns, .instructions = instructions };
@@ -505,7 +510,7 @@ pub fn logPartOfTimeOutsideStages(name: []const u8, wall_ns: u64) void {
         if ((!logsStages())) {
             return;
         }
-        const stderr = std.io.getStdErr().writer();
+        const stderr = std.fs.File.stderr().deprecatedWriter();
         if (stderr.print("AOT phase times: front end | {s} | wall {d:.6} ms\n", .{ name, nsToMs(wall_ns) })) |_| {} else |__ce_15| { _ = &__ce_15;  }
 }
 

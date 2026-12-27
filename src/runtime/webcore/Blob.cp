@@ -482,7 +482,8 @@ fn internBlobMimeType(vm: *VirtualMachine, str: []const u8): ([]const u8)? {
         rare.mime_types = bun.http.MimeType.createHashTable(vm.allocator) catch e => bun.handleOom(e);
     }
     if (entry := rare.mime_types.?.get(str)) {
-        return entry.slice();
+        const mime = bun.http.MimeType.Compact.from(entry).toMimeType();
+        return mime.value;
     }
     return null;
 }

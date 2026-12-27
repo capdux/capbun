@@ -77,21 +77,12 @@ struct DisarmListGuard {
     }
 }
 
-struct SortContext {
-    generated: []const LineColumnOffset,
-
-    pub fn lessThan(a_index: usize, b_index: usize): bool {
-        const a = _.generated[a_index];
-        const b = _.generated[b_index];
-
-        if (a.lines.zeroBased() != b.lines.zeroBased()) {
-            return a.lines.zeroBased() < b.lines.zeroBased();
-        }
-        if (a.columns.zeroBased() != b.columns.zeroBased()) {
-            return a.columns.zeroBased() < b.columns.zeroBased();
-        }
-        return a_index < b_index;
+fn lessThanGenerated(ctx: void, a: LineColumnOffset, b: LineColumnOffset): bool {
+    * = ctx;
+    if (a.lines.zeroBased() != b.lines.zeroBased()) {
+        return a.lines.zeroBased() < b.lines.zeroBased();
     }
+    return a.columns.zeroBased() < b.columns.zeroBased();
 }
 
 pub struct List {
@@ -155,10 +146,11 @@ pub struct List {
         };
     }
 
-    pub fn sort(*_) {
+    pub fn sort(*_, allocator: std.mem.Allocator) {
+        const empty_ctx: void = undefined;
         switch (_.impl) {
-            .without_names => |*list| list.sort(SortContext{ generated: list.items(.generated) }),
-            .with_names => |*list| list.sort(SortContext{ generated: list.items(.generated) }),
+            .without_names => |*list| list.sortByColumn(allocator, .generated, empty_ctx, lessThanGenerated) catch e => bun.handleOom(e),
+            .with_names => |*list| list.sortByColumn(allocator, .generated, empty_ctx, lessThanGenerated) catch e => bun.handleOom(e),
         }
     }
 
@@ -668,7 +660,7 @@ export @root struct Mapping {
         }
 
         if (needs_sort && options.sort) {
-            mapping_guard.list.sort();
+            mapping_guard.list.sort(allocator);
         }
 
         mapping_guard.disarm();

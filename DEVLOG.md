@@ -3253,3 +3253,8 @@
 
 ## [2026-12-28] Wave 146A (`request-smuggling.test.ts` 118/0 PASS)
 - `HttpParser.h` 补齐孤立 `\r` 校验、重复 `Host` 拒绝（保留 `!useStrictMethodValidation && !lenientHeaders` 兼容 `node:http`）并将 `trailerCount >= effectiveMaxHeadersCount` 移至畸形行/禁用字段校验之后，98/9 TIMEOUT → 118/0 PASS。
+
+## [2026-12-28] Wave 146+147 (PASS=2,224, TIMEOUT=159)
+- **AOT 4 阶段实跑**：`BUN_AOT_PIPELINE=1` 与默认 `emitProgramFromEntry` 字节级一致（`2264B` wire → `524288B` image → `hello-4stage 3` `RC=0`）；多模块去重 `str_remap`/`pk_remap` 待下一波验收。
+- **1 行级根治合集**：`websocket_client.cp:591`（TLS 拒绝握手泄漏）、`Mapping.cp:80`（O(N²)→O(N log N)）、`WebSocketUpgradeClient.cp:1148`（`ResponseHeadersTooLarge`）、`Authentication.cp:84`（`message_length < 8`）、`child_process.ts:1293`（`readable: true, writable: true`）、`dgram.ts:742`（`!handle`）、`Blob.cp:484`（`Compact.toMimeType()`）。
+- **进程卫生**：`os.killpg` 后额外执行 `ps -eo pid,args | grep bun-debug` 精准回收跨会话孤儿孙进程（本波清理 12+ 个含 99.6% CPU 残余）。

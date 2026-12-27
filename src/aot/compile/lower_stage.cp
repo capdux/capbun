@@ -802,14 +802,14 @@ pub struct ProjectToLower {
         }
         // Check parser syntax errors first, then JS diagnostics.
         for (diag of meta.hir_diagnostics) {
-            if (diag.kind == .Syntax) { return format_with_line_col(_.allocator, diag.message, meta.text, diag.start); }
+            if (diag.kind == .Syntax) { return format_with_line_col(_.allocator, diag.message, meta.text, diag.start)?; }
         }
         for (diag of meta.hir_diagnostics) {
-            if (diag.kind == .Js) { return format_with_line_col(_.allocator, diag.message, meta.text, diag.start); }
+            if (diag.kind == .Js) { return format_with_line_col(_.allocator, diag.message, meta.text, diag.start)?; }
         }
         if (checker.found_early_error(file)) {
             if (early_text := checker.first_early_error_text) {
-                return format_with_line_col(_.allocator, early_text, meta.text, checker.first_early_error_start);
+                return format_with_line_col(_.allocator, early_text, meta.text, checker.first_early_error_start)?;
             }
         }
         if (first := _.decided.first_reported_early_error(file)) {

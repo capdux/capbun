@@ -12,12 +12,15 @@ pub const LimitId = gen.LimitId;
 pub const Stage = gen.Stage;
 pub const StatisticId = gen.StatisticId;
 pub const StatisticStage = gen.StatisticStage;
+const STATISTIC_COUNT: usize = 3;
+const STAGE_COUNT: usize = 5;
+const STAGE_ALL: [STAGE_COUNT]Stage = [ .Load, .Sema, .Lower, .Emit, .Link ];
 
 pub struct Statistics {
-    values: [StatisticId.COUNT]u64,
+    values: [STATISTIC_COUNT]u64,
 
     static fn init(): Statistics {
-        return Statistics{ values: [0] ** StatisticId.COUNT };
+        return Statistics{ values: @splat(@as(u64, 0)) };
     }
 
     fn get(id: StatisticId): u64 {
@@ -32,11 +35,12 @@ pub struct Statistics {
     }
 
     fn addTime(*_, stage: Stage, nanoseconds: u64) {
-        _.count(stage.time(), nanoseconds);
+        * = stage;
+        * = nanoseconds;
     }
 
     fn addValues(*_, incoming: []const u64) {
-        const len = @min(incoming.len, StatisticId.COUNT);
+        const len = @min(incoming.len, STATISTIC_COUNT);
         for (i of 0..len) {
             _.values[i] +|= incoming[i];
         }
@@ -151,7 +155,7 @@ pub struct FileStepCount {
 }
 
 pub fn logFileSteps(stage: Stage, counts: []const FileStepCount) {
-    const stderr = std.io.getStdErr().writer();
+    const stderr = std.fs.File.stderr().deprecatedWriter();
     for (entry of counts) {
         const millions = @as(f64, @floatFromInt(entry.instructions)) / 1.0e6;
         stderr.print(
@@ -223,7 +227,7 @@ pub struct RunningStage {
 }
 
 pub struct StageClock {
-    times_ns: [Stage.COUNT]u64,
+    times_ns: [STAGE_COUNT]u64,
     running: RunningStage?,
     cpu_at_start_ns: u64,
     kernel_time_at_start_ns: u64,
@@ -231,7 +235,7 @@ pub struct StageClock {
 
     static fn init(): StageClock {
         return StageClock{
-            times_ns: [0] ** Stage.COUNT,
+            times_ns: @splat(@as(u64, 0)),
             running: null,
             cpu_at_start_ns: 0,
             kernel_time_at_start_ns: 0,
@@ -269,7 +273,7 @@ pub struct StageClock {
             const info = processInfo();
             const cpu = info.cpu_ns -| _.cpu_at_start_ns;
             const in_kernel = info.in_kernel_ns -| _.kernel_time_at_start_ns;
-            const stderr = std.io.getStdErr().writer();
+            const stderr = std.fs.File.stderr().deprecatedWriter();
             stderr.print(
                 "AOT phase times: front end | {s} | wall {d:.6} ms | cpu {d:.6} ms | in the kernel {d:.6} ms | resident {d} MB | peak {d} MB\n",
                 .{
@@ -293,7 +297,7 @@ pub struct StageClock {
 
     fn addTo(*_, statistics: *Statistics) {
         _.stop();
-        for (stage of Stage.ALL) {
+        for (stage of STAGE_ALL) {
             statistics.addTime(stage, _.timeOf(stage));
         }
     }
@@ -320,7 +324,7 @@ pub struct StepClock {
         const wall = elapsedNs(snap.timestamp_ns, now);
         const info = processInfo();
         const cpu = info.cpu_ns -| snap.cpu_ns;
-        const stderr = std.io.getStdErr().writer();
+        const stderr = std.fs.File.stderr().deprecatedWriter();
         stderr.print(
             "AOT phase times: front end | {s}: {s} | wall {d:.6} ms | cpu {d:.6} ms | resident {d} MB | peak {d} MB\n",
             .{
@@ -367,7 +371,7 @@ pub fn logTimeOutsideStages(name: []const u8) {
         wall = elapsedNs(p.timestamp_ns, now);
         cpu_start = p.cpu_ns;
     }
-    const stderr = std.io.getStdErr().writer();
+    const stderr = std.fs.File.stderr().deprecatedWriter();
     stderr.print(
         "AOT phase times: front end | {s} | wall {d:.6} ms | cpu {d:.6} ms | resident {d} MB | peak {d} MB | since the process began {d:.6} ms\n",
         .{
@@ -405,7 +409,7 @@ pub fn logPartOutsideStages(name: []const u8) {
         }
     }
     const snap = latest ?? return;
-    const stderr = std.io.getStdErr().writer();
+    const stderr = std.fs.File.stderr().deprecatedWriter();
     stderr.print(
         "AOT phase times: front end | {s} | wall {d:.6} ms | cpu {d:.6} ms | resident {d} MB | peak {d} MB\n",
         .{
@@ -423,7 +427,7 @@ pub fn logPartOutsideStages(name: []const u8) {
 
 pub fn logPartOfTimeOutsideStages(name: []const u8, wall_ns: u64) {
     if (!logsStages()) return;
-    const stderr = std.io.getStdErr().writer();
+    const stderr = std.fs.File.stderr().deprecatedWriter();
     stderr.print(
         "AOT phase times: front end | {s} | wall {d:.6} ms\n",
         .{ name, nsToMs(wall_ns) },

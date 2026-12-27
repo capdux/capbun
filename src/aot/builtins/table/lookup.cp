@@ -80,7 +80,13 @@ pub const STARTUP_MODULES: [0]RuntimeModule = [];
 pub union(enum) MemberLookup { Unknown, Absent, Found: BuiltinId }
 pub union(enum) ExportLookup { Unlisted, HeldByNamespace, Found: BuiltinId }
 
-pub fn entry(id: BuiltinId): *const BuiltinEntry { return &ENTRIES[id.index()]; }
+pub fn entry(id: BuiltinId): *const BuiltinEntry {
+    if (comptime ENTRIES.len == 0) {
+        * = id;
+        @panic("aot builtin table ENTRIES is empty");
+    }
+    return &ENTRIES[id.index()];
+}
 pub fn has_flag(id: BuiltinId, flag: BuiltinFlags): bool { return entry(id).flags.contains(flag); }
 fn entryDependencies(item: *const BuiltinEntry): *const Dependencies { return &DEPENDENCIES[usize(item.dependencies)]; }
 pub fn entry_loads(item: *const BuiltinEntry): []const ModuleLoad { return entryDependencies(item).loads; }

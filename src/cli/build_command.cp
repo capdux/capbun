@@ -160,8 +160,12 @@ pub struct BuildCommand {
                 Global.exit(1);
                 return;
             };
-            // 1-module / 1-function / 1-entry wire program via compile.emitProgramFromEntry
-            let program = aot_compile.emitProgramFromEntry(ctx.allocator, entry_path) catch {
+            const debug_aot = bun.getenvZ("BUN_DEBUG_AOT") != null;
+            let use_4stage = false;
+            if (pipeline_env := bun.getenvZ("BUN_AOT_PIPELINE")) {
+                use_4stage = pipeline_env.len > 0 && !std.mem.eql(u8, pipeline_env, "0");
+            }
+            let program = emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot) catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", {});
                 Global.exit(1);
                 return;
@@ -1009,9 +1013,86 @@ fn printSummary(bundled_end: i128, minify_duration: u64, minified: bool, input_c
 
 type string = []const u8;
 
+fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool): aot_compile.ProgramBytes! {
+    let aot_raw = aot_opts_types.AotOptions.init();
+    defer aot_raw.~init();
+    let ep_list = std.array_list.Managed(std.array_list.Managed(u8)).init(allocator);
+    let paths = aot_options.PathOptions.init(allocator, "", ".")?;
+    let load = aot_options.LoadOptions.init(allocator, ".")?;
+    let compile_opts = aot_options.Options{
+        aot: unsafe { &aot_raw },
+        executable_identity: aot_options.ExecutableIdentity{ bytes: @splat(@as(u8, 0)) },
+        image_form: null,
+        entry_points: move ep_list,
+        load: move load,
+        paths: move paths,
+        removable: aot_options.RemovableOptions{},
+        lists_modules: false,
+        minifies_identifiers: false,
+        minifies_whitespace: false,
+    };
+    defer compile_opts.~init();
+    for (ep of entry_points) {
+        let ep_buf = std.array_list.Managed(u8).init(allocator);
+        ep_buf.appendSlice(ep)?;
+        compile_opts.entry_points.append(move ep_buf)?;
+
+        let name_buf = std.array_list.Managed(u8).init(allocator);
+        name_buf.appendSlice(ep)?;
+        compile_opts.paths.entry_point_names.append(move name_buf)?;
+
+        let file_buf = std.array_list.Managed(u8).init(allocator);
+        file_buf.appendSlice(ep)?;
+        compile_opts.paths.entry_point_file_names.append(move file_buf)?;
+    }
+
+    let log = aot_compile.Log.init(allocator);
+    defer log.~init();
+    let outcome = aot_compile.linkProgram(allocator, unsafe { &compile_opts }, &log);
+    switch (outcome) {
+        .Failed => return error.AotLinkFailed,
+        .Ok linked_val => {
+            let linked = linked_val;
+            defer linked.~init();
+            const mod_count = linked.program.modules.items.len;
+            const fn_count = linked.program.function_count;
+            let fe_out = aot_compile.FrontEndOutput.init(allocator);
+            defer fe_out.~init();
+            fe_out.program = linked.program;
+            linked.program = aot_compile.Program.init(allocator);
+            fe_out.entry_points = linked.summary.entry_points;
+            linked.summary.entry_points = std.array_list.Managed(aot_compile.EntryPointPaths).init(allocator);
+            fe_out.folders = linked.summary.folders;
+            linked.summary.folders = std.array_list.Managed(aot_compile.FolderPaths).init(allocator);
+            fe_out.texts = linked.summary.texts;
+            linked.summary.texts = aot_compile.SourceTexts.init(allocator);
+            fe_out.modules = linked.summary.modules;
+            linked.summary.modules = null;
+
+            let wire = aot_compile.emitWireProgram(allocator, &fe_out)?;
+            if (debug_aot) {
+                Output.prettyErrorln(
+                    "pipeline=4stage mods={d} fns={d} wire={d}B",
+                    .{ mod_count, fn_count, wire.asSlice().len },
+                );
+            }
+            return move wire;
+        },
+    }
+}
+
+fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8, entry_path: []const u8, use_4stage: bool, debug_aot: bool): aot_compile.ProgramBytes! {
+    if (use_4stage) {
+        return emitProgramVia4Stage(allocator, entry_points, debug_aot);
+    }
+    return aot_compile.emitProgramFromEntry(allocator, entry_path);
+}
+
 import MetafileBuilder from "../bundler/linker_context/MetafileBuilder.zig";
 import aot_engine from "../aot/engine.cp";
 import aot_compile from "../aot/compile.cp";
+import aot_options from "../aot/options.cp";
+import aot_opts_types from "../options_types/aot_options.cp";
 import aot_embed from "../aot/embed.cp";
 import fs from "../resolver/fs.zig";
 import options from "../bundler/options.zig";

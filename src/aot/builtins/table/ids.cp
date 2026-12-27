@@ -51,7 +51,10 @@ pub enum BuiltinId: u32 {
     fn index(): usize { return usize(@intFromEnum(_)); }
     fn token_name(): string { return BUILTIN_TOKENS[_.index()]; }
     static fn default(): BuiltinId { return BuiltinId.ALL[0]; }
-    static fn from_wire(word: u32): BuiltinId? { return if (usize(word) < BuiltinId.ALL.len) BuiltinId.ALL[usize(word)] else null; }
+    static fn from_wire(word: u32): BuiltinId? {
+        const all_ids = BuiltinId.ALL;
+        return if (usize(word) < all_ids.len) all_ids[usize(word)] else null;
+    }
     static fn from_name(target: string): BuiltinId? { return binarySearchByToken(BuiltinId, BUILTINS_BY_TOKEN[0..], target); }
 }
 

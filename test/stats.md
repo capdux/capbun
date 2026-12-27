@@ -1,23 +1,23 @@
 # CP-Bun 多版本测试进度账本（由 `test/stats.db` 自动生成）
 
-> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:15:29Z
+> **单一事实源**：`test/stats.db`（WAL SQLite） | **当前活跃版本**：`v1.5.0` | **生成时间**：2026-12-27T17:39:13Z
 > 请勿手工编辑本文件；使用 `python3 scripts/stats_db.py run|record|report` 更新。
 
 ## 一、版本总览
 
 | 版本 | 上游 Ref | CP Commit | 总文件 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2219 | 353 | 1647 | 0 |
+| `1.5.0` | `bun-v1.5.0` | `99632f2ebbc` | 4833 | 2224 | 348 | 1647 | 0 |
 | `1.4.5` | `bun-v1.4.5` | `99632f2ebbc` | 2348 | 2342 | 0 | 6 | 0 |
 
 ## 二、v1.5.0 目录分布（按失败/待测排序）
 
 | 目录 | 总数 | PASS | FAIL/TIMEOUT | FROZEN | PENDING |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `test/js/node/` | 441 | 302 | 109 | 3 | 0 |
+| `test/js/node/` | 441 | 305 | 106 | 3 | 0 |
 | `test/js/bun/` | 677 | 511 | 105 | 4 | 0 |
 | `test/cli/install/` | 115 | 73 | 36 | 0 | 0 |
-| `test/js/web/` | 199 | 162 | 36 | 0 | 0 |
+| `test/js/web/` | 199 | 164 | 34 | 0 | 0 |
 | `test/bundler/` | 112 | 31 | 11 | 32 | 0 |
 | `test/bundler/transpiler/` | 28 | 16 | 10 | 0 | 0 |
 | `test/js/sql/` | 90 | 82 | 7 | 0 | 0 |
@@ -195,8 +195,10 @@
 | `FAIL` | `test/js/bun/resolve/require-esm-while-loading.test.ts` | 8/13 |  |
 | `FAIL` | `test/js/bun/resolve/resolve-error.test.ts` | 37/6 |  |
 | `FAIL` | `test/js/bun/s3/s3-list-encode-overflow.test.ts` | 37/25 |  |
+| `FAIL` | `test/js/bun/s3/s3-upload-abort.test.ts` | 9/13 |  |
 | `FAIL` | `test/js/bun/s3/s3.test.ts` | 442/21 |  |
 | `FAIL` | `test/js/bun/spawn/spawn-cgroup.test.ts` | 0/0 |  |
+| `FAIL` | `test/js/bun/spawn/spawn-pipe-start-error.test.ts` | 24/10 |  |
 | `FAIL` | `test/js/bun/spawn/spawn.test.ts` | 0/0 |  |
 | `FAIL` | `test/js/bun/test/expect-extend.test.js` | 31/91 |  |
 | `FAIL` | `test/js/bun/test/expect.test.js` | 431/46 |  |
@@ -252,6 +254,7 @@
 | `FAIL` | `test/js/node/sqlite/node-sqlite.test.ts` | 0/0 |  |
 | `FAIL` | `test/js/node/stream/node-stream-reads-and-messages.test.ts` | 1/2 |  |
 | `FAIL` | `test/js/node/stream/node-stream.test.js` | 0/1 |  |
+| `FAIL` | `test/js/node/timers/node-timers.test.ts` | 36/5 |  |
 | `FAIL` | `test/js/node/tls/node-tls-cert.test.ts` | 80/14 |  |
 | `FAIL` | `test/js/node/tls/node-tls-internals.test.ts` | 41/44 |  |
 | `FAIL` | `test/js/node/tls/ssl-ctx-cache.test.ts` | 30/12 |  |
@@ -270,6 +273,7 @@
 | `FAIL` | `test/js/node/zlib/zlib-golden/zlib-golden-whole.test.ts` | 2/20 |  |
 | `FAIL` | `test/js/node/zlib/zlib-handle-bounds-check.test.ts` | 95/39 |  |
 | `FAIL` | `test/js/node/zlib/zlib.test.js` | 653/62 |  |
+| `FAIL` | `test/js/sql/postgres-invalid-message-length.test.ts` | 13/1 |  |
 | `FAIL` | `test/js/sql/sql-handles.test.ts` | 262/4 |  |
 | `FAIL` | `test/js/sql/sql-options.test.ts` | 141/77 |  |
 | `FAIL` | `test/js/valkey/reliability/error-handling.test.ts` | 150/125 |  |
@@ -277,7 +281,7 @@
 | `FAIL` | `test/js/web/encoding/text-decoder.test.js` | 141/13 |  |
 | `FAIL` | `test/js/web/fetch/body.test.ts` | 843/61 |  |
 | `FAIL` | `test/js/web/fetch/fetch-abort-stream-body.test.ts` | 84/15 |  |
-| `FAIL` | `test/js/web/fetch/fetch-args.test.ts` | 130/2 |  |
+| `FAIL` | `test/js/web/fetch/fetch-args.test.ts` | 131/1 |  |
 | `FAIL` | `test/js/web/fetch/fetch-http3-syscall-fault.test.ts` | 0/2 |  |
 | `FAIL` | `test/js/web/fetch/fetch.stream.test.ts` | 132/5 |  |
 | `FAIL` | `test/js/web/fetch/fetch.tls.test.ts` | 52/16 |  |
@@ -349,12 +353,10 @@
 | `TIMEOUT` | `test/js/bun/resolve/import-below-a-refused-require.test.ts` | 0/5 |  |
 | `TIMEOUT` | `test/js/bun/resolve/import-defer.test.ts` | 0/0 |  |
 | `TIMEOUT` | `test/js/bun/s3/s3-connection-close.test.ts` | 4/4 |  |
-| `TIMEOUT` | `test/js/bun/s3/s3-upload-abort.test.ts` | 7/1 |  |
 | `TIMEOUT` | `test/js/bun/shell/bunshell.test.ts` | 93/15 |  |
 | `TIMEOUT` | `test/js/bun/shell/shelloutput.test.ts` | 3/0 | wall_timeout after 3 passing tests |
 | `TIMEOUT` | `test/js/bun/spawn/spawn-maxbuf.test.ts` | 8/0 |  |
 | `TIMEOUT` | `test/js/bun/spawn/spawn-pipe-leak.test.ts` | 0/0 |  |
-| `TIMEOUT` | `test/js/bun/spawn/spawn-pipe-start-error.test.ts` | 10/3 |  |
 | `TIMEOUT` | `test/js/bun/spawn/spawn-stdin-readable-stream.test.ts` | 30/2 |  |
 | `TIMEOUT` | `test/js/bun/spawn/spawn-stdio-syscall-error.test.ts` | 0/0 |  |
 | `TIMEOUT` | `test/js/bun/spawn/spawn.ipc.test.ts` | 54/14 |  |
@@ -368,10 +370,8 @@
 | `TIMEOUT` | `test/js/bun/util/bun-file-fd-read.test.ts` | 5/1 |  |
 | `TIMEOUT` | `test/js/bun/websocket/websocket-server-upgrade-early-frames.test.ts` | 11/3 |  |
 | `TIMEOUT` | `test/js/bun/webview/webview-chrome-pipe.test.ts` | 9/5 |  |
-| `TIMEOUT` | `test/js/node/child_process/child-process-stdio.test.js` | 9/5 |  |
 | `TIMEOUT` | `test/js/node/child_process/child_process.test.ts` | 8/16 |  |
 | `TIMEOUT` | `test/js/node/cluster.test.ts` | 10/17 |  |
-| `TIMEOUT` | `test/js/node/dgram/node-dgram.test.js` | 7/1 |  |
 | `TIMEOUT` | `test/js/node/diagnostics_channel/diagnostics_channel.test.ts` | 0/0 |  |
 | `TIMEOUT` | `test/js/node/disallow-code-generation-from-strings.test.ts` | 1/14 |  |
 | `TIMEOUT` | `test/js/node/fs/fs-oom.test.ts` | 11/1 |  |
@@ -400,7 +400,6 @@
 | `TIMEOUT` | `test/js/node/http2/node-http2-reset-behind-end.test.ts` | 9/2 |  |
 | `TIMEOUT` | `test/js/node/http2/node-http2-streams-rehash.test.ts` | 5/5 |  |
 | `TIMEOUT` | `test/js/node/http2/node-http2.test.js` | 237/43 |  |
-| `TIMEOUT` | `test/js/node/module/sourcemap.test.js` | 14/1 |  |
 | `TIMEOUT` | `test/js/node/net/node-net-reset-behind-end.test.ts` | 0/1 |  |
 | `TIMEOUT` | `test/js/node/net/node-net-server.test.ts` | 3/3 |  |
 | `TIMEOUT` | `test/js/node/net/node-net.test.ts` | 59/6 | wall_timeout after passing tests through #13126 |
@@ -408,7 +407,6 @@
 | `TIMEOUT` | `test/js/node/process/unsettled-top-level-await.test.ts` | 0/1 |  |
 | `TIMEOUT` | `test/js/node/quic/quic-endpoint.test.ts` | 0/8 |  |
 | `TIMEOUT` | `test/js/node/quic/quic-stream.test.ts` | 9/22 |  |
-| `TIMEOUT` | `test/js/node/timers/node-timers.test.ts` | 18/1 |  |
 | `TIMEOUT` | `test/js/node/tls/default-ca-native-clients.test.ts` | 1/4 |  |
 | `TIMEOUT` | `test/js/node/tls/node-tls-context.test.ts` | 60/48 |  |
 | `TIMEOUT` | `test/js/node/tls/node-tls-duplex-end-verify.test.ts` | 45/44 |  |
@@ -423,7 +421,6 @@
 | `TIMEOUT` | `test/js/node/worker_threads/worker_threads.test.ts` | 34/39 |  |
 | `TIMEOUT` | `test/js/node/zlib/fuzzed/unbrotli.test.ts` | 1/33 |  |
 | `TIMEOUT` | `test/js/sql/postgres-connection.test.ts` | 0/0 |  |
-| `TIMEOUT` | `test/js/sql/postgres-invalid-message-length.test.ts` | 8/1 |  |
 | `TIMEOUT` | `test/js/sql/sql-mysql-connection.test.ts` | 1/5 |  |
 | `TIMEOUT` | `test/js/sql/sql-mysql.auth.test.ts` | 3/10 |  |
 | `TIMEOUT` | `test/js/sql/sql-pool.test.ts` | 16/21 |  |
@@ -449,8 +446,6 @@
 | `TIMEOUT` | `test/js/web/timers/setImmediate.test.js` | 3/1 |  |
 | `TIMEOUT` | `test/js/web/timers/setTimeout.test.js` | 29/0 |  |
 | `TIMEOUT` | `test/js/web/web-globals.test.js` | 0/0 |  |
-| `TIMEOUT` | `test/js/web/websocket/websocket-client-short-read.test.ts` | 12/1 |  |
-| `TIMEOUT` | `test/js/web/websocket/websocket.test.js` | 2/0 |  |
 | `TIMEOUT` | `test/js/web/workers/structured-clone.test.ts` | 387/3 |  |
 | `TIMEOUT` | `test/js/web/workers/worker-late-completion.test.ts` | 0/2 |  |
 | `TIMEOUT` | `test/js/web/workers/worker-terminate-lifetime.test.ts` | 4/2 |  |

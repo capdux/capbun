@@ -1,13 +1,7 @@
 export function initializeDecompressionStream(this, format) {
   const zlib = require("node:zlib");
-  const {
-    Z_NO_FLUSH,
-    Z_FINISH,
-    BROTLI_OPERATION_PROCESS,
-    BROTLI_OPERATION_FINISH,
-    ZSTD_e_continue,
-    ZSTD_e_end,
-  } = zlib.constants;
+  const { Z_NO_FLUSH, Z_FINISH, BROTLI_OPERATION_PROCESS, BROTLI_OPERATION_FINISH, ZSTD_e_continue, ZSTD_e_end } =
+    zlib.constants;
 
   const builders = {
     "deflate": zlib.createInflate,
@@ -142,6 +136,12 @@ export function initializeDecompressionStream(this, format) {
       }
       const inDelta = inLen - availInAfter;
       if (inDelta > 0) hasProcessedInput = true;
+      if (isBrotli && have === 0 && inDelta === 0 && availInAfter > 0) {
+        const err = new TypeError("Trailing junk found after the end of the compressed stream");
+        err.code = "ERR_TRAILING_JUNK_AFTER_STREAM_END";
+        closeHandle();
+        throw err;
+      }
       const needMore = availOutAfter === 0 || availInAfter > 0;
       if (!needMore) break;
       if (!collected && $getByIdDirectPrivate(transform, "backpressure")) {

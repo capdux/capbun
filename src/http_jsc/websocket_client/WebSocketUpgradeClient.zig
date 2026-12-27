@@ -1273,7 +1273,7 @@ pub fn parseResponse(self: *@This(), buf: []const u8, heap_headers: *?[]PicoHTTP
             var active_buf: []PicoHTTP.Header = (if (heap_headers.*) |hh| hh else (&self.headers_buf));
             _ = &active_buf;
             while (true) {
-                const parsed = (blk_catch_12: { break :blk_catch_12 ((PicoHTTP.Response.parse(buf, active_buf)) catch |e| { _ = &e; if ((((e == error.Malformed_HTTP_Response) and (active_buf.len < 16384)) and (buf.len > (active_buf.len * 3)))) {
+                const parsed = (blk_catch_12: { break :blk_catch_12 ((PicoHTTP.Response.parse(buf, active_buf)) catch |e| { _ = &e; if (((e == error.ResponseHeadersTooLarge) and (active_buf.len < 16384))) {
                     const new_cap = @min((active_buf.len * 2), 16384);
                     const new_buf = (blk_catch_13: { break :blk_catch_13 ((bun.default_allocator.alloc(PicoHTTP.Header, new_cap)) catch |__ce_13| { _ = &__ce_13; return error.Malformed_HTTP_Response; }); });
                     if (heap_headers.*) |old_hh| {
@@ -1334,6 +1334,11 @@ pub fn handleUpgradeResponseData(self: *@This(), data: []const u8) void {
                             }
                         }
                         return;
+                    } else {
+                        if ((e == error.ResponseHeadersTooLarge)) {
+                            _ = self.terminate(ErrorCode.headers_too_large);
+                            return;
+                        }
                     }
                 }
                 return; }); });
@@ -1405,6 +1410,11 @@ pub fn handleProxyResponse(self: *@This(), socket: Socket, data: []const u8) voi
                             }
                         }
                         return;
+                    } else {
+                        if ((e == error.ResponseHeadersTooLarge)) {
+                            _ = self.terminate(ErrorCode.headers_too_large);
+                            return;
+                        }
                     }
                 }
                 return; }); });

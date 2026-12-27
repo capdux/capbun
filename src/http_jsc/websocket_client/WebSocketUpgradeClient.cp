@@ -1145,7 +1145,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             let active_buf: []PicoHTTP.Header = if (hh := heap_headers.*) hh else &_.headers_buf;
             while (true) {
                 const parsed = PicoHTTP.Response.parse(buf, active_buf) catch e => {
-                    if (e == error.Malformed_HTTP_Response && active_buf.len < 16384 && buf.len > active_buf.len * 3) {
+                    if (e == error.ResponseHeadersTooLarge && active_buf.len < 16384) {
                         const new_cap = @min(active_buf.len * 2, 16384);
                         const new_buf = bun.default_allocator.alloc(PicoHTTP.Header, new_cap) catch return error.Malformed_HTTP_Response;
                         if (old_hh := heap_headers.*) {
@@ -1200,6 +1200,9 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                             std.mem.copyForwards(u8, _.body.items[0..body.len], body);
                             _.body.items.len = body.len;
                         }
+                        return;
+                    } else if (e == error.ResponseHeadersTooLarge) {
+                        _.terminate(ErrorCode.headers_too_large);
                         return;
                     }
                     return;
@@ -1270,6 +1273,9 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                             _.body.items.len = remain.len;
                             * = offset;
                         }
+                        return;
+                    } else if (e == error.ResponseHeadersTooLarge) {
+                        _.terminate(ErrorCode.headers_too_large);
                         return;
                     }
                     return;

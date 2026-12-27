@@ -4214,3 +4214,12 @@
 ## [2026-12-28] Wave 146A (`request-smuggling` 118/0 PASS -> 2,219)
 - `packages/bun-uws/src/HttpParser.h`
 - `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`
+
+## [2026-12-28] Wave 146+147 (PASS=2,224 +5, TIMEOUT=159 -9, AOT 4-stage live)
+- `src/aot/{options,statistics}.{cp,zig}`、`src/aot/statistics/limit_values.{cp,zig}`、`src/aot/builtins/table/{ids,lookup}.{cp,zig}`
+- `src/aot/compile/{load_stage,bind_stage,lower_stage,link_stage}.{cp,zig}`、`src/options_types/aot_options.{cp,zig}`、`src/cli/build_command.{cp,zig}`
+- `src/runtime/webcore/{Blob,ResumableSink}.{cp,zig}`、`src/runtime/webcore/s3/multipart.{cp,zig}`、`src/string/immutable/unicode.{cp,zig}`
+- `src/sourcemap/Mapping.{cp,zig}`、`src/runtime/timer/TimerObjectInternals.{cp,zig}`、`src/runtime/api/bun/process.{cp,zig}`
+- `src/http_jsc/websocket_client.{cp,zig}`、`src/http_jsc/websocket_client/WebSocketUpgradeClient.{cp,zig}`、`src/sql/postgres/protocol/Authentication.{cp,zig}`
+- `src/js/builtins/DecompressionStream.ts`、`src/js/node/{child_process,dgram}.ts`
+- `test/stats.db`、`test/stats.md`、`SESSION.md`、`CHANGELOG.md`、`DEVLOG.md`

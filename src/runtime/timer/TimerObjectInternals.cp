@@ -127,6 +127,9 @@ export class TimerObjectInternals {
             _.generation != vm.test_isolation_generation ||
             (!_.flags.is_keeping_event_loop_alive && !vm.isEventLoopAliveExcludingImmediates()))
         {
+            if (_.eventLoopTimer().state != .CANCELLED) {
+                _.eventLoopTimer().state = .FIRED;
+            }
             _.setEnableKeepingEventLoopAlive(vm, false);
             _.this_value.downgrade();
             _.deref();
@@ -385,7 +388,7 @@ export class TimerObjectInternals {
         const did_have_js_ref = _.flags.has_js_ref;
         _.flags.has_js_ref = true;
 
-        if (!did_have_js_ref && !_.getDestroyed()) {
+        if (!did_have_js_ref && !_.getDestroyed() && (_.flags.kind != .setImmediate || _.eventLoopTimer().state == .PENDING)) {
             _.setEnableKeepingEventLoopAlive(jsc.VirtualMachine.get(), true);
         }
 

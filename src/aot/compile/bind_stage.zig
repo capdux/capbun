@@ -2230,7 +2230,7 @@ pub fn bind_project(self: *Build, project: ProjectId, view: *const ProgramView, 
                             if (bytes_eql((wn.*).source_path.items, ep_path)) {
                                 _ = (wn.*).__cp_deinit();
                             } else {
-                                self.started_workers.names.items[cp_cast_int(usize, wi)] = (wn.*).*;
+                                self.started_workers.names.items[cp_cast_int(usize, wi)] = (wn.*);
                                 wi = (wi + 1);
                             }
                         }

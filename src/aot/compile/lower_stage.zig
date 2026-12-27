@@ -1201,19 +1201,19 @@ pub fn describe_first_error(self: ProjectToLower, checker: *const CheckerState, 
             for (cp_iter_slice(meta.hir_diagnostics)) |diag| {
                 _ = &diag;
                 if ((diag.kind == .Syntax)) {
-                    return format_with_line_col(self.allocator, diag.message, meta.text, diag.start);
+                    return try format_with_line_col(self.allocator, diag.message, meta.text, diag.start);
                 }
             }
             for (cp_iter_slice(meta.hir_diagnostics)) |diag| {
                 _ = &diag;
                 if ((diag.kind == .Js)) {
-                    return format_with_line_col(self.allocator, diag.message, meta.text, diag.start);
+                    return try format_with_line_col(self.allocator, diag.message, meta.text, diag.start);
                 }
             }
             if (checker.found_early_error(file)) {
                 if (checker.first_early_error_text) |early_text| {
                     _ = &early_text;
-                    return format_with_line_col(self.allocator, early_text, meta.text, checker.first_early_error_start);
+                    return try format_with_line_col(self.allocator, early_text, meta.text, checker.first_early_error_start);
                 }
             }
             if (self.decided.first_reported_early_error(file)) |first| {

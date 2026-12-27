@@ -54,7 +54,8 @@ pub fn default() BuiltinId {
     }
 
 pub fn from_wire(word: u32) ?BuiltinId {
-            return (if (((if (comptime @typeInfo(@TypeOf(word)) == .@"enum") cp_cast_int(usize, @intFromEnum(word)) else if (comptime @typeInfo(@TypeOf(word)) == .pointer and @typeInfo(@TypeOf(word)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(word)) else cp_cast_int(usize, word)) < BuiltinId.ALL.len)) BuiltinId{ .ALL = (if (comptime @typeInfo(@TypeOf(word)) == .@"enum") cp_cast_int(usize, @intFromEnum(word)) else if (comptime @typeInfo(@TypeOf(word)) == .pointer and @typeInfo(@TypeOf(word)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(word)) else cp_cast_int(usize, word)) } else null);
+            const all_ids = BuiltinId.ALL;
+            return (if (((if (comptime @typeInfo(@TypeOf(word)) == .@"enum") cp_cast_int(usize, @intFromEnum(word)) else if (comptime @typeInfo(@TypeOf(word)) == .pointer and @typeInfo(@TypeOf(word)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(word)) else cp_cast_int(usize, word)) < all_ids.len)) all_ids[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(word)) == .@"enum") cp_cast_int(usize, @intFromEnum(word)) else if (comptime @typeInfo(@TypeOf(word)) == .pointer and @typeInfo(@TypeOf(word)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(word)) else cp_cast_int(usize, word))))] else null);
     }
 
 pub fn from_name(target: []const u8) ?BuiltinId {

@@ -401,7 +401,7 @@ pub fn populate_program_metadata(self: *LinkStageState, program: *LinkProgramSta
                 _ = try program.builtins_used_at_start.append(BuiltinUsedAtStart{ .builtin = .GlobalThis });
             }
             if ((self.options.runs_tests and contents.gives_node_module_loader)) {
-                _ = try program.builtins_used_at_start.append(BuiltinUsedAtStart{ .builtin = .NodeModule });
+                _ = try program.builtins_used_at_start.append(BuiltinUsedAtStart{ .builtin = .GlobalThis });
             }
             for (cp_iter_slice(contents.names_added_to_builtins)) |entry| {
                 _ = &entry;

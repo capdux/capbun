@@ -26,7 +26,8 @@ pub struct LimitValues {
     static fn forTarget(architecture: Architecture): LimitValues {
         let out: [LimitId.COUNT]u64 = undefined;
         let i: usize = 0;
-        while (i < LimitId.COUNT) : (i += 1) { out[i] = LimitId.ALL[i].value(architecture); }
+        const all_limits = LimitId.ALL;
+        while (i < LimitId.COUNT) : (i += 1) { out[i] = all_limits[i].value(architecture); }
         return LimitValues{ values: out };
     }
     static fn forHost(): LimitValues { return LimitValues.forTarget(HOST_ARCHITECTURE); }

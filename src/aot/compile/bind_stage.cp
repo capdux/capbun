@@ -2270,7 +2270,7 @@ pub struct Build {
                     for (*wn of _.started_workers.names.items) {
                         if (bytes_eql(wn.source_path.items, ep_path)) {
                             wn.~init();
-                        } else { _.started_workers.names.items[wi] = wn.*; wi += 1; }
+                        } else { _.started_workers.names.items[wi] = wn; wi += 1; }
                     }
                     _.started_workers.names.items.len = wi;
                 }

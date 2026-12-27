@@ -333,13 +333,21 @@ pub fn canLoadCodeAtRunTime(self: Options) bool {
     }
 
 pub fn readsBackWhatItWrites(self: Options) bool {
-            const words = (blk_u_13: {
-            break :blk_u_13 self.aot.option_words.items;
+            const count = (blk_u_13: {
+            break :blk_u_13 self.aot.option_words.len_val;
 
 });
-            for (cp_iter_slice(words)) |word| {
-                _ = &word;
-                if (std.mem.eql(u8, word.items, "check=Validate")) {
+            if ((count == 0)) {
+                return false;
+            }
+            var i: usize = 0;
+            _ = &i;
+            while ((i < count)) : (i = (i + 1)) {
+                const word = (blk_u_14: {
+                break :blk_u_14 self.aot.option_words.ptr.?[@as(usize, @intCast(i))].asSlice();
+
+});
+                if (std.mem.eql(u8, word, "check=Validate")) {
                     return true;
                 }
             }
@@ -427,8 +435,11 @@ pub fn threadCountOf(options: *const AotOptions) usize {
         break :blk_u_22 options.thread_count;
 
 });
-        if ((tc > 0)) {
-            return (if (comptime @typeInfo(@TypeOf(tc)) == .@"enum") cp_cast_int(usize, @intFromEnum(tc)) else if (comptime @typeInfo(@TypeOf(tc)) == .pointer and @typeInfo(@TypeOf(tc)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(tc)) else cp_cast_int(usize, tc));
+        if (tc) |t| {
+            _ = &t;
+            if ((t > 0)) {
+                return (if (comptime @typeInfo(@TypeOf(t)) == .@"enum") cp_cast_int(usize, @intFromEnum(t)) else if (comptime @typeInfo(@TypeOf(t)) == .pointer and @typeInfo(@TypeOf(t)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(t)) else cp_cast_int(usize, t));
+            }
         }
         const cpus = (blk_catch_0: { break :blk_catch_0 ((std.Thread.getCpuCount()) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 1; }); });
         const default_mem: usize = (16 * cp_shl(1, 30));

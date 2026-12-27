@@ -159,22 +159,6 @@ pub fn __cp_deinit(self: *DisarmListGuard) void {
     }
 };
 
-pub const SortContext = struct {
-    generated: []const LineColumnOffset,
-
-pub fn lessThan(self: SortContext, a_index: usize, b_index: usize) bool {
-            const a = self.generated[@as(usize, @intCast(a_index))];
-            const b = self.generated[@as(usize, @intCast(b_index))];
-            if ((a.lines.zeroBased() != b.lines.zeroBased())) {
-                return (a.lines.zeroBased() < b.lines.zeroBased());
-            }
-            if ((a.columns.zeroBased() != b.columns.zeroBased())) {
-                return (a.columns.zeroBased() < b.columns.zeroBased());
-            }
-            return (a_index < b_index);
-    }
-};
-
 pub const List = struct {
     impl: Value = Value.initDefault(),
     names: []const bun.Semver.String = &.{},
@@ -236,13 +220,14 @@ pub fn findIndex(self: *const List, line: bun.Ordinal, column: bun.Ordinal) ?usi
 });
     }
 
-pub fn sort(self: *List) void {
+pub fn sort(self: *List, allocator: std.mem.Allocator) void {
+            const empty_ctx: void = undefined;
             switch (self.impl) {
 .without_names => |*list| {
-_ = list.sort(SortContext{ .generated = list.items(.generated) });
+if (list.sortByColumn(allocator, .generated, empty_ctx, lessThanGenerated)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
 },
 .with_names => |*list| {
-_ = list.sort(SortContext{ .generated = list.items(.generated) });
+if (list.sortByColumn(allocator, .generated, empty_ctx, lessThanGenerated)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
 },
 }
     }
@@ -428,10 +413,10 @@ pub fn displaySourceURLIfNeeded(self: Lookup, base_filename: []const u8) ?bun.St
 }), .auto);
                     return bun.String.cloneUTF8(joined);
                 }
-                const alloc_buf = (blk_catch_1: { break :blk_catch_1 (((blk_u_6: {
+                const alloc_buf = (blk_catch_3: { break :blk_catch_3 (((blk_u_6: {
                 break :blk_u_6 bun.default_allocator.alloc(u8, needed);
 
-})) catch |__ce_1| { _ = &__ce_1; return bun.String.cloneUTF8(effective_src); }); });
+})) catch |__ce_3| { _ = &__ce_3; return bun.String.cloneUTF8(effective_src); }); });
                 defer {
                 {
                     _ = bun.default_allocator.free(alloc_buf);
@@ -511,10 +496,10 @@ pub fn getSourceCode(self: Lookup, base_filename: []const u8) ?bun.jsc.ZigString
             }
             }
             const buf: []u8 = (if ((needed > pool_buf.len)) blk: {
-            const alloc_buf = (blk_catch_2: { break :blk_catch_2 (((blk_u_8: {
+            const alloc_buf = (blk_catch_4: { break :blk_catch_4 (((blk_u_8: {
             break :blk_u_8 bun.default_allocator.alloc(u8, needed);
 
-})) catch |__ce_2| { _ = &__ce_2; return null; }); });
+})) catch |__ce_4| { _ = &__ce_4; return null; }); });
             heap_buf = alloc_buf;
             break :blk alloc_buf;
 } else pool_buf);
@@ -579,7 +564,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8, estimated_mapping_
         defer if (!__mapping_guard_moved) { __mapping_guard_moved = true; const __T = @TypeOf(mapping_guard); if (@typeInfo(__T) == .optional) { if (mapping_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { mapping_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = mapping_guard; _drop_val.__cp_deinit(); } };
         if (estimated_mapping_count) |count| {
             _ = &count;
-            if (mapping_guard.list.ensureTotalCapacity(allocator, count)) |_| {} else |__ce_3| { _ = &__ce_3; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{} } }; }
+            if (mapping_guard.list.ensureTotalCapacity(allocator, count)) |_| {} else |__ce_5| { _ = &__ce_5; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{} } }; }
         }
         var generated = LineColumnOffset{ .lines = bun.Ordinal.start, .columns = bun.Ordinal.start };
         _ = &generated;
@@ -685,7 +670,7 @@ const c = remain[0];
                     const next_name_idx: i64 = ((if (comptime @typeInfo(@TypeOf(name_index)) == .@"enum") cp_cast_int(i64, @intFromEnum(name_index)) else if (comptime @typeInfo(@TypeOf(name_index)) == .pointer and @typeInfo(@TypeOf(name_index)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(name_index)) else cp_cast_int(i64, name_index)) + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) else cp_cast_int(i64, (if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))));
                     name_index = @as(i32, @truncate(next_name_idx));
                     if ((!has_names)) {
-                        if (mapping_guard.list.ensureWithNames(allocator)) |_| {} else |__ce_4| { _ = &__ce_4; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .pointer and @typeInfo(@TypeOf((bytes.len - remain.len))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } }; }
+                        if (mapping_guard.list.ensureWithNames(allocator)) |_| {} else |__ce_6| { _ = &__ce_6; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .pointer and @typeInfo(@TypeOf((bytes.len - remain.len))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } }; }
                     }
                     has_names = true;
                 }
@@ -711,7 +696,7 @@ else => {
 }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         }
         if ((needs_sort and options.sort)) {
-            _ = mapping_guard.list.sort();
+            _ = mapping_guard.list.sort(allocator);
         }
         _ = mapping_guard.disarm();
         return ParseResult{ .success = .{ .ref_count = .init(), .mappings = mapping_guard.list, .input_line_count = input_line_count } };
@@ -725,3 +710,11 @@ const assert = bun.assert;
 const strings = bun.strings;
 const debug = bun.Output.scoped(.SourceMap, .visible);
 const semi_prefix: [@sizeOf(usize)/2]u8 = @as([(@sizeOf(usize) / 2)]u8, @splat(@as(u8, 59)));
+
+pub fn lessThanGenerated(ctx: void, a: LineColumnOffset, b: LineColumnOffset) bool {
+        _ = &ctx;
+        if ((a.lines.zeroBased() != b.lines.zeroBased())) {
+            return (a.lines.zeroBased() < b.lines.zeroBased());
+        }
+        return (a.columns.zeroBased() < b.columns.zeroBased());
+}

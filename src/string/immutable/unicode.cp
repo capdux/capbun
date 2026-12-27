@@ -1750,6 +1750,9 @@ pub fn copyUTF16IntoUTF8Impl(buf: []u8, utf16: []const u16, comptime allow_trunc
     if (bun.FeatureFlags.use_simdutf) {
         if (utf16.len == 0)
             return { read: 0, written: 0 };
+        if (buf.len < utf16.len) {
+            return copyUTF16IntoUTF8WithBufferImpl(buf, utf16, buf.len + 1, allow_truncated_utf8_sequence);
+        }
         const trimmed = bun.simdutf.trim.utf16(utf16);
 
         const extra = (utf16.len - trimmed.len) * 3;
@@ -1787,7 +1790,7 @@ pub fn copyUTF16IntoUTF8WithBufferImpl(buf: []u8, utf16: []const u16, out_len: u
     brk: {
         if (bun.FeatureFlags.use_simdutf) {
             log("UTF16 {d} -> UTF8 {d}", .{ utf16.len, out_len });
-            if (remaining.len >= out_len) {
+            if (remaining.len >= out_len && remaining.len >= utf16.len) {
                 const result = bun.simdutf.convert.utf16.to.utf8.with_errors.le(utf16, remaining);
                 if (result.status == .surrogate) break :brk;
 

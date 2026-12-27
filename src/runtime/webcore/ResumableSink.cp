@@ -148,7 +148,15 @@ pub fn ResumableSink(
                     };
                     if (bytes_guard.val.len > 0) {
                         log("onWrite {}", .{bytes_guard.val.len});
-                        if (onWrite(sink.context, bytes_guard.val.slice()) == .backpressure) {
+                        const write_status = onWrite(sink.context, bytes_guard.val.slice());
+                        if (write_status == .done) {
+                            sink.status = .done;
+                            stream.cancel(sink.globalThis);
+                            onEnd(sink.context, null);
+                            sink.deref();
+                            return sink;
+                        }
+                        if (write_status == .backpressure) {
                             byte_stream.pipe_paused = true;
                         }
                     }
@@ -277,7 +285,12 @@ pub fn ResumableSink(
                                 alloc: default_allocator,
                             };
                             if (bytes_guard.val.len > 0) {
-                                if (onWrite(_.context, bytes_guard.val.slice()) == .backpressure && !bs.has_received_last_chunk) {
+                                const write_status = onWrite(_.context, bytes_guard.val.slice());
+                                if (write_status == .done) {
+                                    _.endPipe(null);
+                                    return;
+                                }
+                                if (write_status == .backpressure && !bs.has_received_last_chunk) {
                                     bs.pipe_paused = true;
                                     return;
                                 }
@@ -371,6 +384,10 @@ pub fn ResumableSink(
 
             const write_status = onWrite(_.context, chunk);
             const is_done = stream_guard.stream.isDone();
+            if (write_status == .done && !is_done) {
+                _.endPipe(null);
+                return;
+            }
             if (write_status == .backpressure && !is_done) {
                 if (stream_ := _.stream.get(_.globalThis)) {
                     if (stream_.ptr == .Bytes) {

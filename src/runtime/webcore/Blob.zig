@@ -3798,7 +3798,8 @@ pub fn internBlobMimeType(vm: *VirtualMachine, str: []const u8) ?[]const u8 {
         }
         if (rare.mime_types.?.get(str)) |entry| {
             _ = &entry;
-            return entry.slice();
+            const mime = bun.http.MimeType.Compact.from(entry).toMimeType();
+            return (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
         }
         return null;
 }

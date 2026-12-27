@@ -233,6 +233,10 @@ pub const STARTUP_MODULES: [0]RuntimeModule = .{};
 pub const HOLDERS_OF_MATCHERS: [3]BuiltinId = .{ .Expect, .ExpectPrototype, .ExpectStaticPrototype };
 
 pub fn entry(id: BuiltinId) *const BuiltinEntry {
+        if (comptime (ENTRIES.len == 0)) {
+            _ = &id;
+            _ = @panic("aot builtin table ENTRIES is empty");
+        }
         return (&ENTRIES[@as(usize, @intCast(id.index()))]);
 }
 

@@ -589,14 +589,12 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
                 if (reject_unauthorized) {
                     if (ssl_error.error_no != 0) {
-                        _.outgoing_websocket = null;
-                        ws.didAbruptClose(ErrorCode.failed_to_connect);
+                        _.fail(ErrorCode.failed_to_connect);
                         return;
                     }
 
                     if (!authorized) {
-                        _.outgoing_websocket = null;
-                        ws.didAbruptClose(ErrorCode.failed_to_connect);
+                        _.fail(ErrorCode.failed_to_connect);
                         return;
                     }
 
@@ -604,8 +602,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                     if (servername := BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) {
                         const hostname = unsafe { servername[0..bun.len(servername)] };
                         if (!checkServerIdentityOrFallback(ws, _.globalThis, ssl_ptr, hostname)) {
-                            _.outgoing_websocket = null;
-                            ws.didAbruptClose(ErrorCode.failed_to_connect);
+                            _.fail(ErrorCode.failed_to_connect);
                         }
                     }
                 }

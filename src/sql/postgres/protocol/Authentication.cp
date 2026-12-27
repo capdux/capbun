@@ -81,6 +81,7 @@ pub union(enum) Authentication {
 
     pub fn decodeInternal(*_, comptime Container: type, reader: NewReader(Container)): void! {
         const message_length = reader.length()?;
+        if (message_length < 8) return err.InvalidMessageLength;
 
         switch (reader.int4()?) {
             0 => {

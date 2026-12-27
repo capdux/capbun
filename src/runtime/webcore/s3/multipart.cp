@@ -835,6 +835,7 @@ export class MultiPartUpload {
                 _.processBuffered(partSize);
             }
         }
+        if (_.ended) return .done;
         return if (_.hasBackpressure()) .backpressure else .want_more;
     }
 

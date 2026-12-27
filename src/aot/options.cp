@@ -218,9 +218,12 @@ pub struct Options {
     }
 
     fn readsBackWhatItWrites(): bool {
-        const words = unsafe { _.aot.option_words.items };
-        for (word of words) {
-            if (std.mem.eql(u8, word.items, "check=Validate")) return true;
+        const count = unsafe { _.aot.option_words.len_val };
+        if (count == 0) return false;
+        let i: usize = 0;
+        while (i < count) : (i += 1) {
+            const word = unsafe { _.aot.option_words.ptr.?[i].asSlice() };
+            if (std.mem.eql(u8, word, "check=Validate")) return true;
         }
         return false;
     }
@@ -278,7 +281,9 @@ pub fn defaultThreadCount(processors: usize, memory: usize): usize {
 
 pub fn threadCountOf(options: *const AotOptions!): usize {
     const tc = unsafe { options.thread_count };
-    if (tc > 0) return usize(tc);
+    if (t := tc) {
+        if (t > 0) return usize(t);
+    }
     const cpus = std.Thread.getCpuCount() catch 1;
     const default_mem: usize = 16 * (1 << 30);
     const count = defaultThreadCount(cpus, default_mem);

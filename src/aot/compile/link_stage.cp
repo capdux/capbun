@@ -279,7 +279,7 @@ pub struct LinkStageState {
             program.builtins_used_at_start.append(BuiltinUsedAtStart{ builtin: .GlobalThis })?;
         }
         if (_.options.runs_tests && contents.gives_node_module_loader) {
-            program.builtins_used_at_start.append(BuiltinUsedAtStart{ builtin: .NodeModule })?;
+            program.builtins_used_at_start.append(BuiltinUsedAtStart{ builtin: .GlobalThis })?;
         }
         for (entry of contents.names_added_to_builtins) {
             const name_id = program.intern_string(entry.name_bytes)?;

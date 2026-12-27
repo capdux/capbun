@@ -191,6 +191,9 @@ const parent: *TimeoutObject = @fieldParentPtr("internals", self);
 
 pub fn runImmediateTask(self: *TimerObjectInternals, vm: *VirtualMachine) bool {
             if (((self.flags.has_cleared_timer or (self.generation != vm.test_isolation_generation)) or ((!self.flags.is_keeping_event_loop_alive) and (!vm.isEventLoopAliveExcludingImmediates())))) {
+                if ((self.eventLoopTimer().state != .CANCELLED)) {
+                    self.eventLoopTimer().state = .FIRED;
+                }
                 _ = self.setEnableKeepingEventLoopAlive(vm, false);
                 _ = self.this_value.downgrade();
                 _ = self.deref();
@@ -440,7 +443,7 @@ pub fn doRef(self: *TimerObjectInternals, _: *jsc.JSGlobalObject, this_value: JS
             _ = this_value.ensureStillAlive();
             const did_have_js_ref = self.flags.has_js_ref;
             self.flags.has_js_ref = true;
-            if (((!did_have_js_ref) and (!self.getDestroyed()))) {
+            if ((((!did_have_js_ref) and (!self.getDestroyed())) and ((self.flags.kind != .setImmediate) or (self.eventLoopTimer().state == .PENDING)))) {
                 _ = self.setEnableKeepingEventLoopAlive(jsc.VirtualMachine.get(), true);
             }
             return this_value;

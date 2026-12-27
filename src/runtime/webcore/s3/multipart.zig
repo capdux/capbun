@@ -1001,6 +1001,9 @@ _ = try self.buffered.writeUTF16((blk_u_18: {
                     _ = self.processBuffered(partSize);
                 }
             }
+            if (self.ended) {
+                return .done;
+            }
             return (if (self.hasBackpressure()) .backpressure else .want_more);
     }
 
