@@ -352,6 +352,7 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
             JSC::Options::useConcurrentJIT() = !evalMode;
             if (evalMode) {
                 JSC::Options::useConcurrentGC() = false;
+                JSC::Options::numberOfGCMarkers() = 1;
             }
             // JSC::Options::useSigillCrashAnalyzer() = true;
             JSC::Options::useSourceProviderCache() = true;

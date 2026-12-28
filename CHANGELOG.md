@@ -4761,3 +4761,4 @@
 - **W410–411**: `src/jsc/bindings/BunProcess.{h,cpp}`, `src/js/node/events.ts`, `src/aot/embed.{cp,zig}`, `test/stats.db`.
 - **W412**: `src/exe_format/identity.{cp,zig}`, `src/cli/build_command.{cp,zig}`, `test/stats.db`.
 - **W413**: `src/cli/test/parallel/runner.{cp,zig}`, `test/stats.db`.
+- **W414**: `src/jsc/bindings/ZigGlobalObject.cpp`, `test/stats.db`.
