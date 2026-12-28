@@ -513,12 +513,14 @@ export class S3UploadStreamWrapper {
                 }
             },
             .failure(s3_err) => {
+                const js_err = s3_err.toJS(wrapper.global, wrapper.path);
                 if (sink := wrapper.sink) {
                     wrapper.sink = null;
-                    sink.cancel(s3_err.toJS(wrapper.global, wrapper.path));
+                    sink.cancel(js_err);
                     sink.deref();
-                } else if (wrapper.endPromise.hasValue()) {
-                    wrapper.endPromise.reject(wrapper.global, s3_err.toJS(wrapper.global, wrapper.path))?;
+                }
+                if (wrapper.endPromise.hasValue()) {
+                    wrapper.endPromise.reject(wrapper.global, js_err)?;
                     wrapper.endPromise = .empty;
                 }
             },

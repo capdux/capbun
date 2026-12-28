@@ -313,16 +313,16 @@ if (wrapper.endPromise.hasValue()) {
             }
 },
 .failure => |s3_err| {
-if (wrapper.sink) |sink| {
+const js_err = s3_err.toJS(wrapper.global, wrapper.path);
+            if (wrapper.sink) |sink| {
                 _ = &sink;
                 wrapper.sink = null;
-                _ = sink.cancel(s3_err.toJS(wrapper.global, wrapper.path));
+                _ = sink.cancel(js_err);
                 _ = sink.deref();
-            } else {
-                if (wrapper.endPromise.hasValue()) {
-                    _ = try wrapper.endPromise.reject(wrapper.global, s3_err.toJS(wrapper.global, wrapper.path));
-                    wrapper.endPromise = .empty;
-                }
+            }
+            if (wrapper.endPromise.hasValue()) {
+                _ = try wrapper.endPromise.reject(wrapper.global, js_err);
+                wrapper.endPromise = .empty;
             }
 },
 }

@@ -966,16 +966,24 @@ pub struct Build {
             &load_roots,
             &load_host,
             move load_found,
-        ) catch null;
-        if (ls := load_summary) {
-            _.stays_in_compiled_files = ls.stays_in_compiled_files;
-            _.keeps_library_code_without_names = ls.keeps_library_code_without_names;
-            _.started_workers.code = switch (ls.worker_code) {
-                .NoneNamed => .NoneNamed,
-                .Compiled => .Compiled,
-                .Unseen => .Unseen,
-            };
-        }
+        ) catch e => {
+            let msg = std.array_list.Managed(u8).init(_.allocator);
+            msg.appendSlice("load stage failed: ") catch {};
+            msg.appendSlice(@errorName(e)) catch {};
+            _.diagnostics.addInternalError(InternalError{
+                stage: @intFromEnum(Stage.Load),
+                message: move msg,
+            }) catch {};
+            _.clock.stop();
+            return FrontEndOutput.init(_.allocator);
+        };
+        _.stays_in_compiled_files = load_summary.stays_in_compiled_files;
+        _.keeps_library_code_without_names = load_summary.keeps_library_code_without_names;
+        _.started_workers.code = switch (load_summary.worker_code) {
+            .NoneNamed => .NoneNamed,
+            .Compiled => .Compiled,
+            .Unseen => .Unseen,
+        };
         _.started_workers.levels_above_root = load_build.started_workers.levels_above_root;
         _.clock.stop();
         if (_.diagnostics.hasErrors()) return FrontEndOutput.init(_.allocator);
@@ -1039,7 +1047,17 @@ pub struct Build {
             &bind_left_out,
             empty_found_eps[0..0],
             load_build_opts.can_load_code_at_run_time(),
-        ) catch {};
+        ) catch e => {
+            let msg = std.array_list.Managed(u8).init(_.allocator);
+            msg.appendSlice("bind stage failed: ") catch {};
+            msg.appendSlice(@errorName(e)) catch {};
+            _.diagnostics.addInternalError(InternalError{
+                stage: @intFromEnum(Stage.Sema),
+                message: move msg,
+            }) catch {};
+            _.clock.stop();
+            return FrontEndOutput.init(_.allocator);
+        };
         if (bind_build.started_workers.names_plugin) {
             _.started_workers.names_plugin = true;
         }
@@ -1102,8 +1120,17 @@ pub struct Build {
             never_checked_ranges: &[],
         };
         const reached_rt = lower_stage.ReachedRuntimeCode.init(_.allocator);
-        let lowered_units = lower_build.check_and_lower(&app_ctx, &rt_ctx, &checker, &checker, &reached_rt)
-            catch std.array_list.Managed(lower_stage.LinkUnit).init(_.allocator);
+        let lowered_units = lower_build.check_and_lower(&app_ctx, &rt_ctx, &checker, &checker, &reached_rt) catch e => {
+            let msg = std.array_list.Managed(u8).init(_.allocator);
+            msg.appendSlice("lower stage failed: ") catch {};
+            msg.appendSlice(@errorName(e)) catch {};
+            _.diagnostics.addInternalError(InternalError{
+                stage: @intFromEnum(Stage.Lower),
+                message: move msg,
+            }) catch {};
+            _.clock.stop();
+            return FrontEndOutput.init(_.allocator);
+        };
         defer lowered_units.deinit();
         for (urf of lower_build.unreached_runtime_files.items) {
             _.unreached_runtime_files.append(urf) catch {};
@@ -1152,9 +1179,33 @@ pub struct Build {
             names_added_to_builtins: empty_added[0..0],
             base_used_at_start: empty_used[0..0],
         };
-        link_state.populate_program_metadata(&link_program, &link_contents) catch {};
-        link_state.attach_adjacent_wasm(&link_program, link_metas.items) catch {};
-        link_state.collect_source_stamps(&link_program) catch {};
+        link_state.populate_program_metadata(&link_program, &link_contents) catch e => {
+            let msg = std.array_list.Managed(u8).init(_.allocator);
+            msg.appendSlice("link populate_program_metadata failed: ") catch {};
+            msg.appendSlice(@errorName(e)) catch {};
+            _.diagnostics.addInternalError(InternalError{
+                stage: @intFromEnum(Stage.Link),
+                message: move msg,
+            }) catch {};
+        };
+        link_state.attach_adjacent_wasm(&link_program, link_metas.items) catch e => {
+            let msg = std.array_list.Managed(u8).init(_.allocator);
+            msg.appendSlice("link attach_adjacent_wasm failed: ") catch {};
+            msg.appendSlice(@errorName(e)) catch {};
+            _.diagnostics.addInternalError(InternalError{
+                stage: @intFromEnum(Stage.Link),
+                message: move msg,
+            }) catch {};
+        };
+        link_state.collect_source_stamps(&link_program) catch e => {
+            let msg = std.array_list.Managed(u8).init(_.allocator);
+            msg.appendSlice("link collect_source_stamps failed: ") catch {};
+            msg.appendSlice(@errorName(e)) catch {};
+            _.diagnostics.addInternalError(InternalError{
+                stage: @intFromEnum(Stage.Link),
+                message: move msg,
+            }) catch {};
+        };
 
         // Feed linked program metadata into FrontEndOutput
         let output = FrontEndOutput.init(_.allocator);

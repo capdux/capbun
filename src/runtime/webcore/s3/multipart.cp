@@ -563,6 +563,7 @@ export class MultiPartUpload {
                 if (upload.upload_id.len == 0 || has_invalid_upload_id_char) {
                     if (upload.abort_on_create) {
                         upload.abort_on_create = false;
+                        upload.rejectDroppedPromises();
                         upload.deref();
                         return;
                     }

@@ -256,7 +256,7 @@ static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_
 pub fn maybeStopReadingBody(*_, vm: *jsc.VirtualMachine, thisValue: jsc.JSValue) {
     _.upgrade_context.deinit(); // we can discard the upgrade context now
     const tv = thisValue;
-    if ((_.flags.upgraded || _.flags.socket_closed || (_.flags.ended && js.onDataGetCached(tv) == null)) &&
+    if ((_.flags.upgraded || _.flags.socket_closed || (_.flags.ended && (tv == .zero || js.onDataGetCached(tv) == null))) &&
         (_.body_read_ref.has || _.body_read_state == .pending))
     {
         const had_ref = _.body_read_ref.has;
@@ -279,7 +279,7 @@ static fn shouldRequestBePending(client: *const NodeHTTPResponse): bool {
     return true;
 }
 static fn dumpRequestBody(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame, thisValue: jsc.JSValue): bun.JSError!jsc.JSValue {
-    if (client.flags.hasCustomOnData && js.onDataGetCached(thisValue) != null) return .js_undefined;
+    if (client.flags.hasCustomOnData && thisValue != .zero && js.onDataGetCached(thisValue) != null) return .js_undefined;
     if (client.buffered_request_body_data_during_pause.cap > 0) {
         client.buffered_request_body_data_during_pause.clearAndFree(bun.default_allocator);
     }
@@ -892,7 +892,7 @@ fn writeOrEnd(
     //          // then we haven't gotten the 'close' event yet.
     //          return false;
     //        }
-    if (_.is_queued || _.flags.socket_closed || _.flags.socket_destroyed || _.raw_response == null) {
+    if (_.is_queued || _.flags.socket_closed || _.flags.socket_destroyed || _.flags.upgraded || _.raw_response == null) {
         return if (is_end) .js_undefined else jsc.JSValue.jsNumber(0);
     }
     const raw_response = _.raw_response.?;
@@ -1028,7 +1028,9 @@ fn writeOrEnd(
         const js_this = if (this_value != .zero) this_value else _.getThisValue();
         if (bytes.len == 0 && _.hasUnflushedWrite()) {
             if (!callback_value.isUndefined()) {
-                js.onWritableSetCached(js_this, globalObject, callback_value.withAsyncContextIfNeeded(globalObject));
+                if (js_this != .zero) {
+                    js.onWritableSetCached(js_this, globalObject, callback_value.withAsyncContextIfNeeded(globalObject));
+                }
                 raw_response.onWritable(*NodeHTTPResponse, onDrain, _);
             }
             return jsc.JSValue.jsNumber(-1);
@@ -1039,7 +1041,9 @@ fn writeOrEnd(
             const consumed = raw_response.tryWriteBody(bytes, true);
             if (consumed >= bytes.len) {
                 raw_response.clearOnWritable();
-                js.onWritableSetCached(js_this, globalObject, .js_undefined);
+                if (js_this != .zero) {
+                    js.onWritableSetCached(js_this, globalObject, .js_undefined);
+                }
                 return jsc.JSValue.jsNumberFromUint64(bytes.len);
             }
             const tail = bytes[consumed..];
@@ -1060,25 +1064,31 @@ fn writeOrEnd(
                 _.pending_pinned_write_owner = string_or_buffer;
                 string_or_buffer = jsc.Node.StringOrBuffer.empty;
                 _.pending_pinned_write = PendingPinnedWrite{ remaining: tail, pinned_value: pinned_value };
-                if (_.pending_pinned_write_owner == .buffer) {
+                if (_.pending_pinned_write_owner == .buffer && js_this != .zero) {
                     js.pendingWriteBufferSetCached(js_this, globalObject, _.pending_pinned_write_owner.buffer.buffer.value);
                 }
             } else {
                 raw_response.spillBody(tail);
             }
-            js.onWritableSetCached(js_this, globalObject, if (callback_value.isUndefined()) .js_undefined else callback_value.withAsyncContextIfNeeded(globalObject));
+            if (js_this != .zero) {
+                js.onWritableSetCached(js_this, globalObject, if (callback_value.isUndefined()) .js_undefined else callback_value.withAsyncContextIfNeeded(globalObject));
+            }
             raw_response.onWritable(*NodeHTTPResponse, onDrain, _);
             return jsc.JSValue.jsNumber(-@as(i64, @intCast(@min(bytes.len, std.math.maxInt(i64)))));
         }
         switch (raw_response.write(bytes)) {
             .want_more => |written| {
                 raw_response.clearOnWritable();
-                js.onWritableSetCached(js_this, globalObject, .js_undefined);
+                if (js_this != .zero) {
+                    js.onWritableSetCached(js_this, globalObject, .js_undefined);
+                }
                 return jsc.JSValue.jsNumberFromUint64(written);
             },
             .backpressure => |written| {
                 if (!callback_value.isUndefined()) {
-                    js.onWritableSetCached(js_this, globalObject, callback_value.withAsyncContextIfNeeded(globalObject));
+                    if (js_this != .zero) {
+                        js.onWritableSetCached(js_this, globalObject, callback_value.withAsyncContextIfNeeded(globalObject));
+                    }
                     raw_response.onWritable(*NodeHTTPResponse, onDrain, _);
                 }
                 return jsc.JSValue.jsNumberFromInt64(-@as(i64, @intCast(@min(written, std.math.maxInt(i64)))));

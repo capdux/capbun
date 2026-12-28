@@ -361,6 +361,10 @@ pub fn takeByteStreamError(bs: *webcore.ByteStream, globalThis: *JSGlobalObject)
 pub fn drain(self: *@This()) void {
             _ = log("drain", .{});
             if ((self.status == .piped)) {
+                _ = self.ref();
+                defer {
+                _ = self.deref();
+                }
                 if (self.stream.get(self.globalThis)) |stream_| {
                     _ = &stream_;
                     if ((stream_.ptr == .Bytes)) {
@@ -458,6 +462,10 @@ pub fn finalize(self: *@This()) void {
     }
 
 pub fn onStreamPipe(self: *@This(), stream: webcore.streams.Result, allocator: Allocator) void {
+            _ = self.ref();
+            defer {
+            _ = self.deref();
+            }
             var stream_guard = StreamResultGuard{ .stream = stream, .alloc = allocator };
             _ = &stream_guard;
             var __stream_guard_moved = false; _ = &__stream_guard_moved;

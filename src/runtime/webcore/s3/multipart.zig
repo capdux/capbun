@@ -713,6 +713,7 @@ var slice: []const u8 = response.body.list.items;
             if (((upload.upload_id.len == 0) or has_invalid_upload_id_char)) {
                 if (upload.abort_on_create) {
                     upload.abort_on_create = false;
+                    _ = upload.rejectDroppedPromises();
                     _ = upload.deref();
                     return;
                 }

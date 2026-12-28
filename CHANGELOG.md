@@ -4780,3 +4780,4 @@
 - **W432**: `src/jsc/bindings/webcore/SerializedScriptValue.cpp`, `src/runtime/webcore/ByteStream.{cp,zig}`, `test/stats.db`.
 - **W433**: `src/runtime/webcore/ByteStream.{cp,zig}`, `src/js/builtins/ReadableStreamInternals.ts`, `test/stats.db`, `test/stats.md`.
 - **W434**: `src/aot/compile.cp` + `src/aot/compile.zig`（`ast_lower.lowerSource` 显式错误传播，替代 `catch null`）
+- **W435**: `src/aot/compile.{cp,zig}`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `src/runtime/webcore/ResumableSink.{cp,zig}`, `src/runtime/webcore/s3/multipart.{cp,zig}`, `src/runtime/webcore/s3/client.{cp,zig}`

@@ -283,6 +283,8 @@ pub fn ResumableSink(
         pub fn drain(*_) {
             log("drain", .{});
             if (_.status == .piped) {
+                _.ref();
+                defer _.deref();
                 if (stream_ := _.stream.get(_.globalThis)) {
                     if (stream_.ptr == .Bytes) {
                         const bs = stream_.ptr.Bytes;
@@ -383,6 +385,8 @@ pub fn ResumableSink(
             stream: webcore.streams.Result,
             allocator: Allocator,
         ) {
+            _.ref();
+            defer _.deref();
             const stream_guard = StreamResultGuard{
                 stream: stream,
                 alloc: allocator,
