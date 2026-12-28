@@ -564,7 +564,7 @@ pub fn updateDateHeaderTimerIfNecessary(self: *All, loop: *const uws.Loop, vm: *
 
 pub fn getTimeout(self: *All, spec: *timespec, vm: *VirtualMachine) bool {
             if (comptime Environment.isPosix) {
-                if ((vm.event_loop.immediate_tasks.items.len > 0)) {
+                if (((vm.event_loop.immediate_tasks.items.len > 0) or (vm.event_loop.next_immediate_tasks.items.len > 0))) {
                     spec.* = .{ .nsec = 0, .sec = 0 };
                     return true;
                 }

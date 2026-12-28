@@ -2155,29 +2155,34 @@ pub struct Resolver {
                             @atomicStore(bun.Generation, &cur_entry.generation, r.generation, .release);
                             return false;
                         }
+                        if (cur_entry.has_stat && (cur_entry.stat_dev != @as(u64, @intCast(st.dev)) || cur_entry.stat_ino != @as(u64, @intCast(st.ino)))) {
+                            needs_full_bust = true;
+                        }
                     }
-                    const new_entry_opt = Fs.FileSystem.RealFS.readdir(
-                        rfs,
-                        false,
-                        &cur_entry.data,
-                        cur_entry.dir,
-                        r.generation,
-                        handle.stdDir(),
-                        void,
-                        undefined,
-                    ) catch null;
-                    if (new_entry := new_entry_opt) {
-                        let new_entry_mut = new_entry;
-                        if (st := st_opt) {
-                            new_entry_mut.setStat(st);
+                    if (!needs_full_bust) {
+                        const new_entry_opt = Fs.FileSystem.RealFS.readdir(
+                            rfs,
+                            false,
+                            &cur_entry.data,
+                            cur_entry.dir,
+                            r.generation,
+                            handle.stdDir(),
+                            void,
+                            undefined,
+                        ) catch null;
+                        if (new_entry := new_entry_opt) {
+                            let new_entry_mut = new_entry;
+                            if (st := st_opt) {
+                                new_entry_mut.setStat(st);
+                            }
+                            const updated = Fs.FileSystem.DirEntry.replaceOrUpdate(cur_entry, &new_entry_mut, bun.default_allocator);
+                            if (updated != cur_entry) {
+                                @atomicStore(*Fs.FileSystem.DirEntry, &entry.entries, updated, .release);
+                                refreshed = true;
+                            }
+                        } else {
+                            needs_full_bust = true;
                         }
-                        const updated = Fs.FileSystem.DirEntry.replaceOrUpdate(cur_entry, &new_entry_mut, bun.default_allocator);
-                        if (updated != cur_entry) {
-                            @atomicStore(*Fs.FileSystem.DirEntry, &entry.entries, updated, .release);
-                            refreshed = true;
-                        }
-                    } else {
-                        needs_full_bust = true;
                     }
                 } else {
                     needs_full_bust = true;

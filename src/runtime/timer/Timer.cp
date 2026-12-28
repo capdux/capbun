@@ -371,7 +371,7 @@ export class All {
 
     pub fn getTimeout(_: *All, spec: *timespec, vm: *VirtualMachine): bool {
         if (comptime Environment.isPosix) {
-            if (vm.event_loop.immediate_tasks.items.len > 0) {
+            if (vm.event_loop.immediate_tasks.items.len > 0 || vm.event_loop.next_immediate_tasks.items.len > 0) {
                 spec.* = .{ .nsec = 0, .sec = 0 };
                 return true;
             }

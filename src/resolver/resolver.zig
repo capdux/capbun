@@ -1625,7 +1625,7 @@ return .not_found;
                         }
                         result.path_pair.primary.namespace = "node";
                         result.path_pair.primary.text = import_path_without_node_prefix;
-                        (if (@typeInfo(@TypeOf(result.path_pair.primary)) == .@"enum" or @typeInfo(@TypeOf(result.path_pair.primary)) == .@"union") @tagName(result.path_pair.primary) else if (@typeInfo(@TypeOf(result.path_pair.primary)) == .pointer and @typeInfo(@TypeOf(result.path_pair.primary)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(result.path_pair.primary)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(result.path_pair.primary)).pointer.child) == .@"union")) @tagName(result.path_pair.primary.*) else result.path_pair.primary.name) = Fs.PathName.init(import_path_without_node_prefix);
+                        result.path_pair.primary.name = Fs.PathName.init(import_path_without_node_prefix);
                         result.module_type = .cjs;
                         result.path_pair.primary.is_disabled = true;
                         result.flags.is_from_node_modules = true;
@@ -1635,7 +1635,7 @@ return .not_found;
                     if (is_fs) {
                         result.path_pair.primary.namespace = "node";
                         result.path_pair.primary.text = import_path_without_node_prefix;
-                        (if (@typeInfo(@TypeOf(result.path_pair.primary)) == .@"enum" or @typeInfo(@TypeOf(result.path_pair.primary)) == .@"union") @tagName(result.path_pair.primary) else if (@typeInfo(@TypeOf(result.path_pair.primary)) == .pointer and @typeInfo(@TypeOf(result.path_pair.primary)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(result.path_pair.primary)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(result.path_pair.primary)).pointer.child) == .@"union")) @tagName(result.path_pair.primary.*) else result.path_pair.primary.name) = Fs.PathName.init(import_path_without_node_prefix);
+                        result.path_pair.primary.name = Fs.PathName.init(import_path_without_node_prefix);
                         result.module_type = .cjs;
                         result.path_pair.primary.is_disabled = true;
                         result.flags.is_from_node_modules = true;
@@ -1995,23 +1995,28 @@ pub fn refreshDirEntries(r: *ThisResolver, path: []const u8) bool {
                                 _ = @atomicStore(bun.Generation, (&cur_entry.generation), r.generation, .release);
                                 return false;
                             }
+                            if ((cur_entry.has_stat and ((cur_entry.stat_dev != @as(u64, @intCast(st.dev))) or (cur_entry.stat_ino != @as(u64, @intCast(st.ino)))))) {
+                                needs_full_bust = true;
+                            }
                         }
-                        const new_entry_opt = ((Fs.FileSystem.RealFS.readdir(rfs, false, (&cur_entry.data), cur_entry.dir, r.generation, handle.stdDir(), void, undefined)) catch null);
-                        if (new_entry_opt) |new_entry| {
-                            _ = &new_entry;
-                            var new_entry_mut = new_entry;
-                            _ = &new_entry_mut;
-                            if (st_opt) |st| {
-                                _ = &st;
-                                _ = new_entry_mut.setStat(st);
+                        if ((!needs_full_bust)) {
+                            const new_entry_opt = ((Fs.FileSystem.RealFS.readdir(rfs, false, (&cur_entry.data), cur_entry.dir, r.generation, handle.stdDir(), void, undefined)) catch null);
+                            if (new_entry_opt) |new_entry| {
+                                _ = &new_entry;
+                                var new_entry_mut = new_entry;
+                                _ = &new_entry_mut;
+                                if (st_opt) |st| {
+                                    _ = &st;
+                                    _ = new_entry_mut.setStat(st);
+                                }
+                                const updated = Fs.FileSystem.DirEntry.replaceOrUpdate(cur_entry, (&new_entry_mut), bun.default_allocator);
+                                if ((updated != cur_entry)) {
+                                    _ = @atomicStore(*Fs.FileSystem.DirEntry, (&entry.entries), updated, .release);
+                                    refreshed = true;
+                                }
+                            } else {
+                                needs_full_bust = true;
                             }
-                            const updated = Fs.FileSystem.DirEntry.replaceOrUpdate(cur_entry, (&new_entry_mut), bun.default_allocator);
-                            if ((updated != cur_entry)) {
-                                _ = @atomicStore(*Fs.FileSystem.DirEntry, (&entry.entries), updated, .release);
-                                refreshed = true;
-                            }
-                        } else {
-                            needs_full_bust = true;
                         }
                     } else {
                         needs_full_bust = true;
@@ -2558,7 +2563,7 @@ if (((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(depen
                         const joined = ResolvePath.joinAbsStringBuf(base_dir, bufs(.path_in_global_disk_cache), (&join_parts), .auto);
                         const new_lit = bun.handleOom(std.fmt.allocPrint(r.allocator, "file:{s}", .{ joined }));
                         dependency_version.literal = Semver.String.init(new_lit, new_lit);
-                        (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).tarball.uri.local = Semver.String.init(new_lit, new_lit["file:".len..]);
+                        dependency_version.value.tarball.uri.local = Semver.String.init(new_lit, new_lit["file:".len..]);
                         string_buf = new_lit;
                     }
                 }
@@ -2623,10 +2628,10 @@ if (((!global_cache.canInstall()) or tried_extract)) {
                         if ((st == .extract)) {
                             switch (resolution.tag) {
 .npm => {
-if (manager.enqueuePackageForDownload((if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name), dep_id, resolved_package_id, (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, manager.lockfile.str((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.url)), .{ .root_request_id = 0 }, name_and_version_hash)) |_| {} else |enqueue_download_err| { _ = &enqueue_download_err; return .{ .failure = enqueue_download_err }; }
+if (manager.enqueuePackageForDownload((if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name), dep_id, resolved_package_id, (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, manager.lockfile.str((&resolution.value.npm.url)), .{ .root_request_id = 0 }, name_and_version_hash)) |_| {} else |enqueue_download_err| { _ = &enqueue_download_err; return .{ .failure = enqueue_download_err }; }
 },
 .remote_tarball => {
-if (manager.enqueueTarballForDownload(dep_id, resolved_package_id, manager.lockfile.str((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).remote_tarball)), .{ .root_request_id = 0 }, name_and_version_hash)) |_| {} else |enqueue_download_err| { _ = &enqueue_download_err; return .{ .failure = enqueue_download_err }; }
+if (manager.enqueueTarballForDownload(dep_id, resolved_package_id, manager.lockfile.str((&resolution.value.remote_tarball)), .{ .root_request_id = 0 }, name_and_version_hash)) |_| {} else |enqueue_download_err| { _ = &enqueue_download_err; return .{ .failure = enqueue_download_err }; }
 },
 .local_tarball => {
 _ = manager.enqueueTarballForReading(dep_id, resolved_package_id, (if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name), (&resolution), .{ .root_request_id = 0 });
@@ -2647,7 +2652,7 @@ if ((!global_cache.canInstall())) {
                         }
                         const dep_id = (blk_catch_48: { break :blk_catch_48 ((manager.lockfile.buffers.legacyPackageToDependencyID(null, resolved_package_id)) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 0; }); });
                         _ = manager.enqueuePatchTaskPre(Install.PatchTask.newCalcPatchHash(manager, name_and_version_hash.?, .{ .pkg_id = resolved_package_id, .dependency_id = dep_id, .url = bun.handleOom((blk_u_14: {
-                        break :blk_u_14 manager.allocator.dupe(u8, manager.lockfile.str((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.url)));
+                        break :blk_u_14 manager.allocator.dupe(u8, manager.lockfile.str((&resolution.value.npm.url)));
 
 })) }));
                         _ = manager.scheduleTasks();
