@@ -6861,10 +6861,10 @@ JSValue SerializedScriptValue::deserialize(JSGlobalObject& lexicalGlobalObject, 
                                                            std::min(propCount, JSFinalObject::maxInlineCapacity));
                                                        for (unsigned j = 0; j < propCount; j++) {
                                                            const auto& prop = obj.properties[j];
-                                                           JSC::Identifier id = JSC::Identifier::fromString(vm, prop.propertyName);
+                                                           JSC::Identifier id = JSC::Identifier::fromString(vm, prop.propertyName.isolatedCopy());
                                                            JSValue propVal = std::visit(WTF::makeVisitor(
                                                                                             [](JSValue v) -> JSValue { return v; },
-                                                                                            [&](const String& s) -> JSValue { return jsString(vm, s); }),
+                                                                                            [&](const String& s) -> JSValue { return jsString(vm, s.isolatedCopy()); }),
                                                                prop.value);
                                                            newObj->putDirect(vm, id, propVal);
                                                        }
@@ -6874,7 +6874,7 @@ JSValue SerializedScriptValue::deserialize(JSGlobalObject& lexicalGlobalObject, 
                                                            cachedStructure = newObj->structure();
                                                            cachedIdentifiers.reserveInitialCapacity(propCount);
                                                            for (const auto& prop : obj.properties)
-                                                               cachedIdentifiers.append(JSC::Identifier::fromString(vm, prop.propertyName));
+                                                               cachedIdentifiers.append(JSC::Identifier::fromString(vm, prop.propertyName.isolatedCopy()));
                                                        }
                                                    }
 

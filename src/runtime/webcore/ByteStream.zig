@@ -334,7 +334,7 @@ pub fn onData(self: *ByteStream, stream: streams.Result, allocator: std.mem.Allo
             _ = assert((to_copy.ptr != chunk.ptr));
             _ = @memcpy(to_copy, chunk[0..to_copy.len]);
             self.pending_buffer = empty_u8_slice[0..0];
-            const is_really_done = (self.has_received_last_chunk and (to_copy.len <= pending_buffer_len));
+            const is_really_done = (self.has_received_last_chunk and (chunk.len <= pending_buffer_len));
             if (is_really_done) {
                 self.done = true;
                 if ((to_copy.len == 0)) {
@@ -456,9 +456,9 @@ pub fn onPull(self: *ByteStream, buffer: []u8, view: JSValue) streams.Result {
         if ((self.buffer.items.len > 0)) {
             _ = assert((self.value() == JSValue.zero));
             const to_write = @min((self.buffer.items.len - self.offset), buffer.len);
-            const remaining_in_buffer = self.buffer.items[self.offset..][0..to_write];
+            const drained_all = ((self.offset + to_write) == self.buffer.items.len);
             _ = @memcpy(buffer[0..to_write], self.buffer.items[self.offset..][0..to_write]);
-            if (((self.offset + to_write) == self.buffer.items.len)) {
+            if (drained_all) {
                 self.offset = 0;
                 self.buffer.items.len = 0;
                 _ = self.signalDrained();
@@ -468,7 +468,7 @@ pub fn onPull(self: *ByteStream, buffer: []u8, view: JSValue) streams.Result {
                     _ = self.signalDrained();
                 }
             }
-            if (((self.has_received_last_chunk and (remaining_in_buffer.len == 0)) and (self.pending_err == null))) {
+            if (((self.has_received_last_chunk and drained_all) and (self.pending_err == null))) {
                 _ = self.buffer.clearAndFree();
                 self.done = true;
                 return .{ .into_array_and_done = .{ .value = view, .len = @as(Blob.SizeType, @truncate(to_write)) } };
@@ -576,8 +576,15 @@ pub fn deinit(self: *ByteStream) void {
 
 pub fn drain(self: *ByteStream) ByteList {
         if ((self.buffer.items.len > 0)) {
+            if ((self.offset > 0)) {
+                const rem = (self.buffer.items.len -| self.offset);
+                if ((rem > 0)) {
+                    _ = std.mem.copyForwards(u8, self.buffer.items[0..rem], self.buffer.items[self.offset..self.buffer.items.len]);
+                }
+                self.buffer.items.len = rem;
+                self.offset = 0;
+            }
             const drained = ByteList.moveFromList((&self.buffer));
-            self.offset = 0;
             _ = self.signalDrained();
             return drained;
         }

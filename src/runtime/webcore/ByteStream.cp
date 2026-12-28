@@ -256,7 +256,7 @@ pub struct TestingAPIs {
             @memcpy(to_copy, chunk[0..to_copy.len]);
             _.pending_buffer = empty_u8_slice[0..0];
 
-            const is_really_done = _.has_received_last_chunk && to_copy.len <= pending_buffer_len;
+            const is_really_done = _.has_received_last_chunk && chunk.len <= pending_buffer_len;
 
             if (is_really_done) {
                 _.done = true;
@@ -392,11 +392,11 @@ pub struct TestingAPIs {
                 _.buffer.items.len - _.offset,
                 buffer.len,
             );
-            const remaining_in_buffer = _.buffer.items[_.offset..][0..to_write];
+            const drained_all = _.offset + to_write == _.buffer.items.len;
 
             @memcpy(buffer[0..to_write], _.buffer.items[_.offset..][0..to_write]);
 
-            if (_.offset + to_write == _.buffer.items.len) {
+            if (drained_all) {
                 _.offset = 0;
                 _.buffer.items.len = 0;
                 _.signalDrained();
@@ -407,7 +407,7 @@ pub struct TestingAPIs {
                 }
             }
 
-            if (_.has_received_last_chunk && remaining_in_buffer.len == 0 && _.pending_err == null) {
+            if (_.has_received_last_chunk && drained_all && _.pending_err == null) {
                 _.buffer.clearAndFree();
                 _.done = true;
 
@@ -533,8 +533,15 @@ pub struct TestingAPIs {
 
     pub fn drain(*_): ByteList {
         if (_.buffer.items.len > 0) {
+            if (_.offset > 0) {
+                const rem = _.buffer.items.len -| _.offset;
+                if (rem > 0) {
+                    std.mem.copyForwards(u8, _.buffer.items[0..rem], _.buffer.items[_.offset.._.buffer.items.len]);
+                }
+                _.buffer.items.len = rem;
+                _.offset = 0;
+            }
             const drained = ByteList.moveFromList(&_.buffer);
-            _.offset = 0;
             _.signalDrained();
             return drained;
         }
