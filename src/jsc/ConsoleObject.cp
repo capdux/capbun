@@ -2539,6 +2539,11 @@ pub struct Formatter {
         colors: bool,
     ): JSValue;
 
+    static extern fn WebCore__FetchHeaders__toJSON(
+        global: *jsc.JSGlobalObject,
+        value: JSValue,
+    ): JSValue;
+
     pub fn printAs(
         *_,
         comptime Format: ConsoleObject.Formatter.Tag,
@@ -3117,21 +3122,24 @@ pub struct Formatter {
                     archive.writeFormat(ConsoleObject.Formatter, _, writer_, enable_ansi_colors) catch {};
                     return;
                 } else if (value.@"as"(bun.webcore.FetchHeaders) != null) {
-                    if (toJSONFunction := value.get(_.globalThis, "toJSON")?) {
-                        _.addForNewLine("Headers ".len);
-                        writer.writeAll(comptime Output.prettyFmt("<r>Headers ", enable_ansi_colors));
-                        const _qk_g = RestoreQuoteKeysGuard{ fmt: _, prev: _.quote_keys };
-                        _.quote_keys = true;
-
-                        return _.printAs(
-                            .Object,
-                            Writer,
-                            writer_,
-                            toJSONFunction.call(_.globalThis, value, [])?,
-                            .Object,
-                            enable_ansi_colors,
-                        )?;
+                    const internal_props = WebCore__FetchHeaders__toJSON(_.globalThis, value);
+                    if (_.globalThis.hasException()) {
+                        _.globalThis.clearException();
+                        return _.printAs(.Undefined, Writer, writer_, .js_undefined, .Cell, enable_ansi_colors)?;
                     }
+                    _.addForNewLine("Headers ".len);
+                    writer.writeAll(comptime Output.prettyFmt("<r>Headers ", enable_ansi_colors));
+                    const _qk_g = RestoreQuoteKeysGuard{ fmt: _, prev: _.quote_keys };
+                    _.quote_keys = true;
+
+                    return _.printAs(
+                        .Object,
+                        Writer,
+                        writer_,
+                        internal_props,
+                        .Object,
+                        enable_ansi_colors,
+                    )?;
                 } else if (value.@"as"(jsc.DOMFormData) != null) {
                     if (toJSONFunction := value.get(_.globalThis, "toJSON")?) {
                         const _qk_g = RestoreQuoteKeysGuard{ fmt: _, prev: _.quote_keys };

@@ -1622,6 +1622,8 @@ pub fn getObjectName(globalThis: *jsc.JSGlobalObject, value: JSValue) bun.JSErro
 
 pub extern "c" fn JSC__JSValue__callCustomInspectFunction(global: *jsc.JSGlobalObject, function: JSValue, this_val: JSValue, depth: u32, max_depth: u32, colors: bool) callconv(.c) JSValue;
 
+pub extern "c" fn WebCore__FetchHeaders__toJSON(global: *jsc.JSGlobalObject, value: JSValue) callconv(.c) JSValue;
+
 pub fn printAs(self: *Formatter, comptime Format: ConsoleObject.Formatter.Tag, comptime Writer: type, writer_: Writer, value: JSValue, jsType: JSValue.JSType, comptime enable_ansi_colors: bool) bun.JSError!void {
             if (self.failed) {
                 return;
@@ -2159,17 +2161,19 @@ if (value.@"as"(jsc.WebCore.Response)) |response| {
                                     return;
                                 } else {
                                     if ((value.@"as"(bun.webcore.FetchHeaders) != null)) {
-                                        if (try value.get(self.globalThis, "toJSON")) |toJSONFunction| {
-                                            _ = &toJSONFunction;
-                                            _ = self.addForNewLine("Headers ".len);
-                                            _ = writer.writeAll((comptime Output.prettyFmt("<r>Headers ", enable_ansi_colors)));
-                                            var _qk_g = RestoreQuoteKeysGuard{ .fmt = self, .prev = self.quote_keys };
-                                            _ = &_qk_g;
-                                            var ___qk_g_moved = false; _ = &___qk_g_moved;
-                                            defer if (!___qk_g_moved) { ___qk_g_moved = true; const __T = @TypeOf(_qk_g); if (@typeInfo(__T) == .optional) { if (_qk_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _qk_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _qk_g; _drop_val.__cp_deinit(); } };
-                                            self.quote_keys = true;
-                                            return try self.printAs(.Object, Writer, writer_, try toJSONFunction.call(self.globalThis, value, &.{}), .Object, enable_ansi_colors);
+                                        const internal_props = Formatter.WebCore__FetchHeaders__toJSON(self.globalThis, value);
+                                        if (self.globalThis.hasException()) {
+                                            _ = self.globalThis.clearException();
+                                            return try self.printAs(.Undefined, Writer, writer_, .js_undefined, .Cell, enable_ansi_colors);
                                         }
+                                        _ = self.addForNewLine("Headers ".len);
+                                        _ = writer.writeAll((comptime Output.prettyFmt("<r>Headers ", enable_ansi_colors)));
+                                        var _qk_g = RestoreQuoteKeysGuard{ .fmt = self, .prev = self.quote_keys };
+                                        _ = &_qk_g;
+                                        var ___qk_g_moved = false; _ = &___qk_g_moved;
+                                        defer if (!___qk_g_moved) { ___qk_g_moved = true; const __T = @TypeOf(_qk_g); if (@typeInfo(__T) == .optional) { if (_qk_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _qk_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _qk_g; _drop_val.__cp_deinit(); } };
+                                        self.quote_keys = true;
+                                        return try self.printAs(.Object, Writer, writer_, internal_props, .Object, enable_ansi_colors);
                                     } else {
                                         if ((value.@"as"(jsc.DOMFormData) != null)) {
                                             if (try value.get(self.globalThis, "toJSON")) |toJSONFunction| {

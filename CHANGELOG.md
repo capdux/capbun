@@ -4493,3 +4493,6 @@
 ### Wave 226
 - `src/runtime/server/server.{cp,zig}`: `onFetch` 补传第 2 参数 `server`（`js_value`）。
 - `test/stats.db`: `bun-build-api-dts.test.ts` → `FROZEN_UNIMPLEMENTED`；`fetch/headers.test.ts` → `FAIL 149/19`。
+
+### Wave 227
+- `src/jsc/bindings/webcore/JSFetchHeaders.cpp`, `src/jsc/ConsoleObject.{cp,zig}`: 新增原生 `WebCore__FetchHeaders__toJSON` 并绕过 JS `value.get("toJSON")`（`fetch/headers.test.ts` → **151/17**）。

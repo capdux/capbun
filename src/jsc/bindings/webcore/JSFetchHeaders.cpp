@@ -853,3 +853,11 @@ FetchHeaders* JSFetchHeaders::toWrapped(JSC::VM& vm, JSC::JSValue value)
     return nullptr;
 }
 }
+
+extern "C" JSC::EncodedJSValue WebCore__FetchHeaders__toJSON(JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue encodedValue)
+{
+    auto* jsFetchHeaders = dynamicDowncast<WebCore::JSFetchHeaders>(JSC::JSValue::decode(encodedValue));
+    if (!jsFetchHeaders)
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    return JSC::JSValue::encode(WebCore::getInternalProperties(globalObject->vm(), globalObject, jsFetchHeaders));
+}

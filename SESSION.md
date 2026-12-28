@@ -3335,3 +3335,7 @@
 - 编译 `task-3024`（`1.5.0-debug`, `rc=0`, 1m10s），验收 `task-3028`：
   - `src/runtime/server/server.{cp,zig}`: `onFetch` 传入 `[request.toJS(...), js_value]`，修复 `server.fetch()` 内 `server` 为 `undefined` 的 Bug（`fetch/headers.test.ts` **`149/19`**，2203 expect calls）。
   - `test/bundler/bun-build-api-dts.test.ts`: 依赖未实现 `Bun.build({ dts: true })` / `Bun__Decl__*`，归类 `FROZEN_UNIMPLEMENTED`。
+
+### Wave 227（2026-12-28）：`fetch/headers.test.ts` `149/19` → **`151/17`**（原生 `WebCore__FetchHeaders__toJSON`）
+- 增量编译 `task-3050`（`1.5.0-debug`, `rc=0`, 29s），验收 `task-3054`：
+  - **`test/js/web/fetch/headers.test.ts`**: `149/19` → **`151/17`**（`inspecting a Request/Response` 两条均通过，共 2,207 expect calls）。
