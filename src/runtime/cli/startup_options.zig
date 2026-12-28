@@ -1284,6 +1284,12 @@ pub fn rejectUnusableArguments() void {
                             _ = Bun__StartupOpts__disallowCodeGenFromStrings(cp_cast_int(u8, @intFromEnum(CodeGenerationFromStrings.Strict)));
                         }
                         break;
+                    } else {
+                        if (bytesEq(ws, "--disallow-code-generation-from-strings")) {
+                            {
+                                _ = Bun__StartupOpts__disallowCodeGenFromStrings(1);
+                            }
+                        }
                     }
                 }
             }

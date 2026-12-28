@@ -848,6 +848,8 @@ pub fn rejectUnusableArguments() {
                 if (bytesEq(ws, "--disallow-code-generation-from-strings=strict")) {
                     unsafe { Bun__StartupOpts__disallowCodeGenFromStrings(u8(CodeGenerationFromStrings.Strict)); }
                     break;
+                } else if (bytesEq(ws, "--disallow-code-generation-from-strings")) {
+                    unsafe { Bun__StartupOpts__disallowCodeGenFromStrings(1); }
                 }
             }
         }

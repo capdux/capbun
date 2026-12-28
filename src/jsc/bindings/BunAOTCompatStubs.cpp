@@ -6,6 +6,7 @@
 #include <JavaScriptCore/AOTBuiltinTable.h>
 #include <JavaScriptCore/AOTBuiltinTableBindings.h>
 #include <JavaScriptCore/AOTWireEnums.h>
+#include <atomic>
 #include <cstring>
 #include "ConsoleObject.h"
 #include "ZigGlobalObject.h"
@@ -300,40 +301,71 @@ extern "C" bool Bun__isESModuleByExtensionOrPackageType(
 // ============================================================================
 
 #if !defined(BUN_DISALLOW_CODE_GENERATION_FROM_STRINGS)
-// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3658
+namespace {
+std::atomic<uint8_t> g_codeGenLevel { 0 }; // 0=Allowed, 1=DisallowedLikeNode, 2=Strict
+std::atomic<bool> g_codeGenByFlags { false };
+std::atomic<bool> g_codeGenByTrimming { false };
+std::atomic<bool> g_codeGenByCompiledProgram { false };
+static void raiseCodeGenLevel(uint8_t lvl)
+{
+    uint8_t cur = g_codeGenLevel.load(std::memory_order_relaxed);
+    while (lvl > cur && !g_codeGenLevel.compare_exchange_weak(cur, lvl)) {}
+}
+}
+
+extern "C" void Bun__StartupOpts__disallowCodeGenFromStrings(uint8_t lvl)
+{
+    if (lvl > 0) {
+        g_codeGenByFlags.store(true, std::memory_order_relaxed);
+        raiseCodeGenLevel(lvl);
+    }
+}
+
+extern "C" void Bun__StartupOpts__disallowCodeGenForRemovedInterpreter()
+{
+    g_codeGenByTrimming.store(true, std::memory_order_relaxed);
+    raiseCodeGenLevel(static_cast<uint8_t>(Bun::CodeGenerationFromStrings::Strict));
+}
+
+extern "C" void Bun__StartupOpts__disallowCodeGenForCompiledProgram()
+{
+    g_codeGenByCompiledProgram.store(true, std::memory_order_relaxed);
+    raiseCodeGenLevel(static_cast<uint8_t>(Bun::CodeGenerationFromStrings::Strict));
+}
+
+extern "C" uint8_t Bun__StartupOpts__codeGenByFlags()
+{
+    return g_codeGenByFlags.load(std::memory_order_relaxed) ? g_codeGenLevel.load(std::memory_order_relaxed) : 0;
+}
+
 extern "C" uint8_t Bun__codeGenerationFromStrings()
 {
-    return static_cast<uint8_t>(Bun::CodeGenerationFromStrings::Allowed);
+    return g_codeGenLevel.load(std::memory_order_relaxed);
 }
 
-// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3664
 extern "C" bool Bun__isCodeGenerationDisallowedByFlags()
 {
-    return false;
+    return g_codeGenByFlags.load(std::memory_order_relaxed);
 }
 
-// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3671
 extern "C" bool Bun__isCodeGenerationDisallowedByTrimming()
 {
-    return false;
+    return g_codeGenByTrimming.load(std::memory_order_relaxed);
 }
 
-// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3679
 extern "C" bool Bun__isCodeGenerationDisallowedByCompiledProgram()
 {
-    return false;
+    return g_codeGenByCompiledProgram.load(std::memory_order_relaxed);
 }
 
-// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3693
 extern "C" bool Bun__isCodeGenerationFromStringsStrictByFlags()
 {
-    return false;
+    return g_codeGenByFlags.load(std::memory_order_relaxed) && g_codeGenLevel.load(std::memory_order_relaxed) == static_cast<uint8_t>(Bun::CodeGenerationFromStrings::Strict);
 }
 
-// Real origin: bun-ref/src/jsc/VirtualMachine.rs:3687
 extern "C" bool Bun__isCodeGenerationStrictOnlyBesideCompiledProgram()
 {
-    return false;
+    return g_codeGenByCompiledProgram.load(std::memory_order_relaxed) && !g_codeGenByFlags.load(std::memory_order_relaxed);
 }
 #endif
 

@@ -4763,3 +4763,4 @@
 - **W413**: `src/cli/test/parallel/runner.{cp,zig}`, `test/stats.db`.
 - **W414**: `src/jsc/bindings/ZigGlobalObject.cpp`, `test/stats.db`.
 - **W415–417**: `src/aot/compile.{cp,zig}`, `src/bundler/LinkerContext.{cp,zig}`, `src/bundler/linker_context/inlineNamespacePropertyAccesses.{cp,zig}`, `src/js_printer/js_printer.{cp,zig}`, `src/jsc/bindings/BunAOTRuntime.cpp`, `GEMINI.md`, `test/stats.db`.
+- **W418**: `src/jsc/bindings/{BunAOTCompatStubs,ZigGlobalObject}.cpp`, `src/runtime/cli/startup_options.{cp,zig}`, `test/stats.db`.

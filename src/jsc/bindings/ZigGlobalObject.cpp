@@ -80,6 +80,7 @@
 #include "FormatStackTraceForJS.h"
 #include "JSCommonJSModule.h"
 #include "JSCommonJSExtensions.h"
+#include "CodeGenerationFromStrings.h"
 #include "ConsoleObject.h"
 #include "DOMWrapperWorld-class.h"
 #include "ErrorStackTrace.h"
@@ -2117,6 +2118,8 @@ private:
 void GlobalObject::finishCreation(VM& vm)
 {
     Base::finishCreation(vm);
+    if (Bun::codeGenerationFromStrings() != Bun::CodeGenerationFromStrings::Allowed)
+        setEvalEnabled(false, Bun::codeGenerationFromStringsDisallowedMessage());
     ASSERT(inherits(info()));
 
     m_commonStrings.initialize();
