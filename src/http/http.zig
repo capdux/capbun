@@ -1754,13 +1754,13 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
             to_read = self.state.response_message_buffer.list.items;
             needs_move = false;
         }
+        const MAX_RESPONSE_HEADER_BUFFER: usize = (1024 * 1024);
         while (true) {
             var amount_read: usize = 0;
             _ = &amount_read;
             self.state.pending_response = picohttp.Response{  };
             const response = (blk_catch_15: { break :blk_catch_15 ((picohttp.Response.parseParts(to_read, (&shared_response_headers_buf), (&amount_read))) catch |e| { _ = &e; if ((e == error.ShortRead)) {
-                const MAX_RESPONSE_HEADER_BUFFER: usize = (1024 * 1024);
-                if ((to_read.len > MAX_RESPONSE_HEADER_BUFFER)) {
+                if ((to_read.len >= MAX_RESPONSE_HEADER_BUFFER)) {
                     _ = self.closeAndFail(error.ResponseHeadersTooLarge, is_ssl, socket);
                     return;
                 }
@@ -1769,6 +1769,10 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
                 _ = self.closeAndFail(e, is_ssl, socket);
             }
             return; }); });
+            if ((@as(usize, @intCast(response.bytes_read)) > MAX_RESPONSE_HEADER_BUFFER)) {
+                _ = self.closeAndFail(error.ResponseHeadersTooLarge, is_ssl, socket);
+                return;
+            }
             self.state.pending_response = response;
             to_read = to_read[@min(@as(usize, @intCast(response.bytes_read)), to_read.len)..];
             if ((response.status_code == 101)) {

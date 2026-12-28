@@ -348,6 +348,10 @@ pub fn caStoreFlag() ?[:0]const u8 {
         return null;
 }
 
+pub fn setCaStoreIndex(idx: u8) void {
+        _ = passed_ca_store_flag.store(idx, .monotonic);
+}
+
 pub fn setCaStoreFromFlags(has_flag: *const fn ([]const u8) bool) void {
         var count: usize = 0;
         _ = &count;

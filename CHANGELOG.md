@@ -4707,3 +4707,4 @@
 - **Wave 310–312 (2026-12-28)**: `src/cli/filter_run.{cp,zig}`, `src/cli/filter_arg.{cp,zig}`, `src/install/lockfile/Package/WorkspaceMap.{cp,zig}`, `src/install/PackageManager/workspace_selection.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`, `src/runtime/server/server.{cp,zig}`, `src/glob/matcher.{cp,zig}`, `src/runtime/webcore/Request.{cp,zig}`.
 - **Wave 313–316 (2026-12-28)**: `src/runtime/webcore/ByteBlobLoader.{cp,zig}`, `src/jsc/bindings/webcore/ReadableStream.cpp`, `src/jsc/web_worker.{cp,zig}`, `src/glob/GlobWalker.{cp,zig}`, `src/cli/filter_run.{cp,zig}`, `src/cli/multi_run.{cp,zig}`.
 - **Wave 317–318 (2026-12-28)**: `src/runtime/webcore/ByteBlobLoader.{cp,zig}`, `src/js/node/net.ts`, `src/http/http.{cp,zig}`.
+- **Wave 319–321 (2026-12-28)**: `src/http/http.{cp,zig}`, `src/bun_core/Global.{cp,zig}`, `src/cli/Arguments.{cp,zig}`, `src/install/PackageManager/CommandLineArguments.{cp,zig}`, `src/js/node/tls.ts`.

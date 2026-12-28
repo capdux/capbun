@@ -206,7 +206,9 @@ pub fn printHelp(subcommand: Subcommand) void {
         switch (subcommand) {
 Subcommand.install => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun install<r> <cyan>[flags]<r> <blue>\\<name\\><r><d>@\\<version\\><r>\n<b>Alias<r>: <b><green>bun i<r>\n\n  Install the dependencies listed in package.json.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Install the dependencies for the current project<r>\n  <b><green>bun install<r>\n\n  <d>Skip devDependencies<r>\n  <b><green>bun install<r> <cyan>--production<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/install<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(install_params);
         _ = Output.pretty(outro_text, .{});
@@ -214,7 +216,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun install<r> <cyan>[f
 },
 Subcommand.update => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun update<r> <cyan>[flags]<r> <blue>\\<name\\><r><d>@\\<version\\><r>\n\n  Update dependencies to their most recent versions within the version range in package.json.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Update all dependencies:<r>\n  <b><green>bun update<r>\n\n  <d>Update all dependencies to latest:<r>\n  <b><green>bun update<r> <cyan>--latest<r>\n\n  <d>Interactive update (select packages to update):<r>\n  <b><green>bun update<r> <cyan>-i<r>\n\n  <d>Update specific packages:<r>\n  <b><green>bun update<r> <blue>zod jquery@3<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/update<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(update_params);
         _ = Output.pretty(outro_text, .{});
@@ -222,7 +226,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun update<r> <cyan>[fl
 },
 Subcommand.patch => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun patch<r> <cyan>[flags or options]<r> <blue>\\<package\\><r><d>@\\<version\\><r>\n\n  Prepare a package for patching, or generate and save a patch.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Prepare jquery for patching<r>\n  <b><green>bun patch jquery<r>\n\n  <d>Generate a patch file for changes made to jquery<r>\n  <b><green>bun patch --commit 'node_modules/jquery'<r>\n\n  <d>Generate a patch file in a custom directory for changes made to jquery<r>\n  <b><green>bun patch --patches-dir 'my-patches' 'node_modules/jquery'<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/install/patch<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(patch_params);
         _ = Output.pretty(outro_text, .{});
@@ -230,7 +236,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun patch<r> <cyan>[fla
 },
 Subcommand.@"patch-commit" => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun patch-commit<r> <cyan>[flags or options]<r> <blue>\\<directory\\><r>\n\n  Generate a patch out of a directory and save it. This is equivalent to <b><green>bun patch --commit<r>.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Generate a patch in the default \"./patches\" directory for changes in \"./node_modules/jquery\"<r>\n  <b><green>bun patch-commit 'node_modules/jquery'<r>\n\n  <d>Generate a patch in a custom directory (\"./my-patches\")<r>\n  <b><green>bun patch-commit --patches-dir 'my-patches' 'node_modules/jquery'<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/install/patch<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(patch_params);
         _ = Output.pretty(outro_text, .{});
@@ -241,7 +249,9 @@ _ = PackageManagerCommand.printHelp();
 },
 Subcommand.add => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun add<r> <cyan>[flags]<r> <blue>\\<package\\><r><d>\\<@version\\><r>\n<b>Alias<r>: <b><green>bun a<r>\n\n  Add a new dependency to package.json and install it.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Add a dependency from the npm registry<r>\n  <b><green>bun add<r> <blue>zod<r>\n  <b><green>bun add<r> <blue>zod@next<r>\n  <b><green>bun add<r> <blue>zod@3.0.0<r>\n\n  <d>Add a dev, optional, or peer dependency <r>\n  <b><green>bun add<r> <cyan>-d<r> <blue>typescript<r>\n  <b><green>bun add<r> <cyan>--optional<r> <blue>lodash<r>\n  <b><green>bun add<r> <cyan>--peer<r> <blue>esbuild<r>\n\n  <d>Add a dependency to a specific workspace in a monorepo<r>\n  <b><green>bun add<r> <blue>zod<r> <cyan>--filter<r> <blue>api<r>\n\n  <d>Add to the workspace catalog instead of pinning a version<r>\n  <b><green>bun add<r> <cyan>--catalog<r> <blue>react<r>\n  <b><green>bun add<r> <cyan>--catalog=testing<r> <blue>vitest<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/add<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(add_params);
         _ = Output.pretty(outro_text, .{});
@@ -249,7 +259,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun add<r> <cyan>[flags
 },
 Subcommand.remove => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun remove<r> <cyan>[flags]<r> <blue>[\\<packages\\>]<r>\n<b>Alias<r>: <b><green>bun r<r>\n\n  Remove a package from package.json and uninstall from node_modules.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Remove a dependency<r>\n  <b><green>bun remove<r> <blue>ts-node<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/remove<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(remove_params);
         _ = Output.pretty(outro_text, .{});
@@ -257,7 +269,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun remove<r> <cyan>[fl
 },
 Subcommand.link => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun link<r> <cyan>[flags]<r> <blue>[\\<packages\\>]<r>\n\n  Register a local directory as a \"linkable\" package, or link a \"linkable\" package to the current project.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Register the current directory as a linkable package.<r>\n  <d>Directory should contain a package.json.<r>\n  <b><green>bun link<r>\n\n  <d>Link a previously-registered linkable package into the current project's node_modules.<r>\n  <b><green>bun link<r> <blue>\\<package\\><r>\n\n  <d>Also add it to the current project's package.json as a link: dependency.<r>\n  <b><green>bun link<r> <cyan>--save<r> <blue>\\<package\\><r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/link<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(link_params);
         _ = Output.pretty(outro_text, .{});
@@ -265,7 +279,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun link<r> <cyan>[flag
 },
 Subcommand.unlink => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun unlink<r> <cyan>[flags]<r>\n\n  Unregister the current directory as a \"linkable\" package.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Unregister the current directory as a linkable package.<r>\n  <b><green>bun unlink<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/unlink<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(unlink_params);
         _ = Output.pretty(outro_text, .{});
@@ -273,7 +289,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun unlink<r> <cyan>[fl
 },
 .outdated => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun outdated<r> <cyan>[flags]<r> <blue>[filter]<r>\n\n  Display outdated dependencies for each matching workspace.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Display outdated dependencies in the current workspace.<r>\n  <b><green>bun outdated<r>\n\n  <d>Use --filter to include more than one workspace.<r>\n  <b><green>bun outdated<r> <cyan>--filter=\"*\"<r>\n  <b><green>bun outdated<r> <cyan>--filter=\"./app/*\"<r>\n  <b><green>bun outdated<r> <cyan>--filter=\"!frontend\"<r>\n\n  <d>Filter dependencies with name patterns.<r>\n  <b><green>bun outdated<r> <blue>jquery<r>\n  <b><green>bun outdated<r> <blue>\"is-*\"<r>\n  <b><green>bun outdated<r> <blue>\"!is-even\"<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/outdated<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(outdated_params);
         _ = Output.pretty(outro_text, .{});
@@ -281,7 +299,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun outdated<r> <cyan>[
 },
 .pack => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun pm pack<r> <cyan>[flags]<r>\n\n  Create a tarball for the current project.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <b><green>bun pm pack<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/pm#pack<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(pack_params);
         _ = Output.pretty(outro_text, .{});
@@ -289,7 +309,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun pm pack<r> <cyan>[f
 },
 .publish => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun publish<r> <cyan>[flags]<r> <blue>[dist]<r>\n\n  Publish a package to the npm registry.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Display files that would be published, without publishing to the registry.<r>\n  <b><green>bun publish<r> <cyan>--dry-run<r>\n\n  <d>Publish the current package with public access.<r>\n  <b><green>bun publish<r> <cyan>--access public<r>\n\n  <d>Publish a pre-existing package tarball with tag 'next'.<r>\n  <b><green>bun publish<r> <cyan>--tag next<r> <blue>./path/to/tarball.tgz<r>\n\n  <d>Publish without failing when republishing over an existing version.<r>\n  <b><green>bun publish<r> <cyan>--tolerate-republish<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/publish<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(publish_params);
         _ = Output.pretty(outro_text, .{});
@@ -297,7 +319,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun publish<r> <cyan>[f
 },
 .audit => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun audit<r> <cyan>[flags]<r>\n\n  Check installed packages for vulnerabilities.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Check the current project's packages for vulnerabilities.<r>\n  <b><green>bun audit<r>\n\n  <d>Output package vulnerabilities in JSON format.<r>\n  <b><green>bun audit --json<r>\n\n  <d>bun audit fix upgrades vulnerable packages to the lowest safe version that still satisfies every dependent's range.<r>\n\n  <d>Upgrade vulnerable packages in bun.lock and node_modules; package.json is only changed when an exact pin has to be bumped.<r>\n  <b><green>bun audit fix<r>\n\n  <d>Show what bun audit fix would change without changing anything.<r>\n  <b><green>bun audit fix --dry-run<r>\n\n  <d>Also apply fixes that your package.json ranges exclude, rewriting those ranges.<r>\n  <b><green>bun audit fix --latest<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/install/audit<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(audit_params);
         _ = Output.pretty(outro_text, .{});
@@ -305,7 +329,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun audit<r> <cyan>[fla
 },
 .info => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun info<r> <cyan>[flags]<r> <blue>\\<package\\><r><d>[@\\<version\\>]<r> <blue>[\\<property\\>...]<r>\n\n  View package metadata from the registry.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Display metadata for the 'react' package<r>\n  <b><green>bun info<r> <blue>react<r>\n\n  <d>Display a specific version of a package<r>\n  <b><green>bun info<r> <blue>react@18.0.0<r>\n\n  <d>Display a specific property in JSON format<r>\n  <b><green>bun info<r> <blue>react<r> version <cyan>--json<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/info<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(info_params);
         _ = Output.pretty(outro_text, .{});
@@ -313,7 +339,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun info<r> <cyan>[flag
 },
 .why => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun why<r> <cyan>[flags]<r> <blue>\\<package\\><r>\n\n  Explain why a package is installed.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>$<r> <b><green>bun why<r> <blue>react<r>\n  <d>$<r> <b><green>bun why<r> <blue>\"@types/*\"<r> <cyan>--depth<r> <blue>2<r>\n  <d>$<r> <b><green>bun why<r> <blue>\"*-lodash\"<r> <cyan>--top<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/why<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(why_params);
         _ = Output.pretty(outro_text, .{});
@@ -321,7 +349,9 @@ const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun why<r> <cyan>[flags
 },
 .scan => {
 const intro_text: []const u8 = "\n<b>Usage<r>: <b><green>bun pm scan<r> <cyan>[flags]<r>\n\n  Scan all packages in lockfile for security vulnerabilities.\n\n<b>Flags:<r>";
+        _ = &intro_text;
         const outro_text: []const u8 = "\n\n<b>Examples:<r>\n  <d>Scan all packages for vulnerabilities<r>\n  <b><green>bun pm scan<r>\n\n  <d>Output results as JSON<r>\n  <b><green>bun pm scan<r> <cyan>--json<r>\n\nFull documentation is available at <magenta>https://bun.com/docs/cli/pm#scan<r>.\n";
+        _ = &outro_text;
         _ = Output.pretty(intro_text, .{});
         _ = clap.simpleHelp(pm_params);
         _ = Output.pretty(outro_text, .{});
@@ -410,6 +440,17 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
         if (args.option("--cafile")) |ca_file_name| {
             _ = &ca_file_name;
             cli.ca_file_name = ca_file_name;
+        }
+        if (args.flag("--use-system-ca")) {
+            _ = Global.setCaStoreIndex(0);
+        } else {
+            if (args.flag("--use-openssl-ca")) {
+                _ = Global.setCaStoreIndex(1);
+            } else {
+                if (args.flag("--use-bundled-ca")) {
+                    _ = Global.setCaStoreIndex(2);
+                }
+            }
         }
         if (args.option("--network-concurrency")) |network_concurrency| {
             _ = &network_concurrency;
@@ -753,7 +794,7 @@ const PackageInstall = bun.install.PackageInstall;
 const Subcommand = bun.install.PackageManager.Subcommand;
 const ParamType = clap.Param(clap.Help);
 const platform_specific_backend_label = (if (Environment.isMac) "Possible values: \"clonefile\" (default), \"hardlink\", \"symlink\", \"copyfile\"" else "Possible values: \"hardlink\" (default), \"symlink\", \"copyfile\"");
-const shared_params_no_prod = .{ ((clap.parseParam("-c, --config <STR>?                   Specify path to config file (bunfig.toml)")) catch unreachable), ((clap.parseParam("-y, --yarn                            Write a yarn.lock file (yarn v1)")) catch unreachable), ((clap.parseParam("-P, --prod")) catch unreachable), ((clap.parseParam("--no-save                             Don't update package.json or save a lockfile")) catch unreachable), ((clap.parseParam("--save                                Save to package.json (true by default)")) catch unreachable), ((clap.parseParam("--ca <STR>...                         Provide a Certificate Authority signing certificate")) catch unreachable), ((clap.parseParam("--cafile <STR>                        The same as `--ca`, but is a file path to the certificate")) catch unreachable), ((clap.parseParam("--dry-run                             Perform a dry run without making changes")) catch unreachable), ((clap.parseParam("--frozen-lockfile                     Disallow changes to lockfile")) catch unreachable), ((clap.parseParam("-f, --force                           Always request the latest versions from the registry & reinstall all dependencies")) catch unreachable), ((clap.parseParam("--cache-dir <PATH>                    Store & load cached data from a specific directory path")) catch unreachable), ((clap.parseParam("--no-cache                            Ignore manifest cache entirely")) catch unreachable), ((clap.parseParam("--offline                             Only use local cache, do not make network requests")) catch unreachable), ((clap.parseParam("--silent                              Don't log anything")) catch unreachable), ((clap.parseParam("--quiet                               Only show tarball name when packing")) catch unreachable), ((clap.parseParam("--verbose                             Excessively verbose logging")) catch unreachable), ((clap.parseParam("--no-progress                         Disable the progress bar")) catch unreachable), ((clap.parseParam("--no-summary                          Don't print a summary")) catch unreachable), ((clap.parseParam("--no-verify                           Skip verifying integrity of newly downloaded packages")) catch unreachable), ((clap.parseParam("--ignore-scripts                      Skip lifecycle scripts in the project's package.json (dependency scripts are never run)")) catch unreachable), ((clap.parseParam("--trust                               Add to trustedDependencies in the project's package.json and install the package(s)")) catch unreachable), ((clap.parseParam("-g, --global                          Install globally")) catch unreachable), ((clap.parseParam("--cwd <STR>                           Set a specific cwd")) catch unreachable), ((clap.parseParam(("--backend <STR>                       Platform-specific optimizations for installing dependencies. " ++ platform_specific_backend_label))) catch unreachable), ((clap.parseParam("--registry <STR>                      Use a specific registry by default, overriding .npmrc, bunfig.toml and environment variables")) catch unreachable), ((clap.parseParam("--concurrent-scripts <NUM>            Maximum number of concurrent jobs for lifecycle scripts (default: 2x CPU cores)")) catch unreachable), ((clap.parseParam("--network-concurrency <NUM>           Maximum number of concurrent network requests (default 48)")) catch unreachable), ((clap.parseParam("--save-text-lockfile                  Save a text-based lockfile")) catch unreachable), ((clap.parseParam("--omit <dev|optional|peer>...         Exclude 'dev', 'optional', or 'peer' dependencies from install")) catch unreachable), ((clap.parseParam("--lockfile-only                       Generate a lockfile without installing dependencies")) catch unreachable), ((clap.parseParam("--linker <STR>                        Linker strategy (one of \"isolated\" or \"hoisted\")")) catch unreachable), ((clap.parseParam("--minimum-release-age <NUM>           Only install packages published at least N seconds ago (security feature)")) catch unreachable), ((clap.parseParam("--cpu <STR>...                        Override CPU architecture for optional dependencies (e.g., x64, arm64, * for all)")) catch unreachable), ((clap.parseParam("--os <STR>...                         Override operating system for optional dependencies (e.g., linux, darwin, * for all)")) catch unreachable), ((clap.parseParam("-h, --help                            Print this help menu")) catch unreachable) };
+const shared_params_no_prod = .{ ((clap.parseParam("-c, --config <STR>?                   Specify path to config file (bunfig.toml)")) catch unreachable), ((clap.parseParam("-y, --yarn                            Write a yarn.lock file (yarn v1)")) catch unreachable), ((clap.parseParam("-P, --prod")) catch unreachable), ((clap.parseParam("--no-save                             Don't update package.json or save a lockfile")) catch unreachable), ((clap.parseParam("--save                                Save to package.json (true by default)")) catch unreachable), ((clap.parseParam("--ca <STR>...                         Provide a Certificate Authority signing certificate")) catch unreachable), ((clap.parseParam("--cafile <STR>                        The same as `--ca`, but is a file path to the certificate")) catch unreachable), ((clap.parseParam("--use-system-ca                       Use the system's trusted certificate authorities")) catch unreachable), ((clap.parseParam("--use-openssl-ca                      Use OpenSSL's default CA store")) catch unreachable), ((clap.parseParam("--use-bundled-ca                      Use bundled CA store")) catch unreachable), ((clap.parseParam("--dry-run                             Perform a dry run without making changes")) catch unreachable), ((clap.parseParam("--frozen-lockfile                     Disallow changes to lockfile")) catch unreachable), ((clap.parseParam("-f, --force                           Always request the latest versions from the registry & reinstall all dependencies")) catch unreachable), ((clap.parseParam("--cache-dir <PATH>                    Store & load cached data from a specific directory path")) catch unreachable), ((clap.parseParam("--no-cache                            Ignore manifest cache entirely")) catch unreachable), ((clap.parseParam("--offline                             Only use local cache, do not make network requests")) catch unreachable), ((clap.parseParam("--silent                              Don't log anything")) catch unreachable), ((clap.parseParam("--quiet                               Only show tarball name when packing")) catch unreachable), ((clap.parseParam("--verbose                             Excessively verbose logging")) catch unreachable), ((clap.parseParam("--no-progress                         Disable the progress bar")) catch unreachable), ((clap.parseParam("--no-summary                          Don't print a summary")) catch unreachable), ((clap.parseParam("--no-verify                           Skip verifying integrity of newly downloaded packages")) catch unreachable), ((clap.parseParam("--ignore-scripts                      Skip lifecycle scripts in the project's package.json (dependency scripts are never run)")) catch unreachable), ((clap.parseParam("--trust                               Add to trustedDependencies in the project's package.json and install the package(s)")) catch unreachable), ((clap.parseParam("-g, --global                          Install globally")) catch unreachable), ((clap.parseParam("--cwd <STR>                           Set a specific cwd")) catch unreachable), ((clap.parseParam(("--backend <STR>                       Platform-specific optimizations for installing dependencies. " ++ platform_specific_backend_label))) catch unreachable), ((clap.parseParam("--registry <STR>                      Use a specific registry by default, overriding .npmrc, bunfig.toml and environment variables")) catch unreachable), ((clap.parseParam("--concurrent-scripts <NUM>            Maximum number of concurrent jobs for lifecycle scripts (default: 2x CPU cores)")) catch unreachable), ((clap.parseParam("--network-concurrency <NUM>           Maximum number of concurrent network requests (default 48)")) catch unreachable), ((clap.parseParam("--save-text-lockfile                  Save a text-based lockfile")) catch unreachable), ((clap.parseParam("--omit <dev|optional|peer>...         Exclude 'dev', 'optional', or 'peer' dependencies from install")) catch unreachable), ((clap.parseParam("--lockfile-only                       Generate a lockfile without installing dependencies")) catch unreachable), ((clap.parseParam("--linker <STR>                        Linker strategy (one of \"isolated\" or \"hoisted\")")) catch unreachable), ((clap.parseParam("--minimum-release-age <NUM>           Only install packages published at least N seconds ago (security feature)")) catch unreachable), ((clap.parseParam("--cpu <STR>...                        Override CPU architecture for optional dependencies (e.g., x64, arm64, * for all)")) catch unreachable), ((clap.parseParam("--os <STR>...                         Override operating system for optional dependencies (e.g., linux, darwin, * for all)")) catch unreachable), ((clap.parseParam("-h, --help                            Print this help menu")) catch unreachable) };
 const shared_params = (shared_params_no_prod ++ .{ ((clap.parseParam("-p, --production                      Don't install devDependencies")) catch unreachable) });
 pub const install_params: []const ParamType = (&(shared_params ++ .{ ((clap.parseParam("-d, --dev                 Add dependency to \"devDependencies\"")) catch unreachable), ((clap.parseParam("-D, --development")) catch unreachable), ((clap.parseParam("--optional                        Add dependency to \"optionalDependencies\"")) catch unreachable), ((clap.parseParam("--peer                        Add dependency to \"peerDependencies\"")) catch unreachable), ((clap.parseParam("--save-prod                   Add dependency to \"dependencies\", also when another group lists it")) catch unreachable), ((clap.parseParam("-E, --exact                  Add the exact version instead of the ^range")) catch unreachable), ((clap.parseParam("-F, --filter <STR>...             Install packages for the matching workspaces")) catch unreachable), ((clap.parseParam("-a, --analyze                   Analyze & install all dependencies of files passed as arguments recursively (using Bun's bundler)")) catch unreachable), ((clap.parseParam("--only-missing                  Only add dependencies to package.json if they are not already present")) catch unreachable), ((clap.parseParam("--catalog <STR>?                Add the resolved version to the root package.json catalog and depend on it as \"catalog:\" (use --catalog=NAME for a named catalog)")) catch unreachable), ((clap.parseParam("<POS> ...                         ")) catch unreachable) }));
 pub const update_params: []const ParamType = (&(shared_params_no_prod ++ .{ ((clap.parseParam("-d, --dev                             Update only devDependencies")) catch unreachable), ((clap.parseParam("-D, --development")) catch unreachable), ((clap.parseParam("-p, --production                      Only update dependencies and optionalDependencies (alias: --prod)")) catch unreachable), ((clap.parseParam("--latest                              Update packages to their latest versions")) catch unreachable), ((clap.parseParam("-i, --interactive                     Show an interactive list of outdated packages to select for update")) catch unreachable), ((clap.parseParam("-F, --filter <STR>...                 Update packages for the matching workspaces")) catch unreachable), ((clap.parseParam("-r, --recursive                       Update packages in all workspaces")) catch unreachable), ((clap.parseParam("<POS> ...                             \"name\" of packages to update")) catch unreachable) }));

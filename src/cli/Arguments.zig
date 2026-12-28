@@ -1130,12 +1130,15 @@ else => 0,
             }
             if (use_bundled_ca) {
                 Bun__Node__CAStore = .bundled;
+                _ = Global.setCaStoreIndex(2);
             } else {
                 if (use_openssl_ca) {
                     Bun__Node__CAStore = .openssl;
+                    _ = Global.setCaStoreIndex(1);
                 } else {
                     if (use_system_ca) {
                         Bun__Node__CAStore = .system;
+                        _ = Global.setCaStoreIndex(0);
                     } else {
                         if (bun.env_var.NODE_USE_SYSTEM_CA.get()) {
                             Bun__Node__CAStore = .system;

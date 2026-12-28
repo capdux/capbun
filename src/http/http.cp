@@ -2446,6 +2446,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 needs_move = false;
             }
 
+            const MAX_RESPONSE_HEADER_BUFFER: usize = 1024 * 1024;
             while (true) {
                 let amount_read: usize = 0;
                 _.state.pending_response = picohttp.Response{};
@@ -2456,8 +2457,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     &amount_read,
                 ) catch (e) {
                     if (e == error.ShortRead) {
-                        const MAX_RESPONSE_HEADER_BUFFER: usize = 1024 * 1024;
-                        if (to_read.len > MAX_RESPONSE_HEADER_BUFFER) {
+                        if (to_read.len >= MAX_RESPONSE_HEADER_BUFFER) {
                             _.closeAndFail(error.ResponseHeadersTooLarge, is_ssl, socket);
                             return;
                         }
@@ -2467,6 +2467,11 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     }
                     return;
                 };
+
+                if (@as(usize, @intCast(response.bytes_read)) > MAX_RESPONSE_HEADER_BUFFER) {
+                    _.closeAndFail(error.ResponseHeadersTooLarge, is_ssl, socket);
+                    return;
+                }
 
                 _.state.pending_response = response;
                 to_read = to_read[@min(@as(usize, @intCast(response.bytes_read)), to_read.len)..];

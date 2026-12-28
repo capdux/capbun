@@ -1315,10 +1315,13 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         // CLI overrides env var (NODE_USE_SYSTEM_CA)
         if (use_bundled_ca) {
             Bun__Node__CAStore = .bundled;
+            Global.setCaStoreIndex(2);
         } else if (use_openssl_ca) {
             Bun__Node__CAStore = .openssl;
+            Global.setCaStoreIndex(1);
         } else if (use_system_ca) {
             Bun__Node__CAStore = .system;
+            Global.setCaStoreIndex(0);
         } else {
             if (bun.env_var.NODE_USE_SYSTEM_CA.get()) {
                 Bun__Node__CAStore = .system;

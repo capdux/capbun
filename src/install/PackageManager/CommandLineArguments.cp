@@ -42,6 +42,9 @@ const shared_params_no_prod = [
     clap.parseParam("--save                                Save to package.json (true by default)") catch unreachable,
     clap.parseParam("--ca <STR>...                         Provide a Certificate Authority signing certificate") catch unreachable,
     clap.parseParam("--cafile <STR>                        The same as `--ca`, but is a file path to the certificate") catch unreachable,
+    clap.parseParam("--use-system-ca                       Use the system's trusted certificate authorities") catch unreachable,
+    clap.parseParam("--use-openssl-ca                      Use OpenSSL's default CA store") catch unreachable,
+    clap.parseParam("--use-bundled-ca                      Use bundled CA store") catch unreachable,
     clap.parseParam("--dry-run                             Perform a dry run without making changes") catch unreachable,
     clap.parseParam("--frozen-lockfile                     Disallow changes to lockfile") catch unreachable,
     clap.parseParam("-f, --force                           Always request the latest versions from the registry & reinstall all dependencies") catch unreachable,
@@ -937,6 +940,8 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
     if (ca_file_name := args.option("--cafile")) {
         cli.ca_file_name = ca_file_name;
     }
+
+    if (args.flag("--use-system-ca")) Global.setCaStoreIndex(0) else if (args.flag("--use-openssl-ca")) Global.setCaStoreIndex(1) else if (args.flag("--use-bundled-ca")) Global.setCaStoreIndex(2);
 
     if (network_concurrency := args.option("--network-concurrency")) {
         cli.network_concurrency = std.fmt.parseInt(u16, network_concurrency, 10) catch {
