@@ -6,6 +6,7 @@ import * as S3Acl from "../../../s3_signing/acl.zig";
 import * as S3StorageClass from "../../../s3_signing/storage_class.zig";
 import * as S3CredentialsMod from "../../../s3_signing/credentials.zig";
 import * as S3ErrorMod from "../../../s3_signing/error.zig";
+import * as S3ErrorJsc from "./error_jsc.zig";
 import bun from "bun";
 
 const ACL = S3Acl.ACL;
@@ -461,7 +462,7 @@ pub fn executeSimpleS3Request(
             let owned_r = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(range_) });
             owned_r.deinit();
         }
-        const error_code_and_message = getSignErrorCodeAndMessage(sign_err);
+        const error_code_and_message = S3ErrorJsc.signErrorCodeAndMessage(sign_err);
         callback.fail(error_code_and_message.code, error_code_and_message.message, callback_context)?;
         return;
     };

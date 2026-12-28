@@ -5,6 +5,7 @@ import * as MultiPartOptions from "./multipart_options.zig";
 import * as MultiPart from "./multipart.zig";
 import * as S3StorageClass from "../../../s3_signing/storage_class.zig";
 import * as Error from "../../../s3_signing/error.zig";
+import * as S3ErrorJsc from "./error_jsc.zig";
 import * as Credentials from "../../../s3_signing/credentials.zig";
 import * as S3SimpleRequest from "./simple_request.zig";
 import * as S3ListObjects from "./list_objects.zig";
@@ -257,7 +258,7 @@ pub fn listObjects(
     }, true, null) catch sign_err => {
         search_params.deinit(default_allocator);
 
-        let error_code_and_message = Error.getSignErrorCodeAndMessage(sign_err);
+        let error_code_and_message = S3ErrorJsc.signErrorCodeAndMessage(sign_err);
         callback(.{ .failure = .{ .code = error_code_and_message.code, .message = error_code_and_message.message } }, callback_context)?;
         return;
     };
@@ -683,7 +684,7 @@ pub fn downloadStream(
         .request_payer = request_payer,
     }, false, null) catch sign_err => {
         if (range_ := range) freeBytesManaged(range_);
-        let error_code_and_message = Error.getSignErrorCodeAndMessage(sign_err);
+        let error_code_and_message = S3ErrorJsc.signErrorCodeAndMessage(sign_err);
         callback(.{ .allocator = default_allocator, .list = .{} }, false, .{
             .code = error_code_and_message.code,
             .message = error_code_and_message.message,

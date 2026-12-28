@@ -93,6 +93,7 @@ pub const S3Acl = @import("../../../s3_signing/acl.zig");
 pub const S3StorageClass = @import("../../../s3_signing/storage_class.zig");
 pub const S3CredentialsMod = @import("../../../s3_signing/credentials.zig");
 pub const S3ErrorMod = @import("../../../s3_signing/error.zig");
+pub const S3ErrorJsc = @import("./error_jsc.zig");
 pub const bun = @import("bun");
 pub const ErrorType = enum {
     not_found,
@@ -640,7 +641,7 @@ pub fn executeSimpleS3Request(self: *const S3Credentials, options: S3SimpleReque
             _ = &owned_r;
             _ = owned_r.deinit();
         }
-        const error_code_and_message = getSignErrorCodeAndMessage(sign_err);
+        const error_code_and_message = S3ErrorJsc.signErrorCodeAndMessage(sign_err);
         _ = try callback.fail(error_code_and_message.code, error_code_and_message.message, callback_context);
         return; }); });
         _ = &result;

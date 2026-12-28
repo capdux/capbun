@@ -94,6 +94,7 @@ pub const MultiPartOptions = @import("./multipart_options.zig");
 pub const MultiPart = @import("./multipart.zig");
 pub const S3StorageClass = @import("../../../s3_signing/storage_class.zig");
 pub const Error = @import("../../../s3_signing/error.zig");
+pub const S3ErrorJsc = @import("./error_jsc.zig");
 pub const Credentials = @import("../../../s3_signing/credentials.zig");
 pub const S3SimpleRequest = @import("./simple_request.zig");
 pub const S3ListObjects = @import("./list_objects.zig");
@@ -659,7 +660,7 @@ pub fn listObjects(self: *S3Credentials, listOptions: S3ListObjectsOptions, call
             _ = handleOom(search_params.appendFmt(default_allocator, "&start-after={s}", .{ encoded.items }));
         }
         var result = (blk_catch_5: { break :blk_catch_5 ((self.signRequest(.{ .path = "", .method = bun.http.Method.GET, .search_params = search_params.slice() }, true, null)) catch |sign_err| { _ = &sign_err; _ = search_params.deinit(default_allocator);
-        var error_code_and_message = Error.getSignErrorCodeAndMessage(sign_err);
+        var error_code_and_message = S3ErrorJsc.signErrorCodeAndMessage(sign_err);
         _ = &error_code_and_message;
         _ = try callback(.{ .failure = .{ .code = error_code_and_message.code, .message = error_code_and_message.message } }, callback_context);
         return; }); });
@@ -842,7 +843,7 @@ pub fn downloadStream(self: *S3Credentials, path: []const u8, offset: usize, siz
             _ = &range_;
             _ = freeBytesManaged(range_);
         }
-        var error_code_and_message = Error.getSignErrorCodeAndMessage(sign_err);
+        var error_code_and_message = S3ErrorJsc.signErrorCodeAndMessage(sign_err);
         _ = &error_code_and_message;
         _ = callback(.{ .allocator = default_allocator, .list = .{} }, false, .{ .code = error_code_and_message.code, .message = error_code_and_message.message }, callback_context);
         return null; }); });

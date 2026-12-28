@@ -25,7 +25,7 @@ fn s3EndpointWithoutHost(allocator: std.mem.Allocator, name: []const u8, value: 
     const line = value[0..(strings.indexOfAny(value, "\r\n") ?? value.len)];
     const shown = if (line.len > 28) line[0..25] else line;
     const cut: []const u8 = if (shown.len < value.len) "..." else "";
-    return bun.handleOom(std.fmt.allocPrint(allocator, "Invalid S3 endpoint. {s} \"{s}\"{s} has no host", .{ name, shown, cut }));
+    return bun.handleOom(std.fmt.allocPrint(allocator, "Invalid S3 endpoint. {s} {f}{s} has no host", .{ name, bun.fmt.quote(shown), cut }));
 }
 
 enum DotEnvFileSuffix {
