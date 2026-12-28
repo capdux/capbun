@@ -3439,6 +3439,19 @@ function scheduleDestroyIfNotDestroyed(target, err?) {
 function settingsCallbackNT(self, callback, start) {
   callback(null, self.localSettings, Date.now() - start);
 }
+function emitWithAsyncContext(self, event, arg, frame) {
+  if (frame === undefined) {
+    self.emit(event, arg);
+    return;
+  }
+  const prev = $getInternalField($asyncContext, 0);
+  $putInternalField($asyncContext, 0, frame);
+  try {
+    self.emit(event, arg);
+  } finally {
+    $putInternalField($asyncContext, 0, prev);
+  }
+}
 function rejectNoPayloadContentLengthNT(req) {
   if (req.destroyed || (req[bunHTTP2StreamStatus] & StreamState.Closed) !== 0) return;
   req.rstCode = constants.NGHTTP2_PROTOCOL_ERROR;
@@ -3740,6 +3753,7 @@ class ServerHttp2Session extends Http2Session {
   // SETTINGS counts as the first). node destroys the session with
   // ERR_HTTP2_MAX_PENDING_SETTINGS_ACK when this exceeds maxOutstandingSettings.
   #pendingSettingsAckCount: number = 1;
+  #pendingSettingsContexts: any[] = [$getInternalField($asyncContext, 0)];
   #maxOutstandingSettings: number = 10;
   #remoteSettings: Settings | null = null;
   #pingCallbacks: Array<[Function, number]> | null = null;
@@ -3916,7 +3930,7 @@ class ServerHttp2Session extends Http2Session {
       self.#localSettings = settings;
       self.#pendingSettingsAck = false;
       if (self.#pendingSettingsAckCount > 0) self.#pendingSettingsAckCount--;
-      self.emit("localSettings", settings);
+      emitWithAsyncContext(self, "localSettings", settings, self.#pendingSettingsContexts.shift());
     },
     remoteSettings(self: ServerHttp2Session, settings: Settings) {
       if (!self) return;
@@ -4356,6 +4370,7 @@ class ServerHttp2Session extends Http2Session {
     }
     this.#pendingSettingsAck = true;
     this.#parser?.settings(settings);
+    this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
     if (typeof callback === "function") {
       const start = Date.now();
       this.once("localSettings", settingsCallbackNT.bind(null, this, callback, start));
@@ -4507,6 +4522,7 @@ class ClientHttp2Session extends Http2Session {
   // SETTINGS counts as the first). node destroys the session with
   // ERR_HTTP2_MAX_PENDING_SETTINGS_ACK when this exceeds maxOutstandingSettings.
   #pendingSettingsAckCount: number = 1;
+  #pendingSettingsContexts: any[] = [$getInternalField($asyncContext, 0)];
   #maxOutstandingSettings: number = 10;
   #remoteSettings: Settings | null = null;
   #pingCallbacks: Array<[Function, number]> | null = null;
@@ -4721,7 +4737,7 @@ class ClientHttp2Session extends Http2Session {
       self.#localSettings = settings;
       self.#pendingSettingsAck = false;
       if (self.#pendingSettingsAckCount > 0) self.#pendingSettingsAckCount--;
-      self.emit("localSettings", settings);
+      emitWithAsyncContext(self, "localSettings", settings, self.#pendingSettingsContexts.shift());
     },
     remoteSettings(self: ClientHttp2Session, settings: Settings) {
       if (!self) return;
@@ -5088,6 +5104,7 @@ class ClientHttp2Session extends Http2Session {
     }
     this.#pendingSettingsAck = true;
     this.#parser?.settings(settings);
+    this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
     if (typeof callback === "function") {
       const start = Date.now();
       this.once("localSettings", settingsCallbackNT.bind(null, this, callback, start));

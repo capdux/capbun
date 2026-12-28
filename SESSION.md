@@ -3261,3 +3261,8 @@
 - 合并编译 `task-2552`（`1.5.0-debug`, `rc=0`, 1m7s），验收 `task-2556`：
   - **`test/js/bun/util/v8-heap-snapshot.test.ts`**: `6/2` → **`7/1`**（全部 13 个 Web API 对象类名校验通过；仅剩 `labels Web Streams internal edges`）。
   - **`test/js/node/async_hooks/AsyncLocalStorage-tracking.test.ts`**: `75/3` → **`76/2`**（`zlib-gunzip` 通过；仅剩 `worker_threads-message` 与 `http2-session-settings`）。
+
+### Wave 206（2026-12-28）：`AsyncLocalStorage-tracking` `76/2` → **`77/1`**（`worker_threads-message` 通过）
+- 编译 `task-2578`（`1.5.0-debug`, `rc=0`, 1m21s），验收 `task-2588`：
+  - **`test/js/node/async_hooks/AsyncLocalStorage-tracking.test.ts`**: `76/2` → **`77/1`**（`worker_threads-message` 通过；仅剩 `http2-session-settings`）。
+  - `test/js/bun/net/socket.test.ts`: 精确捕获 ASan `use-after-poison` 栈：`dns.zig:2092` (`freeaddrinfo`) ← `socket.c:259` (`us_connecting_socket_close`) ← `context.c:951`。

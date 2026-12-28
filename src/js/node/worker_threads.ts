@@ -275,11 +275,26 @@ class Worker extends EventEmitter {
       }
       throw e;
     }
-    this.#worker.addEventListener("close", this.#onClose.bind(this), { once: true });
-    this.#worker.addEventListener("error", this.#onError.bind(this));
-    this.#worker.addEventListener("message", this.#onMessage.bind(this));
-    this.#worker.addEventListener("messageerror", this.#onMessageError.bind(this));
-    this.#worker.addEventListener("open", this.#onOpen.bind(this), { once: true });
+    const asyncContext = $getInternalField($asyncContext, 0);
+    const wrapEventListener = (fn: (event: any) => void) => {
+      if (asyncContext === undefined) {
+        return fn.bind(this);
+      }
+      return (event: any) => {
+        const prev = $getInternalField($asyncContext, 0);
+        $putInternalField($asyncContext, 0, asyncContext);
+        try {
+          fn.$call(this, event);
+        } finally {
+          $putInternalField($asyncContext, 0, prev);
+        }
+      };
+    };
+    this.#worker.addEventListener("close", wrapEventListener(this.#onClose), { once: true });
+    this.#worker.addEventListener("error", wrapEventListener(this.#onError));
+    this.#worker.addEventListener("message", wrapEventListener(this.#onMessage));
+    this.#worker.addEventListener("messageerror", wrapEventListener(this.#onMessageError));
+    this.#worker.addEventListener("open", wrapEventListener(this.#onOpen), { once: true });
 
     if (this.#urlToRevoke) {
       if (!urlRevokeRegistry) {

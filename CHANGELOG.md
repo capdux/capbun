@@ -4432,3 +4432,6 @@
 - `src/jsc/bindings/{webcore,webcrypto}/*.cpp` (34 文件): 对空 `scriptExecutionContext()->url()` 跳过 `setLabelForCell("url ")`（`v8-heap-snapshot` → **7/1**）。
 - `src/runtime/node/zlib/NativeZlib.{cp,zig}`: 允许 `.GUNZIP`/`.UNZIP` 使用 `windowBits == 0`（`AsyncLocalStorage-tracking` → **76/2**）。
 - `src/runtime/server/server.{cp,zig}`: `reloadStaticRoutes` 增加 `_.flags.terminated` 检查。
+
+### Wave 206
+- `src/js/node/worker_threads.ts`, `src/js/node/http2.ts`: 捕获/恢复 `$asyncContext`（`AsyncLocalStorage-tracking` → **77/1**）。
