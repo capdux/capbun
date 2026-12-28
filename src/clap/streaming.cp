@@ -111,6 +111,9 @@ pub fn StreamingClap(comptime Id: type, comptime ArgIterator: type): type {
                         return _.makeErr(arg, clap.Names{ long: name }, ArgError.MissingValue);
                     }
 
+                    if (arg_info.kind == .long && mem.startsWith(u8, name, "aot-")) {
+                        return _.makeErr(arg, clap.Names{ long: name }, ArgError.InvalidArgument);
+                    }
                     if (arg_info.kind == .long || arg_info.kind == .short) {
                         if (warn_on_unrecognized_flag) {
                             Output.warn("unrecognized flag: {s}{s}\n", [if (arg_info.kind == .long) "--" else "-", name]);

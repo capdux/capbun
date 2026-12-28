@@ -199,6 +199,9 @@ const eql_index = mem.indexOfScalar(u8, arg, 61);
                 }
                 return self.makeErr(arg, clap.Names{ .long = name }, ArgError.MissingValue);
             }
+            if (((arg_info.kind == .long) and mem.startsWith(u8, name, "aot-"))) {
+                return self.makeErr(arg, clap.Names{ .long = name }, ArgError.InvalidArgument);
+            }
             if (((arg_info.kind == .long) or (arg_info.kind == .short))) {
                 if (warn_on_unrecognized_flag) {
                     _ = Output.warn("unrecognized flag: {s}{s}\n", .{ (if ((arg_info.kind == .long)) "--" else "-"), name });

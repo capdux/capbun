@@ -45,16 +45,17 @@ void writeStderrLiteral(const char (&lit)[N])
 #if ENABLE(AOT)
 extern "C" void Bun__ConsoleObject__messageWithTypeAndLevel(void*, uint32_t, uint32_t, JSC::JSGlobalObject*, const JSC::EncodedJSValue*, size_t);
 
-extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__logValues(
+static inline JSC::EncodedJSValue consoleValuesWithLevel(
     JSC::JSGlobalObject* globalObject,
     const JSC::EncodedJSValue* args,
-    size_t count)
+    size_t count,
+    JSC::MessageLevel level)
 {
     if (auto consoleClient = globalObject->consoleClient()) {
         Bun__ConsoleObject__messageWithTypeAndLevel(
             reinterpret_cast<Bun::ConsoleObject*>(consoleClient.get())->m_client,
             static_cast<uint32_t>(Bun::MessageType::Log),
-            static_cast<uint32_t>(JSC::MessageLevel::Log),
+            static_cast<uint32_t>(level),
             globalObject,
             args,
             count);
@@ -62,9 +63,23 @@ extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__logValues(
     return JSC::JSValue::encode(JSC::jsUndefined());
 }
 
+extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__debugValues(JSC::JSGlobalObject* g, const JSC::EncodedJSValue* a, size_t n) { return consoleValuesWithLevel(g, a, n, JSC::MessageLevel::Debug); }
+extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__errorValues(JSC::JSGlobalObject* g, const JSC::EncodedJSValue* a, size_t n) { return consoleValuesWithLevel(g, a, n, JSC::MessageLevel::Error); }
+extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__infoValues(JSC::JSGlobalObject* g, const JSC::EncodedJSValue* a, size_t n) { return consoleValuesWithLevel(g, a, n, JSC::MessageLevel::Info); }
+extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__logValues(JSC::JSGlobalObject* g, const JSC::EncodedJSValue* a, size_t n) { return consoleValuesWithLevel(g, a, n, JSC::MessageLevel::Log); }
+extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__warnValues(JSC::JSGlobalObject* g, const JSC::EncodedJSValue* a, size_t n) { return consoleValuesWithLevel(g, a, n, JSC::MessageLevel::Warning); }
+
 static const JSC::AOT::BuiltinDirectFunctionBinding s_minimalDirectFunctions[] = {
+    { .overload = JSC::AOT::BuiltinOverloadID(4205), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__debugValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
+    { .overload = JSC::AOT::BuiltinOverloadID(4206), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__debugValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
+    { .overload = JSC::AOT::BuiltinOverloadID(4211), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__errorValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
+    { .overload = JSC::AOT::BuiltinOverloadID(4212), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__errorValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
+    { .overload = JSC::AOT::BuiltinOverloadID(4218), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__infoValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
+    { .overload = JSC::AOT::BuiltinOverloadID(4219), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__infoValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
     { .overload = JSC::AOT::BuiltinOverloadID(4220), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__logValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
     { .overload = JSC::AOT::BuiltinOverloadID(4221), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__logValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
+    { .overload = JSC::AOT::BuiltinOverloadID(4234), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__warnValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
+    { .overload = JSC::AOT::BuiltinOverloadID(4235), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__warnValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
 };
 
 static const JSC::AOT::BuiltinBindingSet s_minimalHostBindings = {

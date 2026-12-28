@@ -409,14 +409,14 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 .AutoCommand, .RunAsNodeCommand => 1,
 else => 0,
 }) })) catch |e| { _ = &e; if (comptime (cmd == .BuildCommand)) {
-            if (((e == error.InvalidArgument) and strings.hasPrefixComptime(diag.arg, "--aot-"))) {
+            if (((e == error.InvalidArgument) and strings.hasPrefixComptime(diag.arg, "aot-"))) {
                 var flag_name: []const u8 = diag.arg;
                 _ = &flag_name;
                 if (std.mem.indexOfScalar(u8, diag.arg, 61)) |eq| {
                     _ = &eq;
                     flag_name = diag.arg[0..eq];
                 }
-                _ = Output.errGeneric("unknown flag {s}. The --aot flags for this command are --aot, --aot-allow-code-from-disk, --aot-harden, --aot-huge-heap, --aot-order, --aot-record-order", .{ flag_name });
+                _ = Output.errGeneric("unknown flag --{s}. The --aot flags for this command are --aot, --aot-allow-code-from-disk, --aot-harden, --aot-huge-heap, --aot-order, --aot-record-order", .{ flag_name });
                 _ = Global.exit(1);
             }
         }
