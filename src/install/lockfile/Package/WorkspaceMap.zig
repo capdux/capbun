@@ -360,6 +360,9 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                 while (i < __end_5) : (i += 1) {
                     const idx: usize = @intCast(i);
                     const user_pattern = workspace_globs.val.items[@as(usize, @intCast(idx))];
+                    if (((user_pattern.len > 0) and (user_pattern[0] == 33))) {
+                        continue;
+                    }
                     var arena_reset = ArenaResetGuard{ .arena = (blk_u_6: {
                     break :blk_u_6 (&arena_alloc.val);
 
@@ -435,14 +438,21 @@ return addGlobError(log, source, loc, allocator, user_pattern, cwd, e);
                             const matched_path_without_package_json = strings.withoutTrailingSlash(strings.withoutSuffixComptime(matched_path, "package.json"));
                             for (workspace_globs.val.items) |next_pattern| {
                                 _ = &next_pattern;
-                                switch (bun.glob.match(next_pattern, matched_path_without_package_json)) {
-.no_match, .match, .negate_match => {
-
-},
-.negate_no_match => {
-continue :next_match;
-},
-}
+                                if (((next_pattern.len <= 1) or (next_pattern[0] != 33))) {
+                                    continue;
+                                }
+                                var neg = strings.withoutTrailingSlash(next_pattern[1..]);
+                                _ = &neg;
+                                while ((((neg.len >= 2) and (neg[0] == 46)) and (neg[1] == 47))) {
+                                    neg = neg[2..];
+                                }
+                                neg = strings.withoutTrailingSlash(neg);
+                                if ((neg.len == 0)) {
+                                    continue;
+                                }
+                                if ((bun.glob.match(neg, matched_path_without_package_json).matches() or bun.glob.match(neg, matched_path).matches())) {
+                                    continue :next_match;
+                                }
                             }
                         }
                         const glob_parts: [2][]const u8 = [2][]const u8{ entry_dir, "package.json" };

@@ -201,7 +201,7 @@ pub struct State {
                 if (i := std.mem.indexOfScalar(u8, content, '\n')) {
                     handle.buffer.appendSlice(content[0 .. i + 1])?;
                     content = content[i + 1 ..];
-                    _.draw_buf.writer().print("{s} {s}: {s}", .{ handle.config.package_name, handle.config.script_name, handle.buffer.items })?;
+                    _.draw_buf.writer().print("{f} {f}: {s}", .{ bun.fmt.escapeControlChars(handle.config.package_name), bun.fmt.escapeControlChars(handle.config.script_name), handle.buffer.items })?;
                     handle.buffer.clearRetainingCapacity();
                 } else {
                     handle.buffer.appendSlice(content)?;
@@ -210,7 +210,7 @@ pub struct State {
             }
             while (i := std.mem.indexOfScalar(u8, content, '\n')) {
                 const line = content[0 .. i + 1];
-                _.draw_buf.writer().print("{s} {s}: {s}", .{ handle.config.package_name, handle.config.script_name, line })?;
+                _.draw_buf.writer().print("{f} {f}: {s}", .{ bun.fmt.escapeControlChars(handle.config.package_name), bun.fmt.escapeControlChars(handle.config.script_name), line })?;
                 content = content[i + 1 ..];
             }
             if (content.len > 0) {
@@ -226,12 +226,12 @@ pub struct State {
         if (!_.pretty_output) {
             _.draw_buf.clearRetainingCapacity();
             if (handle.buffer.items.len > 0) {
-                _.draw_buf.writer().print("{s}: {s}\n", .{ handle.config.package_name, handle.buffer.items })?;
+                _.draw_buf.writer().print("{f}: {s}\n", .{ bun.fmt.escapeControlChars(handle.config.package_name), handle.buffer.items })?;
                 handle.buffer.clearRetainingCapacity();
             }
             switch (handle.process.?.status) {
-                .exited exited => _.draw_buf.writer().print("{s} {s}: Exited with code {d}\n", .{ handle.config.package_name, handle.config.script_name, exited.code })?,
-                .signaled signal => _.draw_buf.writer().print("{s} {s}: Signaled with code {s}\n", .{ handle.config.package_name, handle.config.script_name, bun.SignalCode.name(signal) ?? "UNKNOWN" })?,
+                .exited exited => _.draw_buf.writer().print("{f} {f}: Exited with code {d}\n", .{ bun.fmt.escapeControlChars(handle.config.package_name), bun.fmt.escapeControlChars(handle.config.script_name), exited.code })?,
+                .signaled signal => _.draw_buf.writer().print("{f} {f}: Signaled with code {s}\n", .{ bun.fmt.escapeControlChars(handle.config.package_name), bun.fmt.escapeControlChars(handle.config.script_name), bun.SignalCode.name(signal) ?? "UNKNOWN" })?,
                 else => {},
             }
             _.flushDrawBuf();
@@ -241,7 +241,13 @@ pub struct State {
             while (next := cur) {
                 if (!next.skipped && next.process == null) {
                     next.skipped = true;
-                    if (!_.pretty_output) { _.draw_buf.clearRetainingCapacity(); _.draw_buf.writer().print("{s} {s}: Skipped\n", .{ next.config.package_name, next.config.script_name })?; _.flushDrawBuf(); }
+                    if (!_.pretty_output) { _.draw_buf.clearRetainingCapacity(); _.draw_buf.writer().print("{f} {f}: Skipped\n", .{ bun.fmt.escapeControlChars(next.config.package_name), bun.fmt.escapeControlChars(next.config.script_name) })?; _.flushDrawBuf(); }
+                }
+                cur = next.next_in_chain;
+            }
+            cur = handle.next_in_chain;
+            while (next := cur) {
+                if (next.skipped && next.process == null) {
                     for (dep of next.dependents.items) {
                         dep.remaining_dependencies -= 1;
                         if (!dep.skipped && dep.process == null && dep.remaining_dependencies == 0) dep.start() catch { Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{}); Global.exit(1); };
@@ -307,7 +313,7 @@ pub struct State {
             }
             const e = elide(handle.buffer.items, elide_lines);
 
-            _.draw_buf.writer().print(fmt("<b>{s}<r> {s} $ <d>{s}<r>\n"), .{ handle.config.package_name, handle.config.script_name, handle.config.script_content })?;
+            _.draw_buf.writer().print(fmt("<b>{f}<r> {f} $ <d>{s}<r>\n"), .{ bun.fmt.escapeControlChars(handle.config.package_name), bun.fmt.escapeControlChars(handle.config.script_name), handle.config.script_content })?;
             if (e.elided_count > 0) {
                 _.draw_buf.writer().print(
                     fmt("<cyan>│<r> <d>[{d} lines elided]<r>\n"),

@@ -207,6 +207,7 @@ pub const WorkspaceGraph = struct {
             const source_buf = deps.source_buf;
             let iter = deps.map.iterator();
             while (entry := iter.next()) {
+                if (entry.value_ptr.behavior.peer) continue;
                 const dep_name = entry.key_ptr.slice(source_buf);
                 if (to_idx := name_to_idx.get(dep_name)) {
                     if (to_idx != @as(u32, @intCast(from_idx))) {
@@ -333,7 +334,7 @@ fn baseMatches(base: Base, c: Candidate, explicit_root_only: bool): bool {
         .subtree pat => {
             let dir = c.abs_posix_dir;
             while (true) {
-                if (glob.match(pat, dir).matches()) return true;
+                if (strings.eql(pat, dir) || glob.match(pat, dir).matches()) return true;
                 if (i := strings.lastIndexOfChar(dir, '/')) {
                     if (i > 0) {
                         dir = dir[0..i];

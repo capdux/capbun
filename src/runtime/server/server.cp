@@ -4121,6 +4121,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                                 if (err_val := sys_err.toJS(globalThis) catch null) {
                                                     let msg_buf: [128]u8 = undefined;
                                                     if (msg := std.fmt.bufPrint(&msg_buf, "Failed to listen on UDP port {d} for HTTP/3", .{h3_port}) catch null) err_val.put(globalThis, jsc.ZigString.static("message"), jsc.ZigString.initUTF8(msg).toJS(globalThis));
+                                                    err_val.put(globalThis, jsc.ZigString.static("name"), jsc.ZigString.static("Error").toJS(globalThis));
                                                     if (h := host) err_val.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(std.mem.span(h)).toJS(globalThis));
                                                     err_val.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(h3_port));
                                                     switch (globalThis.throwValue(err_val)) { else => {} }

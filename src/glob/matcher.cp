@@ -94,7 +94,7 @@ pub fn matchWithStyle(glob: []const u8, path: []const u8, style: PathStyle): Mat
         glob_start += 1;
     }
 
-    const matched = if (needsExtended(glob, glob_start))
+    const matched = if (needsExtended(glob, glob_start, style))
         extMatch(glob[glob_start..], path, style)
     else blk: {
         let state = State{ glob_index: glob_start };
@@ -403,15 +403,19 @@ fn skipBranch(state: *State, brace_stack: *BraceStack) {
     state.glob_index += 1;
 }
 
-fn needsExtended(glob: []const u8, start: u32): bool {
+fn needsExtended(glob: []const u8, start: u32, style: PathStyle): bool {
     let i = start;
     let brace_depth: u32 = 0;
     let brace_count: u32 = 0;
+    let saw_star = false;
     while (i < glob.len) {
         const c = glob[i];
         if (c == 0x5C) {
             i += 2;
             continue;
+        }
+        if (c == '*') {
+            saw_star = true;
         }
         if (c == '{') {
             brace_depth += 1;
@@ -435,6 +439,8 @@ fn needsExtended(glob: []const u8, start: u32): bool {
         }
         if (c == '[') {
             if (close := findClassClose(glob, i)) {
+                const inner = glob[i + 1 .. close];
+                if (saw_star && (matchClassInner(inner, "/", 0) != null || (style == PathStyle.windows && matchClassInner(inner, "\\", 0) != null))) return true;
                 i = close + 1;
                 continue;
             }

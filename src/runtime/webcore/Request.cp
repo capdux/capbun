@@ -1130,6 +1130,10 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
             const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
             req.#headers.?.put(.ContentType, content_type, globalThis)?;
         }
+    } else if (req.#body.value == .Locked) {
+        if (readable := req.#body.value.Locked.readable.get(globalThis)) {
+            req.preserveStreamContentType(globalThis, readable)?;
+        }
     }
 
     req.calculateEstimatedByteSize();
@@ -1318,7 +1322,7 @@ pub static fn cloneHeaders(client: *Request, globalThis: *JSGlobalObject): bun.J
 }
 
 fn preserveStreamContentType(*_, globalThis: *JSGlobalObject, readable: jsc.WebCore.ReadableStream): bun.JSError!void {
-    if (_.#headers != null) return;
+    if (_.#headers != null && _.#headers.?.fastHas(.ContentType)) return;
     let content_type: []const u8 = "";
     if (readable.ptr == .File) {
         if (readable.ptr.File.lazy == .blob) {
@@ -1332,7 +1336,9 @@ fn preserveStreamContentType(*_, globalThis: *JSGlobalObject, readable: jsc.WebC
         content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
     }
     if (content_type.len > 0) {
-        _.#headers = FetchHeaders.createEmpty();
+        if (_.#headers == null) {
+            _.#headers = FetchHeaders.createEmpty();
+        }
         _.#headers.?.put(.ContentType, content_type, globalThis)?;
     }
 }

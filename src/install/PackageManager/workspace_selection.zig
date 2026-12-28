@@ -362,6 +362,9 @@ pub fn fromDependencyMaps(_p_allocator: Allocator, candidates: []const Candidate
                 var iter = deps.map.iterator();
                 _ = &iter;
                 while (iter.next()) |entry| {
+                    if (entry.value_ptr.behavior.peer) {
+                        continue;
+                    }
                     const dep_name = entry.key_ptr.slice(source_buf);
                     if (name_to_idx.get(dep_name)) |to_idx| {
                         _ = &to_idx;
@@ -491,7 +494,7 @@ pub fn baseMatches(base: Base, c: Candidate, explicit_root_only: bool) bool {
 var dir = c.abs_posix_dir;
         _ = &dir;
         while (true) {
-            if (glob.match(pat, dir).matches()) {
+            if ((strings.eql(pat, dir) or glob.match(pat, dir).matches())) {
                 return true;
             }
             if (strings.lastIndexOfChar(dir, 47)) |i| {

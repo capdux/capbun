@@ -3657,6 +3657,7 @@ pub fn doWriteHeaders(self: *@This(), headers: *WebCore.FetchHeaders) void {
                 _ = headers.fastRemove(.Connection);
                 _ = headers.fastRemove(.KeepAlive);
                 _ = headers.fastRemove(.ProxyConnection);
+                _ = headers.fastRemove(.TE);
                 _ = headers.fastRemove(.Upgrade);
             }
             if (self.resp) |resp| {

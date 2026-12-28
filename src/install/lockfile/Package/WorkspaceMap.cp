@@ -328,6 +328,7 @@ pub fn processNamesArray(
         for (i of 0..workspace_globs.val.items.len) {
             const idx: usize = @intCast(i);
             const user_pattern = workspace_globs.val.items[idx];
+            if (user_pattern.len > 0 && user_pattern[0] == '!') continue;
             let arena_reset = ArenaResetGuard{
                 arena: unsafe { &arena_alloc.val },
             };
@@ -387,16 +388,12 @@ pub fn processNamesArray(
 
                     // check if it's negated by any glob pattern
                     for (next_pattern of workspace_globs.val.items) {
-                        switch (bun.glob.match(next_pattern, matched_path_without_package_json)) {
-                            .no_match,
-                            .match,
-                            .negate_match,
-                            => {},
-
-                            .negate_no_match => {
-                                continue :next_match;
-                            },
-                        }
+                        if (next_pattern.len <= 1 || next_pattern[0] != '!') continue;
+                        let neg = strings.withoutTrailingSlash(next_pattern[1..]);
+                        while (neg.len >= 2 && neg[0] == '.' && neg[1] == '/') neg = neg[2..];
+                        neg = strings.withoutTrailingSlash(neg);
+                        if (neg.len == 0) continue;
+                        if (bun.glob.match(neg, matched_path_without_package_json).matches() || bun.glob.match(neg, matched_path).matches()) continue :next_match;
                     }
                 }
 

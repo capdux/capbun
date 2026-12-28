@@ -4888,6 +4888,7 @@ var host: ?[*:0]const u8 = null;
                                                 _ = &msg;
                                                 _ = err_val.put(globalThis, jsc.ZigString.static("message"), jsc.ZigString.initUTF8(msg).toJS(globalThis));
                                             }
+                                            _ = err_val.put(globalThis, jsc.ZigString.static("name"), jsc.ZigString.static("Error").toJS(globalThis));
                                             if (host) |h| {
                                                 _ = &h;
                                                 _ = err_val.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(std.mem.span(h)).toJS(globalThis));

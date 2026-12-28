@@ -1122,6 +1122,13 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
                 const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
                 _ = try req.@"#headers".?.put(.ContentType, content_type, globalThis);
             }
+        } else {
+            if (((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) == .Locked)) {
+                if ((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Locked.readable.get(globalThis)) |readable| {
+                    _ = &readable;
+                    _ = try req.preserveStreamContentType(globalThis, readable);
+                }
+            }
         }
         _ = req.calculateEstimatedByteSize();
         _ = req.checkBodyStreamRef(globalThis);
@@ -1277,7 +1284,7 @@ pub fn cloneHeaders(client: *Request, globalThis: *JSGlobalObject) bun.JSError!?
 }
 
 pub fn preserveStreamContentType(self: *Request, globalThis: *JSGlobalObject, readable: jsc.WebCore.ReadableStream) bun.JSError!void {
-        if ((self.@"#headers" != null)) {
+        if (((self.@"#headers" != null) and self.@"#headers".?.fastHas(.ContentType))) {
             return;
         }
         var content_type: []const u8 = "";
@@ -1296,7 +1303,9 @@ pub fn preserveStreamContentType(self: *Request, globalThis: *JSGlobalObject, re
             }
         }
         if ((content_type.len > 0)) {
-            self.@"#headers" = FetchHeaders.createEmpty();
+            if ((self.@"#headers" == null)) {
+                self.@"#headers" = FetchHeaders.createEmpty();
+            }
             _ = try self.@"#headers".?.put(.ContentType, content_type, globalThis);
         }
 }

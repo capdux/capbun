@@ -273,10 +273,14 @@ pub struct PackageFilterIterator {
             rel_posix = rel_buf[0..rel.len];
         }
         const pkg_dir = std.fs.path.dirname(rel_posix) ?? "";
+        const cur_pat = _.patterns[_.pattern_idx];
+        const pos = strings.withoutSuffixComptime(cur_pat, "/package.json");
+        if (!glob.detectGlobSyntax(pos)) return false;
         for (pat of _.patterns) {
             if (pat.len <= 1 || pat[0] != '!') continue;
             let neg = strings.withoutTrailingSlash(pat[1..]);
-            if (neg.len >= 2 && neg[0] == '.' && neg[1] == '/') neg = neg[2..];
+            while (neg.len >= 2 && neg[0] == '.' && neg[1] == '/') neg = neg[2..];
+            neg = strings.withoutTrailingSlash(neg);
             if (neg.len == 0) continue;
             if (glob.match(neg, pkg_dir).matches() || glob.match(neg, rel_posix).matches()) return true;
         }
