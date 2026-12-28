@@ -10,6 +10,7 @@ const {
   fakeSocketSymbol,
   headersSymbol,
   rawHeaderNamesSymbol,
+  kDeferredHeaders,
   kBodyChunks,
   kEmitState,
   ClientRequestEmitState,
@@ -228,6 +229,11 @@ const OutgoingMessagePrototype = {
   flushHeaders() {},
   getHeader(name) {
     validateString(name, "name");
+    const deferred = this[kDeferredHeaders];
+    if (deferred) {
+      const lower = name.toLowerCase();
+      if (lower in deferred) return deferred[lower].value;
+    }
     return getHeader(this[headersSymbol], name);
   },
 
@@ -248,8 +254,15 @@ const OutgoingMessagePrototype = {
 
   getHeaderNames() {
     var headers = this[headersSymbol];
-    if (!headers) return [];
-    return Array.from(headers.keys());
+    const deferred = this[kDeferredHeaders];
+    if (!headers && !deferred) return [];
+    const names = headers ? Array.from(headers.keys()) : [];
+    if (deferred) {
+      for (const lower in deferred) {
+        if (!headers?.has(lower)) names.push(lower);
+      }
+    }
+    return names;
   },
 
   getRawHeaderNames() {
@@ -260,8 +273,15 @@ const OutgoingMessagePrototype = {
 
   getHeaders() {
     const headers = this[headersSymbol];
-    if (!headers) return kEmptyObject;
-    return headers.toJSON();
+    const deferred = this[kDeferredHeaders];
+    if (!headers && !deferred) return kEmptyObject;
+    const out = headers ? headers.toJSON() : Object.create(null);
+    if (deferred) {
+      for (const lower in deferred) {
+        out[lower] = deferred[lower].value;
+      }
+    }
+    return out;
   },
 
   removeHeader(name) {
@@ -278,6 +298,9 @@ const OutgoingMessagePrototype = {
     if (this[rawHeaderNamesSymbol]) {
       delete this[rawHeaderNamesSymbol][lower];
     }
+    if (this[kDeferredHeaders]) {
+      delete this[kDeferredHeaders][lower];
+    }
     const headers = this[headersSymbol];
     if (!headers) return;
     headers.delete(name);
@@ -287,9 +310,31 @@ const OutgoingMessagePrototype = {
     throwHeadersSentIfNecessary(this, "set");
     validateHeaderName(name);
     validateHeaderValue(name, value);
+    const lower = name.toLowerCase();
+    if (value !== null && typeof value === "object") {
+      let defer = !$isArray(value);
+      if (!defer) {
+        for (let i = 0; i < value.length; i++) {
+          const item = value[i];
+          if (item !== null && typeof item === "object") {
+            defer = true;
+            break;
+          }
+        }
+      }
+      if (defer) {
+        this[headersSymbol]?.delete(name);
+        (this[kDeferredHeaders] ??= Object.create(null))[lower] = { name, value };
+        (this[rawHeaderNamesSymbol] ??= Object.create(null))[lower] = name;
+        return this;
+      }
+    }
+    if (this[kDeferredHeaders]) {
+      delete this[kDeferredHeaders][lower];
+    }
     const headers = (this[headersSymbol] ??= new Headers());
     setHeader(headers, name, value);
-    (this[rawHeaderNamesSymbol] ??= Object.create(null))[name.toLowerCase()] = name;
+    (this[rawHeaderNamesSymbol] ??= Object.create(null))[lower] = name;
     return this;
   },
   setHeaders(headers) {
@@ -326,6 +371,8 @@ const OutgoingMessagePrototype = {
   },
   hasHeader(name) {
     validateString(name, "name");
+    const deferred = this[kDeferredHeaders];
+    if (deferred && name.toLowerCase() in deferred) return true;
     const headers = this[headersSymbol];
     if (!headers) return false;
     return headers.has(name);

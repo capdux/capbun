@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import { LoaderKeys } from "../api/schema";
 import NodeErrors from "../jsc/bindings/ErrorCode.ts";
 import jsclasses from "./../jsc/bindings/js_classes";
@@ -165,8 +167,38 @@ for (const name in enums) {
   define[`$${name}LabelToId`] = labelToId;
 }
 
+export const nativeGlobals = Array.from(
+  readFileSync(join(import.meta.dirname, "../jsc/bindings/ZigGlobalObject.lut.txt"), "utf8").matchAll(
+    /^ +(\w+) +(\S+) +(\S+)$/gm,
+  ),
+)
+  .filter(
+    ({ 2: value, 3: kind }) =>
+      /\b(CellProperty|ClassStructure)\b/.test(kind) || /ConstructorCallback$|::get\w+Constructor$/.test(value),
+  )
+  .map(({ 1: name }) => name)
+  .filter(name => !globalsToPrefix.includes(name) && name !== "Bun" && name !== "process");
+
+export const nativeFunctions = [
+  "setTimeout",
+  "setInterval",
+  "setImmediate",
+  "clearTimeout",
+  "clearInterval",
+  "clearImmediate",
+  "queueMicrotask",
+];
+
 for (const name of globalsToPrefix) {
   define[name] = "__intrinsic__" + name;
+}
+
+for (const name of nativeGlobals) {
+  define[name] = define["globalThis." + name] = "__intrinsic__natives." + name;
+}
+
+for (const name of nativeFunctions) {
+  define[name] = "__intrinsic__natives." + name;
 }
 
 for (const key in define) {

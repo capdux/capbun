@@ -40,6 +40,8 @@ const {
   NodeHTTPResponseFlags,
   headersSymbol,
   rawHeaderNamesSymbol,
+  kDeferredHeaders,
+  setHeader,
   emitErrorNextTickIfErrorListenerNT,
   getIsNextIncomingMessageHTTPS,
   setIsNextIncomingMessageHTTPS,
@@ -2620,6 +2622,17 @@ function applyKeepAliveHeader(response, statusCode) {
   }
 }
 
+function materializeDeferredHeaders(response) {
+  const deferred = response[kDeferredHeaders];
+  if (!deferred) return;
+  response[kDeferredHeaders] = undefined;
+  const headers = (response[headersSymbol] ??= new Headers());
+  for (const lower in deferred) {
+    const entry = deferred[lower];
+    setHeader(headers, entry.name, entry.value);
+  }
+}
+
 Object.defineProperty(NodeHTTPServerSocket, "name", { value: "Socket" });
 Object.setPrototypeOf(NodeHTTPServerSocket.prototype, OriginalNetSocket.prototype);
 NodeHTTPServerSocket.prototype[kIsNodeHTTPServerSocket] = true;
@@ -2890,6 +2903,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
   }
   if (headerState !== NodeHTTPHeaderState.sent) {
     handle.cork(() => {
+      materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
       handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol]);
 
@@ -3069,6 +3083,7 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
   const onDrain = AsyncLocalStorage.bind(allowWritesToContinue.bind(this));
   if (this[headerStateSymbol] !== NodeHTTPHeaderState.sent) {
     handle.cork(() => {
+      materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
       handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol]);
 
@@ -3594,6 +3609,7 @@ ServerResponse.prototype._send = function (data, encoding, callback, _byteLength
 
   if (this[headerStateSymbol] !== NodeHTTPHeaderState.sent) {
     handle.cork(() => {
+      materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
       handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol]);
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
@@ -3665,6 +3681,7 @@ ServerResponse.prototype.flushHeaders = function () {
   const handle = this[kHandle];
   if (handle) {
     if (this[headerStateSymbol] === NodeHTTPHeaderState.assigned) {
+      materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
 

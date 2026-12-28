@@ -139,6 +139,7 @@ using namespace JSC;
     macro(loadEsmIntoCjs) \
     macro(main) \
     macro(makeAbortError) \
+    macro(natives) \
     macro(makeDOMException) \
     macro(makeErrorWithCode) \
     macro(makeGetterTypeError) \
