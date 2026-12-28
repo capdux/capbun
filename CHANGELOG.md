@@ -4804,3 +4804,4 @@
 - **W456**: `src/jsc/bindings/FormatStackTraceForJS.cpp`, `src/jsc/bindings/ErrorStackTrace.cpp`, `test/stats.db` (`capture-stack-trace` 106/7 -> 107/6).
 - **W457**: `src/jsc/bindings/FormatStackTraceForJS.cpp`, `src/jsc/bindings/JSMockFunction.cpp`, `src/runtime/api/TOMLObject.{cp,zig}`, `test/stats.db` (`capture-stack-trace` 107/6 -> 110/3, `mock-fn` 509/335 -> 532/312, `toml` 64/46 -> 66/44).
 - **W458–W460**: `src/test_runner/expect/toBeCloseTo.{cp,zig}`, `src/test_runner/expect.{cp,zig}`, `src/jsc/bindings/JSMockFunction.cpp`, `test/stats.db` (`expect` 430/47 -> 437/40, `mock-fn` 532/312).
+- **W461**: `src/jsc/bindings/bindings.cpp`, `test/stats.db` (`expect` 437/40 -> 439/38).

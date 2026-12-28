@@ -3793,3 +3793,6 @@
 - **W458–W460 (2026-12-29)**:
   - `src/test_runner/expect/toBeCloseTo.cp:19-42` + `src/test_runner/expect.cp:1721`: 支持 `precision === undefined` 默认 `2.0`、修复 `±Infinity` 符号比较与 `same_inf` 时 `actual_diff = 0.0`、修正 `stringMatching` 错误消息 → **`expect.test.js` `430/47 → 437/40`（`+7 PASS`！）**。
   - `src/jsc/bindings/JSMockFunction.cpp`: 补全 `SpyAttributeInherited`（常规/缺失属性还原改为 `deleteProperty`、成对继承 accessor 还原保留原型侧、own accessor 保留非 mock 对侧、`RETURN_IF_EXCEPTION`），并用 `isGlobalObject() || GlobalProxyType || isTaintedByOpaqueObject()` 修复 `node:vm` global object 回退 → **`mock-fn.test.js` `512/332 → 532/312`**（较 W457 新增 `missing indexed`、`inherited method`、`both halves spied` 4 项全绿！）。
+
+- **W461 (2026-12-29)**:
+  - `src/jsc/bindings/bindings.cpp`: `JSC__JSValue__getIfPropertyExistsFromPath` 6 处补充 `isUndefinedOrNull()` 守卫 + `ExpectStringMatching` 正则匹配 + `matchAsymmetricMatcherAndGetFlags` 自定义 `asymmetricMatch()` 分发 → **`expect.test.js` `437/40 → 439/38`（`+2 PASS`，`toHaveProperty` null/undefined 遍历全绿；W459–W461 累计 `+9 PASS`！）**。

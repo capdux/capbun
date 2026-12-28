@@ -451,14 +451,18 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
 
         if (otherProp.isString()) {
             if (expectedTestValue.isString()) {
-                String otherString = otherProp.toWTFString(globalObject);
+                auto& vm = JSC::getVM(globalObject);
+                String pattern = expectedTestValue.toWTFString(globalObject);
                 RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
-
-                String substring = expectedTestValue.toWTFString(globalObject);
-                RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
-
-                if (otherString.find(substring) != WTF::notFound) {
-                    return AsymmetricMatcherResult::PASS;
+                if (auto* regExp = JSC::RegExp::create(vm, pattern, { })) {
+                    auto* regexObj = JSC::RegExpObject::create(vm, globalObject->regExpStructure(), regExp);
+                    JSString* otherJSString = otherProp.toString(globalObject);
+                    RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
+                    auto matchResult = regexObj->match(globalObject, otherJSString);
+                    RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
+                    if (matchResult) {
+                        return AsymmetricMatcherResult::PASS;
+                    }
                 }
             } else if (expectedTestValue.isCell() and expectedTestValue.asCell()->type() == RegExpObjectType) {
                 if (auto* regex = dynamicDowncast<RegExpObject>(expectedTestValue)) {
@@ -581,6 +585,19 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
         bool passed = ExpectCustomAsymmetricMatcher__execute(customMatcher->wrapped(), JSValue::encode(matcherProp), globalObject, JSValue::encode(otherProp));
         RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
         return passed ? AsymmetricMatcherResult::PASS : AsymmetricMatcherResult::FAIL;
+    } else if (matcherProp.isObject()) {
+        auto& vm = JSC::getVM(globalObject);
+        auto* matcherObj = matcherProp.getObject();
+        JSValue asymmetricMatch = matcherObj->getIfPropertyExists(globalObject, Identifier::fromString(vm, "asymmetricMatch"_s));
+        RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
+        if (asymmetricMatch && asymmetricMatch.isCallable()) {
+            JSC::CallData callData = JSC::getCallData(asymmetricMatch);
+            JSC::MarkedArgumentBuffer args;
+            args.append(otherProp);
+            JSValue res = JSC::call(globalObject, asymmetricMatch, callData, matcherObj, args);
+            RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
+            return res.toBoolean(globalObject) ? AsymmetricMatcherResult::PASS : AsymmetricMatcherResult::FAIL;
+        }
     }
 
     return AsymmetricMatcherResult::NOT_MATCHER;
@@ -4754,6 +4771,7 @@ JSC::EncodedJSValue JSC__JSValue__getIfPropertyExistsFromPath(JSC::EncodedJSValu
         uint32_t length = pathString.length();
 
         if (length == 0) {
+            if (value.isUndefinedOrNull()) return {};
             auto* valueObject = value.toObject(globalObject);
             RETURN_IF_EXCEPTION(scope, {});
             JSValue prop = valueObject->getIfPropertyExists(globalObject, vm.propertyNames->emptyIdentifier);
@@ -4771,6 +4789,7 @@ JSC::EncodedJSValue JSC__JSValue__getIfPropertyExistsFromPath(JSC::EncodedJSValu
 
         // if "." is the only character, it will search for an empty string twice.
         if (pathString.codeUnitAt(0) == '.') {
+            if (currProp.isUndefinedOrNull()) return {};
             auto* currPropObject = currProp.toObject(globalObject);
             RETURN_IF_EXCEPTION(scope, {});
             currProp = currPropObject->getIfPropertyExists(globalObject, vm.propertyNames->emptyIdentifier);
@@ -4787,6 +4806,7 @@ JSC::EncodedJSValue JSC__JSValue__getIfPropertyExistsFromPath(JSC::EncodedJSValu
                 if (i == length) {
 
                     if (ic == '.') {
+                        if (currProp.isUndefinedOrNull()) return {};
                         auto* currPropObject = currProp.toObject(globalObject);
                         RETURN_IF_EXCEPTION(scope, {});
                         currProp = currPropObject->getIfPropertyExists(globalObject, vm.propertyNames->emptyIdentifier);
@@ -4805,6 +4825,7 @@ JSC::EncodedJSValue JSC__JSValue__getIfPropertyExistsFromPath(JSC::EncodedJSValu
                 char16_t previous = ic;
                 ic = pathString.codeUnitAt(i);
                 if (previous == '.' && ic == '.') {
+                    if (currProp.isUndefinedOrNull()) return {};
                     auto* currPropObject = currProp.toObject(globalObject);
                     RETURN_IF_EXCEPTION(scope, {});
                     currProp = currPropObject->getIfPropertyExists(globalObject, vm.propertyNames->emptyIdentifier);
@@ -4830,6 +4851,7 @@ JSC::EncodedJSValue JSC__JSValue__getIfPropertyExistsFromPath(JSC::EncodedJSValu
             String propNameStr = pathString.substring(i, j - i);
             PropertyName propName = PropertyName(Identifier::fromString(vm, propNameStr));
 
+            if (currProp.isUndefinedOrNull()) return {};
             auto* currPropObject = currProp.toObject(globalObject);
             RETURN_IF_EXCEPTION(scope, {});
             currProp = currPropObject->getIfPropertyExists(globalObject, propName);
@@ -4862,6 +4884,10 @@ JSC::EncodedJSValue JSC__JSValue__getIfPropertyExistsFromPath(JSC::EncodedJSValu
             PropertyName propName = PropertyName(propNameString->toIdentifier(globalObject));
             RETURN_IF_EXCEPTION(scope, {});
 
+            if (currProp.isUndefinedOrNull()) {
+                currProp = {};
+                return false;
+            }
             auto* currPropObject = currProp.toObject(globalObject);
             RETURN_IF_EXCEPTION(scope, {});
             currProp = currPropObject->getIfPropertyExists(globalObject, propName);
