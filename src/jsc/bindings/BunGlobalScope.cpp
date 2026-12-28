@@ -7,6 +7,7 @@
 #include "JavaScriptCore/VMTrapsInlines.h"
 #include "JavaScriptCore/LazyClassStructure.h"
 #include "JavaScriptCore/LazyClassStructureInlines.h"
+#include "JavaScriptCore/JSGlobalProxy.h"
 #include "BunClientData.h"
 
 namespace Bun {
@@ -43,6 +44,35 @@ void GlobalScope::visitChildrenImpl(JSCell* cell, Visitor& visitor)
     Base::visitChildren(thisObject, visitor);
 
     thisObject->m_encodeIntoObjectStructure.visit(visitor);
+}
+
+bool GlobalScope::setPrototype(JSObject* object, JSGlobalObject* globalObject, JSValue prototype, bool shouldThrowIfCantSet)
+{
+    VM& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* thisObject = uncheckedDowncast<GlobalScope>(object);
+    JSObject* globalProxy = thisObject->globalThis();
+
+    if (prototype.isObject()) {
+        JSValue cursor = prototype;
+        while (cursor.isObject()) {
+            JSObject* protoObj = asObject(cursor);
+            if (protoObj == thisObject || (globalProxy && protoObj == globalProxy)) {
+                if (shouldThrowIfCantSet)
+                    throwTypeError(globalObject, scope, "cyclic __proto__ value"_s);
+                return false;
+            }
+            if (auto* proxy = dynamicDowncast<JSGlobalProxy>(protoObj); proxy && proxy->target() == thisObject) {
+                if (shouldThrowIfCantSet)
+                    throwTypeError(globalObject, scope, "cyclic __proto__ value"_s);
+                return false;
+            }
+            cursor = protoObj->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, false);
+        }
+    }
+
+    RELEASE_AND_RETURN(scope, Base::setPrototype(object, globalObject, prototype, shouldThrowIfCantSet));
 }
 
 const JSC::ClassInfo GlobalScope::s_info = { "GlobalScope"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(GlobalScope) };

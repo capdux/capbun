@@ -682,6 +682,12 @@ struct ExtCompiler {
     }
 
     fn compileSlice(*_, s: []const u8, base_off: u32, tail: u32): std.mem.Allocator.Error!u32 {
+        if (s.len == 1) {
+            const ch = s[0];
+            if (ch != 0x5C && ch != '*' && ch != '?' && ch != '[' && ch != '{' && ch != '}') {
+                return _.pushNode(ExtNode{ op: .lit, a: ch, b: 1, next: tail });
+            }
+        }
         let head: u32 = tail;
         let parts = std.array_list.Managed(u32).init(_.nodes.allocator);
         defer parts.deinit();
@@ -951,25 +957,33 @@ struct ExtRunner {
         stack.append(RunFrame{ node_idx: start_node, p: start_p }) catch return false;
 
         while (frame := stack.pop()) {
-            const node_idx = frame.node_idx;
-            const p = frame.p;
-            if (use_memo && !_.markVisited(&sparse, node_idx, p, use_dense)) continue;
-            const node = _.nodes[node_idx];
-            switch (node.op) {
-                .end => {
-                    if (p == target_end) return true;
-                },
-                .jump => {
-                    stack.append(RunFrame{ node_idx: node.a, p: p }) catch return false;
-                },
-                .lit => {
+            let node_idx = frame.node_idx;
+            let p = frame.p;
+            while (true) {
+                const node = _.nodes[node_idx];
+                if (node.op == .jump) {
+                    node_idx = node.a;
+                    continue;
+                }
+                if (node.op == .lit) {
                     if (p < target_end) {
                         const b: u8 = @truncate(node.a);
                         const ok = if (b == '/') isSeparator(_.path[p], _.style) else _.path[p] == b;
-                        if (ok) stack.append(RunFrame{ node_idx: node.next, p: p + 1 }) catch return false;
+                        if (ok) {
+                            node_idx = node.next;
+                            p += 1;
+                            continue;
+                        }
                     }
-                },
-                .any_char => {
+                    break;
+                }
+                if (use_memo && !_.markVisited(&sparse, node_idx, p, use_dense)) break;
+                switch (node.op) {
+                    .end => {
+                        if (p == target_end) return true;
+                    },
+                    .jump, .lit => unreachable,
+                    .any_char => {
                     if (p < target_end && !isSeparator(_.path[p], _.style)) {
                         const len = runeLenAt(_.path, p);
                         if (p + len <= target_end) stack.append(RunFrame{ node_idx: node.next, p: p + len }) catch return false;
@@ -1042,22 +1056,24 @@ struct ExtRunner {
                     }
                     stack.append(RunFrame{ node_idx: node.next, p: p }) catch return false;
                 },
-                .group_neg => {
-                    let q = p;
-                    while (true) {
-                        let any_matched = false;
-                        for (a of _.alts[node.alt_start .. node.alt_start + node.alt_len]) {
-                            if (_.run(a, p, q, false)) {
-                                any_matched = true;
-                                break;
+                    .group_neg => {
+                        let q = p;
+                        while (true) {
+                            let any_matched = false;
+                            for (a of _.alts[node.alt_start .. node.alt_start + node.alt_len]) {
+                                if (_.run(a, p, q, false)) {
+                                    any_matched = true;
+                                    break;
+                                }
                             }
+                            if (!any_matched) stack.append(RunFrame{ node_idx: node.next, p: q }) catch return false;
+                            if (q >= target_end) break;
+                            if (node.b == 0 && isSeparator(_.path[q], _.style)) break;
+                            q += runeLenAt(_.path, q);
                         }
-                        if (!any_matched) stack.append(RunFrame{ node_idx: node.next, p: q }) catch return false;
-                        if (q >= target_end) break;
-                        if (node.b == 0 && isSeparator(_.path[q], _.style)) break;
-                        q += runeLenAt(_.path, q);
-                    }
-                },
+                    },
+                }
+                break;
             }
         }
         return false;

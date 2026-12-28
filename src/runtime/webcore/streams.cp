@@ -973,8 +973,13 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             res.clearOnWritable();
             _.handleFirstWriteIfNecessary();
             if (_.requested_end) {
-                if (buf.len > 0) {
-                    * = res.write(buf);
+                if (buf.len > 0 && res.write(buf) == .backpressure) {
+                    _.has_backpressure = true;
+                    if (_.res != null) {
+                        res.onWritable(_, onWritable);
+                    }
+                    _.handleWrote(buf.len);
+                    return false;
                 }
                 res.endStream(false);
                 _.has_backpressure = false;
@@ -1009,7 +1014,14 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                 return false;
             }
             if (_.readableSlice().len == 0) {
-                if (_.done) {
+                if (_.done || _.requested_end) {
+                    if (!_.done) {
+                        if (res := _.res) {
+                            res.clearOnWritable();
+                            res.endStream(false);
+                        }
+                        _.markDone();
+                    }
                     _.signal.close(null);
                     _.flushPromise() catch {};
                     _.pending.result = .{ .owned = _.pending.consumed };

@@ -156,7 +156,7 @@ export function initializeCompressionStream(this, format) {
         }
       }
       const inDelta = inLen - availInAfter;
-      if (availOutAfter !== 0) break;
+      if (availOutAfter !== 0 && availInAfter === 0) break;
       if (!collected && $getByIdDirectPrivate(transform, "backpressure")) {
         await Promise.race([
           $getByIdDirectPrivate(transform, "backpressureChangePromise").promise,
@@ -244,7 +244,8 @@ export function initializeCompressionStream(this, format) {
     readableAborted = true;
     closeHandle();
     abortCapability.resolve.$call();
-    $readableStreamDefaultControllerError($getByIdDirectPrivate(readable, "readableStreamController"), e);
+    const readableController = $getByIdDirectPrivate(readable, "readableStreamController");
+    if (readableController) $readableStreamDefaultControllerError(readableController, e);
   };
 
   $putByIdDirectPrivate(this, "compressionStreamReadable", readable);

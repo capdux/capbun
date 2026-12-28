@@ -1306,8 +1306,13 @@ pub fn sendWithoutAutoFlusher(self: *@This(), buf: []const u8) bool {
             _ = res.clearOnWritable();
             _ = self.handleFirstWriteIfNecessary();
             if (self.requested_end) {
-                if ((buf.len > 0)) {
-                    _ = res.write(buf);
+                if (((buf.len > 0) and (res.write(buf) == .backpressure))) {
+                    self.has_backpressure = true;
+                    if ((self.res != null)) {
+                        _ = res.onWritable(self, onWritable);
+                    }
+                    _ = self.handleWrote(buf.len);
+                    return false;
                 }
                 _ = res.endStream(false);
                 self.has_backpressure = false;
@@ -1342,7 +1347,15 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                 return false;
             }
             if ((self.readableSlice().len == 0)) {
-                if (self.done) {
+                if ((self.done or self.requested_end)) {
+                    if ((!self.done)) {
+                        if (self.res) |res| {
+                            _ = &res;
+                            _ = res.clearOnWritable();
+                            _ = res.endStream(false);
+                        }
+                        _ = self.markDone();
+                    }
                     _ = self.signal.close(null);
                     if (self.flushPromise()) |_| {} else |__ce_1| { _ = &__ce_1;  }
                     self.pending.result = .{ .owned = self.pending.consumed };

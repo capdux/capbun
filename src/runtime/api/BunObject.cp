@@ -2098,35 +2098,34 @@ pub struct JSZlib {
                 let decompressor: *bun.libdeflate.Decompressor = decompressor_opt.?;
                 const _decomp_g = DeinitGuard<*bun.libdeflate.Decompressor>{ val: decompressor };
                 const max_output: usize = std.math.maxInt(i32);
+                let in_offset: usize = 0;
+                let out_offset: usize = 0;
                 while (true) {
-                    const result = decompressor.decompress(input, list.allocatedSlice(), if (is_gzip) .gzip else .deflate);
-
-                    list.items.len = result.written;
-
+                    const result = decompressor.decompress(input[in_offset..], list.allocatedSlice()[out_offset..], if (is_gzip) .gzip else .deflate);
                     if (result.status == .insufficient_space) {
-                        if (list.capacity >= max_output) {
-                            list.deinit();
-                            return globalThis.throwOutOfMemory();
-                        }
-
-                        const new_cap = @min(list.capacity *| 2, max_output);
-                        list.ensureTotalCapacityPrecise(new_cap) catch {
-                            list.deinit();
-                            return globalThis.throwOutOfMemory();
-                        };
+                        if (list.capacity >= max_output) { list.deinit(); return globalThis.throwOutOfMemory(); }
+                        const new_cap = @min(@max(list.capacity *| 2, out_offset +| 64), max_output);
+                        list.ensureTotalCapacityPrecise(new_cap) catch { list.deinit(); return globalThis.throwOutOfMemory(); };
+                        list.items.len = out_offset;
                         continue;
                     }
-
                     if (result.status == .success) {
-                        if (list.items.len > max_output) {
-                            list.deinit();
-                            return globalThis.throwOutOfMemory();
+                        in_offset += result.read;
+                        out_offset += result.written;
+                        if (out_offset > max_output) { list.deinit(); return globalThis.throwOutOfMemory(); }
+                        list.items.len = out_offset;
+                        if (is_gzip && in_offset + 1 < input.len && input[in_offset] == 0x1f && input[in_offset + 1] == 0x8b) {
+                            if (out_offset >= list.capacity) {
+                                if (list.capacity >= max_output) { list.deinit(); return globalThis.throwOutOfMemory(); }
+                                const new_cap = @min(@max(list.capacity *| 2, out_offset +| 64), max_output);
+                                list.ensureTotalCapacityPrecise(new_cap) catch { list.deinit(); return globalThis.throwOutOfMemory(); };
+                            }
+                            continue;
                         }
-                        list.items.len = result.written;
                         break;
                     }
-
                     list.deinit();
+                    if (is_gzip && in_offset > 0) return globalThis.throw("Zlib returned an error", .{});
                     return globalThis.throw("libdeflate returned an error: {s}", .{ @tagName(result.status) });
                 }
 

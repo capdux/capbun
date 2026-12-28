@@ -238,6 +238,7 @@ private:
                iequalsAscii(key, "keep-alive") ||
                iequalsAscii(key, "proxy-connection") ||
                iequalsAscii(key, "transfer-encoding") ||
+               iequalsAscii(key, "te") ||
                iequalsAscii(key, "upgrade");
     }
 

@@ -4114,9 +4114,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                     if (!globalThis.hasException()) {
                                         if (comptime Environment.isLinux) {
                                             const code = Sys.getErrno(@as(i32, -1));
-                                            if (code == bun.sys.E.NOSPC) {
+                                            if (code != .SUCCESS && (code == bun.sys.E.NOSPC || @intFromEnum(code) > 12)) {
                                                 const sys_err = bun.sys.Error.fromCode(code, .bind);
                                                 if (err_val := sys_err.toJS(globalThis) catch null) {
+                                                    if (h := host) err_val.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(std.mem.span(h)).toJS(globalThis));
+                                                    err_val.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(h3_port));
                                                     switch (globalThis.throwValue(err_val)) { else => {} }
                                                 }
                                             } else if (@intFromEnum(code) <= 12) {

@@ -1852,7 +1852,7 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
   if (!handled && !nodeSocket.destroyed && !nodeSocket.writableEnded) {
     const res = nodeSocket._httpMessage;
     const resHandle = res?.[kHandle];
-    if (resHandle && !resHandle.aborted && ((!resHandle.finished && res[kHeadersAutoFlush]) || resHandle.bufferedAmount > 0)) {
+    if (resHandle && !resHandle.aborted && (!resHandle.finished || resHandle.bufferedAmount > 0)) {
       const msg =
         errorCode === HttpParserError.HTTP_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE
           ? "HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n"

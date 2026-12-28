@@ -4876,10 +4876,15 @@ var host: ?[*:0]const u8 = null;
                             if ((!globalThis.hasException())) {
                                 if (comptime Environment.isLinux) {
                                     const code = Sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
-                                    if ((code == bun.sys.E.NOSPC)) {
+                                    if (((code != .SUCCESS) and ((code == bun.sys.E.NOSPC) or (@intFromEnum(code) > 12)))) {
                                         const sys_err = bun.sys.Error.fromCode(code, .bind);
                                         if (((sys_err.toJS(globalThis)) catch null)) |err_val| {
                                             _ = &err_val;
+                                            if (host) |h| {
+                                                _ = &h;
+                                                _ = err_val.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(std.mem.span(h)).toJS(globalThis));
+                                            }
+                                            _ = err_val.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(h3_port));
                                             switch (globalThis.throwValue(err_val)) {
 else => {
 

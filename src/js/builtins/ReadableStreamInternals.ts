@@ -1432,7 +1432,11 @@ export function onPullDirectStream(controller: ReadableStreamDirectController, i
   if (deferClose === 1) {
     var reason = controller._deferCloseReason;
     controller._deferCloseReason = undefined;
-    $onCloseDirectStream.$call(controller, reason);
+    try {
+      $onCloseDirectStream.$call(controller, reason);
+    } catch (e) {
+      return $handleDirectStreamErrorReject.$call(controller, e);
+    }
     return promiseToReturn;
   }
 
@@ -1569,10 +1573,15 @@ export function onCloseDirectStream(reason) {
 
   $putByIdDirectPrivate(stream, "state", $streamClosing);
   var closeMethod = this._closeMethod;
+  var closeThrew = false;
+  var closeError;
   if (closeMethod) {
     try {
       closeMethod.$call(this.$underlyingSource, reason);
-    } catch {}
+    } catch (e) {
+      closeThrew = true;
+      closeError = e;
+    }
   }
   $clearDirectStreamMethods(this);
 
@@ -1607,6 +1616,7 @@ export function onCloseDirectStream(reason) {
       $fulfillPromise(_pendingRead, { value: flushed, done: false });
       this._resolveParkedWrite?.();
       $readableStreamCloseIfPossible(stream);
+      if (closeThrew) throw closeError;
       return;
     }
   }
@@ -1617,6 +1627,7 @@ export function onCloseDirectStream(reason) {
       $readableStreamFulfillReadRequest(stream, flushed, false);
       this._resolveParkedWrite?.();
       $readableStreamCloseIfPossible(stream);
+      if (closeThrew) throw closeError;
       return;
     }
 
@@ -1634,6 +1645,7 @@ export function onCloseDirectStream(reason) {
       return thisResult;
     };
     // We will close after the next $pull is called otherwise we would lost the last chunk
+    if (closeThrew) throw closeError;
     return;
   }
   this._resolveParkedWrite?.();
@@ -1645,6 +1657,7 @@ export function onCloseDirectStream(reason) {
   }
 
   $readableStreamCloseIfPossible(stream);
+  if (closeThrew) throw closeError;
 }
 
 export function onFlushDirectStream(waitForDrain) {

@@ -4627,7 +4627,8 @@ pub struct H2FrameParser {
                         }
                         log("encode header {s} {s}", .{ validated_name, value });
 
-                        * = _.encodeHeaderIntoList(&encoded_headers_guard.val, alloc, validated_name, value, never_index) catch e => {
+                        const too_big = _.maxSendHeaderBlockLength != 0 && validated_name.len + value.len > _.maxSendHeaderBlockLength;
+                        * = (if (too_big) error.UnableToEncode else _.encodeHeaderIntoList(&encoded_headers_guard.val, alloc, validated_name, value, never_index)) catch e => {
                             if (e == error.OutOfMemory) {
                                 return globalObject.throw("Failed to allocate header buffer", {});
                             }
@@ -4641,9 +4642,10 @@ pub struct H2FrameParser {
                                 stream.setContext(stream_ctx_arg, globalObject);
                             }
                             stream.state = .CLOSED;
-                            stream.rstCode = @intFromEnum(ErrorCode.COMPRESSION_ERROR);
+                            stream.rstCode = @intFromEnum(if (too_big) ErrorCode.REFUSED_STREAM else ErrorCode.COMPRESSION_ERROR);
+                            if (too_big) _.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
                             _.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
-                            return JSValue.js_undefined;
+                            return if (too_big) jsc.JSValue.jsNumber(stream_id) else JSValue.js_undefined;
                         };
                     }
                 } else if (!js_value.isEmptyOrUndefinedOrNull()) {
@@ -4671,7 +4673,8 @@ pub struct H2FrameParser {
                     }
                     log("encode header {s} {s}", .{ validated_name, value });
 
-                    * = _.encodeHeaderIntoList(&encoded_headers_guard.val, alloc, validated_name, value, never_index) catch e => {
+                    const too_big = _.maxSendHeaderBlockLength != 0 && validated_name.len + value.len > _.maxSendHeaderBlockLength;
+                    * = (if (too_big) error.UnableToEncode else _.encodeHeaderIntoList(&encoded_headers_guard.val, alloc, validated_name, value, never_index)) catch e => {
                         if (e == error.OutOfMemory) {
                             return globalObject.throw("Failed to allocate header buffer", {});
                         }
@@ -4685,7 +4688,8 @@ pub struct H2FrameParser {
                         if (!stream_ctx_arg.isEmptyOrUndefinedOrNull() && stream_ctx_arg.isObject()) {
                             stream.setContext(stream_ctx_arg, globalObject);
                         }
-                        stream.rstCode = @intFromEnum(ErrorCode.COMPRESSION_ERROR);
+                        stream.rstCode = @intFromEnum(if (too_big) ErrorCode.REFUSED_STREAM else ErrorCode.COMPRESSION_ERROR);
+                        if (too_big) _.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
                         _.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                         return jsc.JSValue.jsNumber(stream_id);
                     };

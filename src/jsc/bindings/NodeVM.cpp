@@ -1209,6 +1209,12 @@ bool NodeVMGlobalObject::getOwnPropertySlot(JSObject* cell, JSGlobalObject* glob
         RETURN_IF_EXCEPTION(scope, false);
     }
 
+    if (!thisObject->m_sandbox) {
+        if (JSObject* globalProxy = thisObject->globalThis(); globalProxy && (!slot.thisValue() || !slot.thisValue().isObject() || slot.thisValue() == thisObject)) {
+            slot.setThisValue(globalProxy);
+        }
+    }
+
     bool result = Base::getOwnPropertySlot(cell, globalObject, propertyName, slot);
     RETURN_IF_EXCEPTION(scope, false);
 

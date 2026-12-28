@@ -259,7 +259,8 @@ export function initializeDecompressionStream(this, format) {
     readableAborted = true;
     closeHandle();
     abortCapability.resolve.$call();
-    $readableStreamDefaultControllerError($getByIdDirectPrivate(readable, "readableStreamController"), e);
+    const readableController = $getByIdDirectPrivate(readable, "readableStreamController");
+    if (readableController) $readableStreamDefaultControllerError(readableController, e);
   };
 
   $putByIdDirectPrivate(this, "decompressionStreamReadable", readable);
