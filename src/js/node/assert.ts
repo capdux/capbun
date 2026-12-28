@@ -61,6 +61,10 @@ function isDeepEqual(a, b) {
   return Bun.deepEquals(a, b, false);
 }
 function isDeepStrictEqual(a, b) {
+  if (a !== b && a instanceof DataView && b instanceof DataView) {
+    void a.byteLength;
+    void b.byteLength;
+  }
   return Bun.deepEquals(a, b, true);
 }
 
