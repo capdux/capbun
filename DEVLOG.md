@@ -3578,3 +3578,4 @@
 - **W465**: Special-cased `underscoreProto` in `Bun__deepMatch` to walk `getOwnPropertySlot` stopping at `Object.prototype`, fixing false prototype matching on `toMatchObject`.
 - **W466**: Added `JSC__JSPromise__adoptThenable` (reads `.then` once, rejects on getter throw, calls `then(resolve, reject)`) and wired it into `processPromise` (+6 PASS on `expect.test.js`).
 - **W467**: Added missing `interceptors.decompress` stub in `src/js/thirdparty/undici.js` fixing jsdom 31 (`6/0 FULL PASS`).
+- **W468**: Split `EventLoop.autoTickImpl(run_immediates: bool)` so `waitForPromise` re-checks `promise.status() == .pending` after `tickImmediateTasks` before blocking in `tickWithTimeout` (`setImmediate.test.js` `4/0 FULL PASS`).

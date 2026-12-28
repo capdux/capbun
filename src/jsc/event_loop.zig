@@ -440,11 +440,17 @@ pub fn usocketsLoop(self: *const EventLoop) *uws.Loop {
 }
 
 pub fn autoTick(self: *EventLoop) void {
+        _ = self.autoTickImpl(true);
+}
+
+pub fn autoTickImpl(self: *EventLoop, run_immediates: bool) void {
         self.turn_id = (self.turn_id +% 1);
         const loop = (if (comptime Environment.isWindows) self.uws_loop.? else self.virtual_machine.event_loop_handle.?);
         var ctx = self.virtual_machine;
         _ = &ctx;
-        _ = self.tickImmediateTasks(ctx);
+        if (run_immediates) {
+            _ = self.tickImmediateTasks(ctx);
+        }
         if (ctx.worker) |w| {
             _ = &w;
             if (w.hasRequestedTerminate()) {
@@ -653,7 +659,7 @@ while ((promise.status() == .pending)) {
             if ((promise.status() == .pending)) {
                 _ = self.tickImmediateTasks(self.virtual_machine);
                 if ((promise.status() == .pending)) {
-                    _ = self.autoTick();
+                    _ = self.autoTickImpl(false);
                 }
             }
         }

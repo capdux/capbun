@@ -3816,3 +3816,6 @@
 - **W467 (2026-12-29)**:
   - `src/js/thirdparty/undici.js:315`: 补上 `decompress: () => {},` → **`test/integration/jsdom/jsdom.test.ts` `3/3 → 6/0 FULL PASS`!!（`PASS 2,320 → 2,321`, `FAIL 276 → 275`！）**。
   - `src/jsc/event_loop.cp:562`: `waitForPromise` 前置 `tickImmediateTasks` 后仍会在 `autoTick()` 内二次运行 `tickImmediateTasks` 并阻塞，W468 改为拆分 `autoTickNoImmediate` 消除阻塞。
+
+- **W468 (2026-12-29)**:
+  - `src/jsc/event_loop.cp`: 拆分 `autoTickImpl(run_immediates: bool)`，`waitForPromise` 先 `tickImmediateTasks` 再重检 `promise.status() == .pending` 后调用 `autoTickImpl(false)` → **`test/js/web/timers/setImmediate.test.js` `3/1 → 4/0 FULL PASS`（`13.93ms`！`PASS 2,321 → 2,322`, `FAIL 275 → 274`！）**。

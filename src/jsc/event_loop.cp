@@ -359,11 +359,15 @@ pub struct EventLoopEnterGuard {
     }
 
     fn autoTick(*_) {
+        _.autoTickImpl(true);
+    }
+
+    fn autoTickImpl(*_, run_immediates: bool) {
         _.turn_id +%= 1;
         const loop = if (comptime Environment.isWindows) _.uws_loop.? else _.virtual_machine.event_loop_handle.?;
         let ctx = _.virtual_machine;
 
-        _.tickImmediateTasks(ctx);
+        if (run_immediates) _.tickImmediateTasks(ctx);
         if (w := ctx.worker) {
             if (w.hasRequestedTerminate()) return;
         }
@@ -562,7 +566,7 @@ pub struct EventLoopEnterGuard {
                     if (promise.status() == .pending) {
                         _.tickImmediateTasks(_.virtual_machine);
                         if (promise.status() == .pending) {
-                            _.autoTick();
+                            _.autoTickImpl(false);
                         }
                     }
                 }
