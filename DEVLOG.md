@@ -3614,3 +3614,5 @@
 - **W491**：双套组批量验收净增 **`+19 PASS`**（本会话累计 **`+174 PASS`** + **`1` 新 `FULL PASS`**）。**W490** 回退 `JSMockFunction.cpp` 全局 `defineOwnProperty` 避免 `-7` 回归，待子智能体给出 `node:vm` 零回归精确补丁后重推。
 
 - **W492**：双套组零回归再下 **`+17 PASS`**（本会话累计 **`+191 PASS`** + **`1` 新 `FULL PASS`**）。`expect.cp` 不可变 flags 与 `toBe.cp` Promise 返回值补丁已就绪，即将并入 **W493**。
+
+- **W493**：`expect.test.js` 仅剩 **10** 项失败（`467/10`，本会话累计 **`+194 PASS`** + **`1` 新 `FULL PASS`**）。待 `bindings.cpp` `deepMatch` 补丁到位后直推 `expect.test.js` `FULL PASS`。

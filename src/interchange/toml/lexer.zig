@@ -1174,7 +1174,16 @@ var part: [4]u8 = undefined;
     }
 
 pub fn expected(self: *Lexer, token: TokenType) !void {
-            _ = try self.expectedString(@as([]const u8, @tagName(token)));
+            const label = (switch (token) {
+.t_equal => "'=' after a key",
+.t_close_bracket => "']'",
+.t_close_bracket_double => "']]'",
+.t_close_brace => "'}'",
+.t_comma => "','",
+.t_numeric_literal => "a number",
+else => @as([]const u8, @tagName(token)),
+});
+            _ = try self.expectedString(label);
     }
 
 pub fn unexpected(self: *Lexer) !void {
@@ -1187,6 +1196,7 @@ pub fn unexpected(self: *Lexer) !void {
             }
 };
             _ = try self.addRangeError(self.range(), "Unexpected {s}", .{ found });
+            return Error.SyntaxError;
     }
 
 pub fn expectedString(self: *Lexer, text: []const u8) !void {
@@ -1198,6 +1208,7 @@ pub fn expectedString(self: *Lexer, text: []const u8) !void {
             }
 };
             _ = try self.addRangeError(self.range(), "Expected {s} but found {s}", .{ text, found });
+            return Error.SyntaxError;
     }
 
 pub fn range(self: Lexer) logger.Range {

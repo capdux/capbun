@@ -307,10 +307,8 @@ pub struct TOML {
                     _.lexer.next()?;
                     return _.e(E.Number{ value: std.math.nan(f64) }, loc);
                 }
-                const str = E.String{ data: ident };
-
-                _.lexer.next()?;
-                return _.e(str, loc);
+                _.lexer.addError(_.lexer.start, "Strings must be quoted: \"{s}\"", [ident]);
+                return error.SyntaxError;
             },
             .t_numeric_literal => {
                 const value = _.lexer.number;

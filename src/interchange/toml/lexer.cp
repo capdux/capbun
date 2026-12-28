@@ -1162,7 +1162,16 @@ pub @value class Lexer {
     }
 
     pub fn expected(*_, token: TokenType) !void {
-        _.expectedString(@as(string, @tagName(token)))?;
+        const label = switch (token) {
+            .t_equal => "'=' after a key",
+            .t_close_bracket => "']'",
+            .t_close_bracket_double => "']]'",
+            .t_close_brace => "'}'",
+            .t_comma => "','",
+            .t_numeric_literal => "a number",
+            else => @as(string, @tagName(token)),
+        };
+        _.expectedString(label)?;
     }
 
     pub fn unexpected(*_) !void {
@@ -1177,6 +1186,7 @@ pub @value class Lexer {
         };
 
         _.addRangeError(_.range(), "Unexpected {s}", .{found})?;
+        return Error.SyntaxError;
     }
 
     pub fn expectedString(*_, text: string) !void {
@@ -1189,6 +1199,7 @@ pub @value class Lexer {
         };
 
         _.addRangeError(_.range(), "Expected {s} but found {s}", .{ text, found })?;
+        return Error.SyntaxError;
     }
 
     pub fn range() logger.Range {

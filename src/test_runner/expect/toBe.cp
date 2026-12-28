@@ -18,7 +18,12 @@ pub fn toBe(
     let pass = right.isSameValue(left, globalThis)?;
 
     if (not) pass = !pass;
-    if (pass) return JSValue.js_undefined;
+    if (pass) {
+        if (client.flags.promise != .none) {
+            return jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.js_undefined);
+        }
+        return JSValue.js_undefined;
+    }
 
     // handle failure
     let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };

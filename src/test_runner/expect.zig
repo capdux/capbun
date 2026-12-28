@@ -412,10 +412,16 @@ pub fn format(self: _CustomMatcherParamsFormatter, writer: *std.Io.Writer) !void
 pub const Expect = struct {
     flags: Flags = .{},
     matched: bool = false,
+    active_matcher_depth: u32 = 0,
+    has_pending_not: bool = false,
+    pending_not: bool = false,
+    has_pending_promise: bool = false,
+    pending_promise: _ExpectPromiseFlag = .none,
     parent: ?*bun.jsc.Jest.bun_test.BunTest.RefData,
     custom_label: bun.String = bun.String.empty,
 
 pub fn incrementExpectCallCounter(self: *Expect) void {
+            self.active_matcher_depth = (self.active_matcher_depth + 1);
             if ((self.parent == null)) {
                 return;
             }
@@ -481,6 +487,14 @@ if (use_default_label) {
     }
 
 pub fn getNot(self: *Expect, thisValue: JSValue, _: *JSGlobalObject) JSValue {
+            if ((self.active_matcher_depth > 0)) {
+                if ((!self.has_pending_not)) {
+                    self.has_pending_not = true;
+                    self.pending_not = self.flags.not;
+                }
+                self.pending_not = (!self.pending_not);
+                return thisValue;
+            }
             if (self.matched) {
                 self.flags.not = false;
                 self.matched = false;
@@ -490,22 +504,36 @@ pub fn getNot(self: *Expect, thisValue: JSValue, _: *JSGlobalObject) JSValue {
     }
 
 pub fn getResolves(self: *Expect, thisValue: JSValue, globalThis: *JSGlobalObject) bun.JSError!JSValue {
-            self.flags.promise = (switch (self.flags.promise) {
+            const cur = (if (((self.active_matcher_depth > 0) and self.has_pending_promise)) self.pending_promise else self.flags.promise);
+            const next: _ExpectPromiseFlag = (switch (cur) {
 .resolves, .none => .resolves,
 .rejects => {
 return globalThis.throw("Cannot chain .resolves() after .rejects()", .{});
 },
 });
+            if ((self.active_matcher_depth > 0)) {
+                self.has_pending_promise = true;
+                self.pending_promise = next;
+            } else {
+                self.flags.promise = next;
+            }
             return thisValue;
     }
 
 pub fn getRejects(self: *Expect, thisValue: JSValue, globalThis: *JSGlobalObject) bun.JSError!JSValue {
-            self.flags.promise = (switch (self.flags.promise) {
+            const cur = (if (((self.active_matcher_depth > 0) and self.has_pending_promise)) self.pending_promise else self.flags.promise);
+            const next: _ExpectPromiseFlag = (switch (cur) {
 .none, .rejects => .rejects,
 .resolves => {
 return globalThis.throw("Cannot chain .rejects() after .resolves()", .{});
 },
 });
+            if ((self.active_matcher_depth > 0)) {
+                self.has_pending_promise = true;
+                self.pending_promise = next;
+            } else {
+                self.flags.promise = next;
+            }
             return thisValue;
     }
 
@@ -880,6 +908,12 @@ pub fn _pass(self: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFrame) 
                 if ((!value.isString())) {
                     return globalThis.throwInvalidArgumentType("pass", "message", "string");
                 }
+                self.active_matcher_depth = (self.active_matcher_depth + 1);
+                defer {
+                if ((self.active_matcher_depth > 0)) {
+                    self.active_matcher_depth = (self.active_matcher_depth - 1);
+                }
+                }
                 _ = try value.toZigString((&_msg), globalThis);
             } else {
                 _msg = ZigString.fromBytes("passes by .pass() assertion");
@@ -918,6 +952,12 @@ pub fn fail(self: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFrame) b
                 _ = value.ensureStillAlive();
                 if ((!value.isString())) {
                     return globalThis.throwInvalidArgumentType("fail", "message", "string");
+                }
+                self.active_matcher_depth = (self.active_matcher_depth + 1);
+                defer {
+                if ((self.active_matcher_depth > 0)) {
+                    self.active_matcher_depth = (self.active_matcher_depth - 1);
+                }
                 }
                 _ = try value.toZigString((&_msg), globalThis);
             } else {
@@ -1654,7 +1694,24 @@ pub fn notImplementedStaticProp(globalThis: *JSGlobalObject, _: JSValue, _: JSVa
     }
 
 pub fn postMatch(self: *Expect, globalThis: *JSGlobalObject) void {
-            self.matched = true;
+            if ((self.active_matcher_depth > 0)) {
+                self.active_matcher_depth = (self.active_matcher_depth - 1);
+            }
+            if ((self.active_matcher_depth == 0)) {
+                var applied_pending = false;
+                _ = &applied_pending;
+                if (self.has_pending_not) {
+                    self.flags.not = self.pending_not;
+                    self.has_pending_not = false;
+                    applied_pending = true;
+                }
+                if (self.has_pending_promise) {
+                    self.flags.promise = self.pending_promise;
+                    self.has_pending_promise = false;
+                    applied_pending = true;
+                }
+                self.matched = (!applied_pending);
+            }
             var vm = globalThis.bunVM();
             _ = &vm;
             _ = vm.autoGarbageCollect();

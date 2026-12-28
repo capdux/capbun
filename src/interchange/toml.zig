@@ -360,9 +360,8 @@ const ident = self.lexer.identifier;
                 _ = try self.lexer.next();
                 return self.e(E.Number{ .value = std.math.nan(f64) }, loc);
             }
-            const str = E.String{ .data = ident };
-            _ = try self.lexer.next();
-            return self.e(str, loc);
+            _ = self.lexer.addError(self.lexer.start, "Strings must be quoted: \"{s}\"", .{ ident });
+            return error.SyntaxError;
 },
 .t_numeric_literal => {
 const value = self.lexer.number;

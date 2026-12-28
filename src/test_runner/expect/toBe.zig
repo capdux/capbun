@@ -93,6 +93,9 @@ pub fn toBe(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame)
             pass = (!pass);
         }
         if (pass) {
+            if ((client.flags.promise != .none)) {
+                return jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.js_undefined);
+            }
             return JSValue.js_undefined;
         }
         var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true };

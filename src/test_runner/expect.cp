@@ -301,12 +301,18 @@ pub struct Expect {
 
     flags: Flags = {},
     matched: bool = false,
+    active_matcher_depth: u32 = 0,
+    has_pending_not: bool = false,
+    pending_not: bool = false,
+    has_pending_promise: bool = false,
+    pending_promise: _ExpectPromiseFlag = .none,
     parent: (*bun.jsc.Jest.bun_test.BunTest.RefData)?,
     custom_label: bun.String = bun.String.empty,
 
     pub const TestScope = _TestScope;
 
     fn incrementExpectCallCounter(*_) {
+        _.active_matcher_depth += 1;
         if (_.parent == null) return; // not in bun:test
         const parent = _.parent.?;
         const buntest_opt = parent.bunTest();
@@ -365,6 +371,14 @@ pub struct Expect {
     }
 
     fn getNot(*_, thisValue: JSValue, _: *JSGlobalObject): JSValue {
+        if (_.active_matcher_depth > 0) {
+            if (!_.has_pending_not) {
+                _.has_pending_not = true;
+                _.pending_not = _.flags.not;
+            }
+            _.pending_not = !_.pending_not;
+            return thisValue;
+        }
         if (_.matched) {
             _.flags.not = false;
             _.matched = false;
@@ -374,24 +388,36 @@ pub struct Expect {
     }
 
     fn getResolves(*_, thisValue: JSValue, globalThis: *JSGlobalObject): bun.JSError!JSValue {
-        _.flags.promise = switch (_.flags.promise) {
+        const cur = if (_.active_matcher_depth > 0 && _.has_pending_promise) _.pending_promise else _.flags.promise;
+        const next: _ExpectPromiseFlag = switch (cur) {
             .resolves, .none => .resolves,
             .rejects => {
                 return globalThis.throw("Cannot chain .resolves() after .rejects()", .{});
             },
         };
-
+        if (_.active_matcher_depth > 0) {
+            _.has_pending_promise = true;
+            _.pending_promise = next;
+        } else {
+            _.flags.promise = next;
+        }
         return thisValue;
     }
 
     fn getRejects(*_, thisValue: JSValue, globalThis: *JSGlobalObject): bun.JSError!JSValue {
-        _.flags.promise = switch (_.flags.promise) {
+        const cur = if (_.active_matcher_depth > 0 && _.has_pending_promise) _.pending_promise else _.flags.promise;
+        const next: _ExpectPromiseFlag = switch (cur) {
             .none, .rejects => .rejects,
             .resolves => {
                 return globalThis.throw("Cannot chain .rejects() after .resolves()", .{});
             },
         };
-
+        if (_.active_matcher_depth > 0) {
+            _.has_pending_promise = true;
+            _.pending_promise = next;
+        } else {
+            _.flags.promise = next;
+        }
         return thisValue;
     }
 
@@ -695,6 +721,10 @@ pub struct Expect {
                 return globalThis.throwInvalidArgumentType("pass", "message", "string");
             }
 
+            _.active_matcher_depth += 1;
+            defer if (_.active_matcher_depth > 0) {
+                _.active_matcher_depth -= 1;
+            }
             value.toZigString(&_msg, globalThis)?;
         } else {
             _msg = ZigString.fromBytes("passes by .pass() assertion");
@@ -739,6 +769,10 @@ pub struct Expect {
                 return globalThis.throwInvalidArgumentType("fail", "message", "string");
             }
 
+            _.active_matcher_depth += 1;
+            defer if (_.active_matcher_depth > 0) {
+                _.active_matcher_depth -= 1;
+            }
             value.toZigString(&_msg, globalThis)?;
         } else {
             _msg = ZigString.fromBytes("fails by .fail() assertion");
@@ -1559,7 +1593,23 @@ pub struct Expect {
     }
 
     fn postMatch(*_, globalThis: *JSGlobalObject) {
-        _.matched = true;
+        if (_.active_matcher_depth > 0) {
+            _.active_matcher_depth -= 1;
+        }
+        if (_.active_matcher_depth == 0) {
+            let applied_pending = false;
+            if (_.has_pending_not) {
+                _.flags.not = _.pending_not;
+                _.has_pending_not = false;
+                applied_pending = true;
+            }
+            if (_.has_pending_promise) {
+                _.flags.promise = _.pending_promise;
+                _.has_pending_promise = false;
+                applied_pending = true;
+            }
+            _.matched = !applied_pending;
+        }
         let vm = globalThis.bunVM();
         vm.autoGarbageCollect();
     }

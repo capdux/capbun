@@ -3907,3 +3907,7 @@
 - **[W492]** `build:release` 通过（`39s` 增量 C++ 重链）。实测验收：
   - `test/js/bun/toml/toml.test.ts`：`66/44` → **`73/37`**（**`+7 PASS`**）— `src/runtime/api/TOMLObject.cp` 接入 `Temporal.*` 序列化。
   - `test/js/bun/test/mock-fn.test.js`：`641/209` → **`651/199`**（**`+10 PASS`**，**0 回归**，累计 **`+119 PASS`**）— `JSMockFunction.cpp` 仅对 `NodeVMGlobalObject` 解包 `sandbox` 及对 `ProxyObjectType` 走 `defineOwnProperty`。
+
+- **[W493]** `build:release` 通过（`1m38s`）。实测验收：
+  - `test/js/bun/test/expect.test.js`：`464/13` → **`467/10`**（**`+3 PASS`**，2 todo，`2,842` expect() calls）— `expect.cp` `active_matcher_depth` 延迟应用 `.not`/`.resolves`/`.rejects`；`toBe.cp` 在 `promise != .none` 时返回 `Promise<undefined>`。
+  - `test/js/bun/toml/toml.test.ts`：`73/37`（`expect()` 断言数 `678 → 689`，**`+11` 子断言通过**）— `toml.cp` 拒绝裸字符串标识符 + `lexer.cp` `expected()` 人类可读 token 名。
