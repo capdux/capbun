@@ -977,7 +977,36 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                             if (security_obj.get("scanner")) |scanner| {
                                 _ = &scanner;
                                 _ = try self.expectString(scanner);
-                                install.security_scanner = try scanner.asStringCloned(allocator);
+                                if (try scanner.asStringCloned(allocator)) |raw| {
+                                    _ = &raw;
+                                    const is_rel = (((((strings.startsWith(raw, "./") or strings.startsWith(raw, "../")) or strings.startsWith(raw, ".\\")) or strings.startsWith(raw, "..\\")) or strings.eql(raw, ".")) or strings.eql(raw, ".."));
+                                    if ((is_rel and (!std.fs.path.isAbsolute(raw)))) {
+                                        if (std.fs.path.dirname(self.source.path.text)) |dir| {
+                                            _ = &dir;
+                                            var norm_buf: bun.PathBuffer = undefined;
+                                            _ = &norm_buf;
+                                            var norm = raw;
+                                            _ = &norm;
+                                            if (((raw.len <= norm_buf.len) and (std.mem.indexOfScalar(u8, raw, 92) != null))) {
+                                                _ = @memcpy(norm_buf[0..raw.len], raw);
+                                                _ = std.mem.replaceScalar(u8, norm_buf[0..raw.len], 92, 47);
+                                                norm = norm_buf[0..raw.len];
+                                            }
+                                            const trailing = ((norm.len > 0) and (norm[@as(usize, @intCast((norm.len - 1)))] == 47));
+                                            var buf: bun.PathBuffer = undefined;
+                                            _ = &buf;
+                                            const parts: [1][]const u8 = [1][]const u8{ norm };
+                                            const joined = (if (trailing) bun.path.joinAbsStringBufZTrailingSlash(dir, (&buf), (&parts), .auto) else bun.path.joinAbsStringBuf(dir, (&buf), (&parts), .auto));
+                                            install.security_scanner = try allocator.dupe(u8, joined);
+                                        } else {
+                                            install.security_scanner = raw;
+                                        }
+                                    } else {
+                                        install.security_scanner = raw;
+                                    }
+                                } else {
+                                    install.security_scanner = null;
+                                }
                             }
                         } else {
                             _ = try self.addError(security_obj.loc, "Invalid security config, expected an object");
