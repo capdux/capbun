@@ -400,15 +400,15 @@ pub fn init(allocator: std.mem.Allocator, _user_defines: ?UserDefines, string_de
                     _ = try define.insertGlobal(allocator, global, value_define);
                 }
             }
-            if (_user_defines) |*user_defines| {
-                _ = &user_defines;
-                var iter = (user_defines.*).iterator();
-                _ = &iter;
-                _ = try define.insertFromIterator(allocator, @TypeOf((&iter)), (&iter));
-            }
             if (string_defines) |*string_defines_| {
                 _ = &string_defines_;
                 var iter = (string_defines_.*).iterator();
+                _ = &iter;
+                _ = try define.insertFromIterator(allocator, @TypeOf((&iter)), (&iter));
+            }
+            if (_user_defines) |*user_defines| {
+                _ = &user_defines;
+                var iter = (user_defines.*).iterator();
                 _ = &iter;
                 _ = try define.insertFromIterator(allocator, @TypeOf((&iter)), (&iter));
             }
@@ -556,7 +556,7 @@ const slice = el.properties.slice();
                 }
                 if ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) |v| {
                     _ = &v;
-                    (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) = js_ast.Expr{ .loc = logger.Loc.Empty, .data = try cloneDefineExprData((&v.data), allocator, stack_check) };
+                    prop.value = js_ast.Expr{ .loc = logger.Loc.Empty, .data = try cloneDefineExprData((&v.data), allocator, stack_check) };
                 }
                 prop.initializer = null;
                 props[cp_cast_int(usize, i)] = prop;
@@ -582,7 +582,7 @@ obj.close_brace_loc = logger.Loc.Empty;
                 (key.*).loc = logger.Loc.Empty;
                 _ = clearLocs((&(key.*).data));
             }
-            if ((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value)) |*val| {
+            if ((prop.*).value) |*val| {
                 _ = &val;
                 (val.*).loc = logger.Loc.Empty;
                 _ = clearLocs((&(val.*).data));

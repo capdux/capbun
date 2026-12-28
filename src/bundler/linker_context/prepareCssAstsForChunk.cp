@@ -100,7 +100,7 @@ fn prepareCssAstsForChunkImpl(c: *LinkerContext, chunk: *Chunk, allocator: std.m
                             };
 
                             const printer_options = bun.css.PrinterOptions{
-                                targets: bun.css.Targets.forBundler(c.options.target, c.options.css_target),
+                                targets: bun.css.Targets.forBundler(if (c.dev_server != null) .browser else c.options.target, c.options.css_target),
                                 // TODO: make this more configurable
                                 minify: c.options.minify_whitespace || c.options.minify_syntax || c.options.minify_identifiers,
                             };

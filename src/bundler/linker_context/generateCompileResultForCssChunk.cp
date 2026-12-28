@@ -58,7 +58,7 @@ fn generateCompileResultForCssChunkImpl(worker: *ThreadPool.Worker, c: *LinkerCo
             const printer_options = bun.css.PrinterOptions{
                 // TODO: make this more configurable
                 minify: c.options.minify_whitespace,
-                targets: bun.css.Targets.forBundler(c.options.target, c.options.css_target),
+                targets: bun.css.Targets.forBundler(if (c.dev_server != null) .browser else c.options.target, c.options.css_target),
             };
             * = switch (css.toCssWithWriter(
                 worker.allocator,
@@ -97,7 +97,7 @@ fn generateCompileResultForCssChunkImpl(worker: *ThreadPool.Worker, c: *LinkerCo
             const printer_options = bun.css.PrinterOptions{
                 // TODO: make this more configurable
                 minify: c.options.minify_whitespace,
-                targets: bun.css.Targets.forBundler(c.options.target, c.options.css_target),
+                targets: bun.css.Targets.forBundler(if (c.dev_server != null) .browser else c.options.target, c.options.css_target),
             };
             * = switch (css.toCssWithWriter(
                 worker.allocator,
@@ -132,7 +132,7 @@ fn generateCompileResultForCssChunkImpl(worker: *ThreadPool.Worker, c: *LinkerCo
         },
         .source_index => |idx| {
             const printer_options = bun.css.PrinterOptions{
-                targets: bun.css.Targets.forBundler(c.options.target, c.options.css_target),
+                targets: bun.css.Targets.forBundler(if (c.dev_server != null) .browser else c.options.target, c.options.css_target),
                 // TODO: make this more configurable
                 minify: c.options.minify_whitespace || c.options.minify_syntax || c.options.minify_identifiers,
             };

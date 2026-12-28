@@ -519,17 +519,18 @@ pub struct Define {
             }
         }
 
-        // Step 3. Load user data into hash tables
-        // At this stage, user data has already been validated.
-        if (*user_defines := _user_defines) {
-            let iter = user_defines.iterator();
-            define.insertFromIterator(allocator, @TypeOf(&iter), &iter)?;
-        }
-
-        // Step 4. Load environment data into hash tables.
+        // Step 3. Load environment data into hash tables first so explicit user
+        // defines override ambient env vars (e.g. when env = "inline").
         // These are only strings. We do not parse them as JSON.
         if (*string_defines_ := string_defines) {
             let iter = string_defines_.iterator();
+            define.insertFromIterator(allocator, @TypeOf(&iter), &iter)?;
+        }
+
+        // Step 4. Load user data into hash tables.
+        // At this stage, user data has already been validated.
+        if (*user_defines := _user_defines) {
+            let iter = user_defines.iterator();
             define.insertFromIterator(allocator, @TypeOf(&iter), &iter)?;
         }
 

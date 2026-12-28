@@ -650,11 +650,19 @@ pub struct Framework {
             out.options.env.behavior = bundler_options.env;
             out.options.env.prefix = bundler_options.env_prefix ?? "";
         }
+        out.options.force_node_env = if (mode == .development) .development else .production;
         out.options.jsx.development = mode == .development;
         out.resolver.opts = out.options;
 
         out.configureLinker();
         out.configureDefines()?;
+
+        if (mode == .development) {
+            const dev_str = bun.options.Define.Data.parse("process.env.NODE_ENV", "\"development\"", false, false, log, arena)?;
+            out.options.define.insert(arena, "process.env.NODE_ENV", dev_str)?;
+            const dev_bun_str = bun.options.Define.Data.parse("process.env.BUN_ENV", "\"development\"", false, false, log, arena)?;
+            out.options.define.insert(arena, "process.env.BUN_ENV", dev_bun_str)?;
+        }
 
         addImportMetaDefines(arena, out.options.define, mode, switch (renderer) {
             .client => .client,

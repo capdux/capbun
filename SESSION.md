@@ -3881,3 +3881,6 @@
 
 - **[W483]** `build:release` 通过（`1m41s`）。实测验收：
   - `test/js/bun/test/expect.test.js`：`460/17` → **`464/13`**（**`+4 PASS`**，2 todo）— `bindings.cpp:4144`（`adoptThenable` 调用 `rej`）、`expect.cp:856,875`（`toThrow` 移除提前 drain + `!did_throw` 守卫）、`pretty_format.cp:336`（`Any<name>` 优先读 `constructor.name`）、`toBe.cp:12`（缺省参数按 `undefined`）、`toBeGreaterThan.cp:8`（先 `getValue` 再检查参数个数）。
+
+- **[W484]** `build:release` 通过（`1m39s`）。实测验收（`TasksMax=512` 避免并发文件监视线程触发 `EAGAIN`）：
+  - `test/js/bun/http/bun-serve-html.test.ts`：`81/32` → **`86/27`**（**`+5 PASS`**，累计较 W480 **`+13 PASS`**）— `defines.cp:522` Step 3/4 交换（显式 `define` 优先于 `env = "inline"`）、`generateCompileResultForCssChunk.cp` & `prepareCssAstsForChunk.cp`（`c.dev_server != null` 使用 `.browser`）、`bake.cp:653`（设置 `force_node_env` 与默认 `NODE_ENV`/`BUN_ENV`）。
