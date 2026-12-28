@@ -849,7 +849,13 @@ pub fn getHeight(self: *Image, _: *jsc.JSGlobalObject) jsc.JSValue {
 pub fn doMetadata(self: *Image, global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         if (self.jsThreadBytes(callframe.@"this"(), global)) |buf| {
             _ = &buf;
-            if (((codecs.probe(buf, self.max_pixels)) catch null)) |p| {
+            var probe_err: ?codecs.Error = null;
+            _ = &probe_err;
+            const probe_res: ?codecs.ProbeResult = (blk_catch_2: { break :blk_catch_2 ((codecs.probe(buf, self.max_pixels)) catch |e| { _ = &e; break :blk_catch_2 blk: {
+            probe_err = e;
+            break :blk null;
+}; }); });
+            if (probe_res) |p| {
                 _ = &p;
                 var w = p.width;
                 _ = &w;
@@ -869,8 +875,12 @@ pub fn doMetadata(self: *Image, global: *jsc.JSGlobalObject, callframe: *jsc.Cal
                 _ = obj.put(global, jsc.ZigString.static("format"), jsc.ZigString.init(@tagName(if (comptime @typeInfo(@TypeOf(p.format)) == .pointer) p.format.* else p.format)).toJS(global));
                 return jsc.JSPromise.resolvedPromiseValue(global, obj);
             } else {
-                const probe_err = (blk_catch_3: { break :blk_catch_3 ((codecs.probe(buf, self.max_pixels)) catch |e| { _ = &e; break :blk_catch_3 (if ((e == error.UnsupportedOnPlatform)) null else return jsc.JSPromise.rejectedPromise(global, Image.rejectError(global, e)).asValue(global)); }); });
-                _ = &probe_err;
+                if (probe_err) |e| {
+                    _ = &e;
+                    if ((e != error.UnsupportedOnPlatform)) {
+                        return jsc.JSPromise.rejectedPromise(global, Image.rejectError(global, e)).asValue(global);
+                    }
+                }
             }
         }
         return self.schedule(global, callframe.@"this"(), .metadata, .uint8array);
@@ -951,7 +961,7 @@ pub fn schedule(self: *Image, global: *jsc.JSGlobalObject, this_value: jsc.JSVal
         if ((self.source == .blob)) {
             return BlobReadChain.start(self, global, this_value, kind, deliver);
         }
-        var input = (blk_catch_4: { break :blk_catch_4 ((self.pinForTask(this_value, global)) catch |e| { _ = &e; var mut_del = blk: {
+        var input = (blk_catch_3: { break :blk_catch_3 ((self.pinForTask(this_value, global)) catch |e| { _ = &e; var mut_del = blk: {
         break :blk deliver;
 };
         _ = &mut_del;
@@ -998,7 +1008,7 @@ pub fn encodeForBody(self: *Image, global: *jsc.JSGlobalObject, this_value: jsc.
                 return global.throw(refuse, .{});
             }
         }
-        var input = (blk_catch_5: { break :blk_catch_5 ((self.pinForTask(this_value, global)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        var input = (blk_catch_4: { break :blk_catch_4 ((self.pinForTask(this_value, global)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         return global.throw("Image: source ArrayBuffer was detached", .{}); }); });
@@ -1061,12 +1071,12 @@ pub fn start(image: *Image, global: *jsc.JSGlobalObject, this_value: jsc.JSValue
                     _ = &input;
                     switch (store.data.file.pathlike) {
 .path => |p| {
-input.file_path_owned = (blk_catch_6: { break :blk_catch_6 ((dupeBytesZ(p.slice())) catch |__ce_6| { _ = &__ce_6; var mut_del3 = blk: {
+input.file_path_owned = (blk_catch_5: { break :blk_catch_5 ((dupeBytesZ(p.slice())) catch |__ce_5| { _ = &__ce_5; var mut_del3 = blk: {
                     break :blk deliver;
 };
                     _ = &mut_del3;
                     _ = mut_del3.deinit();
-                    break :blk_catch_6 @as([:0]u8, bun.outOfMemory()); }); });
+                    break :blk_catch_5 @as([:0]u8, bun.outOfMemory()); }); });
 },
 .fd => |fd| {
 input.file_fd = fd;
@@ -1121,19 +1131,19 @@ if ((image.source == .blob)) {
             }
             const this_val_opt = image.this_ref.tryGet();
             if ((this_val_opt == null)) {
-                if (outer.reject(global, global.createErrorInstance("Image: collected before read completed", .{}))) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                if (outer.reject(global, global.createErrorInstance("Image: collected before read completed", .{}))) |_| {} else |__ce_6| { _ = &__ce_6;  }
                 _ = deliver.deinit();
                 return;
             }
             const this_value = this_val_opt.?;
-            const inner = (blk_catch_8: { break :blk_catch_8 ((image.schedule(global, this_value, kind, deliver)) catch |__ce_8| { _ = &__ce_8; _ = deliver.deinit();
-            if (outer.reject(global, global.createErrorInstance("Image: pipeline schedule failed", .{}))) |_| {} else |__ce_9| { _ = &__ce_9;  }
+            const inner = (blk_catch_7: { break :blk_catch_7 ((image.schedule(global, this_value, kind, deliver)) catch |__ce_7| { _ = &__ce_7; _ = deliver.deinit();
+            if (outer.reject(global, global.createErrorInstance("Image: pipeline schedule failed", .{}))) |_| {} else |__ce_8| { _ = &__ce_8;  }
             return; }); });
-            if (outer.resolve(global, inner)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+            if (outer.resolve(global, inner)) |_| {} else |__ce_9| { _ = &__ce_9;  }
 },
 .err => |e| {
 _ = deliver.deinit();
-            if (outer.reject(global, e.toErrorInstance(global))) |_| {} else |__ce_11| { _ = &__ce_11;  }
+            if (outer.reject(global, e.toErrorInstance(global))) |_| {} else |__ce_10| { _ = &__ce_10;  }
 },
 }
     }
@@ -1210,7 +1220,7 @@ self.result = .{ .io_err = (if ((file_path_opt != null)) e.withPath(err_path) el
                     return;
                 }
                 const target_len: usize = @intCast(effective_len);
-                var buf = (blk_catch_12: { break :blk_catch_12 ((std.array_list.Managed(u8).initCapacity(bun.default_allocator, target_len)) catch |__ce_12| { _ = &__ce_12; self.result = PipelineResult{ .@"err" = error.OutOfMemory };
+                var buf = (blk_catch_11: { break :blk_catch_11 ((std.array_list.Managed(u8).initCapacity(bun.default_allocator, target_len)) catch |__ce_11| { _ = &__ce_11; self.result = PipelineResult{ .@"err" = error.OutOfMemory };
                 return; }); });
                 _ = &buf;
                 _ = buf.expandToCapacity();
@@ -1234,7 +1244,7 @@ _ = buf.deinit();
                 if ((read_total < target_len)) {
                     _ = buf.shrinkAndFree(read_total);
                 }
-                owned_file = (blk_catch_13: { break :blk_catch_13 ((buf.toOwnedSlice()) catch |__ce_13| { _ = &__ce_13; _ = buf.deinit();
+                owned_file = (blk_catch_12: { break :blk_catch_12 ((buf.toOwnedSlice()) catch |__ce_12| { _ = &__ce_12; _ = buf.deinit();
                 self.result = PipelineResult{ .@"err" = error.OutOfMemory };
                 return; }); });
                 input = owned_file.?;
@@ -1257,7 +1267,7 @@ _ = buf.deinit();
                     self.result = PipelineResult{ .@"meta" = MetaResult{ .w = w, .h = h, .format = p.format } };
                     return;
                 } else {
-                    const probe_err = (blk_catch_15: { break :blk_catch_15 ((codecs.probe(input, self.max_pixels)) catch |e| { _ = &e; break :blk_catch_15 (if ((e == error.UnsupportedOnPlatform)) null else ({
+                    const probe_err = (blk_catch_14: { break :blk_catch_14 ((codecs.probe(input, self.max_pixels)) catch |e| { _ = &e; break :blk_catch_14 (if ((e == error.UnsupportedOnPlatform)) null else ({
                     self.result = PipelineResult{ .@"err" = e };
                     return;
 })); }); });
@@ -1282,7 +1292,7 @@ _ = buf.deinit();
                 }
                 hint = codecs.DecodeHint{ .target_w = tw, .target_h = th };
             }
-            var decoded = (blk_catch_16: { break :blk_catch_16 ((codecs.decode(input, self.max_pixels, hint)) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
+            var decoded = (blk_catch_15: { break :blk_catch_15 ((codecs.decode(input, self.max_pixels, hint)) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
             return; }); });
             _ = &decoded;
             var _guard_decoded = DeinitGuard(@TypeOf(decoded)){ .ptr = (&decoded) };
@@ -1302,7 +1312,7 @@ _ = buf.deinit();
                 return;
             }
             if ((self.kind == .placeholder)) {
-                self.result = (blk_catch_18: { break :blk_catch_18 ((PipelineTask.makePlaceholder(decoded.rgba, decoded.width, decoded.height)) catch |e| { _ = &e; break :blk_catch_18 @as(PipelineResult, PipelineResult{ .@"err" = e }); }); });
+                self.result = (blk_catch_17: { break :blk_catch_17 ((PipelineTask.makePlaceholder(decoded.rgba, decoded.width, decoded.height)) catch |e| { _ = &e; break :blk_catch_17 @as(PipelineResult, PipelineResult{ .@"err" = e }); }); });
                 return;
             }
             if (self.applyPipeline((&decoded))) |_| {} else |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
@@ -1315,7 +1325,7 @@ else => src_format,
             if ((enc.icc_profile == null)) {
                 enc.icc_profile = decoded.icc_profile;
             }
-            const out = (blk_catch_20: { break :blk_catch_20 ((codecs.encode(decoded.rgba, decoded.width, decoded.height, enc)) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
+            const out = (blk_catch_19: { break :blk_catch_19 ((codecs.encode(decoded.rgba, decoded.width, decoded.height, enc)) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
             return; }); });
             self.result = PipelineResult{ .encoded = EncodedResult{ .out = out, .format = enc.format, .w = decoded.width, .h = decoded.height } };
     }
@@ -1388,7 +1398,7 @@ switch (self.deliver) {
 .uint8array => {
 var ab = jsc.ArrayBuffer.fromBytes(enc.out.bytes, .Uint8Array);
             _ = &ab;
-            _ = try promise.resolve(global, (blk_catch_21: { break :blk_catch_21 ((ab.toJSWithContext(global, null, enc.out.free)) catch |__ce_21| { _ = &__ce_21; return promise.reject(global, error.JSError); }); }));
+            _ = try promise.resolve(global, (blk_catch_20: { break :blk_catch_20 ((ab.toJSWithContext(global, null, enc.out.free)) catch |__ce_20| { _ = &__ce_20; return promise.reject(global, error.JSError); }); }));
 },
 .buffer => {
 _ = try promise.resolve(global, jsc.JSValue.createBufferWithCtx(global, enc.out.bytes, null, enc.out.free));
@@ -1422,14 +1432,14 @@ var enc_out = enc.out;
             const buf = buf_list.items;
             _ = @memcpy(buf[0..pre.len], pre);
             const wrote = (pre.len + bun.base64.encode(buf[pre.len..], enc.out.bytes));
-            const str = (blk_catch_23: { break :blk_catch_23 ((bun.String.createUTF8ForJS(global, buf[0..wrote])) catch |__ce_23| { _ = &__ce_23; return promise.reject(global, error.JSError); }); });
+            const str = (blk_catch_22: { break :blk_catch_22 ((bun.String.createUTF8ForJS(global, buf[0..wrote])) catch |__ce_22| { _ = &__ce_22; return promise.reject(global, error.JSError); }); });
             _ = try promise.resolve(global, str);
 },
 .write_dest => |*dest| {
 const dest_js_opt = dest.get();
             if ((dest_js_opt == null)) {
                 _ = enc.out.deinit();
-                if (promise.reject(global, global.createErrorInstance("Image.write: destination was collected", .{}))) |_| {} else |__ce_24| { _ = &__ce_24;  }
+                if (promise.reject(global, global.createErrorInstance("Image.write: destination was collected", .{}))) |_| {} else |__ce_23| { _ = &__ce_23;  }
                 return;
             }
             const dest_js = dest_js_opt.?;
@@ -1440,13 +1450,13 @@ const dest_js_opt = dest.get();
             _ = &_guard_arg_slice;
             var ___guard_arg_slice_moved = false; _ = &___guard_arg_slice_moved;
             defer if (!___guard_arg_slice_moved) { ___guard_arg_slice_moved = true; const __T = @TypeOf(_guard_arg_slice); if (@typeInfo(__T) == .optional) { if (_guard_arg_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_arg_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_arg_slice; _drop_val.__cp_deinit(); } };
-            var path_or_blob = (blk_catch_25: { break :blk_catch_25 ((jsc.WebCore.Blob.writeDestinationFromJS(global, (&arg_slice))) catch |e| { _ = &e; return promise.reject(global, e); }); });
+            var path_or_blob = (blk_catch_24: { break :blk_catch_24 ((jsc.WebCore.Blob.writeDestinationFromJS(global, (&arg_slice))) catch |e| { _ = &e; return promise.reject(global, e); }); });
             _ = &path_or_blob;
             var _guard_path_or_blob = PathOrBlobGuard{ .ptr = (&path_or_blob) };
             _ = &_guard_path_or_blob;
             var ___guard_path_or_blob_moved = false; _ = &___guard_path_or_blob_moved;
             defer if (!___guard_path_or_blob_moved) { ___guard_path_or_blob_moved = true; const __T = @TypeOf(_guard_path_or_blob); if (@typeInfo(__T) == .optional) { if (_guard_path_or_blob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_path_or_blob.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_path_or_blob; _drop_val.__cp_deinit(); } };
-            const write_promise = (blk_catch_26: { break :blk_catch_26 ((jsc.WebCore.Blob.writeFileInternal(global, (&path_or_blob), data, .{})) catch |__ce_26| { _ = &__ce_26; return promise.reject(global, error.JSError); }); });
+            const write_promise = (blk_catch_25: { break :blk_catch_25 ((jsc.WebCore.Blob.writeFileInternal(global, (&path_or_blob), data, .{})) catch |__ce_25| { _ = &__ce_25; return promise.reject(global, error.JSError); }); });
             _ = try promise.resolve(global, write_promise);
 },
 }

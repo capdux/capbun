@@ -2480,7 +2480,31 @@ if ((!retry_on_not_found)) {
             const buster_key = bun.strings.withoutTrailingSlashWindowsPath(buster_name);
             const did_bust = (if (is_bare) brk: {
             const src_key = bun.strings.withoutTrailingSlashWindowsPath(source_to_use);
-            const pkg_busted = jsc_vm.transpiler.resolver.bustDirCacheOfNewFileOfPackage(src_key, buster_key);
+            var pkg_busted = false;
+            _ = &pkg_busted;
+            var cur_dir = src_key;
+            _ = &cur_dir;
+            while (true) {
+                if (((((cur_dir.len + normalized_specifier.len) + "node_modules".len) + 5) < specifier_cache_resolver_buf.len)) {
+                    var parts: [4][]const u8 = [4][]const u8{ cur_dir, "node_modules", normalized_specifier, bun.pathLiteral("..") };
+                    _ = &parts;
+                    const pkg_buster_name = bun.path.joinAbsStringBufZ(jsc_vm.transpiler.fs.top_level_dir, specifier_cache_resolver_buf, (&parts), .auto);
+                    const pkg_buster_key = bun.strings.withoutTrailingSlashWindowsPath(pkg_buster_name);
+                    if (jsc_vm.transpiler.resolver.bustDirCacheOfNewFileOfPackage(cur_dir, pkg_buster_key)) {
+                        pkg_busted = true;
+                    }
+                }
+                if (std.fs.path.dirname(cur_dir)) |parent| {
+                    _ = &parent;
+                    const next_dir = bun.strings.withoutTrailingSlashWindowsPath(parent);
+                    if (strings.eql(cur_dir, next_dir)) {
+                        break;
+                    }
+                    cur_dir = next_dir;
+                } else {
+                    break;
+                }
+            }
             const src_busted = jsc_vm.transpiler.resolver.bustDirCache(src_key);
             break :brk (pkg_busted or src_busted);
 } else jsc_vm.transpiler.resolver.bustDirCacheOfNewFile(bun.strings.withoutTrailingSlashWindowsPath(source_to_use), buster_key));

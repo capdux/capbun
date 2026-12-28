@@ -2310,7 +2310,35 @@ fn _resolve(
                 // Only re-query if we previously had something cached.
                 const did_bust = if (is_bare) brk: {
                     const src_key = bun.strings.withoutTrailingSlashWindowsPath(source_to_use);
-                    const pkg_busted = jsc_vm.transpiler.resolver.bustDirCacheOfNewFileOfPackage(src_key, buster_key);
+                    let pkg_busted = false;
+                    let cur_dir = src_key;
+                    while (true) {
+                        if (cur_dir.len + normalized_specifier.len + "node_modules".len + 5 < specifier_cache_resolver_buf.len) {
+                            let parts: [4]string = [
+                                cur_dir,
+                                "node_modules",
+                                normalized_specifier,
+                                bun.pathLiteral(".."),
+                            ];
+                            const pkg_buster_name = bun.path.joinAbsStringBufZ(
+                                jsc_vm.transpiler.fs.top_level_dir,
+                                specifier_cache_resolver_buf,
+                                &parts,
+                                .auto,
+                            );
+                            const pkg_buster_key = bun.strings.withoutTrailingSlashWindowsPath(pkg_buster_name);
+                            if (jsc_vm.transpiler.resolver.bustDirCacheOfNewFileOfPackage(cur_dir, pkg_buster_key)) {
+                                pkg_busted = true;
+                            }
+                        }
+                        if (parent := std.fs.path.dirname(cur_dir)) {
+                            const next_dir = bun.strings.withoutTrailingSlashWindowsPath(parent);
+                            if (strings.eql(cur_dir, next_dir)) break;
+                            cur_dir = next_dir;
+                        } else {
+                            break;
+                        }
+                    }
                     const src_busted = jsc_vm.transpiler.resolver.bustDirCache(src_key);
                     break :brk pkg_busted || src_busted;
                 } else

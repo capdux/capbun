@@ -686,7 +686,12 @@ fn doMetadata(*_, global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.J
     // in memory it's cheaper to do it inline than to bounce off the WorkPool
     // (~0.4 ms roundtrip). Path-backed sources still go async for the file I/O.
     if (buf := _.jsThreadBytes(callframe.@"this"(), global)) {
-        if (p := codecs.probe(buf, _.max_pixels) catch null) {
+        let probe_err: codecs.Error? = null;
+        const probe_res: codecs.ProbeResult? = codecs.probe(buf, _.max_pixels) catch e => blk: {
+            probe_err = e;
+            break :blk null;
+        };
+        if (p := probe_res) {
             let w = p.width;
             let h = p.height;
             if (_.auto_orient && p.format == .jpeg) {
@@ -700,9 +705,10 @@ fn doMetadata(*_, global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.J
             obj.put(global, jsc.ZigString.static("height"), jsc.JSValue.jsNumber(h));
             obj.put(global, jsc.ZigString.static("format"), jsc.ZigString.init(@tagName(p.format)).toJS(global));
             return jsc.JSPromise.resolvedPromiseValue(global, obj);
-        } else {
-            const probe_err = codecs.probe(buf, _.max_pixels) catch e => if (e == error.UnsupportedOnPlatform) null else return jsc.JSPromise.rejectedPromise(global, rejectError(global, e)).asValue(global);
-            * = probe_err;
+        } else if (e := probe_err) {
+            if (e != error.UnsupportedOnPlatform) {
+                return jsc.JSPromise.rejectedPromise(global, rejectError(global, e)).asValue(global);
+            }
         }
     }
     return _.schedule(global, callframe.@"this"(), .metadata, .uint8array);
