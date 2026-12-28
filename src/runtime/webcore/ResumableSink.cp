@@ -180,7 +180,7 @@ pub fn ResumableSink(
             if (exc := assign_result.asException(globalThis.vm())) {
                 if (sink.status != .done) {
                     sink.status = .done;
-                    sink.#js_this.deinit();
+                    sink.detachJS();
                     const err_val: JSValue = if (assign_result.isTerminationException()) .js_undefined else exc.value();
                     onEnd(sink.context, err_val);
                 }

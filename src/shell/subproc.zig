@@ -1172,6 +1172,7 @@ _ = subprocess.process.killAndReap();
                 if (subprocess.stdin.buffer.start().asErr()) |e| {
                     _ = &e;
                     const sys_err = e.toShellSystemError();
+                    notify_caller_process_already_exited.* = false;
                     _ = subprocess.process.killAndReap();
                     _ = subprocess.abortAfterFailedStart();
                     return .{ .err = .{ .sys = sys_err } };
@@ -1187,6 +1188,7 @@ _ = subprocess.process.killAndReap();
                 if (pipe.start(subprocess, event_loop).asErr()) |e| {
                     _ = &e;
                     const sys_err = e.toShellSystemError();
+                    notify_caller_process_already_exited.* = false;
                     _ = subprocess.process.killAndReap();
                     _ = subprocess.abortAfterFailedStart();
                     return .{ .err = .{ .sys = sys_err } };
@@ -1205,7 +1207,8 @@ _ = subprocess.process.killAndReap();
                 if (pipe.start(subprocess, event_loop).asErr()) |e| {
                     _ = &e;
                     const sys_err = e.toShellSystemError();
-                    _ = subprocess.tryKill(@intFromEnum(bun.SignalCode.SIGTERM));
+                    notify_caller_process_already_exited.* = false;
+                    _ = subprocess.process.killAndReap();
                     _ = subprocess.abortAfterFailedStart();
                     return .{ .err = .{ .sys = sys_err } };
                 }

@@ -489,19 +489,34 @@ function ClientRequest(input, options, cb) {
     const path = this[kPath];
     let host = this[kHost];
 
-    if (method === "CONNECT") {
+    const connHeader = this.getHeader("connection");
+    const upgradeHeader = this.getHeader("upgrade");
+    const isUpgrade =
+      method !== "CONNECT" &&
+      (typeof connHeader === "string"
+        ? /\bupgrade\b/i.test(connHeader)
+        : Array.isArray(connHeader) && connHeader.some(v => typeof v === "string" && /\bupgrade\b/i.test(v))) &&
+      (Array.isArray(upgradeHeader) ? upgradeHeader.length > 0 : Boolean(upgradeHeader)) &&
+      this.listenerCount("upgrade") > 0;
+
+    if (method === "CONNECT" || isUpgrade) {
       this[kUpgradeOrConnect] = true;
       const net = require("node:net");
       const port = Number(this[kPort]) || (protocol === "https:" ? 443 : 80);
+      const connectOpts = this[kSocketPath] ? { path: this[kSocketPath] } : { host, port };
       const socket =
         protocol === "https:"
-          ? tlsModule().connect({ ...this[kTls], host, port })
-          : net.connect({ host, port });
+          ? tlsModule().connect({ ...this[kTls], ...connectOpts })
+          : net.connect(connectOpts);
       this.socket = socket;
       const rawHeaders = this.getHeaders();
-      let headStr = `CONNECT ${path} HTTP/1.1\r\n`;
+      let headStr = `${method} ${path} HTTP/1.1\r\n`;
       if (!this.hasHeader("host")) {
-        headStr += `Host: ${path}\r\n`;
+        const hostHeader =
+          method === "CONNECT"
+            ? path
+            : `${isIPv6(host) ? `[${host}]` : host}${this[kUseDefaultPort] ? "" : `:${port}`}`;
+        headStr += `Host: ${hostHeader}\r\n`;
       }
       for (const k in rawHeaders) {
         const v = rawHeaders[k];
@@ -547,15 +562,40 @@ function ClientRequest(input, options, cb) {
             const name = lines[i].slice(0, colon).trim();
             const val = lines[i].slice(colon + 1).trim();
             res.rawHeaders.push(name, val);
-            res.headers[name.toLowerCase()] = val;
+            const lower = name.toLowerCase();
+            if (lower === "set-cookie") {
+              const prev = res.headers[lower];
+              if (prev !== undefined) prev.push(val);
+              else res.headers[lower] = [val];
+            } else {
+              const prev = res.headers[lower];
+              res.headers[lower] = prev !== undefined ? prev + ", " + val : val;
+            }
           }
         }
         this.res = res;
         this[kClearTimeout]();
-        if (this.listenerCount("connect") > 0) {
-          this.emit("connect", res, socket, head);
+        if (method === "CONNECT") {
+          if (this.listenerCount("connect") > 0) {
+            this.emit("connect", res, socket, head);
+          } else {
+            socket.destroy();
+          }
+        } else if (res.statusCode === 101) {
+          if (this.listenerCount("upgrade") > 0) {
+            this.emit("upgrade", res, socket, head);
+          } else {
+            socket.destroy();
+          }
         } else {
-          socket.destroy();
+          if (head.length > 0) res.push(head);
+          socket.on("data", c => res.push(c));
+          socket.once("end", () => res.push(null));
+          socket.once("error", err => res.emit("error", err));
+          if (this.aborted || !this.emit("response", res)) {
+            res._dump();
+          }
+          maybeEmitClose();
         }
       };
       socket.on("error", onError);

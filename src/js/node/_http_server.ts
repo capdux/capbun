@@ -1926,9 +1926,11 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
 
   get bytesWritten() {
     const handle = this[kHandle];
-    return handle
-      ? (handle.response?.getBytesWritten?.() ?? handle.bytesWritten ?? this[kBytesWritten] ?? 0)
-      : (this[kBytesWritten] ?? 0);
+    if (!handle) return this[kBytesWritten] ?? 0;
+    if (this[kUpgraded] || handle.upgraded) {
+      return (handle.bytesWritten ?? 0) + (handle.response?.getBytesWritten?.() ?? 0);
+    }
+    return handle.response?.getBytesWritten?.() ?? handle.bytesWritten ?? this[kBytesWritten] ?? 0;
   }
   set bytesWritten(value) {
     this[kBytesWritten] = value;
@@ -1948,7 +1950,11 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   }
   #onDrain() {
     const handle = this[kHandle];
-    this[kBytesWritten] = handle ? (handle.response?.getBytesWritten?.() ?? handle.bytesWritten ?? 0) : 0;
+    this[kBytesWritten] = handle
+      ? this[kUpgraded] || handle.upgraded
+        ? (handle.bytesWritten ?? 0) + (handle.response?.getBytesWritten?.() ?? 0)
+        : (handle.response?.getBytesWritten?.() ?? handle.bytesWritten ?? 0)
+      : 0;
     const callback = this.#pendingCallback;
     if (callback) {
       this.#pendingCallback = null;
@@ -3204,6 +3210,9 @@ ServerResponse.prototype.detachSocket = function (socket) {
     } else if (socket[kPipelineQueue]?.length > 0) {
       process.nextTick(drainNodeHTTPPipeline, socket);
     } else if (!socket.destroyed && !socket[kHandle]?.upgraded) {
+      while (socket.writableCorked > 0) {
+        socket.uncork();
+      }
       socket[kHeadersStartTime] = 0;
       socket[kRequestStartTime] = 0;
       if (socket[kPipelineBackpressurePaused] && (socket[kActiveResponseHandle]?.bufferedAmount ?? 0) === 0) {

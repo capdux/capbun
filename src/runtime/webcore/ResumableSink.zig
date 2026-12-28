@@ -255,7 +255,7 @@ pub fn initExactRefs(globalThis: *JSGlobalObject, stream: ReadableStream, contex
                 _ = &exc;
                 if ((sink.status != .done)) {
                     sink.status = .done;
-                    _ = sink.@"#js_this".deinit();
+                    _ = sink.detachJS();
                     const err_val: JSValue = (if (assign_result.isTerminationException()) .js_undefined else exc.value());
                     _ = onEnd(sink.context, err_val);
                 }
