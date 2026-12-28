@@ -1487,6 +1487,57 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                 }
             }
 
+            noinline fn writePropertyKey(
+                *_,
+                key: *ZigString,
+                is_symbol: bool,
+                is_private_symbol: bool,
+            ) {
+                let fmt = _.formatter;
+                const writer_ = _.writer;
+                const Wrapped = Formatter.WrappedWriter(Writer);
+                let writer = Wrapped{
+                    ctx: writer_,
+                    failed: false,
+                    estimated_line_length: &fmt.estimated_line_length,
+                };
+                if (_.i > 0) {
+                    if (!fmt.single_line && (_.always_newline || fmt.always_newline_scope || fmt.goodTimeForANewLine())) {
+                        writer.writeAll("\n");
+                        fmt.writeIndent(Writer, writer_) catch {};
+                        fmt.resetLine();
+                    } else {
+                        writer.space();
+                    }
+                }
+                if (!is_symbol) {
+                    if (!key.is16Bit() && (!fmt.quote_keys && JSLexer.isLatin1Identifier(@TypeOf(key.slice()), key.slice()))) {
+                        fmt.addForNewLine(key.len + 1);
+                        writer.print(comptime Output.prettyFmt("<r>{f}<d>:<r> ", enable_ansi_colors), [ key ]);
+                    } else if (key.is16Bit() && (!fmt.quote_keys && JSLexer.isLatin1Identifier(@TypeOf(key.utf16SliceAligned()), key.utf16SliceAligned()))) {
+                        fmt.addForNewLine(key.len + 1);
+                        writer.print(comptime Output.prettyFmt("<r>{f}<d>:<r> ", enable_ansi_colors), [ key ]);
+                    } else if (key.is16Bit()) {
+                        const utf16Slice = key.utf16SliceAligned();
+                        fmt.addForNewLine(utf16Slice.len + 2);
+                        if (comptime enable_ansi_colors) {
+                            writer.writeAll(comptime Output.prettyFmt("<r><green>", true));
+                        }
+                        JSPrinter.writeJSONString(std.mem.sliceAsBytes(utf16Slice), Writer, writer_, .utf16) catch {};
+                        writer.print(comptime Output.prettyFmt("<r><d>:<r> ", enable_ansi_colors), .{});
+                    } else {
+                        fmt.addForNewLine(key.len + 2);
+                        writer.print(comptime Output.prettyFmt("<r><green>{f}<r><d>:<r> ", enable_ansi_colors), [ bun.fmt.formatJSONStringLatin1(key.slice()) ]);
+                    }
+                } else if (Environment.isDebug && is_private_symbol) {
+                    fmt.addForNewLine(1 + "$:".len + key.len);
+                    writer.print(comptime Output.prettyFmt("<r><magenta>{s}{f}<r><d>:<r> ", enable_ansi_colors), [ if (key.len > 0 && key.charAt(0) == '#') "" else "$", key ]);
+                } else {
+                    fmt.addForNewLine(1 + "[Symbol()]:".len + key.len);
+                    writer.print(comptime Output.prettyFmt("<r><d>[<r><blue>Symbol({f})<r><d>]:<r> ", enable_ansi_colors), [ key ]);
+                }
+            }
+
             @callconv("c")
             static fn forEach(
                 globalThis: *JSGlobalObject,
@@ -1497,19 +1548,11 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                 is_private_symbol: bool,
             ) {
                 if (key.eqlComptime("constructor")) return;
-
                 if (ctx_ptr == null) return;
                 let ctx: *@This() = unsafe { @ptrCast(@alignCast(ctx_ptr.?)) };
                 let fmt = ctx.formatter;
                 if (fmt.failed) return;
                 const writer_ = ctx.writer;
-                const Wrapped = Formatter.WrappedWriter(Writer);
-                let writer = Wrapped{
-                    ctx: writer_,
-                    failed: false,
-                    estimated_line_length: &fmt.estimated_line_length,
-                };
-
                 const tag = Formatter.Tag.getAdvanced(value, globalThis, {
                     hide_global: true,
                     disable_inspect_custom: fmt.disable_inspect_custom,
@@ -1517,95 +1560,25 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                     fmt.failed = true;
                     return;
                 };
-
                 if (tag.cell.isHidden()) return;
                 if (ctx.i == 0) {
-                    handleFirstProperty(ctx, globalThis, ctx.parent) catch {
-                        return;
-                    };
+                    handleFirstProperty(ctx, globalThis, ctx.parent) catch { return; };
                 } else {
                     fmt.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
                 }
-
                 defer ctx.i += 1;
-                if (ctx.i > 0) {
-                    if (!fmt.single_line && (ctx.always_newline || fmt.always_newline_scope || fmt.goodTimeForANewLine())) {
-                        writer.writeAll("\n");
-                        fmt.writeIndent(Writer, writer_) catch {};
-                        fmt.resetLine();
-                    } else {
-                        writer.space();
-                    }
-                }
-
-                if (!is_symbol) {
-
-                    // TODO: make this one pass?
-                    if (!key.is16Bit() && (!fmt.quote_keys && JSLexer.isLatin1Identifier(@TypeOf(key.slice()), key.slice()))) {
-                        fmt.addForNewLine(key.len + 1);
-
-                        writer.print(
-                            comptime Output.prettyFmt("<r>{f}<d>:<r> ", enable_ansi_colors),
-                            [ key ],
-                        );
-                    } else if (key.is16Bit() && (!fmt.quote_keys && JSLexer.isLatin1Identifier(@TypeOf(key.utf16SliceAligned()), key.utf16SliceAligned()))) {
-                        fmt.addForNewLine(key.len + 1);
-
-                        writer.print(
-                            comptime Output.prettyFmt("<r>{f}<d>:<r> ", enable_ansi_colors),
-                            [ key ],
-                        );
-                    } else if (key.is16Bit()) {
-                        const utf16Slice = key.utf16SliceAligned();
-
-                        fmt.addForNewLine(utf16Slice.len + 2);
-
-                        if (comptime enable_ansi_colors) {
-                            writer.writeAll(comptime Output.prettyFmt("<r><green>", true));
-                        }
-
-                        JSPrinter.writeJSONString(std.mem.sliceAsBytes(utf16Slice), Writer, writer_, .utf16) catch {};
-
-                        writer.print(
-                            comptime Output.prettyFmt("<r><d>:<r> ", enable_ansi_colors), .{});
-                    } else {
-                        fmt.addForNewLine(key.len + 2);
-
-                        writer.print(
-                            comptime Output.prettyFmt("<r><green>{f}<r><d>:<r> ", enable_ansi_colors),
-                            [ bun.fmt.formatJSONStringLatin1(key.slice()) ],
-                        );
-                    }
-                } else if (Environment.isDebug && is_private_symbol) {
-                    fmt.addForNewLine(1 + "$:".len + key.len);
-                    writer.print(
-                        comptime Output.prettyFmt("<r><magenta>{s}{f}<r><d>:<r> ", enable_ansi_colors),
-                        [ 
-                            if (key.len > 0 && key.charAt(0) == '#') "" else "$",
-                            key,
-                        ],
-                    );
-                } else {
-                    fmt.addForNewLine(1 + "[Symbol()]:".len + key.len);
-                    writer.print(
-                        comptime Output.prettyFmt("<r><d>[<r><blue>Symbol({f})<r><d>]:<r> ", enable_ansi_colors),
-                        [ key ],
-                    );
-                }
-
+                ctx.writePropertyKey(key, is_symbol, is_private_symbol);
                 if (tag.cell.isStringLike()) {
                     if (comptime enable_ansi_colors) {
-                        writer.writeAll(comptime Output.prettyFmt("<r><green>", true));
+                        writer_.writeAll(comptime Output.prettyFmt("<r><green>", true)) catch {};
                     }
                 }
-
-                fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors) catch {
-                    writer.writeAll("[threw while printing]");
+                fmt.format(tag, Writer, writer_, value, globalThis, enable_ansi_colors) catch {
+                    writer_.writeAll("[threw while printing]") catch {};
                 };
-
                 if (tag.cell.isStringLike()) {
                     if (comptime enable_ansi_colors) {
-                        writer.writeAll(comptime Output.prettyFmt("<r>", true));
+                        writer_.writeAll(comptime Output.prettyFmt("<r>", true)) catch {};
                     }
                 }
             }
@@ -2573,27 +2546,9 @@ pub struct Formatter {
             }
         }
         if (comptime Format.canHaveCircularReferences()) {
-            if (!_.stack_check.isSafeToRecurse()) {
-                _.failed = true;
-                if (_.can_throw_stack_overflow) {
-                    return _.globalThis.throwStackOverflow();
-                }
-                return;
-            }
-
-            if (_.map_node == null) {
-                _.map_node = Visited.Pool.get(default_allocator);
-                _.map_node.?.data.clearRetainingCapacity();
-                _.map = _.map_node.?.data;
-            }
-
-            const entry = _.map.getOrPut(value) catch unreachable;
-            if (entry.found_existing) {
-                writer.writeAll(comptime Output.prettyFmt("<r><cyan>[Circular]<r>", enable_ansi_colors));
-                return;
-            } else {
-                remove_before_recurse = true;
-            }
+            const should_recurse = _.enterCircular(Writer, writer_, value, enable_ansi_colors)?;
+            if (!should_recurse) return;
+            remove_before_recurse = true;
         }
 
         defer {
@@ -3912,19 +3867,7 @@ pub struct Formatter {
                 if (iter.i == 0) {
                     _.printObjectEmpty(Writer, writer_, value, jsType, enable_ansi_colors, &remove_before_recurse)?;
                 } else {
-                    _.depth -= 1;
-
-                    if (iter.always_newline) {
-                        _.indent = _.indent -| 1;
-                        _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
-                        writer.writeAll("\n");
-                        _.writeIndent(Writer, writer_) catch {};
-                        writer.writeAll("}");
-                        _.estimated_line_length += 1;
-                    } else {
-                        _.estimated_line_length += 2;
-                        writer.writeAll(" }");
-                    }
+                    _.printObjectClose(Writer, writer_, iter.always_newline, enable_ansi_colors);
                 }
             },
             .TypedArray => {
@@ -4117,6 +4060,64 @@ pub struct Formatter {
                 writer.print("{f} ", [ name_str ]);
             }
             writer.writeAll("{}");
+        }
+    }
+
+    noinline fn enterCircular(
+        *_,
+        comptime Writer: type,
+        writer_: Writer,
+        value: JSValue,
+        comptime enable_ansi_colors: bool,
+    ): bun.JSError!bool {
+        if (!_.stack_check.isSafeToRecurse()) {
+            _.failed = true;
+            if (_.can_throw_stack_overflow) {
+                return _.globalThis.throwStackOverflow();
+            }
+            return false;
+        }
+        if (_.map_node == null) {
+            _.map_node = Visited.Pool.get(default_allocator);
+            _.map_node.?.data.clearRetainingCapacity();
+            _.map = _.map_node.?.data;
+        }
+        const entry = _.map.getOrPut(value) catch unreachable;
+        if (entry.found_existing) {
+            const Wrapped = WrappedWriter(Writer);
+            let writer = Wrapped{ ctx: writer_, estimated_line_length: &_.estimated_line_length };
+            defer {
+                if (writer.failed) _.failed = true;
+            }
+            writer.writeAll(comptime Output.prettyFmt("<r><cyan>[Circular]<r>", enable_ansi_colors));
+            return false;
+        }
+        return true;
+    }
+
+    noinline fn printObjectClose(
+        *_,
+        comptime Writer: type,
+        writer_: Writer,
+        always_newline: bool,
+        comptime enable_ansi_colors: bool,
+    ) {
+        const Wrapped = WrappedWriter(Writer);
+        let writer = Wrapped{ ctx: writer_, estimated_line_length: &_.estimated_line_length };
+        defer {
+            if (writer.failed) _.failed = true;
+        }
+        _.depth -= 1;
+        if (always_newline) {
+            _.indent = _.indent -| 1;
+            _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
+            writer.writeAll("\n");
+            _.writeIndent(Writer, writer_) catch {};
+            writer.writeAll("}");
+            _.estimated_line_length += 1;
+        } else {
+            _.estimated_line_length += 2;
+            writer.writeAll(" }");
         }
     }
 

@@ -4747,3 +4747,4 @@
 - **W377–378**: `src/brotli_sys/brotli_c.{cp,zig}`, `src/js/builtins/{DecompressionStream,Ipc}.ts`, `src/js/internal/http.ts`, `src/js/node/_http_server.ts`, `src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`, `src/jsc/ipc.{cp,zig}`, `src/runtime/node/zlib/NativeBrotli.{cp,zig}`.
 - **W379**: `src/js/node/net.ts`, `src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`, `test/stats.db`.
 - **W380–386**: `packages/bun-usockets/src/loop.c`, `packages/bun-uws/src/HttpContext.h`, `src/js/node/{_http_server,net}.ts`, `src/jsc/AbortSignal.{cp,zig}`, `src/jsc/bindings/{bindings.cpp,headers.h}`, `src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`, `src/runtime/api/BunObject.{cp,zig}`, `src/runtime/server/{RequestContext,server}.{cp,zig}`, `src/runtime/socket/socket.{cp,zig}`, `src/uws_sys/libuwsockets.cpp`, `src/zstd/zstd.{cp,zig}`, `test/stats.db`.
+- **W387**: `src/jsc/ConsoleObject.{cp,zig}`, `test/stats.db`.

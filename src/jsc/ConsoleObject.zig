@@ -1644,25 +1644,11 @@ pub fn printAs(self: *Formatter, comptime Format: ConsoleObject.Formatter.Tag, c
             }
             }
             if (comptime Format.canHaveCircularReferences()) {
-                if ((!self.stack_check.isSafeToRecurse())) {
-                    self.failed = true;
-                    if (self.can_throw_stack_overflow) {
-                        return self.globalThis.throwStackOverflow();
-                    }
+                const should_recurse = try self.enterCircular(Writer, writer_, value, enable_ansi_colors);
+                if ((!should_recurse)) {
                     return;
                 }
-                if ((self.map_node == null)) {
-                    self.map_node = Visited.Pool.get(default_allocator);
-                    _ = self.map_node.?.data.clearRetainingCapacity();
-                    self.map = self.map_node.?.data;
-                }
-                const entry = ((self.map.getOrPut(value)) catch unreachable);
-                if (entry.found_existing) {
-                    _ = writer.writeAll((comptime Output.prettyFmt("<r><cyan>[Circular]<r>", enable_ansi_colors)));
-                    return;
-                } else {
-                    remove_before_recurse = true;
-                }
+                remove_before_recurse = true;
             }
             defer {
             {
@@ -1739,7 +1725,7 @@ const str: bun.String = try bun.String.fromJS(value, self.globalThis);
                     _ = writer.writeAll(slice);
                 } else {
                     if ((!str.isEmpty())) {
-                        const buf = (blk_catch_10: { break :blk_catch_10 ((strings.allocateLatin1IntoUTF8(bun.default_allocator, str.latin1())) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 ""; }); });
+                        const buf = (blk_catch_9: { break :blk_catch_9 ((strings.allocateLatin1IntoUTF8(bun.default_allocator, str.latin1())) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 ""; }); });
                         if ((buf.len > 0)) {
                             var _buf_g = FreeGuard(@TypeOf(buf)){ .alloc = bun.default_allocator, .ptr = buf };
                             _ = &_buf_g;
@@ -1834,7 +1820,7 @@ const result = try bun.jsc.fromJSHostCall(self.globalThis, @src(), JSC__JSValue_
                     {
                         if (was_in_map) {
                             const empty_void: void = undefined;
-                            if (self.map.put(value, empty_void)) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                            if (self.map.put(value, empty_void)) |_| {} else |__ce_10| { _ = &__ce_10;  }
                         }
                     }
                     }
@@ -1861,7 +1847,7 @@ const was_in_map = (if ((self.map_node != null)) self.map.remove(value) else fal
             {
                 if (was_in_map) {
                     const empty_void: void = undefined;
-                    if (self.map.put(value, empty_void)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                    if (self.map.put(value, empty_void)) |_| {} else |__ce_11| { _ = &__ce_11;  }
                 }
             }
             }
@@ -2133,7 +2119,7 @@ const len = try value.getLength(self.globalThis);
             if (((!self.single_line) and ((self.ordered_properties or was_good_time) or self.goodTimeForANewLine()))) {
                 _ = self.resetLine();
                 _ = writer.writeAll("\n");
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_23| { _ = &__ce_23;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_22| { _ = &__ce_22;  }
                 _ = writer.writeAll("]");
                 _ = self.resetLine();
                 _ = self.addForNewLine(1);
@@ -2145,32 +2131,32 @@ const len = try value.getLength(self.globalThis);
 .Private => {
 if (value.@"as"(jsc.WebCore.Response)) |response| {
                 _ = &response;
-                if (response.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_24| { _ = &__ce_24;  }
+                if (response.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_23| { _ = &__ce_23;  }
                 return;
             } else {
                 if (value.@"as"(jsc.WebCore.Request)) |request| {
                     _ = &request;
-                    if (request.writeFormat(value, ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_25| { _ = &__ce_25;  }
+                    if (request.writeFormat(value, ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_24| { _ = &__ce_24;  }
                     return;
                 } else {
                     if (value.@"as"(jsc.API.BuildArtifact)) |build| {
                         _ = &build;
-                        if (build.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_26| { _ = &__ce_26;  }
+                        if (build.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_25| { _ = &__ce_25;  }
                         return;
                     } else {
                         if (value.@"as"(jsc.WebCore.Blob)) |blob| {
                             _ = &blob;
-                            if (blob.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_27| { _ = &__ce_27;  }
+                            if (blob.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_26| { _ = &__ce_26;  }
                             return;
                         } else {
                             if (value.@"as"(jsc.WebCore.S3Client)) |s3client| {
                                 _ = &s3client;
-                                if (s3client.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_28| { _ = &__ce_28;  }
+                                if (s3client.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_27| { _ = &__ce_27;  }
                                 return;
                             } else {
                                 if (value.@"as"(jsc.API.Archive)) |archive| {
                                     _ = &archive;
-                                    if (archive.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_29| { _ = &__ce_29;  }
+                                    if (archive.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_28| { _ = &__ce_28;  }
                                     return;
                                 } else {
                                     if ((value.@"as"(bun.webcore.FetchHeaders) != null)) {
@@ -2219,12 +2205,12 @@ if (value.@"as"(jsc.WebCore.Response)) |response| {
                                                 } else {
                                                     if (value.@"as"(bun.api.BuildMessage)) |build_log| {
                                                         _ = &build_log;
-                                                        if (build_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_30| { _ = &__ce_30;  }
+                                                        if (build_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_29| { _ = &__ce_29;  }
                                                         return;
                                                     } else {
                                                         if (value.@"as"(bun.api.ResolveMessage)) |resolve_log| {
                                                             _ = &resolve_log;
-                                                            if (resolve_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_31| { _ = &__ce_31;  }
+                                                            if (resolve_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_30| { _ = &__ce_30;  }
                                                             return;
                                                         } else {
                                                             if (try JestPrettyFormat.printAsymmetricMatcher(self, Format, (&writer), writer_, Formatter.name_buf, value, enable_ansi_colors)) {
@@ -2278,7 +2264,7 @@ if (value.getClassInfoName()) |class_name| {
 .Promise => {
 if (((!self.single_line) and self.goodTimeForANewLine())) {
                 _ = writer.writeAll("\n");
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_32| { _ = &__ce_32;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_31| { _ = &__ce_31;  }
             }
             _ = writer.writeAll(("Promise { " ++ (comptime Output.prettyFmt("<r><cyan>", enable_ansi_colors))));
             const promise: *JSPromise = (blk_u_15: {
@@ -2373,7 +2359,7 @@ const Iter = Formatter.MapIterator(Writer, enable_ansi_colors, false, single_lin
 }
             }
             if ((!self.single_line)) {
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_33| { _ = &__ce_33;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_32| { _ = &__ce_32;  }
             }
             _ = writer.writeAll("}");
 },
@@ -2415,7 +2401,7 @@ const Iter = Formatter.MapIterator(Writer, enable_ansi_colors, true, single_line
 }
             }
             if ((!self.single_line)) {
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_34| { _ = &__ce_34;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_33| { _ = &__ce_33;  }
             }
             _ = writer.writeAll("}");
 },
@@ -2453,7 +2439,7 @@ const Iter = Formatter.MapIterator(Writer, enable_ansi_colors, true, single_line
 }
             }
             if ((!self.single_line)) {
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_35| { _ = &__ce_35;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_34| { _ = &__ce_34;  }
             }
             _ = writer.writeAll("}");
 },
@@ -2502,7 +2488,7 @@ const Iter = Formatter.SetIterator(Writer, enable_ansi_colors, single_line);
 }
             }
             if ((!self.single_line)) {
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_36| { _ = &__ce_36;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_35| { _ = &__ce_35;  }
             }
             _ = writer.writeAll("}");
 },
@@ -2535,7 +2521,7 @@ var str_g = DerefGuard(bun.String){ .val = bun.String.empty };
             if ((jsType == JSValue.JSType.JSDate)) {
                 var iso_string_buf: [36]u8 = undefined;
                 _ = &iso_string_buf;
-                var out_buf: []const u8 = (blk_catch_38: { break :blk_catch_38 ((std.fmt.bufPrint((&iso_string_buf), "{f}", .{ str_g.val })) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 ""; }); });
+                var out_buf: []const u8 = (blk_catch_37: { break :blk_catch_37 ((std.fmt.bufPrint((&iso_string_buf), "{f}", .{ str_g.val })) catch |__ce_37| { _ = &__ce_37; break :blk_catch_37 ""; }); });
                 _ = &out_buf;
                 if (strings.eql(out_buf, "null")) {
                     out_buf = "Invalid Date";
@@ -2915,18 +2901,7 @@ _ = bun.assert(value.isCell());
             if ((iter.i == 0)) {
                 _ = try self.printObjectEmpty(Writer, writer_, value, jsType, enable_ansi_colors, (&remove_before_recurse));
             } else {
-                self.depth = (self.depth - 1);
-                if (iter.always_newline) {
-                    self.indent = (self.indent -| 1);
-                    _ = (self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
-                    _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_56| { _ = &__ce_56;  }
-                    _ = writer.writeAll("}");
-                    self.estimated_line_length = (self.estimated_line_length + 1);
-                } else {
-                    self.estimated_line_length = (self.estimated_line_length + 2);
-                    _ = writer.writeAll(" }");
-                }
+                _ = self.printObjectClose(Writer, writer_, iter.always_newline, enable_ansi_colors);
             }
 },
 .TypedArray => {
@@ -2936,7 +2911,7 @@ const arrayBuffer = (value.asArrayBuffer(self.globalThis)).?;
                 if (comptime enable_ansi_colors) {
                     _ = writer.writeAll(Output.prettyFmt("<r><green>", true));
                 }
-                if (JSPrinter.writeJSONString(slice, Writer, writer_, .utf8)) |_| {} else |__ce_57| { _ = &__ce_57;  }
+                if (JSPrinter.writeJSONString(slice, Writer, writer_, .utf8)) |_| {} else |__ce_54| { _ = &__ce_54;  }
                 if (comptime enable_ansi_colors) {
                     _ = writer.writeAll(Output.prettyFmt("<r>", true));
                 }
@@ -3034,7 +3009,7 @@ pub fn writeTypedArray(self: *Formatter, comptime WriterWrapped: type, writer: W
             var idx: usize = 1;
             _ = &idx;
             while ((idx < shown)) : (idx = (idx + 1)) {
-                if (self.printComma(@TypeOf(writer.ctx), writer.ctx, enable_ansi_colors)) |_| {} else |__ce_58| { _ = &__ce_58; return; }
+                if (self.printComma(@TypeOf(writer.ctx), writer.ctx, enable_ansi_colors)) |_| {} else |__ce_55| { _ = &__ce_55; return; }
                 _ = writer.space();
                 const off = (idx * elem_size);
                 var el: Number = undefined;
@@ -3081,7 +3056,7 @@ pub noinline fn printObjectOverDepth(self: *Formatter, comptime Writer: type, wr
             } else {
                 if ((self.always_newline_scope or self.goodTimeForANewLine())) {
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_59| { _ = &__ce_59;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_56| { _ = &__ce_56;  }
                     _ = self.resetLine();
                 }
             }
@@ -3124,6 +3099,62 @@ pub noinline fn printObjectEmpty(self: *Formatter, comptime Writer: type, writer
                     }
                     _ = writer.writeAll("{}");
                 }
+            }
+    }
+
+pub noinline fn enterCircular(self: *Formatter, comptime Writer: type, writer_: Writer, value: JSValue, comptime enable_ansi_colors: bool) bun.JSError!bool {
+            if ((!self.stack_check.isSafeToRecurse())) {
+                self.failed = true;
+                if (self.can_throw_stack_overflow) {
+                    return self.globalThis.throwStackOverflow();
+                }
+                return false;
+            }
+            if ((self.map_node == null)) {
+                self.map_node = Visited.Pool.get(default_allocator);
+                _ = self.map_node.?.data.clearRetainingCapacity();
+                self.map = self.map_node.?.data;
+            }
+            const entry = ((self.map.getOrPut(value)) catch unreachable);
+            if (entry.found_existing) {
+                const Wrapped = Formatter.WrappedWriter(Writer);
+                var writer = Wrapped{ .ctx = writer_, .estimated_line_length = (&self.estimated_line_length) };
+                _ = &writer;
+                defer {
+                {
+                    if (writer.failed) {
+                        self.failed = true;
+                    }
+                }
+                }
+                _ = writer.writeAll((comptime Output.prettyFmt("<r><cyan>[Circular]<r>", enable_ansi_colors)));
+                return false;
+            }
+            return true;
+    }
+
+pub noinline fn printObjectClose(self: *Formatter, comptime Writer: type, writer_: Writer, always_newline: bool, comptime enable_ansi_colors: bool) void {
+            const Wrapped = Formatter.WrappedWriter(Writer);
+            var writer = Wrapped{ .ctx = writer_, .estimated_line_length = (&self.estimated_line_length) };
+            _ = &writer;
+            defer {
+            {
+                if (writer.failed) {
+                    self.failed = true;
+                }
+            }
+            }
+            self.depth = (self.depth - 1);
+            if (always_newline) {
+                self.indent = (self.indent -| 1);
+                _ = (self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
+                _ = writer.writeAll("\n");
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_59| { _ = &__ce_59;  }
+                _ = writer.writeAll("}");
+                self.estimated_line_length = (self.estimated_line_length + 1);
+            } else {
+                self.estimated_line_length = (self.estimated_line_length + 2);
+                _ = writer.writeAll(" }");
             }
     }
 
@@ -3679,44 +3710,17 @@ pub fn handleFirstProperty(self: *@This(), globalThis: *jsc.JSGlobalObject, valu
             }
     }
 
-pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key: *ZigString, value: JSValue, is_symbol: bool, is_private_symbol: bool) callconv(.c) void {
-            if (key.eqlComptime("constructor")) {
-                return;
-            }
-            if ((ctx_ptr == null)) {
-                return;
-            }
-            var ctx: *@This() = (blk_u_0: {
-            break :blk_u_0 @ptrCast(@alignCast(ctx_ptr.?));
-
-});
-            _ = &ctx;
-            var fmt = ctx.formatter;
+pub noinline fn writePropertyKey(self: *@This(), key: *ZigString, is_symbol: bool, is_private_symbol: bool) void {
+            var fmt = self.formatter;
             _ = &fmt;
-            if (fmt.failed) {
-                return;
-            }
-            const writer_ = ctx.writer;
+            const writer_ = self.writer;
             const Wrapped = Formatter.WrappedWriter(Writer);
             var writer = Wrapped{ .ctx = writer_, .failed = false, .estimated_line_length = (&fmt.estimated_line_length) };
             _ = &writer;
-            const tag = (blk_catch_3: { break :blk_catch_3 ((Formatter.Tag.getAdvanced(value, globalThis, .{ .hide_global = true, .disable_inspect_custom = fmt.disable_inspect_custom })) catch |__ce_3| { _ = &__ce_3; fmt.failed = true;
-            return; }); });
-            if (tag.cell.isHidden()) {
-                return;
-            }
-            if ((ctx.i == 0)) {
-                if (handleFirstProperty(ctx, globalThis, ctx.parent)) |_| {} else |__ce_4| { _ = &__ce_4; return; }
-            } else {
-                _ = (fmt.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
-            }
-            defer {
-            ctx.i = (ctx.i + 1);
-            }
-            if ((ctx.i > 0)) {
-                if (((!fmt.single_line) and ((ctx.always_newline or fmt.always_newline_scope) or fmt.goodTimeForANewLine()))) {
+            if ((self.i > 0)) {
+                if (((!fmt.single_line) and ((self.always_newline or fmt.always_newline_scope) or fmt.goodTimeForANewLine()))) {
                     _ = writer.writeAll("\n");
-                    if (fmt.writeIndent(Writer, writer_)) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                    if (fmt.writeIndent(Writer, writer_)) |_| {} else |__ce_3| { _ = &__ce_3;  }
                     _ = fmt.resetLine();
                 } else {
                     _ = writer.space();
@@ -3737,7 +3741,7 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key: *ZigStrin
                             if (comptime enable_ansi_colors) {
                                 _ = writer.writeAll((comptime Output.prettyFmt("<r><green>", true)));
                             }
-                            if (JSPrinter.writeJSONString(std.mem.sliceAsBytes(utf16Slice), Writer, writer_, .utf16)) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                            if (JSPrinter.writeJSONString(std.mem.sliceAsBytes(utf16Slice), Writer, writer_, .utf16)) |_| {} else |__ce_4| { _ = &__ce_4;  }
                             _ = writer.print((comptime Output.prettyFmt("<r><d>:<r> ", enable_ansi_colors)), .{});
                         } else {
                             _ = fmt.addForNewLine((key.len + 2));
@@ -3754,15 +3758,49 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key: *ZigStrin
                     _ = writer.print((comptime Output.prettyFmt("<r><d>[<r><blue>Symbol({f})<r><d>]:<r> ", enable_ansi_colors)), .{ key });
                 }
             }
+    }
+
+pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key: *ZigString, value: JSValue, is_symbol: bool, is_private_symbol: bool) callconv(.c) void {
+            if (key.eqlComptime("constructor")) {
+                return;
+            }
+            if ((ctx_ptr == null)) {
+                return;
+            }
+            var ctx: *@This() = (blk_u_0: {
+            break :blk_u_0 @ptrCast(@alignCast(ctx_ptr.?));
+
+});
+            _ = &ctx;
+            var fmt = ctx.formatter;
+            _ = &fmt;
+            if (fmt.failed) {
+                return;
+            }
+            const writer_ = ctx.writer;
+            const tag = (blk_catch_5: { break :blk_catch_5 ((Formatter.Tag.getAdvanced(value, globalThis, .{ .hide_global = true, .disable_inspect_custom = fmt.disable_inspect_custom })) catch |__ce_5| { _ = &__ce_5; fmt.failed = true;
+            return; }); });
+            if (tag.cell.isHidden()) {
+                return;
+            }
+            if ((ctx.i == 0)) {
+                if (handleFirstProperty(ctx, globalThis, ctx.parent)) |_| {} else |__ce_6| { _ = &__ce_6; return; }
+            } else {
+                _ = (fmt.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
+            }
+            defer {
+            ctx.i = (ctx.i + 1);
+            }
+            _ = ctx.writePropertyKey(key, is_symbol, is_private_symbol);
             if (tag.cell.isStringLike()) {
                 if (comptime enable_ansi_colors) {
-                    _ = writer.writeAll((comptime Output.prettyFmt("<r><green>", true)));
+                    if (writer_.writeAll((comptime Output.prettyFmt("<r><green>", true)))) |_| {} else |__ce_8| { _ = &__ce_8;  }
                 }
             }
-            if (fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors)) |_| {} else |__ce_8| { _ = &__ce_8; _ = writer.writeAll("[threw while printing]"); }
+            if (fmt.format(tag, Writer, writer_, value, globalThis, enable_ansi_colors)) |_| {} else |__ce_9| { _ = &__ce_9; if (writer_.writeAll("[threw while printing]")) |_| {} else |__ce_10| { _ = &__ce_10;  } }
             if (tag.cell.isStringLike()) {
                 if (comptime enable_ansi_colors) {
-                    _ = writer.writeAll((comptime Output.prettyFmt("<r>", true)));
+                    if (writer_.writeAll((comptime Output.prettyFmt("<r>", true)))) |_| {} else |__ce_11| { _ = &__ce_11;  }
                 }
             }
     }
