@@ -2347,14 +2347,23 @@ else => Loader.fromMimeType(mime),
 });
             }
         }
-        if (strings.eqlComptime(query, "?raw")) {
-            loader = .text;
-        }
         if (type_attribute_str) |attr_str| {
             _ = &attr_str;
             if (bun.options.Loader.fromString(attr_str)) |attr_loader| {
                 _ = &attr_loader;
                 loader = attr_loader;
+            }
+        } else {
+            if (ImportSuffix.find(query, loader)) |suffix| {
+                _ = &suffix;
+                switch (suffix) {
+.raw, .url => {
+loader = suffix.loader();
+},
+else => {
+
+},
+}
             }
         }
         const is_main = strings.eqlLong(specifier, jsc_vm.main, true);

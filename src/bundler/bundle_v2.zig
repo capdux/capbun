@@ -3790,7 +3790,7 @@ pub fn genericPathWithPrettyInitialized(path: Fs.Path, target: options.Target, t
                 }
             }
             }
-            const rel = bun.path.relativePlatformBuf(((heap_buf2) orelse (buf2)), top_level_dir, path.text, .loose, false);
+            const rel = bun.path.relativePlatformBuf(((heap_buf2) orelse (buf2)), top_level_dir, path.text, (if (bun.Environment.isWindows) .loose else .posix), false);
             var path_clone = path;
             _ = &path_clone;
             if ((target == .bake_server_components_ssr)) {

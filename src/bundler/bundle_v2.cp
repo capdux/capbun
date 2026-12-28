@@ -170,7 +170,7 @@ pub fn genericPathWithPrettyInitialized(path: Fs.Path, target: options.Target, t
         const needed = top_level_dir.len + path.text.len + 16;
         const heap_buf2: ([]u8)? = if (needed > buf2.len) bun.handleOom(unsafe { bun.default_allocator.alloc(u8, needed) }) else null;
         defer if (hb := heap_buf2) unsafe { bun.default_allocator.free(hb); }
-        const rel = bun.path.relativePlatformBuf(heap_buf2 ?? buf2, top_level_dir, path.text, .loose, false);
+        const rel = bun.path.relativePlatformBuf(heap_buf2 ?? buf2, top_level_dir, path.text, if (bun.Environment.isWindows) .loose else .posix, false);
         let path_clone = path;
         // stack-allocated temporary is not leaked because dupeAlloc on the path will
         // move .pretty into the heap. that function also fixes some slash issues.

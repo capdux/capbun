@@ -1087,6 +1087,48 @@ pub struct BunfigParser {
                         }
                     }
 
+                    if (css_target := serve_obj.get("cssTarget")) {
+                        let browsers: bun.css.targets.Browsers = {};
+                        switch (css_target.data) {
+                            .e_string => |str| {
+                                const slice = str.string(allocator)?;
+                                if (bad := browsers.addTargets(slice)) {
+                                    _.addErrorFormat(css_target.loc, allocator, "Invalid cssTarget \"{s}\". {s}", .{ bad, bun.css.targets.EXPECTED_TARGET })?;
+                                } else {
+                                    let list = bun.handleOom(bun.default_allocator.alloc([]const u8, 1));
+                                    list[0] = bun.handleOom(bun.default_allocator.dupe(u8, slice));
+                                    _.bunfig.serve_css_target = list;
+                                }
+                            },
+                            .e_array => |arr| {
+                                if (arr.items.len == 0) {
+                                    _.addError(css_target.loc, "Expected cssTarget to have at least one target")?;
+                                } else {
+                                    let list = std.array_list.Managed([]const u8).init(bun.default_allocator);
+                                    for (item of arr.items.slice()) {
+                                        switch (item.data) {
+                                            .e_string => |str| {
+                                                const slice = str.string(allocator)?;
+                                                if (bad := browsers.addTargets(slice)) {
+                                                    _.addErrorFormat(item.loc, allocator, "Invalid cssTarget \"{s}\". {s}", .{ bad, bun.css.targets.EXPECTED_TARGET })?;
+                                                } else {
+                                                    bun.handleOom(list.append(bun.handleOom(bun.default_allocator.dupe(u8, slice))));
+                                                }
+                                            },
+                                            else => {
+                                                _.addError(item.loc, "expected string")?;
+                                            },
+                                        }
+                                    }
+                                    _.bunfig.serve_css_target = bun.handleOom(list.toOwnedSlice());
+                                }
+                            },
+                            else => {
+                                _.addError(css_target.loc, "expected string")?;
+                            },
+                        }
+                    }
+
                     if (env := serve_obj.get("env")) {
                         switch (env.data) {
                             .e_null => {

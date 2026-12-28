@@ -443,10 +443,20 @@ pub struct Route {
         }
 
         if (!is_development) {
+            config.force_node_env = .production;
             bun.handleOom(config.define.put("process.env.NODE_ENV", "\"production\""));
+            if (config.define.get("process.env.BUN_ENV") == null) {
+                bun.handleOom(config.define.put("process.env.BUN_ENV", "\"production\""));
+            }
             config.jsx.development = false;
         } else {
             config.force_node_env = .development;
+            if (config.define.get("process.env.NODE_ENV") == null) {
+                bun.handleOom(config.define.put("process.env.NODE_ENV", "\"development\""));
+            }
+            if (config.define.get("process.env.BUN_ENV") == null) {
+                bun.handleOom(config.define.put("process.env.BUN_ENV", "\"development\""));
+            }
             config.jsx.development = true;
         }
         // Production defaults to no sourcemaps so original sources are not served publicly.
@@ -456,6 +466,14 @@ pub struct Route {
             .linked
         else
             .none;
+        const raw_css_targets = bun.cli.Command.get().args.serve_css_target;
+        if (raw_css_targets.len > 0) {
+            let browsers: bun.css.targets.Browsers = {};
+            for (value of raw_css_targets) {
+                * = browsers.addTargets(value);
+            }
+            config.css_target = browsers;
+        }
 
         const completion_task = bun.BundleV2.createAndScheduleCompletionTask(
             config,

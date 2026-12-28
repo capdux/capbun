@@ -1279,11 +1279,17 @@ pub fn getLoaderAndVirtualSource(
         }
     }
 
-    if (strings.eqlComptime(query, "?raw")) {
-        loader = .text;
-    }
-    if (attr_str := type_attribute_str) if (attr_loader := bun.options.Loader.fromString(attr_str)) {
-        loader = attr_loader;
+    if (attr_str := type_attribute_str) {
+        if (attr_loader := bun.options.Loader.fromString(attr_str)) {
+            loader = attr_loader;
+        }
+    } else if (suffix := ImportSuffix.find(query, loader)) {
+        switch (suffix) {
+            .raw, .url => {
+                loader = suffix.loader();
+            },
+            else => {},
+        }
     }
 
     const is_main = strings.eqlLong(specifier, jsc_vm.main, true);

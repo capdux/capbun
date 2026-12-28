@@ -3873,3 +3873,8 @@
   - `src/runtime/server/ServerConfig.cp:1025-1037`: 将 `DerefGuard`/`DeinitGuard` 替换为显式 `defer unix.deref();` 和 `defer unix_str.deinit();`。
   - `src/runtime/api/BunObject.cp:1262`: 在 `ServerConfig.fromJS(...)?;` 前补上 `errdefer config.deinit();`（根除 103.9 MiB `args.address.unix` 泄漏）。
   - 实测 **`test/js/bun/http/bun-serve-args.test.ts` `106/1 → 107/0 FULL PASS`!!（`PASS 2,324 → 2,325`, `FAIL 272 → 271`！顺带更新 `bun-serve-html.test.ts` `70/43 → 73/40`！）**。
+
+- **[W481+W482]** `build:release` 通过（`1m44s`）。实测验收：
+  - `test/js/bun/import-attributes/import-attributes.test.ts`：`19/58` → **`42/35`**（**`+23 PASS`**，1 skip）— `src/bundler/options.cp:1280` 接入已实现但零调用的 `ImportSuffix.find(query, loader)`（`.raw`/`.url`）。
+  - `test/js/bun/http/bun-serve-html.test.ts`：`73/40` → **`81/32`**（**`+8 PASS` vs W480**，**`+11 PASS` vs W481**）— `HTMLBundle.cp`（`force_node_env` + `BUN_ENV`/`NODE_ENV` + `serve_css_target`）、`transpiler.cp`（`force_node_env == .unspecified` 守卫）、`bunfig.cp`（`[serve.static] cssTarget` 校验用 `?` 抛出返回 exitCode 1）、`bundle_v2.cp:173`（`.loose` → `if (bun.Environment.isWindows) .loose else .posix`）。
+  - 回收 1 个逃逸子进程 PID `3324355`，确认 `CLEAN_NO_STRAY_BUN`。

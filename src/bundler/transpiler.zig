@@ -521,8 +521,12 @@ pub fn configureDefines(self: *Transpiler) !void {
                 if (is_production) {
                     _ = self.options.setProduction(true);
                     _ = self.resolver.opts.setProduction(true);
-                    self.options.force_node_env = .production;
-                    self.resolver.opts.force_node_env = .production;
+                    if ((self.options.force_node_env == .unspecified)) {
+                        self.options.force_node_env = .production;
+                    }
+                    if ((self.resolver.opts.force_node_env == .unspecified)) {
+                        self.resolver.opts.force_node_env = .production;
+                    }
                 }
             }
     }
@@ -586,7 +590,7 @@ const parse_opts: _ParseOptions = .{ .allocator = transpiler.allocator, .path = 
 .bun, .bun_macro, .bake_server_components_ssr => try transpiler.print(result, *js_printer.BufferPrinter, (&writer), .esm_ascii),
 });
             output_file.size = writer.ctx.written.len;
-            (if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value) = .{ .buffer = .{ .allocator = transpiler.allocator, .bytes = writer.ctx.written } };
+            output_file.value = .{ .buffer = .{ .allocator = transpiler.allocator, .bytes = writer.ctx.written } };
 },
 .dataurl, .base64 => {
 const ldr: options.Loader = loader;
@@ -635,7 +639,7 @@ _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.
 },
 });
             output_file.size = result.code.len;
-            (if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value) = .{ .buffer = .{ .allocator = alloc, .bytes = result.code } };
+            output_file.value = .{ .buffer = .{ .allocator = alloc, .bytes = result.code } };
 },
 .html, .bunsh, .sqlite_embedded, .sqlite, .wasm, .file, .napi => {
 const hashed_name = try transpiler.linker.getHashedFilename(file_path, null);
@@ -652,7 +656,7 @@ const hashed_name = try transpiler.linker.getHashedFilename(file_path, null);
                 _ = &output_handle;
                 output_dir_fd = bun.FD.fromStdDir(output_handle);
             }
-            (if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value) = .{ .copy = options.OutputFile.FileOperation{ .pathname = pathname, .dir = output_dir_fd, .is_outdir = true } };
+            output_file.value = .{ .copy = options.OutputFile.FileOperation{ .pathname = pathname, .dir = output_dir_fd, .is_outdir = true } };
 },
 }
             if (transpiler.options.transform_only) {
@@ -955,7 +959,7 @@ else => null,
                         }
                         const visited = (blk_catch_34: { break :blk_catch_34 ((duplicate_key_checker.getOrPut(name)) catch |__ce_34| { _ = &__ce_34; continue; }); });
                         if (visited.found_existing) {
-                            (if (@typeInfo(@TypeOf(decls.items[@as(usize, @intCast(visited.value_ptr.*))])) == .@"enum") @intFromEnum(decls.items[@as(usize, @intCast(visited.value_ptr.*))]) else decls.items[@as(usize, @intCast(visited.value_ptr.*))].value) = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;
+                            decls.items[@as(usize, @intCast(visited.value_ptr.*))].value = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;
                             continue;
                         }
                         visited.value_ptr.* = @truncate(i);
@@ -963,7 +967,7 @@ else => null,
                         const r = Ref.init(@truncate(i), 0, false);
                         decl.* = js_ast.G.Decl{ .binding = js_ast.Binding.alloc(allocator, js_ast.B.Identifier{ .@"ref" = r }, prop.key.?.loc), .value = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).? };
                         export_clauses[cp_cast_int(usize, i)] = js_ast.ClauseItem{ .name = .{ .@"ref" = r, .loc = prop.key.?.loc }, .alias = name, .alias_loc = prop.key.?.loc };
-                        (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) = js_ast.Expr.initIdentifier(r, (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?.loc);
+                        prop.value = js_ast.Expr.initIdentifier(r, (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?.loc);
                         count = (count + 1);
                     }
                     _ = decls.shrinkRetainingCapacity(count);

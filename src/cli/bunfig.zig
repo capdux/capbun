@@ -1279,6 +1279,54 @@ if (self.addError(sourcemap.loc, "Expected sourcemap to be boolean or string")) 
                             self.bunfig.serve_public_path = value;
                         }
                     }
+                    if (serve_obj.get("cssTarget")) |css_target| {
+                        _ = &css_target;
+                        var browsers: bun.css.targets.Browsers = .{};
+                        _ = &browsers;
+                        switch (css_target.data) {
+.e_string => |str| {
+const slice = try str.string(allocator);
+                        if (browsers.addTargets(slice)) |bad| {
+                            _ = &bad;
+                            _ = try self.addErrorFormat(css_target.loc, allocator, "Invalid cssTarget \"{s}\". {s}", .{ bad, bun.css.targets.EXPECTED_TARGET });
+                        } else {
+                            var list = bun.handleOom(bun.default_allocator.alloc([]const u8, 1));
+                            _ = &list;
+                            list[cp_cast_int(usize, 0)] = bun.handleOom(bun.default_allocator.dupe(u8, slice));
+                            self.bunfig.serve_css_target = list;
+                        }
+},
+.e_array => |arr| {
+if ((arr.items.len == 0)) {
+                            _ = try self.addError(css_target.loc, "Expected cssTarget to have at least one target");
+                        } else {
+                            var list = std.array_list.Managed([]const u8).init(bun.default_allocator);
+                            _ = &list;
+                            for (cp_iter_slice(arr.items.slice())) |item| {
+                                _ = &item;
+                                switch (item.data) {
+.e_string => |str| {
+const slice = try str.string(allocator);
+                                if (browsers.addTargets(slice)) |bad| {
+                                    _ = &bad;
+                                    _ = try self.addErrorFormat(item.loc, allocator, "Invalid cssTarget \"{s}\". {s}", .{ bad, bun.css.targets.EXPECTED_TARGET });
+                                } else {
+                                    _ = bun.handleOom(list.append(bun.handleOom(bun.default_allocator.dupe(u8, slice))));
+                                }
+},
+else => {
+_ = try self.addError(item.loc, "expected string");
+},
+}
+                            }
+                            self.bunfig.serve_css_target = bun.handleOom(list.toOwnedSlice());
+                        }
+},
+else => {
+_ = try self.addError(css_target.loc, "expected string");
+},
+}
+                    }
                     if (serve_obj.get("env")) |env| {
                         _ = &env;
                         switch (env.data) {
@@ -1428,8 +1476,8 @@ _ = try self.addError(env.loc, "Invalid env behavior, must be 'inline', 'disable
                 }
             }
             if ((self.bunfig.jsx == null)) {
-                self.bunfig.jsx = (blk_u_9: {
-                break :blk_u_9 api.Jsx{ .factory = @constCast(jsx_factory), .fragment = @constCast(jsx_fragment), .import_source = @constCast(jsx_import_source), .runtime = jsx_runtime, .development = jsx_dev };
+                self.bunfig.jsx = (blk_u_10: {
+                break :blk_u_10 api.Jsx{ .factory = @constCast(jsx_factory), .fragment = @constCast(jsx_fragment), .import_source = @constCast(jsx_import_source), .runtime = jsx_runtime, .development = jsx_dev };
 
 });
             } else {

@@ -3591,3 +3591,8 @@
 - **W478**: Stopped `ServerConfig` from clobbering `NODE_UNIQUE_ID` `reuse_port`, updated `app` production error text, and added `reload` warning when `development` changes (`bun-serve-args.test.ts` `97/10 -> 101/6`).
 - **W479**: Checked startup `NODE_ENV` and `BUN_ENV` independently plus live JS `process.env` when `is_dev_mode` in `ServerConfig.cp` (`bun-serve-args.test.ts` `101/6 -> 106/1`), and allowed newline before `with { ... }` import attributes in `parse.cp:1094`.
 - **W480**: Replaced non-emitting `DerefGuard`/`DeinitGuard` with explicit `defer` for `unix`/`unix_str` in `ServerConfig.cp` and added `errdefer config.deinit();` before `ServerConfig.fromJS(...)?;` in `BunObject.cp:1262`, eliminating the ~200 MiB RSS leak (`bun-serve-args.test.ts` `107/0 FULL PASS`).
+
+- **W481+W482**：
+  1. `ImportSuffix` 在 `src/bundler/options.cp` 早已实现但无调用点；先行接入 `.raw`/`.url` 避免未实现 wrapper 前把 `.worker`/`.inline`/`.init` 切到 `.js`，一次净增 `+23 PASS`。
+  2. `bunfig.cp` 的 `addError` / `addErrorFormat` 返回 `error.@"Invalid Bunfig"`，必须用 `?` 而非 `catch {}` 才能让 bunfig 校验失败退出码为 `1`。
+  3. `bundle_v2.cp:173` 的 `relativePlatformBuf(..., .loose, false)` 是全仓唯一在 POSIX 拆分反斜杠的调用点，改为按平台切换 `.loose` / `.posix` 后立即修复 `../web/index.html` 与 `../../web/index.html` 不一致。

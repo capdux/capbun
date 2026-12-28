@@ -4824,3 +4824,9 @@
 - **W478**: `src/runtime/server/ServerConfig.{cp,zig}`, `src/runtime/server/server.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 97/10 -> 101/6, `+12 PASS` across W477–W478).
 - **W479**: `src/runtime/server/ServerConfig.{cp,zig}`, `src/js_parser/ast/parse.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 101/6 -> 106/1, `+17 PASS` across W477–W479).
 - **W480**: `src/runtime/server/ServerConfig.{cp,zig}`, `src/runtime/api/BunObject.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 106/1 -> 107/0 FULL PASS; `PASS 2,324 -> 2,325`, `FAIL 272 -> 271`; `bun-serve-html` 70/43 -> 73/40).
+
+### W481+W482 (`import-attributes` +23, `bun-serve-html` +8)
+- `src/bundler/options.cp` / `.zig`：在 `getLoaderAndVirtualSource` 中接入 `ImportSuffix.find(query, loader)` 的 `.raw` 与 `.url` 分支（`import-attributes.test.ts` `19/58 → 42/35`）。
+- `src/bundler/bundle_v2.cp` / `.zig`：`genericPathWithPrettyInitialized` 中 `.loose` 改为 `if (bun.Environment.isWindows) .loose else .posix`，修复 POSIX 反斜杠 `cwd` 模块 ID 不一致。
+- `src/cli/bunfig.cp` / `.zig`：新增 `[serve.static] cssTarget` 解析与校验（`addErrorFormat` + `?` 抛出，返回 exitCode 1）。
+- `src/runtime/server/HTMLBundle.cp` / `.zig` & `src/bundler/transpiler.cp` / `.zig`：设置 `force_node_env`、补齐 `NODE_ENV`/`BUN_ENV`（使用 `config.define.get(...) == null`）、转发 `serve_css_target` 并守卫 `.unspecified`。

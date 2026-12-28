@@ -497,8 +497,12 @@ pub struct Transpiler {
         } else if (is_production) {
             _.options.setProduction(true);
             _.resolver.opts.setProduction(true);
-            _.options.force_node_env = .production;
-            _.resolver.opts.force_node_env = .production;
+            if (_.options.force_node_env == .unspecified) {
+                _.options.force_node_env = .production;
+            }
+            if (_.resolver.opts.force_node_env == .unspecified) {
+                _.resolver.opts.force_node_env = .production;
+            }
         }
     }
 
