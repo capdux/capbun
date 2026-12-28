@@ -98,14 +98,6 @@ function eventLoopUtilization(_utilization1, _utilization2) {
   };
 }
 
-// PerformanceEntry is not a valid constructor, so we have to fake it.
-class PerformanceResourceTiming {
-  constructor() {
-    throwNotImplemented("PerformanceResourceTiming");
-  }
-}
-$toClass(PerformanceResourceTiming, "PerformanceResourceTiming", PerformanceEntry);
-
 class PerformanceNodeEntry {
   name: string;
   entryType: string;
@@ -298,43 +290,16 @@ function timerify<T extends (...args: any[]) => any>(fn: T, options?: { histogra
   return timerified as unknown as T;
 }
 
+if (!("nodeTiming" in performance)) {
+  Object.defineProperties(performance, {
+    nodeTiming: { value: createPerformanceNodeTiming(), configurable: true, enumerable: true },
+    eventLoopUtilization: { value: eventLoopUtilization, configurable: true, enumerable: true },
+    timerify: { value: timerify, configurable: true, enumerable: true },
+  });
+}
+
 export default {
-  performance: {
-    mark(_) {
-      return performance.mark(...arguments);
-    },
-    measure(_) {
-      return performance.measure(...arguments);
-    },
-    clearMarks(_) {
-      return performance.clearMarks(...arguments);
-    },
-    clearMeasures(_) {
-      return performance.clearMeasures(...arguments);
-    },
-    getEntries(_) {
-      return performance.getEntries(...arguments);
-    },
-    getEntriesByName(_) {
-      return performance.getEntriesByName(...arguments);
-    },
-    getEntriesByType(_) {
-      return performance.getEntriesByType(...arguments);
-    },
-    setResourceTimingBufferSize(_) {
-      return performance.setResourceTimingBufferSize(...arguments);
-    },
-    timeOrigin: performance.timeOrigin,
-    toJSON(_) {
-      return performance.toJSON(...arguments);
-    },
-    onresourcetimingbufferfull: performance.onresourcetimingbufferfull,
-    nodeTiming: createPerformanceNodeTiming(),
-    now: () => performance.now(),
-    eventLoopUtilization: eventLoopUtilization,
-    clearResourceTimings: function () {},
-    timerify,
-  },
+  performance,
   timerify,
   eventLoopUtilization,
   // performance: {
