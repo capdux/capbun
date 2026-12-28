@@ -188,6 +188,22 @@ var js_err = s3_err.toJS(sink.globalThis, sink.path());
                 }
 },
 }
+            } else {
+                if (sink.in_write) {
+                    switch (result) {
+.failure => |s3_err| {
+if ((sink.pending_error == jsc.JSValue.zero)) {
+                        var js_err = s3_err.toJS(sink.globalThis, sink.path());
+                        _ = &js_err;
+                        _ = js_err.protect();
+                        sink.pending_error = js_err;
+                    }
+},
+.success => {
+
+},
+}
+                }
             }
             _ = sink.finalize();
     }

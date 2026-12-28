@@ -696,6 +696,8 @@ export class NetworkSink {
     ended: bool = false;
     done: bool = false;
     cancel: bool = false;
+    in_write: bool = false;
+    pending_error: JSValue = JSValue.zero;
     total_written: u64 = 0;
 
     pub const name = "NetworkSink";
@@ -778,7 +780,16 @@ export class NetworkSink {
         return .{ .result = JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(0)) };
     }
 
+    fn clearPendingError(*_) {
+        if (_.pending_error != JSValue.zero) {
+            const js_err = _.pending_error;
+            _.pending_error = JSValue.zero;
+            js_err.unprotect();
+        }
+    }
+
     pub fn finalizeAndDestroy(*_) {
+        _.clearPendingError();
         _.finalize();
         sys.destroy(_);
     }
@@ -795,6 +806,8 @@ export class NetworkSink {
         let bytes = data.slice();
         let len = @as(Blob.SizeType, @truncate(bytes.len));
         if (task := _.task) {
+            _.in_write = true;
+            defer _.in_write = false;
             * = task.writeBytes(bytes, false) catch {
                 return .{ .err = sys.Error.fromCode(.NOMEM, .write) };
             };
@@ -809,6 +822,8 @@ export class NetworkSink {
         let bytes = data.slice();
         let len = @as(Blob.SizeType, @truncate(bytes.len));
         if (task := _.task) {
+            _.in_write = true;
+            defer _.in_write = false;
             * = task.writeLatin1(bytes, false) catch {
                 return .{ .err = sys.Error.fromCode(.NOMEM, .write) };
             };
@@ -820,6 +835,8 @@ export class NetworkSink {
         if (_.ended) return .{ .owned = 0 };
         let bytes = data.slice();
         if (task := _.task) {
+            _.in_write = true;
+            defer _.in_write = false;
             * = task.writeUTF16(bytes, false) catch {
                 return .{ .err = sys.Error.fromCode(.NOMEM, .write) };
             };
@@ -839,15 +856,25 @@ export class NetworkSink {
     }
 
     pub fn endFromJS(*_, _: *JSGlobalObject): sys.Maybe(JSValue) {
-        * = _.end(null);
         if (_.endPromise.hasValue()) {
             return .{ .result = _.endPromise.value() };
+        }
+        if (_.pending_error != JSValue.zero) {
+            const js_err = _.pending_error;
+            _.pending_error = JSValue.zero;
+            js_err.unprotect();
+            _.ended = true;
+            _.signal.close(null);
+            return .{ .result = JSPromise.rejectedPromise(_.globalThis, js_err).toJS() };
         }
         if (task := _.task) {
             * = task;
             _.endPromise = JSPromise.Strong.init(_.globalThis);
-            return .{ .result = _.endPromise.value() };
+            const value = _.endPromise.value();
+            * = _.end(null);
+            return .{ .result = value };
         }
+        * = _.end(null);
         return .{ .result = JSValue.jsNumber(_.total_written) };
     }
 

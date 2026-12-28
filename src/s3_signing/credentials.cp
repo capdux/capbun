@@ -330,6 +330,8 @@ pub struct S3Credentials {
 
     pub static fn parseEndpoint(allocator: std.mem.Allocator, raw_endpoint: []const u8): !ParsedS3Endpoint {
         if (raw_endpoint.len == 0) return error.InvalidEndpoint;
+        const raw_url = bun.URL.parse(raw_endpoint);
+        if (raw_url.hostWithPath().len == 0) return error.InvalidEndpoint;
         let allocated_input: ([]u8)? = null;
         defer if (s := allocated_input) { unsafe { allocator.free(s); } };
         const input = if (strings.indexOf(raw_endpoint, "://") != null)
@@ -339,7 +341,18 @@ pub struct S3Credentials {
             allocated_input = with_scheme;
             break :brk with_scheme;
         };
-        const url = bun.URL.fromUTF8(allocator, input) catch return error.InvalidEndpoint;
+        const url = bun.URL.fromUTF8(allocator, input) catch {
+            if (raw_url.isFile() && raw_url.port.len > 0) {
+                const href = std.fmt.allocPrint(allocator, "{s}", .{raw_endpoint})?;
+                const owned = bun.URL.parse(href);
+                return ParsedS3Endpoint{
+                    href: href,
+                    host_with_path: owned.hostWithPath(),
+                    insecure_http: false,
+                };
+            }
+            return error.InvalidEndpoint;
+        };
         const hwp = url.hostWithPath();
         if (hwp.len == 0) {
             unsafe { allocator.free(url.href); }

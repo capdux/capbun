@@ -605,16 +605,16 @@ export class FetchTasklet {
                     }
                 }
             } else _.clearStreamCancelHandler();
-            if (response := current_response) {
-                _guard_err.active = false;
-                response.getBodyValue().toErrorInstance(err, globalThis)?;
-            }
             if (sink := _.sink) {
                 if (js_err == .zero) {
                     js_err = err.toJS(globalThis);
                     js_err.ensureStillAlive();
                 }
                 sink.cancel(js_err);
+            }
+            if (response := current_response) {
+                _guard_err.active = false;
+                response.getBodyValue().toErrorInstance(err, globalThis)?;
             }
             return;
         }

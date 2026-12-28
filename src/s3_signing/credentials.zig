@@ -401,6 +401,10 @@ pub fn parseEndpoint(allocator: std.mem.Allocator, raw_endpoint: []const u8) !Pa
             if ((raw_endpoint.len == 0)) {
                 return error.InvalidEndpoint;
             }
+            const raw_url = bun.URL.parse(raw_endpoint);
+            if ((raw_url.hostWithPath().len == 0)) {
+                return error.InvalidEndpoint;
+            }
             var allocated_input: ?[]u8 = null;
             _ = &allocated_input;
             defer {
@@ -416,7 +420,12 @@ pub fn parseEndpoint(allocator: std.mem.Allocator, raw_endpoint: []const u8) !Pa
             allocated_input = with_scheme;
             break :brk with_scheme;
 });
-            const url = (blk_catch_1: { break :blk_catch_1 ((bun.URL.fromUTF8(allocator, input)) catch |__ce_1| { _ = &__ce_1; return error.InvalidEndpoint; }); });
+            const url = (blk_catch_1: { break :blk_catch_1 ((bun.URL.fromUTF8(allocator, input)) catch |__ce_1| { _ = &__ce_1; if ((raw_url.isFile() and (raw_url.port.len > 0))) {
+                const href = try std.fmt.allocPrint(allocator, "{s}", .{ raw_endpoint });
+                const owned = bun.URL.parse(href);
+                return ParsedS3Endpoint{ .href = href, .host_with_path = owned.hostWithPath(), .insecure_http = false };
+            }
+            return error.InvalidEndpoint; }); });
             const hwp = url.hostWithPath();
             if ((hwp.len == 0)) {
                 {

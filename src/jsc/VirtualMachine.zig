@@ -515,7 +515,9 @@ pub fn __cp_deinit(self: *@This()) void {
                         _ = &holder;
                         var zig_exception: *ZigException = holder.zigException();
                         _ = &zig_exception;
+                        defer {
                         _ = holder.deinit(self.vm);
+                        }
                         _ = exception_.getStackTrace(self.vm.global, (&zig_exception.stack));
                         if ((zig_exception.stack.frames_len > 0)) {
                             if (self.allow_ansi_color) {

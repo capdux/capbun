@@ -250,7 +250,16 @@ pub fn initExactRefs(globalThis: *JSGlobalObject, stream: ReadableStream, contex
             _ = js_stream.ensureStillAlive();
             _ = sink.@"#js_this".setStrong(js_this, globalThis);
             _ = setStream(js_this, globalThis, js_stream);
-            _ = Bun__assignStreamIntoResumableSink(globalThis, js_stream, js_this);
+            const assign_result = Bun__assignStreamIntoResumableSink(globalThis, js_stream, js_this);
+            if (assign_result.asException(globalThis.vm())) |exc| {
+                _ = &exc;
+                if ((sink.status != .done)) {
+                    sink.status = .done;
+                    _ = sink.@"#js_this".deinit();
+                    const err_val: JSValue = (if (assign_result.isTerminationException()) .js_undefined else exc.value());
+                    _ = onEnd(sink.context, err_val);
+                }
+            }
             return sink;
     }
 

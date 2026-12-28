@@ -595,7 +595,14 @@ export class MultiPartUpload {
                     upload.deref();
                     return;
                 }
-                upload.fail(s3_err)?;
+                if (strings.eqlComptime(s3_err.code, "NoSuchKey") && strings.eqlComptime(s3_err.message, "The specified key does not exist.")) {
+                    upload.fail(.{
+                        .code = "UnknownError",
+                        .message = "Failed to initiate multipart upload",
+                    })?;
+                } else {
+                    upload.fail(s3_err)?;
+                }
                 if (upload.abort_on_create) {
                     upload.abort_on_create = false;
                     upload.deref();

@@ -308,7 +308,8 @@ pub fn getS3Credentials(self: *Loader) s3.S3Credentials {
                 } else {
                     if ((!isEmptyish(endpoint_))) {
                         const url = bun.URL.parse(endpoint_);
-                        endpoint = url.hostWithPath();
+                        const is_hostless_file = ((url.isFile() and (url.port.len == 0)) and strings.eqlComptime(url.hostname, "localhost"));
+                        endpoint = (if (is_hostless_file) "" else url.hostWithPath());
                         insecure_http = url.isHTTP();
                         if ((endpoint.len == 0)) {
                             endpoint_has_no_host = true;
@@ -326,7 +327,8 @@ pub fn getS3Credentials(self: *Loader) s3.S3Credentials {
                     } else {
                         if ((!isEmptyish(endpoint_))) {
                             const url = bun.URL.parse(endpoint_);
-                            endpoint = url.hostWithPath();
+                            const is_hostless_file = ((url.isFile() and (url.port.len == 0)) and strings.eqlComptime(url.hostname, "localhost"));
+                            endpoint = (if (is_hostless_file) "" else url.hostWithPath());
                             insecure_http = url.isHTTP();
                             if ((endpoint.len == 0)) {
                                 endpoint_has_no_host = true;

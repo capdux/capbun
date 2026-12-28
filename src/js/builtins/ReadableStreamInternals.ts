@@ -1003,6 +1003,7 @@ export function assignStreamIntoResumableSink(stream, sink) {
         close: closeDirect,
         end() {
           closeDirect();
+          return Promise.$resolve(0);
         },
         error(reason) {
           closeDirect(reason);

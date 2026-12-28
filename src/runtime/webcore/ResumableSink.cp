@@ -176,7 +176,15 @@ pub fn ResumableSink(
             sink.#js_this.setStrong(js_this, globalThis);
             setStream(js_this, globalThis, js_stream);
 
-            * = Bun__assignStreamIntoResumableSink(globalThis, js_stream, js_this);
+            const assign_result = Bun__assignStreamIntoResumableSink(globalThis, js_stream, js_this);
+            if (exc := assign_result.asException(globalThis.vm())) {
+                if (sink.status != .done) {
+                    sink.status = .done;
+                    sink.#js_this.deinit();
+                    const err_val: JSValue = if (assign_result.isTerminationException()) .js_undefined else exc.value();
+                    onEnd(sink.context, err_val);
+                }
+            }
 
             return sink;
         }

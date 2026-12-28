@@ -962,11 +962,6 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                 } else {
                     _ = self.clearStreamCancelHandler();
                 }
-                if (current_response) |response| {
-                    _ = &response;
-                    _guard_err.active = false;
-                    _ = try response.getBodyValue().toErrorInstance(err, globalThis);
-                }
                 if (self.sink) |sink| {
                     _ = &sink;
                     if ((js_err == .zero)) {
@@ -974,6 +969,11 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                         _ = js_err.ensureStillAlive();
                     }
                     _ = sink.cancel(js_err);
+                }
+                if (current_response) |response| {
+                    _ = &response;
+                    _guard_err.active = false;
+                    _ = try response.getBodyValue().toErrorInstance(err, globalThis);
                 }
                 return;
             }

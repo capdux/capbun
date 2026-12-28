@@ -253,7 +253,7 @@ pub struct PrintInternalTraceGuard<Writer> {
             if (exception_ := _.exception) {
                 let holder = ZigException.Holder.init();
                 let zig_exception: *ZigException = holder.zigException();
-                holder.deinit(_.vm);
+                defer holder.deinit(_.vm);
                 exception_.getStackTrace(_.vm.global, &zig_exception.stack);
                 if (zig_exception.stack.frames_len > 0) {
                     if (_.allow_ansi_color) {

@@ -2392,10 +2392,30 @@ _ = body.detach();
                 const s3_stream = S3StreamWrapper.new(.{ .url = url, .url_proxy_buffer = url_proxy_buffer, .promise = promise, .global = globalThis });
                 const promise_value = promise.value();
                 const proxy_url = (if (proxy) |p| p.href else "");
-                _ = try bun.S3.uploadStream(credentialsWithOptions.credentials.dupe(), url.s3Path(), (body.ReadableStream.get(globalThis)).?, globalThis, credentialsWithOptions.options, credentialsWithOptions.acl, credentialsWithOptions.storage_class, (if (headers) |h| h.getContentType() else null), (if (headers) |h| h.getContentDisposition() else null), (if (headers) |h| h.getContentEncoding() else null), proxy_url, credentialsWithOptions.request_payer, (blk_u_32: {
+                const creds_dupe = credentialsWithOptions.credentials.dupe();
+                const upload_ret = try bun.S3.uploadStream(creds_dupe, url.s3Path(), (body.ReadableStream.get(globalThis)).?, globalThis, credentialsWithOptions.options, credentialsWithOptions.acl, credentialsWithOptions.storage_class, (if (headers) |h| h.getContentType() else null), (if (headers) |h| h.getContentDisposition() else null), (if (headers) |h| h.getContentEncoding() else null), proxy_url, credentialsWithOptions.request_payer, (blk_u_32: {
                 break :blk_u_32 @ptrCast((&S3StreamWrapper.resolve));
 
 }), s3_stream);
+                if (upload_ret.asAnyPromise()) |rejected| {
+                    _ = &rejected;
+                    if ((rejected.status() == .rejected)) {
+                        const reason = rejected.result(globalThis.vm());
+                        var rej_mut = rejected;
+                        _ = &rej_mut;
+                        _ = rej_mut.setHandled(globalThis.vm());
+                        _ = creds_dupe.deref();
+                        _ = try s3_stream.promise.reject(globalThis, reason);
+                        _ = s3_stream.promise.deinit();
+                        {
+                            _ = bun.default_allocator.free(s3_stream.url_proxy_buffer);
+                        }
+                        _ = bun.destroy(s3_stream);
+                        url = .{};
+                        url_proxy_buffer = "";
+                        return promise_value;
+                    }
+                }
                 url = .{};
                 url_proxy_buffer = "";
                 return promise_value;

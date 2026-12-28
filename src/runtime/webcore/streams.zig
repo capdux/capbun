@@ -836,11 +836,13 @@ pub const NetworkSink = struct {
     ended: bool = false,
     done: bool = false,
     cancel: bool = false,
+    in_write: bool = false,
+    pending_error: JSValue = JSValue.zero,
     total_written: u64 = 0,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.task = null; self_ptr.signal = .{}; self_ptr.globalThis = undefined; self_ptr.highWaterMark = 2048; self_ptr.flushPromise = .{}; self_ptr.endPromise = .{}; self_ptr.ended = false; self_ptr.done = false; self_ptr.cancel = false; self_ptr.total_written = 0; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.task = null; self_ptr.signal = .{}; self_ptr.globalThis = undefined; self_ptr.highWaterMark = 2048; self_ptr.flushPromise = .{}; self_ptr.endPromise = .{}; self_ptr.ended = false; self_ptr.done = false; self_ptr.cancel = false; self_ptr.in_write = false; self_ptr.pending_error = JSValue.zero; self_ptr.total_written = 0; return self_ptr; }
 
-pub fn init(self: *NetworkSink, task: ?*bun.S3.MultiPartUpload, signal: Signal, globalThis: *JSGlobalObject, highWaterMark: Blob.SizeType, flushPromise: JSPromise.Strong, endPromise: JSPromise.Strong, ended: bool, done: bool, cancel: bool, total_written: u64) void {
+pub fn init(self: *NetworkSink, task: ?*bun.S3.MultiPartUpload, signal: Signal, globalThis: *JSGlobalObject, highWaterMark: Blob.SizeType, flushPromise: JSPromise.Strong, endPromise: JSPromise.Strong, ended: bool, done: bool, cancel: bool, in_write: bool, pending_error: JSValue, total_written: u64) void {
         var __signal_moved = false; _ = &__signal_moved;
         defer if (!__signal_moved) { __signal_moved = true; const __T = @TypeOf(signal); if (@typeInfo(__T) == .optional) { if (signal) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { signal.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = signal; _drop_val.__cp_deinit(); } };
         var __highWaterMark_moved = false; _ = &__highWaterMark_moved;
@@ -849,6 +851,8 @@ pub fn init(self: *NetworkSink, task: ?*bun.S3.MultiPartUpload, signal: Signal, 
         defer if (!__flushPromise_moved) { __flushPromise_moved = true; const __T = @TypeOf(flushPromise); if (@typeInfo(__T) == .optional) { if (flushPromise) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { flushPromise.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = flushPromise; _drop_val.__cp_deinit(); } };
         var __endPromise_moved = false; _ = &__endPromise_moved;
         defer if (!__endPromise_moved) { __endPromise_moved = true; const __T = @TypeOf(endPromise); if (@typeInfo(__T) == .optional) { if (endPromise) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { endPromise.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = endPromise; _drop_val.__cp_deinit(); } };
+        var __pending_error_moved = false; _ = &__pending_error_moved;
+        defer if (!__pending_error_moved) { __pending_error_moved = true; const __T = @TypeOf(pending_error); if (@typeInfo(__T) == .optional) { if (pending_error) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { pending_error.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = pending_error; _drop_val.__cp_deinit(); } };
             self.task = task;
             self.signal = signal;
             __signal_moved = true;
@@ -862,6 +866,9 @@ pub fn init(self: *NetworkSink, task: ?*bun.S3.MultiPartUpload, signal: Signal, 
             self.ended = ended;
             self.done = done;
             self.cancel = cancel;
+            self.in_write = in_write;
+            self.pending_error = pending_error;
+            __pending_error_moved = true;
             self.total_written = total_written;
     }
 
@@ -955,7 +962,16 @@ pub fn flushFromJS(self: *NetworkSink, globalThis: *JSGlobalObject, _: bool) sys
             return .{ .result = JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(0)) };
     }
 
+pub fn clearPendingError(self: *NetworkSink) void {
+            if ((self.pending_error != JSValue.zero)) {
+                const js_err = self.pending_error;
+                self.pending_error = JSValue.zero;
+                _ = js_err.unprotect();
+            }
+    }
+
 pub fn finalizeAndDestroy(self: *NetworkSink) void {
+            _ = self.clearPendingError();
             _ = self.finalize();
             _ = sys.destroy(self);
     }
@@ -977,6 +993,10 @@ pub fn write(self: *NetworkSink, data: Result) Result.Writable {
             _ = &len;
             if (self.task) |task| {
                 _ = &task;
+                self.in_write = true;
+                defer {
+                self.in_write = false;
+                }
                 if (task.writeBytes(bytes, false)) |_| {} else |__ce_11| { _ = &__ce_11; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
             }
             return .{ .owned = len };
@@ -992,6 +1012,10 @@ pub fn writeLatin1(self: *NetworkSink, data: Result) Result.Writable {
             _ = &len;
             if (self.task) |task| {
                 _ = &task;
+                self.in_write = true;
+                defer {
+                self.in_write = false;
+                }
                 if (task.writeLatin1(bytes, false)) |_| {} else |__ce_12| { _ = &__ce_12; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
             }
             return .{ .owned = len };
@@ -1005,6 +1029,10 @@ pub fn writeUTF16(self: *NetworkSink, data: Result) Result.Writable {
             _ = &bytes;
             if (self.task) |task| {
                 _ = &task;
+                self.in_write = true;
+                defer {
+                self.in_write = false;
+                }
                 if (task.writeUTF16(bytes, false)) |_| {} else |__ce_13| { _ = &__ce_13; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
             }
             return .{ .owned = @as(Blob.SizeType, @intCast(bytes.len)) };
@@ -1025,16 +1053,26 @@ pub fn end(self: *NetworkSink, e: ?sys.Error) sys.Maybe(void) {
     }
 
 pub fn endFromJS(self: *NetworkSink, _: *JSGlobalObject) sys.Maybe(JSValue) {
-            _ = self.end(null);
             if (self.endPromise.hasValue()) {
                 return .{ .result = self.endPromise.value() };
+            }
+            if ((self.pending_error != JSValue.zero)) {
+                const js_err = self.pending_error;
+                self.pending_error = JSValue.zero;
+                _ = js_err.unprotect();
+                self.ended = true;
+                _ = self.signal.close(null);
+                return .{ .result = JSPromise.rejectedPromise(self.globalThis, js_err).toJS() };
             }
             if (self.task) |task| {
                 _ = &task;
                 _ = &task;
                 self.endPromise = JSPromise.Strong.init(self.globalThis);
-                return .{ .result = self.endPromise.value() };
+                const value = self.endPromise.value();
+                _ = self.end(null);
+                return .{ .result = value };
             }
+            _ = self.end(null);
             return .{ .result = JSValue.jsNumber(self.total_written) };
     }
 

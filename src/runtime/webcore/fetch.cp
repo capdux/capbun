@@ -1921,8 +1921,9 @@ fn fetchImpl(
 
             const promise_value = promise.value();
             const proxy_url = if (p := proxy) p.href else "";
-            * = bun.S3.uploadStream(
-                credentialsWithOptions.credentials.dupe(),
+            const creds_dupe = credentialsWithOptions.credentials.dupe();
+            const upload_ret = bun.S3.uploadStream(
+                creds_dupe,
                 url.s3Path(),
                 body.ReadableStream.get(globalThis).?,
                 globalThis,
@@ -1937,6 +1938,21 @@ fn fetchImpl(
                 unsafe { @ptrCast(&S3StreamWrapper.resolve) },
                 s3_stream,
             )?;
+            if (rejected := upload_ret.asAnyPromise()) {
+                if (rejected.status() == .rejected) {
+                    const reason = rejected.result(globalThis.vm());
+                    let rej_mut = rejected;
+                    * = rej_mut.setHandled(globalThis.vm());
+                    creds_dupe.deref();
+                    s3_stream.promise.reject(globalThis, reason)?;
+                    s3_stream.promise.deinit();
+                    unsafe { bun.default_allocator.free(s3_stream.url_proxy_buffer); }
+                    bun.destroy(s3_stream);
+                    url = .{};
+                    url_proxy_buffer = "";
+                    return promise_value;
+                }
+            }
             url = .{};
             url_proxy_buffer = "";
             return promise_value;

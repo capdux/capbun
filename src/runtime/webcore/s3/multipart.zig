@@ -740,7 +740,11 @@ if (upload.abort_on_create) {
                 _ = upload.deref();
                 return;
             }
-            _ = try upload.fail(s3_err);
+            if ((strings.eqlComptime(s3_err.code, "NoSuchKey") and strings.eqlComptime(s3_err.message, "The specified key does not exist."))) {
+                _ = try upload.fail(.{ .code = "UnknownError", .message = "Failed to initiate multipart upload" });
+            } else {
+                _ = try upload.fail(s3_err);
+            }
             if (upload.abort_on_create) {
                 upload.abort_on_create = false;
                 _ = upload.deref();
