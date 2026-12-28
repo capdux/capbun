@@ -111,8 +111,9 @@ pub fn toCss(this_val: *const CSSNumber, dest: *Printer) PrintErr!void {
                 const dtoa_res = try css.dtoa_short((&dtoa_buf), number, 6);
                 const str = dtoa_res[0];
                 if ((number < 0.0)) {
+                    const without_sign = (if (((str.len > 0) and (str[0] == 45))) str[1..] else str);
                     _ = try dest.writeChar(45);
-                    _ = try dest.writeStr(bun.strings.trimLeadingPattern2(str, 45, 48));
+                    _ = try dest.writeStr(bun.strings.trimLeadingChar(without_sign, 48));
                 } else {
                     _ = try dest.writeStr(bun.strings.trimLeadingChar(str, 48));
                 }

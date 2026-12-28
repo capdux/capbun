@@ -1673,6 +1673,11 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         }
                         continue;
                     }
+                    if (((((lower_all_private and (prop.kind == .normal)) and (prop.key != null)) and (!prop.flags.contains(.is_method))) and (!prop.flags.contains(.is_static)))) {
+                        const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
+                        _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = Expr.assign(memberTarget(p, p.newExpr(E.This, loc), prop.*), init_val) }, loc))) catch unreachable;
+                        continue;
+                    }
                     _ = (new_properties.append(prop.*)) catch unreachable;
                     continue;
                 }

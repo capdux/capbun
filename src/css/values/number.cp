@@ -27,8 +27,9 @@ pub struct CSSNumberFns {
             const dtoa_res = css.dtoa_short(&dtoa_buf, number, 6)?;
             const str = dtoa_res[0];
             if (number < 0.0) {
+                const without_sign = if (str.len > 0 && str[0] == '-') str[1..] else str;
                 dest.writeChar('-')?;
-                dest.writeStr(bun.strings.trimLeadingPattern2(str, '-', '0'))?;
+                dest.writeStr(bun.strings.trimLeadingChar(without_sign, '0'))?;
             } else {
                 dest.writeStr(bun.strings.trimLeadingChar(str, '0'))?;
             }

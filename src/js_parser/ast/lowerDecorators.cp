@@ -1393,6 +1393,13 @@ pub fn LowerDecorators(
                         }
                         continue;
                     }
+                    if (lower_all_private && prop.kind == .normal && prop.key != null && !prop.flags.contains(.is_method) && !prop.flags.contains(.is_static)) {
+                        const init_val = prop.initializer ?? p.newExpr(E.Undefined{}, loc);
+                        constructor_inject_stmts.append(
+                            p.s(S.SExpr{ value: Expr.assign(memberTarget(p, p.newExpr(E.This{}, loc), prop.*), init_val) }, loc),
+                        ) catch unreachable;
+                        continue;
+                    }
                     new_properties.append(prop.*) catch unreachable;
                     continue;
                 }
