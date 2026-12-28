@@ -4817,3 +4817,4 @@
 - **W471**: `src/test_runner/bun_test.{cp,zig}`, `test/stats.db` (`bun_test.test.ts` 6/1 -> 7/0 FULL PASS; `PASS 2,322 -> 2,323`, `FAIL 274 -> 273`).
 - **W472**: `src/http/HTTPContext.{cp,zig}`, `test/stats.db` (`serve-reused-response.test.ts` 18/2 -> 20/0 FULL PASS; `PASS 2,323 -> 2,324`, `FAIL 273 -> 272`).
 - **W473**: `src/http/HTTPContext.{cp,zig}`, `src/http/http.{cp,zig}`, `test/stats.db` (`fetch-keepalive.test.ts` 74/33 -> 88/19, `+14 PASS`).
+- **W474**: `src/http/http.{cp,zig}`, `test/stats.db` (`fetch-keepalive.test.ts` 88/19 -> 96/11, `+22 PASS` across W473–W474).

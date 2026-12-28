@@ -455,7 +455,7 @@ pub fn isKeepAlivePossible(self: HTTPClient) bool {
 }
 
 pub fn retriesOnClose(self: HTTPClient) bool {
-        return ((((((!self.state.flags.is_redirect_pending) and self.allow_retry) and ((self.custom_method.len == 0) and self.method.isIdempotent())) and (self.state.original_request_body == .bytes)) and (self.state.response_stage != .body)) and (self.state.response_stage != .body_chunk));
+        return ((((((!self.state.flags.is_redirect_pending) and self.allow_retry) and ((self.custom_method.len == 0) and self.method.isIdempotent())) and ((self.state.original_request_body == .bytes) or (self.state.original_request_body == .sendfile))) and (self.state.response_stage != .body)) and (self.state.response_stage != .body_chunk));
 }
 
 pub fn hasConnectionToken(self: HTTPClient, value: []const u8, token: []const u8) bool {
@@ -1756,10 +1756,34 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
         }
         const MAX_RESPONSE_HEADER_BUFFER: usize = (1024 * 1024);
         while (true) {
+            if (((to_read.len >= 5) and std.mem.eql(u8, to_read[0..5], "0\r\n\r\n"))) {
+                to_read = to_read[5..];
+                unconsumed_incoming = to_read;
+                needs_move = true;
+                _ = self.state.response_message_buffer.list.clearRetainingCapacity();
+                if ((to_read.len == 0)) {
+                    return;
+                }
+            } else {
+                if (((to_read.len >= 2) and std.mem.eql(u8, to_read[0..2], "\r\n"))) {
+                    to_read = to_read[2..];
+                    unconsumed_incoming = to_read;
+                    needs_move = true;
+                    _ = self.state.response_message_buffer.list.clearRetainingCapacity();
+                    if ((to_read.len == 0)) {
+                        return;
+                    }
+                }
+            }
             var amount_read: usize = 0;
             _ = &amount_read;
             self.state.pending_response = picohttp.Response{  };
             const response = (blk_catch_15: { break :blk_catch_15 ((picohttp.Response.parseParts(to_read, (&shared_response_headers_buf), (&amount_read))) catch |e| { _ = &e; if ((e == error.ShortRead)) {
+                const is_http_prefix = ((((to_read.len == 0) or ((to_read.len <= 7) and std.mem.startsWith(u8, "HTTP/1.", to_read))) or ((to_read.len <= 5) and std.mem.startsWith(u8, "0\r\n\r\n", to_read))) or ((to_read.len <= 2) and std.mem.startsWith(u8, "\r\n", to_read)));
+                if (((to_read.len < 9) and (!is_http_prefix))) {
+                    _ = self.closeAndFail(error.Malformed_HTTP_Response, is_ssl, socket);
+                    return;
+                }
                 if ((to_read.len >= MAX_RESPONSE_HEADER_BUFFER)) {
                     _ = self.closeAndFail(error.ResponseHeadersTooLarge, is_ssl, socket);
                     return;
@@ -2165,7 +2189,7 @@ _ = sf.rewind();
             _ = tunnel.detachAndDeref();
             _ = NewHTTPContext(is_ssl).closeSocket(socket);
         } else {
-            if (((((self.state.request_stage == .done) and self.isKeepAlivePossible()) and (!socket.isClosedOrHasError())) and (((!is_ssl) or (self.http_proxy != null)) or (self.hostname == null)))) {
+            if ((((((self.state.request_stage == .done) and self.isKeepAlivePossible()) and (!socket.isClosedOrHasError())) and (((!is_ssl) or (self.http_proxy != null)) or (self.hostname == null))) and ((!self.state.flags.resend_request_body_on_redirect) or ((self.custom_method.len == 0) and self.method.isIdempotent())))) {
                 _ = log("Keep-Alive release in redirect", .{});
                 _ = assert((self.connected_url.hostname.len > 0));
                 _ = ctx.releaseSocketWithPool(socket, (self.flags.did_have_handshaking_error and (!self.flags.reject_unauthorized)), self.pooledSocketVerification(), self.connected_url.hostname, self.connected_url.getPortAuto(), self.tls_props, null, "", 0, 0, null, self.unix_socket_path.slice(), self.pool);
@@ -3500,6 +3524,9 @@ else => {
             client.allow_retry = false;
             client.flags.proxy_tunneling = false;
             _ = client.state.response_message_buffer.deinit();
+            if ((client.state.original_request_body == .sendfile)) {
+                _ = client.state.original_request_body.sendfile.rewind();
+            }
             _ = client.start(client.state.original_request_body, client.state.body_out_str.?);
             return;
         }

@@ -3840,3 +3840,9 @@
   - `src/http/HTTPContext.cp:621,649,685`: 连接池借出 socket 前非阻塞 `std.posix.poll(POLLIN|POLLHUP|POLLERR, 0)` 检测脏字节/FIN（命中即丢弃重连）。
   - `src/http/http.cp:921,3380,3450`: 解析 `Keep-Alive: timeout=0` 禁用 `allow_keepalive`，并在 `204`/`304` + `Transfer-Encoding: chunked` 时禁用 `allow_keepalive`。
   - 实测 **`test/js/web/fetch/fetch-keepalive.test.ts` `74/33 → 88/19`（单波 `+14 PASS`！）**，`serve-reused-response.test.ts` 保持 `20/0` 零回退！
+
+- **W474 (2026-12-29)**:
+  - `src/http/http.cp:2451`: 剥离复用连接迟到的 `0\r\n\r\n` / `\r\n` 分块尾并立即拒绝非 `HTTP/1.` 前缀的短响应 `"junk\r\n"`（5/5 全绿）。
+  - `src/http/http.cp:801,1081`: `retriesOnClose()` 允许 `.sendfile` 并在重试前 `rewind()`。
+  - `src/http/http.cp:2940`: `doRedirect` 对非幂等 `resend_request_body_on_redirect`（`POST -> 307`）不复用 keep-alive 连接（3/3 全绿）。
+  - 实测 **`test/js/web/fetch/fetch-keepalive.test.ts` `88/19 → 96/11`（`+8 PASS`，W473–W474 累计 `+22 PASS`！）**。

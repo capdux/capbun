@@ -799,6 +799,9 @@ pub fn onClose(
         client.allow_retry = false;
         client.flags.proxy_tunneling = false;
         client.state.response_message_buffer.deinit();
+        if (client.state.original_request_body == .sendfile) {
+            client.state.original_request_body.sendfile.rewind();
+        }
         client.start(client.state.original_request_body, client.state.body_out_str.?);
         return;
     }
@@ -1078,7 +1081,7 @@ export @root @value struct HTTPClient {
         return !_.state.flags.is_redirect_pending &&
             _.allow_retry &&
             (_.custom_method.len == 0 && _.method.isIdempotent()) &&
-            _.state.original_request_body == .bytes &&
+            (_.state.original_request_body == .bytes || _.state.original_request_body == .sendfile) &&
             _.state.response_stage != .body &&
             _.state.response_stage != .body_chunk;
     }
@@ -2449,6 +2452,20 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             const MAX_RESPONSE_HEADER_BUFFER: usize = 1024 * 1024;
             while (true) {
+                if (to_read.len >= 5 && std.mem.eql(u8, to_read[0..5], "0\r\n\r\n")) {
+                    to_read = to_read[5..];
+                    unconsumed_incoming = to_read;
+                    needs_move = true;
+                    _.state.response_message_buffer.list.clearRetainingCapacity();
+                    if (to_read.len == 0) return;
+                } else if (to_read.len >= 2 && std.mem.eql(u8, to_read[0..2], "\r\n")) {
+                    to_read = to_read[2..];
+                    unconsumed_incoming = to_read;
+                    needs_move = true;
+                    _.state.response_message_buffer.list.clearRetainingCapacity();
+                    if (to_read.len == 0) return;
+                }
+
                 let amount_read: usize = 0;
                 _.state.pending_response = picohttp.Response{};
 
@@ -2458,6 +2475,14 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     &amount_read,
                 ) catch (e) {
                     if (e == error.ShortRead) {
+                        const is_http_prefix = to_read.len == 0 ||
+                            (to_read.len <= 7 && std.mem.startsWith(u8, "HTTP/1.", to_read)) ||
+                            (to_read.len <= 5 && std.mem.startsWith(u8, "0\r\n\r\n", to_read)) ||
+                            (to_read.len <= 2 && std.mem.startsWith(u8, "\r\n", to_read));
+                        if (to_read.len < 9 && !is_http_prefix) {
+                            _.closeAndFail(error.Malformed_HTTP_Response, is_ssl, socket);
+                            return;
+                        }
                         if (to_read.len >= MAX_RESPONSE_HEADER_BUFFER) {
                             _.closeAndFail(error.ResponseHeadersTooLarge, is_ssl, socket);
                             return;
@@ -2914,7 +2939,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 tunnel.shutdown();
                 tunnel.detachAndDeref();
                 NewHTTPContext(is_ssl).closeSocket(socket);
-            } else if (_.state.request_stage == .done && _.isKeepAlivePossible() && !socket.isClosedOrHasError() && (!is_ssl || _.http_proxy != null || _.hostname == null)) {
+            } else if (_.state.request_stage == .done && _.isKeepAlivePossible() && !socket.isClosedOrHasError() && (!is_ssl || _.http_proxy != null || _.hostname == null) && (!_.state.flags.resend_request_body_on_redirect || (_.custom_method.len == 0 && _.method.isIdempotent()))) {
                 log("Keep-Alive release in redirect", .{});
                 assert(_.connected_url.hostname.len > 0);
                 ctx.releaseSocketWithPool(
