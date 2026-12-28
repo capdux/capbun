@@ -3489,3 +3489,4 @@
 - **Wave 338**: `NodeHTTPResponse.cp` `handleAbortOrTimeout` 将 `defer { if (event == .abort) _.raw_response = null; }` 移至 `DerefGuard` 之后，避免 `deref()` 先于置空执行导致释放后写入；全仓 `src/runtime/` `DerefGuard` LIFO 审计确认 0 额外缺陷。
 - **Wave 339+340**: `NodeHTTPResponse.cp` 在 `raw_response.{SSL,TCP}.upgrade()` 前置空 `raw_response` 并置 `flags.upgraded = true`；`net.ts` `attachTLSEngine`/`attachClientTLS` 在覆盖 `self._handle` 前设置 `_parentWrap = self`；`24364.test.ts` `src/runtime/cli/init/react-tailwind` 修正为 `src/cli/init/react-tailwind`。
 - **Wave 341**: `packages/bun-uws/src/HttpContext.h` 在全部用户回调后补齐 `isClosedOrUpgraded(s)` 守卫，根治升级为 WebSocket 后继续沿旧 `HttpResponseData` 指针读写导致的 UAF/类型混淆。
+- **Wave 342**: `NodeHTTPResponse.cp` `upgrade()` 前清理 HTTP 回调（`clearAborted`/`clearOnData`/`clearOnWritable`/`clearTimeout`）；`bun-install-security-provider.test.ts` 由 `15/1 TIMEOUT` 更新为 `91/11 FAIL`（`+76 PASS`）。

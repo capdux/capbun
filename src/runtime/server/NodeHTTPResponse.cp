@@ -221,6 +221,17 @@ static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_
     if (raw_response := client.raw_response) {
         client.raw_response = null;
         client.flags.upgraded = true;
+        if (raw_response == .SSL) {
+            raw_response.SSL.clearAborted();
+            raw_response.SSL.clearOnData();
+            raw_response.SSL.clearOnWritable();
+            raw_response.SSL.clearTimeout();
+        } else {
+            raw_response.TCP.clearAborted();
+            raw_response.TCP.clearOnData();
+            raw_response.TCP.clearOnWritable();
+            raw_response.TCP.clearTimeout();
+        }
         let upgraded_socket: (*bun.uws.Socket)? = null;
         if (raw_response == .SSL) {
             upgraded_socket = raw_response.SSL.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);

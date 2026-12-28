@@ -462,6 +462,17 @@ pub fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_pro
             _ = &raw_response;
             client.raw_response = null;
             client.flags.upgraded = true;
+            if ((raw_response == .SSL)) {
+                _ = raw_response.SSL.clearAborted();
+                _ = raw_response.SSL.clearOnData();
+                _ = raw_response.SSL.clearOnWritable();
+                _ = raw_response.SSL.clearTimeout();
+            } else {
+                _ = raw_response.TCP.clearAborted();
+                _ = raw_response.TCP.clearOnData();
+                _ = raw_response.TCP.clearOnWritable();
+                _ = raw_response.TCP.clearTimeout();
+            }
             var upgraded_socket: ?*bun.uws.Socket = null;
             _ = &upgraded_socket;
             if ((raw_response == .SSL)) {
