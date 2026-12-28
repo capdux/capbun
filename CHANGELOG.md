@@ -4807,3 +4807,4 @@
 - **W461**: `src/jsc/bindings/bindings.cpp`, `test/stats.db` (`expect` 437/40 -> 439/38).
 - **W462**: `src/jsc/bindings/bindings.cpp`, `src/test_runner/expect.{cp,zig}`, `test/stats.db` (`expect` 439/38 -> 447/30).
 - **W463**: `src/test_runner/expect/toBeInteger.{cp,zig}`, `src/test_runner/expect.{cp,zig}`, `test/stats.db` (`expect` 447/30 -> 451/26).
+- **W464**: `src/jsc/bindings/bindings.cpp`, `test/stats.db` (`expect` 451/26 -> 454/23).

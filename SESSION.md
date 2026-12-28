@@ -3802,3 +3802,6 @@
 
 - **W463 (2026-12-29)**:
   - `src/test_runner/expect/toBeInteger.cp:10`（支持 `-0` 与有限大整数、修正 `.{ received }`）+ `src/test_runner/expect.cp:301,365,835,1445,1548`（`getValueAsToThrow` 放过 `.resolves` 非 Error 值、`matched` 位保留复用变量 `.not` 语义、`applyCustomMatcher` 快照 `flags` + `defer postMatch`）→ **`expect.test.js` `447/30 → 451/26`（`+4 PASS`，W459–W463 累计 `+21 PASS`！）**。
+
+- **W464 (2026-12-29)**:
+  - `src/jsc/bindings/bindings.cpp`: `Bun__deepMatch` 活动栈回溯（递归返回后擦除本次插入项）+ `Bun__deepEquals` 双自定义 `asymmetricMatch` 对象按普通对象比较 + `JSC__JSValue__getNameProperty` 回退读取 `.name` → **`expect.test.js` `451/26 → 454/23`（`+3 PASS`，W459–W464 累计 `+24 PASS`！8/8 `asymmetricMatch()` 全绿！）**。

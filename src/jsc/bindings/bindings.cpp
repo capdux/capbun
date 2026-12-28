@@ -697,29 +697,42 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
     // need to check this before primitives, asymmetric matchers
     // can match against any type of value.
     if constexpr (enableAsymmetricMatchers) {
-        if (!v2.isEmpty() && v2.isObject()) {
-            switch (matchAsymmetricMatcher(globalObject, v2, v1, scope)) {
-            case AsymmetricMatcherResult::FAIL:
-                return false;
-            case AsymmetricMatcherResult::PASS:
-                return true;
-            case AsymmetricMatcherResult::NOT_MATCHER:
-                // continue comparison
-                break;
+        auto hasCustomAsymmetricMatch = [&](JSValue v) -> bool {
+            if (v.isEmpty() || !v.isObject()) return false;
+            if (v.asCell()->type() == JSC::JSType(JSDOMWrapperType)) return false;
+            auto* obj = v.getObject();
+            JSValue fn = obj->getIfPropertyExists(globalObject, Identifier::fromString(vm, "asymmetricMatch"_s));
+            return !scope.exception() && fn && fn.isCallable();
+        };
+        bool v1Custom = hasCustomAsymmetricMatch(v1);
+        RETURN_IF_EXCEPTION(scope, false);
+        bool v2Custom = hasCustomAsymmetricMatch(v2);
+        RETURN_IF_EXCEPTION(scope, false);
+        if (!(v1Custom && v2Custom)) {
+            if (!v2.isEmpty() && v2.isObject()) {
+                switch (matchAsymmetricMatcher(globalObject, v2, v1, scope)) {
+                case AsymmetricMatcherResult::FAIL:
+                    return false;
+                case AsymmetricMatcherResult::PASS:
+                    return true;
+                case AsymmetricMatcherResult::NOT_MATCHER:
+                    // continue comparison
+                    break;
+                }
+                RETURN_IF_EXCEPTION(scope, false);
             }
-            RETURN_IF_EXCEPTION(scope, false);
-        }
-        if (!v1.isEmpty() && v1.isObject()) {
-            switch (matchAsymmetricMatcher(globalObject, v1, v2, scope)) {
-            case AsymmetricMatcherResult::FAIL:
-                return false;
-            case AsymmetricMatcherResult::PASS:
-                return true;
-            case AsymmetricMatcherResult::NOT_MATCHER:
-                // continue comparison
-                break;
+            if (!v1.isEmpty() && v1.isObject()) {
+                switch (matchAsymmetricMatcher(globalObject, v1, v2, scope)) {
+                case AsymmetricMatcherResult::FAIL:
+                    return false;
+                case AsymmetricMatcherResult::PASS:
+                    return true;
+                case AsymmetricMatcherResult::NOT_MATCHER:
+                    // continue comparison
+                    break;
+                }
+                RETURN_IF_EXCEPTION(scope, false);
             }
-            RETURN_IF_EXCEPTION(scope, false);
         }
     }
 
@@ -1937,9 +1950,12 @@ bool Bun__deepMatch(
                 auto didInsertSubset = seenSubsetProperties->insert(JSC::JSValue::encode(subsetProp));
                 gcBuffer->append(prop);
                 gcBuffer->append(subsetProp);
-                // property cycle detected
-                if (!didInsertProp.second || !didInsertSubset.second) continue;
-                if (!Bun__deepMatch<enableAsymmetricMatchers>(prop, seenObjProperties, subsetProp, seenSubsetProperties, globalObject, throwScope, gcBuffer, replacePropsWithAsymmetricMatchers, isMatchingObjectContaining)) {
+                // property cycle detected (both already active on current stack)
+                if (!didInsertProp.second && !didInsertSubset.second) continue;
+                bool matched = Bun__deepMatch<enableAsymmetricMatchers>(prop, seenObjProperties, subsetProp, seenSubsetProperties, globalObject, throwScope, gcBuffer, replacePropsWithAsymmetricMatchers, isMatchingObjectContaining);
+                if (didInsertProp.second) seenObjProperties->erase(JSC::JSValue::encode(prop));
+                if (didInsertSubset.second) seenSubsetProperties->erase(JSC::JSValue::encode(subsetProp));
+                if (!matched) {
                     return false;
                 }
             }
@@ -5121,6 +5137,19 @@ void JSC__JSValue__getNameProperty(JSC::EncodedJSValue JSValue0, JSC::JSGlobalOb
     if (name && name.isString()) {
         auto str = name.toWTFString(arg1);
         if (!str.isEmpty()) {
+            *arg2 = Zig::toZigString(str);
+            return;
+        }
+    }
+
+    JSC::JSValue nameProp = obj->getIfPropertyExists(arg1, vm.propertyNames->name);
+    if (scope.exception()) {
+        (void)scope.tryClearException();
+    } else if (nameProp && nameProp.isString()) {
+        auto str = nameProp.toWTFString(arg1);
+        if (scope.exception()) {
+            (void)scope.tryClearException();
+        } else if (!str.isEmpty()) {
             *arg2 = Zig::toZigString(str);
             return;
         }
