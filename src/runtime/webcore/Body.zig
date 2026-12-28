@@ -2178,7 +2178,7 @@ pub fn getBlobWithThisValue(this_obj: *Type, globalObject: *jsc.JSGlobalObject, 
                     blob.decoded_content_encoding = this_obj.decodedContentEncoding();
                 }
             }
-            if ((blob.content_type.len == 0)) {
+            if (((blob.content_type.len == 0) or (!blob.content_type_was_set))) {
                 if (this_obj.getFetchHeaders()) |fetch_headers| {
                     _ = &fetch_headers;
                     if (fetch_headers.fastGet(.ContentType)) |content_type| {
@@ -2192,6 +2192,9 @@ pub fn getBlobWithThisValue(this_obj: *Type, globalObject: *jsc.JSGlobalObject, 
                         var allocated = false;
                         _ = &allocated;
                         const mimeType = MimeType.init(content_slice.slice(), bun.default_allocator, (&allocated));
+                        if (blob.content_type_allocated) {
+                            _ = bun.default_allocator.free(blob.content_type);
+                        }
                         blob.content_type = (if (@typeInfo(@TypeOf(mimeType)) == .@"enum") @intFromEnum(mimeType) else mimeType.value);
                         blob.content_type_allocated = allocated;
                         blob.content_type_was_set = true;
@@ -2200,7 +2203,7 @@ pub fn getBlobWithThisValue(this_obj: *Type, globalObject: *jsc.JSGlobalObject, 
                         }
                     }
                 }
-                if (((!blob.content_type_was_set) and (blob.store != null))) {
+                if ((((!blob.content_type_was_set) and (blob.content_type.len == 0)) and (blob.store != null))) {
                     blob.content_type = (if (@typeInfo(@TypeOf(MimeType.text)) == .@"enum") @intFromEnum(MimeType.text) else MimeType.text.value);
                     blob.content_type_allocated = false;
                     blob.content_type_was_set = true;

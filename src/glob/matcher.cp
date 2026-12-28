@@ -234,17 +234,23 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
                             }
                         }
                         if (reentered) continue;
-                        return matchBrace(state, glob, path, brace_stack, brace_budget, style);
+                        let brace_state = state.*;
+                        if (matchBrace(&brace_state, glob, path, brace_stack, brace_budget, style)) return true;
+                        if (state.wildcard.path_index > 0 && state.wildcard.path_index <= path.len) {
+                            state.backtrack();
+                            continue;
+                        }
+                        return false;
                     },
                     ',' => {
                         if (state.brace_depth > 0) {
-                            skipBranch(state, glob);
+                            skipBranch(state, brace_stack);
                             continue;
                         } else break :to_else;
                     },
                     '}' => {
                         if (state.brace_depth > 0) {
-                            skipBranch(state, glob);
+                            skipBranch(state, brace_stack);
                             continue;
                         } else break :to_else;
                     },
@@ -312,25 +318,51 @@ fn findClassClose(s: []const u8, open: u32): u32? {
 }
 
 fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle): bool {
-    let brace_depth: i16 = 0;
-    let in_brackets = false;
     const open_brace_index = state.glob_index;
-    let branch_index: u32 = 0;
-    while (state.glob_index < glob.len) {
+    let close_idx: u32 = 0;
+    let found_close = false;
+    {
+        let brace_depth: u32 = 0;
+        let in_brackets = false;
+        let i = open_brace_index;
+        while (i < glob.len) {
+            switch (glob[i]) {
+                '{' => { if (!in_brackets) brace_depth += 1; },
+                '}' => {
+                    if (!in_brackets) {
+                        brace_depth -= 1;
+                        if (brace_depth == 0) { close_idx = i; found_close = true; break; }
+                    }
+                },
+                '[' => { if (!in_brackets) in_brackets = true; },
+                ']' => in_brackets = false,
+                0x5C => i += 1,
+                else => {},
+            }
+            i += 1;
+        }
+    }
+    if (!found_close) return false;
+
+    let brace_depth: u32 = 0;
+    let in_brackets = false;
+    let branch_index = open_brace_index + 1;
+    while (state.glob_index <= close_idx) {
         switch (glob[state.glob_index]) {
-            '{' => { if (!in_brackets) { brace_depth += 1; if (brace_depth == 1) branch_index = state.glob_index + 1; } },
+            '{' => { if (!in_brackets) brace_depth += 1; },
             '}' => {
                 if (!in_brackets) {
                     brace_depth -= 1;
                     if (brace_depth == 0) {
-                        if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, state.glob_index, brace_stack, brace_budget, style)) return true;
+                        if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_idx, brace_stack, brace_budget, style)) return true;
                         break;
                     }
                 }
             },
             ',' => {
                 if (!in_brackets && brace_depth == 1) {
-                    if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, state.glob_index, brace_stack, brace_budget, style)) return true;
+                    if (brace_budget.* == 0) return false;
+                    if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_idx, brace_stack, brace_budget, style)) return true;
                     branch_index = state.glob_index + 1;
                 }
             },
@@ -350,31 +382,25 @@ fn matchBraceBranch(state: *State, glob: []const u8, path: []const u8, open_brac
     brace_stack.append(Brace{ open_brace_idx: open_brace_index, branch_idx: branch_index, close_brace_idx: close_brace_index }) catch return false;
     let branch_state = state.*;
     branch_state.glob_index = branch_index;
-    branch_state.brace_depth = @intCast(brace_stack.len);
+    branch_state.brace_depth = state.brace_depth + 1;
     const matched = globMatchImpl(&branch_state, glob, branch_index, path, brace_stack, brace_budget, style);
     * = brace_stack.pop();
     return matched;
 }
 
-fn skipBranch(state: *State, glob: []const u8) {
-    let in_brackets = false;
-    const end_brace_depth = state.brace_depth - 1;
-    while (state.glob_index < glob.len) {
-        switch (glob[state.glob_index]) {
-            '{' => { if (!in_brackets) state.brace_depth += 1; },
-            '}' => {
-                if (!in_brackets) {
-                    state.brace_depth -= 1;
-                    if (state.brace_depth == end_brace_depth) { state.glob_index += 1; return; }
-                }
-            },
-            '[' => { if (!in_brackets) in_brackets = true; },
-            ']' => in_brackets = false,
-            0x5C => state.glob_index += 1,
-            else => {},
+fn skipBranch(state: *State, brace_stack: *BraceStack) {
+    state.brace_depth -= 1;
+    const slice = brace_stack.slice();
+    let idx = slice.len;
+    while (idx > 0) {
+        idx -= 1;
+        const b = slice[idx];
+        if (b.branch_idx <= state.glob_index && state.glob_index <= b.close_brace_idx) {
+            state.glob_index = b.close_brace_idx + 1;
+            return;
         }
-        state.glob_index += 1;
     }
+    state.glob_index += 1;
 }
 
 fn needsExtended(glob: []const u8, start: u32): bool {
@@ -390,7 +416,12 @@ fn needsExtended(glob: []const u8, start: u32): bool {
             brace_depth += 1;
             if (brace_depth > 8) return true;
             if (close := findGroupClose(glob, i, '{', '}')) {
-                if (parseBraceSeq(glob[i + 1 .. close]) != null) return true;
+                const inner = glob[i + 1 .. close];
+                if (parseBraceSeq(inner) != null) return true;
+                if (std.mem.indexOfScalar(u8, inner, '/') != null) return true;
+                if (std.mem.indexOf(u8, inner, "**") != null) return true;
+                if (std.mem.indexOf(u8, inner, "[!") != null) return true;
+                if (std.mem.indexOf(u8, inner, "[^") != null) return true;
                 i += 1;
                 continue;
             }
@@ -727,10 +758,12 @@ struct ExtCompiler {
             if (c == '*') {
                 if (i + 1 < s.len && s[i + 1] == '*') {
                     let j = i + 2;
+                    while (j < s.len && s[j] == '*') j += 1;
+                    const star_end = j;
                     while (j + 4 <= s.len && std.mem.eql(u8, s[j..][0..4], "/**/")) j += 3;
                     if (j + 3 == s.len && std.mem.eql(u8, s[j..][0..3], "/**")) j += 3;
                     const at_seg_start = (i == 0 || s[i - 1] == '/');
-                    if (at_seg_start && j < s.len && s[j] == '/') {
+                    if ((at_seg_start || j > star_end) && j < s.len && s[j] == '/') {
                         parts.append(_.pushNode(ExtNode{ op: .globstar, b: 1 })?)?;
                         i = j + 1;
                     } else {
@@ -1149,6 +1182,10 @@ inline fn decodeRuneAt(bytes: []const u8, idx: usize): RuneResult {
 
 inline fn skipGlobstars(glob: []const u8, glob_index: *u32) {
     glob_index.* += 2;
+
+    while (glob_index.* < glob.len && glob[glob_index.*] == '*') {
+        glob_index.* += 1;
+    }
 
     while (glob_index.* + 4 <= glob.len && std.mem.eql(u8, glob[glob_index.*..][0..4], "/**/")) {
         glob_index.* += 3;

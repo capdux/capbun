@@ -4680,3 +4680,7 @@
 - `src/s3_signing/credentials.{cp,zig}`: `cache_key` 补 `"\x00"` 分隔符（消除碰撞）。
 - `src/runtime/webcore/Response.{cp,zig}` + `src/runtime/webcore/Request.{cp,zig}` + `src/runtime/webcore/fetch.{cp,zig}`: 构造时保留 `Blob.content_type`、`fetch.cp` 消费前 `ensureFetchHeaders`（`body.test.ts` **+18 PASS**）。
 - `test/stats.db`: `s3.test.ts` **`TIMEOUT (197/1) → PASS (463/0/150)`**（**`PASS 2,276 → 2,277`, `TIMEOUT 291 → 290`**）。
+
+### Wave 293–294
+- `src/runtime/webcore/Body.{cp,zig}`: `getBlobWithThisValue` 允许 header 覆盖 `!content_type_was_set`（`body.test.ts` `Content-Type` **`18/21 → 38/1`**）。
+- `src/glob/matcher.{cp,zig}`: `brace_depth + 1` + $O(1)$ `skipBranch` + 外层 `wildcard` 回溯 + `****/**/` 折叠 + 复杂 `{...}` 转交 `extMatch`。

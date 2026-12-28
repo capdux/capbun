@@ -388,6 +388,10 @@ else => .group_or,
                     if ((((i + 1) < s.len) and (s[@as(usize, @intCast((i + 1)))] == 42))) {
                         var j = (i + 2);
                         _ = &j;
+                        while (((j < s.len) and (s[@as(usize, @intCast(j))] == 42))) {
+                            j = (j + 1);
+                        }
+                        const star_end = j;
                         while ((((j + 4) <= s.len) and std.mem.eql(u8, s[j..][0..4], "/**/"))) {
                             j = (j + 3);
                         }
@@ -395,7 +399,7 @@ else => .group_or,
                             j = (j + 3);
                         }
                         const at_seg_start = ((i == 0) or (s[@as(usize, @intCast((i - 1)))] == 47));
-                        if (((at_seg_start and (j < s.len)) and (s[@as(usize, @intCast(j))] == 47))) {
+                        if ((((at_seg_start or (j > star_end)) and (j < s.len)) and (s[@as(usize, @intCast(j))] == 47))) {
                             _ = try parts.append(try self.pushNode(ExtNode{ .op = .globstar, .b = 1 }));
                             i = (j + 1);
                         } else {
@@ -880,11 +884,20 @@ var reentered = false;
                 if (reentered) {
                     continue;
                 }
-                return matchBrace(state, glob, path, brace_stack, brace_budget, style);
+                var brace_state = state.*;
+                _ = &brace_state;
+                if (matchBrace((&brace_state), glob, path, brace_stack, brace_budget, style)) {
+                    return true;
+                }
+                if (((state.wildcard.path_index > 0) and (state.wildcard.path_index <= path.len))) {
+                    _ = state.backtrack();
+                    continue;
+                }
+                return false;
 },
 ',' => {
 if ((state.brace_depth > 0)) {
-                    _ = skipBranch(state, glob);
+                    _ = skipBranch(state, brace_stack);
                     continue;
                 } else {
                     break :to_else;
@@ -892,7 +905,7 @@ if ((state.brace_depth > 0)) {
 },
 '}' => {
 if ((state.brace_depth > 0)) {
-                    _ = skipBranch(state, glob);
+                    _ = skipBranch(state, brace_stack);
                     continue;
                 } else {
                     break :to_else;
@@ -959,28 +972,74 @@ pub fn findClassClose(s: []const u8, open: u32) ?u32 {
 }
 
 pub fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle) bool {
-        var brace_depth: i16 = 0;
+        const open_brace_index = state.glob_index;
+        var close_idx: u32 = 0;
+        _ = &close_idx;
+        var found_close = false;
+        _ = &found_close;
+        {
+            var brace_depth: u32 = 0;
+            _ = &brace_depth;
+            var in_brackets = false;
+            _ = &in_brackets;
+            var i = open_brace_index;
+            _ = &i;
+            while ((i < glob.len)) {
+                switch (glob[@as(usize, @intCast(i))]) {
+'{' => {
+if ((!in_brackets)) {
+                    brace_depth = (brace_depth + 1);
+                }
+},
+'}' => {
+if ((!in_brackets)) {
+                    brace_depth = (brace_depth - 1);
+                    if ((brace_depth == 0)) {
+                        close_idx = i;
+                        found_close = true;
+                        break;
+                    }
+                }
+},
+'[' => {
+if ((!in_brackets)) {
+                    in_brackets = true;
+                }
+},
+']' => {
+in_brackets = false;
+},
+'\\' => {
+i = (i + 1);
+},
+else => {
+
+},
+}
+                i = (i + 1);
+            }
+        }
+        if ((!found_close)) {
+            return false;
+        }
+        var brace_depth: u32 = 0;
         _ = &brace_depth;
         var in_brackets = false;
         _ = &in_brackets;
-        const open_brace_index = state.glob_index;
-        var branch_index: u32 = 0;
+        var branch_index = (open_brace_index + 1);
         _ = &branch_index;
-        while ((state.glob_index < glob.len)) {
+        while ((state.glob_index <= close_idx)) {
             switch (glob[@as(usize, @intCast(state.glob_index))]) {
 '{' => {
 if ((!in_brackets)) {
                 brace_depth = (brace_depth + 1);
-                if ((brace_depth == 1)) {
-                    branch_index = (state.glob_index + 1);
-                }
             }
 },
 '}' => {
 if ((!in_brackets)) {
                 brace_depth = (brace_depth - 1);
                 if ((brace_depth == 0)) {
-                    if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, state.glob_index, brace_stack, brace_budget, style)) {
+                    if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_idx, brace_stack, brace_budget, style)) {
                         return true;
                     }
                     break;
@@ -989,7 +1048,10 @@ if ((!in_brackets)) {
 },
 ',' => {
 if (((!in_brackets) and (brace_depth == 1))) {
-                if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, state.glob_index, brace_stack, brace_budget, style)) {
+                if ((brace_budget.* == 0)) {
+                    return false;
+                }
+                if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, close_idx, brace_stack, brace_budget, style)) {
                     return true;
                 }
                 branch_index = (state.glob_index + 1);
@@ -1024,49 +1086,26 @@ pub fn matchBraceBranch(state: *State, glob: []const u8, path: []const u8, open_
         var branch_state = state.*;
         _ = &branch_state;
         branch_state.glob_index = branch_index;
-        branch_state.brace_depth = @intCast(brace_stack.len);
+        branch_state.brace_depth = (state.brace_depth + 1);
         const matched = globMatchImpl((&branch_state), glob, branch_index, path, brace_stack, brace_budget, style);
         _ = brace_stack.pop();
         return matched;
 }
 
-pub fn skipBranch(state: *State, glob: []const u8) void {
-        var in_brackets = false;
-        _ = &in_brackets;
-        const end_brace_depth = (state.brace_depth - 1);
-        while ((state.glob_index < glob.len)) {
-            switch (glob[@as(usize, @intCast(state.glob_index))]) {
-'{' => {
-if ((!in_brackets)) {
-                state.brace_depth = (state.brace_depth + 1);
+pub fn skipBranch(state: *State, brace_stack: *BraceStack) void {
+        state.brace_depth = (state.brace_depth - 1);
+        const slice = brace_stack.slice();
+        var idx = slice.len;
+        _ = &idx;
+        while ((idx > 0)) {
+            idx = (idx - 1);
+            const b = slice[@as(usize, @intCast(idx))];
+            if (((b.branch_idx <= state.glob_index) and (state.glob_index <= b.close_brace_idx))) {
+                state.glob_index = (b.close_brace_idx + 1);
+                return;
             }
-},
-'}' => {
-if ((!in_brackets)) {
-                state.brace_depth = (state.brace_depth - 1);
-                if ((state.brace_depth == end_brace_depth)) {
-                    state.glob_index = (state.glob_index + 1);
-                    return;
-                }
-            }
-},
-'[' => {
-if ((!in_brackets)) {
-                in_brackets = true;
-            }
-},
-']' => {
-in_brackets = false;
-},
-'\\' => {
-state.glob_index = (state.glob_index + 1);
-},
-else => {
-
-},
-}
-            state.glob_index = (state.glob_index + 1);
         }
+        state.glob_index = (state.glob_index + 1);
 }
 
 pub fn needsExtended(glob: []const u8, start: u32) bool {
@@ -1087,7 +1126,20 @@ pub fn needsExtended(glob: []const u8, start: u32) bool {
                 }
                 if (findGroupClose(glob, i, 123, 125)) |close| {
                     _ = &close;
-                    if ((parseBraceSeq(glob[(i + 1)..close]) != null)) {
+                    const inner = glob[(i + 1)..close];
+                    if ((parseBraceSeq(inner) != null)) {
+                        return true;
+                    }
+                    if ((std.mem.indexOfScalar(u8, inner, 47) != null)) {
+                        return true;
+                    }
+                    if ((std.mem.indexOf(u8, inner, "**") != null)) {
+                        return true;
+                    }
+                    if ((std.mem.indexOf(u8, inner, "[!") != null)) {
+                        return true;
+                    }
+                    if ((std.mem.indexOf(u8, inner, "[^") != null)) {
                         return true;
                     }
                     i = (i + 1);
@@ -1486,6 +1538,9 @@ pub inline fn decodeRuneAt(bytes: []const u8, idx: usize) RuneResult {
 
 pub inline fn skipGlobstars(glob: []const u8, glob_index: *u32) void {
         glob_index.* = (glob_index.* + 2);
+        while (((glob_index.* < glob.len) and (glob[@as(usize, @intCast(glob_index.*))] == 42))) {
+            glob_index.* = (glob_index.* + 1);
+        }
         while ((((glob_index.* + 4) <= glob.len) and std.mem.eql(u8, glob[glob_index.*..][0..4], "/**/"))) {
             glob_index.* = (glob_index.* + 3);
         }

@@ -3630,3 +3630,7 @@
 - **Wave 292**：
   - `src/s3_signing/credentials.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.117`）：缓存 key 补 `"\x00"` 分隔符消除碰撞 → **`test/js/bun/s3/s3.test.ts` `463 pass, 150 skip, 0 fail (52.10s)` `FULL PASS` (`PASS 2,276 → 2,277`)**。
   - `src/runtime/webcore/Response.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.147`）+ `src/runtime/webcore/Request.{cp,zig}` + `src/runtime/webcore/fetch.{cp,zig}`：构造时对非空 `Blob.content_type` 初始化 `FetchHeaders` 并在 `fetch.cp` 消费 body 前调用 `ensureFetchHeaders` → **`body.test.ts -t "Content-Type"` 从 `18/21` 飙升至 `36 pass, 3 fail`（+18 PASS）**。
+
+### Wave 293–294（2026-12-28）：`body.test.ts` `Content-Type` **`38/1`（+20 PASS）**、`glob` `****/**/` 3/3 & 多组 `{a/**,b}` 全过
+- `src/runtime/webcore/Body.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.2`）：`getBlobWithThisValue` 允许 `fetch_headers.fastGet(.ContentType)` 覆盖 `!blob.content_type_was_set` → **`body.test.ts -t "Content-Type"` `18/21 → 38 pass, 1 fail (11.84s)`（全部 20 个功能用例 100% 全绿）**。
+- `src/glob/matcher.{cp,zig}`：`matchBraceBranch` 改 `state.brace_depth + 1`、`skipBranch` 按 `glob_index` 反查 `brace_stack` 保持 $O(1)$、`matchBrace` 失败保留外层 `wildcard` 回溯、`compileSlice` 与 `skipGlobstars` 折叠连续 `*`、`needsExtended` 将含 `/`/`**`/`[!`/`[^` 的 `{...}` 组交回 `extMatch` → **`*?()****/**/`、`*{}****/**/`、`*{,}****/**/` 3/3 全过，且 `{src/**,lib/**}`、`{a,b/**}`、`{a/**,b**}`、`!{src/**,lib/**}`、`groups of plain words`、`sequential brace groups` 全部 `PASS`**。

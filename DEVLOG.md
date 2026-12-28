@@ -3453,3 +3453,7 @@
 ### Wave 290–292 技术要点
 - **`s3.test.ts` 完整收敛（`TIMEOUT 197/1 → PASS 463/0/150`）**：连续根治 4 个真实 Bug —— `credentials.cp` `tmp_buffer` 覆盖、`rare_data.cp` `AWSSignatureCache.get()` `getKey`→`get`、`credentials.cp` 缓存 key 补 `"\x00"` 分隔符防碰撞、`Store.cp` 保留末尾 `/` 及 `Blob.cp:991` `path_or_blob == .blob` 保护。
 - **`body.test.ts` `Content-Type` 簇（`18/21 → 36/3`）**：延迟创建 `FetchHeaders` 导致先读体/取 `.body`/复制/`fetch(req)` 后 `Content-Type` 丢失；构造时对非空 `Blob.content_type` 直接物化 `FetchHeaders` 并在 `fetch.cp` 消费前调 `ensureFetchHeaders` 后 18 项一次转绿。
+
+### Wave 293–294 技术要点
+- **`body.test.ts` `blob()` after `.body`**：`Bun.file(path, { type })` 仅设 `blob.content_type` 而不改 `store.data.file.mime_type`，访问 `.body` 后由 `initWithStore` 重建的 `Blob` 带有非空默认 MIME 但 `content_type_was_set == false`；改为 `blob.content_type.len == 0 || !blob.content_type_was_set` 后 20/20 功能用例全绿。
+- **`glob/matcher.cp` `****/**/` 与 `matchBrace`**：`matchBrace` 返回时若吞掉外层 `*` 的 `wildcard` 会导致 `*{}****/**/` 无法回溯；按 `glob_index` 反查 `brace_stack` 同时保住 $O(1)$ 跳转与顺序花括号 `brace_depth`。后续需避免 `needsExtended` 把纯 `braces` 夹具（含 `/`）推回无缓存 `extMatch`（否则 `braces` 由 `4.1s` 退化至 `9.2s`）。

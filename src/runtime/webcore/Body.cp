@@ -2164,13 +2164,14 @@ static fn Mixin(comptime Type: type): type {
                     blob.decoded_content_encoding = this_obj.decodedContentEncoding();
                 }
             }
-            if (blob.content_type.len == 0) {
+            if (blob.content_type.len == 0 || !blob.content_type_was_set) {
                 if (fetch_headers := this_obj.getFetchHeaders()) {
                     if (content_type := fetch_headers.fastGet(.ContentType)) {
                         let content_slice = content_type.toSlice(bun.default_allocator);
                         const _guard_cs = DeinitGuard<@TypeOf(content_slice)>{ ptr: &content_slice };
                         let allocated = false;
                         const mimeType = MimeType.init(content_slice.slice(), bun.default_allocator, &allocated);
+                        if (blob.content_type_allocated) bun.default_allocator.free(blob.content_type);
                         blob.content_type = mimeType.value;
                         blob.content_type_allocated = allocated;
                         blob.content_type_was_set = true;
@@ -2179,7 +2180,7 @@ static fn Mixin(comptime Type: type): type {
                         }
                     }
                 }
-                if (!blob.content_type_was_set && blob.store != null) {
+                if (!blob.content_type_was_set && blob.content_type.len == 0 && blob.store != null) {
                     blob.content_type = MimeType.text.value;
                     blob.content_type_allocated = false;
                     blob.content_type_was_set = true;
