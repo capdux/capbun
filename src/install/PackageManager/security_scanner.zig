@@ -727,7 +727,18 @@ else => {
 if ((pkg_res.tag == .folder)) {
                     _ = try resolved.appendSlice(self.manager.allocator, "file:");
                 }
-                _ = try resolved.writer(self.manager.allocator).print("{f}", .{ pkg_res.fmtURL(string_buf) });
+                if (((pkg_res.tag == .symlink) and (dep_id != invalid_dependency_id))) {
+                    const dep_lit = self.manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].version.literal.slice(string_buf);
+                    const sym_val = (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).symlink.slice(string_buf);
+                    if (((bun.strings.startsWith(dep_lit, "link:./") and (!bun.strings.startsWith(sym_val, "."))) and (!bun.strings.startsWith(sym_val, "/")))) {
+                        _ = try resolved.appendSlice(self.manager.allocator, "link:./");
+                        _ = try resolved.appendSlice(self.manager.allocator, sym_val);
+                    } else {
+                        _ = try resolved.writer(self.manager.allocator).print("{f}", .{ pkg_res.fmtURL(string_buf) });
+                    }
+                } else {
+                    _ = try resolved.writer(self.manager.allocator).print("{f}", .{ pkg_res.fmtURL(string_buf) });
+                }
                 _ = try resolution.appendWithoutUrlCredentials((&version), self.manager.allocator, resolved.items);
                 switch (pkg_res.tag) {
 .github => {

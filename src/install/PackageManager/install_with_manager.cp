@@ -95,6 +95,7 @@ pub fn installWithManager(
     original_cwd: []const u8,
 )! {
     const log_level = manager.options.log_level;
+    const had_node_modules = bun.sys.exists("node_modules");
 
     if (manager.log.hasErrors()) {
         manager.log.print(Output.errorWriter())?;
@@ -767,7 +768,7 @@ pub fn installWithManager(
             };
 
             if (is_subcommand_to_run_scanner) {
-                const force_scan_all = (load_result != .ok || load_result.ok.migrated != .none) || !bun.sys.exists("node_modules");
+                const force_scan_all = (load_result != .ok || load_result.ok.migrated != .none) || !had_node_modules;
                 if (results := security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd, force_scan_all) catch e => {
                     if (e == error.SecurityScannerInWorkspace) {
                         Output.errGeneric("security scanner cannot be a dependency of a workspace package. It must be a direct dependency of the root package.", {});

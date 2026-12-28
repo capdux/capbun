@@ -4797,3 +4797,4 @@
 - **W449**: `src/jsc/Debugger.{cp,zig}`, `src/jsc/VirtualMachine.{cp,zig}`, `src/jsc/bindings/ZigSourceProvider.cpp`, `test/stats.db`, `test/stats.md`
 - **W450**: `src/cli/bunfig.{cp,zig}`, `src/install/bin.{cp,zig}`, `src/sourcemap_jsc/CodeCoverage.{cp,zig}`
 - **W451**: `src/install/PackageManager/security_scanner.{cp,zig}`, `src/sys/sys.{cp,zig}`
+- **W452**: `src/install/PackageManager/install_with_manager.{cp,zig}`, `src/install/PackageManager/security_scanner.{cp,zig}`

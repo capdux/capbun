@@ -253,6 +253,7 @@ install_root_dependencies = false;
 
 pub fn installWithManager(manager: *PackageManager, ctx: Command.Context, root_package_json_path: [:0]const u8, original_cwd: []const u8) !void {
         const log_level = manager.options.log_level;
+        const had_node_modules = bun.sys.exists("node_modules");
         if (manager.log.hasErrors()) {
             _ = try manager.log.print(Output.errorWriter());
             _ = Output.flush();
@@ -851,7 +852,7 @@ if ((ctx.log.errors > 0)) {
 else => false,
 });
                 if (is_subcommand_to_run_scanner) {
-                    const force_scan_all = (((load_result != .ok) or (load_result.ok.migrated != .none)) or (!bun.sys.exists("node_modules")));
+                    const force_scan_all = (((load_result != .ok) or (load_result.ok.migrated != .none)) or (!had_node_modules));
                     if ((blk_catch_3: { break :blk_catch_3 ((security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd, force_scan_all)) catch |e| { _ = &e; if ((e == error.SecurityScannerInWorkspace)) {
                         _ = Output.errGeneric("security scanner cannot be a dependency of a workspace package. It must be a direct dependency of the root package.", .{});
                     } else {

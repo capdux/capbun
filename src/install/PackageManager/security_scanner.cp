@@ -733,7 +733,18 @@ struct JSONBuilder {
                     if (pkg_res.tag == .folder) {
                         resolved.appendSlice(_.manager.allocator, "file:")?;
                     }
-                    resolved.writer(_.manager.allocator).print("{f}", .{ pkg_res.fmtURL(string_buf) })?;
+                    if (pkg_res.tag == .symlink && dep_id != invalid_dependency_id) {
+                        const dep_lit = _.manager.lockfile.buffers.dependencies.items[dep_id].version.literal.slice(string_buf);
+                        const sym_val = pkg_res.value.symlink.slice(string_buf);
+                        if (bun.strings.startsWith(dep_lit, "link:./") && !bun.strings.startsWith(sym_val, ".") && !bun.strings.startsWith(sym_val, "/")) {
+                            resolved.appendSlice(_.manager.allocator, "link:./")?;
+                            resolved.appendSlice(_.manager.allocator, sym_val)?;
+                        } else {
+                            resolved.writer(_.manager.allocator).print("{f}", .{ pkg_res.fmtURL(string_buf) })?;
+                        }
+                    } else {
+                        resolved.writer(_.manager.allocator).print("{f}", .{ pkg_res.fmtURL(string_buf) })?;
+                    }
                     resolution.appendWithoutUrlCredentials(&version, _.manager.allocator, resolved.items)?;
                     switch (pkg_res.tag) {
                         .github => {
