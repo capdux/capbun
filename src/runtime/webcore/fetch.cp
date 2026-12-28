@@ -1430,6 +1430,7 @@ fn fetchImpl(
             if (bodyValue.* == .Used || (bodyValue.* == .Locked && (bodyValue.Locked.action != .none || bodyValue.Locked.isDisturbed(Request, globalThis, first_arg)))) {
                 return globalThis.ERR(.BODY_ALREADY_USED, "Request body already used", .{}).throw();
             }
+            * = req.ensureFetchHeaders(globalThis)?;
             if (bodyValue.* == .Locked) {
                 const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
                 let found_readable: jsc.WebCore.ReadableStream? = req.getBodyReadableStream(globalThis);

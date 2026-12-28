@@ -572,7 +572,7 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
 
     let sigDateRegionServiceReq: []const u8 = "";
     let cached_sig: [S3Credentials.DIGESTED_HMAC_256_LEN]u8 = undefined;
-    const cache_key = std.fmt.bufPrint(&key_buffer, "{s}{s}{s}", .{ region, service_name, creds.secretAccessKey })?;
+    const cache_key = std.fmt.bufPrint(&key_buffer, "{s}\x00{s}\x00{s}", .{ region, service_name, creds.secretAccessKey })?;
     let cache = (jsc.VirtualMachine.getMainThreadVM() ?? jsc.VirtualMachine.get()).rareData().awsCache();
     if (cached := cache.get(date_result.numeric_day, cache_key)) {
         cached_sig = cached;

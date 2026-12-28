@@ -4200,7 +4200,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
             }
         }
         if (comptime (!Environment.isWindows)) {
-            if ((((path_or_blob == .path) and (!((path_or_blob.path == .path) and strings.hasPrefixComptime(path_or_blob.path.path.slice(), "s3://")))) or (((path_or_blob.blob.offset == 0) and (!path_or_blob.blob.isS3())) and (!((((path_or_blob.blob.store != null) and (path_or_blob.blob.store.?.data == .file)) and (path_or_blob.blob.store.?.data.file.mode != 0)) and bun.isRegularFile(path_or_blob.blob.store.?.data.file.mode)))))) {
+            if ((((path_or_blob == .path) and (!((path_or_blob.path == .path) and strings.hasPrefixComptime(path_or_blob.path.path.slice(), "s3://")))) or ((((path_or_blob == .blob) and (path_or_blob.blob.offset == 0)) and (!path_or_blob.blob.isS3())) and (!((((path_or_blob.blob.store != null) and (path_or_blob.blob.store.?.data == .file)) and (path_or_blob.blob.store.?.data.file.mode != 0)) and bun.isRegularFile(path_or_blob.blob.store.?.data.file.mode)))))) {
                 if (data.isString()) {
                     const len = try data.getLength(globalThis);
                     if ((len < (256 * 1024))) {

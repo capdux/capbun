@@ -3449,3 +3449,7 @@
 - **`AWSSignatureCache` 双重隐藏 Bug（上游原版同在）**：`credentials.cp` 中 `cache_key` 与 `"AWS4{secret}"` 共用 `tmp_buffer` 导致缓存永远 miss，从而掩盖了 `rare_data.cp:290` `AWSSignatureCache.get()` 误调 `_.cache.getKey(key)`（返回明文密钥串而非 32 字节 HMAC 密钥）的 Bug；两处同步修复后 14/14 `SignatureDoesNotMatch` 彻底清零。
 - **`glob/matcher.cp` $O(N^2) \to O(N)$**：`40,000` 个 `{` 在 `compileSlice` 中重复调用 `findGroupClose`（~16 亿次循环）；懒初始化 `brace_close` 栈表后耗时由 `12,632ms` 降至 `96.95ms`。
 - **`s3.test.ts` `RC=132` panic**：`Blob.cp:991` 在 `path_or_blob == .path` 且前缀 `"s3://"` 时短路失败后越权读取 `path_or_blob.blob.offset`；已补 `path_or_blob == .blob &&`。
+
+### Wave 290–292 技术要点
+- **`s3.test.ts` 完整收敛（`TIMEOUT 197/1 → PASS 463/0/150`）**：连续根治 4 个真实 Bug —— `credentials.cp` `tmp_buffer` 覆盖、`rare_data.cp` `AWSSignatureCache.get()` `getKey`→`get`、`credentials.cp` 缓存 key 补 `"\x00"` 分隔符防碰撞、`Store.cp` 保留末尾 `/` 及 `Blob.cp:991` `path_or_blob == .blob` 保护。
+- **`body.test.ts` `Content-Type` 簇（`18/21 → 36/3`）**：延迟创建 `FetchHeaders` 导致先读体/取 `.body`/复制/`fetch(req)` 后 `Content-Type` 丢失；构造时对非空 `Blob.content_type` 直接物化 `FetchHeaders` 并在 `fetch.cp` 消费前调 `ensureFetchHeaders` 后 18 项一次转绿。

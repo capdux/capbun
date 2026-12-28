@@ -842,7 +842,7 @@ return error.InvalidMethod;
         _ = &sigDateRegionServiceReq;
         var cached_sig: [S3Credentials.DIGESTED_HMAC_256_LEN]u8 = undefined;
         _ = &cached_sig;
-        const cache_key = try std.fmt.bufPrint((&key_buffer), "{s}{s}{s}", .{ region, service_name, creds.secretAccessKey });
+        const cache_key = try std.fmt.bufPrint((&key_buffer), "{s}\x00{s}\x00{s}", .{ region, service_name, creds.secretAccessKey });
         var cache = (((jsc.VirtualMachine.getMainThreadVM()) orelse (jsc.VirtualMachine.get()))).rareData().awsCache();
         _ = &cache;
         if (cache.get(date_result.numeric_day, cache_key)) |cached| {

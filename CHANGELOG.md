@@ -4673,3 +4673,10 @@
 - `src/runtime/webcore/Request.{cp,zig}` + `src/runtime/webcore/Response.{cp,zig}`: `ensureFetchHeaders`/`setSizeHint` 改用 `getBodyReadableStream`。
 - `src/s3_signing/credentials.{cp,zig}` + `src/jsc/rare_data.{cp,zig}`: 拆出 `key_buffer` + 修复 `AWSSignatureCache.get()` `getKey` → `get`（`s3` `special characters` `0/14 → 12/2`）。
 - `GEMINI.md`: 合并写入第 23 条 3 小时效率复盘。
+
+### Wave 290–292
+- `src/runtime/webcore/Blob.{cp,zig}`: `path_or_blob == .blob &&` 防 union 误访问（消除 `s3` `RC=132` panic）。
+- `src/runtime/webcore/blob/Store.{cp,zig}`: `StoreS3.path()` 保留末尾 `/`（修复 `ending with forward slash`）。
+- `src/s3_signing/credentials.{cp,zig}`: `cache_key` 补 `"\x00"` 分隔符（消除碰撞）。
+- `src/runtime/webcore/Response.{cp,zig}` + `src/runtime/webcore/Request.{cp,zig}` + `src/runtime/webcore/fetch.{cp,zig}`: 构造时保留 `Blob.content_type`、`fetch.cp` 消费前 `ensureFetchHeaders`（`body.test.ts` **+18 PASS**）。
+- `test/stats.db`: `s3.test.ts` **`TIMEOUT (197/1) → PASS (463/0/150)`**（**`PASS 2,276 → 2,277`, `TIMEOUT 291 → 290`**）。

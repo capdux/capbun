@@ -988,7 +988,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
 
     if (comptime !Environment.isWindows) {
         if ((path_or_blob == .path && !(path_or_blob.path == .path && strings.hasPrefixComptime(path_or_blob.path.path.slice(), "s3://"))) ||
-            (path_or_blob.blob.offset == 0 && !path_or_blob.blob.isS3() &&
+            (path_or_blob == .blob && path_or_blob.blob.offset == 0 && !path_or_blob.blob.isS3() &&
                 !(path_or_blob.blob.store != null &&
                     path_or_blob.blob.store.?.data == .file &&
                     path_or_blob.blob.store.?.data.file.mode != 0 &&

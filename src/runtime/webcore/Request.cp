@@ -1120,13 +1120,16 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
     req.url = href;
 
     if (req.#body.value == .Blob &&
-        req.#headers != null &&
-        req.#body.value.Blob.content_type.len > 0 &&
-        !req.#headers.?.fastHas(.ContentType))
+        req.#body.value.Blob.content_type.len > 0)
     {
-        const raw_ct = req.#body.value.Blob.content_type;
-        const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
-        req.#headers.?.put(.ContentType, content_type, globalThis)?;
+        if (req.#headers == null) {
+            req.#headers = FetchHeaders.createEmpty();
+        }
+        if (!req.#headers.?.fastHas(.ContentType)) {
+            const raw_ct = req.#body.value.Blob.content_type;
+            const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
+            req.#headers.?.put(.ContentType, content_type, globalThis)?;
+        }
     }
 
     req.calculateEstimatedByteSize();

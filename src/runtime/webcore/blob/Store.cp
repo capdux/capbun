@@ -201,9 +201,7 @@ pub struct StoreS3 {
     fn path(): string {
         const raw = _.pathlike.slice();
         let path_name = if (strings.hasPrefixComptime(raw, "s3://")) raw["s3://".len..] else raw;
-        if (strings.endsWith(path_name, "/")) {
-            path_name = path_name[0 .. path_name.len - 1];
-        } else if (strings.endsWith(path_name, "\\")) {
+        if (strings.endsWith(path_name, "\\")) {
             path_name = path_name[0 .. path_name.len - 1];
         }
         if (strings.startsWith(path_name, "/")) {

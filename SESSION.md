@@ -3620,3 +3620,13 @@
   - `src/glob/matcher.{cp,zig}`：`ExtCompiler` 增加懒初始化严格 $O(N)$ `brace_close` 栈表 → **`Glob.match > deeply nested braces do not overflow depth counters` `12,632ms TIMEOUT → PASS (96.95ms)`（提速 130x）**。
   - 实测捕获 `s3.test.ts` `RC=132` panic 顶帧：`access of union field 'blob' while field 'path' is active` @ `src/runtime/webcore/Blob.zig:4203:171`（已于 `Blob.cp:991` 修复，待 Wave 290 构建验收）。
 - 3 小时效率复盘（`17:00 AEDT`）：精炼经验已合并写入 `GEMINI.md` 第 23 条。
+
+### Wave 290–292（2026-12-28）：`s3.test.ts` **`463/0 FULL PASS`**（+266 PASS，`PASS → 2,277`）、`body.test.ts` `Content-Type` **`+18 PASS`**
+- **Wave 290–291**：
+  - `src/runtime/webcore/Blob.{cp,zig}`（4 门禁 `PASS`, `ratio: 0.95`）：`Blob.cp:991` 补 `path_or_blob == .blob &&` 消除 `s3.test.ts` `RC=132` panic。
+  - `src/runtime/webcore/blob/Store.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.104`）：`StoreS3.path()` 移除 `endsWith("/")` 裁切（`ending with forward slash` 全过）。
+  - `src/glob/matcher.{cp,zig}`：预扫描真实 `close_brace_idx` + $O(1)$ `skipBranch` 跳转（`wide brace group` 超时消除，已推进至第 1036+ 行）。
+  - `test/stats.db`：`s3.test.ts` **`TIMEOUT (197/1) → FAIL (462/1/150)`**（**`TIMEOUT 291 → 290`**）。
+- **Wave 292**：
+  - `src/s3_signing/credentials.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.117`）：缓存 key 补 `"\x00"` 分隔符消除碰撞 → **`test/js/bun/s3/s3.test.ts` `463 pass, 150 skip, 0 fail (52.10s)` `FULL PASS` (`PASS 2,276 → 2,277`)**。
+  - `src/runtime/webcore/Response.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.147`）+ `src/runtime/webcore/Request.{cp,zig}` + `src/runtime/webcore/fetch.{cp,zig}`：构造时对非空 `Blob.content_type` 初始化 `FetchHeaders` 并在 `fetch.cp` 消费 body 前调用 `ensureFetchHeaders` → **`body.test.ts -t "Content-Type"` 从 `18/21` 飙升至 `36 pass, 3 fail`（+18 PASS）**。

@@ -1930,6 +1930,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 if (((bodyValue.* == .Used) or ((bodyValue.* == .Locked) and ((bodyValue.Locked.action != .none) or bodyValue.Locked.isDisturbed(Request, globalThis, first_arg))))) {
                     return globalThis.ERR(.BODY_ALREADY_USED, "Request body already used", .{}).throw();
                 }
+                _ = try req.ensureFetchHeaders(globalThis);
                 if ((bodyValue.* == .Locked)) {
                     const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
                     var found_readable: ?jsc.WebCore.ReadableStream = req.getBodyReadableStream(globalThis);

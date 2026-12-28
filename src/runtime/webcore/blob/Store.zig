@@ -274,12 +274,8 @@ pub fn path(self: *const StoreS3) []const u8 {
             const raw = self.pathlike.slice();
             var path_name = (if (strings.hasPrefixComptime(raw, "s3://")) raw["s3://".len..] else raw);
             _ = &path_name;
-            if (strings.endsWith(path_name, "/")) {
+            if (strings.endsWith(path_name, "\\")) {
                 path_name = path_name[0..(path_name.len - 1)];
-            } else {
-                if (strings.endsWith(path_name, "\\")) {
-                    path_name = path_name[0..(path_name.len - 1)];
-                }
             }
             if (strings.startsWith(path_name, "/")) {
                 path_name = path_name[1..];
