@@ -4766,3 +4766,4 @@
 - **W418**: `src/jsc/bindings/{BunAOTCompatStubs,ZigGlobalObject}.cpp`, `src/runtime/cli/startup_options.{cp,zig}`, `test/stats.db`.
 - **W419**: `src/cli/Arguments.{cp,zig}`, `src/runtime/api/bun/spawn/stdio.{cp,zig}`, `test/stats.db`.
 - **W420**: `src/runtime/ffi/FFIObject.{cp,zig}`, `src/install/PackageManager.{cp,zig}`, `src/js/internal/debugger.ts`, `test/stats.db`.
+- **W421**: `src/js/node/_http_server.ts`, `test/stats.db`.

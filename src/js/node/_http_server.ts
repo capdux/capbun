@@ -3322,6 +3322,9 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       socket.destroySoon();
     }
   } else if (is_upgrade) {
+    if (isQueued) {
+      return;
+    }
     clearNodeHTTPPipelineQueue(socket);
     http_res[kCloseCallback] = undefined;
     const onUpgradeClose = () => {
