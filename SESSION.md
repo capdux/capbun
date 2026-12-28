@@ -3914,3 +3914,7 @@
 
 - **[W494]** `build:release` 通过（`1m38s`）。实测验收：
   - `test/js/bun/test/expect.test.js`：`467/10` → **`469/8`**（**`+2 PASS`**，2 todo，`2,861` expect() calls，**仅剩 8 项失败 / 98.3% 通过率**）— `bindings.cpp` 修复 `deepEquals` 第二循环 `j=0`、`StringObjectType` 非严格相等、`__proto__` `PropertySlot(obj)` 与虚表 `getOwnPropertySlot`。
+
+- **[W495]** `build:release` 通过（`1m40s`）。实测验收：
+  - `test/js/bun/test/mock-fn.test.js`：`651/199` → **`657/193`**（**`+6 PASS`**，0 回归，累计 **`+125 PASS`**）— `JSMockFunction.cpp` 新增 `mock.settledResults` getter（支持稀疏数组、`JSPromise::status()` 与最后 1 项 `mockThrow`）。
+  - 本会话 **W481–W495** 累计净增 **`+202` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。

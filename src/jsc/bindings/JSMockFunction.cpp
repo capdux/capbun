@@ -132,6 +132,7 @@ JSC_DECLARE_HOST_FUNCTION(jsMockFunctionConstruct);
 JSC_DECLARE_CUSTOM_GETTER(jsMockFunctionGetter_protoImpl);
 JSC_DECLARE_CUSTOM_GETTER(jsMockFunctionGetter_mock);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionGetter_mockGetLastCall);
+JSC_DECLARE_HOST_FUNCTION(jsMockFunctionGetter_mockGetSettledResults);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionGetMockImplementation);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionGetMockName);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionMockClear);
@@ -858,6 +859,15 @@ JSMockModule JSMockModule::create(JSC::JSGlobalObject* globalObject)
                     init.vm,
                     globalObject,
                     JSC::JSFunction::create(init.vm, init.owner, 0, "lastCall"_s, jsMockFunctionGetter_mockGetLastCall, ImplementationVisibility::Public),
+                    jsUndefined()),
+                JSC::PropertyAttribute::Accessor | JSC::PropertyAttribute::DontDelete | JSC::PropertyAttribute::ReadOnly);
+            prototype->putDirectAccessor(
+                globalObject,
+                JSC::Identifier::fromString(init.vm, "settledResults"_s),
+                JSC::GetterSetter::create(
+                    init.vm,
+                    globalObject,
+                    JSC::JSFunction::create(init.vm, init.owner, 0, "settledResults"_s, jsMockFunctionGetter_mockGetSettledResults, ImplementationVisibility::Public),
                     jsUndefined()),
                 JSC::PropertyAttribute::Accessor | JSC::PropertyAttribute::DontDelete | JSC::PropertyAttribute::ReadOnly);
 
@@ -1675,6 +1685,105 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetter_mockGetLastCall, (JSC::JSGlobalObj
         }
     }
     return JSValue::encode(jsUndefined());
+}
+
+static JSValue toSettledMockResult(JSC::VM& vm, Zig::GlobalObject* globalObject, JSC::JSValue entry)
+{
+    auto throwScope = DECLARE_THROW_SCOPE(vm);
+    if (!entry.isObject()) {
+        return createMockResult(vm, globalObject, "incomplete"_s, jsUndefined());
+    }
+
+    JSC::JSObject* obj = entry.getObject();
+    JSValue typeValue = obj->get(globalObject, vm.propertyNames->type);
+    RETURN_IF_EXCEPTION(throwScope, {});
+
+    if (typeValue.isString()) {
+        WTF::String type = typeValue.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(throwScope, {});
+
+        if (type == "throw"_s) {
+            JSValue value = obj->get(globalObject, vm.propertyNames->value);
+            RETURN_IF_EXCEPTION(throwScope, {});
+            return createMockResult(vm, globalObject, "rejected"_s, value);
+        }
+        if (type == "return"_s) {
+            JSValue value = obj->get(globalObject, vm.propertyNames->value);
+            RETURN_IF_EXCEPTION(throwScope, {});
+            if (auto* promise = dynamicDowncast<JSC::JSPromise>(value)) {
+                switch (promise->status()) {
+                case JSC::JSPromise::Status::Fulfilled:
+                    return createMockResult(vm, globalObject, "fulfilled"_s, promise->result());
+                case JSC::JSPromise::Status::Rejected:
+                    return createMockResult(vm, globalObject, "rejected"_s, promise->result());
+                case JSC::JSPromise::Status::Pending:
+                    return createMockResult(vm, globalObject, "incomplete"_s, jsUndefined());
+                }
+            }
+            return createMockResult(vm, globalObject, "fulfilled"_s, value);
+        }
+    }
+
+    return createMockResult(vm, globalObject, "incomplete"_s, jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetter_mockGetSettledResults, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    auto& vm = JSC::getVM(globalObject);
+    auto throwScope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue thisObject = callframe->thisValue().toThis(globalObject, ECMAMode::strict());
+    if (!thisObject.isObject()) [[unlikely]] {
+        return JSValue::encode(jsUndefined());
+    }
+
+    JSValue resultsValue = thisObject.get(globalObject, Identifier::fromString(vm, "results"_s));
+    RETURN_IF_EXCEPTION(throwScope, {});
+
+    auto* resultsArray = dynamicDowncast<JSC::JSArray>(resultsValue);
+    if (!resultsArray) {
+        return JSValue::encode(jsUndefined());
+    }
+
+    uint32_t length = resultsArray->length();
+    JSC::JSArray* settled = JSC::constructEmptyArray(globalObject, nullptr, 0);
+    RETURN_IF_EXCEPTION(throwScope, {});
+
+    if (length == 0) {
+        return JSValue::encode(settled);
+    }
+
+    if (hasAnyArrayStorage(resultsArray->indexingType())) [[unlikely]] {
+        JSC::PropertyNameArrayBuilder keys(vm, JSC::PropertyNameMode::Strings, JSC::PrivateSymbolMode::Exclude);
+        resultsArray->methodTable()->getOwnPropertyNames(resultsArray, globalObject, keys, JSC::DontEnumPropertiesMode::Exclude);
+        RETURN_IF_EXCEPTION(throwScope, {});
+        for (const auto& key : keys) {
+            auto index = JSC::parseIndex(key);
+            if (!index)
+                continue;
+            JSValue entry = resultsArray->getIndex(globalObject, *index);
+            RETURN_IF_EXCEPTION(throwScope, {});
+            JSValue item = toSettledMockResult(vm, globalObject, entry);
+            RETURN_IF_EXCEPTION(throwScope, {});
+            settled->putDirectIndex(globalObject, *index, item);
+            RETURN_IF_EXCEPTION(throwScope, {});
+        }
+        settled->setLength(globalObject, length);
+        RETURN_IF_EXCEPTION(throwScope, {});
+        return JSValue::encode(settled);
+    }
+
+    for (uint32_t i = 0; i < length; i++) {
+        JSValue entry = resultsArray->getIndex(globalObject, i);
+        RETURN_IF_EXCEPTION(throwScope, {});
+        JSValue item = toSettledMockResult(vm, globalObject, entry);
+        RETURN_IF_EXCEPTION(throwScope, {});
+        settled->push(globalObject, item);
+        RETURN_IF_EXCEPTION(throwScope, {});
+    }
+
+    return JSValue::encode(settled);
 }
 
 const JSC::ClassInfo MockWithImplementationCleanupData::s_info = { "MockWithImplementationCleanupData"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(MockWithImplementationCleanupData) };

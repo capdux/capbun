@@ -3618,3 +3618,5 @@
 - **W493**：`expect.test.js` 仅剩 **10** 项失败（`467/10`，本会话累计 **`+194 PASS`** + **`1` 新 `FULL PASS`**）。待 `bindings.cpp` `deepMatch` 补丁到位后直推 `expect.test.js` `FULL PASS`。
 
 - **W494**：`expect.test.js` `467/10 → 469/8`（`+2 PASS`）。本轮恢复后 **W481–W494** 累计净增 **`+196` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`bundler_naming.test.ts` `41/0`，全仓 `PASS` **`2,326`**，`FAIL` **`270`**）。
+
+- **W495**：`mock.settledResults` 精准拿下 **`+6 PASS`**（`mock-fn.test.js` `651/199 → 657/193`），本会话累计突破 **`+202 PASS`**。下一步推进 **W496**（`getMockImplementation` **21** + `getMockName` **11**）。

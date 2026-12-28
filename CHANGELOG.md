@@ -4874,3 +4874,6 @@
 
 ### W494 (`expect.test.js` +2, 仅剩 8 项失败)
 - `src/jsc/bindings/bindings.cpp`：修复 `Bun__deepEquals` 第二个属性检查循环复用 `i` 的缺陷；非严格模式下 `StringObjectType` 忽略额外自有属性；`Bun__deepMatch` 的 `__proto__` 查找改用 `PropertySlot(obj, ...)` 与 `methodTable()->getOwnPropertySlot`。
+
+### W495 (`mock-fn.test.js` +6, `657/193`)
+- `src/jsc/bindings/JSMockFunction.cpp`：在 `mockObjectStructure` 原型上新增 `settledResults` getter 与 `toSettledMockResult`（处理 `throw`/`return`/`JSPromise` 及稀疏数组，不调用 `markAsHandled()`）。
