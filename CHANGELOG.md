@@ -4849,3 +4849,6 @@
 ### W486 (`mock-fn.test.js` +95)
 - `src/jsc/bindings/JSMockFunction.cpp`：新增 `JSMockImplementation::Kind::Throw`、`mockThrow`、`mockThrowOnce`；新增 GC-traced `initialImplementation` 并在 out-of-line `JSMockFunction::reset()` 中经 `pushImpl` 恢复；拆分 `JSMock__jsViFn` 与 `JSMock__jsMockFn`。
 - `src/test_runner/jest.cp` / `.zig`：`vi.fn` 改绑定 `JSMock__jsViFn`。
+
+### W487 (`bun-serve-html` +2, 12/12 `cssTarget` 全绿)
+- `src/bake/bake.cp` / `.zig` & `src/runtime/server/ServerConfig.cp` / `.zig`：新增 `BuildConfigSubset.css_target`，透传 `serve_css_target` 至 `client`/`server`/`ssr`。

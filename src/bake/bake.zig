@@ -418,6 +418,7 @@ pub const BuildConfigSubset = struct {
     env_prefix: ?[]const u8 = null,
     define: bun.schema.api.StringMap = bun.schema.api.StringMap{ .keys = empty_str_slices[0..0], .values = empty_str_slices[0..0] },
     source_map: bun.schema.api.SourceMapMode = .external,
+    css_target: ?bun.css.targets.Browsers = null,
     minify_syntax: ?bool = null,
     minify_identifiers: ?bool = null,
     minify_whitespace: ?bool = null,
@@ -663,6 +664,7 @@ pub fn initTranspilerWithOptions(self: *Framework, arena: std.mem.Allocator, log
                 out.options.env.prefix = ((bundler_options.env_prefix) orelse (@as([]const u8, "")));
             }
             out.options.force_node_env = (if ((mode == .development)) .development else .production);
+            out.options.css_target = bundler_options.css_target;
             out.options.jsx.development = (mode == .development);
             out.resolver.opts = out.options;
             _ = out.configureLinker();

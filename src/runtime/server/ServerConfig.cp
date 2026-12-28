@@ -929,6 +929,17 @@ pub static fn fromJS(
                         bake_ptr.bundler_options.server.define = define;
                         bake_ptr.bundler_options.ssr.define = define;
                     }
+
+                    const raw_css_targets = bun.cli.Command.get().args.serve_css_target;
+                    if (raw_css_targets.len > 0) {
+                        let browsers: bun.css.targets.Browsers = {};
+                        for (css_val of raw_css_targets) {
+                            * = browsers.addTargets(css_val);
+                        }
+                        bake_ptr.bundler_options.client.css_target = browsers;
+                        bake_ptr.bundler_options.server.css_target = browsers;
+                        bake_ptr.bundler_options.ssr.css_target = browsers;
+                    }
                 } else {
                     if (init_ctx.framework_router_list.items.len > 0) {
                         return global.throwInvalidArguments("FrameworkRouter is currently only supported when `development: true`", .{});

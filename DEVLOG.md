@@ -3604,3 +3604,5 @@
 - **W485**：`fetch-keepalive.test.ts` `100/7 → 102/5`（`+2 PASS`）。已启动 **W486** 构建（`JSMockFunction.cpp` + `jest.cp`：`mockThrow`/`mockThrowOnce` + `vi` `initialImplementation` 保留，直指 `mock-fn.test.js` **+87 PASS**）。
 
 - **W486**：单波批量拿下 **`+95 PASS`**（`mock-fn.test.js` `532/312 → 627/223`）！验证“根因聚类→批量合入→单次 build:release”提速策略极度有效（本会话恢复后 6 波累计净增 **`+137 PASS`**）。已启动 **W487** 构建（`bake.cp` + `ServerConfig.cp` `serve_css_target` 透传）。
+
+- **W487**：`bun-serve-html.test.ts` 12/12 `bunfig [serve.static] cssTarget` 全绿（`88/25`）。已启动 **W488** 构建（`jest.cp` + `JSMockFunction.cpp`：`isMockFunction` + `Cluster #5` `instanceIndex`/`pushImplOnce`/`reset()` 原型修复）。

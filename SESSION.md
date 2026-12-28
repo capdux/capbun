@@ -3890,3 +3890,6 @@
 
 - **[W486]** `build:release` 通过（`1m43s`）。实测验收：
   - `test/js/bun/test/mock-fn.test.js`：`532/312` → **`627/223`**（**`+95 PASS`**，39,857 expect() calls）— `JSMockFunction.cpp` 新增 `Kind::Throw`、`mockThrow`/`mockThrowOnce`；`jest.cp` 拆分 `JSMock__jsViFn` + `JSMockFunction.cpp` 新增 GC-traced 独立 `initialImplementation` 并在 `reset()` 恢复。
+
+- **[W487]** `build:release` 通过（`1m35s`）。实测验收（`TasksMax=512`）：
+  - `test/js/bun/http/bun-serve-html.test.ts`：`86/27` → **`88/25`**（**`+2 PASS`**，累计较 W480 **`+15 PASS`**，**12/12 `cssTarget` 测试全绿**）。

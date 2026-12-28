@@ -980,6 +980,18 @@ else => {
                             bake_ptr.bundler_options.server.define = define;
                             bake_ptr.bundler_options.ssr.define = define;
                         }
+                        const raw_css_targets = bun.cli.Command.get().args.serve_css_target;
+                        if ((raw_css_targets.len > 0)) {
+                            var browsers: bun.css.targets.Browsers = .{};
+                            _ = &browsers;
+                            for (cp_iter_slice(raw_css_targets)) |css_val| {
+                                _ = &css_val;
+                                _ = browsers.addTargets(css_val);
+                            }
+                            bake_ptr.bundler_options.client.css_target = browsers;
+                            bake_ptr.bundler_options.server.css_target = browsers;
+                            bake_ptr.bundler_options.ssr.css_target = browsers;
+                        }
                     } else {
                         if ((init_ctx.framework_router_list.items.len > 0)) {
                             return global.throwInvalidArguments("FrameworkRouter is currently only supported when `development: true`", .{});
@@ -1053,8 +1065,8 @@ else => {
                 var sliced = try baseURI.toSlice(global, bun.default_allocator);
                 _ = &sliced;
                 if ((sliced.len > 0)) {
-                    var _guard_sliced = DeinitGuard(@TypeOf(sliced)){ .ptr = (blk_u_13: {
-                    break :blk_u_13 (&sliced);
+                    var _guard_sliced = DeinitGuard(@TypeOf(sliced)){ .ptr = (blk_u_14: {
+                    break :blk_u_14 (&sliced);
 
 }) };
                     _ = &_guard_sliced;
@@ -1074,8 +1086,8 @@ else => {
             if ((host_2 != null)) {
                 var host = host_2.?;
                 _ = &host;
-                var _guard_host = DerefGuard(bun.String){ .ptr = (blk_u_14: {
-                break :blk_u_14 (&host);
+                var _guard_host = DerefGuard(bun.String){ .ptr = (blk_u_15: {
+                break :blk_u_15 (&host);
 
 }) };
                 _ = &_guard_host;
@@ -1083,8 +1095,8 @@ else => {
                 defer if (!___guard_host_moved) { ___guard_host_moved = true; const __T = @TypeOf(_guard_host); if (@typeInfo(__T) == .optional) { if (_guard_host) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_host.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_host; _drop_val.__cp_deinit(); } };
                 var host_str = host.toUTF8(bun.default_allocator);
                 _ = &host_str;
-                var _guard_host_str = DeinitGuard(@TypeOf(host_str)){ .ptr = (blk_u_15: {
-                break :blk_u_15 (&host_str);
+                var _guard_host_str = DeinitGuard(@TypeOf(host_str)){ .ptr = (blk_u_16: {
+                break :blk_u_16 (&host_str);
 
 }) };
                 _ = &_guard_host_str;
@@ -1253,8 +1265,8 @@ else => {
                                             has_sn = (sn[0] != 0);
                                         }
                                         if ((!has_sn)) {
-                                            var _guard_sni_ssl = DeinitGuard(SSLConfig){ .ptr = (blk_u_16: {
-                                            break :blk_u_16 (&ssl_config);
+                                            var _guard_sni_ssl = DeinitGuard(SSLConfig){ .ptr = (blk_u_17: {
+                                            break :blk_u_17 (&ssl_config);
 
 }) };
                                             _ = &_guard_sni_ssl;
@@ -1401,8 +1413,8 @@ pub fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) void 
         if ((s.len == 0)) {
             return;
         }
-        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_17: {
-        break :blk_u_17 @constCast(s);
+        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_18: {
+        break :blk_u_18 @constCast(s);
 
 }));
         _ = &list;
@@ -1410,8 +1422,8 @@ pub fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) void 
 }
 
 pub fn freeSliceZ(alloc: std.mem.Allocator, s: [:0]const u8) void {
-        var raw: []u8 = (blk_u_18: {
-        break :blk_u_18 @constCast(s.ptr[0..(s.len + 1)]);
+        var raw: []u8 = (blk_u_19: {
+        break :blk_u_19 @constCast(s.ptr[0..(s.len + 1)]);
 
 });
         _ = &raw;

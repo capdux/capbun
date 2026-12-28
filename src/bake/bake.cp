@@ -256,6 +256,7 @@ struct BuildConfigSubset {
     env_prefix: ([]const u8)? = null,
     define: bun.schema.api.StringMap = bun.schema.api.StringMap{ keys: empty_str_slices[0..0], values: empty_str_slices[0..0] },
     source_map: bun.schema.api.SourceMapMode = .external,
+    css_target: bun.css.targets.Browsers? = null,
 
     minify_syntax: bool? = null,
     minify_identifiers: bool? = null,
@@ -651,6 +652,7 @@ pub struct Framework {
             out.options.env.prefix = bundler_options.env_prefix ?? "";
         }
         out.options.force_node_env = if (mode == .development) .development else .production;
+        out.options.css_target = bundler_options.css_target;
         out.options.jsx.development = mode == .development;
         out.resolver.opts = out.options;
 
