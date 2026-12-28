@@ -282,6 +282,10 @@ public:
     unsigned spyAttributes = 0;
 
     static constexpr unsigned SpyAttributeESModuleNamespace = 1 << 30;
+    static constexpr unsigned SpyAttributeAccessorGetter = 1 << 29;
+    static constexpr unsigned SpyAttributeAccessorSetter = 1 << 28;
+    static constexpr unsigned SpyAttributeInherited = 1 << 27;
+    static constexpr unsigned SpyAttributeMask = SpyAttributeESModuleNamespace | SpyAttributeAccessorGetter | SpyAttributeAccessorSetter | SpyAttributeInherited;
 
     JSString* jsName()
     {
@@ -379,8 +383,36 @@ public:
             }
 
             // Reset the spy back to the original value.
-            unsigned restoreAttributes = this->spyAttributes & ~PropertyAttribute::CustomAccessorOrValue;
-            if (this->spyAttributes & SpyAttributeESModuleNamespace) {
+            unsigned restoreAttributes = this->spyAttributes & ~(PropertyAttribute::CustomAccessorOrValue | SpyAttributeMask);
+            if (this->spyAttributes & (SpyAttributeAccessorGetter | SpyAttributeAccessorSetter)) {
+                bool isGetterSpy = (this->spyAttributes & SpyAttributeAccessorGetter) != 0;
+                JSC::GetterSetter* originalGS = dynamicDowncast<JSC::GetterSetter>(implValue);
+                JSC::PropertySlot currentSlot(target, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+                JSC::GetterSetter* currentGS = nullptr;
+                if (target->getOwnPropertySlot(target, globalObject(), this->spyIdentifier, currentSlot) && currentSlot.isAccessor()) {
+                    currentGS = currentSlot.getterSetter();
+                }
+                if (this->spyAttributes & SpyAttributeInherited) {
+                    JSObject* other = currentGS ? (isGetterSpy ? currentGS->setter() : currentGS->getter()) : nullptr;
+                    if (other && other != this) {
+                        JSObject* getter = isGetterSpy ? nullptr : other;
+                        JSObject* setter = isGetterSpy ? other : nullptr;
+                        target->putDirectAccessor(globalObject(), this->spyIdentifier, JSC::GetterSetter::create(this->vm(), globalObject(), getter, setter), restoreAttributes | PropertyAttribute::Accessor);
+                    } else {
+                        JSC::DeletePropertySlot deleteSlot;
+                        target->methodTable()->deleteProperty(target, globalObject(), this->spyIdentifier, deleteSlot);
+                    }
+                } else {
+                    JSObject* origGetter = originalGS ? originalGS->getter() : nullptr;
+                    JSObject* origSetter = originalGS ? originalGS->setter() : nullptr;
+                    JSObject* curGetter = currentGS ? currentGS->getter() : origGetter;
+                    JSObject* curSetter = currentGS ? currentGS->setter() : origSetter;
+                    JSObject* getter = isGetterSpy ? origGetter : (dynamicDowncast<JSMockFunction>(curGetter) ? curGetter : origGetter);
+                    JSObject* setter = isGetterSpy ? (dynamicDowncast<JSMockFunction>(curSetter) ? curSetter : origSetter) : origSetter;
+                    target->putDirectAccessor(globalObject(), this->spyIdentifier, JSC::GetterSetter::create(this->vm(), globalObject(), getter, setter), restoreAttributes | PropertyAttribute::Accessor);
+                }
+                this->spyOriginal.clear();
+            } else if (this->spyAttributes & SpyAttributeESModuleNamespace) {
                 if (auto* moduleNamespaceObject = tryJSDynamicCast<JSModuleNamespaceObject*>(target)) {
                     moduleNamespaceObject->overrideExportValue(moduleNamespaceObject->globalObject(), this->spyIdentifier, implValue);
                 }
@@ -1899,7 +1931,69 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
         return JSValue::encode(mock);
     }
 
-    // hardmode: accessor property
+    // accessor property (getter/setter)
+    if (slot.isAccessor()) {
+        JSC::PropertySlot ownSlot(object, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+        bool hasOwn = object->getOwnPropertySlot(object, globalObject, propertyKey, ownSlot);
+        RETURN_IF_EXCEPTION(scope, {});
+
+        JSC::GetterSetter* originalGS = slot.getterSetter();
+        JSObject* origGetter = originalGS ? originalGS->getter() : nullptr;
+        JSObject* origSetter = originalGS ? originalGS->setter() : nullptr;
+        JSObject* targetFn = isGetter ? origGetter : origSetter;
+        if (!targetFn) {
+            throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it does not exist"_s));
+            return {};
+        }
+
+        if (dynamicDowncast<JSMockFunction>(targetFn)) {
+            return JSValue::encode(targetFn);
+        }
+
+        if (hasOwn && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
+            throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
+            return {};
+        }
+
+        auto* mock = JSMockFunction::create(vm, globalObject, globalObject->mockModule.mockFunctionStructure.getInitializedOnMainThread(globalObject), CallbackKind::GetterSetter);
+        mock->spyTarget = JSC::Weak<JSObject>(object, &weakValueHandleOwner(), nullptr);
+        mock->spyIdentifier = propertyKey.isSymbol() ? Identifier::fromUid(vm, propertyKey.uid()) : Identifier::fromString(vm, propertyKey.publicName());
+        unsigned baseAttrs = slot.attributes() & ~PropertyAttribute::CustomAccessorOrValue;
+        mock->spyAttributes = baseAttrs | (isGetter ? JSMockFunction::SpyAttributeAccessorGetter : JSMockFunction::SpyAttributeAccessorSetter) | (hasOwn ? 0 : JSMockFunction::SpyAttributeInherited);
+        if (originalGS) {
+            mock->spyOriginal.set(vm, mock, originalGS);
+        }
+
+        mock->copyNameAndLength(vm, globalObject, targetFn);
+        RETURN_IF_EXCEPTION(scope, {});
+
+        JSObject* newGetter = isGetter ? static_cast<JSObject*>(mock) : origGetter;
+        JSObject* newSetter = isGetter ? origSetter : static_cast<JSObject*>(mock);
+        object->putDirectAccessor(globalObject, propertyKey, JSC::GetterSetter::create(vm, globalObject, newGetter, newSetter), baseAttrs | PropertyAttribute::Accessor);
+        RETURN_IF_EXCEPTION(scope, {});
+
+        pushImpl(mock, globalObject, JSMockImplementation::Kind::Call, targetFn);
+
+        {
+            if (!globalObject->mockModule.activeSpies) {
+                ActiveSpySet* activeSpies = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
+                globalObject->mockModule.activeSpies.set(vm, globalObject, activeSpies);
+            }
+            ActiveSpySet* activeSpies = uncheckedDowncast<ActiveSpySet>(globalObject->mockModule.activeSpies.get());
+            activeSpies->add(vm, mock, mock);
+        }
+        {
+            if (!globalObject->mockModule.activeMocks) {
+                ActiveSpySet* activeMocks = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
+                globalObject->mockModule.activeMocks.set(vm, globalObject, activeMocks);
+            }
+            ActiveSpySet* activeMocks = uncheckedDowncast<ActiveSpySet>(globalObject->mockModule.activeMocks.get());
+            activeMocks->add(vm, mock, mock);
+        }
+
+        return JSValue::encode(mock);
+    }
+
     throwVMError(globalObject, scope, "spyOn(target, prop) does not support accessor properties yet"_s);
     return {};
 }

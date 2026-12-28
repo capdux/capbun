@@ -509,7 +509,7 @@ pub fn parse(
         return globalThis.throwRangeError(@as(i64, @intCast(@min(input_bytes.len, @as(usize, std.math.maxInt(i64))))), .{ .field_name = "input.byteLength", .max = std.math.maxInt(i32) });
     }
     if (!std.unicode.utf8ValidateSlice(input_bytes)) {
-        return globalThis.throwValue(globalThis.createSyntaxErrorInstance("TOML Parse error: Invalid UTF-8", .{}));
+        return globalThis.throwValue(globalThis.createSyntaxErrorInstance("TOML Parse error: Invalid UTF-8 byte sequence", .{}));
     }
     const source = &logger.Source.initPathString("input.toml", input_bytes);
     const log_ptr: *logger.Log = &log;

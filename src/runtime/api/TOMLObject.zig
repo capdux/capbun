@@ -721,7 +721,7 @@ pub fn parse(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSE
             return globalThis.throwRangeError(@as(i64, @intCast(@min(input_bytes.len, (if (comptime @typeInfo(@TypeOf(std.math.maxInt(i64))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.math.maxInt(i64))) else if (comptime @typeInfo(@TypeOf(std.math.maxInt(i64))) == .pointer and @typeInfo(@TypeOf(std.math.maxInt(i64))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(std.math.maxInt(i64))) else cp_cast_int(usize, std.math.maxInt(i64)))))), .{ .field_name = "input.byteLength", .max = std.math.maxInt(i32) });
         }
         if ((!std.unicode.utf8ValidateSlice(input_bytes))) {
-            return globalThis.throwValue(globalThis.createSyntaxErrorInstance("TOML Parse error: Invalid UTF-8", .{}));
+            return globalThis.throwValue(globalThis.createSyntaxErrorInstance("TOML Parse error: Invalid UTF-8 byte sequence", .{}));
         }
         const source = (&logger.Source.initPathString("input.toml", input_bytes));
         const log_ptr: *logger.Log = (&log);

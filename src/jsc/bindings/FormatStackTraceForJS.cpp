@@ -478,7 +478,7 @@ static String computeErrorInfoWithoutPrepareStackTrace(
     JSObject* errorInstance)
 {
     auto scope = DECLARE_THROW_SCOPE(vm);
-    WTF::String name = "Error"_s;
+    WTF::String name = errorInstance ? "Error"_s : WTF::emptyString();
     WTF::String message;
 
     if (errorInstance) {

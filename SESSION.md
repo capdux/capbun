@@ -3784,3 +3784,8 @@
 - **W456 (2026-12-29)**:
   - `src/jsc/bindings/FormatStackTraceForJS.cpp:867`: 拒绝 `import.meta.env`（`m_processEnvObject`）同 Proxy；`ErrorStackTrace.cpp:646` + `FormatStackTraceForJS.cpp:433`: `MustNotTriggerGC` 零分配读取 `Constructor`/`Eval`/`Function`/`Builtin` 标志 → **`capture-stack-trace.test.js` `106/7 → 107/6`（`+1 PASS`，W454–W456 累计 `+34 PASS`！）**。
   - `task-12712`（聚类至 `[122/194]`）确认 `import-meta-env.test.ts`（`0/211`）因仓内未实现 `ImportMetaEnv.cpp`；`mock-fn.test.js`（`509/335`）中的 `spyOn` accessor 支持确认可在 `JSMockFunction.cpp` 局部实现，转入 W457。
+
+- **W457 (2026-12-29)**:
+  - `src/jsc/bindings/FormatStackTraceForJS.cpp:481`: `errorInstance == nullptr` 时默认 `name = emptyString()` 消除 `"TypeError: boomError"` → **`capture-stack-trace.test.js` `107/6 → 110/3`（`+3 PASS`，W454–W457 累计 `+37 PASS`！）**。
+  - `src/jsc/bindings/JSMockFunction.cpp`: 实现 `spyOn(target, prop, "get"|"set")` accessor 支持（含 own/inherited 还原与成对 spy 保护）→ **`mock-fn.test.js` `509/335 → 532/312`（`+23 PASS`！）**。
+  - `src/runtime/api/TOMLObject.cp:512`: 修正 `"TOML Parse error: Invalid UTF-8 byte sequence"` → **`toml.test.ts` `64/46 → 66/44`（`+2 PASS`）**。
