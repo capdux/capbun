@@ -3887,3 +3887,6 @@
 
 - **[W485]** `build:release` 通过（`1m40s`）。实测验收：
   - `test/js/web/fetch/fetch-keepalive.test.ts`：`100/7` → **`102/5`**（**`+2 PASS`**，全部 `http:`/`https:` socket-calls 测试全绿；剩余 5 项中 3 项为未实现 `ServeHttp2`）。
+
+- **[W486]** `build:release` 通过（`1m43s`）。实测验收：
+  - `test/js/bun/test/mock-fn.test.js`：`532/312` → **`627/223`**（**`+95 PASS`**，39,857 expect() calls）— `JSMockFunction.cpp` 新增 `Kind::Throw`、`mockThrow`/`mockThrowOnce`；`jest.cp` 拆分 `JSMock__jsViFn` + `JSMockFunction.cpp` 新增 GC-traced 独立 `initialImplementation` 并在 `reset()` 恢复。

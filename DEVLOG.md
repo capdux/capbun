@@ -3602,3 +3602,5 @@
 - **W484**：`bun-serve-html.test.ts` 提升至 `86/27`（`+5 PASS`）。同时确认并发运行 `bun-serve-html.test.ts` 时需 `-p TasksMax=512`（`TasksMax=256` 会触发 file watcher `EAGAIN` 假性 abort）。已启动 **W485** 构建（`HTTPContext.cp` 去 `socket.flush()` + `http.cp` 去重复 `SO_ERROR`）。
 
 - **W485**：`fetch-keepalive.test.ts` `100/7 → 102/5`（`+2 PASS`）。已启动 **W486** 构建（`JSMockFunction.cpp` + `jest.cp`：`mockThrow`/`mockThrowOnce` + `vi` `initialImplementation` 保留，直指 `mock-fn.test.js` **+87 PASS**）。
+
+- **W486**：单波批量拿下 **`+95 PASS`**（`mock-fn.test.js` `532/312 → 627/223`）！验证“根因聚类→批量合入→单次 build:release”提速策略极度有效（本会话恢复后 6 波累计净增 **`+137 PASS`**）。已启动 **W487** 构建（`bake.cp` + `ServerConfig.cp` `serve_css_target` 透传）。

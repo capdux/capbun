@@ -345,6 +345,7 @@ pub fn createMockObjects(globalObject: *JSGlobalObject, module: JSValue) void {
             const setSystemTime = jsc.JSFunction.create(globalObject, "setSystemTime", jsc.toJSHostFn(bun_test.FakeTimers.jsSetSystemTime), 0, .{});
             _ = module.put(globalObject, "setSystemTime", setSystemTime);
             const mockFn = jsc.JSFunction.create(globalObject, "fn", JSMock__jsMockFn, 1, .{});
+            const viMockFn = jsc.JSFunction.create(globalObject, "fn", JSMock__jsViFn, 1, .{});
             const spyOn = jsc.JSFunction.create(globalObject, "spyOn", JSMock__jsSpyOn, 2, .{});
             const restoreAllMocks = jsc.JSFunction.create(globalObject, "restoreAllMocks", JSMock__jsRestoreAllMocks, 2, .{});
             const clearAllMocks = jsc.JSFunction.create(globalObject, "clearAllMocks", JSMock__jsClearAllMocks, 2, .{});
@@ -368,7 +369,7 @@ pub fn createMockObjects(globalObject: *JSGlobalObject, module: JSValue) void {
             _ = module.put(globalObject, ZigString.static("spyOn"), spyOn);
             _ = module.put(globalObject, ZigString.static("expect"), Expect.js.getConstructor(globalObject));
             const vi = JSValue.createEmptyObject(globalObject, (6 + bun_test.FakeTimers.timerFnsCount));
-            _ = vi.put(globalObject, ZigString.static("fn"), mockFn);
+            _ = vi.put(globalObject, ZigString.static("fn"), viMockFn);
             _ = vi.put(globalObject, ZigString.static("mock"), mockModuleFn);
             _ = vi.put(globalObject, ZigString.static("spyOn"), spyOn);
             _ = vi.put(globalObject, ZigString.static("restoreAllMocks"), restoreAllMocks);
@@ -381,6 +382,8 @@ pub fn createMockObjects(globalObject: *JSGlobalObject, module: JSValue) void {
 pub extern "c" fn Bun__Jest__testModuleObject(globalObject: *JSGlobalObject) callconv(.c) JSValue;
 
 pub extern "c" fn JSMock__jsMockFn(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
+
+pub extern "c" fn JSMock__jsViFn(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
 
 pub extern "c" fn JSMock__jsModuleMock(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
 

@@ -37,6 +37,7 @@ BUN_DECLARE_HOST_FUNCTION(JSMock__jsClearAllMocks);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsResetAllMocks);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsSpyOn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsMockFn);
+BUN_DECLARE_HOST_FUNCTION(JSMock__jsViFn);
 
 #define CHECK_IS_MOCK_FUNCTION(thisValue)                                                              \
     if (!thisObject) [[unlikely]] {                                                                    \
@@ -107,6 +108,8 @@ JSC_DECLARE_HOST_FUNCTION(jsMockFunctionMockResolvedValue);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionMockResolvedValueOnce);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionMockRejectedValue);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionMockRejectedValueOnce);
+JSC_DECLARE_HOST_FUNCTION(jsMockFunctionMockThrow);
+JSC_DECLARE_HOST_FUNCTION(jsMockFunctionMockThrowOnce);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionWithImplementationCleanup);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionWithImplementation);
 
@@ -151,6 +154,7 @@ public:
         ReturnValue,
         ReturnThis,
         RejectedValue,
+        Throw,
     };
 
     static JSMockImplementation* create(JSC::JSGlobalObject* globalObject, JSC::Structure* structure, Kind kind, JSC::JSValue heldValue, bool isOnce)
@@ -271,6 +275,8 @@ public:
     mutable JSC::WriteBarrier<JSC::Unknown> tail;
     // original implementation from spy. separate from `implementation` so restoration always works
     mutable JSC::WriteBarrier<JSC::Unknown> spyOriginal;
+    // initial implementation from vi.fn(impl). separate node so pushImpl() cannot mutate it
+    mutable JSC::WriteBarrier<JSC::Unknown> initialImplementation;
     mutable JSC::WriteBarrier<JSC::JSArray> calls;
     mutable JSC::WriteBarrier<JSC::JSArray> contexts;
     mutable JSC::WriteBarrier<JSC::JSArray> invocationCallOrder;
@@ -364,13 +370,7 @@ public:
         }
     }
 
-    void reset()
-    {
-        this->clear();
-        this->implementation.clear();
-        this->fallbackImplmentation.clear();
-        this->tail.clear();
-    }
+    void reset();
 
     void clearSpy()
     {
@@ -524,6 +524,7 @@ void JSMockFunction::visitAdditionalChildrenInGCThread(Visitor& visitor)
     visitor.append(fn->returnValues);
     visitor.append(fn->invocationCallOrder);
     visitor.append(fn->spyOriginal);
+    visitor.append(fn->initialImplementation);
     fn->mock.visit(visitor);
 }
 
@@ -591,6 +592,18 @@ static void pushImpl(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSMockI
         tail->nextValueOrSentinel.set(vm, tail, impl);
     } else {
         fn->implementation.set(vm, fn, impl);
+    }
+}
+
+void JSMockFunction::reset()
+{
+    this->clear();
+    this->implementation.clear();
+    this->fallbackImplmentation.clear();
+    this->tail.clear();
+
+    if (auto* initial = tryJSDynamicCast<JSMockImplementation*, Unknown>(this->initialImplementation)) {
+        pushImpl(this, globalObject(), initial->kind, initial->underlyingValue.get());
     }
 }
 
@@ -666,6 +679,8 @@ static const HashTableValue JSMockFunctionPrototypeTableValues[] = {
     { "mockResolvedValueOnce"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly), NoIntrinsic, { HashTableValue::NativeFunctionType, jsMockFunctionMockResolvedValueOnce, 1 } },
     { "mockRejectedValue"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly), NoIntrinsic, { HashTableValue::NativeFunctionType, jsMockFunctionMockRejectedValue, 1 } },
     { "mockRejectedValueOnce"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly), NoIntrinsic, { HashTableValue::NativeFunctionType, jsMockFunctionMockRejectedValueOnce, 1 } },
+    { "mockThrow"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly), NoIntrinsic, { HashTableValue::NativeFunctionType, jsMockFunctionMockThrow, 1 } },
+    { "mockThrowOnce"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly), NoIntrinsic, { HashTableValue::NativeFunctionType, jsMockFunctionMockThrowOnce, 1 } },
 };
 
 const ClassInfo JSMockFunction::s_info = { "Mock"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSMockFunction) };
@@ -1049,6 +1064,14 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionCall, (JSGlobalObject * lexicalGlobalObje
             }
             return JSValue::encode(rejectedPromise);
         }
+        case JSMockImplementation::Kind::Throw: {
+            JSValue thrown = impl->underlyingValue.get();
+            if (!setReturnValue(createMockResult(vm, globalObject, "throw"_s, thrown))) {
+                return {};
+            }
+            JSC::throwException(globalObject, scope, thrown);
+            return {};
+        }
         default: {
             RELEASE_ASSERT_NOT_REACHED();
         }
@@ -1239,6 +1262,14 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionConstruct, (JSGlobalObject * lexicalGloba
                 return {};
             }
             return JSValue::encode(rejectedPromise);
+        }
+        case JSMockImplementation::Kind::Throw: {
+            JSValue thrown = impl->underlyingValue.get();
+            if (!setReturnValue(createMockResult(vm, globalObject, "throw"_s, thrown))) {
+                return {};
+            }
+            JSC::throwException(globalObject, scope, thrown);
+            return {};
         }
         default: {
             RELEASE_ASSERT_NOT_REACHED();
@@ -1539,6 +1570,32 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockRejectedValueOnce, (JSC::JSGlobalObje
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
     pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::RejectedValue, callframe->argument(0));
+
+    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+}
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockThrow, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
+{
+    JSValue thisValue = callframe->thisValue();
+    JSMockFunction* thisObject = dynamicDowncast<JSMockFunction>(thisValue);
+
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    CHECK_IS_MOCK_FUNCTION(thisValue);
+
+    pushImpl(thisObject, globalObject, JSMockImplementation::Kind::Throw, callframe->argument(0));
+
+    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+}
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockThrowOnce, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
+{
+    JSValue thisValue = callframe->thisValue();
+    JSMockFunction* thisObject = dynamicDowncast<JSMockFunction>(thisValue);
+
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    CHECK_IS_MOCK_FUNCTION(thisValue);
+
+    pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::Throw, callframe->argument(0));
 
     RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
 }
@@ -2012,7 +2069,7 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
     return {};
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+static EncodedJSValue createMockFn(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callframe, bool saveInitial)
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
@@ -2030,14 +2087,24 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockFn, (JSC::JSGlobalObject * lexicalGlobalO
 
     if (callframe->argumentCount() > 0) {
         JSValue value = callframe->argument(0);
+        JSMockImplementation::Kind kind = value.isCallable()
+            ? JSMockImplementation::Kind::Call
+            : JSMockImplementation::Kind::ReturnValue;
         if (value.isCallable()) {
             thisObject->copyNameAndLength(vm, lexicalGlobalObject, value);
             RETURN_IF_EXCEPTION(scope, {});
-            pushImpl(thisObject, globalObject, JSMockImplementation::Kind::Call, value);
         } else {
-            // jest doesn't support doing `jest.fn(10)`, but we support it.
-            pushImpl(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, value);
             thisObject->setName("mockConstructor"_s);
+        }
+        pushImpl(thisObject, globalObject, kind, value);
+        if (saveInitial) {
+            JSMockImplementation* initial = JSMockImplementation::create(
+                globalObject,
+                globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject),
+                kind,
+                value,
+                false);
+            thisObject->initialImplementation.set(vm, thisObject, initial);
         }
     } else {
         thisObject->setName("mockConstructor"_s);
@@ -2052,6 +2119,16 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockFn, (JSC::JSGlobalObject * lexicalGlobalO
     activeMocks->add(vm, thisObject, thisObject);
 
     return JSValue::encode(thisObject);
+}
+
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    return createMockFn(lexicalGlobalObject, callframe, false);
+}
+
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsViFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    return createMockFn(lexicalGlobalObject, callframe, true);
 }
 
 #undef CHECK_IS_MOCK_FUNCTION

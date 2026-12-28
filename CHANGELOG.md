@@ -4845,3 +4845,7 @@
 ### W485 (`fetch-keepalive.test.ts` +2)
 - `src/http/HTTPContext.cp` / `.zig`：`releaseSocketWithPool` 移除 `socket.flush()`，消除 `TCP_CORK`。
 - `src/http/http.cp` / `.zig`：park 前 `!socket.isClosedOrHasError()` 改为 `!socket.isClosed() && !socket.isShutdown()`，消除重复 `SO_ERROR` 检查。
+
+### W486 (`mock-fn.test.js` +95)
+- `src/jsc/bindings/JSMockFunction.cpp`：新增 `JSMockImplementation::Kind::Throw`、`mockThrow`、`mockThrowOnce`；新增 GC-traced `initialImplementation` 并在 out-of-line `JSMockFunction::reset()` 中经 `pushImpl` 恢复；拆分 `JSMock__jsViFn` 与 `JSMock__jsMockFn`。
+- `src/test_runner/jest.cp` / `.zig`：`vi.fn` 改绑定 `JSMock__jsViFn`。
