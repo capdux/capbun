@@ -4570,3 +4570,6 @@
 
 ### Wave 246
 - `src/runtime/node/quic/stream.{cp,zig}`: `sendHeaders` 在 `header_count == 0` 时，`.HINTS` 不发帧、`.TRAILING` 仅发 FIN（`quic-stream.test.ts` `sendTrailers({})` 用例 PASS）。
+
+### Wave 247
+- `src/runtime/node/quic/stream.{cp,zig}`: `sendHeaders` 在 `pending_headers` 非空或 `EAGAIN` 时入队，`drainOutbound` 逐项弹出（`quic-stream.test.ts` `second interim response` **TIMEOUT → PASS 1/0**）。

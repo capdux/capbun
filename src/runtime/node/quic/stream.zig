@@ -539,7 +539,44 @@ pub fn drainOutbound(self: *QuicStream) void {
                     break;
                 }
             }
-            if ((self.inner.outbound_data.items.len == 0)) {
+            var sent_non_eos_header = false;
+            _ = &sent_non_eos_header;
+            while ((self.inner.pending_headers.items.len > 0)) {
+                const h = self.inner.pending_headers.items[0];
+                const rv = ffi.us_nq_stream_send_headers(r, h.bytes.ptr, h.bytes.len, h.count, (if (h.eos) 1 else 0));
+                if ((rv != 0)) {
+                    if ((bun.sys.getErrno(rv) == .AGAIN)) {
+                        _ = self.noteWriteBlocked();
+                    } else {
+                        _ = bun.freeSensitive(bun.default_allocator, h.bytes);
+                        _ = self.inner.pending_headers.orderedRemove(0);
+                    }
+                    break;
+                }
+                _ = bun.freeSensitive(bun.default_allocator, h.bytes);
+                _ = self.inner.pending_headers.orderedRemove(0);
+                self.wrote_to_lsquic = true;
+                if (self.state) |st| {
+                    _ = &st;
+                    st.has_outbound = 1;
+                }
+                if (h.eos) {
+                    if (self.state) |st| {
+                        _ = &st;
+                        st.fin_sent = 1;
+                        st.write_ended = 1;
+                    }
+                    _ = ffi.lsquic_stream_shutdown(r, 1);
+                    if (self.session_ptr) |sp| {
+                        _ = &sp;
+                        _ = sp.scheduleProcess();
+                    }
+                } else {
+                    sent_non_eos_header = true;
+                    break;
+                }
+            }
+            if ((((self.inner.outbound_data.items.len == 0) and (self.inner.pending_headers.items.len == 0)) and (!sent_non_eos_header))) {
                 if (self.inner.outbound_fin_pending) {
                     _ = ffi.lsquic_stream_shutdown(r, 1);
                     self.wrote_to_lsquic = true;
@@ -1047,20 +1084,21 @@ pub fn sendHeaders(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame
                     return JSValue.jsBoolean(true);
                 }
             }
-            if ((self.raw == null)) {
+            if (((self.raw == null) or (self.inner.pending_headers.items.len > 0))) {
                 if (self.inner.pending_headers.append(PendingHeader{ .bytes = bytes, .count = header_count, .eos = eos })) |_| {} else |__ce_4| { _ = &__ce_4; _ = bun.outOfMemory(); }
                 if (self.state) |st| {
                     _ = &st;
                     st.has_outbound = 1;
                 }
+                if ((self.raw != null)) {
+                    _ = self.kickWrite();
+                }
                 return JSValue.jsBoolean(true);
             }
             const r = self.raw.?;
-            defer {
-            _ = bun.freeSensitive(bun.default_allocator, bytes);
-            }
             const rv = ffi.us_nq_stream_send_headers(r, bytes.ptr, bytes.len, header_count, (if (eos) 1 else 0));
             if ((rv == 0)) {
+                _ = bun.freeSensitive(bun.default_allocator, bytes);
                 self.wrote_to_lsquic = true;
                 if (self.state) |st| {
                     _ = &st;
@@ -1082,6 +1120,16 @@ pub fn sendHeaders(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame
                 }
                 return JSValue.jsBoolean(true);
             }
+            if ((bun.sys.getErrno(rv) == .AGAIN)) {
+                if (self.inner.pending_headers.append(PendingHeader{ .bytes = bytes, .count = header_count, .eos = eos })) |_| {} else |__ce_5| { _ = &__ce_5; _ = bun.outOfMemory(); }
+                if (self.state) |st| {
+                    _ = &st;
+                    st.has_outbound = 1;
+                }
+                _ = self.kickWrite();
+                return JSValue.jsBoolean(true);
+            }
+            _ = bun.freeSensitive(bun.default_allocator, bytes);
             return JSValue.jsBoolean(false);
     }
     pub const js = jsc.Codegen.JSQuicStream;

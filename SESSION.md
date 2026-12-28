@@ -3444,3 +3444,9 @@
 - 编译 `task-3803`（`1.5.0-debug`, `rc=0`, 1m5s），验收 `task-3812`：
   - `src/runtime/node/quic/stream.{cp,zig}`: `sendHeaders` 在 `header_count == 0` 时，`.HINTS` 不发帧，`.TRAILING` 仅调 `lsquic_stream_shutdown(r, 1)` 发 FIN（`cpc_brief.py` PASS，0 `zig{}`/0 `var`/0 `tuple.@N`/0 `anyopaque`）。
   - `quic-stream.test.ts` `sendTrailers({}) only sends the FIN, and sendInformationalHeaders({}) sends nothing`: **`PASS`**（228.09ms）。
+
+### Wave 247（2026-12-28）：`node/quic/stream.cp` `pending_headers` 排队与 `EAGAIN` 重试（`second interim response` **TIMEOUT → PASS 1/0**）
+- 编译 `task-3826`（`1.5.0-debug`, `rc=0`, 1m3s），验收 `task-3832`：
+  - `src/runtime/node/quic/stream.{cp,zig}`: `sendHeaders` 在 `pending_headers` 非空或 `us_nq_stream_send_headers` 返回 `EAGAIN` 时入队，`drainOutbound` 逐项弹出且不提前 `wantwrite(0)`。
+  - `quic-stream.test.ts` `a client gets a second interim response while the server has nothing else to send`: **20s TIMEOUT → `PASS 1/0`**（`427.36ms`）。
+  - 注：`3000-byte value` 仍存在 `bytes: 0`（`-1/+440`），待下轮排查 `drainOutbound` 与 `onStreamWrite` 顺序。
