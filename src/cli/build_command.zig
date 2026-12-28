@@ -118,6 +118,8 @@ pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) 
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
+pub const exe_identity = @import("../exe_format/identity.zig");
+pub const exe_file = @import("../standalone_graph/executable_file.zig");
 pub const MetafileBuilder = @import("../bundler/linker_context/MetafileBuilder.zig");
 pub const aot_engine = @import("../aot/engine.zig");
 pub const aot_compile = @import("../aot/compile.zig");
@@ -301,6 +303,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 if (ctx.bundler_options.aot_huge_heap) {
                     opts.target.reference_width = .Wide;
                 }
+                const carrier_id = readCarrierIdentity(ctx.bundler_options.compile_executable_path);
+                opts.executable_identity = carrier_id;
                 if (ctx.bundler_options.aot_symbols) {
                     opts.reports = (opts.reports | aot_engine.REPORT_SYMBOLS);
                 }
@@ -406,7 +410,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = &pipeline_env;
                     use_4stage = ((pipeline_env.len > 0) and (!std.mem.eql(u8, pipeline_env, "0")));
                 }
-                var program = (blk_catch_5: { break :blk_catch_5 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot)) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
+                var program = (blk_catch_5: { break :blk_catch_5 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier_id)) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
                 _ = Global.exit(1);
                 return; }); });
                 _ = &program;
@@ -1062,6 +1066,11 @@ else => std.math.maxInt(usize),
     }
 };
 
+pub const IdentityCtx = struct {
+    id: [16]u8 = std.mem.zeroes([16]u8),
+    err_name: []const u8 = "",
+};
+
 const string = []const u8;
 const BundleV2 = bundle_v2.BundleV2;
 const Command = cli.Command;
@@ -1127,7 +1136,7 @@ else => 0,
         _ = Output.prettyln("  <green>bundle<r>  {d} modules", .{ reachable_file_count });
 }
 
-pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool) !aot_compile.ProgramBytes {
+pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8) !aot_compile.ProgramBytes {
         var aot_raw = aot_opts_types.AotOptions.init();
         _ = &aot_raw;
         defer {
@@ -1142,7 +1151,7 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         var compile_opts = aot_options.Options{ .aot = (blk_u_15: {
         break :blk_u_15 (&aot_raw);
 
-}), .executable_identity = aot_options.ExecutableIdentity{ .bytes = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0))) }, .image_form = null, .entry_points = ep_list, .load = load, .paths = paths, .removable = aot_options.RemovableOptions{  }, .lists_modules = false, .minifies_identifiers = false, .minifies_whitespace = false };
+}), .executable_identity = aot_options.ExecutableIdentity{ .bytes = carrier_id }, .image_form = null, .entry_points = ep_list, .load = load, .paths = paths, .removable = aot_options.RemovableOptions{  }, .lists_modules = false, .minifies_identifiers = false, .minifies_whitespace = false };
         _ = &compile_opts;
         defer {
         _ = compile_opts.__cp_deinit();
@@ -1209,11 +1218,57 @@ var linked = linked_val;
 }
 }
 
-pub fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8, entry_path: []const u8, use_4stage: bool, debug_aot: bool) !aot_compile.ProgramBytes {
+pub fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8, entry_path: []const u8, use_4stage: bool, debug_aot: bool, carrier_id: [16]u8) !aot_compile.ProgramBytes {
         if (use_4stage) {
-            return emitProgramVia4Stage(allocator, entry_points, debug_aot);
+            return emitProgramVia4Stage(allocator, entry_points, debug_aot, carrier_id);
         }
         return aot_compile.emitProgramFromEntry(allocator, entry_path);
+}
+
+pub fn readIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool {
+        const c: *IdentityCtx = (blk_u_18: {
+        break :blk_u_18 @ptrCast(@alignCast(ctx_ptr));
+
+});
+        const id = (blk_catch_19: { break :blk_catch_19 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
+            c.err_name = exe_identity.identityErrorName(e);
+        }
+        return false; }); });
+        {
+            c.id = id;
+        }
+        return true;
+}
+
+pub fn readCarrierIdentity(compile_executable_path: ?[]const u8) [16]u8 {
+        var pbuf: bun.PathBuffer = undefined;
+        _ = &pbuf;
+        var path: [:0]const u8 = "";
+        _ = &path;
+        if (compile_executable_path) |custom| {
+            _ = &custom;
+            if (((custom.len > 0) and (custom.len < pbuf.len))) {
+                _ = @memcpy(pbuf[0..custom.len], custom);
+                pbuf[cp_cast_int(usize, custom.len)] = 0;
+                path = pbuf[0..custom.len :0];
+            }
+        }
+        if ((path.len == 0)) {
+            path = (blk_catch_20: { break :blk_catch_20 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
+            break :blk_catch_20 Global.exit(1); }); });
+        }
+        var ic = IdentityCtx{  };
+        _ = &ic;
+        const ok = (blk_catch_21: { break :blk_catch_21 ((exe_file.withExecutableImage(path, (blk_u_19: {
+        break :blk_u_19 @ptrCast((&ic));
+
+}), readIdentityCb)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable identity from \"{s}\": {s}", .{ path, @errorName(e) });
+        break :blk_catch_21 Global.exit(1); }); });
+        if ((!ok)) {
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> missing/zero build-id in \"{s}\" ({s})", .{ path, ic.err_name });
+            _ = Global.exit(1);
+        }
+        return ic.id;
 }
 
 extern "c" fn Bun__AOT__describeWhereThisThreadStopped(buffer: [*]u8, capacity: usize) callconv(.c) usize;

@@ -201,6 +201,21 @@ pub fn formatSignalNotice(buf: []u8, signal_num: c_int, code: c_int, address: us
     return std.fmt.bufPrint(buf, "Signal {d} was sent by process {d}.\n", .{ signal_num, sender }) catch "";
 }
 
+@callconv(.c)
+export fn bunCrashHandleSignal(signal_num: c_int, info: (*const std.posix.siginfo_t!)?, _ctx: *!?): noreturn {
+    let buf: [128]u8 = std.mem.zeroes([128]u8);
+    let code: c_int = 0;
+    let sender: c_int = 0;
+    if (si := info) {
+        code = si.code;
+        if (builtin.os.tag == .linux) {
+            sender = si.fields.common.first.piduid.pid;
+        }
+    }
+    writeStderrAll(formatSignalNotice(&buf, signal_num, code, 0, sender));
+    raiseDefaultAction(signal_num);
+}
+
 fn reportWhatTheSanitizerLeaves() {
     // Under ASan builds, install SIGABRT/SIGILL/SIGTRAP SA_SIGINFO crash handlers
     // when the current handler is SIG_DFL so sanitizer-unhandled signals still report
@@ -217,7 +232,11 @@ fn reportWhatTheSanitizerLeaves() {
         if (sig_mod.sigAction(sig_num, null, &current) != 0 || current.handler() != sig_dfl) {
             continue;
         }
-        // Only record eligibility here; ASan builds wire __sanitizer_set_death_callback at link time.
+        let action = std.mem.zeroes(std.posix.Sigaction);
+        action.handler = .{ sigaction: &bunCrashHandleSignal };
+        action.mask = std.posix.sigemptyset();
+        action.flags = std.posix.SA.SIGINFO | std.posix.SA.RESTART;
+        std.posix.sigaction(@intCast(sig_num), &action, null);
     }
 }
 

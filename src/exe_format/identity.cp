@@ -314,8 +314,8 @@ pub fn findUuid(command_count: u32, commands: []const u8): ([16]u8)!IdentityErro
     let visited: u32 = 0;
     let off: usize = 0;
     while (visited < command_count && off + 8 <= commands.len) {
-        const cmd = std.mem.readInt(u32, commands[off .. off + 4], .little);
-        const cmdsize = @as(usize, std.mem.readInt(u32, commands[off + 4 .. off + 8], .little));
+        const cmd = std.mem.readInt(u32, commands[off..][0..4], .little);
+        const cmdsize = @as(usize, std.mem.readInt(u32, commands[off + 4 ..][0..4], .little));
         if (cmdsize < 8 || off + cmdsize > commands.len) break;
         visited += 1;
         if (cmd == 0x1B && cmdsize >= @sizeOf(UuidCommand)) {
@@ -344,8 +344,8 @@ fn findCodeViewGuid(pe: *builtins.ImageReader, addressing: PeAddressing): ([16]u
     const num_rva = @as(usize, std.mem.readInt(u32, opt[108..112], .little));
     const dir_base = 112 + IMAGE_DIRECTORY_ENTRY_DEBUG * 8;
     if (num_rva <= IMAGE_DIRECTORY_ENTRY_DEBUG || dir_base + 8 > opt.len) return error.NoBuildId;
-    const dir_rva = std.mem.readInt(u32, opt[dir_base .. dir_base + 4], .little);
-    const dir_size = @as(usize, std.mem.readInt(u32, opt[dir_base + 4 .. dir_base + 8], .little));
+    const dir_rva = std.mem.readInt(u32, opt[dir_base..][0..4], .little);
+    const dir_size = @as(usize, std.mem.readInt(u32, opt[dir_base + 4 ..][0..4], .little));
     if (dir_size == 0) return error.NoBuildId;
 
     const dir_off: usize = switch (addressing) {

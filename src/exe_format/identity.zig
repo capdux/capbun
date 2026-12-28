@@ -499,8 +499,8 @@ pub fn findUuid(command_count: u32, commands: []const u8) IdentityError![16]u8 {
         var off: usize = 0;
         _ = &off;
         while (((visited < command_count) and ((off + 8) <= commands.len))) {
-            const cmd = std.mem.readInt(u32, commands[off..(off + 4)], .little);
-            const cmdsize = (if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, commands[(off + 4)..(off + 8)], .little))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.mem.readInt(u32, commands[(off + 4)..(off + 8)], .little))) else if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, commands[(off + 4)..(off + 8)], .little))) == .pointer and @typeInfo(@TypeOf(std.mem.readInt(u32, commands[(off + 4)..(off + 8)], .little))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(std.mem.readInt(u32, commands[(off + 4)..(off + 8)], .little))) else cp_cast_int(usize, std.mem.readInt(u32, commands[(off + 4)..(off + 8)], .little)));
+            const cmd = std.mem.readInt(u32, commands[off..][0..4], .little);
+            const cmdsize = (if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, commands[(off + 4)..][0..4], .little))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.mem.readInt(u32, commands[(off + 4)..][0..4], .little))) else if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, commands[(off + 4)..][0..4], .little))) == .pointer and @typeInfo(@TypeOf(std.mem.readInt(u32, commands[(off + 4)..][0..4], .little))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(std.mem.readInt(u32, commands[(off + 4)..][0..4], .little))) else cp_cast_int(usize, std.mem.readInt(u32, commands[(off + 4)..][0..4], .little)));
             if (((cmdsize < 8) or ((off + cmdsize) > commands.len))) {
                 break;
             }
@@ -544,8 +544,8 @@ pub fn findCodeViewGuid(pe: *builtins.ImageReader, addressing: PeAddressing) Ide
         if (((num_rva <= IMAGE_DIRECTORY_ENTRY_DEBUG) or ((dir_base + 8) > opt.len))) {
             return error.NoBuildId;
         }
-        const dir_rva = std.mem.readInt(u32, opt[dir_base..(dir_base + 4)], .little);
-        const dir_size = (if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, opt[(dir_base + 4)..(dir_base + 8)], .little))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.mem.readInt(u32, opt[(dir_base + 4)..(dir_base + 8)], .little))) else if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, opt[(dir_base + 4)..(dir_base + 8)], .little))) == .pointer and @typeInfo(@TypeOf(std.mem.readInt(u32, opt[(dir_base + 4)..(dir_base + 8)], .little))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(std.mem.readInt(u32, opt[(dir_base + 4)..(dir_base + 8)], .little))) else cp_cast_int(usize, std.mem.readInt(u32, opt[(dir_base + 4)..(dir_base + 8)], .little)));
+        const dir_rva = std.mem.readInt(u32, opt[dir_base..][0..4], .little);
+        const dir_size = (if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, opt[(dir_base + 4)..][0..4], .little))) == .@"enum") cp_cast_int(usize, @intFromEnum(std.mem.readInt(u32, opt[(dir_base + 4)..][0..4], .little))) else if (comptime @typeInfo(@TypeOf(std.mem.readInt(u32, opt[(dir_base + 4)..][0..4], .little))) == .pointer and @typeInfo(@TypeOf(std.mem.readInt(u32, opt[(dir_base + 4)..][0..4], .little))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(std.mem.readInt(u32, opt[(dir_base + 4)..][0..4], .little))) else cp_cast_int(usize, std.mem.readInt(u32, opt[(dir_base + 4)..][0..4], .little)));
         if ((dir_size == 0)) {
             return error.NoBuildId;
         }

@@ -265,6 +265,25 @@ pub fn formatSignalNotice(buf: []u8, signal_num: c_int, code: c_int, address: us
         return (blk_catch_5: { break :blk_catch_5 ((std.fmt.bufPrint(buf, "Signal {d} was sent by process {d}.\n", .{ signal_num, sender })) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 ""; }); });
 }
 
+pub export fn bunCrashHandleSignal(signal_num: c_int, info: ?*const std.posix.siginfo_t, _ctx: ?*anyopaque) callconv(.c) noreturn {
+    _ = _ctx;
+        var buf: [128]u8 = std.mem.zeroes([128]u8);
+        _ = &buf;
+        var code: c_int = 0;
+        _ = &code;
+        var sender: c_int = 0;
+        _ = &sender;
+        if (info) |si| {
+            _ = &si;
+            code = si.code;
+            if ((builtin.os.tag == .linux)) {
+                sender = si.fields.common.first.piduid.pid;
+            }
+        }
+        _ = writeStderrAll(formatSignalNotice((&buf), signal_num, code, 0, sender));
+        _ = raiseDefaultAction(signal_num);
+}
+
 pub fn reportWhatTheSanitizerLeaves() void {
         if ((builtin.os.tag == .windows)) {
             return;
@@ -278,6 +297,12 @@ pub fn reportWhatTheSanitizerLeaves() void {
             if (((sig_mod.sigAction(sig_num, null, (&current)) != 0) or (current.handler() != sig_dfl))) {
                 continue;
             }
+            var action = std.mem.zeroes(std.posix.Sigaction);
+            _ = &action;
+            action.handler = .{ .sigaction = (&bunCrashHandleSignal) };
+            action.mask = std.posix.sigemptyset();
+            action.flags = (std.posix.SA.SIGINFO | std.posix.SA.RESTART);
+            _ = std.posix.sigaction(@intCast(sig_num), (&action), null);
         }
 }
 
