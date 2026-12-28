@@ -2450,12 +2450,6 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 let amount_read: usize = 0;
                 _.state.pending_response = picohttp.Response{};
 
-                if (to_read.len < 16) {
-                    log("handleShortRead", .{});
-                    _.handleShortRead(is_ssl, unconsumed_incoming, socket, needs_move);
-                    return;
-                }
-
                 const response = picohttp.Response.parseParts(
                     to_read,
                     &shared_response_headers_buf,

@@ -234,6 +234,9 @@ pub fn drain(self: *ByteBlobLoader) ByteList {
         var byte_list = ByteList.fromBorrowedSliceDangerous(temporary);
         _ = &byte_list;
         const cloned = handleOom(byte_list.clone(default_allocator));
+        if ((cloned.len > 0)) {
+            self.pulled = true;
+        }
         self.offset = (self.offset + (if (comptime @typeInfo(Blob.SizeType) == .@"enum" and (@typeInfo(@TypeOf(cloned.len)) == .int or @typeInfo(@TypeOf(cloned.len)) == .comptime_int)) @as(Blob.SizeType, @enumFromInt(cloned.len)) else @as(Blob.SizeType, cloned.len)));
         self.remain = (self.remain - (if (comptime @typeInfo(Blob.SizeType) == .@"enum" and (@typeInfo(@TypeOf(cloned.len)) == .int or @typeInfo(@TypeOf(cloned.len)) == .comptime_int)) @as(Blob.SizeType, @enumFromInt(cloned.len)) else @as(Blob.SizeType, cloned.len)));
         return cloned;

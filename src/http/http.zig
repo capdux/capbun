@@ -1758,11 +1758,6 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
             var amount_read: usize = 0;
             _ = &amount_read;
             self.state.pending_response = picohttp.Response{  };
-            if ((to_read.len < 16)) {
-                _ = log("handleShortRead", .{});
-                _ = self.handleShortRead(is_ssl, unconsumed_incoming, socket, needs_move);
-                return;
-            }
             const response = (blk_catch_15: { break :blk_catch_15 ((picohttp.Response.parseParts(to_read, (&shared_response_headers_buf), (&amount_read))) catch |e| { _ = &e; if ((e == error.ShortRead)) {
                 const MAX_RESPONSE_HEADER_BUFFER: usize = (1024 * 1024);
                 if ((to_read.len > MAX_RESPONSE_HEADER_BUFFER)) {

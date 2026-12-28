@@ -2499,6 +2499,9 @@ function internalConnect(self, options, address, port, addressType, localAddress
 
   $debug("connect: attempting to connect to %s:%d (addressType: %d)", address, port, addressType);
   self.emit("connectionAttempt", address, port, addressType);
+  if (!self.connecting || self.destroyed || self._aborted || !self._handle) {
+    return;
+  }
 
   if (addressType === 6 || addressType === 4) {
     if (self.blockList?.check(address, `ipv${addressType}`)) {
@@ -2637,6 +2640,9 @@ function internalConnectMultiple(context, canceled?) {
 
   $debug("connect/multiple: attempting to connect to %s:%d (addressType: %d)", address, port, addressType);
   self.emit("connectionAttempt", address, port, addressType);
+  if (!self.connecting || self.destroyed || self._aborted || !self._handle) {
+    return;
+  }
 
   // const req = new TCPConnectWrap();
   const req = {};

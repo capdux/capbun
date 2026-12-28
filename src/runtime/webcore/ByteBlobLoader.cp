@@ -188,6 +188,7 @@ struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
 
         let byte_list = ByteList.fromBorrowedSliceDangerous(temporary);
         const cloned = handleOom(byte_list.clone(default_allocator));
+        if (cloned.len > 0) _.pulled = true;
         _.offset += @as(Blob.SizeType, cloned.len);
         _.remain -= @as(Blob.SizeType, cloned.len);
 
