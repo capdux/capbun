@@ -505,6 +505,64 @@ pub fn LowerDecorators(
             return Expr.joinWithComma(res, useRef(p, rhs_tmp, l), p.allocator);
         }
 
+        /// Keep an extracted private method/getter/setter in the class body as a
+        /// temporary public method so `super` retains its [[HomeObject]], then
+        /// capture and delete it in a static block.
+        static fn capturePrivateMethodWithSuper(
+            p: *P,
+            prop: *const Property,
+            is_static: bool,
+            nk: u8,
+            priv_name_no_hash: []const u8,
+            loc: logger.Loc,
+            prefix_stmts: *ListManaged(Stmt),
+            new_properties: *ListManaged(Property),
+            static_private_add_blocks: *ListManaged(Property),
+        ): Expr {
+            const prefix: []const u8 = if (nk == 2) "@get #" else if (nk == 3) "@set #" else "@#";
+            const tmp_key = std.fmt.allocPrint(p.allocator, "{s}{s}", .{ prefix, priv_name_no_hash }) catch unreachable;
+            const tmp_ref = newSym(p, .other, std.fmt.allocPrint(p.allocator, "_{s}_src", .{priv_name_no_hash}) catch unreachable);
+            prefix_stmts.append(varDecl(p, tmp_ref, null, loc)) catch unreachable;
+
+            let pub_prop = prop.*;
+            pub_prop.ts_decorators = {};
+            pub_prop.key = p.newExpr(E.String{ data: tmp_key }, loc);
+            pub_prop.kind = .normal;
+            pub_prop.flags.insert(.is_method);
+            new_properties.append(pub_prop) catch unreachable;
+
+            const holder_1 = if (is_static)
+                p.newExpr(E.This{}, loc)
+            else
+                p.newExpr(E.Dot{ target: p.newExpr(E.This{}, loc), name: "prototype", name_loc: loc }, loc);
+            const member_1 = p.newExpr(E.Index{
+                target: holder_1,
+                index: p.newExpr(E.String{ data: tmp_key }, loc),
+            }, loc);
+
+            const holder_2 = if (is_static)
+                p.newExpr(E.This{}, loc)
+            else
+                p.newExpr(E.Dot{ target: p.newExpr(E.This{}, loc), name: "prototype", name_loc: loc }, loc);
+            const member_2 = p.newExpr(E.Index{
+                target: holder_2,
+                index: p.newExpr(E.String{ data: tmp_key }, loc),
+            }, loc);
+
+            let block_stmts = bun.handleOom(p.allocator.alloc(Stmt, 2));
+            block_stmts[0] = p.s(S.SExpr{ value: assignTo(p, tmp_ref, member_1, loc) }, loc);
+            block_stmts[1] = p.s(S.SExpr{ value: p.newExpr(E.Unary{ op: .un_delete, value: member_2 }, loc) }, loc);
+            const sb = p.allocator.create(G.ClassStaticBlock) catch unreachable;
+            sb.* = { loc: loc, stmts: bun.BabyList(Stmt).fromOwnedSlice(block_stmts) };
+            static_private_add_blocks.append({
+                kind: .class_static_block,
+                flags: Flags.Property.init({ is_static: true }),
+                class_static_block: sb,
+            }) catch unreachable;
+
+            return useRef(p, tmp_ref, loc);
+        }
+
         static fn rewritePrivateAccessesInExpr(p: *P, expr: *Expr, map: *const PrivateLoweredMap) {
             switch (expr.data) {
                 .e_index => |e| {
@@ -1054,9 +1112,12 @@ pub fn LowerDecorators(
                                 prefix_stmts.append(varDecl(p, fn_ref, null, loc)) catch unreachable;
                             }
 
-                            // Assign function: _fn = function() { ... }
+                            const method_expr = if (prop.value != null)
+                                capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), nk, npriv_orig[1..], loc, &prefix_stmts, &new_properties, &static_private_add_blocks)
+                            else
+                                p.newExpr(E.Undefined{}, loc);
                             prefix_stmts.append(p.s(S.SExpr{
-                                value: assignTo(p, fn_ref, (prop.value ?? p.newExpr(E.Undefined{}, loc)), loc),
+                                value: assignTo(p, fn_ref, method_expr, loc),
                             }, loc)) catch unreachable;
 
                             // __privateAdd (once per name)
@@ -1283,7 +1344,10 @@ pub fn LowerDecorators(
                     dec_args[4] = useRef(p, private_storage_ref.?, loc);
                     if (dec_arg_count == 6) {
                         if (k >= 1 && k <= 3) {
-                            dec_args[5] = (prop.value ?? p.newExpr(E.Undefined{}, loc));
+                            dec_args[5] = if (prop.value != null)
+                                capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), k, p.symbols.items[key_expr.data.e_private_identifier.ref.innerIndex()].original_name[1..], loc, &prefix_stmts, &new_properties, &static_private_add_blocks)
+                            else
+                                p.newExpr(E.Undefined{}, loc);
                         } else if (k == 4) {
                             dec_args[5] = useRef(p, private_storage_ref.?, loc);
                         } else {
