@@ -4759,3 +4759,4 @@
 - **W408**: `src/cli/{build_command,cli}.{cp,zig}`, `src/crash_handler/stopped_builds.{cp,zig}`, `src/standalone_graph/compiled_program.{cp,zig}`, `test/stats.db`.
 - **W409**: `src/cli/build_command.{cp,zig}`, `src/crash_handler/stopped_builds.{cp,zig}`, `src/exe_format/identity.{cp,zig}`, `test/stats.db`.
 - **W410–411**: `src/jsc/bindings/BunProcess.{h,cpp}`, `src/js/node/events.ts`, `src/aot/embed.{cp,zig}`, `test/stats.db`.
+- **W412**: `src/exe_format/identity.{cp,zig}`, `src/cli/build_command.{cp,zig}`, `test/stats.db`.

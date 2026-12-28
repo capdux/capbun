@@ -156,8 +156,14 @@ pub struct BuildCommand {
             if (ctx.bundler_options.aot_huge_heap) {
                 opts.target.reference_width = .Wide;
             }
-            const carrier_id = readCarrierIdentity(ctx.bundler_options.compile_executable_path);
-            opts.executable_identity = carrier_id;
+            const carrier = readCarrierIdentity(ctx.bundler_options.compile_executable_path);
+            opts.executable_identity = carrier.id;
+            if (form := carrier.image_form) {
+                opts.target.image_form = switch (form) {
+                    .Absolute => .Absolute,
+                    .PositionIndependent => .PositionIndependent,
+                };
+            }
             if (ctx.bundler_options.aot_symbols) {
                 opts.reports |= aot_engine.REPORT_SYMBOLS;
             }
@@ -252,7 +258,7 @@ pub struct BuildCommand {
             if (pipeline_env := bun.getenvZ("BUN_AOT_PIPELINE")) {
                 use_4stage = pipeline_env.len > 0 && !std.mem.eql(u8, pipeline_env, "0");
             }
-            let program = emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier_id) catch {
+            let program = emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id) catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", {});
                 Global.exit(1);
                 return;
@@ -1200,8 +1206,14 @@ fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8
     return aot_compile.emitProgramFromEntry(allocator, entry_path);
 }
 
+struct CarrierInfo {
+    id: [16]u8,
+    image_form: aot_engine.TargetImageForm?,
+}
+
 struct IdentityCtx {
     id: [16]u8 = std.mem.zeroes([16]u8),
+    image_form: aot_engine.TargetImageForm? = null,
     err_name: []const u8 = "",
 }
 
@@ -1212,10 +1224,17 @@ fn readIdentityCb(ctx_ptr: *!?, reader: *exe_file.ImageReader): bool {
         return false;
     };
     unsafe { c.id = id; }
+    if (desc := exe_identity.readRuntimeDescription(reader) catch null) {
+        let d = desc;
+        defer d.~init();
+        if (tag := d.imageFormTag()) {
+            unsafe { c.image_form = if (tag == 0) .Absolute else .PositionIndependent; }
+        }
+    }
     return true;
 }
 
-fn readCarrierIdentity(compile_executable_path: ([]const u8)?): [16]u8 {
+fn readCarrierIdentity(compile_executable_path: ([]const u8)?): CarrierInfo {
     let pbuf: bun.PathBuffer = undefined;
     let path: [:0]const u8 = "";
     if (custom := compile_executable_path) {
@@ -1228,19 +1247,22 @@ fn readCarrierIdentity(compile_executable_path: ([]const u8)?): [16]u8 {
     if (path.len == 0) {
         path = bun.selfExePath() catch e => {
             Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{@errorName(e)});
+            Output.flush();
             Global.exit(1);
         };
     }
     let ic = IdentityCtx{};
     const ok = exe_file.withExecutableImage(path, unsafe { @ptrCast(&ic) }, readIdentityCb) catch e => {
         Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable identity from \"{s}\": {s}", .{ path, @errorName(e) });
+        Output.flush();
         Global.exit(1);
     };
     if (!ok) {
         Output.prettyErrorln("<r><red>error<r><d>:<r> missing/zero build-id in \"{s}\" ({s})", .{ path, ic.err_name });
+        Output.flush();
         Global.exit(1);
     }
-    return ic.id;
+    return CarrierInfo{ id: ic.id, image_form: ic.image_form };
 }
 
 import exe_identity from "../exe_format/identity.cp";

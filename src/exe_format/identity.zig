@@ -167,6 +167,15 @@ pub fn fromBytes(raw: builtins.ImageBytes) RuntimeDescription {
             return RuntimeDescription{ .section_bytes = (blk_mv_0: { __raw_moved = true; break :blk_mv_0 (blk: { __raw_moved = true; break :blk raw; }); }) };
     }
 
+pub fn imageFormTag(self: RuntimeDescription) ?u8 {
+            const eng = ((self.record(ENGINE)) orelse { return null; });
+            if ((eng.len <= 26)) {
+                return null;
+            }
+            const tag = eng[26];
+            return (if (((tag == 0) or (tag == 1))) tag else null);
+    }
+
 pub fn record(self: *const RuntimeDescription, kind: [8]u8) ?[]const u8 {
             var rest = self.section_bytes.slice();
             _ = &rest;
@@ -314,6 +323,20 @@ pub fn findFileIdentity(file: *builtins.ImageReader) IdentityError![16]u8 {
         return checkIdentity(id);
 }
 
+pub fn readRuntimeDescription(file: *builtins.ImageReader) IdentityError!RuntimeDescription {
+        var img = section.SectionImage{ .len = file.len, .ctx = file.ctx, .read_fn = file.read_fn };
+        _ = &img;
+        const loc = (blk_catch_1: { break :blk_catch_1 ((section.findKnownSection((&img), .RuntimeDescription)) catch |__ce_1| { _ = &__ce_1; return error.Malformed; }); });
+        if ((loc.size > MAX_DESCRIPTION_BYTES)) {
+            return error.Malformed;
+        }
+        const off = try toUsize(loc.file_offset);
+        const sz = try toUsize(loc.size);
+        var raw = (blk_catch_2: { break :blk_catch_2 ((file.readBytes(off, sz)) catch |__ce_2| { _ = &__ce_2; return error.Malformed; }); });
+        _ = &raw;
+        return RuntimeDescription.fromBytes(raw);
+}
+
 pub fn checkIdentity(id: [16]u8) IdentityError![16]u8 {
         var all_zero = true;
         _ = &all_zero;
@@ -341,7 +364,7 @@ pub fn readHeaders(file: *builtins.ImageReader, offset: usize, size: usize) Iden
         if ((size > MAX_HEADER_BYTES)) {
             return error.Malformed;
         }
-        return (blk_catch_1: { break :blk_catch_1 ((file.readBytes(offset, size)) catch |__ce_1| { _ = &__ce_1; return error.Malformed; }); });
+        return (blk_catch_3: { break :blk_catch_3 ((file.readBytes(offset, size)) catch |__ce_3| { _ = &__ce_3; return error.Malformed; }); });
 }
 
 pub fn readPod(comptime T: type, bytes: []const u8) T {
@@ -440,24 +463,24 @@ pub fn findElfFileIdentity(file: *builtins.ImageReader) IdentityError![16]u8 {
 }
 
 pub fn findRestOfGnuBuildId(file: *builtins.ImageReader) ?ByteRange {
-        var magic = (blk_catch_2: { break :blk_catch_2 ((file.readBytes(0, 4)) catch |__ce_2| { _ = &__ce_2; return null; }); });
+        var magic = (blk_catch_4: { break :blk_catch_4 ((file.readBytes(0, 4)) catch |__ce_4| { _ = &__ce_4; return null; }); });
         _ = &magic;
         if ((detectFormat(magic.slice()) != .elf)) {
             return null;
         }
-        var ehdr_buf = (blk_catch_3: { break :blk_catch_3 ((readHeaders(file, 0, 64)) catch |__ce_3| { _ = &__ce_3; return null; }); });
+        var ehdr_buf = (blk_catch_5: { break :blk_catch_5 ((readHeaders(file, 0, 64)) catch |__ce_5| { _ = &__ce_5; return null; }); });
         _ = &ehdr_buf;
         const eh = ehdr_buf.slice();
         if (((eh[4] != 2) or (eh[5] != 1))) {
             return null;
         }
-        const e_phoff = (blk_catch_4: { break :blk_catch_4 ((toUsize(std.mem.readInt(u64, eh[32..40], .little))) catch |__ce_4| { _ = &__ce_4; return null; }); });
+        const e_phoff = (blk_catch_6: { break :blk_catch_6 ((toUsize(std.mem.readInt(u64, eh[32..40], .little))) catch |__ce_6| { _ = &__ce_6; return null; }); });
         const e_phentsize = std.mem.readInt(u16, eh[54..56], .little);
         const e_phnum = std.mem.readInt(u16, eh[56..58], .little);
         if (((e_phnum > 0) and (e_phentsize != 56))) {
             return null;
         }
-        var table = (blk_catch_5: { break :blk_catch_5 ((readHeaders(file, e_phoff, ((if (comptime @typeInfo(@TypeOf(e_phnum)) == .@"enum") cp_cast_int(usize, @intFromEnum(e_phnum)) else if (comptime @typeInfo(@TypeOf(e_phnum)) == .pointer and @typeInfo(@TypeOf(e_phnum)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(e_phnum)) else cp_cast_int(usize, e_phnum)) * 56))) catch |__ce_5| { _ = &__ce_5; return null; }); });
+        var table = (blk_catch_7: { break :blk_catch_7 ((readHeaders(file, e_phoff, ((if (comptime @typeInfo(@TypeOf(e_phnum)) == .@"enum") cp_cast_int(usize, @intFromEnum(e_phnum)) else if (comptime @typeInfo(@TypeOf(e_phnum)) == .pointer and @typeInfo(@TypeOf(e_phnum)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(e_phnum)) else cp_cast_int(usize, e_phnum)) * 56))) catch |__ce_7| { _ = &__ce_7; return null; }); });
         _ = &table;
         const ts = table.slice();
         var i: usize = 0;
@@ -467,10 +490,10 @@ pub fn findRestOfGnuBuildId(file: *builtins.ImageReader) ?ByteRange {
             if ((std.mem.readInt(u32, seg[0..4], .little) != 4)) {
                 continue;
             }
-            const p_offset = (blk_catch_6: { break :blk_catch_6 ((toUsize(std.mem.readInt(u64, seg[8..16], .little))) catch |__ce_6| { _ = &__ce_6; return null; }); });
-            const p_filesz = (blk_catch_7: { break :blk_catch_7 ((toUsize(std.mem.readInt(u64, seg[32..40], .little))) catch |__ce_7| { _ = &__ce_7; return null; }); });
+            const p_offset = (blk_catch_8: { break :blk_catch_8 ((toUsize(std.mem.readInt(u64, seg[8..16], .little))) catch |__ce_8| { _ = &__ce_8; return null; }); });
+            const p_filesz = (blk_catch_9: { break :blk_catch_9 ((toUsize(std.mem.readInt(u64, seg[32..40], .little))) catch |__ce_9| { _ = &__ce_9; return null; }); });
             const p_align = std.mem.readInt(u64, seg[48..56], .little);
-            var notes = (blk_catch_8: { break :blk_catch_8 ((readHeaders(file, p_offset, p_filesz)) catch |__ce_8| { _ = &__ce_8; return null; }); });
+            var notes = (blk_catch_10: { break :blk_catch_10 ((readHeaders(file, p_offset, p_filesz)) catch |__ce_10| { _ = &__ce_10; return null; }); });
             _ = &notes;
             if (findNoteDescriptor(notes.slice(), noteAlignment(p_align), GNU_NOTE_NAME[0..4], NT_GNU_BUILD_ID)) |desc| {
                 _ = &desc;

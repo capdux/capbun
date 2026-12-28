@@ -87,6 +87,16 @@ pub fn findFileIdentity(file: *builtins.ImageReader): ([16]u8)!IdentityError {
     return checkIdentity(id);
 }
 
+pub fn readRuntimeDescription(file: *builtins.ImageReader): RuntimeDescription!IdentityError {
+    let img = section.SectionImage{ len: file.len, ctx: file.ctx, read_fn: file.read_fn };
+    const loc = section.findKnownSection(&img, .RuntimeDescription) catch return error.Malformed;
+    if (loc.size > MAX_DESCRIPTION_BYTES) return error.Malformed;
+    const off = toUsize(loc.file_offset)?;
+    const sz = toUsize(loc.size)?;
+    let raw = file.readBytes(off, sz) catch return error.Malformed;
+    return RuntimeDescription.fromBytes(move raw);
+}
+
 /// Owned runtime description section bytes with deterministic RAII cleanup.
 pub struct RuntimeDescription {
     section_bytes: builtins.ImageBytes,
@@ -98,6 +108,13 @@ pub struct RuntimeDescription {
 
     static fn fromBytes(move raw: builtins.ImageBytes): RuntimeDescription {
         return RuntimeDescription{ section_bytes: move raw };
+    }
+
+    fn imageFormTag(): u8? {
+        const eng = _.record(ENGINE) ?? return null;
+        if (eng.len <= 26) return null;
+        const tag = eng[26];
+        return if (tag == 0 || tag == 1) tag else null;
     }
 
     fn record(kind: [8]u8): ([]const u8)? {
