@@ -412,6 +412,99 @@ pub fn LowerDecorators(
             };
         }
 
+        static fn hasPrivateDestructuringTarget(target: Expr, map: *const PrivateLoweredMap): bool {
+            switch (target.data) {
+                .e_index => return matchPrivateInfo(target, map) != null,
+                .e_spread => |e| return hasPrivateDestructuringTarget(e.value, map),
+                .e_binary => |e| {
+                    return e.op == .bin_assign && hasPrivateDestructuringTarget(e.left, map);
+                },
+                .e_array => |e| {
+                    for (item of e.items.slice()) {
+                        if (hasPrivateDestructuringTarget(item, map)) return true;
+                    }
+                    return false;
+                },
+                .e_object => |e| {
+                    for (prop of e.properties.slice()) {
+                        if (val := prop.value) {
+                            if (hasPrivateDestructuringTarget(val, map)) return true;
+                        }
+                    }
+                    return false;
+                },
+                else => return false,
+            }
+        }
+
+        static fn rewritePrivateDestructuringTarget(
+            p: *P,
+            target: *Expr,
+            writes: *ListManaged(Expr),
+            map: *const PrivateLoweredMap,
+        ) {
+            if (info := matchPrivateInfo(target.*, map)) {
+                const l = target.loc;
+                rewritePrivateAccessesInExpr(p, &target.data.e_index.target, map);
+                const tmp = newSym(p, .other, "_t");
+                writes.append(privateSetExpr(p, target.data.e_index.target, info, useRef(p, tmp, l), l)) catch unreachable;
+                target.* = useRef(p, tmp, l);
+                return;
+            }
+            switch (target.data) {
+                .e_spread => |e| rewritePrivateDestructuringTarget(p, &e.value, writes, map),
+                .e_binary => |e| {
+                    if (e.op == .bin_assign) {
+                        rewritePrivateDestructuringTarget(p, &e.left, writes, map);
+                        rewritePrivateAccessesInExpr(p, &e.right, map);
+                        return;
+                    }
+                    rewritePrivateAccessesInExpr(p, target, map);
+                },
+                .e_array => |e| {
+                    for (idx of 0..e.items.len) {
+                        rewritePrivateDestructuringTarget(p, &e.items.slice()[idx], writes, map);
+                    }
+                },
+                .e_object => |e| {
+                    for (*prop of e.properties.slice()) {
+                        if (prop.flags.contains(.is_computed) && prop.key != null) {
+                            rewritePrivateAccessesInExpr(p, &prop.key.?, map);
+                        }
+                        if (prop.value != null) {
+                            rewritePrivateDestructuringTarget(p, &prop.value.?, writes, map);
+                        }
+                        if (prop.initializer != null) {
+                            rewritePrivateAccessesInExpr(p, &prop.initializer.?, map);
+                        }
+                    }
+                },
+                else => rewritePrivateAccessesInExpr(p, target, map),
+            }
+        }
+
+        static fn rewritePrivateDestructuringAssign(
+            p: *P,
+            lhs: Expr,
+            rhs: Expr,
+            map: *const PrivateLoweredMap,
+            l: logger.Loc,
+        ): Expr {
+            let writes = ListManaged(Expr).init(p.allocator);
+            let lhs_copy = lhs;
+            rewritePrivateDestructuringTarget(p, &lhs_copy, &writes, map);
+            const rhs_tmp = newSym(p, .other, "_r");
+            let res = Expr.joinWithComma(
+                assignTo(p, rhs_tmp, rhs, l),
+                Expr.assign(lhs_copy, useRef(p, rhs_tmp, l)),
+                p.allocator,
+            );
+            for (w of writes.items) {
+                res = Expr.joinWithComma(res, w, p.allocator);
+            }
+            return Expr.joinWithComma(res, useRef(p, rhs_tmp, l), p.allocator);
+        }
+
         static fn rewritePrivateAccessesInExpr(p: *P, expr: *Expr, map: *const PrivateLoweredMap) {
             switch (expr.data) {
                 .e_index => |e| {
@@ -431,6 +524,13 @@ pub fn LowerDecorators(
                             rewritePrivateAccessesInExpr(p, &e.right, map);
                             expr.* = privateSetExpr(p, e.left.data.e_index.target, info, e.right, expr.loc);
                             return;
+                        }
+                        if (e.left.data == .e_array || e.left.data == .e_object) {
+                            if (hasPrivateDestructuringTarget(e.left, map)) {
+                                rewritePrivateAccessesInExpr(p, &e.right, map);
+                                expr.* = rewritePrivateDestructuringAssign(p, e.left, e.right, map, expr.loc);
+                                return;
+                            }
                         }
                     }
                     if (bin_op := compoundAssignOp(e.op)) {
