@@ -3653,3 +3653,6 @@
 - `src/jsc/bindings/bindings.cpp`：
   - `WebCore__FetchHeaders__toJS`（2027 行）改用 `defaultGlobalObject(lexicalGlobalObject)` 防御越界强转；
   - `JSSetType`（1132 行）跨 realm 判等放行默认 `jsSetPrototype()` → **`vm/Script > runInContext()/runInNewContext() > can return a complex value` 4/4 全过、`renders a bad displayErrors holding a Response/Request/Response.json` 3/3 全过（`14 pass, 0 fail`）**。
+
+### Wave 301（2026-12-28）：`vm.test.ts` `treats an undefined codeGeneration member as absent` `PASS`
+- `src/jsc/bindings/NodeVM.cpp`（704, 717 行）：`allowStringsValue`/`allowWasmValue` 校验增加 `!isUndefined()` 守卫 → **`the options argument > treats an undefined codeGeneration member as absent, like Node` `PASS (56.41ms)`**。
