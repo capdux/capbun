@@ -187,6 +187,8 @@ const debug_flags = CLI.debug_flags;
 const printRevisionAndExit = CLI.printRevisionAndExit;
 const printVersionAndExit = CLI.printVersionAndExit;
 
+extern "c" fn Bun__StartupOpts__disallowCodeGenFromStrings(lvl: u8) callconv(.c) void;
+
 pub fn hasDotDotBackslash(s: []const u8) bool {
         var i: usize = 0;
         _ = &i;
@@ -996,6 +998,49 @@ else => 0,
             if (((has_cron_title != null) and ((ctx.runtime_options.cron_title.len == 0) or (ctx.runtime_options.cron_period.len == 0)))) {
                 _ = Output.errGeneric("--cron-title and --cron-period must not be empty", .{});
                 _ = Global.exit(1);
+            }
+            var codegen_strict = false;
+            _ = &codegen_strict;
+            for (cp_iter_slice(bun.argv)) |argv_w| {
+                _ = &argv_w;
+                const ws: []const u8 = argv_w;
+                if (strings.eqlComptime(ws, "--disallow-code-generation-from-strings=strict")) {
+                    {
+                        _ = Bun__StartupOpts__disallowCodeGenFromStrings(2);
+                    }
+                    codegen_strict = true;
+                    break;
+                } else {
+                    if (strings.eqlComptime(ws, "--disallow-code-generation-from-strings")) {
+                        {
+                            _ = Bun__StartupOpts__disallowCodeGenFromStrings(1);
+                        }
+                    }
+                }
+            }
+            if (codegen_strict) {
+                if ((args.option("--inspect") != null)) {
+                    _ = Output.errGeneric("--inspect cannot be used with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", .{});
+                    _ = Global.exit(1);
+                } else {
+                    if ((args.option("--inspect-wait") != null)) {
+                        _ = Output.errGeneric("--inspect-wait cannot be used with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", .{});
+                        _ = Global.exit(1);
+                    } else {
+                        if ((args.option("--inspect-brk") != null)) {
+                            _ = Output.errGeneric("--inspect-brk cannot be used with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", .{});
+                            _ = Global.exit(1);
+                        } else {
+                            if ((bun.getenvZ("BUN_INSPECT") != null)) {
+                                _ = Output.errGeneric("BUN_INSPECT cannot be used with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", .{});
+                                _ = Global.exit(1);
+                            }
+                        }
+                    }
+                }
+                if ((bun.getenvZ("BUN_INSPECT_CONNECT_TO") != null)) {
+                    _ = Output.warn("BUN_INSPECT_CONNECT_TO is ignored with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", .{});
+                }
             }
             if (args.option("--inspect")) |inspect_flag| {
                 _ = &inspect_flag;
@@ -2006,12 +2051,12 @@ pub export fn Bun__Node__isWarningDisabled(name_ptr: [*]const u8, name_len: usiz
         if ((disabled_warnings.items.len == 0)) {
             return false;
         }
-        const name = (if ((name_len > 0)) (blk_u_6: {
-        break :blk_u_6 name_ptr[0..name_len];
+        const name = (if ((name_len > 0)) (blk_u_7: {
+        break :blk_u_7 name_ptr[0..name_len];
 
 }) else "");
-        const code = (if ((code_len > 0)) (blk_u_7: {
-        break :blk_u_7 code_ptr[0..code_len];
+        const code = (if ((code_len > 0)) (blk_u_8: {
+        break :blk_u_8 code_ptr[0..code_len];
 
 }) else "");
         for (disabled_warnings.items) |item| {

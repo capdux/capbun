@@ -1,3 +1,7 @@
+@c {
+    fn Bun__StartupOpts__disallowCodeGenFromStrings(lvl: u8);
+}
+
 @tls let tsconfig_override_buf: [4096]u8 = undefined;
 
 pub struct FreeGuard<T> {
@@ -1183,6 +1187,36 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (has_cron_title != null && (ctx.runtime_options.cron_title.len == 0 || ctx.runtime_options.cron_period.len == 0)) {
             Output.errGeneric("--cron-title and --cron-period must not be empty", {});
             Global.exit(1);
+        }
+
+        let codegen_strict = false;
+        for (argv_w of bun.argv) {
+            const ws: []const u8 = argv_w;
+            if (strings.eqlComptime(ws, "--disallow-code-generation-from-strings=strict")) {
+                unsafe { Bun__StartupOpts__disallowCodeGenFromStrings(2); }
+                codegen_strict = true;
+                break;
+            } else if (strings.eqlComptime(ws, "--disallow-code-generation-from-strings")) {
+                unsafe { Bun__StartupOpts__disallowCodeGenFromStrings(1); }
+            }
+        }
+        if (codegen_strict) {
+            if (args.option("--inspect") != null) {
+                Output.errGeneric("--inspect cannot be used with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", {});
+                Global.exit(1);
+            } else if (args.option("--inspect-wait") != null) {
+                Output.errGeneric("--inspect-wait cannot be used with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", {});
+                Global.exit(1);
+            } else if (args.option("--inspect-brk") != null) {
+                Output.errGeneric("--inspect-brk cannot be used with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", {});
+                Global.exit(1);
+            } else if (bun.getenvZ("BUN_INSPECT") != null) {
+                Output.errGeneric("BUN_INSPECT cannot be used with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", {});
+                Global.exit(1);
+            }
+            if (bun.getenvZ("BUN_INSPECT_CONNECT_TO") != null) {
+                Output.warn("BUN_INSPECT_CONNECT_TO is ignored with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", .{});
+            }
         }
 
         if (inspect_flag := args.option("--inspect")) {

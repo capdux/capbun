@@ -408,7 +408,7 @@ _ = unreachable;
             const stream_value = try body.toReadableStream(globalThis);
             break :brk ((try jsc.WebCore.ReadableStream.fromJS(stream_value, globalThis)) orelse { return globalThis.throwInvalidArguments("Failed to create ReadableStream", .{}); });
 };
-            if (stream.isDisturbed(globalThis)) {
+            if ((stream.isDisturbed(globalThis) or stream.isLocked(globalThis))) {
                 return globalThis.ERR(.BODY_ALREADY_USED, "ReadableStream has already been used", .{}).throw();
             }
             out_stdio.* = .{ .readable_stream = stream };
@@ -532,7 +532,7 @@ else => unreachable,
                 if (is_sync) {
                     return globalThis.throwInvalidArguments("'{s}' ReadableStream cannot be used in sync mode", .{ name });
                 }
-                if (stream.isDisturbed(globalThis)) {
+                if ((stream.isDisturbed(globalThis) or stream.isLocked(globalThis))) {
                     return globalThis.ERR(.INVALID_STATE, "'{s}' ReadableStream has already been used", .{ name }).throw();
                 }
                 out_stdio.* = .{ .readable_stream = stream };
