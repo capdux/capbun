@@ -702,7 +702,7 @@ private:
                     return nullptr;
                 }
             }
-            if (s->flags.allow_half_open && (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)) {
+            if ((s->flags.allow_half_open || httpContextData->flags.httpAllowHalfOpen) && (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)) {
                 httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_RECEIVED_FIN;
                 return s;
             }
@@ -718,7 +718,9 @@ private:
             && asyncSocket->getBufferedAmount() > 0;
         bool pendingFlushing = (state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
             && (httpResponseData->onWritable != nullptr || asyncSocket->getBufferedAmount() > 0);
-        if (tryEndTail || doneButBuffered || pendingFlushing) {
+        bool pendingHalfOpen = httpContextData->flags.httpAllowHalfOpen
+            && (state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING);
+        if (tryEndTail || doneButBuffered || pendingFlushing || pendingHalfOpen) {
             return s;
         }
         asyncSocket->uncorkWithoutSending();

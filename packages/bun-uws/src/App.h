@@ -868,12 +868,13 @@ public:
         return std::move(*this);
     }
 
-    TemplatedApp &&setFlags(bool requireHostHeader, bool useStrictMethodValidation, bool lenientHeaders = false, bool lenientTransferEncoding = false) {
+    TemplatedApp &&setFlags(bool requireHostHeader, bool useStrictMethodValidation, bool lenientHeaders = false, bool lenientTransferEncoding = false, bool httpAllowHalfOpen = false) {
         httpContext->getSocketContextData()->flags.requireHostHeader = requireHostHeader;
         httpContext->getSocketContextData()->flags.useStrictMethodValidation = useStrictMethodValidation;
         httpContext->getSocketContextData()->flags.lenientHeaders = lenientHeaders;
         httpContext->getSocketContextData()->flags.lenientTransferEncoding = lenientTransferEncoding;
         httpContext->getSocketContextData()->flags.isNodeHTTPServer = true;
+        httpContext->getSocketContextData()->flags.httpAllowHalfOpen = httpAllowHalfOpen;
         return std::move(*this);
     }
 

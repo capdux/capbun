@@ -574,13 +574,13 @@ extern "C"
       uwsApp->setMaxHeadersCount(max_headers_count);
     }
   }
-  void uws_app_set_flags(int ssl, uws_app_t *app, bool require_host_header, bool use_strict_method_validation, bool lenient_headers, bool lenient_transfer_encoding) {
+  void uws_app_set_flags(int ssl, uws_app_t *app, bool require_host_header, bool use_strict_method_validation, bool lenient_headers, bool lenient_transfer_encoding, bool http_allow_half_open) {
     if (ssl) {
       uWS::SSLApp *uwsApp = (uWS::SSLApp *)app;
-      uwsApp->setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
+      uwsApp->setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding, http_allow_half_open);
     } else {
       uWS::App *uwsApp = (uWS::App *)app;
-      uwsApp->setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
+      uwsApp->setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding, http_allow_half_open);
     }
   }
 

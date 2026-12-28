@@ -1001,9 +1001,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.config.idleTimeout = @truncate(@min(seconds, 255));
         }
 
-        pub fn setFlags(*_, require_host_header: bool, use_strict_method_validation: bool, lenient_headers: bool, lenient_transfer_encoding: bool) {
+        pub fn setFlags(*_, require_host_header: bool, use_strict_method_validation: bool, lenient_headers: bool, lenient_transfer_encoding: bool, http_allow_half_open: bool) {
             if (app := _.app) {
-                app.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
+                app.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding, http_allow_half_open);
             }
         }
 
@@ -4029,7 +4029,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 _.setUsingCustomExpectHandler(true);
             }
             if (_.config.is_node_http) {
-                _.setFlags(true, true, false, false);
+                _.setFlags(true, true, false, false, false);
             }
 
             switch (_.config.address) {
@@ -4682,19 +4682,20 @@ pub fn Server__setAppFlags_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue
 
     const lenient_headers = (extra_flags & 1) != 0;
     const lenient_transfer_encoding = (extra_flags & 2) != 0;
+    const http_allow_half_open = (extra_flags & 4) != 0;
 
     if (srv := server.as(HTTPServer)) {
         if (!srv.config.is_node_http) return JSValue.js_undefined;
-        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
+        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding, http_allow_half_open);
     } else if (srv := server.as(HTTPSServer)) {
         if (!srv.config.is_node_http) return JSValue.js_undefined;
-        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
+        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding, http_allow_half_open);
     } else if (srv := server.as(DebugHTTPServer)) {
         if (!srv.config.is_node_http) return JSValue.js_undefined;
-        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
+        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding, http_allow_half_open);
     } else if (srv := server.as(DebugHTTPSServer)) {
         if (!srv.config.is_node_http) return JSValue.js_undefined;
-        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
+        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding, http_allow_half_open);
     } else {
         return globalThis.throw("Failed to set timeout: The 'this' value is not a Server.", .{});
     }

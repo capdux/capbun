@@ -1659,7 +1659,8 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
     // always set strict method validation to true for node.js compatibility unless insecureHTTPParser/insecure is set
     const isInsecureTE = Boolean(this.insecureHTTPParser || this.httpValidation === "insecure");
     const isLenientHeaders = isInsecureTE || this.httpValidation === "relaxed";
-    const extraFlags = (isLenientHeaders ? 1 : 0) | (isInsecureTE ? 2 : 0);
+    const isAllowHalfOpen = Boolean(this.httpAllowHalfOpen);
+    const extraFlags = (isLenientHeaders ? 1 : 0) | (isInsecureTE ? 2 : 0) | (isAllowHalfOpen ? 4 : 0);
     setServerCustomOptions(
       this[serverSymbol],
       this.requireHostHeader,

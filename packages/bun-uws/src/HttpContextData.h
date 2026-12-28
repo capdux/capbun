@@ -37,6 +37,7 @@ struct HttpFlags {
     bool lenientHeaders: 1 = false;
     bool lenientTransferEncoding: 1 = false;
     bool isNodeHTTPServer: 1 = false;
+    bool httpAllowHalfOpen: 1 = false;
 };
 
 template <bool SSL>
