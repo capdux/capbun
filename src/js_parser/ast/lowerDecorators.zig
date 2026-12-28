@@ -1081,6 +1081,9 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
 .e_object => |e| {
 for (cp_mut_slice(&e.properties.slice())) |*prop| {
                 _ = &prop;
+                if (((prop.*).key != null)) {
+                    _ = rewritePrivateAccessesInExpr(p, (&(prop.*).key.?), map);
+                }
                 if (((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value) != null)) {
                     _ = rewritePrivateAccessesInExpr(p, (&(prop.*).value.?), map);
                 }
@@ -1098,16 +1101,82 @@ if ((e.tag != null)) {
                 _ = rewritePrivateAccessesInExpr(p, (&(part.*).value), map);
             }
 },
+.e_class => |e| {
+_ = rewritePrivateAccessesInClass(p, e, map);
+},
 .e_function => |e| {
-_ = rewritePrivateAccessesInStmts(p, e.func.body.stmts, map);
+_ = rewritePrivateAccessesInArgs(p, e.func.args, map);
+            _ = rewritePrivateAccessesInStmts(p, e.func.body.stmts, map);
 },
 .e_arrow => |e| {
-_ = rewritePrivateAccessesInStmts(p, e.body.stmts, map);
+_ = rewritePrivateAccessesInArgs(p, e.args, map);
+            _ = rewritePrivateAccessesInStmts(p, e.body.stmts, map);
 },
 else => {
 
 },
 }
+    }
+
+pub fn rewritePrivateAccessesInBinding(p: *P, binding: *js_ast.Binding, map: *const PrivateLoweredMap) void {
+            switch (binding.data) {
+.b_array => |arr| {
+for (arr.items) |*item| {
+                _ = &item;
+                if (((item.*).default_value != null)) {
+                    _ = rewritePrivateAccessesInExpr(p, (&(item.*).default_value.?), map);
+                }
+                _ = rewritePrivateAccessesInBinding(p, (&(item.*).binding), map);
+            }
+},
+.b_object => |obj| {
+for (cp_mut_slice(&obj.properties)) |*prop| {
+                _ = &prop;
+                if ((prop.*).flags.contains(.is_computed)) {
+                    _ = rewritePrivateAccessesInExpr(p, (&(prop.*).key), map);
+                }
+                if (((prop.*).default_value != null)) {
+                    _ = rewritePrivateAccessesInExpr(p, (&(prop.*).default_value.?), map);
+                }
+                _ = rewritePrivateAccessesInBinding(p, (&(prop.*).value), map);
+            }
+},
+else => {
+
+},
+}
+    }
+
+pub fn rewritePrivateAccessesInArgs(p: *P, args: []G.Arg, map: *const PrivateLoweredMap) void {
+            for (cp_mut_slice(&args)) |*arg| {
+                _ = &arg;
+                _ = rewritePrivateAccessesInBinding(p, (&(arg.*).binding), map);
+                if (((arg.*).default != null)) {
+                    _ = rewritePrivateAccessesInExpr(p, (&(arg.*).default.?), map);
+                }
+            }
+    }
+
+pub fn rewritePrivateAccessesInClass(p: *P, cls: *G.Class, map: *const PrivateLoweredMap) void {
+            if ((cls.extends != null)) {
+                _ = rewritePrivateAccessesInExpr(p, (&cls.extends.?), map);
+            }
+            for (cp_mut_slice(&cls.properties)) |*prop| {
+                _ = &prop;
+                if (((prop.*).flags.contains(.is_computed) and ((prop.*).key != null))) {
+                    _ = rewritePrivateAccessesInExpr(p, (&(prop.*).key.?), map);
+                }
+                if (((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value) != null)) {
+                    _ = rewritePrivateAccessesInExpr(p, (&(prop.*).value.?), map);
+                }
+                if (((prop.*).initializer != null)) {
+                    _ = rewritePrivateAccessesInExpr(p, (&(prop.*).initializer.?), map);
+                }
+                if ((prop.*).class_static_block) |sb| {
+                    _ = &sb;
+                    _ = rewritePrivateAccessesInStmts(p, sb.stmts.slice(), map);
+                }
+            }
     }
 
 pub fn rewritePrivateAccessesInStmts(p: *P, stmts: []Stmt, map: *const PrivateLoweredMap) void {
@@ -1128,6 +1197,7 @@ _ = rewritePrivateAccessesInExpr(p, (&data.value), map);
 .s_local => |data| {
 for (cp_mut_slice(&data.decls.slice())) |*decl| {
                     _ = &decl;
+                    _ = rewritePrivateAccessesInBinding(p, (&(decl.*).binding), map);
                     if (((if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value) != null)) {
                         _ = rewritePrivateAccessesInExpr(p, (&(decl.*).value.?), map);
                     }
@@ -1228,7 +1298,11 @@ _ = rewritePrivateAccessesInExpr(p, (&data.value), map);
                 _ = rewritePrivateAccessesInStmts(p, (&data.body)[0..1], map);
 },
 .s_function => |data| {
-_ = rewritePrivateAccessesInStmts(p, data.func.body.stmts, map);
+_ = rewritePrivateAccessesInArgs(p, data.func.args, map);
+                _ = rewritePrivateAccessesInStmts(p, data.func.body.stmts, map);
+},
+.s_class => |data| {
+_ = rewritePrivateAccessesInClass(p, (&data.class), map);
 },
 else => {
 
@@ -1834,8 +1908,8 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_34 = suffix_exprs.items.len;
-                    while (idx < __end_34) : (idx += 1) {
+                    const __end_38 = suffix_exprs.items.len;
+                    while (idx < __end_38) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&suffix_exprs.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
@@ -1858,32 +1932,32 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_38 = static_non_field_elements.items.len;
-                    while (idx < __end_38) : (idx += 1) {
+                    const __end_42 = static_non_field_elements.items.len;
+                    while (idx < __end_42) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_39 = instance_non_field_elements.items.len;
-                    while (idx < __end_39) : (idx += 1) {
+                    const __end_43 = instance_non_field_elements.items.len;
+                    while (idx < __end_43) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_40 = static_field_decorate.items.len;
-                    while (idx < __end_40) : (idx += 1) {
+                    const __end_44 = static_field_decorate.items.len;
+                    while (idx < __end_44) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_41 = instance_field_decorate.items.len;
-                    while (idx < __end_41) : (idx += 1) {
+                    const __end_45 = instance_field_decorate.items.len;
+                    while (idx < __end_45) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }

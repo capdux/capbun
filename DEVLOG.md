@@ -3653,3 +3653,4 @@
 - [W518] Cleared `"#x"` and `"#a"` in `es-decorators.test.ts` matrix fixture line 8028. Only `"#m"` remains before executing the full matrix.
 - [W519] `color.test.ts` jumped 1077/77 -> 1108/46 (+31 PASS, exact prediction) with a 10-line change in `color_js.cp`. `es-decorators.test.ts` cleared `"#m"` at line 8028 (only `"#p"` at line 8034 remains).
 - [W520] 3-line change in `color_js.cp` cleared 42/46 remaining failures in `color.test.ts` (`1150/4`, 99.65% pass; total +73 across W519–W520).
+- [W521] Cleared `"#p"` at line 8034 — **zero parse/syntax errors remain** in the entire 8,000+ line `es-decorators.test.ts` matrix fixture (down from line 6032 `Postfix ++` in W511). Now hitting runtime `TypeError: Cannot read from private field` at `new C()` (line 132).

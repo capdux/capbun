@@ -832,6 +832,7 @@ pub fn LowerDecorators(
                 },
                 .e_object => |e| {
                     for (*prop of e.properties.slice()) {
+                        if (prop.key != null) rewritePrivateAccessesInExpr(p, &prop.key.?, map);
                         if (prop.value != null) rewritePrivateAccessesInExpr(p, &prop.value.?, map);
                         if (prop.initializer != null) rewritePrivateAccessesInExpr(p, &prop.initializer.?, map);
                     }
@@ -840,9 +841,58 @@ pub fn LowerDecorators(
                     if (e.tag != null) rewritePrivateAccessesInExpr(p, &e.tag.?, map);
                     for (*part of e.parts) rewritePrivateAccessesInExpr(p, &part.value, map);
                 },
-                .e_function => |e| rewritePrivateAccessesInStmts(p, e.func.body.stmts, map),
-                .e_arrow => |e| rewritePrivateAccessesInStmts(p, e.body.stmts, map),
+                .e_class => |e| rewritePrivateAccessesInClass(p, e, map),
+                .e_function => |e| {
+                    rewritePrivateAccessesInArgs(p, e.func.args, map);
+                    rewritePrivateAccessesInStmts(p, e.func.body.stmts, map);
+                },
+                .e_arrow => |e| {
+                    rewritePrivateAccessesInArgs(p, e.args, map);
+                    rewritePrivateAccessesInStmts(p, e.body.stmts, map);
+                },
                 else => {},
+            }
+        }
+
+        static fn rewritePrivateAccessesInBinding(p: *P, binding: *js_ast.Binding, map: *const PrivateLoweredMap) {
+            switch (binding.data) {
+                .b_array => |arr| {
+                    for (*item of arr.items) {
+                        if (item.default_value != null) rewritePrivateAccessesInExpr(p, &item.default_value.?, map);
+                        rewritePrivateAccessesInBinding(p, &item.binding, map);
+                    }
+                },
+                .b_object => |obj| {
+                    for (*prop of obj.properties) {
+                        if (prop.flags.contains(.is_computed)) {
+                            rewritePrivateAccessesInExpr(p, &prop.key, map);
+                        }
+                        if (prop.default_value != null) rewritePrivateAccessesInExpr(p, &prop.default_value.?, map);
+                        rewritePrivateAccessesInBinding(p, &prop.value, map);
+                    }
+                },
+                else => {},
+            }
+        }
+
+        static fn rewritePrivateAccessesInArgs(p: *P, args: []G.Arg, map: *const PrivateLoweredMap) {
+            for (*arg of args) {
+                rewritePrivateAccessesInBinding(p, &arg.binding, map);
+                if (arg.default != null) rewritePrivateAccessesInExpr(p, &arg.default.?, map);
+            }
+        }
+
+        static fn rewritePrivateAccessesInClass(p: *P, cls: *G.Class, map: *const PrivateLoweredMap) {
+            if (cls.extends != null) rewritePrivateAccessesInExpr(p, &cls.extends.?, map);
+            for (*prop of cls.properties) {
+                if (prop.flags.contains(.is_computed) && prop.key != null) {
+                    rewritePrivateAccessesInExpr(p, &prop.key.?, map);
+                }
+                if (prop.value != null) rewritePrivateAccessesInExpr(p, &prop.value.?, map);
+                if (prop.initializer != null) rewritePrivateAccessesInExpr(p, &prop.initializer.?, map);
+                if (sb := prop.class_static_block) {
+                    rewritePrivateAccessesInStmts(p, sb.stmts.slice(), map);
+                }
             }
         }
 
@@ -856,6 +906,7 @@ pub fn LowerDecorators(
                     .s_throw => |data| rewritePrivateAccessesInExpr(p, &data.value, map),
                     .s_local => |data| {
                         for (*decl of data.decls.slice()) {
+                            rewritePrivateAccessesInBinding(p, &decl.binding, map);
                             if (decl.value != null) rewritePrivateAccessesInExpr(p, &decl.value.?, map);
                         }
                     },
@@ -934,7 +985,11 @@ pub fn LowerDecorators(
                         rewritePrivateAccessesInExpr(p, &data.value, map);
                         rewritePrivateAccessesInStmts(p, (&data.body)[0..1], map);
                     },
-                    .s_function => |data| rewritePrivateAccessesInStmts(p, data.func.body.stmts, map),
+                    .s_function => |data| {
+                        rewritePrivateAccessesInArgs(p, data.func.args, map);
+                        rewritePrivateAccessesInStmts(p, data.func.body.stmts, map);
+                    },
+                    .s_class => |data| rewritePrivateAccessesInClass(p, &data.class, map),
                     else => {},
                 }
             }

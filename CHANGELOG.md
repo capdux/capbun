@@ -4924,3 +4924,4 @@
 - [W518] `src/js_parser/ast/lowerDecorators.cp`: register undecorated private `auto_accessor` in `private_lowered_map` and recurse into `.s_function` in `rewritePrivateAccessesInStmts`.
 - [W519] `src/css_jsc/color_js.cp`: pass `{ clip_colors: true }` to `css.Parser.new` and handle `.predefined` in all 3 format switches (+31 in `color.test.ts`). `src/js_parser/ast/lowerDecorators.cp`: trigger full private lowering for `class_decorators.len > 0` and `auto_accessor`.
 - [W520] `src/css_jsc/color_js.cp`: return `null` instead of falling through to CSS output for colors without numeric channels (`currentColor`, system colors, `light-dark()`).
+- [W521] `src/js_parser/ast/lowerDecorators.cp`: rewrite private accesses inside `.e_class`, `.s_class`, `.e_object` computed keys, function/arrow parameter defaults, and `.s_local` destructuring binding defaults.
