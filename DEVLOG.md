@@ -3461,3 +3461,6 @@
 ### Wave 295–297 技术要点
 - **`toThrow(DOMException)` 全局失效**：`JSC__JSValue__toError_` 不识别 `JSDOMException`（非 `ErrorInstance`），导致 `Expect.getValueAsToThrow` 误判同步 `throw` 为未抛出；新增 `did_throw` 标志后全仓恢复正常。
 - **Bun-pinned `ArrayBuffer` transfer**：`ArrayBuffer.h` 中 `pin()` 与 `pinAndLock()` 共用 `m_pinCount`，`SerializedScriptValue.cpp` 提前用 `!isDetachable()` 拒绝了所有 `m_pinCount != 0` 的 buffer；移除提前拦截后交由 `transferTo()` 正确走 `copyTo()` 回退。
+
+### Wave 298 技术要点
+- **`node-sqlite` 超长 UTF-8 防中止**：`WTF::makeUTF8CString` 对 `\u00e9.repeat(2**30)` 触发断言中止；统一替换为基于 `std::expected` 的 `WTF::tryMakeUTF8CString` 并在 `jsValueToSqliteResult` 内声明独立 `DECLARE_THROW_SCOPE`（因 `NodeSqliteUDF`/`NodeSqliteAggregate` 持有的是 `TopExceptionScope`）。

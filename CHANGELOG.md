@@ -4689,3 +4689,7 @@
 - `src/jsc/bindings/webcore/SerializedScriptValue.cpp`: 放行 `!isDetachable()` 交由 `transferTo()`（`A Bun-pinned ArrayBuffer` `PASS`）。
 - `src/test_runner/expect.{cp,zig}`: `getValueAsToThrow` 追踪 `did_throw`（修复全仓 `toThrow(DOMException)`）。
 - `src/glob/matcher.{cp,zig}`: 收窄 `needsExtended` 并增 `brace_count > 16`。
+
+### Wave 298
+- `src/jsc/bindings/sqlite/NodeSqlite.cpp`: 全部 20 处 `WTF::makeUTF8CString` 替换为 `WTF::tryMakeUTF8CString`（失败抛 `OutOfMemoryError`）。
+- `test/stats.db`: `node-sqlite.test.ts` **`153/2 → 154/1`（仅余未实现 `Bun.ModuleGraph`）**。

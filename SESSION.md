@@ -3641,3 +3641,7 @@
 - **Wave 297**：
   - `src/test_runner/expect.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.147`）：`getValueAsToThrow` 显式追踪 `did_throw` 修复全仓 `expect().toThrow(DOMException)` 误判 → **`A detached ArrayBuffer` (`3.93ms`)、`Transferring a non-transferable platform object` (`2.45ms`)、`cross-process heap BigInt` (`1407.71ms`) 全部 `PASS`（`6/0`）**。
   - `src/glob/matcher.{cp,zig}`：`needsExtended` 增 `brace_count > 16`（`10,000 groups in a row` 在 `extMatch` 超过 `MAX_DENSE_MEMO=4MB` 仍超时，待后续合并连续字面量/优化 `extMatch`）。
+
+### Wave 298（2026-12-28）：`node-sqlite.test.ts` 达 **`154 pass, 5 skip, 1 fail (25.13s)`**（距 `TIMEOUT 124/4` 净增 **+30 PASS**）
+- `src/jsc/bindings/sqlite/NodeSqlite.cpp`：新增 `tryMakeUTF8OrThrow` 并将全部 **20 处** `WTF::makeUTF8CString` 替换为可失败的 `WTF::tryMakeUTF8CString`（失败抛 `RangeError: Out of memory`，并妥善清理 `udf`/`agg`/`pSession`/`dest` 防泄漏；`jsValueToSqliteResult` 内置 `DECLARE_THROW_SCOPE` 兼容 `TopExceptionScope`）→ **`a string too long to convert to UTF-8 throws instead of aborting` `5s TIMEOUT → PASS`**。
+- `test/stats.db`：`node-sqlite.test.ts` 更新为 **`154 pass, 5 skip, 1 fail (25.13s)`**（0 crash，0 assertion，仅剩未实现的 `Bun.ModuleGraph`）。

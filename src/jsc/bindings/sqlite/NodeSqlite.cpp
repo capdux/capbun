@@ -400,6 +400,16 @@ static JSValue sqliteValueToJS(JSGlobalObject* globalObject, TopExceptionScope& 
 // Write a JS return value back into an sqlite3_context*. On type mismatch
 // this calls sqlite3_result_error with the same strings Node.js uses; the
 // outer step() will then surface that as ERR_SQLITE_ERROR.
+static std::optional<WTF::UTF8CString> tryMakeUTF8OrThrow(JSGlobalObject* globalObject, ThrowScope& scope, WTF::StringView str)
+{
+    auto utf8 = WTF::tryMakeUTF8CString(str);
+    if (!utf8) [[unlikely]] {
+        JSC::throwOutOfMemoryError(globalObject, scope);
+        return std::nullopt;
+    }
+    return WTF::move(utf8.value());
+}
+
 static void jsValueToSqliteResult(JSGlobalObject* globalObject, sqlite3_context* ctx, JSValue value)
 {
     if (value.isUndefinedOrNull()) {
@@ -414,11 +424,17 @@ static void jsValueToSqliteResult(JSGlobalObject* globalObject, sqlite3_context*
             sqlite3_result_error(ctx, "", 0);
             return;
         }
-        auto utf8 = WTF::makeUTF8CString(str);
+        auto utf8 = WTF::tryMakeUTF8CString(str);
+        if (!utf8) [[unlikely]] {
+            auto ts = DECLARE_THROW_SCOPE(getVM(globalObject));
+            JSC::throwOutOfMemoryError(globalObject, ts);
+            sqlite3_result_error(ctx, "", 0);
+            return;
+        }
         // The *64 variants reject an over-INT_MAX length with SQLITE_TOOBIG
         // instead of narrowing it into `int` (a negative length is undefined
         // for the 32-bit bind/result API). Same in bindValue() below.
-        sqlite3_result_text64(ctx, utf8.legacyCStringPointer(), utf8.length(), SQLITE_TRANSIENT, SQLITE_UTF8);
+        sqlite3_result_text64(ctx, utf8->legacyCStringPointer(), utf8->length(), SQLITE_TRANSIENT, SQLITE_UTF8);
     } else if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(value)) {
         auto span = view->span();
         // sqlite3_result_blob64(nullptr, 0) sets NULL, not an empty BLOB —
@@ -674,7 +690,11 @@ public:
             result = state->value.get();
         }
         jsValueToSqliteResult(globalObject_, ctx, result);
-        (void)scope.exception();
+        if (scope.exception()) [[unlikely]] {
+            sqlite3_result_error(ctx, "", 0);
+            if (isFinal) destroyState(ctx);
+            return;
+        }
         if (isFinal) destroyState(ctx);
     }
 
@@ -1101,7 +1121,10 @@ bool JSDatabaseSync::open(JSGlobalObject* globalObject, ThrowScope& scope)
     // honoured on any of those input types.
     int flags = SQLITE_OPEN_URI | (m_config.readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE));
 
-    auto utf8 = WTF::makeUTF8CString(m_location);
+    auto utf8Opt = tryMakeUTF8OrThrow(globalObject, scope, m_location);
+    if (!utf8Opt) [[unlikely]]
+        return false;
+    auto& utf8 = utf8Opt.value();
     sqlite3* db = nullptr;
     int r = sqlite3_open_v2(utf8.legacyCStringPointer(), &db, flags, nullptr);
     if (r != SQLITE_OK) {
@@ -1321,7 +1344,10 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncExec, (JSGlobalObject * globalObject, Cal
     }
     auto sql = sqlVal.toWTFString(globalObject);
     RETURN_IF_EXCEPTION(scope, {});
-    auto utf8 = WTF::makeUTF8CString(sql);
+    auto utf8Opt = tryMakeUTF8OrThrow(globalObject, scope, sql);
+    if (!utf8Opt) [[unlikely]]
+        return {};
+    auto& utf8 = utf8Opt.value();
     // Capture before the call: a UDF/authorizer re-entering close() nulls
     // m_db (deferred close) but the handle itself stays valid until this
     // frame's BusyScope unwinds, so read the error from it.
@@ -1375,7 +1401,10 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncPrepare, (JSGlobalObject * globalObject, 
         REQUIRE_DB_OPEN(self);
     }
 
-    auto utf8 = WTF::makeUTF8CString(sql);
+    auto utf8Opt = tryMakeUTF8OrThrow(globalObject, scope, sql);
+    if (!utf8Opt) [[unlikely]]
+        return {};
+    auto& utf8 = utf8Opt.value();
     sqlite3_stmt* stmt = nullptr;
     // utf8.data() is NUL-terminated (CString); -1 lets SQLite compute the
     // length and avoids narrowing a size_t into int. Capture the connection
@@ -1422,7 +1451,10 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncLocation, (JSGlobalObject * globalObject,
         dbName = arg0.toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
     }
-    auto utf8 = WTF::makeUTF8CString(dbName);
+    auto utf8Opt = tryMakeUTF8OrThrow(globalObject, scope, dbName);
+    if (!utf8Opt) [[unlikely]]
+        return {};
+    auto& utf8 = utf8Opt.value();
     const char* filename = sqlite3_db_filename(self->connection(), utf8.legacyCStringPointer());
     if (filename == nullptr || filename[0] == '\0') {
         return JSValue::encode(jsNull());
@@ -1472,7 +1504,10 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncLoadExtension, (JSGlobalObject * globalOb
     }
     auto path = pathVal.toWTFString(globalObject);
     RETURN_IF_EXCEPTION(scope, {});
-    auto pathUtf8 = WTF::makeUTF8CString(path);
+    auto pathUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, path);
+    if (!pathUtf8Opt) [[unlikely]]
+        return {};
+    auto& pathUtf8 = pathUtf8Opt.value();
 
     WTF::UTF8CString entryUtf8;
     const char* entryPtr = nullptr;
@@ -1483,7 +1518,10 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncLoadExtension, (JSGlobalObject * globalOb
         }
         auto entry = entryVal.toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
-        entryUtf8 = WTF::makeUTF8CString(entry);
+        auto entryUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, entry);
+        if (!entryUtf8Opt) [[unlikely]]
+            return {};
+        entryUtf8 = WTF::move(entryUtf8Opt.value());
         entryPtr = entryUtf8.legacyCStringPointer();
     }
 
@@ -1556,8 +1594,11 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncFunction, (JSGlobalObject * globalObject,
     // An options getter above may have re-entered close(); re-check before
     // handing SQLite the connection (Node segfaults here — Bun throws).
     REQUIRE_DB_OPEN(self);
+    auto nameUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, name);
+    if (!nameUtf8Opt) [[unlikely]]
+        return {};
+    auto& nameUtf8 = nameUtf8Opt.value();
     auto* udf = new NodeSqliteUDF(globalObject, fn, useBigIntArgs);
-    auto nameUtf8 = WTF::makeUTF8CString(name);
     int r = sqlite3_create_function_v2(self->connection(), nameUtf8.legacyCStringPointer(), argc, textRep,
         udf, NodeSqliteUDF::xFunc, nullptr, nullptr, NodeSqliteUDF::xDestroy);
     if (r != SQLITE_OK) {
@@ -1659,8 +1700,11 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncAggregate, (JSGlobalObject * globalObject
 
     // An options getter above may have re-entered close().
     REQUIRE_DB_OPEN(self);
+    auto nameUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, name);
+    if (!nameUtf8Opt) [[unlikely]]
+        return {};
+    auto& nameUtf8 = nameUtf8Opt.value();
     auto* agg = new NodeSqliteAggregate(globalObject, startV, stepFn, resultFn, inverseFn, useBigIntArgs);
-    auto nameUtf8 = WTF::makeUTF8CString(name);
     auto xInverse = inverseFn ? NodeSqliteAggregate::xInverse : nullptr;
     auto xValue = inverseFn ? NodeSqliteAggregate::xValue : nullptr;
     int r = sqlite3_create_window_function(self->connection(), nameUtf8.legacyCStringPointer(), argc, textRep, agg,
@@ -1731,14 +1775,20 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncCreateSession, (JSGlobalObject * globalOb
 
     // An options getter above may have re-entered close().
     REQUIRE_DB_OPEN(self);
-    auto dbNameUtf8 = WTF::makeUTF8CString(dbName);
+    auto dbNameUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, dbName);
+    if (!dbNameUtf8Opt) [[unlikely]]
+        return {};
+    auto& dbNameUtf8 = dbNameUtf8Opt.value();
+    auto tableUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, table);
+    if (!tableUtf8Opt) [[unlikely]]
+        return {};
+    auto& tableUtf8 = tableUtf8Opt.value();
     sqlite3_session* pSession = nullptr;
     int r = sqlite3session_create(self->connection(), dbNameUtf8.legacyCStringPointer(), &pSession);
     if (r != SQLITE_OK) {
         throwSqliteReturnCodeError(globalObject, scope, self->connection(), r);
         return {};
     }
-    auto tableUtf8 = WTF::makeUTF8CString(table);
     r = sqlite3session_attach(pSession, table.isEmpty() ? nullptr : tableUtf8.legacyCStringPointer());
     if (r != SQLITE_OK) {
         sqlite3session_delete(pSession);
@@ -2048,7 +2098,10 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncSerialize, (JSGlobalObject * globalObject
         dbName = arg0.toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
     }
-    auto dbNameUtf8 = WTF::makeUTF8CString(dbName);
+    auto dbNameUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, dbName);
+    if (!dbNameUtf8Opt) [[unlikely]]
+        return {};
+    auto& dbNameUtf8 = dbNameUtf8Opt.value();
 
     sqlite3_int64 size = 0;
     // Capture before the call: the authorizer fires from inside
@@ -2116,7 +2169,10 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncDeserialize, (JSGlobalObject * globalObje
             RETURN_IF_EXCEPTION(scope, {});
         }
     }
-    auto dbNameUtf8 = WTF::makeUTF8CString(dbName);
+    auto dbNameUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, dbName);
+    if (!dbNameUtf8Opt) [[unlikely]]
+        return {};
+    auto& dbNameUtf8 = dbNameUtf8Opt.value();
 
     // The opts.dbName [[Get]] above may have re-entered close(); re-check
     // before handing SQLite the connection (Node segfaults here).
@@ -2681,7 +2737,10 @@ bool JSStatementSync::bindValue(JSGlobalObject* globalObject, ThrowScope& scope,
     } else if (value.isString()) {
         auto str = value.toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, false);
-        auto utf8 = WTF::makeUTF8CString(str);
+        auto utf8Opt = tryMakeUTF8OrThrow(globalObject, scope, str);
+        if (!utf8Opt) [[unlikely]]
+            return false;
+        auto& utf8 = utf8Opt.value();
         // *64: see jsValueToSqliteResult().
         r = sqlite3_bind_text64(stmt, index, utf8.legacyCStringPointer(), utf8.length(), SQLITE_TRANSIENT, SQLITE_UTF8);
     } else if (value.isNull()) {
@@ -2763,12 +2822,18 @@ bool JSStatementSync::bindParams(JSGlobalObject* globalObject, ThrowScope& scope
             RETURN_IF_EXCEPTION(scope, false);
             for (auto& key : keys) {
                 WTF::String keyStr = key.string();
-                auto keyUtf8 = WTF::makeUTF8CString(keyStr);
+                auto keyUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, keyStr);
+                if (!keyUtf8Opt) [[unlikely]]
+                    return false;
+                auto& keyUtf8 = keyUtf8Opt.value();
                 int index = sqlite3_bind_parameter_index(stmt, keyUtf8.legacyCStringPointer());
                 if (index == 0 && m_allowBareNamedParams && m_bareNamedParams.has_value()) {
                     auto it = m_bareNamedParams->find(keyStr);
                     if (it != m_bareNamedParams->end()) {
-                        auto fullUtf8 = WTF::makeUTF8CString(it->value);
+                        auto fullUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, it->value);
+                        if (!fullUtf8Opt) [[unlikely]]
+                            return false;
+                        auto& fullUtf8 = fullUtf8Opt.value();
                         index = sqlite3_bind_parameter_index(stmt, fullUtf8.legacyCStringPointer());
                     }
                 }
@@ -3785,7 +3850,10 @@ JSStatementSync* JSNodeSqliteTagStore::prepare(JSGlobalObject* globalObject, Thr
             throwNodeState(globalObject, scope, "database is not open"_s);
             return nullptr;
         }
-        auto utf8 = WTF::makeUTF8CString(sqlStr);
+        auto utf8Opt = tryMakeUTF8OrThrow(globalObject, scope, sqlStr);
+        if (!utf8Opt) [[unlikely]]
+            return nullptr;
+        auto& utf8 = utf8Opt.value();
         sqlite3_stmt* stmt = nullptr;
         // SQLITE_PREPARE_PERSISTENT: TagStore-cached statements are exactly
         // the "retained for a long time and probably reused many times" case
@@ -4114,7 +4182,10 @@ JSC_DEFINE_HOST_FUNCTION(jsNodeSqliteBackup, (JSGlobalObject * globalObject, Cal
         RELEASE_AND_RETURN(scope, JSValue::encode(JSPromise::rejectedPromiseWithCaughtException(globalObject, scope)));
     };
 
-    auto destPathUtf8 = WTF::makeUTF8CString(destPath);
+    auto destPathUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, destPath);
+    if (!destPathUtf8Opt) [[unlikely]]
+        return rejectWithPending();
+    auto& destPathUtf8 = destPathUtf8Opt.value();
     sqlite3* dest = nullptr;
     // The source db is already open (so this can never be the process's first
     // open), but keep the "config before any open" invariant local and free.
@@ -4130,8 +4201,18 @@ JSC_DEFINE_HOST_FUNCTION(jsNodeSqliteBackup, (JSGlobalObject * globalObject, Cal
         return rejectWithPending();
     }
 
-    auto sourceNameUtf8 = WTF::makeUTF8CString(sourceName);
-    auto targetNameUtf8 = WTF::makeUTF8CString(targetName);
+    auto sourceNameUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, sourceName);
+    if (!sourceNameUtf8Opt) [[unlikely]] {
+        sqlite3_close_v2(dest);
+        return rejectWithPending();
+    }
+    auto targetNameUtf8Opt = tryMakeUTF8OrThrow(globalObject, scope, targetName);
+    if (!targetNameUtf8Opt) [[unlikely]] {
+        sqlite3_close_v2(dest);
+        return rejectWithPending();
+    }
+    auto& sourceNameUtf8 = sourceNameUtf8Opt.value();
+    auto& targetNameUtf8 = targetNameUtf8Opt.value();
     sqlite3_backup* backup = sqlite3_backup_init(dest, targetNameUtf8.legacyCStringPointer(), sourceDb->connection(), sourceNameUtf8.legacyCStringPointer());
     if (backup == nullptr) {
         throwSqliteError(globalObject, scope, dest);
