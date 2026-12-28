@@ -120,7 +120,7 @@ pub fn init(self: *Context, level: c_int, windowBits: c_int, memLevel: c_int, st
             self.e = .Ok;
             const valid_args = (switch (self.mode) {
 .DEFLATE => ((((((((windowBits >= 8) and (windowBits <= 15)) and (level >= -1)) and (level <= 9)) and (memLevel >= 1)) and (memLevel <= 9)) and (strategy >= 0)) and (strategy <= 4)),
-.GZIP, .DEFLATERAW => ((((((((windowBits >= 9) and (windowBits <= 15)) and (level >= -1)) and (level <= 9)) and (memLevel >= 1)) and (memLevel <= 9)) and (strategy >= 0)) and (strategy <= 4)),
+.GZIP, .DEFLATERAW => ((((((((windowBits >= 8) and (windowBits <= 15)) and (level >= -1)) and (level <= 9)) and (memLevel >= 1)) and (memLevel <= 9)) and (strategy >= 0)) and (strategy <= 4)),
 .INFLATE, .GUNZIP, .UNZIP => ((windowBits == 0) or ((windowBits >= 8) and (windowBits <= 15))),
 .INFLATERAW => ((windowBits >= 8) and (windowBits <= 15)),
 else => unreachable,
@@ -195,9 +195,6 @@ else => {
 
 pub fn setParams(self: *Context, level: c_int, strategy: c_int) Error {
             self.e = .Ok;
-            var dummy: [1]u8 = [1]u8{ 0 };
-            _ = &dummy;
-            _ = self.setBuffers(null, dummy[0..0]);
             switch (self.mode) {
 .DEFLATE, .DEFLATERAW => {
 self.e = c.deflateParams((&self.state), level, strategy);
@@ -206,7 +203,6 @@ else => {
 
 },
 }
-            _ = self.setBuffers(null, null);
             if (((self.e != .Ok) and (self.e != .BufError))) {
                 return self.error_for_message("Failed to set parameters");
             }

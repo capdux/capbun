@@ -4484,3 +4484,8 @@
 - `src/jsc/bindings/NodeVM.cpp`: 移除 `jsNodeVmCompileFunction` 中污染全局对象的 `options.parsingContext->setGlobalScopeExtension(functionScope)`。
 - `src/jsc/bindings/NodeVMSourceTextModule.cpp`: `createModuleRecord` 对齐切换 `nodeVmGlobalObject`，消除跨 realm 构造/链接断言崩溃（`vm.test.ts` → **0 ASSERTION CRASH**）。
 - `test/stats.db`: `CRASH` `9` → **8**。
+
+### Wave 225
+- `src/runtime/node/zlib/NativeBrotli.{cp,zig}`: 新增 `dict` 缓冲所有权与 `BrotliDecoderAttachDictionary` 挂载，并在 `reset()` 重置 `error_`。
+- `src/runtime/node/zlib/NativeZlib.{cp,zig}`: 允许 `.GZIP`/`.DEFLATERAW` 使用 `windowBits >= 8` 并移除 `setParams` 冗余 `setBuffers`。
+- `test/stats.db`: `restart-after-crash.test.ts` → `FROZEN_ENV`；`CRASH` `8` → **7**。

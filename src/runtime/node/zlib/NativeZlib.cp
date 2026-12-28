@@ -47,7 +47,7 @@ pub struct Context {
 
         const valid_args = switch (_.mode) {
             .DEFLATE => windowBits >= 8 && windowBits <= 15 && level >= -1 && level <= 9 && memLevel >= 1 && memLevel <= 9 && strategy >= 0 && strategy <= 4,
-            .GZIP, .DEFLATERAW => windowBits >= 9 && windowBits <= 15 && level >= -1 && level <= 9 && memLevel >= 1 && memLevel <= 9 && strategy >= 0 && strategy <= 4,
+            .GZIP, .DEFLATERAW => windowBits >= 8 && windowBits <= 15 && level >= -1 && level <= 9 && memLevel >= 1 && memLevel <= 9 && strategy >= 0 && strategy <= 4,
             .INFLATE, .GUNZIP, .UNZIP => windowBits == 0 || (windowBits >= 8 && windowBits <= 15),
             .INFLATERAW => windowBits >= 8 && windowBits <= 15,
             else => unreachable,
@@ -107,15 +107,12 @@ pub struct Context {
 
     pub fn setParams(*_, level: c_int, strategy: c_int): Error {
         _.e = .Ok;
-        let dummy: [1]u8 = [0];
-        _.setBuffers(null, dummy[0..0]);
         switch (_.mode) {
             .DEFLATE, .DEFLATERAW => {
                 _.e = c.deflateParams(&_.state, level, strategy);
             },
             else => {},
         }
-        _.setBuffers(null, null);
         if (_.e != .Ok && _.e != .BufError) {
             return _.error_for_message("Failed to set parameters");
         }

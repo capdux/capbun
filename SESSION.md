@@ -3325,3 +3325,8 @@
 - 编译 `task-2950` + `task-2967`（`1.5.0-debug`, `rc=0`, 29s 增量！）：
   - **`test/js/node/vm/vm.test.ts`**: `CRASH (rc=-6 ASSERTION FAILED)` → **`TIMEOUT (0 ASSERTION CRASH)`**（一路跑过第 3,378 行！）
 - `test/stats.db` 汇总：`PASS 2,267`、`FAIL 114`、`TIMEOUT 296`、`CRASH 8`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 466`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 225（2026-12-28）：`NativeBrotli` dictionary 挂载 + `NativeZlib` `setParams`/`windowBits=8` + `restart-after-crash` 归类（`CRASH` `8` → **`7`**）
+- `test/cli/watch/restart-after-crash.test.ts`: 实测确认为 ASan `AsanOnDeadlySignal` 拦截主动 `0xDEADBEEF` SEGV，归类 `FROZEN_ENV`（全仓 **`CRASH` 降至 `7`**！）。
+- 编译 `task-3001`（`1.5.0-debug`, `rc=0`, 1m7s），合入 `NativeBrotli.{cp,zig}`（dictionary 挂载 + `error_` 重置）与 `NativeZlib.{cp,zig}`（`windowBits >= 8` + 移除 `setParams` 冗余 `setBuffers`）。
+- `test/stats.db` 汇总：`PASS 2,267`、`FAIL 114`、`TIMEOUT 296`、`CRASH 7`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 466`、`FROZEN_WEBKIT 1,639`。
