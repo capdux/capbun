@@ -3275,3 +3275,8 @@
 - 编译 `task-2626`（`1.5.0-debug`, `rc=0`, 1m18s），验收 `task-2630`：
   - **`test/js/node/async_hooks/AsyncLocalStorage-tracking.test.ts`**: `FROZEN_DEP` → `75/3` → `76/2` → `77/1` → **`PASS 78/0`**（本会话累计 **+23 FULL PASS**！）
 - `test/stats.db` 汇总：`PASS 2,262`、`FAIL 120`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 212（2026-12-28）：消除 `bunfig-errors` panic（`CRASH` `11` → **`10`**）
+- 编译 `task-2690`（`1.5.0-debug`, `rc=0`, 1m6s），验收 `bunfig-errors.test.ts`：
+  - **`test/config/bunfig/bunfig-errors.test.ts`**: `CRASH 18/16 (start index 1 > end index 0)` → **`FAIL 20/14 (7.9s, 0 PANIC)`**！
+- `test/stats.db` 汇总：`PASS 2,262`、`FAIL 119`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。

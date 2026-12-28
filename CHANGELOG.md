@@ -4443,3 +4443,7 @@
 ### Wave 208
 - `src/js/node/http2.ts`: 以 `#pendingSettingsCallbacks` FIFO 取代 `this.once("localSettings", ...)`，在保存的 `$asyncContext` 内先执行回调再 `emit("localSettings")`（`AsyncLocalStorage-tracking` → **PASS 78/0**）。
 - `test/stats.db`: `PASS` → **2,262**，`CRASH` → **10**。
+
+### Wave 212
+- `src/cli/bunfig.{cp,zig}`: `strings.eqlComptime(source.path.name.ext[1..], "toml")` 改为 `strings.eqlComptime(source.path.name.ext, ".toml")`，消除无扩展名 config 路径越界 panic（`bunfig-errors` → **FAIL 20/14, 0 PANIC**）。
+- `test/stats.db`: `CRASH` `11` → **10**。
