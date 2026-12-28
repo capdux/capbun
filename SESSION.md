@@ -3280,3 +3280,8 @@
 - 编译 `task-2690`（`1.5.0-debug`, `rc=0`, 1m6s），验收 `bunfig-errors.test.ts`：
   - **`test/config/bunfig/bunfig-errors.test.ts`**: `CRASH 18/16 (start index 1 > end index 0)` → **`FAIL 20/14 (7.9s, 0 PANIC)`**！
 - `test/stats.db` 汇总：`PASS 2,262`、`FAIL 119`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 213（2026-12-28）：`macros-beside-tests.test.ts` 全过 **`4/0`**（`PASS` → **2,263**）
+- 编译 `task-2713`（`1.5.0-debug`, `rc=0`, 1m8s），验收 `macros-beside-tests.test.ts`：
+  - **`test/js/bun/test/mock/macros-beside-tests.test.ts`**: `2/2` → **`PASS 4/0`（12 expect calls, 6.49s）**（本会话累计 **+24 FULL PASS**！）
+- `test/stats.db` 汇总：`PASS 2,263`、`FAIL 118`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。

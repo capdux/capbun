@@ -254,6 +254,10 @@ export default [
         fn: "hasAssertions",
         length: 1,
       },
+      getState: {
+        fn: "getState",
+        length: 0,
+      },
       closeTo: {
         fn: "closeTo",
         length: 1,

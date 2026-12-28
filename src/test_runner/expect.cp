@@ -1454,6 +1454,13 @@ pub struct Expect {
 
     pub const addSnapshotSerializer = notImplementedStaticFn;
 
+    static fn getState(globalThis: *JSGlobalObject, _: *CallFrame): bun.JSError!JSValue {
+        const state = JSValue.createEmptyObject(globalThis, 1);
+        const current_test_name: JSValue = JSValue.js_undefined;
+        state.put(globalThis, ZigString.static("currentTestName"), current_test_name);
+        return state;
+    }
+
     static fn hasAssertions(globalThis: *JSGlobalObject, callFrame: *CallFrame): bun.JSError!JSValue {
         * = callFrame;
         defer globalThis.bunVM().autoGarbageCollect();

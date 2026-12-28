@@ -4447,3 +4447,7 @@
 ### Wave 212
 - `src/cli/bunfig.{cp,zig}`: `strings.eqlComptime(source.path.name.ext[1..], "toml")` 改为 `strings.eqlComptime(source.path.name.ext, ".toml")`，消除无扩展名 config 路径越界 panic（`bunfig-errors` → **FAIL 20/14, 0 PANIC**）。
 - `test/stats.db`: `CRASH` `11` → **10**。
+
+### Wave 213
+- `src/test_runner/jest.classes.ts`, `src/test_runner/expect.{cp,zig}`: 新增 `expect.getState()`（`macros-beside-tests` → **PASS 4/0**）。
+- `test/stats.db`: `PASS` → **2,263**，`FAIL` → **118**。

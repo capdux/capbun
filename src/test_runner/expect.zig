@@ -1536,6 +1536,13 @@ pub fn applyCustomMatcher(globalThis: *JSGlobalObject, callFrame: *CallFrame) bu
             return thisValue;
     }
 
+pub fn getState(globalThis: *JSGlobalObject, _: *CallFrame) bun.JSError!JSValue {
+            const state = JSValue.createEmptyObject(globalThis, 1);
+            const current_test_name: JSValue = JSValue.js_undefined;
+            _ = state.put(globalThis, ZigString.static("currentTestName"), current_test_name);
+            return state;
+    }
+
 pub fn hasAssertions(globalThis: *JSGlobalObject, callFrame: *CallFrame) bun.JSError!JSValue {
             _ = &callFrame;
             defer {
