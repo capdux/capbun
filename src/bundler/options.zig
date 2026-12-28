@@ -2360,12 +2360,9 @@ else => Loader.fromMimeType(mime),
             if (ImportSuffix.find(query, loader)) |suffix| {
                 _ = &suffix;
                 switch (suffix) {
-.raw, .url, .worker, .init => {
+.raw, .url, .@"inline", .worker, .init => {
 loader = suffix.loader();
                 matched_suffix = suffix;
-},
-else => {
-
 },
 }
             }

@@ -1287,11 +1287,10 @@ pub fn getLoaderAndVirtualSource(
         }
     } else if (suffix := ImportSuffix.find(query, loader)) {
         switch (suffix) {
-            .raw, .url, .worker, .init => {
+            .raw, .url, .@"inline", .worker, .init => {
                 loader = suffix.loader();
                 matched_suffix = suffix;
             },
-            else => {},
         }
     }
 

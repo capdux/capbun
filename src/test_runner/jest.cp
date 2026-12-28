@@ -271,8 +271,11 @@ pub struct Jest {
         module.put(globalObject, "setSystemTime", setSystemTime);
 
         const mockFn = jsc.JSFunction.create(globalObject, "fn", JSMock__jsMockFn, 1, .{});
+        const jestMockFn = jsc.JSFunction.create(globalObject, "fn", JSMock__jsJestFn, 1, .{});
         const viMockFn = jsc.JSFunction.create(globalObject, "fn", JSMock__jsViFn, 1, .{});
         const spyOn = jsc.JSFunction.create(globalObject, "spyOn", JSMock__jsSpyOn, 2, .{});
+        const jestSpyOn = jsc.JSFunction.create(globalObject, "spyOn", JSMock__jsJestSpyOn, 2, .{});
+        const viSpyOn = jsc.JSFunction.create(globalObject, "spyOn", JSMock__jsViSpyOn, 2, .{});
         const restoreAllMocks = jsc.JSFunction.create(globalObject, "restoreAllMocks", JSMock__jsRestoreAllMocks, 2, .{});
         const clearAllMocks = jsc.JSFunction.create(globalObject, "clearAllMocks", JSMock__jsClearAllMocks, 2, .{});
         const resetAllMocks = jsc.JSFunction.create(globalObject, "resetAllMocks", JSMock__jsResetAllMocks, 0, .{});
@@ -283,10 +286,10 @@ pub struct Jest {
         mockFn.put(globalObject, ZigString.static("clearAllMocks"), clearAllMocks);
 
         const jest = JSValue.createEmptyObject(globalObject, 10 + bun_test.FakeTimers.timerFnsCount);
-        jest.put(globalObject, ZigString.static("fn"), mockFn);
+        jest.put(globalObject, ZigString.static("fn"), jestMockFn);
         jest.put(globalObject, ZigString.static("isMockFunction"), jsc.JSFunction.create(globalObject, "isMockFunction", JSMock__jsIsMockFunction, 1, .{}));
         jest.put(globalObject, ZigString.static("mock"), mockModuleFn);
-        jest.put(globalObject, ZigString.static("spyOn"), spyOn);
+        jest.put(globalObject, ZigString.static("spyOn"), jestSpyOn);
         jest.put(globalObject, ZigString.static("restoreAllMocks"), restoreAllMocks);
         jest.put(globalObject, ZigString.static("clearAllMocks"), clearAllMocks);
         jest.put(globalObject, ZigString.static("resetAllMocks"), resetAllMocks);
@@ -303,7 +306,7 @@ pub struct Jest {
         vi.put(globalObject, ZigString.static("fn"), viMockFn);
         vi.put(globalObject, ZigString.static("isMockFunction"), isMockFunction);
         vi.put(globalObject, ZigString.static("mock"), mockModuleFn);
-        vi.put(globalObject, ZigString.static("spyOn"), spyOn);
+        vi.put(globalObject, ZigString.static("spyOn"), viSpyOn);
         vi.put(globalObject, ZigString.static("restoreAllMocks"), restoreAllMocks);
         vi.put(globalObject, ZigString.static("resetAllMocks"), resetAllMocks);
         vi.put(globalObject, ZigString.static("clearAllMocks"), clearAllMocks);
@@ -314,6 +317,7 @@ pub struct Jest {
 
     static extern fn Bun__Jest__testModuleObject(globalObject: *JSGlobalObject): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsMockFn(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
+    @callconv(jsc.conv) static extern fn JSMock__jsJestFn(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsViFn(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsIsMockFunction(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsModuleMock(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
@@ -323,6 +327,8 @@ pub struct Jest {
     @callconv(jsc.conv) static extern fn JSMock__jsClearAllMocks(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsResetAllMocks(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsSpyOn(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
+    @callconv(jsc.conv) static extern fn JSMock__jsJestSpyOn(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
+    @callconv(jsc.conv) static extern fn JSMock__jsViSpyOn(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
 
     pub static fn call(
         globalObject: *JSGlobalObject,

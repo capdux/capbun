@@ -4880,3 +4880,7 @@
 
 ### W496 (`mock-fn.test.js` +16, `673/177`)
 - `src/jsc/bindings/JSMockFunction.cpp`：`JSMockImplementation` 新增 `cachedWrapper` 与 `isImplicitUndefined`；`getMockImplementation()` 对非 `Call` 类型返回缓存的 `JSBoundFunction` / `JSFunction` wrapper，并区分 Vitest `head` 与 Jest `fallback`。
+
+### W497+W498 (`mock-fn` +27 破 700, `import-attributes` +2)
+- `src/bundler/options.cp` / `.zig` & `src/jsc/ModuleLoader.cp` / `.zig`：接入 `.@"inline"` 后缀与 `DataURL` 编码（移除多余 `else => {}`）。
+- `src/jsc/bindings/JSMockFunction.cpp` & `src/test_runner/jest.cp` / `.zig`：拆分 `JSMock__jsJestFn`/`JSMock__jsJestSpyOn`/`JSMock__jsViSpyOn`，实现 `MockFlavor`、`m_mockName` 与 `.name` 解耦，保护用户自定义 `prototype` 链并允许 `spyOn(mock, "prototype", "get")`。

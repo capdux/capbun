@@ -37,7 +37,10 @@ BUN_DECLARE_HOST_FUNCTION(JSMock__jsRestoreAllMocks);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsClearAllMocks);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsResetAllMocks);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsSpyOn);
+BUN_DECLARE_HOST_FUNCTION(JSMock__jsJestSpyOn);
+BUN_DECLARE_HOST_FUNCTION(JSMock__jsViSpyOn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsMockFn);
+BUN_DECLARE_HOST_FUNCTION(JSMock__jsJestFn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsViFn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsIsMockFunction);
 
@@ -284,6 +287,12 @@ public:
     using Base = JSC::InternalFunction;
     static constexpr unsigned StructureFlags = Base::StructureFlags;
 
+    enum class MockFlavor : uint8_t {
+        Bun,
+        Jest,
+        Vitest,
+    };
+
     static JSMockFunction* create(JSC::VM& vm, Zig::GlobalObject* globalObject, JSC::Structure* structure, CallbackKind kind = CallbackKind::Call)
     {
         JSMockFunction* function = new (NotNull, JSC::allocateCell<JSMockFunction>(vm)) JSMockFunction(vm, structure, kind);
@@ -292,9 +301,12 @@ public:
         // Do not forget to set the original name: https://github.com/oven-sh/bun/issues/8794
         function->m_originalName.set(vm, function, globalObject->commonStrings().mockedFunctionString(globalObject));
 
-        JSObject* functionPrototype = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype());
+        JSObject* objectPrototype = globalObject->objectPrototype();
+        JSObject* functionPrototype = JSC::constructEmptyObject(globalObject, objectPrototype);
         functionPrototype->putDirect(vm, vm.propertyNames->constructor, function, static_cast<unsigned>(JSC::PropertyAttribute::DontEnum));
         function->putDirect(vm, vm.propertyNames->prototype, functionPrototype, static_cast<unsigned>(JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::DontDelete));
+        function->m_defaultPrototype.set(vm, function, functionPrototype);
+        function->m_expectedPrototypeParent.set(vm, function, objectPrototype);
 
         return function;
     }
@@ -326,6 +338,11 @@ public:
     mutable JSC::WriteBarrier<JSC::JSArray> invocationCallOrder;
     mutable JSC::WriteBarrier<JSC::JSArray> instances;
     mutable JSC::WriteBarrier<JSC::JSArray> returnValues;
+    mutable JSC::WriteBarrier<JSC::JSString> m_mockName;
+    mutable JSC::WriteBarrier<JSC::JSString> m_defaultMockName;
+    mutable JSC::WriteBarrier<JSC::JSObject> m_defaultPrototype;
+    mutable JSC::WriteBarrier<JSC::JSObject> m_expectedPrototypeParent;
+    MockFlavor m_flavor { MockFlavor::Bun };
 
     JSC::Weak<JSObject> spyTarget;
     JSC::Identifier spyIdentifier;
@@ -340,6 +357,30 @@ public:
     JSString* jsName()
     {
         return m_originalName.get();
+    }
+
+    JSString* getMockNameString() const
+    {
+        if (auto* name = m_mockName.get())
+            return name;
+        return m_originalName.get();
+    }
+
+    void initFlavorMockName(JSC::VM& vm, MockFlavor flavor, bool isSpy)
+    {
+        m_flavor = flavor;
+        JSString* defaultName = nullptr;
+        if (flavor == MockFlavor::Jest) {
+            defaultName = jsString(vm, String("jest.fn()"_s));
+        } else if (flavor == MockFlavor::Vitest) {
+            defaultName = isSpy ? m_originalName.get() : jsString(vm, String("vi.fn()"_s));
+        } else {
+            defaultName = m_originalName.get();
+        }
+        if (defaultName) {
+            m_defaultMockName.set(vm, this, defaultName);
+            m_mockName.set(vm, this, defaultName);
+        }
     }
 
     void setName(const WTF::String& name)
@@ -566,6 +607,10 @@ void JSMockFunction::visitAdditionalChildrenInGCThread(Visitor& visitor)
     visitor.append(fn->invocationCallOrder);
     visitor.append(fn->spyOriginal);
     visitor.append(fn->initialImplementation);
+    visitor.append(fn->m_mockName);
+    visitor.append(fn->m_defaultMockName);
+    visitor.append(fn->m_defaultPrototype);
+    visitor.append(fn->m_expectedPrototypeParent);
     fn->mock.visit(visitor);
 }
 
@@ -590,6 +635,15 @@ DEFINE_VISIT_CHILDREN(JSMockFunction);
 DEFINE_VISIT_ADDITIONAL_CHILDREN_IN_GC_THREAD(JSMockFunction);
 DEFINE_VISIT_OUTPUT_CONSTRAINTS(JSMockFunction);
 
+static bool canUpdateMockPrototype(JSMockFunction* fn, JSObject* mockProtoObj)
+{
+    JSObject* defaultProto = fn->m_defaultPrototype.get();
+    if (!defaultProto || mockProtoObj != defaultProto)
+        return false;
+    JSObject* expectedParent = fn->m_expectedPrototypeParent.get();
+    return expectedParent && mockProtoObj->getPrototypeDirect() == JSValue(expectedParent);
+}
+
 static void syncMockPrototype(JSMockFunction* fn, Zig::GlobalObject* globalObject, JSC::VM& vm, JSMockImplementation::Kind kind, JSValue value)
 {
     if (kind != JSMockImplementation::Kind::Call || !value.isObject()) {
@@ -606,8 +660,9 @@ static void syncMockPrototype(JSMockFunction* fn, Zig::GlobalObject* globalObjec
         if (!scope.exception() && mockProto.isObject()) {
             JSObject* mockProtoObj = mockProto.getObject();
             JSObject* implProtoObj = implProto.getObject();
-            if (mockProtoObj != implProtoObj) {
+            if (mockProtoObj != implProtoObj && canUpdateMockPrototype(fn, mockProtoObj)) {
                 (void)mockProtoObj->setPrototype(vm, globalObject, implProtoObj);
+                fn->m_expectedPrototypeParent.set(vm, fn, implProtoObj);
             }
         }
     }
@@ -645,6 +700,11 @@ void JSMockFunction::reset()
     this->implementation.clear();
     this->fallbackImplmentation.clear();
     this->tail.clear();
+    if (this->m_flavor == MockFlavor::Jest || this->m_flavor == MockFlavor::Vitest) {
+        if (auto* defaultName = this->m_defaultMockName.get()) {
+            this->m_mockName.set(this->vm(), this, defaultName);
+        }
+    }
 
     if (auto* initial = tryJSDynamicCast<JSMockImplementation*, Unknown>(this->initialImplementation)) {
         pushImpl(this, globalObject(), initial->kind, initial->underlyingValue.get());
@@ -654,7 +714,11 @@ void JSMockFunction::reset()
         auto scope = DECLARE_THROW_SCOPE(vm);
         JSValue mockProto = this->get(go, vm.propertyNames->prototype);
         if (!scope.exception() && mockProto.isObject()) {
-            (void)mockProto.getObject()->setPrototype(vm, go, go->objectPrototype());
+            JSObject* mockProtoObj = mockProto.getObject();
+            if (canUpdateMockPrototype(this, mockProtoObj)) {
+                (void)mockProtoObj->setPrototype(vm, go, go->objectPrototype());
+                this->m_expectedPrototypeParent.set(vm, this, go->objectPrototype());
+            }
         }
         (void)scope.tryClearException();
     }
@@ -1523,7 +1587,7 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetMockName, (JSC::JSGlobalObject * globa
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue)
 
-    auto* jsName = thisObject->jsName();
+    auto* jsName = thisObject->getMockNameString();
     if (!jsName) {
         return JSValue::encode(jsEmptyString(vm));
     }
@@ -1622,11 +1686,24 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockName, (JSC::JSGlobalObject * globalOb
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
+    JSValue arg0 = callframe->argument(0);
+    if (thisObject->m_flavor == JSMockFunction::MockFlavor::Vitest) {
+        if (arg0.isString()) {
+            WTF::String name = arg0.toWTFString(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            auto* nameStr = name.isEmpty() ? jsString(vm, String("vi.fn()"_s)) : jsString(vm, name);
+            thisObject->m_mockName.set(vm, thisObject, nameStr);
+        }
+        RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    }
+
     // https://github.com/jestjs/jest/blob/bd1c6db7c15c23788ca3e09c919138e48dd3b28a/packages/jest-mock/src/index.ts#L849-L856
-    if (callframe->argument(0).toBoolean(globalObject)) {
-        WTF::String name = callframe->argument(0).toWTFString(globalObject);
+    if (arg0.toBoolean(globalObject)) {
+        WTF::String name = arg0.toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
-        thisObject->setName(name);
+        if (thisObject->m_flavor == JSMockFunction::MockFlavor::Bun)
+            thisObject->setName(name);
+        thisObject->m_mockName.set(vm, thisObject, jsString(vm, name));
     } else {
         RETURN_IF_EXCEPTION(scope, {});
     }
@@ -2088,7 +2165,21 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsResetAllMocks, (JSC::JSGlobalObject * lexical
     return JSValue::encode(jsUndefined());
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+static WTF::String formatSpyPropertyName(const JSC::PropertyName& propertyKey, const WTF::String& prefix = emptyString())
+{
+    WTF::String base;
+    if (propertyKey.isSymbol()) {
+        auto* pub = propertyKey.publicName();
+        base = (pub && !pub->isEmpty()) ? WTF::makeString('[', String(pub), ']') : emptyString();
+    } else {
+        base = String(propertyKey.publicName());
+    }
+    if (prefix.isEmpty() || base.isEmpty())
+        return base;
+    return WTF::makeString(prefix, base);
+}
+
+static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callframe, JSMockFunction::MockFlavor flavor)
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -2154,7 +2245,8 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
         JSC::PropertySlot ownSlot(installTarget, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
         bool hasOwn = installTarget->getOwnPropertySlot(installTarget, globalObject, propertyKey, ownSlot);
         RETURN_IF_EXCEPTION(scope, {});
-        if (hasOwn && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
+        bool isMockFunctionPrototype = (propertyKey == vm.propertyNames->prototype) && installTarget->inherits<JSMockFunction>();
+        if (hasOwn && !isMockFunctionPrototype && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
             throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
             return {};
         }
@@ -2199,6 +2291,10 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
 
             mock->copyNameAndLength(vm, globalObject, value);
             RETURN_IF_EXCEPTION(scope, {});
+            if (propertyKey.isSymbol()) {
+                mock->setName(formatSpyPropertyName(propertyKey));
+            }
+            mock->initFlavorMockName(vm, flavor, true);
 
             if (JSModuleNamespaceObject* moduleNamespaceObject = tryJSDynamicCast<JSModuleNamespaceObject*>(object)) {
                 moduleNamespaceObject->overrideExportValue(globalObject, propertyKey, mock);
@@ -2227,10 +2323,11 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
                 moduleNamespaceObject->overrideExportValue(globalObject, propertyKey, mock);
                 mock->spyAttributes |= JSMockFunction::SpyAttributeESModuleNamespace;
             } else {
-                setSpyAccessorProperty(vm, globalObject, installTarget, propertyKey, mock, mock, attributes, true);
+                setSpyAccessorProperty(vm, globalObject, installTarget, propertyKey, (!hasAccessType || isGetter) ? mock : nullptr, (!hasAccessType || !isGetter) ? mock : nullptr, attributes, true);
             }
 
             // mock->setName(propertyKey.publicName());
+            mock->initFlavorMockName(vm, flavor, true);
             RETURN_IF_EXCEPTION(scope, {});
 
             pushImpl(mock, globalObject, JSMockImplementation::Kind::ReturnValue, value);
@@ -2278,7 +2375,8 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
             return JSValue::encode(targetFn);
         }
 
-        if (hasOwn && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
+        bool isMockFunctionPrototype = (propertyKey == vm.propertyNames->prototype) && installTarget->inherits<JSMockFunction>();
+        if (hasOwn && !isMockFunctionPrototype && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
             throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
             return {};
         }
@@ -2294,6 +2392,10 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
 
         mock->copyNameAndLength(vm, globalObject, targetFn);
         RETURN_IF_EXCEPTION(scope, {});
+        if (!mock->jsName() || mock->jsName()->length() == 0 || propertyKey.isSymbol()) {
+            mock->setName(formatSpyPropertyName(propertyKey, isGetter ? "get "_s : "set "_s));
+        }
+        mock->initFlavorMockName(vm, flavor, true);
 
         JSObject* newGetter = isGetter ? static_cast<JSObject*>(mock) : origGetter;
         JSObject* newSetter = isGetter ? origSetter : static_cast<JSObject*>(mock);
@@ -2326,7 +2428,22 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalOb
     return {};
 }
 
-static EncodedJSValue createMockFn(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callframe, bool saveInitial)
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    return createSpyOn(lexicalGlobalObject, callframe, JSMockFunction::MockFlavor::Bun);
+}
+
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsJestSpyOn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    return createSpyOn(lexicalGlobalObject, callframe, JSMockFunction::MockFlavor::Jest);
+}
+
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsViSpyOn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    return createSpyOn(lexicalGlobalObject, callframe, JSMockFunction::MockFlavor::Vitest);
+}
+
+static EncodedJSValue createMockFn(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callframe, bool saveInitial, JSMockFunction::MockFlavor flavor)
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
@@ -2350,8 +2467,10 @@ static EncodedJSValue createMockFn(JSC::JSGlobalObject* lexicalGlobalObject, JSC
         if (value.isCallable()) {
             thisObject->copyNameAndLength(vm, lexicalGlobalObject, value);
             RETURN_IF_EXCEPTION(scope, {});
+            if (flavor == JSMockFunction::MockFlavor::Vitest)
+                thisObject->setName("Mock"_s);
         } else {
-            thisObject->setName("mockConstructor"_s);
+            thisObject->setName(flavor == JSMockFunction::MockFlavor::Vitest ? "Mock"_s : "mockConstructor"_s);
         }
         pushImpl(thisObject, globalObject, kind, value, !value.isCallable());
         if (saveInitial) {
@@ -2364,8 +2483,9 @@ static EncodedJSValue createMockFn(JSC::JSGlobalObject* lexicalGlobalObject, JSC
             thisObject->initialImplementation.set(vm, thisObject, initial);
         }
     } else {
-        thisObject->setName("mockConstructor"_s);
+        thisObject->setName(flavor == JSMockFunction::MockFlavor::Vitest ? "Mock"_s : "mockConstructor"_s);
     }
+    thisObject->initFlavorMockName(vm, flavor, false);
 
     if (!globalObject->mockModule.activeMocks) {
         ActiveSpySet* activeMocks = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
@@ -2380,12 +2500,17 @@ static EncodedJSValue createMockFn(JSC::JSGlobalObject* lexicalGlobalObject, JSC
 
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
 {
-    return createMockFn(lexicalGlobalObject, callframe, false);
+    return createMockFn(lexicalGlobalObject, callframe, false, JSMockFunction::MockFlavor::Bun);
+}
+
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsJestFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    return createMockFn(lexicalGlobalObject, callframe, false, JSMockFunction::MockFlavor::Jest);
 }
 
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsViFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
 {
-    return createMockFn(lexicalGlobalObject, callframe, true);
+    return createMockFn(lexicalGlobalObject, callframe, true, JSMockFunction::MockFlavor::Vitest);
 }
 
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsIsMockFunction, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))

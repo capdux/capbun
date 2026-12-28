@@ -3922,3 +3922,8 @@
 - **[W496]** `build:release` 通过（`37s` 增量 C++ 重链）。实测验收：
   - `test/js/bun/test/mock-fn.test.js`：`657/193` → **`673/177`**（**`+16 PASS`**，0 回归，`40,062` expect() calls，累计 **`+141 PASS`**）— `JSMockFunction.cpp` 为 `ReturnValue`/`ReturnThis`/`RejectedValue`/`Throw` 提供缓存可调用 wrapper（`JSBoundFunction::create` + 非空 `SourceCode`），修复 `isImplicitUndefined` 与 Vitest/Jest `isOnce` 行为。
   - 本会话 **W481–W496** 累计净增 **`+218` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。
+
+- **[W497+W498]** `build:release` 通过（`37s` 增量 C++ 重链）。实测验收：
+  - `test/js/bun/test/mock-fn.test.js`：`673/177` → **`700/154`**（**`+27 PASS`**，**突破 700！**，`40,189` expect() calls，累计 **`+168 PASS`**）— `JSMockFunction.cpp` + `jest.cp` 接入 `MockFlavor`（`Bun`/`Jest`/`Vitest`）、`getMockName()`/`.name` 解耦与 `m_defaultPrototype` 原型保护。
+  - `test/js/bun/import-attributes/import-attributes.test.ts`：`57/20` → **`59/18`**（**`+2 PASS`**，累计 **`+40 PASS`**）— `options.cp` + `ModuleLoader.cp` 接入 `.@"inline"`（复用 `DataURL.encodeSvgAsDataURL` / `encodeAsBase64DataURL`）。
+  - 本会话 **W481–W498** 累计净增 **`+247` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。

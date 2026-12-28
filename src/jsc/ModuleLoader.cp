@@ -11,6 +11,7 @@ import async_module_mod from "./AsyncModule.zig";
 import runtime_transpiler_store_mod from "./RuntimeTranspilerStore.zig";
 import hardcoded_module_mod from "../resolve_builtins/HardcodedModule.zig";
 import package_json_mod from "../resolver/package_json.zig";
+import data_url_mod from "../resolver/data_url.zig";
 
 pub const AsyncModule = async_module_mod.AsyncModule;
 pub const RuntimeTranspilerStore = runtime_transpiler_store_mod.RuntimeTranspilerStore;
@@ -1325,6 +1326,25 @@ fn appendJSONQuoted(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocat
                 bun.handleOom(out.appendSlice(bun.default_allocator, "export default async function init(imports) {\n  const { instance } = await WebAssembly.instantiate(await Bun.file("));
                 bun.handleOom(appendJSONQuoted(&out, bun.default_allocator, lr.path.text));
                 bun.handleOom(out.appendSlice(bun.default_allocator, ").arrayBuffer(), imports);\n  return instance;\n}\n"));
+                built = true;
+            },
+            .@"inline" => {
+                const file_bytes = std.fs.cwd().readFileAlloc(bun.default_allocator, lr.path.text, std.math.maxInt(usize)) catch e => {
+                    out.deinit(bun.default_allocator);
+                    VirtualMachine.processFetchLog(globalObject, specifier_ptr.*, referrer.*, &log, ret, e);
+                    return null;
+                };
+                defer bun.default_allocator.free(file_bytes);
+                const ext = if (lr.path.name.ext.len > 0 && lr.path.name.ext[0] == '.') lr.path.name.ext[1..] else lr.path.name.ext;
+                const mime = bun.http.MimeType.byExtension(ext).value;
+                const data_url = if (strings.eqlComptime(mime, "image/svg+xml"))
+                    data_url_mod.DataURL.encodeSvgAsDataURL(bun.default_allocator, file_bytes)
+                else
+                    data_url_mod.DataURL.encodeAsBase64DataURL(bun.default_allocator, mime, file_bytes);
+                defer bun.default_allocator.free(data_url);
+                bun.handleOom(out.appendSlice(bun.default_allocator, "export default "));
+                bun.handleOom(appendJSONQuoted(&out, bun.default_allocator, data_url));
+                bun.handleOom(out.appendSlice(bun.default_allocator, ";\n"));
                 built = true;
             },
             else => {},

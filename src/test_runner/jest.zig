@@ -345,8 +345,11 @@ pub fn createMockObjects(globalObject: *JSGlobalObject, module: JSValue) void {
             const setSystemTime = jsc.JSFunction.create(globalObject, "setSystemTime", jsc.toJSHostFn(bun_test.FakeTimers.jsSetSystemTime), 0, .{});
             _ = module.put(globalObject, "setSystemTime", setSystemTime);
             const mockFn = jsc.JSFunction.create(globalObject, "fn", JSMock__jsMockFn, 1, .{});
+            const jestMockFn = jsc.JSFunction.create(globalObject, "fn", JSMock__jsJestFn, 1, .{});
             const viMockFn = jsc.JSFunction.create(globalObject, "fn", JSMock__jsViFn, 1, .{});
             const spyOn = jsc.JSFunction.create(globalObject, "spyOn", JSMock__jsSpyOn, 2, .{});
+            const jestSpyOn = jsc.JSFunction.create(globalObject, "spyOn", JSMock__jsJestSpyOn, 2, .{});
+            const viSpyOn = jsc.JSFunction.create(globalObject, "spyOn", JSMock__jsViSpyOn, 2, .{});
             const restoreAllMocks = jsc.JSFunction.create(globalObject, "restoreAllMocks", JSMock__jsRestoreAllMocks, 2, .{});
             const clearAllMocks = jsc.JSFunction.create(globalObject, "clearAllMocks", JSMock__jsClearAllMocks, 2, .{});
             const resetAllMocks = jsc.JSFunction.create(globalObject, "resetAllMocks", JSMock__jsResetAllMocks, 0, .{});
@@ -356,10 +359,10 @@ pub fn createMockObjects(globalObject: *JSGlobalObject, module: JSValue) void {
             _ = mockFn.put(globalObject, ZigString.static("restore"), restoreAllMocks);
             _ = mockFn.put(globalObject, ZigString.static("clearAllMocks"), clearAllMocks);
             const jest = JSValue.createEmptyObject(globalObject, (10 + bun_test.FakeTimers.timerFnsCount));
-            _ = jest.put(globalObject, ZigString.static("fn"), mockFn);
+            _ = jest.put(globalObject, ZigString.static("fn"), jestMockFn);
             _ = jest.put(globalObject, ZigString.static("isMockFunction"), jsc.JSFunction.create(globalObject, "isMockFunction", JSMock__jsIsMockFunction, 1, .{}));
             _ = jest.put(globalObject, ZigString.static("mock"), mockModuleFn);
-            _ = jest.put(globalObject, ZigString.static("spyOn"), spyOn);
+            _ = jest.put(globalObject, ZigString.static("spyOn"), jestSpyOn);
             _ = jest.put(globalObject, ZigString.static("restoreAllMocks"), restoreAllMocks);
             _ = jest.put(globalObject, ZigString.static("clearAllMocks"), clearAllMocks);
             _ = jest.put(globalObject, ZigString.static("resetAllMocks"), resetAllMocks);
@@ -374,7 +377,7 @@ pub fn createMockObjects(globalObject: *JSGlobalObject, module: JSValue) void {
             _ = vi.put(globalObject, ZigString.static("fn"), viMockFn);
             _ = vi.put(globalObject, ZigString.static("isMockFunction"), isMockFunction);
             _ = vi.put(globalObject, ZigString.static("mock"), mockModuleFn);
-            _ = vi.put(globalObject, ZigString.static("spyOn"), spyOn);
+            _ = vi.put(globalObject, ZigString.static("spyOn"), viSpyOn);
             _ = vi.put(globalObject, ZigString.static("restoreAllMocks"), restoreAllMocks);
             _ = vi.put(globalObject, ZigString.static("resetAllMocks"), resetAllMocks);
             _ = vi.put(globalObject, ZigString.static("clearAllMocks"), clearAllMocks);
@@ -385,6 +388,8 @@ pub fn createMockObjects(globalObject: *JSGlobalObject, module: JSValue) void {
 pub extern "c" fn Bun__Jest__testModuleObject(globalObject: *JSGlobalObject) callconv(.c) JSValue;
 
 pub extern "c" fn JSMock__jsMockFn(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
+
+pub extern "c" fn JSMock__jsJestFn(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
 
 pub extern "c" fn JSMock__jsViFn(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
 
@@ -403,6 +408,10 @@ pub extern "c" fn JSMock__jsClearAllMocks(globalObject: *JSGlobalObject, callfra
 pub extern "c" fn JSMock__jsResetAllMocks(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
 
 pub extern "c" fn JSMock__jsSpyOn(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
+
+pub extern "c" fn JSMock__jsJestSpyOn(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
+
+pub extern "c" fn JSMock__jsViSpyOn(globalObject: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) JSValue;
 
 pub fn call(globalObject: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
             const vm = globalObject.bunVM();
