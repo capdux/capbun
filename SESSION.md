@@ -3805,3 +3805,6 @@
 
 - **W464 (2026-12-29)**:
   - `src/jsc/bindings/bindings.cpp`: `Bun__deepMatch` 活动栈回溯（递归返回后擦除本次插入项）+ `Bun__deepEquals` 双自定义 `asymmetricMatch` 对象按普通对象比较 + `JSC__JSValue__getNameProperty` 回退读取 `.name` → **`expect.test.js` `451/26 → 454/23`（`+3 PASS`，W459–W464 累计 `+24 PASS`！8/8 `asymmetricMatch()` 全绿！）**。
+
+- **W465 (2026-12-29)**:
+  - `src/jsc/bindings/bindings.cpp:1888`: `Bun__deepMatch` 显式沿原型链查找真实 `__proto__` 自有/继承属性（避开 `Object.prototype.__proto__`），`expect.test.js:4027-4031` 与 `4041-4043` 全绿，总计保持 `454/23` 零回退（剩余 4032 `objectContaining` 与 4044 `Proxy`）。

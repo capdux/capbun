@@ -1885,8 +1885,31 @@ bool Bun__deepMatch(
     }
 
     for (const auto& property : subsetProps) {
-        JSValue prop = obj->getIfPropertyExists(globalObject, property);
-        RETURN_IF_EXCEPTION(throwScope, false);
+        JSValue prop;
+        if (property == vm.propertyNames->underscoreProto) {
+            JSObject* cur = obj;
+            while (cur) {
+                if (!vm.isSafeToRecurse()) [[unlikely]] {
+                    throwStackOverflowError(globalObject, throwScope);
+                    return false;
+                }
+                PropertySlot slot(cur, PropertySlot::InternalMethodType::GetOwnProperty);
+                bool found = cur->getOwnPropertySlot(cur, globalObject, property, slot);
+                RETURN_IF_EXCEPTION(throwScope, false);
+                if (found) {
+                    if (cur == globalObject->objectPrototype()) break;
+                    prop = slot.getValue(globalObject, property);
+                    RETURN_IF_EXCEPTION(throwScope, false);
+                    break;
+                }
+                JSValue proto = cur->getPrototype(globalObject);
+                RETURN_IF_EXCEPTION(throwScope, false);
+                cur = proto.isObject() ? asObject(proto) : nullptr;
+            }
+        } else {
+            prop = obj->getIfPropertyExists(globalObject, property);
+            RETURN_IF_EXCEPTION(throwScope, false);
+        }
         if (prop.isEmpty()) {
             return false;
         }
