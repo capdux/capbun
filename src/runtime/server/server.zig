@@ -2681,8 +2681,9 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
             var request = Request.new(existing_request);
             _ = &request;
             _ = bun.assert((self.config.onRequest != .zero));
-            const req_args: [1]jsc.JSValue = [1]jsc.JSValue{ request.toJS(self.globalThis) };
-            const response_value = (blk_catch_7: { break :blk_catch_7 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&req_args))) catch |e| { _ = &e; return jsc.JSPromise.rejectedPromise(ctx, self.globalThis.takeError(e)).toJS(); }); });
+            const js_value = self.jsValueAssertAlive();
+            const req_args: [2]jsc.JSValue = [2]jsc.JSValue{ request.toJS(self.globalThis), js_value };
+            const response_value = (blk_catch_7: { break :blk_catch_7 ((self.config.onRequest.call(self.globalThis, js_value, (&req_args))) catch |e| { _ = &e; return jsc.JSPromise.rejectedPromise(ctx, self.globalThis.takeError(e)).toJS(); }); });
             if (response_value.isAnyError()) {
                 return jsc.JSPromise.rejectedPromise(ctx, response_value).toJS();
             }

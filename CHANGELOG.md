@@ -4489,3 +4489,7 @@
 - `src/runtime/node/zlib/NativeBrotli.{cp,zig}`: 新增 `dict` 缓冲所有权与 `BrotliDecoderAttachDictionary` 挂载，并在 `reset()` 重置 `error_`。
 - `src/runtime/node/zlib/NativeZlib.{cp,zig}`: 允许 `.GZIP`/`.DEFLATERAW` 使用 `windowBits >= 8` 并移除 `setParams` 冗余 `setBuffers`。
 - `test/stats.db`: `restart-after-crash.test.ts` → `FROZEN_ENV`；`CRASH` `8` → **7**。
+
+### Wave 226
+- `src/runtime/server/server.{cp,zig}`: `onFetch` 补传第 2 参数 `server`（`js_value`）。
+- `test/stats.db`: `bun-build-api-dts.test.ts` → `FROZEN_UNIMPLEMENTED`；`fetch/headers.test.ts` → `FAIL 149/19`。

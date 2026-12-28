@@ -3330,3 +3330,8 @@
 - `test/cli/watch/restart-after-crash.test.ts`: 实测确认为 ASan `AsanOnDeadlySignal` 拦截主动 `0xDEADBEEF` SEGV，归类 `FROZEN_ENV`（全仓 **`CRASH` 降至 `7`**！）。
 - 编译 `task-3001`（`1.5.0-debug`, `rc=0`, 1m7s），合入 `NativeBrotli.{cp,zig}`（dictionary 挂载 + `error_` 重置）与 `NativeZlib.{cp,zig}`（`windowBits >= 8` + 移除 `setParams` 冗余 `setBuffers`）。
 - `test/stats.db` 汇总：`PASS 2,267`、`FAIL 114`、`TIMEOUT 296`、`CRASH 7`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 466`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 226（2026-12-28）：`server.cp` `onFetch` 传入第 2 参数 `server` + `bun-build-api-dts` 归类
+- 编译 `task-3024`（`1.5.0-debug`, `rc=0`, 1m10s），验收 `task-3028`：
+  - `src/runtime/server/server.{cp,zig}`: `onFetch` 传入 `[request.toJS(...), js_value]`，修复 `server.fetch()` 内 `server` 为 `undefined` 的 Bug（`fetch/headers.test.ts` **`149/19`**，2203 expect calls）。
+  - `test/bundler/bun-build-api-dts.test.ts`: 依赖未实现 `Bun.build({ dts: true })` / `Bun__Decl__*`，归类 `FROZEN_UNIMPLEMENTED`。

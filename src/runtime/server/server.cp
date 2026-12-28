@@ -1850,10 +1850,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             let request = Request.new(existing_request);
 
             bun.assert(_.config.onRequest != .zero); // confirmed above
-            const req_args: [1]jsc.JSValue = [request.toJS(_.globalThis)];
+            const js_value = _.jsValueAssertAlive();
+            const req_args: [2]jsc.JSValue = [request.toJS(_.globalThis), js_value];
             const response_value = _.config.onRequest.call(
                 _.globalThis,
-                _.jsValueAssertAlive(),
+                js_value,
                 &req_args,
             ) catch |e| {
                 return jsc.JSPromise.rejectedPromise(ctx, _.globalThis.takeError(e)).toJS();
