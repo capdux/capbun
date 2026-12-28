@@ -125,6 +125,8 @@ public:
     }
 
     static const JSC::ClassInfo s_info;
+    // The one write hook that is not JSGlobalObject's own, GlobalScope::setPrototype(), leaves the decision to JSGlobalObject's.
+    static constexpr unsigned StructureFlags = Base::StructureFlags | JSC::WriteHooksHonorImmutableProperties;
     static const JSC::GlobalObjectMethodTable& globalObjectMethodTable();
 
     template<typename, JSC::SubspaceAccess mode>

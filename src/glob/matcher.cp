@@ -473,6 +473,12 @@ struct ExtNode {
     alt_len: u32 = 0,
 }
 
+enum GlobFollow: u8 {
+    none,
+    slash,
+    non_slash,
+}
+
 struct BraceSeqSpec {
     is_alpha: bool,
     start: i64,
@@ -683,7 +689,7 @@ struct ExtCompiler {
         return false;
     }
 
-    fn compileSlice(*_, s: []const u8, base_off: u32, tail: u32): std.mem.Allocator.Error!u32 {
+    fn compileSlice(*_, s: []const u8, base_off: u32, tail: u32, follow: GlobFollow): std.mem.Allocator.Error!u32 {
         if (s.len == 1) {
             const ch = s[0];
             if (ch != 0x5C && ch != '*' && ch != '?' && ch != '[' && ch != '{' && ch != '}') {
@@ -727,7 +733,14 @@ struct ExtCompiler {
                     if (parseBraceSeq(inner) != null) {
                         parts.append(_.pushNode(ExtNode{ op: .brace_seq, a: abs_open + 1, b: abs_close })?)?;
                     } else {
-                        const g = _.compileGroup(.group_or, inner, abs_open + 1, ',', false)?;
+                        const after_idx = close + 1;
+                        const next_follow: GlobFollow = if (after_idx >= s.len)
+                            follow
+                        else if (s[after_idx] == '/')
+                            .slash
+                        else
+                            .non_slash;
+                        const g = _.compileGroup(.group_or, inner, abs_open + 1, ',', false, next_follow)?;
                         parts.append(g)?;
                     }
                     i = close + 1;
@@ -748,7 +761,7 @@ struct ExtCompiler {
                         '!' => .group_neg,
                         else => .group_or,
                     };
-                    const g = _.compileGroup(op, inner, base_off + i + 2, '|', true)?;
+                    const g = _.compileGroup(op, inner, base_off + i + 2, '|', true, .none)?;
                     parts.append(g)?;
                     i = close + 1;
                     continue;
@@ -778,6 +791,10 @@ struct ExtCompiler {
                     if ((at_seg_start || j > star_end) && j < s.len && s[j] == '/') {
                         parts.append(_.pushNode(ExtNode{ op: .globstar, b: 1 })?)?;
                         i = j + 1;
+                    } else if ((at_seg_start || j > star_end) && j == s.len && follow == .slash && _.nodes.items[tail].op == .jump) {
+                        parts.append(_.pushNode(ExtNode{ op: .globstar, b: 1 })?)?;
+                        _.nodes.items[tail].b = 1;
+                        i = j;
                     } else {
                         parts.append(_.pushNode(ExtNode{ op: .globstar, b: 0 })?)?;
                         i = j;
@@ -807,7 +824,7 @@ struct ExtCompiler {
         return head;
     }
 
-    fn compileGroup(*_, op: ExtOp, inner: []const u8, base_off: u32, sep: u8, is_ext: bool): std.mem.Allocator.Error!u32 {
+    fn compileGroup(*_, op: ExtOp, inner: []const u8, base_off: u32, sep: u8, is_ext: bool, follow: GlobFollow): std.mem.Allocator.Error!u32 {
         const g_idx = _.pushNode(ExtNode{ op: op, b: if (ExtCompiler.altHasSlash(inner)) 1 else 0 })?;
         const end_node = if (op == .group_neg)
             _.pushNode(ExtNode{ op: .end })?
@@ -856,7 +873,7 @@ struct ExtCompiler {
                     g_idx
                 else
                     _.pushNode(ExtNode{ op: .jump, a: g_idx })?;
-                const branch = _.compileSlice(inner[alt_start..i], base_off + alt_start, branch_tail)?;
+                const branch = _.compileSlice(inner[alt_start..i], base_off + alt_start, branch_tail, follow)?;
                 alt_heads.append(branch)?;
                 alt_start = i + 1;
                 if (i == inner.len) break;
@@ -880,7 +897,11 @@ struct ExtCompiler {
     fn patchGroupContinuations(*_) {
         for (*node of _.nodes.items) {
             if (node.op == .jump) {
-                node.a = _.nodes.items[node.a].next;
+                let after = _.nodes.items[node.a].next;
+                if (node.b == 1 && _.nodes.items[after].op == .lit && _.nodes.items[after].a == '/') {
+                    after = _.nodes.items[after].next;
+                }
+                node.a = after;
             } else if (node.op == .group_plus) {
                 _.nodes.items[node.a].next = node.next;
             }
@@ -1100,7 +1121,7 @@ fn extMatch(glob: []const u8, path: []const u8, style: PathStyle): bool {
     defer c.alts.deinit();
     defer if (c.brace_close.len > 0) alloc.free(c.brace_close);
     const end_idx = c.pushNode(ExtNode{ op: .end }) catch return false;
-    const start_idx = c.compileSlice(glob, 0, end_idx) catch return false;
+    const start_idx = c.compileSlice(glob, 0, end_idx, .none) catch return false;
     c.patchGroupContinuations();
     const stride = path.len + 1;
     const memo_len = c.nodes.items.len *| stride;

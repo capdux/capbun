@@ -4750,3 +4750,4 @@
 - **W387**: `src/jsc/ConsoleObject.{cp,zig}`, `test/stats.db`.
 - **W388–390**: `packages/bun-uws/src/{HttpContext,HttpResponse}.h`, `src/cli/build_command.{cp,zig}`, `src/js/node/_http_server.ts`, `src/jsc/VirtualMachine.{cp,zig}`, `src/resolver/{fs,resolver}.{cp,zig}`, `test/stats.db`.
 - **W393–394**: `src/aot/embed.{cp,zig}`, `src/cli/{Arguments,build_command,cli}.{cp,zig}`, `src/glob/{GlobWalker,matcher}.{cp,zig}`, `src/options_types/Context.{cp,zig}`, `src/standalone_graph/StandaloneModuleGraph.{cp,zig}`.
+- **W395–398**: `src/cli/{Arguments,build_command}.{cp,zig}`, `src/glob/matcher.{cp,zig}`, `src/jsc/bindings/{BunAOTCompatStubs,BunBuiltinNames}.cpp`, `src/jsc/bindings/ZigGlobalObject.h`.
