@@ -441,4 +441,11 @@
       2. `JSC::LazyClassStructure::Initializer::setConstructor` 会自动设置 `prototype.constructor`，切勿在 `initializeProperties` 中重复 `putDirect(constructor)`（会触发重复属性断言）；
       3. `Lockfile.StringBuilder` 写入前必须成对执行 `count -> allocate -> append -> clamp`；
       4. C++ 中 `getIfPropertyExists()` 未命中返回空 `JSValue()`，调 `.getObject()` 前必须写 `if (val && val.isObject())`。
-    - **(g) 省 Token 提效策略**：`test/aot/` `<6KB` 轻量池在 Batch 12（最后 100 文件 `0` 新增真实 PASS、`79` TIMEOUT）后已基本耗尽，**后续禁止盲目续扫该池**；优先攻坚有明确复现/聚类根因的 `FAIL = 188`、`TIMEOUT = 171` 或接通 `src/aot/compile.cp` 4 阶段 `load/bind/lower/link` 真实管线。
+    - **(g) 省 Token 提效策略**：`test/aot/` `<6KB` 轻量池在 Batch 12（最后 100 文件 `0` 新增真实 PASS、`79` TIMEOUT）后已基本耗尽，**后续禁止盲目续扫该池**；优先攻坚有明确复现/聚类根因的 `FAIL`/`TIMEOUT`/`CRASH` 或接通 `src/aot/compile.cp` 4 阶段 `load/bind/lower/link` 真实管线。
+
+21. **2026-12-28 3 小时复盘固化（Wave 151–195 提效与避坑）**：
+    - **(a) `systemd-run` 隔离与唯一 Unit**：所有 `bun-debug` 测试统一在 `systemd-run --scope --slice=agy.slice --unit=bun-<tag>-<pid>-<idx> -p MemoryMax=10G -p TasksMax=512` 下运行（`unit` 名必须含 `pid`+`idx` 防并发碰撞），`finally` 内 `systemctl stop <unit>.scope`，结束批测后清理孤儿 `bun-debug` 进程，彻底杜绝 OOM 死机。
+    - **(b) 零锁分片扫盘与 `FROZEN_DEP` 解冻**：批量扫测写入独立 JSONL 分片再统一入库 `test/stats.db`（零锁冲突）；大量 `missing:<pkg>` 的 `FROZEN_DEP`（如 `filenamify`/`ws`/`source-map`/`@grpc/grpc-js`/`strip-ansi`）**已存在于 `test/node_modules/`**，跑测必须注入 `NODE_PATH=/data/dev/bun/test/node_modules`。
+    - **(c) Ninja 编译期零冲突流水线**：严格「分类批修 → 单次 `bun bd` → 批量验收」；`bun bd` 编译期间（~1m06s）不修改参与构建的源码，改为并行派发 **2 路只读分析子智能体** 预定位下一波根因，实现零空闲接力。
+    - **(d) 先验 diff 与快速回退**：`test_cases` 若被文件级 `error_sig` 覆盖，先跑 `-t "<name>"` 拿到真实断言 diff 再改码（避免误激活死代码或误判）；验收发现退步（如 Wave 183 `evalMode`、Wave 195 `body-ce`）立即精确 `git checkout -- <files>` 回退保基线。
+    - **(e) `stats.db` 与 `1.4.5` 交叉优先序**：收敛冻结项时优先筛查 `1.4.5=PASS` 但 `1.5.0=FROZEN_*` 的高胜率子集（`FROZEN_DEP` 122、`FROZEN_UNIMPLEMENTED` 80、`FROZEN_ENV` 7、`FROZEN_WEBKIT` 3），避免在 1.5.0 全新未实现特性上空转。
