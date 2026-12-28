@@ -1206,9 +1206,7 @@ pub fn normalizeStringAlloc(allocator: std.mem.Allocator, str: []const u8, compt
 }
 
 pub fn joinAbs2(_cwd: []const u8, comptime platform: Platform, part: []const u8, part2: []const u8) []const u8 {
-    const parts: [2]string = [part, part2];
-    const slice = joinAbsString(_cwd, &parts, platform);
-    return slice;
+    return joinAbsString(_cwd, &.{ part, part2 }, platform);
 }
 
 pub fn joinAbs(cwd: []const u8, comptime platform: Platform, part: []const u8) []const u8 {
@@ -1825,7 +1823,7 @@ pub fn normalizeStringNodeT(
     const is_absolute = platform.isAbsoluteT(T, str);
     const trailing_separator = platform.isSeparatorT(T, str[str.len - 1]);
 
-    let buf_ = if (platform == .windows) buf else buf[1..];
+    let buf_ = if (platform == .windows || !is_absolute) buf else buf[1..];
 
     let out = if (!is_absolute) normalizeStringGenericT(
         T,

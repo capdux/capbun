@@ -4636,3 +4636,8 @@
 ### Wave 271–272
 - `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`: 恢复 `noTimeLimit` 时补 `dog->exitedVM()`。
 - `src/runtime/node/node_fs.{cp,zig}`: 补全 7 处 `EINTR` 重试循环（`fdatasync`/`fsync`/`link`/`mkdtemp`/`rmdir`/`truncateInner`/`unlink`）。
+
+### Wave 273
+- `src/paths/resolve_path.{cp,zig}`: `joinAbs2` 消除既有 `E0200`，`normalizeStringNodeT` 仅对绝对路径预留首字节 `/`（4 门禁 `OK`）。
+- `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`: 回退 `dog->exitedVM()` 消除 `m_hasEnteredVM` 断言回归。
+- `test/stats.db`: `bun-serve-file.test.ts` 退出 `TIMEOUT`（**`TIMEOUT 293 → 292`**）。

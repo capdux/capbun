@@ -3421,3 +3421,7 @@
 ### Wave 271–272 技术要点
 - **`node_fs.cp` `EINTR` 重试**：7 处 syscall 在 `EINTR` 时重试（`mkdtemp` 需恢复尾部 `"XXXXXX\0"`），经 `LD_PRELOAD` shim 实测 7/7 `ALL SYNC OK`；`fs.test.ts` 单测 5s 超时系 debug 构建下 `cc` 编译 shim + 子进程启动耗时所致。
 - **`resolve_path.cp` 暂记**：`normalizeStringNodeT` 相对路径预留首字节 bug 已定位，但 `cpc` 在该文件存在既有 `E0200`（`Cannot return reference to local variable 'parts'`），后续需先解封 `cpc` 再修改。
+
+### Wave 273 技术要点
+- **`resolve_path.cp` `E0200` 解封**：`joinAbs2` 原先声明局部数组 `const parts: [2]string = [part, part2];` 触发 `cpc` 借用检查误报，改为字面量 `&.{ part, part2 }` 后通过全 4 门禁。
+- **回退记录**：无 `wasActive` 引用计数保护直接调 `dog->exitedVM()` 会触发 `Watchdog.cpp:124` 的 `ASSERTION FAILED: m_hasEnteredVM`，已回退。

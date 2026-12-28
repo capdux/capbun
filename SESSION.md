@@ -3553,3 +3553,8 @@
 ### Wave 271–272（2026-12-28）：`node_fs.cp` 补全全部 7 处 `EINTR` 重试、`WatchdogScope` 补 `exitedVM()`
 - `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`：`WatchdogScope::exit()` 与 `NodeVMModule` 恢复 `noTimeLimit` 时调用 `dog->exitedVM()`（`vm.test.ts` 两项 `leaves nothing` 仍超时待查绝对 deadline）。
 - `src/runtime/node/node_fs.{cp,zig}`：补全 `fdatasync`/`fsync`/`link`/`mkdtemp`（恢复 `XXXXXX` 与 NUL）/`rmdir`/`truncateInner`/`unlink` 全部 7 处 `EINTR` 重试（`unlinkat` 在 `src/sys/sys.cp` 中已自带重试）；**`LD_PRELOAD` `shim.so` 实测 7/7 全部 `EINTR` 重试通过（`ALL SYNC OK`, `RC=0`）**。
+
+### Wave 273（2026-12-28）：`bun-serve-file` 退出 `TIMEOUT`、`resolve_path.cp` 解封并过 4 门禁、回退 `dog->exitedVM()` 回归
+- `src/paths/resolve_path.{cp,zig}`：`joinAbs2` 改用 `&.{ part, part2 }` 消除既有 `cpc` `E0200`；`normalizeStringNodeT` 仅在 `is_absolute` 时预留首字节 `/`（**全 4 门禁 `OK`, `ratio: 1.011`**）。
+- `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`：即时回退 `dog->exitedVM()` 消除 `m_hasEnteredVM` 断言（`SourceTextModule#evaluate()` double-boxed timeout **PASS `997.85ms`**）。
+- `test/stats.db`：`bun-serve-file.test.ts` 退出 `TIMEOUT`（`186 pass, 1 skip, 3 todo, 30 fail, 50.60s`），**`TIMEOUT 293 → 292`**。

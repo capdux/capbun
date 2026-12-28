@@ -1392,9 +1392,7 @@ pub fn normalizeStringAlloc(allocator: std.mem.Allocator, str: []const u8, compt
 }
 
 pub fn joinAbs2(_cwd: []const u8, comptime platform: Platform, part: []const u8, part2: []const u8) []const u8 {
-        const parts: [2][]const u8 = [2][]const u8{ part, part2 };
-        const slice = joinAbsString(_cwd, (&parts), platform);
-        return slice;
+        return joinAbsString(_cwd, (&.{ part, part2 }), platform);
 }
 
 pub fn joinAbs(cwd: []const u8, comptime platform: Platform, part: []const u8) []const u8 {
@@ -1673,7 +1671,7 @@ pub fn _joinAbsStringBuf(comptime is_sentinel: bool, comptime ReturnType: type, 
         const PartsT = @TypeOf(_parts);
         const is_struct_ptr = (comptime ((@typeInfo(PartsT) == .pointer) and (@typeInfo(@typeInfo(PartsT).pointer.child) == .@"struct")));
         const is_struct_val = (comptime (@typeInfo(PartsT) == .@"struct"));
-        const arr_len = (comptime (if (is_struct_ptr) @typeInfo(@typeInfo(PartsT).pointer.child).@"struct".fields.len else (if (is_struct_val) @typeInfo(PartsT).@"struct".fields.len else 0)));
+        const arr_len = (if (comptime is_struct_ptr) @typeInfo(@typeInfo(PartsT).pointer.child).@"struct".fields.len else (if (is_struct_val) @typeInfo(PartsT).@"struct".fields.len else 0));
         _ = &arr_len;
         var parts_arr: [arr_len][]const u8 = undefined;
         _ = &parts_arr;
@@ -1964,7 +1962,7 @@ pub fn normalizeStringNodeT(comptime T: type, str: []const T, buf: []T, comptime
         }
         const is_absolute = platform.isAbsoluteT(T, str);
         const trailing_separator = platform.isSeparatorT(T, str[@as(usize, @intCast((str.len - 1)))]);
-        var buf_ = (if ((platform == .windows)) buf else buf[1..]);
+        var buf_ = (if (((platform == .windows) or (!is_absolute))) buf else buf[1..]);
         _ = &buf_;
         var out = (if ((!is_absolute)) normalizeStringGenericT(T, str, buf_, true, platform.separator(), platform.getSeparatorFuncT(), false) else normalizeStringGenericT(T, str, buf_, false, platform.separator(), platform.getSeparatorFuncT(), false));
         _ = &out;
