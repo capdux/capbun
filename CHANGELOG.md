@@ -4789,3 +4789,4 @@
 - **W441**: `src/jsc/VirtualMachine.{cp,zig}`, `src/runtime/image/Image.{cp,zig}`
 - **W442**: `src/resolver/resolver.{cp,zig}`, `src/runtime/timer/Timer.{cp,zig}`
 - **W443**: `src/resolver/resolver.{cp,zig}`, `src/jsc/VirtualMachine.{cp,zig}`
+- **W444**: `src/resolver/resolver.{cp,zig}`, `src/bundler/bundle_v2.{cp,zig}`, `test/stats.db`, `test/stats.md`

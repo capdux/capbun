@@ -625,6 +625,28 @@ pub fn initializeClientTranspiler(self: *BundleV2) !*Transpiler {
             ct.macro_context = js_ast.Macro.MacroContext.init(ct);
             const CacheSet = cache_mod;
             ct.resolver.caches = CacheSet.Set.init(alloc);
+            ct.options.defines_loaded = false;
+            if (this_transpiler.options.compile) {
+                if (ct.options.transform_options.define) |def| {
+                    _ = &def;
+                    var keys = std.array_list.Managed([]const u8).init(alloc);
+                    _ = &keys;
+                    var vals = std.array_list.Managed([]const u8).init(alloc);
+                    _ = &vals;
+                    const len = @min(def.keys.len, def.values.len);
+                    var di: usize = 0;
+                    _ = &di;
+                    while ((di < len)) : (di = (di + 1)) {
+                        const k = def.keys[@as(usize, @intCast(di))];
+                        if (((strings.eqlComptime(k, "process.platform") or strings.eqlComptime(k, "process.arch")) or strings.eqlComptime(k, "process.versions.bun"))) {
+                            continue;
+                        }
+                        _ = try keys.append(k);
+                        _ = try vals.append(def.values[@as(usize, @intCast(di))]);
+                    }
+                    ct.options.transform_options.define = .{ .keys = keys.items, .values = vals.items };
+                }
+            }
             _ = try ct.configureDefines();
             ct.resolver.opts = ct.options;
             ct.resolver.env_loader = ct.env;
@@ -1757,7 +1779,7 @@ pub fn processFilesToCopy(self: *BundleV2, reachable_files: []const Index) !void
                         _ = &pathname;
                         pathname = Fs.PathName.init(bun.path.relativePlatform(self.transpiler.options.root_dir, source.path.text, .loose, false));
                         template.is_compile = self.transpiler.options.compile;
-                        (if (@typeInfo(@TypeOf(template.placeholder)) == .@"enum" or @typeInfo(@TypeOf(template.placeholder)) == .@"union") @tagName(template.placeholder) else if (@typeInfo(@TypeOf(template.placeholder)) == .pointer and @typeInfo(@TypeOf(template.placeholder)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(template.placeholder)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(template.placeholder)).pointer.child) == .@"union")) @tagName(template.placeholder.*) else template.placeholder.name) = pathname.base;
+                        template.placeholder.name = pathname.base;
                         template.placeholder.dir = pathname.dir;
                         template.placeholder.ext = pathname.ext;
                         if (((template.placeholder.ext.len > 0) and (template.placeholder.ext[0] == 46))) {
@@ -2601,7 +2623,7 @@ pub fn isBarrelOptimizationEnabled(self: *BundleV2) bool {
     }
 
 pub fn runResolutionForParseTask(parse_result: *ParseTask.Result, bundle: *BundleV2) ResolveQueue {
-            const result = (&(if (@typeInfo(@TypeOf(parse_result)) == .@"enum") @intFromEnum(parse_result) else parse_result.value).success);
+            const result = (&parse_result.value.success);
             const source_index = result.source.index;
             const target = result.ast.target;
             var resolve_result = bundle.resolveImportRecords(.{ .import_records = (&result.ast.import_records), .source = (&result.source), .loader = result.loader, .target = target });
@@ -2611,7 +2633,7 @@ pub fn runResolutionForParseTask(parse_result: *ParseTask.Result, bundle: *Bundl
                 _ = debug("failed with error: {s}", .{ @errorName(e) });
                 _ = resolve_result.resolve_queue.clearAndFree();
                 bundle.graph.ast.items(.import_records)[cp_cast_int(usize, source_index.get())] = result.ast.import_records;
-                (if (@typeInfo(@TypeOf(parse_result)) == .@"enum") @intFromEnum(parse_result) else parse_result.value) = .{ .@"err" = .{ .@"err" = e, .step = .resolve, .log = Logger.Log.init(bun.default_allocator), .source_index = source_index, .target = target } };
+                parse_result.value = .{ .@"err" = .{ .@"err" = e, .step = .resolve, .log = Logger.Log.init(bun.default_allocator), .source_index = source_index, .target = target } };
             }
             return resolve_result.resolve_queue;
     }

@@ -539,6 +539,32 @@ pub struct BundleV2 {
         const CacheSet = cache_mod;
         ct.resolver.caches = CacheSet.Set.init(alloc);
 
+        // Recompute defines for the .browser target instead of inheriting the server's .bun defines
+        // (and strip auto-injected CompileTarget keys: process.platform, process.arch, process.versions.bun).
+        ct.options.defines_loaded = false;
+        if (this_transpiler.options.compile) {
+            if (def := ct.options.transform_options.define) {
+                let keys = std.array_list.Managed([]const u8).init(alloc);
+                let vals = std.array_list.Managed([]const u8).init(alloc);
+                const len = @min(def.keys.len, def.values.len);
+                let di: usize = 0;
+                while (di < len) : (di += 1) {
+                    const k = def.keys[di];
+                    if (strings.eqlComptime(k, "process.platform") ||
+                        strings.eqlComptime(k, "process.arch") ||
+                        strings.eqlComptime(k, "process.versions.bun"))
+                    {
+                        continue;
+                    }
+                    keys.append(k)?;
+                    vals.append(def.values[di])?;
+                }
+                ct.options.transform_options.define = .{
+                    keys: keys.items,
+                    values: vals.items,
+                };
+            }
+        }
         ct.configureDefines()?;
         ct.resolver.opts = ct.options;
         ct.resolver.env_loader = ct.env;

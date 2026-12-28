@@ -2174,8 +2174,9 @@ pub struct Resolver {
         {
             rfs.entries_mutex.lock();
             defer rfs.entries_mutex.unlock();
-            const entry = rfs.entries.get(path) ?? return false;
-            if (entry.* == .entries) {
+            const entry_opt = rfs.entries.get(path);
+            if (entry_opt != null && entry_opt.?.* == .entries) {
+                const entry = entry_opt.?;
                 const cur_entry = @atomicLoad(*Fs.FileSystem.DirEntry, &entry.entries, .acquire);
                 const handle_opt = bun.openDirForIteration(FD.cwd(), cur_entry.dir).unwrap() catch null;
                 if (handle := handle_opt) {

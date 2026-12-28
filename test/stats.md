@@ -1,13 +1,13 @@
-# CapBun v1.5.0 测试统计（2026-12-29 04:42 AEDT）
+# CapBun v1.5.0 测试统计（2026-12-29 05:47 AEDT）
 
 总计套件：**4833**（来源：`test/stats.db` `version='1.5.0'`）
 
 | 状态 | 数量 | 占比 |
 |---|---|---|
-| `PASS` | 2317 | 47.9% |
+| `PASS` | 2318 | 48.0% |
 | `FROZEN_WEBKIT` | 1626 | 33.6% |
 | `FROZEN_UNIMPLEMENTED` | 467 | 9.7% |
-| `FAIL` | 279 | 5.8% |
+| `FAIL` | 278 | 5.8% |
 | `TIMEOUT` | 98 | 2.0% |
 | `FROZEN_DEP` | 37 | 0.8% |
 | `FROZEN_ENV` | 7 | 0.1% |
@@ -18,7 +18,7 @@
 | 目录 | PASS | FAIL | TIMEOUT | CRASH | FROZEN | 合计 |
 |---|---|---|---|---|---|---|
 | `test/aot/` | 182 | 0 | 0 | 0 | 1305 | 1487 |
-| `test/js/bun/` | 548 | 72 | 15 | 1 | 41 | 677 |
+| `test/js/bun/` | 549 | 71 | 15 | 1 | 41 | 677 |
 | `test/js/node/` | 321 | 63 | 36 | 0 | 21 | 441 |
 | `test/regression/issue/` | 427 | 1 | 0 | 0 | 3 | 431 |
 | `test/cli/check/` | 17 | 0 | 0 | 0 | 264 | 281 |
