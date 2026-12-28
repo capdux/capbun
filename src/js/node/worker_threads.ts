@@ -6,7 +6,7 @@ type WebWorker = InstanceType<typeof globalThis.Worker>;
 const EventEmitter = require("node:events");
 const Readable = require("internal/streams/readable");
 const { throwNotImplemented, warnNotImplementedOnce } = require("internal/shared");
-const NativeURL = globalThis.URL;
+const NativeURL = URL;
 const createObjectURL = NativeURL.createObjectURL.bind(NativeURL);
 const revokeObjectURL = NativeURL.revokeObjectURL.bind(NativeURL);
 

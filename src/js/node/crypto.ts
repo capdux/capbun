@@ -29,8 +29,7 @@ function callCryptoHasherHash(algorithm, input, encoding) {
     if (err?.message === `Unsupported algorithm "${algorithm}"`) {
       try {
         const h = new Hash(algorithm);
-        const data =
-          input instanceof ArrayBuffer || input instanceof SharedArrayBuffer ? new Uint8Array(input) : input;
+        const data = input instanceof ArrayBuffer || input instanceof SharedArrayBuffer ? new Uint8Array(input) : input;
         h.update(data);
         return h.digest(encoding);
       } catch (hashErr) {
@@ -148,7 +147,6 @@ Certificate.verifySpkac = verifySpkac;
 Certificate.exportPublicKey = exportPublicKey;
 Certificate.exportChallenge = exportChallenge;
 
-var Buffer = globalThis.Buffer;
 const { isAnyArrayBuffer, isArrayBufferView } = require("node:util/types");
 
 function getArrayBufferOrView(buffer, name, encoding?) {
@@ -158,11 +156,7 @@ function getArrayBufferOrView(buffer, name, encoding?) {
     return Buffer.from(buffer, encoding);
   }
   if (!isArrayBufferView(buffer)) {
-    throw $ERR_INVALID_ARG_TYPE(
-      name,
-      "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView",
-      buffer,
-    );
+    throw $ERR_INVALID_ARG_TYPE(name, "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView", buffer);
   }
   return buffer;
 }
@@ -440,11 +434,7 @@ function getArgon2InputBuffer(value, name) {
   if (isAnyArrayBuffer(value) || isArrayBufferView(value)) {
     return value;
   }
-  throw $ERR_INVALID_ARG_TYPE(
-    name,
-    "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView",
-    value,
-  );
+  throw $ERR_INVALID_ARG_TYPE(name, "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView", value);
 }
 
 function validateArgon2(algorithm, parameters) {

@@ -190,7 +190,7 @@ export const nativeFunctions = [
 ];
 
 for (const name of globalsToPrefix) {
-  define[name] = "__intrinsic__" + name;
+  define[name] = define["globalThis." + name] = "__intrinsic__" + name;
 }
 
 for (const name of nativeGlobals) {

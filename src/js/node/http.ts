@@ -16,8 +16,6 @@ const {
   stripProxyUrlUserinfo,
 } = require("internal/http");
 
-const { WebSocket, CloseEvent, MessageEvent } = globalThis;
-
 function createServer(options, callback) {
   return new Server(options, callback);
 }

@@ -25,7 +25,6 @@
 
 "use strict";
 
-const { URL, URLSearchParams } = globalThis;
 const [domainToASCII, domainToUnicode] = $cpp("NodeURL.cpp", "Bun::createNodeURLBinding");
 const { urlToHttpOptions } = require("internal/url");
 const { validateString } = require("internal/validators");
@@ -300,8 +299,7 @@ Url.prototype.parse = function parse(url: string, parseQueryString?: boolean, sl
     const ipv6End = rest.charCodeAt(0) === Char.LEFT_SQUARE_BRACKET ? rest.indexOf("]") : -1;
     for (var i = 0; i < nonHostChars.length; i++) {
       const ch = nonHostChars[i];
-      const searchStart =
-        ipv6End !== -1 && (ch === "\t" || ch === "\r" || ch === "\n") ? ipv6End + 1 : 0;
+      const searchStart = ipv6End !== -1 && (ch === "\t" || ch === "\r" || ch === "\n") ? ipv6End + 1 : 0;
       var hec = rest.indexOf(ch, searchStart);
       if (hec !== -1 && (hostEnd === -1 || hec < hostEnd)) {
         hostEnd = hec;
@@ -537,9 +535,7 @@ function urlFormat(urlObject: unknown, options?: any) {
         const unicodeHost = domainToUnicode(urlObject.hostname);
         if (unicodeHost && unicodeHost !== urlObject.hostname) {
           beforeHash =
-            beforeHash.slice(0, hostStart) +
-            unicodeHost +
-            beforeHash.slice(hostStart + urlObject.hostname.length);
+            beforeHash.slice(0, hostStart) + unicodeHost + beforeHash.slice(hostStart + urlObject.hostname.length);
         }
       }
     }
@@ -997,10 +993,8 @@ function decodePercentBytes(pathname: string): Buffer {
     if (code === Char.PERCENT && i + 2 < pathname.length) {
       const hi = pathname.charCodeAt(i + 1);
       const lo = pathname.charCodeAt(i + 2);
-      const h =
-        hi >= 48 && hi <= 57 ? hi - 48 : hi >= 65 && hi <= 70 ? hi - 55 : hi >= 97 && hi <= 102 ? hi - 87 : -1;
-      const l =
-        lo >= 48 && lo <= 57 ? lo - 48 : lo >= 65 && lo <= 70 ? lo - 55 : lo >= 97 && lo <= 102 ? lo - 87 : -1;
+      const h = hi >= 48 && hi <= 57 ? hi - 48 : hi >= 65 && hi <= 70 ? hi - 55 : hi >= 97 && hi <= 102 ? hi - 87 : -1;
+      const l = lo >= 48 && lo <= 57 ? lo - 48 : lo >= 65 && lo <= 70 ? lo - 55 : lo >= 97 && lo <= 102 ? lo - 87 : -1;
       if (h !== -1 && l !== -1) {
         bytes.push((h << 4) | l);
         i += 2;
@@ -1052,7 +1046,10 @@ function fileURLToPathBuffer(path: string | URL, options?: { windows?: boolean }
     if (
       pathname.length < 3 ||
       pathname.charCodeAt(0) !== Char.FORWARD_SLASH ||
-      !((pathname.charCodeAt(1) >= 65 && pathname.charCodeAt(1) <= 90) || (pathname.charCodeAt(1) >= 97 && pathname.charCodeAt(1) <= 122)) ||
+      !(
+        (pathname.charCodeAt(1) >= 65 && pathname.charCodeAt(1) <= 90) ||
+        (pathname.charCodeAt(1) >= 97 && pathname.charCodeAt(1) <= 122)
+      ) ||
       pathname.charCodeAt(2) !== Char.COLON
     ) {
       throw $ERR_INVALID_FILE_URL_PATH("File URL path must be absolute");

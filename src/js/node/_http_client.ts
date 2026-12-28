@@ -74,13 +74,10 @@ const { IncomingMessage } = require("node:_http_incoming");
 const { OutgoingMessage, FakeSocket } = require("node:_http_outgoing");
 
 const globalReportError = globalThis.reportError;
-const setTimeout = globalThis.setTimeout;
 const INVALID_PATH_REGEX = /[^\u0021-\u00ff]/;
 const kPendingSocket = Symbol("kPendingSocket");
 const kConnectionFailed = Symbol("kConnectionFailed");
 const kDeferredSocketEmit = Symbol("kDeferredSocketEmit");
-
-const { URL } = globalThis;
 
 // Primordials
 const ObjectAssign = Object.assign;

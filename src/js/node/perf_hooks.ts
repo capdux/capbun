@@ -9,16 +9,6 @@ const cppCreateHistogram = $newCppFunction("JSNodePerformanceHooksHistogram.cpp"
   figures: number,
 ) => import("node:perf_hooks").RecordableHistogram;
 
-var {
-  performance,
-  Performance,
-  PerformanceEntry,
-  PerformanceMark,
-  PerformanceMeasure,
-  PerformanceObserver,
-  PerformanceObserverEntryList,
-} = globalThis;
-
 var constants = {
   NODE_PERFORMANCE_ENTRY_TYPE_DNS: 4,
   NODE_PERFORMANCE_ENTRY_TYPE_GC: 0,
@@ -237,7 +227,6 @@ const WrappedPerformanceObserver = function PerformanceObserver(this: any, callb
 } as unknown as typeof PerformanceObserver;
 WrappedPerformanceObserver.prototype = OrigPerformanceObserver.prototype;
 Object.setPrototypeOf(WrappedPerformanceObserver, OrigPerformanceObserver);
-PerformanceObserver = WrappedPerformanceObserver;
 
 function timerify<T extends (...args: any[]) => any>(fn: T, options?: { histogram?: any }): T {
   validateFunction(fn, "fn");
@@ -368,7 +357,7 @@ export default {
   PerformanceEntry,
   PerformanceMark,
   PerformanceMeasure,
-  PerformanceObserver,
+  PerformanceObserver: WrappedPerformanceObserver,
   PerformanceObserverEntryList,
   PerformanceNodeTiming,
   monitorEventLoopDelay: function monitorEventLoopDelay(options?: { resolution?: number }) {
