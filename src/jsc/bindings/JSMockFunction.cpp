@@ -2389,19 +2389,54 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
         JSC::GetterSetter* originalGS = slot.getterSetter();
         JSObject* origGetter = originalGS ? originalGS->getter() : nullptr;
         JSObject* origSetter = originalGS ? originalGS->setter() : nullptr;
-        JSObject* targetFn = isGetter ? origGetter : origSetter;
-        if (!targetFn) {
-            throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it does not exist"_s));
-            return {};
-        }
+        JSValue targetValue;
+        if (!hasAccessType) {
+            if (slot.isTaintedByOpaqueObject()) [[unlikely]] {
+                targetValue = object->get(globalObject, propertyKey);
+                RETURN_IF_EXCEPTION(scope, {});
+            } else if (origGetter) {
+                JSC::CallData callData = JSC::getCallData(origGetter);
+                targetValue = JSC::call(globalObject, origGetter, callData, object, ArgList());
+                RETURN_IF_EXCEPTION(scope, {});
+            } else {
+                targetValue = jsUndefined();
+            }
 
-        if (dynamicDowncast<JSMockFunction>(targetFn)) {
-            return JSValue::encode(targetFn);
+            if (dynamicDowncast<JSMockFunction>(targetValue)) {
+                return JSValue::encode(targetValue);
+            }
+
+            if (!targetValue.isCell() || !targetValue.isCallable()) {
+                ASCIILiteral typeName = targetValue.isUndefined() ? "undefined"_s
+                    : targetValue.isNull() ? "null"_s
+                    : targetValue.isNumber() ? "number"_s
+                    : targetValue.isBoolean() ? "boolean"_s
+                    : targetValue.isString() ? "string"_s
+                    : targetValue.isSymbol() ? "symbol"_s
+                    : targetValue.isBigInt() ? "bigint"_s
+                    : "object"_s;
+                throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the `"_s, propertyKey.publicName(), "` property because it is not a function; "_s, typeName, " given instead"_s));
+                return {};
+            }
+        } else {
+            JSObject* targetFn = isGetter ? origGetter : origSetter;
+            if (!targetFn) {
+                throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it does not exist"_s));
+                return {};
+            }
+
+            if (dynamicDowncast<JSMockFunction>(targetFn)) {
+                return JSValue::encode(targetFn);
+            }
+            targetValue = targetFn;
         }
 
         bool isMockFunctionPrototype = (propertyKey == vm.propertyNames->prototype) && installTarget->inherits<JSMockFunction>();
         if (hasOwn && !isMockFunctionPrototype && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
-            throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
+            if (!hasAccessType)
+                throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
+            else
+                throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
             return {};
         }
 
@@ -2409,24 +2444,37 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
         mock->spyTarget = JSC::Weak<JSObject>(installTarget, &weakValueHandleOwner(), nullptr);
         mock->spyIdentifier = propertyKey.isSymbol() ? Identifier::fromUid(vm, propertyKey.uid()) : Identifier::fromString(vm, propertyKey.publicName());
         unsigned baseAttrs = slot.attributes() & ~PropertyAttribute::CustomAccessorOrValue;
-        mock->spyAttributes = baseAttrs | (isGetter ? JSMockFunction::SpyAttributeAccessorGetter : JSMockFunction::SpyAttributeAccessorSetter) | (hasOwn ? 0 : JSMockFunction::SpyAttributeInherited);
+        mock->spyAttributes = baseAttrs | ((!hasAccessType || isGetter) ? JSMockFunction::SpyAttributeAccessorGetter : JSMockFunction::SpyAttributeAccessorSetter) | (hasOwn ? 0 : JSMockFunction::SpyAttributeInherited);
         if (originalGS) {
             mock->spyOriginal.set(vm, mock, originalGS);
         }
 
-        mock->copyNameAndLength(vm, globalObject, targetFn);
+        mock->copyNameAndLength(vm, globalObject, targetValue);
         RETURN_IF_EXCEPTION(scope, {});
-        if (!mock->jsName() || mock->jsName()->length() == 0 || propertyKey.isSymbol()) {
+        if (!hasAccessType) {
+            if (propertyKey.isSymbol()) {
+                mock->setName(formatSpyPropertyName(propertyKey));
+            }
+        } else if (!mock->jsName() || mock->jsName()->length() == 0 || propertyKey.isSymbol()) {
             mock->setName(formatSpyPropertyName(propertyKey, isGetter ? "get "_s : "set "_s));
         }
         mock->initFlavorMockName(vm, flavor, true);
 
-        JSObject* newGetter = isGetter ? static_cast<JSObject*>(mock) : origGetter;
-        JSObject* newSetter = isGetter ? origSetter : static_cast<JSObject*>(mock);
+        JSObject* newGetter = origGetter;
+        JSObject* newSetter = origSetter;
+        if (!hasAccessType) {
+            auto* getterTarget = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplReturnValueWrapper, ImplementationVisibility::Public);
+            newGetter = JSC::JSBoundFunction::create(vm, globalObject, getterTarget, mock, ArgList(), 0, jsEmptyString(vm), makeSource(""_s, SourceOrigin(), SourceTaintedOrigin::Untainted));
+            RETURN_IF_EXCEPTION(scope, {});
+        } else if (isGetter) {
+            newGetter = static_cast<JSObject*>(mock);
+        } else {
+            newSetter = static_cast<JSObject*>(mock);
+        }
         setSpyAccessorProperty(vm, globalObject, installTarget, propertyKey, newGetter, newSetter, baseAttrs, true);
         RETURN_IF_EXCEPTION(scope, {});
 
-        pushImpl(mock, globalObject, JSMockImplementation::Kind::Call, targetFn);
+        pushImpl(mock, globalObject, JSMockImplementation::Kind::Call, targetValue);
 
         {
             if (!globalObject->mockModule.activeSpies) {

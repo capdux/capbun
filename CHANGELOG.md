@@ -4888,3 +4888,6 @@
 ### W499 (`mock-fn` +11, `import-attributes` +1)
 - `src/jsc/ModuleLoader.cp` / `.zig`：`?inline` MIME 剥离 `;...` 参数（修复 `data:text/plain;base64,...`）。
 - `src/jsc/bindings/JSMockFunction.cpp`：`clearSpy` 对比 `origOpposite`；`formatSpyPropertyName` 读 Symbol `uid`；`createSpyOn` 补充 `JSModuleNamespaceObject`、缺省属性与 `prototype` 校验。
+
+### W500 (`mock-fn` +7, `718/136`)
+- `src/jsc/bindings/JSMockFunction.cpp`：`createSpyOn` 在 `slot.isAccessor() && !hasAccessType` 分支读取 getter 返回值，非可调用时抛 `TypeError`，可调用时以 `JSBoundFunction` wrapper getter 安装 mock 并保留 `origSetter`。

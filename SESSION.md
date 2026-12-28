@@ -3932,3 +3932,7 @@
   - `test/js/bun/test/mock-fn.test.js`：`700/154` → **`711/143`**（**`+11 PASS`**，0 回归，累计 **`+179 PASS`**）— `JSMockFunction.cpp` 修复 `clearSpy` 继承 accessor 阴影删除、`formatSpyPropertyName` Symbol 键名、`JSModuleNamespaceObject` 与缺省属性/`prototype` 检查。
   - `test/js/bun/import-attributes/import-attributes.test.ts`：`59/18` → **`60/17`**（**`+1 PASS`**，累计 **`+41 PASS`**，`?inline on an asset file` 与 `other kinds of files` 均通过）— `ModuleLoader.cp:1339` 剥离 `;charset=utf-8`。
   - 本会话 **W481–W499** 累计净增 **`+259` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。
+
+- **[W500]** `build:release` 通过（`1m39s`）。实测验收：
+  - `test/js/bun/test/mock-fn.test.js`：`711/143` → **`718/136`**（**`+7 PASS`**，0 回归，`40,215` expect() calls，累计 **`+186 PASS`**）— `JSMockFunction.cpp` Hunk 5（`spyOn` 无 `accessType` 访问 accessor 时读取返回值并安装返回 mock 的 wrapper getter，保留 `origSetter`）。
+  - **20 波（W481–W500）里程碑**：累计净增 **`+266` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。
