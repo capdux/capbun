@@ -479,10 +479,11 @@ public:
                 }
                 if (this->spyAttributes & SpyAttributeInherited) {
                     JSObject* other = currentGS ? (isGetterSpy ? currentGS->setter() : currentGS->getter()) : nullptr;
-                    if (other && other != this) {
-                        JSObject* origOther = originalGS ? (isGetterSpy ? originalGS->getter() : originalGS->setter()) : nullptr;
-                        JSObject* getter = isGetterSpy ? origOther : other;
-                        JSObject* setter = isGetterSpy ? other : origOther;
+                    JSObject* origOpposite = originalGS ? (isGetterSpy ? originalGS->setter() : originalGS->getter()) : nullptr;
+                    if (other && other != this && other != origOpposite) {
+                        JSObject* origSame = originalGS ? (isGetterSpy ? originalGS->getter() : originalGS->setter()) : nullptr;
+                        JSObject* getter = isGetterSpy ? origSame : other;
+                        JSObject* setter = isGetterSpy ? other : origSame;
                         setSpyAccessorProperty(this->vm(), globalObject(), target, this->spyIdentifier, getter, setter, restoreAttributes, false);
                     } else {
                         JSC::DeletePropertySlot deleteSlot;
@@ -2169,8 +2170,9 @@ static WTF::String formatSpyPropertyName(const JSC::PropertyName& propertyKey, c
 {
     WTF::String base;
     if (propertyKey.isSymbol()) {
-        auto* pub = propertyKey.publicName();
-        base = (pub && !pub->isEmpty()) ? WTF::makeString('[', String(pub), ']') : emptyString();
+        auto* uid = propertyKey.uid();
+        WTF::String desc = uid ? String(uid) : emptyString();
+        base = !desc.isEmpty() ? WTF::makeString('[', desc, ']') : emptyString();
     } else {
         base = String(propertyKey.publicName());
     }
@@ -2242,12 +2244,34 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
             return {};
         }
 
+        if (tryJSDynamicCast<JSModuleNamespaceObject*>(object)) {
+            throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` export because the exports of a module namespace object are not accessors"_s));
+            return {};
+        }
+
+        if (!hasValue) {
+            throwVMTypeError(globalObject, scope, WTF::makeString("spyOn(target, prop, accessType) expects target to have the property `"_s, propertyKey.isSymbol() ? WTF::makeString("Symbol("_s, String(propertyKey.uid()), ")"_s) : String(propertyKey.publicName()), "`"_s));
+            return {};
+        }
+
+        if (propertyKey == vm.propertyNames->prototype && object->inherits<JSC::JSFunction>()) {
+            throwVMError(globalObject, scope, "Cannot spy on the `prototype` property because it is not a function"_s);
+            return {};
+        }
+
         JSC::PropertySlot ownSlot(installTarget, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
         bool hasOwn = installTarget->getOwnPropertySlot(installTarget, globalObject, propertyKey, ownSlot);
         RETURN_IF_EXCEPTION(scope, {});
         bool isMockFunctionPrototype = (propertyKey == vm.propertyNames->prototype) && installTarget->inherits<JSMockFunction>();
         if (hasOwn && !isMockFunctionPrototype && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
             throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
+            return {};
+        }
+    }
+
+    if (!hasValue && !hasAccessType) {
+        if (tryJSDynamicCast<JSModuleNamespaceObject*>(object)) {
+            throwVMTypeError(globalObject, scope, WTF::makeString("spyOn(target, prop) expects the module namespace object to export `"_s, propertyKey.publicName(), "`"_s));
             return {};
         }
     }

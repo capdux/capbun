@@ -3927,3 +3927,8 @@
   - `test/js/bun/test/mock-fn.test.js`：`673/177` → **`700/154`**（**`+27 PASS`**，**突破 700！**，`40,189` expect() calls，累计 **`+168 PASS`**）— `JSMockFunction.cpp` + `jest.cp` 接入 `MockFlavor`（`Bun`/`Jest`/`Vitest`）、`getMockName()`/`.name` 解耦与 `m_defaultPrototype` 原型保护。
   - `test/js/bun/import-attributes/import-attributes.test.ts`：`57/20` → **`59/18`**（**`+2 PASS`**，累计 **`+40 PASS`**）— `options.cp` + `ModuleLoader.cp` 接入 `.@"inline"`（复用 `DataURL.encodeSvgAsDataURL` / `encodeAsBase64DataURL`）。
   - 本会话 **W481–W498** 累计净增 **`+247` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。
+
+- **[W499]** `build:release` 通过（`1m37s`）。实测验收：
+  - `test/js/bun/test/mock-fn.test.js`：`700/154` → **`711/143`**（**`+11 PASS`**，0 回归，累计 **`+179 PASS`**）— `JSMockFunction.cpp` 修复 `clearSpy` 继承 accessor 阴影删除、`formatSpyPropertyName` Symbol 键名、`JSModuleNamespaceObject` 与缺省属性/`prototype` 检查。
+  - `test/js/bun/import-attributes/import-attributes.test.ts`：`59/18` → **`60/17`**（**`+1 PASS`**，累计 **`+41 PASS`**，`?inline on an asset file` 与 `other kinds of files` 均通过）— `ModuleLoader.cp:1339` 剥离 `;charset=utf-8`。
+  - 本会话 **W481–W499** 累计净增 **`+259` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。

@@ -4884,3 +4884,7 @@
 ### W497+W498 (`mock-fn` +27 破 700, `import-attributes` +2)
 - `src/bundler/options.cp` / `.zig` & `src/jsc/ModuleLoader.cp` / `.zig`：接入 `.@"inline"` 后缀与 `DataURL` 编码（移除多余 `else => {}`）。
 - `src/jsc/bindings/JSMockFunction.cpp` & `src/test_runner/jest.cp` / `.zig`：拆分 `JSMock__jsJestFn`/`JSMock__jsJestSpyOn`/`JSMock__jsViSpyOn`，实现 `MockFlavor`、`m_mockName` 与 `.name` 解耦，保护用户自定义 `prototype` 链并允许 `spyOn(mock, "prototype", "get")`。
+
+### W499 (`mock-fn` +11, `import-attributes` +1)
+- `src/jsc/ModuleLoader.cp` / `.zig`：`?inline` MIME 剥离 `;...` 参数（修复 `data:text/plain;base64,...`）。
+- `src/jsc/bindings/JSMockFunction.cpp`：`clearSpy` 对比 `origOpposite`；`formatSpyPropertyName` 读 Symbol `uid`；`createSpyOn` 补充 `JSModuleNamespaceObject`、缺省属性与 `prototype` 校验。

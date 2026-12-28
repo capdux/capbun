@@ -3624,3 +3624,5 @@
 - **W496**：`getMockImplementation()` 首次触发 `SourceCode()` 空 `SourceProvider` 段错误，改为 `makeSource(""_s, SourceOrigin(), SourceTaintedOrigin::Untainted)` 后 37s 重链通过，`mock-fn.test.js` `657/193 → 673/177`（`+16 PASS`）。
 
 - **W497+W498**：单波合并拿下 **`+29 PASS`**（`mock-fn.test.js` **`700/154`**、`import-attributes.test.ts` **`59/18`**），本会话累计净增 **`+247 PASS`** + **`1` 新 `FULL PASS`**。
+
+- **W499**：双套组零回归再下 **`+12 PASS`**（`mock-fn` **`711/143`**、`import-attributes` **`60/17`**），**W481–W499** 累计 **`+259 PASS`** + **`1` 新 `FULL PASS`**。

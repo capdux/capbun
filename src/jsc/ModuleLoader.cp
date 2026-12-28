@@ -1336,7 +1336,8 @@ fn appendJSONQuoted(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocat
                 };
                 defer bun.default_allocator.free(file_bytes);
                 const ext = if (lr.path.name.ext.len > 0 && lr.path.name.ext[0] == '.') lr.path.name.ext[1..] else lr.path.name.ext;
-                const mime = bun.http.MimeType.byExtension(ext).value;
+                const mime_full = bun.http.MimeType.byExtension(ext).value;
+                const mime = mime_full[0 .. strings.indexOfChar(mime_full, ';') ?? mime_full.len];
                 const data_url = if (strings.eqlComptime(mime, "image/svg+xml"))
                     data_url_mod.DataURL.encodeSvgAsDataURL(bun.default_allocator, file_bytes)
                 else
