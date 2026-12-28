@@ -3940,3 +3940,7 @@
 - **[W501]** `build:release` 通过（`37s` 增量 C++ 重链）。实测验收：
   - `test/js/bun/test/mock-fn.test.js`：`718/136` → **`746/108`**（**`+28 PASS`**，0 崩溃，`40,843` expect() calls，累计 **`+214 PASS`**）— `JSMockFunction.cpp` + `jest.cp` 实现 `vi.mockObject` C++ MVP（零递归 BFS + GC-rooted `JSMap` + 稀疏数组 + `nullPrototypeObjectStructure`）。
   - **W481–W501 累计净增 `+294` 子测试 PASS + `1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。
+
+- **[W502]** `build:release` 通过（`39s` 增量 C++ 重链）。实测验收：
+  - `test/js/bun/test/mock-fn.test.js`：`746/108` → **`766/88`**（**`+20 PASS`**，0 回归，**跌破 90 项失败！**，`40,880` expect() calls，累计 **`+234 PASS`**）— `JSMockFunction.cpp`（`clearSpy() -> bool` + `JSMock__resetSpies` 逐个捕获/保留重试/重抛 + `Proxy` `getOwnPropertyDescriptor` + `reset()` 重入保护）。
+  - **W481–W502（22 波）累计净增 `+314` 子测试 PASS + `1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。

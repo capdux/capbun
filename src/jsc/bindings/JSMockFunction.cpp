@@ -459,9 +459,13 @@ public:
 
     void reset();
 
-    void clearSpy()
+    bool clearSpy()
     {
         this->reset();
+
+        auto& vm = this->vm();
+        auto* go = globalObject();
+        auto scope = DECLARE_THROW_SCOPE(vm);
 
         if (auto* target = this->spyTarget.get()) {
             JSValue implValue = this->spyOriginal.get();
@@ -476,9 +480,10 @@ public:
                 JSC::GetterSetter* originalGS = dynamicDowncast<JSC::GetterSetter>(implValue);
                 JSC::PropertySlot currentSlot(target, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
                 JSC::GetterSetter* currentGS = nullptr;
-                if (target->getOwnPropertySlot(target, globalObject(), this->spyIdentifier, currentSlot) && currentSlot.isAccessor()) {
+                if (target->getOwnPropertySlot(target, go, this->spyIdentifier, currentSlot) && currentSlot.isAccessor()) {
                     currentGS = currentSlot.getterSetter();
                 }
+                RETURN_IF_EXCEPTION(scope, false);
                 if (this->spyAttributes & SpyAttributeInherited) {
                     JSObject* other = currentGS ? (isGetterSpy ? currentGS->setter() : currentGS->getter()) : nullptr;
                     JSObject* origOpposite = originalGS ? (isGetterSpy ? originalGS->setter() : originalGS->getter()) : nullptr;
@@ -486,10 +491,10 @@ public:
                         JSObject* origSame = originalGS ? (isGetterSpy ? originalGS->getter() : originalGS->setter()) : nullptr;
                         JSObject* getter = isGetterSpy ? origSame : other;
                         JSObject* setter = isGetterSpy ? other : origSame;
-                        setSpyAccessorProperty(this->vm(), globalObject(), target, this->spyIdentifier, getter, setter, restoreAttributes, false);
+                        setSpyAccessorProperty(vm, go, target, this->spyIdentifier, getter, setter, restoreAttributes, false);
                     } else {
                         JSC::DeletePropertySlot deleteSlot;
-                        target->methodTable()->deleteProperty(target, globalObject(), this->spyIdentifier, deleteSlot);
+                        target->methodTable()->deleteProperty(target, go, this->spyIdentifier, deleteSlot);
                     }
                 } else {
                     JSObject* origGetter = originalGS ? originalGS->getter() : nullptr;
@@ -498,8 +503,9 @@ public:
                     JSObject* curSetter = currentGS ? currentGS->setter() : origSetter;
                     JSObject* getter = isGetterSpy ? origGetter : (curGetter ? curGetter : origGetter);
                     JSObject* setter = isGetterSpy ? (curSetter ? curSetter : origSetter) : origSetter;
-                    setSpyAccessorProperty(this->vm(), globalObject(), target, this->spyIdentifier, getter, setter, restoreAttributes, false);
+                    setSpyAccessorProperty(vm, go, target, this->spyIdentifier, getter, setter, restoreAttributes, false);
                 }
+                RETURN_IF_EXCEPTION(scope, false);
                 this->spyOriginal.clear();
             } else if (this->spyAttributes & SpyAttributeESModuleNamespace) {
                 if (auto* moduleNamespaceObject = tryJSDynamicCast<JSModuleNamespaceObject*>(target)) {
@@ -507,15 +513,18 @@ public:
                 }
             } else if (this->spyAttributes & SpyAttributeInherited) {
                 JSC::DeletePropertySlot deleteSlot;
-                target->methodTable()->deleteProperty(target, globalObject(), this->spyIdentifier, deleteSlot);
+                target->methodTable()->deleteProperty(target, go, this->spyIdentifier, deleteSlot);
+                RETURN_IF_EXCEPTION(scope, false);
             } else {
-                setSpyDataProperty(this->vm(), globalObject(), target, this->spyIdentifier, implValue, restoreAttributes, false);
+                setSpyDataProperty(vm, go, target, this->spyIdentifier, implValue, restoreAttributes, false);
+                RETURN_IF_EXCEPTION(scope, false);
             }
         }
 
         this->spyTarget.clear();
         this->spyIdentifier = JSC::Identifier();
         this->spyAttributes = 0;
+        return true;
     }
 
     JSArray* getCalls() const
@@ -710,7 +719,12 @@ void JSMockFunction::reset()
     }
 
     if (auto* initial = tryJSDynamicCast<JSMockImplementation*, Unknown>(this->initialImplementation)) {
-        pushImpl(this, globalObject(), initial->kind, initial->underlyingValue.get());
+        auto* go = globalObject();
+        auto& vm = this->vm();
+        syncMockPrototype(this, uncheckedDowncast<Zig::GlobalObject>(go), vm, initial->kind, initial->underlyingValue.get());
+        if (!this->implementation && !this->fallbackImplmentation) {
+            pushImpl(this, go, initial->kind, initial->underlyingValue.get());
+        }
     } else {
         auto* go = globalObject();
         auto& vm = this->vm();
@@ -826,12 +840,15 @@ extern "C" void JSMock__resetSpies(Zig::GlobalObject* globalObject)
     if (!globalObject->mockModule.activeSpies) {
         return;
     }
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
     auto spiesValue = globalObject->mockModule.activeSpies.get();
 
     ActiveSpySet* activeSpies = uncheckedDowncast<ActiveSpySet>(spiesValue);
     MarkedArgumentBuffer active;
     activeSpies->takeSnapshot(active);
     size_t size = active.size();
+    JSC::Exception* firstException = nullptr;
 
     for (size_t i = 0; i < size; ++i) {
         JSValue spy = active.at(i);
@@ -839,9 +856,17 @@ extern "C" void JSMock__resetSpies(Zig::GlobalObject* globalObject)
             continue;
 
         auto* spyObject = uncheckedDowncast<JSMockFunction>(spy);
-        spyObject->clearSpy();
+        if (spyObject->clearSpy()) {
+            activeSpies->remove(spyObject);
+        } else if (scope.exception()) {
+            if (!firstException)
+                firstException = scope.exception();
+            (void)scope.tryClearException();
+        }
     }
-    globalObject->mockModule.activeSpies.clear();
+    if (firstException) {
+        throwException(globalObject, scope, firstException);
+    }
 }
 
 extern "C" void JSMock__clearAllMocks(Zig::GlobalObject* globalObject)
@@ -2296,9 +2321,14 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
                 return JSValue::encode(value);
             }
 
-            JSC::PropertySlot ownSlot(installTarget, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-            hasOwnRegular = (installTarget == object && (object->isGlobalObject() || object->type() == JSC::GlobalProxyType))
-                || installTarget->getOwnPropertySlot(installTarget, globalObject, propertyKey, ownSlot);
+            if (shouldUseDefineOwnProperty(installTarget)) {
+                JSC::PropertyDescriptor ownDesc;
+                hasOwnRegular = installTarget->getOwnPropertyDescriptor(globalObject, propertyKey, ownDesc);
+            } else {
+                JSC::PropertySlot ownSlot(installTarget, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+                hasOwnRegular = (installTarget == object && (object->isGlobalObject() || object->type() == JSC::GlobalProxyType))
+                    || installTarget->getOwnPropertySlot(installTarget, globalObject, propertyKey, ownSlot);
+            }
             RETURN_IF_EXCEPTION(scope, {});
         }
 

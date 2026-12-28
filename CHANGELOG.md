@@ -4894,3 +4894,6 @@
 
 ### W501 (`mock-fn` +28, `746/108`)
 - `src/jsc/bindings/JSMockFunction.cpp` & `src/test_runner/jest.cp` / `.zig`：实现并注册 `vi.mockObject` C++ MVP（零递归 BFS、`MarkedArgumentBuffer`、`JSMap` 循环引用保护、稀疏数组、`JSModuleNamespaceObject` `nullPrototypeObjectStructure`、`Symbol.toStringTag` 安全探测）。
+
+### W502 (`mock-fn` +20, `766/88`)
+- `src/jsc/bindings/JSMockFunction.cpp`：`clearSpy()` 返回 `bool` 且异常时保留恢复元数据；`JSMock__resetSpies` 仅移除成功恢复的 spy 并重抛首个异常；`reset()` 保护重入配置；`createSpyOn` 对 `ProxyObject` 改用 `getOwnPropertyDescriptor`。
