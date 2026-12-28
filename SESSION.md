@@ -3918,3 +3918,7 @@
 - **[W495]** `build:release` 通过（`1m40s`）。实测验收：
   - `test/js/bun/test/mock-fn.test.js`：`651/199` → **`657/193`**（**`+6 PASS`**，0 回归，累计 **`+125 PASS`**）— `JSMockFunction.cpp` 新增 `mock.settledResults` getter（支持稀疏数组、`JSPromise::status()` 与最后 1 项 `mockThrow`）。
   - 本会话 **W481–W495** 累计净增 **`+202` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。
+
+- **[W496]** `build:release` 通过（`37s` 增量 C++ 重链）。实测验收：
+  - `test/js/bun/test/mock-fn.test.js`：`657/193` → **`673/177`**（**`+16 PASS`**，0 回归，`40,062` expect() calls，累计 **`+141 PASS`**）— `JSMockFunction.cpp` 为 `ReturnValue`/`ReturnThis`/`RejectedValue`/`Throw` 提供缓存可调用 wrapper（`JSBoundFunction::create` + 非空 `SourceCode`），修复 `isImplicitUndefined` 与 Vitest/Jest `isOnce` 行为。
+  - 本会话 **W481–W496** 累计净增 **`+218` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。

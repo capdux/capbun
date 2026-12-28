@@ -230,11 +230,14 @@ public:
     // - jsNumber(1)          - no next value + is a once implementation
     // - JSMockImplementation - next value + is a once implementation
     mutable JSC::WriteBarrier<JSC::Unknown> nextValueOrSentinel;
+    // cached callable wrapper returned by getMockImplementation() for non-Call kinds
+    mutable JSC::WriteBarrier<JSC::Unknown> cachedWrapper;
 
     DECLARE_EXPORT_INFO;
     DECLARE_VISIT_CHILDREN;
 
     Kind kind { Kind::ReturnValue };
+    bool isImplicitUndefined { false };
 
     bool isOnce()
     {
@@ -264,6 +267,7 @@ void JSMockImplementation::visitChildrenImpl(JSCell* cell, Visitor& visitor)
 
     visitor.append(fn->underlyingValue);
     visitor.append(fn->nextValueOrSentinel);
+    visitor.append(fn->cachedWrapper);
 }
 
 DEFINE_VISIT_CHILDREN(JSMockImplementation);
@@ -610,7 +614,7 @@ static void syncMockPrototype(JSMockFunction* fn, Zig::GlobalObject* globalObjec
     (void)scope.tryClearException();
 }
 
-static void pushImpl(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSMockImplementation::Kind kind, JSValue value)
+static void pushImpl(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSMockImplementation::Kind kind, JSValue value, bool isImplicitUndefined = false)
 {
     Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject);
     auto& vm = JSC::getVM(globalObject);
@@ -620,10 +624,13 @@ static void pushImpl(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSMockI
     if (auto* current = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->fallbackImplmentation)) {
         current->underlyingValue.set(vm, current, value);
         current->kind = kind;
+        current->isImplicitUndefined = isImplicitUndefined;
+        current->cachedWrapper.clear();
         return;
     }
 
     JSMockImplementation* impl = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), kind, value, false);
+    impl->isImplicitUndefined = isImplicitUndefined;
     fn->fallbackImplmentation.set(vm, fn, impl);
     if (auto* tail = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->tail)) {
         tail->nextValueOrSentinel.set(vm, tail, impl);
@@ -653,7 +660,7 @@ void JSMockFunction::reset()
     }
 }
 
-static void pushImplOnce(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSMockImplementation::Kind kind, JSValue value)
+static void pushImplOnce(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSMockImplementation::Kind kind, JSValue value, bool isImplicitUndefined = false)
 {
     Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject);
     auto& vm = JSC::getVM(globalObject);
@@ -661,6 +668,7 @@ static void pushImplOnce(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSM
     syncMockPrototype(fn, globalObject, vm, kind, value);
 
     JSMockImplementation* impl = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), kind, value, true);
+    impl->isImplicitUndefined = isImplicitUndefined;
 
     if (!fn->implementation) {
         fn->implementation.set(vm, fn, impl);
@@ -1364,6 +1372,74 @@ void JSMockFunctionPrototype::finishCreation(JSC::VM& vm, JSC::JSGlobalObject* g
     this->putDirect(vm, vm.propertyNames->disposeSymbol, restoreFn, static_cast<unsigned>(JSC::PropertyAttribute::Function | JSC::PropertyAttribute::DontEnum));
 }
 
+JSC_DEFINE_HOST_FUNCTION(mockImplReturnThisWrapper, (JSC::JSGlobalObject*, JSC::CallFrame* callframe))
+{
+    return JSValue::encode(callframe->thisValue());
+}
+
+JSC_DEFINE_HOST_FUNCTION(mockImplReturnValueWrapper, (JSC::JSGlobalObject*, JSC::CallFrame* callframe))
+{
+    return JSValue::encode(callframe->thisValue());
+}
+
+JSC_DEFINE_HOST_FUNCTION(mockImplRejectedValueWrapper, (JSC::JSGlobalObject* globalObject, JSC::CallFrame* callframe))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    RELEASE_AND_RETURN(scope, JSValue::encode(JSC::JSPromise::rejectedPromise(globalObject, callframe->thisValue())));
+}
+
+JSC_DEFINE_HOST_FUNCTION(mockImplThrowWrapper, (JSC::JSGlobalObject* globalObject, JSC::CallFrame* callframe))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::throwException(globalObject, scope, callframe->thisValue());
+    return {};
+}
+
+static JSValue getOrCreateMockImplWrapper(JSC::JSGlobalObject* globalObject, JSMockImplementation* impl)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (impl->kind == JSMockImplementation::Kind::Call)
+        return impl->underlyingValue.get();
+
+    if (impl->isImplicitUndefined)
+        return jsUndefined();
+
+    if (JSValue cached = impl->cachedWrapper.get())
+        return cached;
+
+    JSObject* wrapper = nullptr;
+    switch (impl->kind) {
+    case JSMockImplementation::Kind::ReturnThis:
+        wrapper = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplReturnThisWrapper, ImplementationVisibility::Public);
+        break;
+    case JSMockImplementation::Kind::ReturnValue: {
+        auto* target = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplReturnValueWrapper, ImplementationVisibility::Public);
+        wrapper = JSC::JSBoundFunction::create(vm, globalObject, target, impl->underlyingValue.get(), ArgList(), 0, jsEmptyString(vm), makeSource(""_s, SourceOrigin(), SourceTaintedOrigin::Untainted));
+        break;
+    }
+    case JSMockImplementation::Kind::RejectedValue: {
+        auto* target = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplRejectedValueWrapper, ImplementationVisibility::Public);
+        wrapper = JSC::JSBoundFunction::create(vm, globalObject, target, impl->underlyingValue.get(), ArgList(), 0, jsEmptyString(vm), makeSource(""_s, SourceOrigin(), SourceTaintedOrigin::Untainted));
+        break;
+    }
+    case JSMockImplementation::Kind::Throw: {
+        auto* target = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplThrowWrapper, ImplementationVisibility::Public);
+        wrapper = JSC::JSBoundFunction::create(vm, globalObject, target, impl->underlyingValue.get(), ArgList(), 0, jsEmptyString(vm), makeSource(""_s, SourceOrigin(), SourceTaintedOrigin::Untainted));
+        break;
+    }
+    case JSMockImplementation::Kind::Call:
+        RELEASE_ASSERT_NOT_REACHED();
+    }
+    RETURN_IF_EXCEPTION(scope, {});
+
+    impl->cachedWrapper.set(vm, impl, wrapper);
+    return wrapper;
+}
+
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetMockImplementation, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
     JSValue thisValue = callframe->thisValue();
@@ -1373,10 +1449,21 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetMockImplementation, (JSC::JSGlobalObje
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    if (auto* implementation = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->implementation)) {
-        if (implementation->kind == JSMockImplementation::Kind::Call) {
-            RELEASE_AND_RETURN(scope, JSValue::encode(implementation->underlyingValue.get()));
+    JSMockImplementation* implementation = nullptr;
+    if (thisObject->initialImplementation) {
+        implementation = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->implementation);
+    } else {
+        implementation = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->fallbackImplmentation);
+        if (!implementation) {
+            if (auto* head = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->implementation)) {
+                if (!head->isOnce())
+                    implementation = head;
+            }
         }
+    }
+
+    if (implementation) {
+        RELEASE_AND_RETURN(scope, JSValue::encode(getOrCreateMockImplWrapper(globalObject, implementation)));
     }
 
     RELEASE_AND_RETURN(scope, JSValue::encode(jsUndefined()));
@@ -1499,7 +1586,7 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockImplementation, (JSC::JSGlobalObject 
     if (value.toBoolean(globalObject)) {
         pushImpl(thisObject, globalObject, JSMockImplementation::Kind::Call, value);
     } else {
-        pushImpl(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, jsUndefined());
+        pushImpl(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, jsUndefined(), true);
     }
 
     return JSValue::encode(thisObject);
@@ -1521,7 +1608,7 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockImplementationOnce, (JSC::JSGlobalObj
     if (value.toBoolean(globalObject)) {
         pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::Call, value);
     } else {
-        pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, jsUndefined());
+        pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, jsUndefined(), true);
     }
 
     return JSValue::encode(thisObject);
@@ -2266,7 +2353,7 @@ static EncodedJSValue createMockFn(JSC::JSGlobalObject* lexicalGlobalObject, JSC
         } else {
             thisObject->setName("mockConstructor"_s);
         }
-        pushImpl(thisObject, globalObject, kind, value);
+        pushImpl(thisObject, globalObject, kind, value, !value.isCallable());
         if (saveInitial) {
             JSMockImplementation* initial = JSMockImplementation::create(
                 globalObject,

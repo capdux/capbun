@@ -4877,3 +4877,6 @@
 
 ### W495 (`mock-fn.test.js` +6, `657/193`)
 - `src/jsc/bindings/JSMockFunction.cpp`：在 `mockObjectStructure` 原型上新增 `settledResults` getter 与 `toSettledMockResult`（处理 `throw`/`return`/`JSPromise` 及稀疏数组，不调用 `markAsHandled()`）。
+
+### W496 (`mock-fn.test.js` +16, `673/177`)
+- `src/jsc/bindings/JSMockFunction.cpp`：`JSMockImplementation` 新增 `cachedWrapper` 与 `isImplicitUndefined`；`getMockImplementation()` 对非 `Call` 类型返回缓存的 `JSBoundFunction` / `JSFunction` wrapper，并区分 Vitest `head` 与 Jest `fallback`。
