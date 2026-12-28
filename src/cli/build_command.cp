@@ -159,12 +159,24 @@ pub struct BuildCommand {
             if (ctx.bundler_options.aot_symbols) {
                 opts.reports |= aot_engine.REPORT_SYMBOLS;
             }
+            if (ctx.bundler_options.obfuscate) {
+                opts.output |= aot_engine.OUTPUT_OBFUSCATE;
+            } else if (this_transpiler.options.source_map == .external) {
+                opts.output |= aot_engine.OUTPUT_OBFUSCATE | aot_engine.OUTPUT_KEEPS_FUNCTION_NAMES;
+            }
             const explain_trim = if (ev := ctx.bundler_options.explain)
                 strings.eqlComptime(ev, "trim")
             else
                 false;
             if (explain_trim) {
                 opts.reports |= aot_engine.REPORT_USES;
+            }
+            const explain_statistics = if (ev := ctx.bundler_options.explain)
+                strings.eqlComptime(ev, "statistics")
+            else
+                false;
+            if (explain_statistics) {
+                opts.reports |= aot_engine.REPORT_ACCESS_COUNTS;
             }
             if (refs := ctx.bundler_options.aot_references) {
                 let word_buf: [64]u8 = undefined;
@@ -361,6 +373,18 @@ pub struct BuildCommand {
                     const line_len = unsafe { Bun__AOT__formatTrimUsesLine(builtin_id, uses_mask, &line_buf, line_buf.len) };
                     if (line_len > 0) {
                         Output.prettyln("{s}", .{line_buf[0..line_len]});
+                    }
+                }
+                Output.flush();
+            }
+            if (explain_statistics && err_bytes.len == 0 && img_len > 0) {
+                const stats = res.statistics();
+                let line_buf: [256]u8 = undefined;
+                let sidx: usize = 0;
+                while (sidx < stats.len) : (sidx += 1) {
+                    const line_len = unsafe { Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[sidx], &line_buf, line_buf.len) };
+                    if (line_len > 0) {
+                        Output.prettyErrorln("{s}", .{line_buf[0..line_len]});
                     }
                 }
                 Output.flush();
@@ -1179,6 +1203,12 @@ import aot_embed from "../aot/embed.cp";
     fn Bun__AOT__formatTrimUsesLine(
         builtin_id: u32,
         uses_mask: u32,
+        out: [*]u8!,
+        capacity: usize,
+    ): usize;
+    fn Bun__AOT__formatStatisticLine(
+        statistic_id: u32,
+        count: u64,
         out: [*]u8!,
         capacity: usize,
     ): usize;

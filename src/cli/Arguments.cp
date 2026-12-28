@@ -244,6 +244,7 @@ pub const build_only_params = [
     clap.parseParam("--compile-in-place               Update executable in place when compiling with --aot") catch unreachable,
     clap.parseParam("--no-compile-function-source     With --aot: don't embed function source code. fn.toString() returns [native code]") catch unreachable,
     clap.parseParam("--no-compile-runtime             With --aot: write only the compiled program without bundling the Bun runtime") catch unreachable,
+    clap.parseParam("--obfuscate                      With --aot: obfuscate compiled output and drop function names") catch unreachable,
     clap.parseParam("--development                    Enable development mode") catch unreachable,
     clap.parseParam("--no-builtin-modules             Omit builtin modules during AOT compilation") catch unreachable,
     clap.parseParam("--bytecode                       Use a bytecode cache") catch unreachable,
@@ -1650,6 +1651,13 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 Global.exit(1);
             }
             ctx.bundler_options.compile_runtime = false;
+        }
+        if (args.flag("--obfuscate")) {
+            if (!ctx.bundler_options.aot) {
+                Output.errGeneric("--obfuscate requires --aot", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.obfuscate = true;
         }
 
         if (ev := args.option("--explain")) {

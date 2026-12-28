@@ -5,6 +5,7 @@
 #include <JavaScriptCore/AOTBuiltinIDs.h>
 #include <JavaScriptCore/AOTBuiltinTable.h>
 #include <JavaScriptCore/AOTBuiltinTableBindings.h>
+#include <JavaScriptCore/AOTWireEnums.h>
 #include <cstring>
 #include "ConsoleObject.h"
 #include "ZigGlobalObject.h"
@@ -159,11 +160,48 @@ extern "C" size_t Bun__AOT__formatTrimUsesLine(
     }
     return pos;
 }
+
+extern "C" size_t Bun__AOT__formatStatisticLine(
+    uint32_t statisticID,
+    uint64_t count,
+    char* out,
+    size_t capacity)
+{
+    if (!out || !capacity)
+        return 0;
+    if (statisticID >= JSC::AOT::numberOfEnumerators<JSC::AOT::Wire::StatisticID>)
+        return 0;
+
+    const auto name = JSC::AOT::Wire::nameOf(static_cast<JSC::AOT::Wire::StatisticID>(statisticID));
+    size_t pos = 0;
+    auto append = [&](const char* data, size_t len) {
+        if (!len || pos >= capacity)
+            return;
+        size_t n = len < (capacity - pos) ? len : (capacity - pos);
+        std::memcpy(out + pos, data, n);
+        pos += n;
+    };
+    append(name.characters(), name.length());
+    append(" ", 1);
+    char numBuf[32];
+    size_t numPos = sizeof(numBuf);
+    uint64_t v = count;
+    do {
+        numBuf[--numPos] = static_cast<char>('0' + (v % 10));
+        v /= 10;
+    } while (v != 0);
+    append(numBuf + numPos, sizeof(numBuf) - numPos);
+    return pos;
+}
 #else
 extern "C" void Bun__AOT__registerHostBindings()
 {
 }
 extern "C" size_t Bun__AOT__formatTrimUsesLine(uint32_t, uint32_t, char*, size_t)
+{
+    return 0;
+}
+extern "C" size_t Bun__AOT__formatStatisticLine(uint32_t, uint64_t, char*, size_t)
 {
     return 0;
 }

@@ -10,7 +10,14 @@ import {
   type FeatureName,
   type TrimFeature,
 } from "../../scripts/build/trim/features";
-import { describeFiller } from "../../scripts/build/trim/report";
+function describeFiller(sizes: readonly number[]): string {
+  const sorted = [...sizes].sort((a, b) => b - a);
+  const budgets = [9, 60, 78, 156].map(cuts => {
+    const filler = sorted.slice(cuts).reduce((sum, size) => sum + size, 0);
+    return `${cuts} cuts ${(filler / 1e6).toFixed(2)} MB`;
+  });
+  return `${sorted.length} holes; left as filler by ${budgets.join(", ")}`;
+}
 import type { TrimTable } from "../../scripts/build/trim/table";
 import type { BuiltinEntry } from "../../scripts/build/trim/types";
 import { declare } from "../aot/harness/capabilities";

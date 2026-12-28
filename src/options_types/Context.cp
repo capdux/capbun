@@ -82,6 +82,7 @@ struct BundlerOptions_ {
     compile_function_source: bool = true;
     compile_in_place: bool = false;
     compile_runtime: bool = true;
+    obfuscate: bool = false;
     trim: bool = false;
     trim_locales: string? = null;
     explain: string? = null;

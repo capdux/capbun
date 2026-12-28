@@ -303,9 +303,20 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 if (ctx.bundler_options.aot_symbols) {
                     opts.reports = (opts.reports | aot_engine.REPORT_SYMBOLS);
                 }
+                if (ctx.bundler_options.obfuscate) {
+                    opts.output = (opts.output | aot_engine.OUTPUT_OBFUSCATE);
+                } else {
+                    if ((this_transpiler.options.source_map == .external)) {
+                        opts.output = (opts.output | (aot_engine.OUTPUT_OBFUSCATE | aot_engine.OUTPUT_KEEPS_FUNCTION_NAMES));
+                    }
+                }
                 const explain_trim = (if (ctx.bundler_options.explain) |ev| strings.eqlComptime(ev, "trim") else false);
                 if (explain_trim) {
                     opts.reports = (opts.reports | aot_engine.REPORT_USES);
+                }
+                const explain_statistics = (if (ctx.bundler_options.explain) |ev| strings.eqlComptime(ev, "statistics") else false);
+                if (explain_statistics) {
+                    opts.reports = (opts.reports | aot_engine.REPORT_ACCESS_COUNTS);
                 }
                 if (ctx.bundler_options.aot_references) |refs| {
                     _ = &refs;
@@ -519,6 +530,23 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
 });
                         if ((line_len > 0)) {
                             _ = Output.prettyln("{s}", .{ line_buf[0..line_len] });
+                        }
+                    }
+                    _ = Output.flush();
+                }
+                if (((explain_statistics and (err_bytes.len == 0)) and (img_len > 0))) {
+                    const stats = res.statistics();
+                    var line_buf: [256]u8 = undefined;
+                    _ = &line_buf;
+                    var sidx: usize = 0;
+                    _ = &sidx;
+                    while ((sidx < stats.len)) : (sidx = (sidx + 1)) {
+                        const line_len = (blk_u_2: {
+                        break :blk_u_2 Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[@as(usize, @intCast(sidx))], (&line_buf), line_buf.len);
+
+});
+                        if ((line_len > 0)) {
+                            _ = Output.prettyErrorln("{s}", .{ line_buf[0..line_len] });
                         }
                     }
                     _ = Output.flush();
@@ -863,8 +891,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_5 = output_files.len;
-                while (i < __end_5) : (i += 1) {
+                const __end_6 = output_files.len;
+                while (i < __end_6) : (i += 1) {
                     all_paths[cp_cast_int(usize, i)] = output_files[@as(usize, @intCast(i))].dest_path;
                 }
             }
@@ -912,8 +940,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
 });
                             var pathbuf: bun.PathBuffer = undefined;
                             _ = &pathbuf;
-                            switch (bun.jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_8: {
-                            break :blk_u_8 @constCast(sourcemap_bytes.ptr);
+                            switch (bun.jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_9: {
+                            break :blk_u_9 @constCast(sourcemap_bytes.ptr);
 
 }), .len = @as(u32, @truncate(sourcemap_bytes.len)), .byte_len = @as(u32, @truncate(sourcemap_bytes.len)) } } }, .encoding = .buffer, .dirfd = .fromStdDir(root_dir), .file = .{ .path = .{ .string = bun.PathString.init(map_basename) } } })) {
 .err => |e| {
@@ -1099,8 +1127,8 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         _ = &paths;
         var load = try aot_options.LoadOptions.init(allocator, ".");
         _ = &load;
-        var compile_opts = aot_options.Options{ .aot = (blk_u_12: {
-        break :blk_u_12 (&aot_raw);
+        var compile_opts = aot_options.Options{ .aot = (blk_u_13: {
+        break :blk_u_13 (&aot_raw);
 
 }), .executable_identity = aot_options.ExecutableIdentity{ .bytes = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0))) }, .image_form = null, .entry_points = ep_list, .load = load, .paths = paths, .removable = aot_options.RemovableOptions{  }, .lists_modules = false, .minifies_identifiers = false, .minifies_whitespace = false };
         _ = &compile_opts;
@@ -1127,8 +1155,8 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         defer {
         _ = log.__cp_deinit();
         }
-        var outcome = aot_compile.linkProgram(allocator, (blk_u_14: {
-        break :blk_u_14 (&compile_opts);
+        var outcome = aot_compile.linkProgram(allocator, (blk_u_15: {
+        break :blk_u_15 (&compile_opts);
 
 }), (&log));
         _ = &outcome;
@@ -1177,3 +1205,5 @@ pub fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []cons
 }
 
 extern "c" fn Bun__AOT__formatTrimUsesLine(builtin_id: u32, uses_mask: u32, out: [*]u8, capacity: usize) callconv(.c) usize;
+
+extern "c" fn Bun__AOT__formatStatisticLine(statistic_id: u32, count: u64, out: [*]u8, capacity: usize) callconv(.c) usize;
