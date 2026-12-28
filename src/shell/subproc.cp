@@ -1140,7 +1140,10 @@ pub struct ShellSubprocess {
             subprocess.stdin.pipe.signal = bun.webcore.streams.Signal.init(&subprocess.stdin);
         }
 
-        switch (subprocess.process.watch()) {
+        if (subprocess.process.hasExited()) {
+            notify_caller_process_already_exited.* = true;
+            spawn_args.lazy = false;
+        } else switch (subprocess.process.watch()) {
             .result => {},
             .err e => {
                 subprocess.process.killAndReap();

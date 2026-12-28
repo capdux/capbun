@@ -762,6 +762,11 @@ _ = self.poller.waiter_thread.unref(self.event_loop);
 },
 }
             }
+            if (comptime Environment.isLinux) {
+                if ((self.pidfd <= 0)) {
+                    return .{ .err = bun.sys.Error.fromCode(.SRCH, .pidfd_open) };
+                }
+            }
             const watchfd = (if (comptime Environment.isLinux) self.pidfd else self.pid);
             const poll = (if ((self.poller == .fd)) self.poller.fd else bun.Async.FilePoll.init(self.event_loop, .fromNative(watchfd), .{}, Process, self));
             self.poller = .{ .fd = poll };

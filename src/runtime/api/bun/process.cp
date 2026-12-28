@@ -643,6 +643,9 @@ pub struct Process {
             }
         }
 
+        if (comptime Environment.isLinux) {
+            if (_.pidfd <= 0) return { err: bun.sys.Error.fromCode(.SRCH, .pidfd_open) };
+        }
         const watchfd = if (comptime Environment.isLinux) _.pidfd else _.pid;
         const poll = if (_.poller == .fd)
             _.poller.fd

@@ -2180,31 +2180,34 @@ else => r.opts.conditions.@"import",
                 while (it.next()) |path| {
                     if (esm_) |esm| {
                         _ = &esm;
-                        const pkg_parts: [2][]const u8 = [2][]const u8{ path, (if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name) };
-                        if (r.fs.absBufChecked((&pkg_parts), bufs(.node_modules_check))) |abs_pkg_path| {
-                            _ = &abs_pkg_path;
-                            if (((r.dirInfoCached(abs_pkg_path)) catch null)) |pkg_dir_info| {
-                                _ = &pkg_dir_info;
-                                if (pkg_dir_info.package_json) |package_json| {
-                                    _ = &package_json;
-                                    if (package_json.exports) |exports_map| {
-                                        _ = &exports_map;
-                                        var module_type = options.ModuleType.unknown;
-                                        _ = &module_type;
-                                        const esmodule = ESModule{ .conditions = (switch (kind) {
+                        if ((esm.version.len > 0)) {
+                        } else {
+                            const pkg_parts: [2][]const u8 = [2][]const u8{ path, (if (@typeInfo(@TypeOf(esm)) == .@"enum" or @typeInfo(@TypeOf(esm)) == .@"union") @tagName(esm) else if (@typeInfo(@TypeOf(esm)) == .pointer and @typeInfo(@TypeOf(esm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(esm)).pointer.child) == .@"union")) @tagName(esm.*) else esm.name) };
+                            if (r.fs.absBufChecked((&pkg_parts), bufs(.node_modules_check))) |abs_pkg_path| {
+                                _ = &abs_pkg_path;
+                                if (((r.dirInfoCached(abs_pkg_path)) catch null)) |pkg_dir_info| {
+                                    _ = &pkg_dir_info;
+                                    if (pkg_dir_info.package_json) |package_json| {
+                                        _ = &package_json;
+                                        if (package_json.exports) |exports_map| {
+                                            _ = &exports_map;
+                                            var module_type = options.ModuleType.unknown;
+                                            _ = &module_type;
+                                            const esmodule = ESModule{ .conditions = (switch (kind) {
 .require, .require_resolve => r.opts.conditions.require,
 .at, .at_conditional => r.opts.conditions.style,
 else => r.opts.conditions.@"import",
 }), .allocator = r.allocator, .debug_logs = (if ((r.debug_logs != null)) (&r.debug_logs.?) else null), .module_type = (&module_type) };
-                                        const esm_resolution = esmodule.resolve("/", esm.subpath, exports_map.root);
-                                        if (r.handleESMResolution(esm_resolution, pkg_dir_info.abs_path, kind, package_json, esm.subpath)) |result| {
-                                            _ = &result;
-                                            var result_copy = result;
-                                            _ = &result_copy;
-                                            result_copy.is_node_module = false;
-                                            return .{ .success = result_copy };
+                                            const esm_resolution = esmodule.resolve("/", esm.subpath, exports_map.root);
+                                            if (r.handleESMResolution(esm_resolution, pkg_dir_info.abs_path, kind, package_json, esm.subpath)) |result| {
+                                                _ = &result;
+                                                var result_copy = result;
+                                                _ = &result_copy;
+                                                result_copy.is_node_module = false;
+                                                return .{ .success = result_copy };
+                                            }
+                                            r.last_esm_failure_reason = "";
                                         }
-                                        r.last_esm_failure_reason = "";
                                     }
                                 }
                             }

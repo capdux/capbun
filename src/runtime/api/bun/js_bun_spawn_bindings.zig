@@ -1051,16 +1051,20 @@ _ = fd.close();
             if ((terminal_js_value != .zero)) {
                 _ = jsc.Codegen.JSSubprocess.terminalSetCached(out, globalThis, terminal_js_value);
             }
-            switch (subprocess.process.watch()) {
+            if (subprocess.process.hasExited()) {
+                send_exit_notification = true;
+            } else {
+                switch (subprocess.process.watch()) {
 .result => {
 
 },
 .err => |e| {
 _ = subprocess.process.killAndReap();
-            watch_err = e;
-            send_exit_notification = true;
+                watch_err = e;
+                send_exit_notification = true;
 },
 }
+            }
         }
         defer {
         {

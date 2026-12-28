@@ -308,6 +308,7 @@ struct us_socket_t {
   unsigned char ssl_sni_state : 2;
   unsigned char ssl_sni_selected : 1;
   unsigned char ssl_close_pending : 1;
+  unsigned char ssl_deferred_close : 1;
   unsigned char ssl_defer_handshake_write : 1;
   unsigned char ssl_handshake_corked : 1;
 

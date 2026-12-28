@@ -933,7 +933,9 @@ pub fn spawnMaybeSync(
             jsc.Codegen.JSSubprocess.terminalSetCached(out, globalThis, terminal_js_value);
         }
 
-        switch (subprocess.process.watch()) {
+        if (subprocess.process.hasExited()) {
+            send_exit_notification = true;
+        } else switch (subprocess.process.watch()) {
             .result => {},
             .err e => {
                 subprocess.process.killAndReap();

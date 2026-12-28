@@ -2377,6 +2377,9 @@ pub struct Resolver {
             let it = std.mem.tokenizeScalar(u8, node_path, if (Environment.isWindows) ';' else ':');
             while (path := it.next()) {
                 if (esm := esm_) {
+                    if (esm.version.len > 0) {
+                        // Do not strip @version from folder names in NODE_PATH (e.g. pkg@1)
+                    } else {
                     const pkg_parts: [2][]const u8 = [path, esm.name];
                     if (abs_pkg_path := r.fs.absBufChecked(&pkg_parts, bufs(.node_modules_check))) {
                         if (pkg_dir_info := r.dirInfoCached(abs_pkg_path) catch null) {
@@ -2403,6 +2406,7 @@ pub struct Resolver {
                                 }
                             }
                         }
+                    }
                     }
                 }
                 const abs_path_opt = r.fs.absBufChecked(&[path, import_path], bufs(.node_modules_check));

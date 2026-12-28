@@ -1610,6 +1610,7 @@ static unsigned long ssl_peek_protocol_error(void) {
 
 static void ssl_finish_pending_close(struct us_socket_t *s) {
   s->ssl_close_pending = 0;
+  s->ssl_deferred_close = 0;
   s->ssl_fatal_error = 1;
   if (s->ssl_handshake_state == HANDSHAKE_PENDING) {
     ssl_trigger_handshake_econnreset(s);
@@ -1680,6 +1681,10 @@ static int ssl_handle_shutdown(struct us_socket_t *s) {
   if (!sent_shutdown || !received_shutdown) {
     ssl_set_loop_data(s);
     ssl_flush_spill(s);
+    if (s->ssl_has_spill) {
+      s->ssl_deferred_close = 1;
+      return 0;
+    }
     int ret = SSL_shutdown(s_ssl(s));
     if (ret < 0) {
       int err = SSL_get_error(s_ssl(s), ret);
@@ -1940,6 +1945,11 @@ struct us_socket_t *us_internal_ssl_on_writable(struct us_socket_t *s) {
   ssl_set_loop_data(s);
   s->ssl_handshake_corked = 0;
   if (s->ssl_has_spill && !ssl_flush_spill(s)) {
+    return s;
+  }
+  if (s->ssl_deferred_close) {
+    s->ssl_deferred_close = 0;
+    if (us_internal_ssl_close(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL) != s || ssl_gone(s)) return s;
     return s;
   }
   if (s->ssl_shutdown_pending) {
