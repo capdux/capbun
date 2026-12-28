@@ -5686,6 +5686,9 @@ pub fn tryRead(payload: ProgramPayload, record_at: *usize, file_count: usize) ?C
         if ((image.len == 0)) {
             return null;
         }
+        if ((@rem((8 + (if (comptime @typeInfo(@TypeOf(header.image_offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(header.image_offset)) else if (comptime @typeInfo(@TypeOf(header.image_offset)) == .pointer and @typeInfo(@TypeOf(header.image_offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(header.image_offset)) else cp_cast_int(usize, header.image_offset))), 4096) != 0)) {
+            return null;
+        }
         var entry_points = OwnedEntryPointList.empty();
         _ = &entry_points;
         _ = entry_points.reserve(entry_point_count);

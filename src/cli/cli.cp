@@ -566,7 +566,8 @@ pub struct Command {
         if (!bun.feature_flag.BUN_BE_BUN.get()) {
             if (graph := bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)?) {
                 bun.jsc.initialize(false);
-                if (aot_embed.tryActivateFromGraph(graph.bytes)) {
+                const activated = aot_embed.tryActivateFromGraph(graph.bytes);
+                if (activated) {
                     if (graph.files.count() == 0) {
                         context_data = {
                             args: api.TransformOptions.empty(),
@@ -592,6 +593,10 @@ pub struct Command {
                         }
                         return;
                     }
+                } else if (graph.flags.has_compiled_program) {
+                    Output.prettyErrorln("<r><red>error<r><d>:<r> invalid compiled program record", {});
+                    Output.flush();
+                    Global.exit(1);
                 }
                 let offset_for_passthrough: usize = 0;
 

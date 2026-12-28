@@ -1681,6 +1681,7 @@ fn tryRead(
     const image_ptr = StringPointer{ offset: header.image_offset, length: header.image_length };
     const image = payload.pointedBytes(image_ptr) ?? return null;
     if (image.len == 0) return null;
+    if ((8 + @as(usize, header.image_offset)) % 4096 != 0) return null;
     let entry_points = OwnedEntryPointList.empty();
     entry_points.reserve(entry_point_count);
     let lowest_file_index: usize = 0;

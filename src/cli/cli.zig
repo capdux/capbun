@@ -526,7 +526,8 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                 if (try bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)) |graph| {
                     _ = &graph;
                     _ = bun.jsc.initialize(false);
-                    if (aot_embed.tryActivateFromGraph(graph.bytes)) {
+                    const activated = aot_embed.tryActivateFromGraph(graph.bytes);
+                    if (activated) {
                         if ((graph.files.count() == 0)) {
                             context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator };
                             global_cli_ctx = (blk_u_3: {
@@ -548,6 +549,12 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                                 _ = Global.exit(1);
                             }
                             return;
+                        }
+                    } else {
+                        if (graph.flags.has_compiled_program) {
+                            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> invalid compiled program record", .{});
+                            _ = Output.flush();
+                            _ = Global.exit(1);
                         }
                     }
                     var offset_for_passthrough: usize = 0;

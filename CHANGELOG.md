@@ -4756,3 +4756,4 @@
 - **W401**: `src/aot/embed.{cp,zig}`, `src/cli/build_command.{cp,zig}`.
 - **W402–405**: `src/aot/embed.{cp,zig}`, `src/cli/{build_command,cli}.{cp,zig}`, `src/jsc/bindings/{BunAOTCompatStubs,BunAOTRuntime}.cpp`, `test/stats.db`.
 - **W407**: `src/options_types/Context.{cp,zig}`, `src/cli/{Arguments,build_command}.{cp,zig}`, `src/jsc/bindings/BunAOTCompatStubs.cpp`, `test/bundler/compile-trim-features.ts`.
+- **W408**: `src/cli/{build_command,cli}.{cp,zig}`, `src/crash_handler/stopped_builds.{cp,zig}`, `src/standalone_graph/compiled_program.{cp,zig}`, `test/stats.db`.

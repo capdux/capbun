@@ -217,7 +217,7 @@ pub fn writeWhereThisThreadStoppedStderr() void {
 
 pub fn raiseDefaultAction(signal_num: c_int) noreturn {
         if ((builtin.os.tag != .windows)) {
-            const dfl = sig_mod.DefaultAction.default();
+            const dfl = sig_mod.DefaultAction.init();
             _ = sig_mod.sigAction(signal_num, (&dfl), null);
             _ = sig_mod.unblock(signal_num);
             _ = sig_mod.raiseSignal(signal_num);
@@ -273,7 +273,7 @@ pub fn reportWhatTheSanitizerLeaves() void {
         const sig_dfl: usize = 0;
         for (cp_iter_slice(crash_signals)) |sig_num| {
             _ = &sig_num;
-            var current = sig_mod.CurrentAction.default();
+            var current = sig_mod.CurrentAction.init();
             _ = &current;
             if (((sig_mod.sigAction(sig_num, null, (&current)) != 0) or (current.handler() != sig_dfl))) {
                 continue;

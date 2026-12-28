@@ -124,6 +124,7 @@ pub const aot_compile = @import("../aot/compile.zig");
 pub const aot_options = @import("../aot/options.zig");
 pub const aot_opts_types = @import("../options_types/aot_options.zig");
 pub const aot_embed = @import("../aot/embed.zig");
+pub const stopped_builds = @import("../crash_handler/stopped_builds.zig");
 pub const fs = @import("../resolver/fs.zig");
 pub const options = @import("../bundler/options.zig");
 pub const resolve_path = @import("../paths/resolve_path.zig");
@@ -425,6 +426,17 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = Global.exit(1);
                     return; }
                 }
+                var stopped_guard = stopped_builds.reportStoppedBuilds(.{ .where_this_thread_stopped = (blk_u_1: {
+                break :blk_u_1 (&Bun__AOT__describeWhereThisThreadStopped);
+
+}), .what_threads_are_compiling = (blk_u_2: {
+                break :blk_u_2 (&Bun__AOT__describeWhatThreadsAreCompiling);
+
+}) });
+                _ = &stopped_guard;
+                defer {
+                _ = stopped_guard.__cp_deinit();
+                }
                 var res = (blk_catch_8: { break :blk_catch_8 ((aot_engine.compileProgram(ctx.allocator, wire_bytes, (&opts), "")) catch |__ce_8| { _ = &__ce_8; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", .{});
                 _ = Global.exit(1);
                 return; }); });
@@ -524,8 +536,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     while (((off + 24) <= builtins_bytes.len)) : (off = (off + 24)) {
                         const builtin_id = std.mem.readInt(u32, builtins_bytes[off..][0..4], .little);
                         const uses_mask = std.mem.readInt(u32, builtins_bytes[(off + 4)..][0..4], .little);
-                        const line_len = (blk_u_1: {
-                        break :blk_u_1 Bun__AOT__formatTrimUsesLine(builtin_id, uses_mask, (&line_buf), line_buf.len);
+                        const line_len = (blk_u_3: {
+                        break :blk_u_3 Bun__AOT__formatTrimUsesLine(builtin_id, uses_mask, (&line_buf), line_buf.len);
 
 });
                         if ((line_len > 0)) {
@@ -541,8 +553,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     var sidx: usize = 0;
                     _ = &sidx;
                     while ((sidx < stats.len)) : (sidx = (sidx + 1)) {
-                        const line_len = (blk_u_2: {
-                        break :blk_u_2 Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[@as(usize, @intCast(sidx))], (&line_buf), line_buf.len);
+                        const line_len = (blk_u_4: {
+                        break :blk_u_4 Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[@as(usize, @intCast(sidx))], (&line_buf), line_buf.len);
 
 });
                         if ((line_len > 0)) {
@@ -891,8 +903,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_6 = output_files.len;
-                while (i < __end_6) : (i += 1) {
+                const __end_8 = output_files.len;
+                while (i < __end_8) : (i += 1) {
                     all_paths[cp_cast_int(usize, i)] = output_files[@as(usize, @intCast(i))].dest_path;
                 }
             }
@@ -940,8 +952,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
 });
                             var pathbuf: bun.PathBuffer = undefined;
                             _ = &pathbuf;
-                            switch (bun.jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_9: {
-                            break :blk_u_9 @constCast(sourcemap_bytes.ptr);
+                            switch (bun.jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_11: {
+                            break :blk_u_11 @constCast(sourcemap_bytes.ptr);
 
 }), .len = @as(u32, @truncate(sourcemap_bytes.len)), .byte_len = @as(u32, @truncate(sourcemap_bytes.len)) } } }, .encoding = .buffer, .dirfd = .fromStdDir(root_dir), .file = .{ .path = .{ .string = bun.PathString.init(map_basename) } } })) {
 .err => |e| {
@@ -1127,8 +1139,8 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         _ = &paths;
         var load = try aot_options.LoadOptions.init(allocator, ".");
         _ = &load;
-        var compile_opts = aot_options.Options{ .aot = (blk_u_13: {
-        break :blk_u_13 (&aot_raw);
+        var compile_opts = aot_options.Options{ .aot = (blk_u_15: {
+        break :blk_u_15 (&aot_raw);
 
 }), .executable_identity = aot_options.ExecutableIdentity{ .bytes = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0))) }, .image_form = null, .entry_points = ep_list, .load = load, .paths = paths, .removable = aot_options.RemovableOptions{  }, .lists_modules = false, .minifies_identifiers = false, .minifies_whitespace = false };
         _ = &compile_opts;
@@ -1155,8 +1167,8 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         defer {
         _ = log.__cp_deinit();
         }
-        var outcome = aot_compile.linkProgram(allocator, (blk_u_15: {
-        break :blk_u_15 (&compile_opts);
+        var outcome = aot_compile.linkProgram(allocator, (blk_u_17: {
+        break :blk_u_17 (&compile_opts);
 
 }), (&log));
         _ = &outcome;
@@ -1203,6 +1215,10 @@ pub fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []cons
         }
         return aot_compile.emitProgramFromEntry(allocator, entry_path);
 }
+
+extern "c" fn Bun__AOT__describeWhereThisThreadStopped(buffer: [*]u8, capacity: usize) callconv(.c) usize;
+
+extern "c" fn Bun__AOT__describeWhatThreadsAreCompiling(buffer: [*]u8, capacity: usize) callconv(.c) usize;
 
 extern "c" fn Bun__AOT__formatTrimUsesLine(builtin_id: u32, uses_mask: u32, out: [*]u8, capacity: usize) callconv(.c) usize;
 

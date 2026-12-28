@@ -272,6 +272,12 @@ pub struct BuildCommand {
                 };
             }
 
+            let stopped_guard = stopped_builds.reportStoppedBuilds({
+                where_this_thread_stopped: unsafe { &Bun__AOT__describeWhereThisThreadStopped },
+                what_threads_are_compiling: unsafe { &Bun__AOT__describeWhatThreadsAreCompiling },
+            });
+            defer stopped_guard.~init();
+
             let res = aot_engine.compileProgram(ctx.allocator, wire_bytes, &opts, "") catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", {});
                 Global.exit(1);
@@ -1198,8 +1204,11 @@ import aot_compile from "../aot/compile.cp";
 import aot_options from "../aot/options.cp";
 import aot_opts_types from "../options_types/aot_options.cp";
 import aot_embed from "../aot/embed.cp";
+import stopped_builds from "../crash_handler/stopped_builds.cp";
 
 @c {
+    fn Bun__AOT__describeWhereThisThreadStopped(buffer: [*]u8!, capacity: usize): usize;
+    fn Bun__AOT__describeWhatThreadsAreCompiling(buffer: [*]u8!, capacity: usize): usize;
     fn Bun__AOT__formatTrimUsesLine(
         builtin_id: u32,
         uses_mask: u32,
