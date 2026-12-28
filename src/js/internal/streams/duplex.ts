@@ -113,7 +113,7 @@ ObjectDefineProperties(Duplex.prototype, {
   destroyed: {
     __proto__: null,
     get() {
-      if (this._readableState == null || this._writableState == null) {
+      if (this._readableState === undefined || this._writableState === undefined) {
         return false;
       }
       return this._readableState.destroyed && this._writableState.destroyed;

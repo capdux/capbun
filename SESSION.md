@@ -3366,3 +3366,10 @@
 - 编译 `task-3318`（`1.5.0-debug`, `rc=0`, 1m6s），验收 `task-3338`：
   - `packages/bun-uws/src/HttpContext.h`: `onTimeout()` 对未结束的 HTTP/1.0 / `closeDelimited` 响应使用 `LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET`。
   - `serve-close-delimited-framing.test.ts` `by the idle timeout`: **`HTTP/1.0, body "part", tls: false` PASS** + **`HTTP/1.0, body "part", tls: true` PASS**（`body ""` 也已真实发出 `ECONNRESET`）。
+
+### Wave 232（2026-12-28）：**`node-http-request-end-reads-its-socket.test.ts` PASS 1/0**（`PASS` `2,267` → **`2,268`**！）
+- 增量编译 `task-3351`（`1.5.0-debug`, `rc=0`, 13s），实测验收：
+  - `src/js/internal/streams/duplex.ts:116`: `destroyed` getter `== null` → `=== undefined`。
+  - `src/js/node/_http_server.ts:2827`: `ServerResponse.end` 发送响应头前保护 `this.socket.destroyed` getter 异常。
+  - **`test/js/node/http/node-http-request-end-reads-its-socket.test.ts`**: `FAIL 0/1` → **`PASS 1/0`**（3 expect calls, 7.58s）。
+- `test/stats.db` 汇总：**`PASS 2,268`**、`FAIL 114`、`TIMEOUT 296`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。

@@ -4514,3 +4514,7 @@
 
 ### Wave 231
 - `packages/bun-uws/src/HttpContext.h`: `onTimeout()` 对未结束的 HTTP/1.0 / `closeDelimited` 响应使用 `LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET`（`by the idle timeout` 2 条 `body "part"` 转 PASS）。
+
+### Wave 232
+- `src/js/internal/streams/duplex.ts`, `src/js/node/_http_server.ts`: `destroyed` getter 仅对 `undefined` 返回 `false` + `ServerResponse.end` 保护前置读取（`node-http-request-end-reads-its-socket.test.ts` **PASS 1/0**）。
+- `test/stats.db`: **`PASS` `2,267` → `2,268`**、`FAIL` `115` → `114`。

@@ -2824,7 +2824,13 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
     return this;
   }
 
-  if (handle?.aborted || this.socket?.destroyed) {
+  let socketDestroyed = false;
+  if (!handle?.aborted && this.socket) {
+    try {
+      socketDestroyed = Boolean(this.socket.destroyed);
+    } catch {}
+  }
+  if (handle?.aborted || socketDestroyed) {
     if (chunk === undefined && !this.headersSent) {
       this._implicitHeader();
     }
