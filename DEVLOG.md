@@ -3363,3 +3363,6 @@
 ### Wave 199 技术要点
 - `HashObject.cp`：与 `CryptoHasher.cp` 对齐拒接 file/S3 Blob 及 missing/`undefined`/`null` 输入。
 - `bun-usockets/src/socket.c`：`us_connecting_socket_timeout` 同步在途子 socket 生效，但 `short_ticks` 仍 `% 240`（上限 960s），`1000s` 测试需避免 mod-240 回绕。
+
+### Wave 200 技术要点
+- `HmrSocket.cp`：`.set_url` 原先先后两次调用 `agent.notifyClientNavigated`，删除第 147 行重复调用即解决。

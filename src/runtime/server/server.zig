@@ -4434,8 +4434,8 @@ _ = app.method(method_to_cover, "/*", self, onNodeHTTPRequest);
 },
 }
                     }
-                } else {
-                    switch (self.config.onNodeHTTPRequest) {
+                }
+                switch (self.config.onNodeHTTPRequest) {
 .zero => {
 switch (self.config.onRequest) {
 .zero => {
@@ -4450,7 +4450,6 @@ else => {
 _ = app.any("/*", self, onNodeHTTPRequest);
 },
 }
-                }
             }
             if (comptime has_h3) {
                 if (self.h3_app) |h3_app| {
@@ -4470,12 +4469,11 @@ _ = app.any("/*", self, onNodeHTTPRequest);
                                     _ = h3_app.method(m, "/*", self, onH3404);
                                 }
                             }
+                        }
+                        if ((self.config.onRequest != .zero)) {
+                            _ = h3_app.any("/*", self, onH3Request);
                         } else {
-                            if ((self.config.onRequest != .zero)) {
-                                _ = h3_app.any("/*", self, onH3Request);
-                            } else {
-                                _ = h3_app.any("/*", self, onH3404);
-                            }
+                            _ = h3_app.any("/*", self, onH3404);
                         }
                     }
                 }

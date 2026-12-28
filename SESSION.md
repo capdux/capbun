@@ -3232,3 +3232,9 @@
   - **`test/js/bun/test/jest-each.test.ts`**: `31/4` → **`32/3`**（`%p`/`%o`/`%O` 单行 `[RangeError: boom]` 通过）
   - `test/js/web/fetch/fetch.tls.wildcard.test.ts`: 仍 `246/1`（待查 `ClientContext.cp` / `quic.c` 实际握手错误）。
 - `test/stats.db` 汇总：`PASS 2,259`、`FAIL 123`、`TIMEOUT 293`、`CRASH 13`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 200（2026-12-28）：`BunFrontendDevServer.test.ts` 全过（`PASS` → **2,260**）
+- 合并编译 `task-2411`（`1.5.0-debug`, `rc=0`, 1m10s），验收 `task-2430`：
+  - **`test/cli/inspect/BunFrontendDevServer.test.ts`**: `FROZEN_DEP` → `6/1` → **`PASS 7/0`**（本会话累计 **+21 FULL PASS**！）
+  - `test/js/bun/http/bun-serve-routes.test.ts`: 仍 `83/9`（补齐 `server.cp` `app.any("/*", ...)` 后 6 项回落与 yield 404 仍失败，已转查 `HttpRouter.h`）。
+- `test/stats.db` 汇总：`PASS 2,260`、`FAIL 121`、`TIMEOUT 293`、`CRASH 13`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。

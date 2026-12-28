@@ -4406,3 +4406,8 @@
 - `packages/bun-usockets/src/{context,socket}.c`: `attempt_delay_ms == 0` 按 `pending_attempts < CONCURRENT_CONNECTIONS` 补齐并发，并向在途 `connecting_head` 传播 `timeout`/`long_timeout`，`dns-interleave` → **48/2**。
 - `src/http/http.{cp,zig}`: `force_http3` 连接目标改为 `_.url.hostname`。
 - `test/stats.db`: `PASS` → **2,259**。
+
+### Wave 200
+- `src/bake/DevServer/HmrSocket.{cp,zig}`: 删除重复 `notifyInspectorClientNavigation` 调用，`BunFrontendDevServer.test.ts` → **PASS 7/0**。
+- `src/runtime/server/server.{cp,zig}`: 在 method-specific `"/*"` 分支后补齐 `app.any("/*", ...)` / `h3_app.any("/*", ...)` 回落。
+- `test/stats.db`: `PASS` → **2,260**。

@@ -144,7 +144,6 @@ struct DerefGuard<T> {
 
                 const send_fn = AnyWebSocket.send;
                 * = send_fn(ws, &response, .binary, false, true);
-                notifyInspectorClientNavigation(s, pattern, rbi.toOptional());
             },
             .testing_batch_events => switch (s.dev.testing_batch_events) {
                 .disabled => {
