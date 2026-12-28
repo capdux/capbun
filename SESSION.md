@@ -3373,3 +3373,11 @@
   - `src/js/node/_http_server.ts:2827`: `ServerResponse.end` 发送响应头前保护 `this.socket.destroyed` getter 异常。
   - **`test/js/node/http/node-http-request-end-reads-its-socket.test.ts`**: `FAIL 0/1` → **`PASS 1/0`**（3 expect calls, 7.58s）。
 - `test/stats.db` 汇总：**`PASS 2,268`**、`FAIL 114`、`TIMEOUT 296`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 233（2026-12-28）：修复全仓 HTTP/3 路由大小写 + `onEnd` RST → **`fetch.tls.wildcard.test.ts` PASS 247/0**（`PASS` `2,268` → **`2,269`**！）
+- 编译 `task-3397`（`1.5.0-debug`, `rc=0`, 1m3s），验收 `task-3407`：
+  - `packages/bun-uws/src/Http3Context.h:39`: `req.getMethod()` → `req.getCaseSensitiveMethod()`；`packages/bun-uws/src/Http3App.h:35-43`: `H3_METHOD` 全部改大写 `"GET"`..`"TRACE"`。
+  - `packages/bun-uws/src/HttpContext.h:708`: `onEnd()` 同步补齐 HTTP/1.0 `closeDelimited` TCP RST 关闭（`by the end of the client's side` 2 条 `body "part"` 转 PASS）。
+  - **`test/js/web/fetch/fetch.tls.wildcard.test.ts`**: `FAIL 246/1` → **`PASS 247/0`**（9.98s）。
+  - 同时 `serve-http3.test.ts` 与 `fetch-http3-client.test.ts` 多条 HTTP/3 核心用例转绿。
+- `test/stats.db` 汇总：**`PASS 2,269`**、`FAIL 113`、`TIMEOUT 296`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。

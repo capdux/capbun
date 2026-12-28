@@ -4518,3 +4518,8 @@
 ### Wave 232
 - `src/js/internal/streams/duplex.ts`, `src/js/node/_http_server.ts`: `destroyed` getter 仅对 `undefined` 返回 `false` + `ServerResponse.end` 保护前置读取（`node-http-request-end-reads-its-socket.test.ts` **PASS 1/0**）。
 - `test/stats.db`: **`PASS` `2,267` → `2,268`**、`FAIL` `115` → `114`。
+
+### Wave 233
+- `packages/bun-uws/src/Http3Context.h`, `packages/bun-uws/src/Http3App.h`: 修复 HTTP/3 路由方法名大小写不一致（`req.getCaseSensitiveMethod()` + 大写 `"GET"`..`"TRACE"`；**`fetch.tls.wildcard.test.ts` PASS 247/0**）。
+- `packages/bun-uws/src/HttpContext.h`: `onEnd()` 补齐 HTTP/1.0 `closeDelimited` TCP RST 关闭。
+- `test/stats.db`: **`PASS` `2,268` → `2,269`**、`FAIL` `114` → `113`。

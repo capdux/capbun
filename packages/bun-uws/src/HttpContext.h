@@ -707,6 +707,15 @@ private:
         }
         asyncSocket->uncorkWithoutSending();
 
+        bool isOpenCloseDelimited =
+            (httpResponseData->fromAncientRequest || httpResponseData->closeDelimited)
+            && (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
+            && !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER)
+            && !httpResponseData->noBodyStatus;
+        if (isOpenCloseDelimited) {
+            return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET, nullptr);
+        }
+
         /* We do not care for half closed sockets */
         return asyncSocket->close();
     }
