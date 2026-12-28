@@ -941,6 +941,7 @@ pub fn spawnMaybeSync(
                 subprocess.process.killAndReap();
                 watch_err = e;
                 send_exit_notification = true;
+                lazy = false;
             },
         }
     }

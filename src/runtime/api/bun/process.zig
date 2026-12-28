@@ -877,7 +877,8 @@ _ = fd.deinit();
                 self.poller = .detached;
 },
 .waiter_thread => |*waiter| {
-_ = waiter.disable();
+_ = waiter.unref(self.event_loop);
+                _ = waiter.disable();
                 self.poller = .detached;
 },
 else => {

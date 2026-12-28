@@ -4736,3 +4736,4 @@
 - **Wave 359+360 (`resolver` valid `open_dir` + `process.cp` `EINTR` errno)**: `src/resolver/resolver.{cp,zig}`, `src/runtime/api/bun/process.{cp,zig}`.
 - **Wave 361 (`spawn-pipe-start-error` `31/3`)**: `src/cli/{multi_run,filter_run}.{cp,zig}`, `test/stats.db` (`26/8` → `31/3`, `+5 PASS`).
 - **Wave 362 (`httpAllowHalfOpen` wiring)**: `src/js/node/_http_server.ts`, `src/runtime/server/server.{cp,zig}`, `src/uws_sys/{App.{cp,zig},libuwsockets.cpp}`, `packages/bun-uws/src/{App.h,HttpContextData.h,HttpContext.h}`.
+- **Wave 363 (`spawn` `watch()` error `lazy = false` + `waiter.unref`)**: `src/runtime/api/bun/{js_bun_spawn_bindings,process}.{cp,zig}`.

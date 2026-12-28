@@ -3503,3 +3503,4 @@
 - **Wave 359+360**: `resolver.cp` `dirInfoForResolution` 在 `needs_iter == false` 时复用 `cached_entry.entries.fd` 或按需打开 `open_dir`；`process.cp` `killAndReap` 改用 `std.posix.errno(wait_rc) == .INTR` 正确处理 `std.c.waitpid` 的 `EINTR` 重试。
 - **Wave 361**: `multi_run.cp`/`filter_run.cp` 在 POSIX `start(fd, true)` 前暂置 `close_handle = false` 并在 `is_done` 时保存 `unwatched_fd` 于 `processExit` drain；`filter_run.cp` 启动循环期间置 `starting = true` 延迟 `redraw()` 并补齐 `proc.killAndReap()`。
 - **Wave 362**: 将 `server.httpAllowHalfOpen` 经 `extraFlags` bit 4 透传至 `uWS::HttpFlags::httpAllowHalfOpen`，并在 `HttpContext::onEnd` 添加 `pendingHalfOpen` 保留半开 socket。
+- **Wave 363**: `js_bun_spawn_bindings.cp` 在 `subprocess.process.watch()` 返回 `.err` 时补回 `lazy = false;`；`process.cp` `close()` 在 `.waiter_thread` `disable()` 前先 `unref(_.event_loop)`。

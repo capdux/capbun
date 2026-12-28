@@ -777,6 +777,7 @@ pub struct Process {
                 },
 
                 .waiter_thread => |*waiter| {
+                    waiter.unref(_.event_loop);
                     waiter.disable();
                     _.poller = .detached;
                 },
