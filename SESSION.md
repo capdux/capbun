@@ -3291,3 +3291,9 @@
   - **`test/js/bun/image/jpeg-golden/jpeg-rules-progressive.test.ts`**: `37/3` → **`PASS 40/0`（12.0s）**（本会话累计 **+25 FULL PASS**！）
   - **`test/js/bun/image/webp-golden/webp-rules.test.ts`**: `65/3` → **`67/1`**（`ALPH > the header` 与 `uncompressed` 双双通过，仅剩 1 项！）
 - `test/stats.db` 汇总：`PASS 2,264`、`FAIL 117`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 215（2026-12-28）：`webp-rules.test.ts` 全过 **`68/0`**（`PASS` → **2,265**）
+- 编译 `task-2765`（`1.5.0-debug`, `rc=0`, 1m10s），验收 `task-2769`：
+  - **`test/js/bun/image/webp-golden/webp-rules.test.ts`**: `64/4` → `65/3` → `67/1` → **`PASS 68/0`（342 expect calls, 14.49s）**（本会话累计 **+26 FULL PASS**！）
+  - `test/js/bun/image/jpeg-golden/jpeg-rules-many.test.ts`: 顺带 **`17/7` → `19/5`**。
+- `test/stats.db` 汇总：`PASS 2,265`、`FAIL 116`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。

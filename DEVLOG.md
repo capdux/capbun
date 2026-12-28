@@ -3380,3 +3380,6 @@
 ### Wave 214 技术要点
 - `libjpeg-turbo/src/jidctint.c`：x64 未启用 NASM SIMD 时 `MULTIPLIER=int` 不会 16 位回绕，改用 `(int)(short)((unsigned short)(coef) * (unsigned short)(quantval))` 即可无 UB 对齐 SSE2 `pmullw`。
 - `codec_webp.cp`：在 `WebPDecode` 前校验 `ALPH` 头字节与未压缩长度，避免 `alpha_dec.c:205` 在 `vp8l_dec == NULL` 时将畸形 `ALPH` 报为 `ERR_OUT_OF_MEMORY`。
+
+### Wave 215 技术要点
+- `vendor/libwebp/src/dec/vp8l_dec.c:1071,1090`（`DecodeAlphaData`）：原实现在读完 `ReadSymbol` / `GetCopyDistance` 后未检查 `VP8LIsEndOfStream(br)` 就推进 `pos`，导致恰好最后一像素截断时 `pos == end` 绕过 `br->eos && pos < end` 校验；补上两处 `goto End;` 后 `webp-rules.test.ts` 68/0 全过。

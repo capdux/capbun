@@ -4456,3 +4456,7 @@
 - `vendor/libjpeg-turbo/src/jidctint.c`: x64 无 SIMD 构建下 `DEQUANTIZE` 改为 16 位无符号回绕乘法（对齐 SSE2 `pmullw`），`jpeg-rules-progressive` → **PASS 40/0**。
 - `src/runtime/image/codec_webp.{cp,zig}`: 新增 `validateLossyAlpha` 前置校验，规避 `libwebp` `ALPHInit` 误报 `VP8_STATUS_OUT_OF_MEMORY`（`webp-rules` → **67/1**）。
 - `test/stats.db`: `PASS` → **2,264**，`FAIL` → **117**。
+
+### Wave 215
+- `vendor/libwebp/src/dec/vp8l_dec.c`（gitignored，记于 `DEVLOG.md`）: `DecodeAlphaData` 推进 `pos` 前补充 `if (VP8LIsEndOfStream(br)) goto End;`（`webp-rules` → **PASS 68/0**）。
+- `test/stats.db`: `webp-rules` → **PASS 68/0**，`jpeg-rules-many` → **19/5**；`PASS` → **2,265**，`FAIL` → **116**。
