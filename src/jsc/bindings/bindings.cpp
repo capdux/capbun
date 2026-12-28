@@ -1089,10 +1089,19 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
         if (!eql) return false;
     }
 
-    // for the remaining properties in the other object, make sure they are undefined
-    for (; i < propertyArrayLength2; i++) {
-        Identifier i2 = a2[i];
+    // for any own property in the other object that wasn't in o1, make sure it is undefined
+    for (size_t j = 0; j < propertyArrayLength2; j++) {
+        Identifier i2 = a2[j];
         PropertyName propertyName2 = PropertyName(i2);
+
+        bool seen = false;
+        for (size_t k = 0; k < propertyArrayLength1; k++) {
+            if (a1[k] == i2) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) continue;
 
         JSValue prop2 = o2->getIfPropertyExists(globalObject, propertyName2);
         RETURN_IF_EXCEPTION(scope, false);
@@ -1604,6 +1613,9 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
         if (!stringsEqual) {
             return false;
         }
+        if constexpr (!isStrict) {
+            return true;
+        }
         // Fall through to check extra own properties
         break;
     }
@@ -1893,8 +1905,8 @@ bool Bun__deepMatch(
                     throwStackOverflowError(globalObject, throwScope);
                     return false;
                 }
-                PropertySlot slot(cur, PropertySlot::InternalMethodType::GetOwnProperty);
-                bool found = cur->getOwnPropertySlot(cur, globalObject, property, slot);
+                PropertySlot slot(obj, PropertySlot::InternalMethodType::GetOwnProperty);
+                bool found = cur->methodTable()->getOwnPropertySlot(cur, globalObject, property, slot);
                 RETURN_IF_EXCEPTION(throwScope, false);
                 if (found) {
                     if (cur == globalObject->objectPrototype() && !isMatchingObjectContaining) break;

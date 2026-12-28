@@ -3911,3 +3911,6 @@
 - **[W493]** `build:release` 通过（`1m38s`）。实测验收：
   - `test/js/bun/test/expect.test.js`：`464/13` → **`467/10`**（**`+3 PASS`**，2 todo，`2,842` expect() calls）— `expect.cp` `active_matcher_depth` 延迟应用 `.not`/`.resolves`/`.rejects`；`toBe.cp` 在 `promise != .none` 时返回 `Promise<undefined>`。
   - `test/js/bun/toml/toml.test.ts`：`73/37`（`expect()` 断言数 `678 → 689`，**`+11` 子断言通过**）— `toml.cp` 拒绝裸字符串标识符 + `lexer.cp` `expected()` 人类可读 token 名。
+
+- **[W494]** `build:release` 通过（`1m38s`）。实测验收：
+  - `test/js/bun/test/expect.test.js`：`467/10` → **`469/8`**（**`+2 PASS`**，2 todo，`2,861` expect() calls，**仅剩 8 项失败 / 98.3% 通过率**）— `bindings.cpp` 修复 `deepEquals` 第二循环 `j=0`、`StringObjectType` 非严格相等、`__proto__` `PropertySlot(obj)` 与虚表 `getOwnPropertySlot`。

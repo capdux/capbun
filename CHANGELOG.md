@@ -4871,3 +4871,6 @@
 ### W493 (`expect.test.js` +3, `toml` 诊断改进)
 - `src/test_runner/expect.cp` / `.zig` & `src/test_runner/expect/toBe.cp` / `.zig`：延迟应用 matcher 执行期间读取的 `.not`/`.resolves`/`.rejects`，且 `.resolves`/`.rejects` 通过 `toBe` 返回已兑现的 `Promise<undefined>`。
 - `src/interchange/toml.cp` / `.zig` & `src/interchange/toml/lexer.cp` / `.zig`：拒绝未加引号的字符串标识符；`expected()` 输出人类可读 token 标签并返回 `Error.SyntaxError`。
+
+### W494 (`expect.test.js` +2, 仅剩 8 项失败)
+- `src/jsc/bindings/bindings.cpp`：修复 `Bun__deepEquals` 第二个属性检查循环复用 `i` 的缺陷；非严格模式下 `StringObjectType` 忽略额外自有属性；`Bun__deepMatch` 的 `__proto__` 查找改用 `PropertySlot(obj, ...)` 与 `methodTable()->getOwnPropertySlot`。

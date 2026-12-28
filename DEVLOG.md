@@ -3616,3 +3616,5 @@
 - **W492**：双套组零回归再下 **`+17 PASS`**（本会话累计 **`+191 PASS`** + **`1` 新 `FULL PASS`**）。`expect.cp` 不可变 flags 与 `toBe.cp` Promise 返回值补丁已就绪，即将并入 **W493**。
 
 - **W493**：`expect.test.js` 仅剩 **10** 项失败（`467/10`，本会话累计 **`+194 PASS`** + **`1` 新 `FULL PASS`**）。待 `bindings.cpp` `deepMatch` 补丁到位后直推 `expect.test.js` `FULL PASS`。
+
+- **W494**：`expect.test.js` `467/10 → 469/8`（`+2 PASS`）。本轮恢复后 **W481–W494** 累计净增 **`+196` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`bundler_naming.test.ts` `41/0`，全仓 `PASS` **`2,326`**，`FAIL` **`270`**）。
