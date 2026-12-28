@@ -4823,3 +4823,4 @@
 - **W477**: `src/runtime/server/ServerConfig.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 89/18 -> 97/10, `+8 PASS`).
 - **W478**: `src/runtime/server/ServerConfig.{cp,zig}`, `src/runtime/server/server.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 97/10 -> 101/6, `+12 PASS` across W477–W478).
 - **W479**: `src/runtime/server/ServerConfig.{cp,zig}`, `src/js_parser/ast/parse.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 101/6 -> 106/1, `+17 PASS` across W477–W479).
+- **W480**: `src/runtime/server/ServerConfig.{cp,zig}`, `src/runtime/api/BunObject.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 106/1 -> 107/0 FULL PASS; `PASS 2,324 -> 2,325`, `FAIL 272 -> 271`; `bun-serve-html` 70/43 -> 73/40).

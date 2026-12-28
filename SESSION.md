@@ -3868,3 +3868,8 @@
 - **W479 (2026-12-29)**:
   - `src/runtime/server/ServerConfig.cp:655-678`: 独立检查启动期 `NODE_ENV`/`BUN_ENV == "production"` 并在 `is_dev_mode` 下读取实时 JS `process.env.NODE_ENV`/`BUN_ENV` → **`test/js/bun/http/bun-serve-args.test.ts` `101/6 → 106/1`（`+5 PASS`，W477–W479 累计 `+17 PASS`，全部 `development options` 100% 全绿，仅剩 `unix option does not leak the string`！）**。
   - `src/js_parser/ast/parse.cp:1094`: `with { ... }` 不再受 `!has_newline_before` 限制（`import-attributes.test.ts` `19/58`，3 条 re-export 语法错误已越过）。
+
+- **W480 (2026-12-29)**:
+  - `src/runtime/server/ServerConfig.cp:1025-1037`: 将 `DerefGuard`/`DeinitGuard` 替换为显式 `defer unix.deref();` 和 `defer unix_str.deinit();`。
+  - `src/runtime/api/BunObject.cp:1262`: 在 `ServerConfig.fromJS(...)?;` 前补上 `errdefer config.deinit();`（根除 103.9 MiB `args.address.unix` 泄漏）。
+  - 实测 **`test/js/bun/http/bun-serve-args.test.ts` `106/1 → 107/0 FULL PASS`!!（`PASS 2,324 → 2,325`, `FAIL 272 → 271`！顺带更新 `bun-serve-html.test.ts` `70/43 → 73/40`！）**。

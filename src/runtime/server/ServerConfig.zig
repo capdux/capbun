@@ -1103,22 +1103,14 @@ else => {
             if ((unix_opt != null)) {
                 var unix = unix_opt.?;
                 _ = &unix;
-                var _guard_unix = DerefGuard(bun.String){ .ptr = (blk_u_16: {
-                break :blk_u_16 (&unix);
-
-}) };
-                _ = &_guard_unix;
-                var ___guard_unix_moved = false; _ = &___guard_unix_moved;
-                defer if (!___guard_unix_moved) { ___guard_unix_moved = true; const __T = @TypeOf(_guard_unix); if (@typeInfo(__T) == .optional) { if (_guard_unix) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_unix.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_unix; _drop_val.__cp_deinit(); } };
+                defer {
+                _ = unix.deref();
+                }
                 var unix_str = unix.toUTF8(bun.default_allocator);
                 _ = &unix_str;
-                var _guard_unix_str = DeinitGuard(@TypeOf(unix_str)){ .ptr = (blk_u_17: {
-                break :blk_u_17 (&unix_str);
-
-}) };
-                _ = &_guard_unix_str;
-                var ___guard_unix_str_moved = false; _ = &___guard_unix_str_moved;
-                defer if (!___guard_unix_str_moved) { ___guard_unix_str_moved = true; const __T = @TypeOf(_guard_unix_str); if (@typeInfo(__T) == .optional) { if (_guard_unix_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_unix_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_unix_str; _drop_val.__cp_deinit(); } };
+                defer {
+                _ = unix_str.deinit();
+                }
                 if ((unix_str.len > 0)) {
                     if (has_hostname) {
                         return global.throwInvalidArguments("Cannot specify both hostname and unix", .{});
@@ -1261,8 +1253,8 @@ else => {
                                             has_sn = (sn[0] != 0);
                                         }
                                         if ((!has_sn)) {
-                                            var _guard_sni_ssl = DeinitGuard(SSLConfig){ .ptr = (blk_u_18: {
-                                            break :blk_u_18 (&ssl_config);
+                                            var _guard_sni_ssl = DeinitGuard(SSLConfig){ .ptr = (blk_u_16: {
+                                            break :blk_u_16 (&ssl_config);
 
 }) };
                                             _ = &_guard_sni_ssl;
@@ -1409,8 +1401,8 @@ pub fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) void 
         if ((s.len == 0)) {
             return;
         }
-        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_19: {
-        break :blk_u_19 @constCast(s);
+        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_17: {
+        break :blk_u_17 @constCast(s);
 
 }));
         _ = &list;
@@ -1418,8 +1410,8 @@ pub fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) void 
 }
 
 pub fn freeSliceZ(alloc: std.mem.Allocator, s: [:0]const u8) void {
-        var raw: []u8 = (blk_u_20: {
-        break :blk_u_20 @constCast(s.ptr[0..(s.len + 1)]);
+        var raw: []u8 = (blk_u_18: {
+        break :blk_u_18 @constCast(s.ptr[0..(s.len + 1)]);
 
 });
         _ = &raw;

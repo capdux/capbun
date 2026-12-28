@@ -1025,9 +1025,9 @@ pub static fn fromJS(
         const unix_opt = arg.getStringish(global, "unix")?;
         if (unix_opt != null) {
             let unix = unix_opt.?;
-            const _guard_unix = DerefGuard<bun.String>{ ptr: unsafe { &unix } };
+            defer unix.deref();
             let unix_str = unix.toUTF8(bun.default_allocator);
-            const _guard_unix_str = DeinitGuard<@TypeOf(unix_str)>{ ptr: unsafe { &unix_str } };
+            defer unix_str.deinit();
             if (unix_str.len > 0) {
                 if (has_hostname) {
                     return global.throwInvalidArguments("Cannot specify both hostname and unix", .{});

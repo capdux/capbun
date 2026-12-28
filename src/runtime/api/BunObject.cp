@@ -1260,6 +1260,7 @@ pub fn serve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.
     let config: jsc.API.ServerConfig = brk: {
         let args = jsc.CallFrame.ArgumentsSlice.init(globalObject.bunVM(), arguments);
         let config: jsc.API.ServerConfig = {};
+        errdefer config.deinit();
 
         jsc.API.ServerConfig.fromJS(
             globalObject,

@@ -1726,7 +1726,7 @@ pub fn openInEditor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                         const prev_name = (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (@typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name);
                         if ((!strings.eqlLong(prev_name, sliced.slice(), true))) {
                             const prev = edit.*;
-                            (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (@typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name) = sliced.slice();
+                            edit.name = sliced.slice();
                             _ = edit.detectEditor(VirtualMachine.get().transpiler.env);
                             editor_choice = edit.found();
                             if ((editor_choice == null)) {
@@ -1734,7 +1734,7 @@ pub fn openInEditor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                                 return globalThis.throw("Could not find editor \"{s}\"", .{ sliced.slice() });
                             } else {
                                 const same_path = ((if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (@typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name).ptr == edit.path.ptr);
-                                (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else if (@typeInfo(@TypeOf(edit)) == .pointer and @typeInfo(@TypeOf(edit)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(edit)).pointer.child) == .@"union")) @tagName(edit.*) else edit.name) = (blk_u_18: {
+                                edit.name = (blk_u_18: {
                                 break :blk_u_18 bun.handleOom(bun.default_allocator.dupe(u8, sliced.slice()));
 
 });
@@ -2127,6 +2127,9 @@ pub fn serve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.J
         _ = &args;
         var config: jsc.API.ServerConfig = .{};
         _ = &config;
+        errdefer {
+        _ = config.deinit();
+        }
         _ = try jsc.API.ServerConfig.fromJS(globalObject, (&config), (&args), .{ .allow_bake_config = bun.FeatureFlags.bake(), .is_fetch_required = true, .has_user_routes = false });
         if (globalObject.hasException()) {
             _ = config.deinit();
