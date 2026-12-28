@@ -4439,3 +4439,7 @@
 ### Wave 207
 - `src/runtime/dns_jsc/dns.{cp,zig}`: 修复 `freeaddrinfo` `req.refcount <= 1` 回归为 `req.refcount == 0`，根除 ASan `use-after-poison` 悬垂释放。
 - `src/runtime/socket/Listener.{cp,zig}`: `connectInner` 直接复用 `socket_config.fd` 支持 `BigInt fd`。
+
+### Wave 208
+- `src/js/node/http2.ts`: 以 `#pendingSettingsCallbacks` FIFO 取代 `this.once("localSettings", ...)`，在保存的 `$asyncContext` 内先执行回调再 `emit("localSettings")`（`AsyncLocalStorage-tracking` → **PASS 78/0**）。
+- `test/stats.db`: `PASS` → **2,262**，`CRASH` → **10**。

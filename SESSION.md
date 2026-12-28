@@ -3270,3 +3270,8 @@
 ### Wave 207（2026-12-28）：修复 `dns.cp` `freeaddrinfo` UAF 内存安全回归 + `Listener.cp` `BigInt fd`
 - 编译 `task-2610`（`1.5.0-debug`, `rc=0`, 1m8s），验收 `task-2615`：
   - **`test/js/bun/net/socket.test.ts`**: `CRASH (ASan use-after-poison)` → **`TIMEOUT (0 ASan CRASH)`**，`adopts a file descriptor given as a BigInt` 通过！
+
+### Wave 208（2026-12-28）：`AsyncLocalStorage-tracking.test.ts` 全过 **`78/0`**（`PASS` → **2,262**）
+- 编译 `task-2626`（`1.5.0-debug`, `rc=0`, 1m18s），验收 `task-2630`：
+  - **`test/js/node/async_hooks/AsyncLocalStorage-tracking.test.ts`**: `FROZEN_DEP` → `75/3` → `76/2` → `77/1` → **`PASS 78/0`**（本会话累计 **+23 FULL PASS**！）
+- `test/stats.db` 汇总：`PASS 2,262`、`FAIL 120`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。

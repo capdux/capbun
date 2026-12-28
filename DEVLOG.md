@@ -3373,3 +3373,6 @@
 
 ### Wave 207 技术要点
 - `dns.cp:2090`：`req.refcount` 初始为 2（非 preload），`<= 1` 会在另一个持有者仍在使用时提前 `req.deinit()`，改回 `== 0` 彻底根除 `use-after-poison`。
+
+### Wave 208 技术要点
+- `http2.ts`：`settings()` 若通过 `this.once("localSettings", ...)` 注册回调，会在用户提前注册的 `session.once("localSettings")`（内含 `process.exit()`）之后执行导致回调丢失；改为 FIFO 队列先调回调再 emit 后，`AsyncLocalStorage-tracking` 78/0 全过。

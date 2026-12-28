@@ -3754,6 +3754,7 @@ class ServerHttp2Session extends Http2Session {
   // ERR_HTTP2_MAX_PENDING_SETTINGS_ACK when this exceeds maxOutstandingSettings.
   #pendingSettingsAckCount: number = 1;
   #pendingSettingsContexts: any[] = [$getInternalField($asyncContext, 0)];
+  #pendingSettingsCallbacks: Array<[Function, number] | undefined> = [undefined];
   #maxOutstandingSettings: number = 10;
   #remoteSettings: Settings | null = null;
   #pingCallbacks: Array<[Function, number]> | null = null;
@@ -3930,7 +3931,21 @@ class ServerHttp2Session extends Http2Session {
       self.#localSettings = settings;
       self.#pendingSettingsAck = false;
       if (self.#pendingSettingsAckCount > 0) self.#pendingSettingsAckCount--;
-      emitWithAsyncContext(self, "localSettings", settings, self.#pendingSettingsContexts.shift());
+      const ctx = self.#pendingSettingsContexts.shift();
+      const cbInfo = self.#pendingSettingsCallbacks.shift();
+      if (ctx === undefined) {
+        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1]);
+        self.emit("localSettings", settings);
+        return;
+      }
+      const prev = $getInternalField($asyncContext, 0);
+      $putInternalField($asyncContext, 0, ctx);
+      try {
+        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1]);
+        self.emit("localSettings", settings);
+      } finally {
+        $putInternalField($asyncContext, 0, prev);
+      }
     },
     remoteSettings(self: ServerHttp2Session, settings: Settings) {
       if (!self) return;
@@ -4371,10 +4386,7 @@ class ServerHttp2Session extends Http2Session {
     this.#pendingSettingsAck = true;
     this.#parser?.settings(settings);
     this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
-    if (typeof callback === "function") {
-      const start = Date.now();
-      this.once("localSettings", settingsCallbackNT.bind(null, this, callback, start));
-    }
+    this.#pendingSettingsCallbacks.push(typeof callback === "function" ? [callback, Date.now()] : undefined);
   }
 
   // Gracefully closes the Http2Session, allowing any existing streams to complete on their own and preventing new Http2Stream instances from being created. Once closed, http2session.destroy() might be called if there are no open Http2Stream instances.
@@ -4523,6 +4535,7 @@ class ClientHttp2Session extends Http2Session {
   // ERR_HTTP2_MAX_PENDING_SETTINGS_ACK when this exceeds maxOutstandingSettings.
   #pendingSettingsAckCount: number = 1;
   #pendingSettingsContexts: any[] = [$getInternalField($asyncContext, 0)];
+  #pendingSettingsCallbacks: Array<[Function, number] | undefined> = [undefined];
   #maxOutstandingSettings: number = 10;
   #remoteSettings: Settings | null = null;
   #pingCallbacks: Array<[Function, number]> | null = null;
@@ -4737,7 +4750,21 @@ class ClientHttp2Session extends Http2Session {
       self.#localSettings = settings;
       self.#pendingSettingsAck = false;
       if (self.#pendingSettingsAckCount > 0) self.#pendingSettingsAckCount--;
-      emitWithAsyncContext(self, "localSettings", settings, self.#pendingSettingsContexts.shift());
+      const ctx = self.#pendingSettingsContexts.shift();
+      const cbInfo = self.#pendingSettingsCallbacks.shift();
+      if (ctx === undefined) {
+        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1]);
+        self.emit("localSettings", settings);
+        return;
+      }
+      const prev = $getInternalField($asyncContext, 0);
+      $putInternalField($asyncContext, 0, ctx);
+      try {
+        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1]);
+        self.emit("localSettings", settings);
+      } finally {
+        $putInternalField($asyncContext, 0, prev);
+      }
     },
     remoteSettings(self: ClientHttp2Session, settings: Settings) {
       if (!self) return;
@@ -5105,10 +5132,7 @@ class ClientHttp2Session extends Http2Session {
     this.#pendingSettingsAck = true;
     this.#parser?.settings(settings);
     this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
-    if (typeof callback === "function") {
-      const start = Date.now();
-      this.once("localSettings", settingsCallbackNT.bind(null, this, callback, start));
-    }
+    this.#pendingSettingsCallbacks.push(typeof callback === "function" ? [callback, Date.now()] : undefined);
   }
 
   constructor(url: string | URL, options?: Http2ConnectOptions, listener?: Function) {
