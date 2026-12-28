@@ -140,6 +140,8 @@ pub enum AdvancedIPCMessageType: u8 {
 @c {
     fn Bun__wrapIPCBufferEnvelope(global: *jsc.JSGlobalObject, val: JSValue): JSValue;
     fn Bun__unwrapIPCBufferEnvelope(global: *jsc.JSGlobalObject, val: JSValue): JSValue;
+    fn Bun__NodeHTTPServerSocket__getFd(global: *jsc.JSGlobalObject, val: JSValue): i32;
+    fn Bun__NodeHTTPServerSocket__detachAndCloseForIPC(global: *jsc.JSGlobalObject, val: JSValue);
 }
 
 @c pub struct AdvancedVersionPacket {
@@ -879,6 +881,8 @@ pub const SendQueueOwner = IPCSendQueueOwner;
             if (!h.keep_open) {
                 if (tcp_socket := bun.jsc.API.TCPSocket.fromJS(h.js)) {
                     tcp_socket.detachAndCloseForIPC(global.bunVM());
+                } else {
+                    Bun__NodeHTTPServerSocket__detachAndCloseForIPC(global, h.js);
                 }
             }
         }
@@ -1312,7 +1316,10 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
                     }
                 }
             } else {
-                //
+                const raw_fd = Bun__NodeHTTPServerSocket__getFd(globalObject, handle);
+                if (raw_fd >= 0) {
+                    zig_handle = Handle.init(bun.FD.fromNative(raw_fd), handle, keep_open);
+                }
             }
         }
 

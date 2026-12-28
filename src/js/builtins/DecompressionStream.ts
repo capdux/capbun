@@ -75,9 +75,14 @@ export function initializeDecompressionStream(this, format) {
         if (code !== undefined) typeErr.code = code;
         err = typeErr;
       } else if (isZstd && err.code === "ZSTD_error_prefix_unknown" && hasProcessedInput) {
-        const typeErr = new TypeError("Trailing junk after stream end");
+        const typeErr = new TypeError("Trailing junk found after the end of the compressed stream");
         Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
         typeErr.code = "ERR_TRAILING_JUNK_AFTER_STREAM_END";
+        err = typeErr;
+      } else if (isZstd) {
+        const typeErr = new TypeError("zstd decode failed");
+        Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
+        if (err.code !== undefined) typeErr.code = err.code;
         err = typeErr;
       } else if (!isBrotli && !isZstd && err.code === "Z_DATA_ERROR") {
         const typeErr = new TypeError("inflate failed");

@@ -1002,6 +1002,8 @@ pub fn onAckNack(self: *SendQueue, global: *JSGlobalObject, ack_nack: AckNack) v
                     if (bun.jsc.API.TCPSocket.fromJS(h.js)) |tcp_socket| {
                         _ = &tcp_socket;
                         _ = tcp_socket.detachAndCloseForIPC(global.bunVM());
+                    } else {
+                        _ = Bun__NodeHTTPServerSocket__detachAndCloseForIPC(global, h.js);
                     }
                 }
             }
@@ -1551,6 +1553,10 @@ extern "c" fn Bun__wrapIPCBufferEnvelope(global: *jsc.JSGlobalObject, val: JSVal
 
 extern "c" fn Bun__unwrapIPCBufferEnvelope(global: *jsc.JSGlobalObject, val: JSValue) callconv(.c) JSValue;
 
+extern "c" fn Bun__NodeHTTPServerSocket__getFd(global: *jsc.JSGlobalObject, val: JSValue) callconv(.c) i32;
+
+extern "c" fn Bun__NodeHTTPServerSocket__detachAndCloseForIPC(global: *jsc.JSGlobalObject, val: JSValue) callconv(.c) void;
+
 pub fn decodeIPCMessage(mode: Mode, data: []const u8, global: *jsc.JSGlobalObject, known_newline: ?u32) IPCDecodeError!DecodeIPCMessageResult {
         return (switch (mode) {
 .advanced => advanced.decodeIPCMessage(data, global),
@@ -1702,6 +1708,10 @@ _ = &namedPipe;
                                 }
                             }
                         } else {
+                            const raw_fd = Bun__NodeHTTPServerSocket__getFd(globalObject, handle);
+                            if ((raw_fd >= 0)) {
+                                zig_handle = Handle.init(bun.FD.fromNative(raw_fd), handle, keep_open);
+                            }
                         }
                     }
                 }

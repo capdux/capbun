@@ -125,6 +125,7 @@ pub const Context = struct {
     last_result: BrotliResult = std.mem.zeroes(BrotliResult),
     error_: c.BrotliDecoderErrorCode2 = .NO_ERROR,
     dict: ?[]u8 = null,
+    prepared_dict: ?*c.BrotliEncoderPreparedDictionary = null,
 
 pub fn init(self: *Context) Error {
             switch (self.mode) {
@@ -204,17 +205,34 @@ pub fn reset(self: *Context) Error {
             }
             self.error_ = .NO_ERROR;
             const e = self.init();
-            if (((!e.isError()) and (self.mode == .BROTLI_DECODE))) {
-                if (self.dict) |buf| {
-                    _ = &buf;
-                    if (((blk_u_8: {
-                    break :blk_u_8 c.BrotliDecoderAttachDictionary(@ptrCast(self.state), @intCast(c.BROTLI_SHARED_DICTIONARY_RAW), buf.len, buf.ptr);
+            if ((!e.isError())) {
+                if ((self.mode == .BROTLI_DECODE)) {
+                    if (self.dict) |buf| {
+                        _ = &buf;
+                        if (((blk_u_8: {
+                        break :blk_u_8 c.BrotliDecoderAttachDictionary(@ptrCast(self.state), @intCast(c.BROTLI_SHARED_DICTIONARY_RAW), buf.len, buf.ptr);
 
 }) == 0)) {
-                        return (blk_u_9: {
-                        break :blk_u_9 Error.init(@constCast("Failed to attach brotli dictionary"), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED"));
+                            return (blk_u_9: {
+                            break :blk_u_9 Error.init(@constCast("Failed to attach brotli dictionary"), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED"));
 
 });
+                        }
+                    }
+                } else {
+                    if ((self.mode == .BROTLI_ENCODE)) {
+                        if (self.prepared_dict) |pd| {
+                            _ = &pd;
+                            if (((blk_u_10: {
+                            break :blk_u_10 c.BrotliEncoderAttachPreparedDictionary(@ptrCast(self.state), pd);
+
+}) == 0)) {
+                                return (blk_u_11: {
+                                break :blk_u_11 Error.init(@constCast("Failed to attach brotli dictionary"), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED"));
+
+});
+                            }
+                        }
                     }
                 }
             }
@@ -224,14 +242,14 @@ pub fn reset(self: *Context) Error {
 pub fn deinitState(self: *Context) void {
             switch (self.mode) {
 .BROTLI_ENCODE => {
-_ = (blk_u_10: {
-            break :blk_u_10 c.BrotliEncoderDestroyInstance(@ptrCast(self.state));
+_ = (blk_u_12: {
+            break :blk_u_12 c.BrotliEncoderDestroyInstance(@ptrCast(self.state));
 
 });
 },
 .BROTLI_DECODE => {
-_ = (blk_u_11: {
-            break :blk_u_11 c.BrotliDecoderDestroyInstance(@ptrCast(self.state));
+_ = (blk_u_13: {
+            break :blk_u_13 c.BrotliDecoderDestroyInstance(@ptrCast(self.state));
 
 });
 },
@@ -287,8 +305,8 @@ pub fn doWork(self: *Context) void {
 .BROTLI_ENCODE => {
 var next_in = self.next_in;
             _ = &next_in;
-            self.last_result.e = (blk_u_12: {
-            break :blk_u_12 c.BrotliEncoderCompressStream(@ptrCast(self.state), self.flush, (&self.avail_in), (&next_in), (&self.avail_out), (&self.next_out), null);
+            self.last_result.e = (blk_u_14: {
+            break :blk_u_14 c.BrotliEncoderCompressStream(@ptrCast(self.state), self.flush, (&self.avail_in), (&next_in), (&self.avail_out), (&self.next_out), null);
 
 });
             if (self.next_in) |base| {
@@ -304,8 +322,8 @@ var next_in = self.next_in;
 .BROTLI_DECODE => {
 var next_in = self.next_in;
             _ = &next_in;
-            self.last_result.d = (blk_u_13: {
-            break :blk_u_13 c.BrotliDecoderDecompressStream(@ptrCast(self.state), (&self.avail_in), (&next_in), (&self.avail_out), (&self.next_out), null);
+            self.last_result.d = (blk_u_15: {
+            break :blk_u_15 c.BrotliDecoderDecompressStream(@ptrCast(self.state), (&self.avail_in), (&next_in), (&self.avail_out), (&self.next_out), null);
 
 });
             if (self.next_in) |base| {
@@ -318,8 +336,8 @@ var next_in = self.next_in;
                 }
             }
             if ((self.last_result.d == .err)) {
-                self.error_ = (blk_u_14: {
-                break :blk_u_14 c.BrotliDecoderGetErrorCode(@ptrCast(self.state));
+                self.error_ = (blk_u_16: {
+                break :blk_u_16 c.BrotliDecoderGetErrorCode(@ptrCast(self.state));
 
 });
             }
@@ -339,8 +357,8 @@ pub fn getErrorInfo(self: *Context) Error {
             switch (self.mode) {
 .BROTLI_ENCODE => {
 if ((self.last_result.e == 0)) {
-                return (blk_u_15: {
-                break :blk_u_15 Error.init(@constCast("Compression failed"), -1, @constCast("ERR_BROTLI_COMPRESSION_FAILED"));
+                return (blk_u_17: {
+                break :blk_u_17 Error.init(@constCast("Compression failed"), -1, @constCast("ERR_BROTLI_COMPRESSION_FAILED"));
 
 });
             }
@@ -348,14 +366,14 @@ if ((self.last_result.e == 0)) {
 },
 .BROTLI_DECODE => {
 if ((self.error_ != .NO_ERROR)) {
-                return (blk_u_16: {
-                break :blk_u_16 Error.init(@constCast("Decompression failed"), @intFromEnum(self.error_), @constCast(self.code_for_error(self.error_).ptr));
+                return (blk_u_18: {
+                break :blk_u_18 Error.init(@constCast("Decompression failed"), @intFromEnum(self.error_), @constCast(self.code_for_error(self.error_).ptr));
 
 });
             } else {
                 if (((self.flush == .finish) and (self.last_result.d == .needs_more_input))) {
-                    return (blk_u_17: {
-                    break :blk_u_17 Error.init(@constCast("unexpected end of file"), @intFromEnum(bun.zlib.ReturnCode.BufError), @constCast("Z_BUF_ERROR"));
+                    return (blk_u_19: {
+                    break :blk_u_19 Error.init(@constCast("unexpected end of file"), @intFromEnum(bun.zlib.ReturnCode.BufError), @constCast("Z_BUF_ERROR"));
 
 });
                 }
@@ -371,6 +389,13 @@ _ = unreachable;
 pub fn close(self: *Context) void {
             if ((self.state != null)) {
                 _ = self.deinitState();
+            }
+            if (self.prepared_dict) |pd| {
+                _ = &pd;
+                {
+                    _ = c.BrotliEncoderDestroyPreparedDictionary(pd);
+                }
+                self.prepared_dict = null;
             }
             if (self.dict) |buf| {
                 _ = &buf;
@@ -479,8 +504,8 @@ pub fn init(self: *NativeBrotli, globalThis: *jsc.JSGlobalObject, callframe: *js
         {
             var i: usize = 0;
             _ = &i;
-            const __end_18 = params_.len;
-            while (i < __end_18) : (i += 1) {
+            const __end_20 = params_.len;
+            while (i < __end_20) : (i += 1) {
                 const d = params_[@as(usize, @intCast(i))];
                 if ((d == std.math.maxInt(u32))) {
                     continue;
@@ -497,25 +522,53 @@ pub fn init(self: *NativeBrotli, globalThis: *jsc.JSGlobalObject, callframe: *js
             const dict_ab = ((arguments[3].asArrayBuffer(globalThis)) orelse { return globalThis.throwInvalidArgumentTypeValue("dictionary", "Buffer, TypedArray, or DataView", arguments[3]); });
             var ok = (dict_ab.byte_len <= cp_shl(1, 30));
             _ = &ok;
-            if (((ok and (self.stream.mode == .BROTLI_DECODE)) and (dict_ab.byte_len > 0))) {
-                const buf = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupe(u8, dict_ab.byteSlice())) catch |__ce_0| { _ = &__ce_0; _ = StreamImpl.emitError(self, globalThis, this_value, (blk_u_19: {
-                break :blk_u_19 Error.init(@constCast("Failed to attach brotli dictionary"), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED"));
+            if ((ok and (dict_ab.byte_len > 0))) {
+                const buf = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupe(u8, dict_ab.byteSlice())) catch |__ce_0| { _ = &__ce_0; const msg = (if ((self.stream.mode == .BROTLI_ENCODE)) "Failed to prepare brotli dictionary" else "Failed to attach brotli dictionary");
+                _ = StreamImpl.emitError(self, globalThis, this_value, (blk_u_21: {
+                break :blk_u_21 Error.init(@constCast(msg), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED"));
 
 }));
                 _ = self.stream.deinitState();
                 return jsc.JSValue.@"false"; }); });
                 self.stream.dict = buf;
-                ok = ((blk_u_20: {
-                break :blk_u_20 Context.c.BrotliDecoderAttachDictionary(@ptrCast(self.stream.state), @intCast(Context.c.BROTLI_SHARED_DICTIONARY_RAW), buf.len, buf.ptr);
+                if ((self.stream.mode == .BROTLI_DECODE)) {
+                    ok = ((blk_u_22: {
+                    break :blk_u_22 Context.c.BrotliDecoderAttachDictionary(@ptrCast(self.stream.state), @intCast(Context.c.BROTLI_SHARED_DICTIONARY_RAW), buf.len, buf.ptr);
 
 }) != 0);
+                } else {
+                    if ((self.stream.mode == .BROTLI_ENCODE)) {
+                        const alloc = (&bun.brotli.BrotliAllocator.alloc);
+                        const free = (&bun.brotli.BrotliAllocator.free);
+                        if ((blk_u_23: {
+                        break :blk_u_23 Context.c.BrotliEncoderPrepareDictionary(@intCast(Context.c.BROTLI_SHARED_DICTIONARY_RAW), buf.len, buf.ptr, Context.c.BROTLI_MAX_QUALITY, alloc, free, null);
+
+})) |pd| {
+                            _ = &pd;
+                            self.stream.prepared_dict = pd;
+                            ok = ((blk_u_24: {
+                            break :blk_u_24 Context.c.BrotliEncoderAttachPreparedDictionary(@ptrCast(self.stream.state), pd);
+
+}) != 0);
+                        } else {
+                            ok = false;
+                        }
+                    }
+                }
             }
             if ((!ok)) {
                 const msg = (if ((self.stream.mode == .BROTLI_ENCODE)) "Failed to prepare brotli dictionary" else "Failed to attach brotli dictionary");
-                _ = StreamImpl.emitError(self, globalThis, this_value, (blk_u_21: {
-                break :blk_u_21 Error.init(@constCast(msg), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED"));
+                _ = StreamImpl.emitError(self, globalThis, this_value, (blk_u_25: {
+                break :blk_u_25 Error.init(@constCast(msg), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED"));
 
 }));
+                if (self.stream.prepared_dict) |pd| {
+                    _ = &pd;
+                    {
+                        _ = Context.c.BrotliEncoderDestroyPreparedDictionary(pd);
+                    }
+                    self.stream.prepared_dict = null;
+                }
                 if (self.stream.dict) |buf| {
                     _ = &buf;
                     _ = bun.default_allocator.free(buf);

@@ -156,7 +156,10 @@ export function serialize(message, handle, options) {
     if (handle instanceof tls.TLSSocket) {
       throw $ERR_INVALID_HANDLE_TYPE();
     }
-    if (!handle._handle) return null;
+    const { kHandle, kConnections } = require("internal/http");
+    const isNodeHttpHandle = !handle._handle && !!handle[kHandle];
+    const internal_handle = handle._handle ?? handle[kHandle];
+    if (!internal_handle) return null;
     const new_message: { cmd: "NODE_HANDLE"; msg: unknown; type: "net.Socket"; key?: string } = {
       cmd: "NODE_HANDLE",
       msg: message,
@@ -165,17 +168,25 @@ export function serialize(message, handle, options) {
     if (handle.server) {
       new_message.key = handle.server._connectionKey;
       if (!options?.keepOpen) {
-        handle.server._connections--;
+        if (handle.server._connections !== undefined) {
+          handle.server._connections--;
+        }
+        handle.server[kConnections]?.delete(handle);
         if (handle.server._emitCloseIfDrained) {
           handle.server._emitCloseIfDrained();
         }
       }
     }
-    const internal_handle = handle._handle;
     if (!options?.keepOpen) {
-      internal_handle.onread = () => {};
+      if (!isNodeHttpHandle) {
+        internal_handle.onread = () => {};
+      }
       internal_handle.pause?.();
-      handle._handle = null;
+      if (isNodeHttpHandle) {
+        handle[kHandle] = null;
+      } else {
+        handle._handle = null;
+      }
       handle.setTimeout(0);
     }
     return [internal_handle, new_message];

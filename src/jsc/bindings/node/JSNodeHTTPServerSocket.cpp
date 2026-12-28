@@ -629,3 +629,37 @@ extern "C" NEVER_INLINE void Bun__NodeHTTPServerSocket__setReadsPaused(us_socket
     }
     (void)ssl;
 }
+
+extern "C" int Bun__NodeHTTPServerSocket__getFd(JSC::JSGlobalObject*, JSC::EncodedJSValue value)
+{
+    auto* serverSocket = dynamicDowncast<Bun::JSNodeHTTPServerSocket>(JSC::JSValue::decode(value));
+    if (!serverSocket || !serverSocket->socket || us_socket_is_closed(serverSocket->socket))
+        return -1;
+    return static_cast<int>(us_socket_get_fd(serverSocket->socket));
+}
+
+extern "C" void Bun__NodeHTTPServerSocket__detachAndCloseForIPC(JSC::JSGlobalObject*, JSC::EncodedJSValue value)
+{
+    auto* serverSocket = dynamicDowncast<Bun::JSNodeHTTPServerSocket>(JSC::JSValue::decode(value));
+    if (!serverSocket)
+        return;
+    us_socket_t* socket = serverSocket->socket;
+    serverSocket->socket = nullptr;
+    if (socket && !us_socket_is_closed(socket)) {
+        if (serverSocket->is_ssl) {
+            Bun::JSNodeHTTPServerSocket::clearSocketData<true>(serverSocket->upgraded, socket);
+        } else {
+            Bun::JSNodeHTTPServerSocket::clearSocketData<false>(serverSocket->upgraded, socket);
+        }
+        auto fd = us_socket_get_fd(socket);
+        us_socket_detach(socket);
+#if defined(_WIN32)
+        if (fd != LIBUS_SOCKET_ERROR)
+            closesocket(fd);
+#else
+        if (fd >= 0)
+            ::close(fd);
+#endif
+    }
+    serverSocket->detach();
+}

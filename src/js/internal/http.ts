@@ -75,6 +75,7 @@ const firstWriteSymbol = Symbol("firstWrite");
 const headersSymbol = Symbol("headers");
 const rawHeaderNamesSymbol = Symbol("rawHeaderNames");
 const kDeferredHeaders = Symbol("kDeferredHeaders");
+const kConnections = Symbol("kConnections");
 const isTlsSymbol = Symbol("is_tls");
 const kHandle = Symbol("handle");
 const kRealListen = Symbol("kRealListen");
@@ -538,6 +539,7 @@ export {
   kBuiltInHttpsCreateConnection,
   kClearTimeout,
   kCloseCallback,
+  kConnections,
   kDeferredHeaders,
   kDeferredTimeouts,
   kDeprecatedReplySymbol,

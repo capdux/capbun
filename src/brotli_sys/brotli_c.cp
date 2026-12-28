@@ -254,7 +254,7 @@ export enum BrotliEncoderParameter: c_uint {
 pub extern fn BrotliEncoderSetParameter(state: *BrotliEncoder, param: c_uint, value: u32): c_int;
 pub extern fn BrotliEncoderCreateInstance(alloc_func: brotli_alloc_func, free_func: brotli_free_func, opaque_ctx: *!?): (*BrotliEncoder)?;
 pub extern fn BrotliEncoderDestroyInstance(state: *BrotliEncoder);
-pub extern fn BrotliEncoderPrepareDictionary(dict_type: BrotliSharedDictionaryType, data_size: usize, data: [*c]const u8, quality: c_int, alloc_func: brotli_alloc_func, free_func: brotli_free_func, opaque_ctx: *!?): *BrotliEncoderPreparedDictionary;
+pub extern fn BrotliEncoderPrepareDictionary(dict_type: BrotliSharedDictionaryType, data_size: usize, data: [*c]const u8, quality: c_int, alloc_func: brotli_alloc_func, free_func: brotli_free_func, opaque_ctx: *!?): (*BrotliEncoderPreparedDictionary)?;
 pub extern fn BrotliEncoderDestroyPreparedDictionary(dictionary: *BrotliEncoderPreparedDictionary);
 pub extern fn BrotliEncoderAttachPreparedDictionary(state: *BrotliEncoder, dictionary: (*const BrotliEncoderPreparedDictionary)?): c_int;
 pub extern fn BrotliEncoderMaxCompressedSize(input_size: usize): usize;

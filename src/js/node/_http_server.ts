@@ -62,6 +62,7 @@ const {
   setServerMaxHeadersCount,
   getMaxHTTPHeaderSize,
   kMaxHeadersCount,
+  kConnections,
   emitEOFIncomingMessage,
   noBodySymbol,
   kPausedByReadStop,
@@ -92,7 +93,6 @@ const kActiveResponseHandle = Symbol("kActiveResponseHandle");
 const kPipelineQueuedBytes = Symbol("kPipelineQueuedBytes");
 const kPipelineBackpressurePaused = Symbol("kPipelineBackpressurePaused");
 const kParser = Symbol("kParser");
-const kConnections = Symbol("kConnections");
 const kHeadersStartTime = Symbol("kHeadersStartTime");
 const kRequestStartTime = Symbol("kRequestStartTime");
 const kKeepAliveTimerArmed = Symbol("kKeepAliveTimerArmed");
