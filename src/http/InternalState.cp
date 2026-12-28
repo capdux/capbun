@@ -343,10 +343,12 @@ export @root @value struct InternalState {
                 return;
             }
 
+            const accept_unfinished = _.encoding == Encoding.deflate && !_.was_cut_short;
+            const read_done = _.isDone() && !accept_unfinished;
             let read_ok = true;
-            _.decompressor.readBounded(_.isDone(), max_out) catch (e) {
+            _.decompressor.readBounded(read_done, max_out) catch (e) {
                 read_ok = false;
-                if (_.isDone() || error.ShortRead != e) {
+                if (read_done || error.ShortRead != e) {
                     bun.Output.prettyErrorln("<r><red>Decompression error: {s}<r>", [bun.asByteSlice(@errorName(e))]);
                     bun.Output.flush();
                     return e;

@@ -1479,18 +1479,11 @@ pub enum ChannelBinding: u8 {
             else
                 uws.SocketTCP.connectGroup(group, .postgres, null, hostname.slice(), port, ptr, false);
 
-            ptr.socket = { SocketTCP: result catch e => {
-                if (path.len > 0) {
-                    const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{path}));
-                    defer bun.default_allocator.free(msg);
-                    ptr.deinit();
-                    const pg_err = createPostgresError(globalObject, msg, .{ code: "ERR_POSTGRES_CONNECTION_REFUSED" }) catch err_val => globalObject.takeError(err_val);
-                    return globalObject.throwValue(pg_err);
-                }
+            const tcp_sock = result catch e => {
                 ptr.deinit();
-                const conn_err: AnyPostgresError = if (e == error.ConnectionRefused) error.ConnectionRefused else error.ConnectionFailed;
-                return globalObject.throwValue(postgresErrorToJS(globalObject, "Failed to connect to postgresql", conn_err));
-            } };
+                return globalObject.throwError(e, "failed to connect to postgresql");
+            };
+            ptr.socket = { SocketTCP: tcp_sock };
         }
 
         ptr.updateHasPendingActivity();

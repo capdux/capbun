@@ -425,10 +425,12 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
                 should_reset_compressed = false;
                 return;
             }
+            const accept_unfinished = ((self.encoding == Encoding.deflate) and (!self.was_cut_short));
+            const read_done = (self.isDone() and (!accept_unfinished));
             var read_ok = true;
             _ = &read_ok;
-            if (self.decompressor.readBounded(self.isDone(), max_out)) |_| {} else |e| { _ = &e; read_ok = false;
-            if ((self.isDone() or (error.ShortRead != e))) {
+            if (self.decompressor.readBounded(read_done, max_out)) |_| {} else |e| { _ = &e; read_ok = false;
+            if ((read_done or (error.ShortRead != e))) {
                 _ = bun.Output.prettyErrorln("<r><red>Decompression error: {s}<r>", .{ bun.asByteSlice(@errorName(e)) });
                 _ = bun.Output.flush();
                 return e;
