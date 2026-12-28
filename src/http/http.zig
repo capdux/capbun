@@ -2619,14 +2619,34 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                                             }
                                         }
                                     } else {
-                                        if ((header_hash == last_modified_header_hash)) {
-                                            pretend_304 = ((((self.flags.force_last_modified and (response.status_code > 199)) and (response.status_code < 300)) and (self.if_modified_since.len > 0)) and strings.eql(self.if_modified_since, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value)));
+                                        if ((header_hash == keep_alive_header_hash)) {
+                                            var rest = (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value);
+                                            _ = &rest;
+                                            while ((rest.len > 0)) {
+                                                const sep = ((std.mem.indexOfAny(u8, rest, ",;")) orelse (rest.len));
+                                                const part = std.mem.trim(u8, rest[0..sep], " \t");
+                                                rest = (if ((sep < rest.len)) rest[(sep + 1)..] else "");
+                                                if (std.mem.indexOfScalar(u8, part, 61)) |eq| {
+                                                    _ = &eq;
+                                                    const k = std.mem.trim(u8, part[0..eq], " \t");
+                                                    if (strings.eqlCaseInsensitiveASCII(k, "timeout", true)) {
+                                                        const v = std.mem.trim(u8, part[(eq + 1)..], " \t");
+                                                        if (((blk_catch_28: { break :blk_catch_28 ((std.fmt.parseInt(u64, v, 10)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 1; }); }) == 0)) {
+                                                            self.state.flags.allow_keepalive = false;
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         } else {
-                                            if ((header_hash == alt_svc_header_hash)) {
-                                                if ((((self.isHTTPS() and (self.unix_socket_path.length() == 0)) and (!is_connect_reply)) and h3AltSvcEnabled())) {
-                                                    saw_alt_svc = true;
-                                                    if (H3.AltSvc.record(self.url.hostname, self.url.getPortAuto(), (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) {
-                                                        kept_h3 = true;
+                                            if ((header_hash == last_modified_header_hash)) {
+                                                pretend_304 = ((((self.flags.force_last_modified and (response.status_code > 199)) and (response.status_code < 300)) and (self.if_modified_since.len > 0)) and strings.eql(self.if_modified_since, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value)));
+                                            } else {
+                                                if ((header_hash == alt_svc_header_hash)) {
+                                                    if ((((self.isHTTPS() and (self.unix_socket_path.length() == 0)) and (!is_connect_reply)) and h3AltSvcEnabled())) {
+                                                        saw_alt_svc = true;
+                                                        if (H3.AltSvc.record(self.url.hostname, self.url.getPortAuto(), (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) {
+                                                            kept_h3 = true;
+                                                        }
                                                     }
                                                 }
                                             }
@@ -2656,9 +2676,9 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                     _ = &slash_i;
                     if (std.mem.indexOfScalar(u8, spec[0..slash_i], 45)) |dash_i| {
                         _ = &dash_i;
-                        const range_start = (blk_catch_28: { break :blk_catch_28 ((std.fmt.parseInt(u64, spec[0..dash_i], 10)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 1; }); });
-                        const range_end = (blk_catch_29: { break :blk_catch_29 ((std.fmt.parseInt(u64, spec[(dash_i + 1)..slash_i], 10)) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 0; }); });
-                        const range_total = (blk_catch_30: { break :blk_catch_30 ((std.fmt.parseInt(u64, spec[(slash_i + 1)..], 10)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 0; }); });
+                        const range_start = (blk_catch_29: { break :blk_catch_29 ((std.fmt.parseInt(u64, spec[0..dash_i], 10)) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 1; }); });
+                        const range_end = (blk_catch_30: { break :blk_catch_30 ((std.fmt.parseInt(u64, spec[(dash_i + 1)..slash_i], 10)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 0; }); });
+                        const range_total = (blk_catch_31: { break :blk_catch_31 ((std.fmt.parseInt(u64, spec[(slash_i + 1)..], 10)) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 0; }); });
                         if (((((range_start == 0) and (range_total > 0)) and (range_end < range_total)) and ((range_end + 1) == range_total))) {
                             response.status_code = 200;
                             if ((content_range_i < response.headers.list.len)) {
@@ -2676,6 +2696,9 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
             }
         }
         if (((((response.status_code >= 100) and (response.status_code < 200)) or (response.status_code == 204)) or (response.status_code == 304))) {
+            if ((self.state.transfer_encoding == .chunked)) {
+                self.state.flags.allow_keepalive = false;
+            }
             self.state.content_length = 0;
             self.state.transfer_encoding = .identity;
         }
@@ -2728,7 +2751,7 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                     if ((new_url_.length() > MAX_REDIRECT_URL_LENGTH)) {
                         return error.RedirectURLTooLong;
                     }
-                    const new_url = (blk_catch_31: { break :blk_catch_31 ((new_url_.toOwnedSlice(bun.default_allocator)) catch |__ce_31| { _ = &__ce_31; return error.RedirectURLTooLong; }); });
+                    const new_url = (blk_catch_32: { break :blk_catch_32 ((new_url_.toOwnedSlice(bun.default_allocator)) catch |__ce_32| { _ = &__ce_32; return error.RedirectURLTooLong; }); });
                     const parsed_url = URL.parse(new_url);
                     if ((!parsed_url.hasHTTPLikeProtocol())) {
                         _ = bun.default_allocator.free(new_url);
@@ -2963,6 +2986,7 @@ const cookie_header_hash = hashHeaderConst("Cookie");
 const content_length_header_hash = hashHeaderConst("Content-Length");
 const transfer_encoding_header_hash = hashHeaderConst("Transfer-Encoding");
 const connection_header_hash = hashHeaderConst("Connection");
+const keep_alive_header_hash = hashHeaderConst("Keep-Alive");
 const user_agent_header_hash = hashHeaderConst("User-Agent");
 const accept_header_hash = hashHeaderConst("Accept");
 const host_header_hash = hashHeaderConst("Host");
@@ -2996,18 +3020,18 @@ pub fn cleanup(force: bool) void {
 }
 
 pub fn writeRequest(comptime Writer: type, writer: Writer, request: bun.picohttp.Request) !void {
-        if (writer.write(request.method)) |_| {} else |__ce_32| { _ = &__ce_32; _ = 0; }
-        if (writer.write(" ")) |_| {} else |__ce_33| { _ = &__ce_33; _ = 0; }
-        if (writer.write(request.path)) |_| {} else |__ce_34| { _ = &__ce_34; _ = 0; }
-        if (writer.write(" HTTP/1.1\r\n")) |_| {} else |__ce_35| { _ = &__ce_35; _ = 0; }
+        if (writer.write(request.method)) |_| {} else |__ce_33| { _ = &__ce_33; _ = 0; }
+        if (writer.write(" ")) |_| {} else |__ce_34| { _ = &__ce_34; _ = 0; }
+        if (writer.write(request.path)) |_| {} else |__ce_35| { _ = &__ce_35; _ = 0; }
+        if (writer.write(" HTTP/1.1\r\n")) |_| {} else |__ce_36| { _ = &__ce_36; _ = 0; }
         for (cp_iter_slice(request.headers)) |header| {
             _ = &header;
-            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) |_| {} else |__ce_36| { _ = &__ce_36; _ = 0; }
-            if (writer.write(": ")) |_| {} else |__ce_37| { _ = &__ce_37; _ = 0; }
-            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) |_| {} else |__ce_38| { _ = &__ce_38; _ = 0; }
-            if (writer.write("\r\n")) |_| {} else |__ce_39| { _ = &__ce_39; _ = 0; }
+            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) |_| {} else |__ce_37| { _ = &__ce_37; _ = 0; }
+            if (writer.write(": ")) |_| {} else |__ce_38| { _ = &__ce_38; _ = 0; }
+            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) |_| {} else |__ce_39| { _ = &__ce_39; _ = 0; }
+            if (writer.write("\r\n")) |_| {} else |__ce_40| { _ = &__ce_40; _ = 0; }
         }
-        if (writer.write("\r\n")) |_| {} else |__ce_40| { _ = &__ce_40; _ = 0; }
+        if (writer.write("\r\n")) |_| {} else |__ce_41| { _ = &__ce_41; _ = 0; }
 }
 
 pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPClient) !void {
@@ -3017,7 +3041,7 @@ pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPCli
         _ = &port;
         if (client.url.getPort()) |p| {
             _ = &p;
-            port = (blk_catch_41: { break :blk_catch_41 ((std.fmt.bufPrint((&port_buf), "{d}", .{ p })) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 ""; }); });
+            port = (blk_catch_42: { break :blk_catch_42 ((std.fmt.bufPrint((&port_buf), "{d}", .{ p })) catch |__ce_42| { _ = &__ce_42; break :blk_catch_42 ""; }); });
         } else {
             if (client.url.isHTTPS()) {
                 port = "443";
@@ -3025,16 +3049,16 @@ pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPCli
                 port = "80";
             }
         }
-        if (writer.write("CONNECT ")) |_| {} else |__ce_42| { _ = &__ce_42; _ = 0; }
-        if (writer.write(client.url.hostname)) |_| {} else |__ce_43| { _ = &__ce_43; _ = 0; }
-        if (writer.write(":")) |_| {} else |__ce_44| { _ = &__ce_44; _ = 0; }
-        if (writer.write(port)) |_| {} else |__ce_45| { _ = &__ce_45; _ = 0; }
-        if (writer.write(" HTTP/1.1\r\n")) |_| {} else |__ce_46| { _ = &__ce_46; _ = 0; }
-        if (writer.write("Host: ")) |_| {} else |__ce_47| { _ = &__ce_47; _ = 0; }
-        if (writer.write(client.url.hostname)) |_| {} else |__ce_48| { _ = &__ce_48; _ = 0; }
-        if (writer.write(":")) |_| {} else |__ce_49| { _ = &__ce_49; _ = 0; }
-        if (writer.write(port)) |_| {} else |__ce_50| { _ = &__ce_50; _ = 0; }
-        if (writer.write("\r\nProxy-Connection: Keep-Alive\r\n")) |_| {} else |__ce_51| { _ = &__ce_51; _ = 0; }
+        if (writer.write("CONNECT ")) |_| {} else |__ce_43| { _ = &__ce_43; _ = 0; }
+        if (writer.write(client.url.hostname)) |_| {} else |__ce_44| { _ = &__ce_44; _ = 0; }
+        if (writer.write(":")) |_| {} else |__ce_45| { _ = &__ce_45; _ = 0; }
+        if (writer.write(port)) |_| {} else |__ce_46| { _ = &__ce_46; _ = 0; }
+        if (writer.write(" HTTP/1.1\r\n")) |_| {} else |__ce_47| { _ = &__ce_47; _ = 0; }
+        if (writer.write("Host: ")) |_| {} else |__ce_48| { _ = &__ce_48; _ = 0; }
+        if (writer.write(client.url.hostname)) |_| {} else |__ce_49| { _ = &__ce_49; _ = 0; }
+        if (writer.write(":")) |_| {} else |__ce_50| { _ = &__ce_50; _ = 0; }
+        if (writer.write(port)) |_| {} else |__ce_51| { _ = &__ce_51; _ = 0; }
+        if (writer.write("\r\nProxy-Connection: Keep-Alive\r\n")) |_| {} else |__ce_52| { _ = &__ce_52; _ = 0; }
         var user_provided_proxy_auth = false;
         _ = &user_provided_proxy_auth;
         if (client.proxy_headers) |hdrs| {
@@ -3044,9 +3068,9 @@ pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPCli
         if (client.proxy_authorization) |auth| {
             _ = &auth;
             if ((!user_provided_proxy_auth)) {
-                if (writer.write("Proxy-Authorization: ")) |_| {} else |__ce_52| { _ = &__ce_52; _ = 0; }
-                if (writer.write(auth)) |_| {} else |__ce_53| { _ = &__ce_53; _ = 0; }
-                if (writer.write("\r\n")) |_| {} else |__ce_54| { _ = &__ce_54; _ = 0; }
+                if (writer.write("Proxy-Authorization: ")) |_| {} else |__ce_53| { _ = &__ce_53; _ = 0; }
+                if (writer.write(auth)) |_| {} else |__ce_54| { _ = &__ce_54; _ = 0; }
+                if (writer.write("\r\n")) |_| {} else |__ce_55| { _ = &__ce_55; _ = 0; }
             }
         }
         if (client.proxy_headers) |hdrs| {
@@ -3060,26 +3084,26 @@ pub fn writeProxyConnect(comptime Writer: type, writer: Writer, client: *HTTPCli
             var idx: usize = 0;
             _ = &idx;
             while ((idx < names.len)) {
-                if (writer.write(hdrs.asStr(names[@as(usize, @intCast(idx))]))) |_| {} else |__ce_55| { _ = &__ce_55; _ = 0; }
-                if (writer.write(": ")) |_| {} else |__ce_56| { _ = &__ce_56; _ = 0; }
-                if (writer.write(hdrs.asStr(values[@as(usize, @intCast(idx))]))) |_| {} else |__ce_57| { _ = &__ce_57; _ = 0; }
-                if (writer.write("\r\n")) |_| {} else |__ce_58| { _ = &__ce_58; _ = 0; }
+                if (writer.write(hdrs.asStr(names[@as(usize, @intCast(idx))]))) |_| {} else |__ce_56| { _ = &__ce_56; _ = 0; }
+                if (writer.write(": ")) |_| {} else |__ce_57| { _ = &__ce_57; _ = 0; }
+                if (writer.write(hdrs.asStr(values[@as(usize, @intCast(idx))]))) |_| {} else |__ce_58| { _ = &__ce_58; _ = 0; }
+                if (writer.write("\r\n")) |_| {} else |__ce_59| { _ = &__ce_59; _ = 0; }
                 idx = (idx + 1);
             }
         }
-        if (writer.write("\r\n")) |_| {} else |__ce_59| { _ = &__ce_59; _ = 0; }
+        if (writer.write("\r\n")) |_| {} else |__ce_60| { _ = &__ce_60; _ = 0; }
 }
 
 pub fn writeProxyRequest(comptime Writer: type, writer: Writer, request: bun.picohttp.Request, client: *HTTPClient) !void {
-        if (writer.write(request.method)) |_| {} else |__ce_60| { _ = &__ce_60; _ = 0; }
-        if (writer.write(" http://")) |_| {} else |__ce_61| { _ = &__ce_61; _ = 0; }
-        if (writer.write(client.url.hostname)) |_| {} else |__ce_62| { _ = &__ce_62; _ = 0; }
+        if (writer.write(request.method)) |_| {} else |__ce_61| { _ = &__ce_61; _ = 0; }
+        if (writer.write(" http://")) |_| {} else |__ce_62| { _ = &__ce_62; _ = 0; }
+        if (writer.write(client.url.hostname)) |_| {} else |__ce_63| { _ = &__ce_63; _ = 0; }
         if ((client.url.getPort() != null)) {
-            if (writer.write(":")) |_| {} else |__ce_63| { _ = &__ce_63; _ = 0; }
-            if (writer.write(client.url.port)) |_| {} else |__ce_64| { _ = &__ce_64; _ = 0; }
+            if (writer.write(":")) |_| {} else |__ce_64| { _ = &__ce_64; _ = 0; }
+            if (writer.write(client.url.port)) |_| {} else |__ce_65| { _ = &__ce_65; _ = 0; }
         }
-        if (writer.write(request.path)) |_| {} else |__ce_65| { _ = &__ce_65; _ = 0; }
-        if (writer.write(" HTTP/1.1\r\nProxy-Connection: Keep-Alive\r\n")) |_| {} else |__ce_66| { _ = &__ce_66; _ = 0; }
+        if (writer.write(request.path)) |_| {} else |__ce_66| { _ = &__ce_66; _ = 0; }
+        if (writer.write(" HTTP/1.1\r\nProxy-Connection: Keep-Alive\r\n")) |_| {} else |__ce_67| { _ = &__ce_67; _ = 0; }
         var user_provided_proxy_auth = false;
         _ = &user_provided_proxy_auth;
         if (client.proxy_headers) |hdrs| {
@@ -3089,9 +3113,9 @@ pub fn writeProxyRequest(comptime Writer: type, writer: Writer, request: bun.pic
         if (client.proxy_authorization) |auth| {
             _ = &auth;
             if ((!user_provided_proxy_auth)) {
-                if (writer.write("Proxy-Authorization: ")) |_| {} else |__ce_67| { _ = &__ce_67; _ = 0; }
-                if (writer.write(auth)) |_| {} else |__ce_68| { _ = &__ce_68; _ = 0; }
-                if (writer.write("\r\n")) |_| {} else |__ce_69| { _ = &__ce_69; _ = 0; }
+                if (writer.write("Proxy-Authorization: ")) |_| {} else |__ce_68| { _ = &__ce_68; _ = 0; }
+                if (writer.write(auth)) |_| {} else |__ce_69| { _ = &__ce_69; _ = 0; }
+                if (writer.write("\r\n")) |_| {} else |__ce_70| { _ = &__ce_70; _ = 0; }
             }
         }
         if (client.proxy_headers) |hdrs| {
@@ -3105,21 +3129,21 @@ pub fn writeProxyRequest(comptime Writer: type, writer: Writer, request: bun.pic
             var idx: usize = 0;
             _ = &idx;
             while ((idx < names.len)) {
-                if (writer.write(hdrs.asStr(names[@as(usize, @intCast(idx))]))) |_| {} else |__ce_70| { _ = &__ce_70; _ = 0; }
-                if (writer.write(": ")) |_| {} else |__ce_71| { _ = &__ce_71; _ = 0; }
-                if (writer.write(hdrs.asStr(values[@as(usize, @intCast(idx))]))) |_| {} else |__ce_72| { _ = &__ce_72; _ = 0; }
-                if (writer.write("\r\n")) |_| {} else |__ce_73| { _ = &__ce_73; _ = 0; }
+                if (writer.write(hdrs.asStr(names[@as(usize, @intCast(idx))]))) |_| {} else |__ce_71| { _ = &__ce_71; _ = 0; }
+                if (writer.write(": ")) |_| {} else |__ce_72| { _ = &__ce_72; _ = 0; }
+                if (writer.write(hdrs.asStr(values[@as(usize, @intCast(idx))]))) |_| {} else |__ce_73| { _ = &__ce_73; _ = 0; }
+                if (writer.write("\r\n")) |_| {} else |__ce_74| { _ = &__ce_74; _ = 0; }
                 idx = (idx + 1);
             }
         }
         for (cp_iter_slice(request.headers)) |header| {
             _ = &header;
-            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) |_| {} else |__ce_74| { _ = &__ce_74; _ = 0; }
-            if (writer.write(": ")) |_| {} else |__ce_75| { _ = &__ce_75; _ = 0; }
-            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) |_| {} else |__ce_76| { _ = &__ce_76; _ = 0; }
-            if (writer.write("\r\n")) |_| {} else |__ce_77| { _ = &__ce_77; _ = 0; }
+            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name))) |_| {} else |__ce_75| { _ = &__ce_75; _ = 0; }
+            if (writer.write(": ")) |_| {} else |__ce_76| { _ = &__ce_76; _ = 0; }
+            if (writer.write((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) |_| {} else |__ce_77| { _ = &__ce_77; _ = 0; }
+            if (writer.write("\r\n")) |_| {} else |__ce_78| { _ = &__ce_78; _ = 0; }
         }
-        if (writer.write("\r\n")) |_| {} else |__ce_78| { _ = &__ce_78; _ = 0; }
+        if (writer.write("\r\n")) |_| {} else |__ce_79| { _ = &__ce_79; _ = 0; }
 }
 
 pub fn isSensitiveAuthHeader(name: []const u8) bool {
@@ -3214,10 +3238,10 @@ ver = "HTTP/3";
         if (bun.Output.enable_ansi_colors_stderr) {
             prefix = bun.Output.prettyFmt("<r><d>[fetch]<r> ", true);
         }
-        if (bun.Output.errorWriter().print("{s}> {s} {s} {f}\n", .{ prefix, ver, request_.method, bun.fmt.redactedNpmUrl(url) })) |_| {} else |__ce_79| { _ = &__ce_79;  }
+        if (bun.Output.errorWriter().print("{s}> {s} {s} {f}\n", .{ prefix, ver, request_.method, bun.fmt.redactedNpmUrl(url) })) |_| {} else |__ce_80| { _ = &__ce_80;  }
         for (cp_iter_slice(request_.headers)) |header| {
             _ = &header;
-            if (bun.Output.errorWriter().print("{s}> {f}\n", .{ prefix, header })) |_| {} else |__ce_80| { _ = &__ce_80;  }
+            if (bun.Output.errorWriter().print("{s}> {f}\n", .{ prefix, header })) |_| {} else |__ce_81| { _ = &__ce_81;  }
         }
         _ = bun.Output.flush();
 }
@@ -3261,9 +3285,9 @@ pub fn checkServerIdentity(client: *HTTPClient, comptime is_ssl: bool, socket: N
 pub fn registerAbortTracker(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
         if ((client.signals.aborted != null)) {
             if (is_ssl) {
-                if (socket_async_http_abort_tracker.put(client.async_http_id, .{ .SocketTLS = socket })) |_| {} else |__ce_81| { _ = &__ce_81; @panic("unreachable"); }
+                if (socket_async_http_abort_tracker.put(client.async_http_id, .{ .SocketTLS = socket })) |_| {} else |__ce_82| { _ = &__ce_82; @panic("unreachable"); }
             } else {
-                if (socket_async_http_abort_tracker.put(client.async_http_id, .{ .SocketTCP = socket })) |_| {} else |__ce_82| { _ = &__ce_82; @panic("unreachable"); }
+                if (socket_async_http_abort_tracker.put(client.async_http_id, .{ .SocketTCP = socket })) |_| {} else |__ce_83| { _ = &__ce_83; @panic("unreachable"); }
             }
         }
 }

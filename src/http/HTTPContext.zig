@@ -654,7 +654,7 @@ pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: 
                             _ = @This().markSocketAsDead(http_socket);
                             continue;
                         }
-                        if ((http_socket.isShutdown() or (http_socket.getError() != 0))) {
+                        if (((http_socket.isShutdown() or (http_socket.getError() != 0)) or @This().isPooledSocketDirty(http_socket.fd()))) {
                             _ = @This().terminateSocket(http_socket);
                             continue;
                         }
@@ -689,6 +689,20 @@ pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: 
                 return null;
         }
 
+pub fn isPooledSocketDirty(fd: bun.FD) bool {
+                if (comptime (!bun.Environment.isPosix)) {
+                    return false;
+                }
+                if ((fd == bun.invalid_fd)) {
+                    return false;
+                }
+                const entry: std.posix.pollfd = .{ .fd = fd.cast(), .events = ((std.posix.POLL.IN | std.posix.POLL.HUP) | std.posix.POLL.ERR), .revents = 0 };
+                var pfd: [1]std.posix.pollfd = [1]std.posix.pollfd{ entry };
+                _ = &pfd;
+                const n = (blk_catch_1: { break :blk_catch_1 ((std.posix.poll((&pfd), 0)) catch |__ce_1| { _ = &__ce_1; return false; }); });
+                return ((n > 0) and (pfd[0].revents != 0));
+        }
+
 pub fn existingUnixSocket(self: *@This(), verification: PeerVerification, unix_path: []const u8, target_hostname: []const u8, target_port: u16, ssl_config: ?*bun.api.server.ServerConfig.SSLConfig, pool_id: u64) ?ExistingSocket {
                 var iter = self.pending_unix_sockets.used.iterator(.{ .kind = .set });
                 _ = &iter;
@@ -717,7 +731,7 @@ pub fn existingUnixSocket(self: *@This(), verification: PeerVerification, unix_p
                     }
                     const http_socket = socket.http_socket;
                     const is_expired = ((socket.idle_timeout_seconds > 0) and ((bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns) >= ((if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .@"enum") cp_cast_int(u64, @intFromEnum(socket.idle_timeout_seconds)) else if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .pointer and @typeInfo(@TypeOf(socket.idle_timeout_seconds)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(socket.idle_timeout_seconds)) else cp_cast_int(u64, socket.idle_timeout_seconds)) * std.time.ns_per_s)));
-                    if ((((is_expired or http_socket.isClosed()) or http_socket.isShutdown()) or (http_socket.getError() != 0))) {
+                    if (((((is_expired or http_socket.isClosed()) or http_socket.isShutdown()) or (http_socket.getError() != 0)) or @This().isPooledSocketDirty(http_socket.fd()))) {
                         if (socket.ssl_config) |*s| {
                             _ = &s;
                             _ = (s.*).deinit();

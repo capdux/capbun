@@ -919,6 +919,7 @@ const cookie_header_hash = hashHeaderConst("Cookie");
 const content_length_header_hash = hashHeaderConst("Content-Length");
 const transfer_encoding_header_hash = hashHeaderConst("Transfer-Encoding");
 const connection_header_hash = hashHeaderConst("Connection");
+const keep_alive_header_hash = hashHeaderConst("Keep-Alive");
 const user_agent_header_hash = hashHeaderConst("User-Agent");
 const accept_header_hash = hashHeaderConst("Accept");
 const host_header_hash = hashHeaderConst("Host");
@@ -3387,6 +3388,22 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     } else if (hasConnectionToken(header.value, "keep-alive")) {
                         has_keep_alive_token = true;
                     }
+                } else if (header_hash == keep_alive_header_hash) {
+                    let rest = header.value;
+                    while (rest.len > 0) {
+                        const sep = std.mem.indexOfAny(u8, rest, ",;") ?? rest.len;
+                        const part = std.mem.trim(u8, rest[0..sep], " \t");
+                        rest = if (sep < rest.len) rest[sep + 1 ..] else "";
+                        if (eq := std.mem.indexOfScalar(u8, part, '=')) {
+                            const k = std.mem.trim(u8, part[0..eq], " \t");
+                            if (strings.eqlCaseInsensitiveASCII(k, "timeout", true)) {
+                                const v = std.mem.trim(u8, part[eq + 1 ..], " \t");
+                                if ((std.fmt.parseInt(u64, v, 10) catch 1) == 0) {
+                                    _.state.flags.allow_keepalive = false;
+                                }
+                            }
+                        }
+                    }
                 } else if (header_hash == last_modified_header_hash) {
                     pretend_304 = _.flags.force_last_modified && response.status_code > 199 && response.status_code < 300 && _.if_modified_since.len > 0 && strings.eql(_.if_modified_since, header.value);
                 } else if (header_hash == alt_svc_header_hash) {
@@ -3448,6 +3465,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             // This applies regardless of whether we're using a proxy tunnel or not,
             // since these status codes NEVER have a body per the HTTP spec.
             if ((response.status_code >= 100 && response.status_code < 200) || response.status_code == 204 || response.status_code == 304) {
+                if (_.state.transfer_encoding == .chunked) {
+                    _.state.flags.allow_keepalive = false;
+                }
                 _.state.content_length = 0;
                 _.state.transfer_encoding = .identity;
             }

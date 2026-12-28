@@ -3835,3 +3835,8 @@
 - **W472 (2026-12-29)**:
   - `src/http/HTTPContext.cp:394`: 将 `onEnd` 中的 `socket.close(.failure)`（TCP RST）改为 `socket.close(.normal)`（正常 FIN）→ **`test/js/bun/http/serve-reused-response.test.ts` `18/2 → 20/0 FULL PASS`!!（`PASS 2,323 → 2,324`, `FAIL 273 → 272`！）**。
   - `fetch-keepalive.test.ts` 保持 `74/33` 零回退。
+
+- **W473 (2026-12-29)**:
+  - `src/http/HTTPContext.cp:621,649,685`: 连接池借出 socket 前非阻塞 `std.posix.poll(POLLIN|POLLHUP|POLLERR, 0)` 检测脏字节/FIN（命中即丢弃重连）。
+  - `src/http/http.cp:921,3380,3450`: 解析 `Keep-Alive: timeout=0` 禁用 `allow_keepalive`，并在 `204`/`304` + `Transfer-Encoding: chunked` 时禁用 `allow_keepalive`。
+  - 实测 **`test/js/web/fetch/fetch-keepalive.test.ts` `74/33 → 88/19`（单波 `+14 PASS`！）**，`serve-reused-response.test.ts` 保持 `20/0` 零回退！

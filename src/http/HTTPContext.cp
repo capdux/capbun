@@ -614,7 +614,7 @@ export class HTTPContext<const ssl: bool> {
                     continue;
                 }
 
-                if (http_socket.isShutdown() || http_socket.getError() != 0) {
+                if (http_socket.isShutdown() || http_socket.getError() != 0 || isPooledSocketDirty(http_socket.fd())) {
                     @This().terminateSocket(http_socket);
                     continue;
                 }
@@ -644,6 +644,15 @@ export class HTTPContext<const ssl: bool> {
         }
 
         return null;
+    }
+
+    static fn isPooledSocketDirty(fd: bun.FD): bool {
+        if (comptime !bun.Environment.isPosix) return false;
+        if (fd == bun.invalid_fd) return false;
+        const entry: std.posix.pollfd = { fd: fd.cast(), events: std.posix.POLL.IN | std.posix.POLL.HUP | std.posix.POLL.ERR, revents: 0 };
+        let pfd: [1]std.posix.pollfd = [ entry ];
+        const n = std.posix.poll(&pfd, 0) catch return false;
+        return n > 0 && pfd[0].revents != 0;
     }
 
     fn existingUnixSocket(
@@ -682,7 +691,7 @@ export class HTTPContext<const ssl: bool> {
             const http_socket = socket.http_socket;
             const is_expired = socket.idle_timeout_seconds > 0 &&
                 (bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns) >= @as(u64, socket.idle_timeout_seconds) * std.time.ns_per_s;
-            if (is_expired || http_socket.isClosed() || http_socket.isShutdown() || http_socket.getError() != 0) {
+            if (is_expired || http_socket.isClosed() || http_socket.isShutdown() || http_socket.getError() != 0 || isPooledSocketDirty(http_socket.fd())) {
                 if (*s := socket.ssl_config) s.deinit();
                 socket.ssl_config = null;
                 if (socket.unix_path.len > 0) {
