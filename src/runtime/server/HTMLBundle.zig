@@ -637,7 +637,7 @@ if (bun.Environment.enable_logs) {
                         if ((strings.hasPrefixComptime(route_path, "./") or strings.hasPrefixComptime(route_path, ".\\"))) {
                             route_path = route_path[1..];
                         }
-                        _ = bun.handleOom(server.appendStaticRoute(route_path, .{ .static = static_route }, .@"any"));
+                        _ = bun.handleOom(server.appendHTMLChunkRoute(route_path, .{ .static = static_route }, .@"any"));
                     }
                 }
                 const html_route: *StaticRoute = ((this_html_route) orelse (@panic("the loop above visited html_index")));

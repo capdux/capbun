@@ -358,6 +358,7 @@ pub const _StaticRouteEntry = struct {
     path: []const u8,
     route: AnyRoute,
     method: HTTP.Method.Optional = .@"any",
+    is_html_bundle_chunk: bool = false,
 
 pub fn memoryCost(self: _StaticRouteEntry) usize {
             return (self.path.len + self.route.memoryCost());
@@ -365,7 +366,7 @@ pub fn memoryCost(self: _StaticRouteEntry) usize {
 
 pub fn clone(self: *const _StaticRouteEntry) !_StaticRouteEntry {
             _ = self.route.ref();
-            return .{ .path = try dupeBytes(self.path), .route = self.route, .method = self.method };
+            return .{ .path = try dupeBytes(self.path), .route = self.route, .method = self.method, .is_html_bundle_chunk = self.is_html_bundle_chunk };
     }
 
 pub fn release(self: *_StaticRouteEntry) void {

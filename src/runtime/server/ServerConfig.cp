@@ -229,6 +229,7 @@ pub struct _StaticRouteEntry {
     path: []const u8,
     route: AnyRoute,
     method: HTTP.Method.Optional = .@"any",
+    is_html_bundle_chunk: bool = false,
 
     pub fn memoryCost(): usize {
         return _.path.len + _.route.memoryCost();
@@ -241,6 +242,7 @@ pub struct _StaticRouteEntry {
             .path = dupeBytes(_.path)?,
             .route = _.route,
             .method = _.method,
+            .is_html_bundle_chunk = _.is_html_bundle_chunk,
         };
     }
 

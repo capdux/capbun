@@ -573,7 +573,7 @@ pub struct Route {
                         route_path = route_path[1..];
                     }
 
-                    bun.handleOom(server.appendStaticRoute(route_path, .{ .static = static_route }, .@"any"));
+                    bun.handleOom(server.appendHTMLChunkRoute(route_path, .{ .static = static_route }, .@"any"));
                 }
 
                 const html_route: *StaticRoute = this_html_route ?? @panic("the loop above visited html_index");

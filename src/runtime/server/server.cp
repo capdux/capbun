@@ -1023,6 +1023,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.config.appendStaticRoute(path, route, method)?;
         }
 
+        pub fn appendHTMLChunkRoute(*_, path: []const u8, route: AnyRoute, method: HTTP.Method.Optional): !void {
+            _.config.appendStaticRoute(path, route, method)?;
+            _.config.static_routes.items[_.config.static_routes.items.len - 1].is_html_bundle_chunk = true;
+        }
+
         pub fn publish(*_, globalThis: *jsc.JSGlobalObject, topic: ZigString, message_value: JSValue, compress_value: JSValue?): bun.JSError!JSValue {
             if (_.config.websocket == null)
                 return JSValue.jsNumber(0);
@@ -1615,11 +1620,18 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             let static_routes = _.config.static_routes;
             _.config.static_routes = .init(bun.default_allocator);
             for (*route of static_routes.items) {
+                if (route.is_html_bundle_chunk) {
+                    let shadowed = false;
+                    for (*nr of new_config.static_routes.items) {
+                        if (strings.eqlLong(nr.path, route.path, true)) { shadowed = true; break; }
+                    }
+                    if (!shadowed) { bun.handleOom(_.config.static_routes.append(route)); continue; }
+                }
                 route.deinit();
             }
             static_routes.deinit();
-            _.config.static_routes = new_config.static_routes;
-            new_config.static_routes = .init(bun.default_allocator);
+            bun.handleOom(_.config.static_routes.appendSlice(new_config.static_routes.items));
+            new_config.static_routes.clearAndFree();
 
             for (route of _.config.negative_routes.items) {
                 bun.default_allocator.free(route);
@@ -4420,6 +4432,10 @@ pub struct AnyServer {
 
     pub fn appendStaticRoute(path: []const u8, route: AnyRoute, method: HTTP.Method.Optional) : !void {
         if (_.ptr.tag() == case_http) return _.ptr.as(HTTPServer).appendStaticRoute(path, route, method); else if (_.ptr.tag() == case_https) return _.ptr.as(HTTPSServer).appendStaticRoute(path, route, method); else if (_.ptr.tag() == case_debug_http) return _.ptr.as(DebugHTTPServer).appendStaticRoute(path, route, method); else if (_.ptr.tag() == case_debug_https) return _.ptr.as(DebugHTTPSServer).appendStaticRoute(path, route, method); else return bun.unreachablePanic("Invalid pointer tag", .{});
+    }
+
+    pub fn appendHTMLChunkRoute(path: []const u8, route: AnyRoute, method: HTTP.Method.Optional) : !void {
+        if (_.ptr.tag() == case_http) return _.ptr.as(HTTPServer).appendHTMLChunkRoute(path, route, method); else if (_.ptr.tag() == case_https) return _.ptr.as(HTTPSServer).appendHTMLChunkRoute(path, route, method); else if (_.ptr.tag() == case_debug_http) return _.ptr.as(DebugHTTPServer).appendHTMLChunkRoute(path, route, method); else if (_.ptr.tag() == case_debug_https) return _.ptr.as(DebugHTTPSServer).appendHTMLChunkRoute(path, route, method); else return bun.unreachablePanic("Invalid pointer tag", .{});
     }
 
     pub fn globalThis() : *jsc.JSGlobalObject {
