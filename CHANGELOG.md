@@ -4435,3 +4435,7 @@
 
 ### Wave 206
 - `src/js/node/worker_threads.ts`, `src/js/node/http2.ts`: 捕获/恢复 `$asyncContext`（`AsyncLocalStorage-tracking` → **77/1**）。
+
+### Wave 207
+- `src/runtime/dns_jsc/dns.{cp,zig}`: 修复 `freeaddrinfo` `req.refcount <= 1` 回归为 `req.refcount == 0`，根除 ASan `use-after-poison` 悬垂释放。
+- `src/runtime/socket/Listener.{cp,zig}`: `connectInner` 直接复用 `socket_config.fd` 支持 `BigInt fd`。

@@ -746,14 +746,9 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
     vm.eventLoop().ensureWaker();
 
     let connection: UnixOrHost = undefined;
-    let has_fd = false;
-    if (fd_ := opts.get(globalObject, "fd")?) {
-        if (fd_.isNumber()) {
-            connection = .{ .fd = fd_.asFileDescriptor() };
-            has_fd = true;
-        }
-    }
-    if (!has_fd) {
+    if (fd := socket_config.fd) {
+        connection = .{ .fd = fd };
+    } else {
         const host = bun.handleOom(hostname_or_unix.intoOwnedSlice(bun.default_allocator));
         if (port != null) {
             connection = .{ .host = .{ .host = host, .port = port.? } };

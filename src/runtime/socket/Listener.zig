@@ -1215,16 +1215,10 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: ?*TCPSock
         _ = vm.eventLoop().ensureWaker();
         var connection: UnixOrHost = undefined;
         _ = &connection;
-        var has_fd = false;
-        _ = &has_fd;
-        if (try opts.get(globalObject, "fd")) |fd_| {
-            _ = &fd_;
-            if (fd_.isNumber()) {
-                connection = .{ .fd = fd_.asFileDescriptor() };
-                has_fd = true;
-            }
-        }
-        if ((!has_fd)) {
+        if (socket_config.fd) |fd| {
+            _ = &fd;
+            connection = .{ .fd = fd };
+        } else {
             const host = bun.handleOom(hostname_or_unix.intoOwnedSlice(bun.default_allocator));
             if ((port != null)) {
                 connection = .{ .host = .{ .host = host, .port = port.? } };

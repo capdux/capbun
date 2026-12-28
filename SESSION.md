@@ -3266,3 +3266,7 @@
 - 编译 `task-2578`（`1.5.0-debug`, `rc=0`, 1m21s），验收 `task-2588`：
   - **`test/js/node/async_hooks/AsyncLocalStorage-tracking.test.ts`**: `76/2` → **`77/1`**（`worker_threads-message` 通过；仅剩 `http2-session-settings`）。
   - `test/js/bun/net/socket.test.ts`: 精确捕获 ASan `use-after-poison` 栈：`dns.zig:2092` (`freeaddrinfo`) ← `socket.c:259` (`us_connecting_socket_close`) ← `context.c:951`。
+
+### Wave 207（2026-12-28）：修复 `dns.cp` `freeaddrinfo` UAF 内存安全回归 + `Listener.cp` `BigInt fd`
+- 编译 `task-2610`（`1.5.0-debug`, `rc=0`, 1m8s），验收 `task-2615`：
+  - **`test/js/bun/net/socket.test.ts`**: `CRASH (ASan use-after-poison)` → **`TIMEOUT (0 ASan CRASH)`**，`adopts a file descriptor given as a BigInt` 通过！

@@ -2094,7 +2094,7 @@ pub fn freeaddrinfo(req: *Request, err: c_int) callconv(.c) void {
             dns_cache_errors = (dns_cache_errors + (if (comptime @typeInfo(@TypeOf(@intFromBool((err != 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((err != 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((err != 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((err != 0)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((err != 0)))) else cp_cast_int(usize, @intFromBool((err != 0)))));
             _ = bun.assert((req.refcount > 0));
             req.refcount = (req.refcount - 1);
-            if (((req.refcount <= 1) and (global_cache.isNearlyFull() or (!req.valid)))) {
+            if (((req.refcount == 0) and (global_cache.isNearlyFull() or (!req.valid)))) {
                 _ = internal_log("cache --", .{});
                 _ = global_cache.remove(req);
                 _ = req.deinit();
