@@ -4581,3 +4581,6 @@
 ### Wave 249
 - `src/jsc/bindings/webcore/{FetchHeaders.h,FetchHeaders.cpp,JSFetchHeaders.cpp}`: `fillHeaderMap` 检查 `VM` 终止标志（`headers.test.ts` `worker.terminate()` **TIMEOUT → `983ms` PASS**）。
 - `test/stats.db`: `headers.test.ts` → **`FAIL 159/9`**（较 W226 前净增 **+10 PASS**）。
+
+### Wave 250
+- `src/runtime/node/quic/stream.{cp,zig}`: `bindRaw` 遇 `EAGAIN` 保留队列重试而不误 reset（`3000-byte value` 差异 `+542` → `+143`）。

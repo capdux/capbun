@@ -3460,3 +3460,8 @@
 - 编译 `task-3879`（`1.5.0-debug`, `rc=0`, 1m9s）：
   - `src/jsc/bindings/webcore/{FetchHeaders.h,FetchHeaders.cpp,JSFetchHeaders.cpp}`: `FetchHeaders::create` / `fillHeaderMap` 新增 `shouldStop` 回调检查 `VM` 终止请求。
   - `headers.test.ts` `worker.terminate() ends the constructor`: **20s TIMEOUT → `PASS`**（983.16ms；全量 **`159/9`**，剩余 9 条全部为 `decoded_content_encoding`）。
+
+### Wave 250（2026-12-28）：`node/quic/stream.cp` `bindRaw` `EAGAIN` 重试（`3000-byte value` 丢流 `+542` → **`+143`**）
+- 编译 `task-3898`（`1.5.0-debug`, `rc=0`, 1m4s）：
+  - `src/runtime/node/quic/stream.{cp,zig}`: `bindRaw` 遇 `EAGAIN` 不再误触发 `H3_INTERNAL_ERROR` reset 清空 `outbound_data`，改为保留待发队头并在 `drainOutbound` 重试。
+  - `quic-stream.test.ts` `3000-byte value`: `Received` 差异行数 `+542` → `+143`（仍待进一步排查剩余 `QWH_ENOBUF`）。

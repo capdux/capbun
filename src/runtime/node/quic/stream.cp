@@ -223,7 +223,9 @@ pub @c struct QuicStream {
         }
         const H3_INTERNAL_ERROR: u64 = 0x102;
         let want_write = false;
-        for (h of _.inner.pending_headers.items) {
+        let sent_count: usize = 0;
+        while (sent_count < _.inner.pending_headers.items.len) {
+            const h = _.inner.pending_headers.items[sent_count];
             _.wrote_to_lsquic = true;
             const rv = ffi.us_nq_stream_send_headers(
                 raw,
@@ -233,6 +235,8 @@ pub @c struct QuicStream {
                 if (h.eos) 1 else 0,
             );
             if (rv == 0) {
+                bun.freeSensitive(bun.default_allocator, h.bytes);
+                sent_count += 1;
                 if (h.eos) {
                     if (st := _.state) {
                         st.fin_sent = 1;
@@ -241,7 +245,11 @@ pub @c struct QuicStream {
                     * = ffi.lsquic_stream_shutdown(raw, 1);
                 } else {
                     want_write = true;
+                    break;
                 }
+            } else if (bun.sys.getErrno(rv) == .AGAIN) {
+                want_write = true;
+                break;
             } else {
                 ffi.us_nq_stream_reset(raw, H3_INTERNAL_ERROR);
                 ffi.lsquic_stream_send_stop_sending(raw, H3_INTERNAL_ERROR);
@@ -250,13 +258,22 @@ pub @c struct QuicStream {
                 _.inner.outbound_data.clearRetainingCapacity();
                 _.inner.outbound_fin_pending = false;
                 _.inner.outbound_trailers_pending = false;
+                for (rem of _.inner.pending_headers.items[sent_count..]) {
+                    bun.freeSensitive(bun.default_allocator, rem.bytes);
+                }
+                _.inner.pending_headers.clearRetainingCapacity();
+                sent_count = 0;
                 break;
             }
         }
-        for (h of _.inner.pending_headers.items) {
-            bun.freeSensitive(bun.default_allocator, h.bytes);
+        if (sent_count > 0) {
+            const rem = _.inner.pending_headers.items.len - sent_count;
+            if (rem > 0) {
+                std.mem.copyForwards(PendingHeader, _.inner.pending_headers.items[0..rem], _.inner.pending_headers.items[sent_count..]);
+                want_write = true;
+            }
+            _.inner.pending_headers.items.len = rem;
         }
-        _.inner.pending_headers.clearRetainingCapacity();
 
         if (uni) {
             const is_server = if (sp := _.session_ptr) sp.isServer() else false;

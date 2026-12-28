@@ -50,6 +50,8 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
     if (comptime @typeInfo(__T) == .comptime_int) {
@@ -238,11 +240,15 @@ pub fn bindRaw(self: *QuicStream, raw: *ffi.lsquic_stream) void {
             const H3_INTERNAL_ERROR: u64 = 258;
             var want_write = false;
             _ = &want_write;
-            for (self.inner.pending_headers.items) |h| {
-                _ = &h;
+            var sent_count: usize = 0;
+            _ = &sent_count;
+            while ((sent_count < self.inner.pending_headers.items.len)) {
+                const h = self.inner.pending_headers.items[@as(usize, @intCast(sent_count))];
                 self.wrote_to_lsquic = true;
                 const rv = ffi.us_nq_stream_send_headers(raw, h.bytes.ptr, h.bytes.len, h.count, (if (h.eos) 1 else 0));
                 if ((rv == 0)) {
+                    _ = bun.freeSensitive(bun.default_allocator, h.bytes);
+                    sent_count = (sent_count + 1);
                     if (h.eos) {
                         if (self.state) |st| {
                             _ = &st;
@@ -252,26 +258,41 @@ pub fn bindRaw(self: *QuicStream, raw: *ffi.lsquic_stream) void {
                         _ = ffi.lsquic_stream_shutdown(raw, 1);
                     } else {
                         want_write = true;
+                        break;
                     }
                 } else {
-                    _ = ffi.us_nq_stream_reset(raw, H3_INTERNAL_ERROR);
-                    _ = ffi.lsquic_stream_send_stop_sending(raw, H3_INTERNAL_ERROR);
-                    _ = self.markReset(H3_INTERNAL_ERROR);
-                    if (self.state) |st| {
-                        _ = &st;
-                        st.write_ended = 1;
+                    if ((bun.sys.getErrno(rv) == .AGAIN)) {
+                        want_write = true;
+                        break;
+                    } else {
+                        _ = ffi.us_nq_stream_reset(raw, H3_INTERNAL_ERROR);
+                        _ = ffi.lsquic_stream_send_stop_sending(raw, H3_INTERNAL_ERROR);
+                        _ = self.markReset(H3_INTERNAL_ERROR);
+                        if (self.state) |st| {
+                            _ = &st;
+                            st.write_ended = 1;
+                        }
+                        _ = self.inner.outbound_data.clearRetainingCapacity();
+                        self.inner.outbound_fin_pending = false;
+                        self.inner.outbound_trailers_pending = false;
+                        for (cp_iter_slice(self.inner.pending_headers.items[sent_count..])) |rem| {
+                            _ = &rem;
+                            _ = bun.freeSensitive(bun.default_allocator, rem.bytes);
+                        }
+                        _ = self.inner.pending_headers.clearRetainingCapacity();
+                        sent_count = 0;
+                        break;
                     }
-                    _ = self.inner.outbound_data.clearRetainingCapacity();
-                    self.inner.outbound_fin_pending = false;
-                    self.inner.outbound_trailers_pending = false;
-                    break;
                 }
             }
-            for (self.inner.pending_headers.items) |h| {
-                _ = &h;
-                _ = bun.freeSensitive(bun.default_allocator, h.bytes);
+            if ((sent_count > 0)) {
+                const rem = (self.inner.pending_headers.items.len - sent_count);
+                if ((rem > 0)) {
+                    _ = std.mem.copyForwards(PendingHeader, self.inner.pending_headers.items[0..rem], self.inner.pending_headers.items[sent_count..]);
+                    want_write = true;
+                }
+                self.inner.pending_headers.items.len = rem;
             }
-            _ = self.inner.pending_headers.clearRetainingCapacity();
             if (uni) {
                 const is_server = (if (self.session_ptr) |sp| sp.isServer() else false);
                 const local = (((id & 1) == 0) != is_server);
@@ -320,8 +341,8 @@ pub fn readStat(self: QuicStream, idx: usize) u64 {
             if (self.stats) |stats| {
                 _ = &stats;
                 if ((idx < STREAM_STATS_FIELDS.len)) {
-                    return (blk_u_7: {
-                    break :blk_u_7 stats[@as(usize, @intCast(idx))];
+                    return (blk_u_6: {
+                    break :blk_u_6 stats[@as(usize, @intCast(idx))];
 
 });
                 }
@@ -517,8 +538,8 @@ pub fn drainOutbound(self: *QuicStream) void {
             const r = ((self.raw) orelse { return; });
             while ((self.inner.outbound_data.items.len > 0)) {
                 const slice = self.inner.outbound_data.items;
-                const n = ffi.lsquic_stream_write(r, (blk_u_9: {
-                break :blk_u_9 @as(*const anyopaque, @ptrCast(@alignCast(slice.ptr)));
+                const n = ffi.lsquic_stream_write(r, (blk_u_8: {
+                break :blk_u_8 @as(*const anyopaque, @ptrCast(@alignCast(slice.ptr)));
 
 }), slice.len);
                 if ((n <= 0)) {
@@ -743,8 +764,8 @@ pub fn pull(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) bun.J
             }
             const vm = global.bunVM();
             const cb_args: [2]JSValue = [2]JSValue{ JSValue.jsNumber(status), buffer_js };
-            _ = vm.eventLoop().runCallback(cb, global, JSValue.js_undefined, (blk_u_11: {
-            break :blk_u_11 (&cb_args);
+            _ = vm.eventLoop().runCallback(cb, global, JSValue.js_undefined, (blk_u_10: {
+            break :blk_u_10 (&cb_args);
 
 }));
             return JSValue.js_undefined;
@@ -1007,8 +1028,8 @@ pub fn setPriority(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame
                 if (self.raw) |r| {
                     _ = &r;
                     const p = ffi.ExtHttpPrio{ .urgency = @min(urgency, 7), .incremental = (if (incremental) 1 else 0) };
-                    _ = ffi.lsquic_stream_set_http_prio(r, (blk_u_12: {
-                    break :blk_u_12 (&p);
+                    _ = ffi.lsquic_stream_set_http_prio(r, (blk_u_11: {
+                    break :blk_u_11 (&p);
 
 }));
                 }
@@ -1027,8 +1048,8 @@ pub fn getPriority(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame
                 _ = &r;
                 var p = ffi.ExtHttpPrio{  };
                 _ = &p;
-                if ((ffi.lsquic_stream_get_http_prio(r, (blk_u_13: {
-                break :blk_u_13 (&p);
+                if ((ffi.lsquic_stream_get_http_prio(r, (blk_u_12: {
+                break :blk_u_12 (&p);
 
 })) == 0)) {
                     urgency = p.urgency;
@@ -1202,8 +1223,8 @@ pub fn onNewStream(_owner: ?*anyopaque, s: *ffi.lsquic_stream) callconv(.c) ?*an
                 _ = &qs;
                 _ = qs.bindRaw(s);
                 _ = sess.pushStreamReady(qs.key, false);
-                return (blk_u_14: {
-                break :blk_u_14 @as(?*anyopaque, qs);
+                return (blk_u_13: {
+                break :blk_u_13 @as(?*anyopaque, qs);
 
 });
             }
@@ -1220,15 +1241,15 @@ pub fn claimHeaderSets(qs: *QuicStream, s: *ffi.lsquic_stream) bool {
             }
             var len: usize = 0;
             _ = &len;
-            const p = ffi.us_nq_hset_pairs(hset, (blk_u_15: {
-            break :blk_u_15 (&len);
+            const p = ffi.us_nq_hset_pairs(hset, (blk_u_14: {
+            break :blk_u_14 (&len);
 
 }));
             var raw_bytes: []const u8 = "";
             _ = &raw_bytes;
             if (((p != null) and (len > 0))) {
-                raw_bytes = (blk_u_16: {
-                break :blk_u_16 p.?[0..len];
+                raw_bytes = (blk_u_15: {
+                break :blk_u_15 p.?[0..len];
 
 });
                 if ((raw_bytes[@as(usize, @intCast((raw_bytes.len - 1)))] == 0)) {
@@ -1271,8 +1292,8 @@ pub fn onStreamRead(ctx: ?*anyopaque, s: *ffi.lsquic_stream) callconv(.c) void {
         if ((ctx == null)) {
             var discard: [4096]u8 = undefined;
             _ = &discard;
-            while ((ffi.lsquic_stream_read(s, (blk_u_17: {
-            break :blk_u_17 @as(*[4096]u8, @ptrCast(@alignCast(&(discard))));
+            while ((ffi.lsquic_stream_read(s, (blk_u_16: {
+            break :blk_u_16 @as(*[4096]u8, @ptrCast(@alignCast(&(discard))));
 
 }), discard.len) > 0)) {
             }
@@ -1293,8 +1314,8 @@ pub fn onStreamRead(ctx: ?*anyopaque, s: *ffi.lsquic_stream) callconv(.c) void {
         var got_any = false;
         _ = &got_any;
         while (true) {
-            const n = ffi.lsquic_stream_read(s, (blk_u_18: {
-            break :blk_u_18 @as(*[16 * 1024]u8, @ptrCast(@alignCast(&(buf))));
+            const n = ffi.lsquic_stream_read(s, (blk_u_17: {
+            break :blk_u_17 @as(*[16 * 1024]u8, @ptrCast(@alignCast(&(buf))));
 
 }), buf.len);
             if ((n > 0)) {
