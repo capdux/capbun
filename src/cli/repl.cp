@@ -606,7 +606,8 @@ fn cmdHelp(repl: *Repl, _: []const u8): ReplResult {
     repl.print("  {s}Ctrl+L{s}       Clear screen\n", .{ Color.cyan, Color.reset });
     repl.print("  {s}Ctrl+T{s}       Swap characters\n", .{ Color.cyan, Color.reset });
     repl.print("  {s}Up/Down{s}      Navigate history\n", .{ Color.cyan, Color.reset });
-    repl.print("  {s}Tab{s}          Auto-complete\n", .{ Color.cyan, Color.reset });
+    repl.print("  {s}Tab{s}          Auto-complete / accept suggestion\n", .{ Color.cyan, Color.reset });
+    repl.print("  {s}Right/End{s}    Accept inline suggestion\n", .{ Color.cyan, Color.reset });
     repl.print("\n{s}Special Variables:{s}\n", .{ Color.bold, Color.reset });
     repl.print("  {s}_{s}            Last expression result\n", .{ Color.cyan, Color.reset });
     repl.print("  {s}_error{s}       Last error\n", .{ Color.cyan, Color.reset });

@@ -295,9 +295,11 @@ JSCStackFrame::JSCStackFrame(JSC::VM& vm, const JSC::StackFrame& frame)
         auto lineColumn = frame.computeLineAndColumn();
         m_sourcePositions = { OrdinalNumber::fromOneBasedInt(lineColumn.line), OrdinalNumber::fromOneBasedInt(lineColumn.column) };
         m_sourcePositionsState = SourcePositionsState::Calculated;
-        auto codeType = frame.codeBlock()->codeType();
-        if (codeType == JSC::FunctionCode || codeType == JSC::EvalCode) {
-            m_isFunctionOrEval = true;
+        if (auto* cb = frame.codeBlock()) {
+            auto codeType = cb->codeType();
+            if (codeType == JSC::FunctionCode || codeType == JSC::EvalCode) {
+                m_isFunctionOrEval = true;
+            }
         }
     } else if (!m_codeBlock && m_isAsync && m_callee) {
         if (auto* jsFunction = dynamicDowncast<JSC::JSFunction>(m_callee); jsFunction && !jsFunction->isHostFunction()) {
