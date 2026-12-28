@@ -4768,3 +4768,5 @@
 - **W420**: `src/runtime/ffi/FFIObject.{cp,zig}`, `src/install/PackageManager.{cp,zig}`, `src/js/internal/debugger.ts`, `test/stats.db`.
 - **W421**: `src/js/node/_http_server.ts`, `test/stats.db`.
 - **W422**: `src/jsc/bindings/ErrorStackTrace.cpp`, `src/cli/repl.{cp,zig}`, `test/stats.db`.
+- **W423**: `src/logger/logger.{cp,zig}`.
+- **W424**: `src/runtime/image/Image.{cp,zig}`, `test/stats.db`.

@@ -486,7 +486,6 @@ pub fn sourceFromJS(global: *jsc.JSGlobalObject, value: jsc.JSValue, this_value:
                 _ = out_list.expandToCapacity();
                 const r = bun.base64.decode(out_list.items, payload);
                 if ((!r.isSuccessful())) {
-                    _ = out_list.deinit();
                     return global.throwInvalidArguments("Image(): invalid base64 in data: URL", .{});
                 }
                 _ = out_list.shrinkAndFree(r.count);
