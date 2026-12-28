@@ -3500,3 +3500,4 @@
 - **Wave 353**: 移除 `TextDecoderPrivateName` 提前构造，`ReadableStreamInternals.ts`/`TextDecoderStream.ts` 改用懒 `@natives.TextDecoder`；`zlib.ts`/`iter/transform.ts` 6 处顶层 `Uint32Array` 改为懒初始化。
 - **Wave 354**: `perf_hooks.ts` 移除假 `PerformanceResourceTiming` 桩，在原生 `performance` 上按需定义 `nodeTiming`/`eventLoopUtilization`/`timerify` 并直接导出原生 `performance`。
 - **Wave 355–357**: `ConsoleObject.cp` `.toJSON` 分支恢复 `catch`+`clearException()` 对齐 `_.zig`；`perf_hooks.ts` 用 `Object.setPrototypeOf` 替代 `$toClass(PerformanceNodeTiming, ...)` 以保留类体内的 `toJSON()` 方法。
+- **Wave 359+360**: `resolver.cp` `dirInfoForResolution` 在 `needs_iter == false` 时复用 `cached_entry.entries.fd` 或按需打开 `open_dir`；`process.cp` `killAndReap` 改用 `std.posix.errno(wait_rc) == .INTR` 正确处理 `std.c.waitpid` 的 `EINTR` 重试。

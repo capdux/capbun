@@ -3067,13 +3067,16 @@ pub struct Resolver {
                 if (cached_entry.entries.generation >= r.generation) {
                     dir_entries_option = cached_entry;
                     needs_iter = false;
+                    if (r.store_fd) {
+                        open_dir = cached_entry.entries.fd;
+                    }
                 } else {
                     in_place = cached_entry.entries;
                 }
             }
         }
 
-        if (needs_iter) {
+        if (needs_iter || !r.store_fd) {
             open_dir = bun.openDirForIteration(FD.cwd(), dir_path).unwrap() catch e => {
                 // TODO: handle this error better
                 r.log.addErrorFmt(
@@ -3086,6 +3089,9 @@ pub struct Resolver {
                 return e;
             };
             open_dir_opened = true;
+        }
+
+        if (needs_iter) {
             const allocator = bun.default_allocator;
             let dir_name_str: string = "";
             let existing_data_ptr: (*@FieldType(Fs.FileSystem.DirEntry, "data"))? = null;

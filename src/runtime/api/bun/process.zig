@@ -986,7 +986,7 @@ pub fn killAndReap(self: *Process) void {
                         while (true) {
                             const wait_rc = std.c.waitpid(self.pid, (&status), 0);
                             if ((wait_rc == -1)) {
-                                const errno_ = bun.sys.getErrno(wait_rc);
+                                const errno_ = std.posix.errno(wait_rc);
                                 if ((errno_ == .INTR)) {
                                     continue;
                                 }

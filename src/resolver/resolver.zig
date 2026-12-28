@@ -2783,15 +2783,20 @@ pub fn dirInfoForResolution(r: *ThisResolver, dir_path_maybe_trail_slash: []cons
                     if ((cached_entry.entries.generation >= r.generation)) {
                         dir_entries_option = cached_entry;
                         needs_iter = false;
+                        if (r.store_fd) {
+                            open_dir = cached_entry.entries.fd;
+                        }
                     } else {
                         in_place = cached_entry.entries;
                     }
                 }
             }
-            if (needs_iter) {
+            if ((needs_iter or (!r.store_fd))) {
                 open_dir = (blk_catch_53: { break :blk_catch_53 ((bun.openDirForIteration(FD.cwd(), dir_path).unwrap()) catch |e| { _ = &e; _ = (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Unable to open directory: {s}", .{ bun.asByteSlice(@errorName(e)) })) catch unreachable;
                 return e; }); });
                 open_dir_opened = true;
+            }
+            if (needs_iter) {
                 const allocator = bun.default_allocator;
                 var dir_name_str: []const u8 = "";
                 _ = &dir_name_str;
