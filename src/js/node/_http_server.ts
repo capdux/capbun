@@ -2816,6 +2816,10 @@ ServerResponse.prototype.writeContinue = function (cb) {
     (this[kPipelinePending] ??= []).push({ type: "writeContinue", callback: cb });
     return;
   }
+  if (this.socket?.destroyed || this.socket?.writableEnded) {
+    cb?.();
+    return;
+  }
   this.socket?.[kHandle]?.response?.writeContinue();
   cb?.();
 };
@@ -2864,7 +2868,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
   let socketDestroyed = false;
   if (!handle?.aborted && this.socket) {
     try {
-      socketDestroyed = Boolean(this.socket.destroyed);
+      socketDestroyed = Boolean(this.socket.destroyed || this.socket.writableEnded);
     } catch {}
   }
   if (handle?.aborted || socketDestroyed) {
@@ -3036,7 +3040,7 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
   if (hasServerResponseFinished(this, chunk, callback)) {
     return false;
   }
-  if (this.socket?.destroyed) {
+  if (this.socket?.destroyed || this.socket?.writableEnded) {
     return false;
   }
   const headerState = this[headerStateSymbol];
@@ -3701,6 +3705,7 @@ ServerResponse.prototype.flushHeaders = function () {
   if (this[headerStateSymbol] !== NodeHTTPHeaderState.assigned) this._implicitHeader();
 
   const handle = this[kHandle];
+  if (this.socket?.destroyed || this.socket?.writableEnded) return;
   if (handle) {
     if (this[headerStateSymbol] === NodeHTTPHeaderState.assigned) {
       materializeDeferredHeaders(this);

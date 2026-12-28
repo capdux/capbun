@@ -4748,3 +4748,4 @@
 - **W379**: `src/js/node/net.ts`, `src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`, `test/stats.db`.
 - **W380–386**: `packages/bun-usockets/src/loop.c`, `packages/bun-uws/src/HttpContext.h`, `src/js/node/{_http_server,net}.ts`, `src/jsc/AbortSignal.{cp,zig}`, `src/jsc/bindings/{bindings.cpp,headers.h}`, `src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`, `src/runtime/api/BunObject.{cp,zig}`, `src/runtime/server/{RequestContext,server}.{cp,zig}`, `src/runtime/socket/socket.{cp,zig}`, `src/uws_sys/libuwsockets.cpp`, `src/zstd/zstd.{cp,zig}`, `test/stats.db`.
 - **W387**: `src/jsc/ConsoleObject.{cp,zig}`, `test/stats.db`.
+- **W388–390**: `packages/bun-uws/src/{HttpContext,HttpResponse}.h`, `src/cli/build_command.{cp,zig}`, `src/js/node/_http_server.ts`, `src/jsc/VirtualMachine.{cp,zig}`, `src/resolver/{fs,resolver}.{cp,zig}`, `test/stats.db`.

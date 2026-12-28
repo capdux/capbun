@@ -509,6 +509,9 @@ public:
 
     /* Write 100 Continue, can be done any amount of times */
     HttpResponse *writeContinue() {
+        if (us_socket_is_closed((us_socket_t *) this) || us_socket_is_shut_down((us_socket_t *) this)) {
+            return this;
+        }
         Super::write("HTTP/1.1 100 Continue\r\n\r\n", 25);
         return this;
     }

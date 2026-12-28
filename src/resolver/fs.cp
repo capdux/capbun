@@ -1100,7 +1100,7 @@ pub err RealFSModKeyError {
                 // Don't generate a modification key if the file is too new
                 const now = std.time.nanoTimestamp();
                 const now_seconds = @divTrunc(now, std.time.ns_per_s);
-                if (seconds > seconds || (seconds == now_seconds && stat.mtime > now)) {
+                if (seconds > now_seconds || (seconds == now_seconds && stat.mtime > now)) {
                     return error.Unusable;
                 }
 

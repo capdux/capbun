@@ -664,7 +664,8 @@ private:
         if (httpResponseData->shouldCloseConnection()) {
             bool responseDone = (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0;
             if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_NODE_RECEIVED_FIN)
-                && httpResponseData->onWritable == nullptr) {
+                && httpResponseData->onWritable == nullptr
+                && !httpContextData->flags.httpAllowHalfOpen) {
                 responseDone = true;
             }
             if (responseDone && asyncSocket->getBufferedAmount() == 0) {

@@ -1269,7 +1269,7 @@ pub fn generate(_: *RealFS, _: []const u8, file: std.fs.File) anyerror!RealFSMod
             }
             const now = std.time.nanoTimestamp();
             const now_seconds = @divTrunc(now, std.time.ns_per_s);
-            if (((seconds > seconds) or ((seconds == now_seconds) and (stat.mtime > now)))) {
+            if (((seconds > now_seconds) or ((seconds == now_seconds) and (stat.mtime > now)))) {
                 return error.Unusable;
             }
             return RealFSModKey{ .inode = stat.inode, .size = stat.size, .mtime = stat.mtime, .mode = stat.mode };

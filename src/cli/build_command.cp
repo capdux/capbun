@@ -444,7 +444,7 @@ pub struct BuildCommand {
         };
         this_transpiler.configureLinker();
 
-        if (!this_transpiler.options.production) {
+        if (!this_transpiler.options.production && this_transpiler.options.force_node_env == .development) {
             this_transpiler.options.conditions.appendSlice(&.{"development"})?;
         }
 

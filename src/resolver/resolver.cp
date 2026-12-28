@@ -2174,8 +2174,8 @@ pub struct Resolver {
                         const updated = Fs.FileSystem.DirEntry.replaceOrUpdate(cur_entry, &new_entry_mut, bun.default_allocator);
                         if (updated != cur_entry) {
                             @atomicStore(*Fs.FileSystem.DirEntry, &entry.entries, updated, .release);
+                            refreshed = true;
                         }
-                        refreshed = true;
                     } else {
                         needs_full_bust = true;
                     }

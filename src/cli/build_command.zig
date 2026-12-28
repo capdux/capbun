@@ -562,7 +562,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             _ = Output.flush();
             _ = exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }
             _ = this_transpiler.configureLinker();
-            if ((!this_transpiler.options.production)) {
+            if (((!this_transpiler.options.production) and (this_transpiler.options.force_node_env == .development))) {
                 _ = try this_transpiler.options.conditions.appendSlice((&.{ "development" }));
             }
             this_transpiler.resolver.opts = this_transpiler.options;
