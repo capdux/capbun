@@ -714,7 +714,8 @@ pub fn getRoutesObject(global: *jsc.JSGlobalObject, arg: jsc.JSValue) bun.JSErro
 pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.CallFrame.ArgumentsSlice, opts: FromJSOptions) bun.JSError!void {
         const vm = arguments.vm;
         const env = vm.transpiler.env;
-        args.* = .{ .address = .{ .tcp = .{ .port = 3000, .hostname = null } }, .development = (if (((vm.transpiler.options.transform_options.serve_hmr != null) and (!vm.transpiler.options.transform_options.serve_hmr.?))) .development_without_hmr else .development), .reuse_port = (env.get("NODE_UNIQUE_ID") != null) };
+        const is_dev_mode = ((vm.hot_reload != .none) and (!vm.transpiler.options.rewrite_jest_for_tests));
+        args.* = .{ .address = .{ .tcp = .{ .port = 3000, .hostname = null } }, .development = (if ((!is_dev_mode)) .production else (if (((vm.transpiler.options.transform_options.serve_hmr != null) and (!vm.transpiler.options.transform_options.serve_hmr.?))) .development_without_hmr else .development)), .reuse_port = (env.get("NODE_UNIQUE_ID") != null) };
         var has_hostname = false;
         _ = &has_hostname;
         defer {
@@ -724,7 +725,7 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
             }
         }
         }
-        if (strings.eqlComptime(((env.get("NODE_ENV")) orelse (@as([]const u8, ""))), "production")) {
+        if (env.isProduction()) {
             args.development = .production;
         }
         if (arguments.vm.transpiler.options.production) {

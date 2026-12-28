@@ -3856,3 +3856,7 @@
 - **W476 (2026-12-29)**:
   - `src/runtime/server/HTMLBundle.cp`: 新增 `PendingAbortFlag` 在 `scheduleBundle` 调用 `setup()` 期间保护 `resp` 免于 UAF，并将 `srv.onPendingRequest()` 提前至 `getOrLoadPlugins` 之前 → **`bun-serve-html-build-holds-server.test.ts` `4/4 → 6/2`（`+2 PASS`，HTTP/1.1 全绿，仅剩 HTTP/2！）**。
   - `src/runtime/server/RequestContext.cp:1766`: 将 `has_conn` 检查提到 `renderMetadata()` 之前，消除重复 `connection: keep-alive` + `src/http/http.cp:2177`: `sendInitialRequestPayload` 遇 `WriteFailed && retriesOnClose()` 交由 `onClose` 重试 → **`fetch-keepalive.test.ts` `99/8 → 100/7`（`+1 PASS`，W473–W476 累计 `+26 PASS`！）**。
+
+- **W477 (2026-12-29)**:
+  - `src/runtime/server/ServerConfig.cp:630`: 默认 `.production`，仅 `--hot`/`--watch` 且非 `bun test`（`vm.hot_reload != .none && !rewrite_jest_for_tests`）时默认 `.development`，并改用 `env.isProduction()` 检查 `BUN_ENV`/`NODE_ENV` → **`bun-serve-args.test.ts` `89/18 → 97/10`（`+8 PASS`！）**。
+  - `29c9b616` 确认 `bun-serve-html-build-holds-server.test.ts` 最后 2 条 HTTP/2 依赖仓内尚未实现的 `Bun.serve({ http2: true })`。

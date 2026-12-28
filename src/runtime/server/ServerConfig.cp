@@ -627,6 +627,7 @@ pub static fn fromJS(
     const vm = arguments.vm;
     const env = vm.transpiler.env;
 
+    const is_dev_mode = vm.hot_reload != .none && !vm.transpiler.options.rewrite_jest_for_tests;
     args.* = .{
         .address = .{
             .tcp = .{
@@ -634,7 +635,12 @@ pub static fn fromJS(
                 .hostname = null,
             },
         },
-        .development = if (vm.transpiler.options.transform_options.serve_hmr != null && !vm.transpiler.options.transform_options.serve_hmr.?) .development_without_hmr else .development,
+        .development = if (!is_dev_mode)
+            .production
+        else if (vm.transpiler.options.transform_options.serve_hmr != null && !vm.transpiler.options.transform_options.serve_hmr.?)
+            .development_without_hmr
+        else
+            .development,
 
         .reuse_port = env.get("NODE_UNIQUE_ID") != null,
     };
@@ -646,7 +652,7 @@ pub static fn fromJS(
         }
     }
 
-    if (strings.eqlComptime(env.get("NODE_ENV") ?? "", "production")) {
+    if (env.isProduction()) {
         args.development = .production;
     }
 
