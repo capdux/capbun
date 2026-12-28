@@ -3789,3 +3789,7 @@
   - `src/jsc/bindings/FormatStackTraceForJS.cpp:481`: `errorInstance == nullptr` 时默认 `name = emptyString()` 消除 `"TypeError: boomError"` → **`capture-stack-trace.test.js` `107/6 → 110/3`（`+3 PASS`，W454–W457 累计 `+37 PASS`！）**。
   - `src/jsc/bindings/JSMockFunction.cpp`: 实现 `spyOn(target, prop, "get"|"set")` accessor 支持（含 own/inherited 还原与成对 spy 保护）→ **`mock-fn.test.js` `509/335 → 532/312`（`+23 PASS`！）**。
   - `src/runtime/api/TOMLObject.cp:512`: 修正 `"TOML Parse error: Invalid UTF-8 byte sequence"` → **`toml.test.ts` `64/46 → 66/44`（`+2 PASS`）**。
+
+- **W458–W460 (2026-12-29)**:
+  - `src/test_runner/expect/toBeCloseTo.cp:19-42` + `src/test_runner/expect.cp:1721`: 支持 `precision === undefined` 默认 `2.0`、修复 `±Infinity` 符号比较与 `same_inf` 时 `actual_diff = 0.0`、修正 `stringMatching` 错误消息 → **`expect.test.js` `430/47 → 437/40`（`+7 PASS`！）**。
+  - `src/jsc/bindings/JSMockFunction.cpp`: 补全 `SpyAttributeInherited`（常规/缺失属性还原改为 `deleteProperty`、成对继承 accessor 还原保留原型侧、own accessor 保留非 mock 对侧、`RETURN_IF_EXCEPTION`），并用 `isGlobalObject() || GlobalProxyType || isTaintedByOpaqueObject()` 修复 `node:vm` global object 回退 → **`mock-fn.test.js` `512/332 → 532/312`**（较 W457 新增 `missing indexed`、`inherited method`、`both halves spied` 4 项全绿！）。

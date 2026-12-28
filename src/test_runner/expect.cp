@@ -1718,7 +1718,7 @@ pub struct ExpectStringMatching {
         const args = callFrame.arguments();
 
         if (args.len == 0 || (!args[0].isString() && !args[0].isRegExp())) {
-            return globalThis.throwPretty("<d>expect.<r>stringContaining<d>(<r>string<d>)<r>\n\nExpected a string or regular expression\n", .{});
+            return globalThis.throwPretty("<d>expect.<r>stringMatching<d>(<r>string<d>)<r>\n\nExpected a string or regular expression\n", .{});
         }
 
         const test_value = args[0];

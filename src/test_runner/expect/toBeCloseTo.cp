@@ -19,11 +19,13 @@ pub fn toBeCloseTo(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Cal
     let precision: f64 = 2.0;
     if (arguments.len > 1) {
         const precision_ = arguments[1];
-        if (!precision_.isNumber()) {
-            return globalThis.throwInvalidArgumentType("toBeCloseTo", "precision", "number");
-        }
+        if (!precision_.isUndefined()) {
+            if (!precision_.isNumber()) {
+                return globalThis.throwInvalidArgumentType("toBeCloseTo", "precision", "number");
+            }
 
-        precision = precision_.asNumber();
+            precision = precision_.asNumber();
+        }
     }
 
     const received_: JSValue = client.getValue(globalThis, thisValue, "toBeCloseTo", "<green>expected<r>, precision")?;
@@ -34,21 +36,10 @@ pub fn toBeCloseTo(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Cal
     let expected = expected_.asNumber();
     let received = received_.asNumber();
 
-    if (std.math.isNegativeInf(expected)) {
-        expected = -expected;
-    }
-
-    if (std.math.isNegativeInf(received)) {
-        received = -received;
-    }
-
-    if (std.math.isPositiveInf(expected) && std.math.isPositiveInf(received)) {
-        return JSValue.js_undefined;
-    }
-
     const expected_diff = bun.pow(10, -precision) / 2;
-    const actual_diff = @abs(received - expected);
-    let pass = actual_diff < expected_diff;
+    const same_inf = std.math.isInf(expected) && std.math.isInf(received) && expected == received;
+    const actual_diff: f64 = if (same_inf) 0.0 else @abs(received - expected);
+    let pass = same_inf || actual_diff < expected_diff;
 
     const not = client.flags.not;
     if (not) pass = !pass;
