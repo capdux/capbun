@@ -1,6 +1,11 @@
 import std from "std";
 import diff_format_mod from "./diff_format.zig";
 const DiffFormatter = diff_format_mod.DiffFormatter;
+import pretty_format_mod from "./pretty_format.zig";
+const JestPrettyFormat = pretty_format_mod.JestPrettyFormat;
+import print_diff_mod from "./diff/printDiff.zig";
+const DiffConfig = print_diff_mod.DiffConfig;
+const printDiffMain = print_diff_mod.printDiffMain;
 import toBeMod from "./expect/toBe.zig";
 import toBeArrayMod from "./expect/toBeArray.zig";
 import toBeArrayOfSizeMod from "./expect/toBeArrayOfSize.zig";
@@ -2416,6 +2421,150 @@ pub struct ExpectMatcherUtils {
             const fmt = signature ++ "\n\n{f}\n";
             return JSValue.printStringPretty(globalThis, 2048, fmt, .{ matcher_name.val, diff_formatter })?;
         }
+    }
+
+    static fn getType(value: JSValue): []const u8 {
+        if (value.isUndefined()) return "undefined";
+        if (value.isNull()) return "null";
+        if (value.isArray()) return "array";
+        if (value.isBoolean()) return "boolean";
+        if (value.isCallable()) return "function";
+        if (value.isNumber()) return "number";
+        if (value.isString()) return "string";
+        if (value.isBigInt()) return "bigint";
+        if (value.isSymbol()) return "symbol";
+        if (value.isRegExp()) return "regexp";
+        if (value.isDate()) return "date";
+        if (value.isCell()) {
+            const js_type = value.jsType();
+            if (js_type.isMap()) return "map";
+            if (js_type.isSet()) return "set";
+        }
+        return "object";
+    }
+
+    static fn formatForDiff(
+        globalThis: *JSGlobalObject,
+        value: JSValue,
+        writer: *std.Io.Writer,
+    ): bun.JSError!void {
+        if (value.isString()) {
+            const bun_str = DerefGuard<bun.String>{ val: value.toBunString(globalThis)? };
+            const utf8 = DeinitGuard<ZigString.Slice>{ val: bun_str.val.toUTF8(globalThis.allocator()) };
+            writer.writeAll(utf8.val.slice()) catch return error.OutOfMemory;
+            return;
+        }
+        const fmt_options = JestPrettyFormat.FormatOptions{
+            enable_colors: false,
+            add_newline: false,
+            flush: false,
+            quote_strings: true,
+        };
+        JestPrettyFormat.format(
+            .Debug,
+            globalThis,
+            unsafe { @as([*]const JSValue, &value) },
+            1,
+            writer,
+            fmt_options,
+        )?;
+    }
+
+    fn diff(_: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        * = _;
+        const arguments = callframe.arguments_old(3).slice();
+        const expected = if (arguments.len > 0) arguments[0] else .js_undefined;
+        const received = if (arguments.len > 1) arguments[1] else .js_undefined;
+        const options = if (arguments.len > 2) arguments[2] else .js_undefined;
+
+        const expected_type = getType(expected);
+        const received_type = getType(received);
+
+        if (!std.mem.eql(u8, expected_type, received_type)) {
+            return JSValue.printStringPretty(
+                globalThis,
+                256,
+                "  Comparing two different types of values. Expected {s} but received {s}.",
+                .{ expected_type, received_type },
+            );
+        }
+
+        if (std.mem.eql(u8, expected_type, "number") ||
+            std.mem.eql(u8, expected_type, "bigint") ||
+            std.mem.eql(u8, expected_type, "boolean") ||
+            Expect.isAsymmetricMatcher(expected) ||
+            Expect.isAsymmetricMatcher(received))
+        {
+            return .null;
+        }
+
+        const allocator = globalThis.allocator();
+        let diff_config = DiffConfig.default(Output.isAIAgent(), Output.enable_ansi_colors_stderr);
+        if (options.isObject()) {
+            if (expand_val := options.get(globalThis, "expand")?) {
+                if (!expand_val.isUndefined() && !expand_val.toBoolean()) {
+                    diff_config.min_bytes_before_chunking = 0;
+                }
+            }
+            if (ctx_val := options.get(globalThis, "contextLines")?) {
+                if (ctx_val.isNumber()) {
+                    const n = ctx_val.toInt64();
+                    if (n >= 0) {
+                        diff_config.chunk_context_lines = @intCast(n);
+                    }
+                }
+            }
+        }
+
+        let expected_guard = DeinitGuard<std.Io.Writer.Allocating>{ val: std.Io.Writer.Allocating.init(allocator) };
+        let received_guard = DeinitGuard<std.Io.Writer.Allocating>{ val: std.Io.Writer.Allocating.init(allocator) };
+
+        formatForDiff(globalThis, expected, &expected_guard.val.writer)?;
+        formatForDiff(globalThis, received, &received_guard.val.writer)?;
+
+        let expected_slice = expected_guard.val.written();
+        let received_slice = received_guard.val.written();
+        if (std.mem.startsWith(u8, expected_slice, "\n")) expected_slice = expected_slice[1..];
+        if (std.mem.startsWith(u8, received_slice, "\n")) received_slice = received_slice[1..];
+        if (std.mem.endsWith(u8, expected_slice, "\n")) expected_slice = expected_slice[0 .. expected_slice.len - 1];
+        if (std.mem.endsWith(u8, received_slice, "\n")) received_slice = received_slice[0 .. received_slice.len - 1];
+
+        if (std.mem.eql(u8, expected_slice, received_slice)) {
+            return bun.String.static("Compared values have no visual difference.").toJS(globalThis);
+        }
+
+        let out_guard = DeinitGuard<std.Io.Writer.Allocating>{ val: std.Io.Writer.Allocating.init(allocator) };
+        printDiffMain(allocator, false, received_slice, expected_slice, &out_guard.val.writer, diff_config) catch {
+            return error.OutOfMemory;
+        };
+
+        return bun.String.createUTF8ForJS(globalThis, out_guard.val.written());
+    }
+
+    fn printWithType(_: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        * = _;
+        const arguments = callframe.arguments_old(3).slice();
+        if (arguments.len < 3 || !arguments[2].isCallable()) {
+            return globalThis.throwTypeError("printWithType: the third argument (print) must be a function", .{});
+        }
+        const name_str = DerefGuard<bun.String>{ val: arguments[0].toBunString(globalThis)? };
+        const value = arguments[1];
+        const print_fn = arguments[2];
+
+        const call_args: [1]JSValue = [ value ];
+        const printed_val = print_fn.call(globalThis, .js_undefined, &call_args)?;
+        const printed_str = DerefGuard<bun.String>{ val: printed_val.toBunString(globalThis)? };
+
+        if (value.isUndefinedOrNull()) {
+            return JSValue.printStringPretty(globalThis, 256, "{f} has value: {f}", .{ name_str.val, printed_str.val });
+        }
+        const value_type = getType(value);
+        return JSValue.printStringPretty(
+            globalThis,
+            256,
+            "{f} has type:  {s}\n{f} has value: {f}",
+            .{ name_str.val, value_type, name_str.val, printed_str.val },
+        );
     }
 }
 

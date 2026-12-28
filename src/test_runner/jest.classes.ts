@@ -163,6 +163,14 @@ export default [
         fn: "matcherHint",
         length: 1,
       },
+      diff: {
+        fn: "diff",
+        length: 2,
+      },
+      printWithType: {
+        fn: "printWithType",
+        length: 3,
+      },
     },
   }),
   define({

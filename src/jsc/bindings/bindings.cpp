@@ -102,6 +102,8 @@
 #include "FetchHeaders.h"
 #include "DOMURL.h"
 #include "JSDOMURL.h"
+#include "JSKeyObject.h"
+#include "webcrypto/JSCryptoKey.h"
 
 #include <string_view>
 #include <bun-uws/src/App.h>
@@ -1744,9 +1746,22 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
                         return false;
                     }
 
+                    const auto& setCookies1 = wrapped1.getSetCookieHeaders();
+                    const auto& setCookies2 = wrapped2.getSetCookieHeaders();
+                    if (setCookies1.size() != setCookies2.size()) {
+                        return false;
+                    }
+                    for (size_t i = 0; i < setCookies1.size(); i++) {
+                        if (setCookies1[i] != setCookies2[i]) {
+                            return false;
+                        }
+                    }
+
                     auto iter1 = wrapped1.createIterator();
                     while (const auto& maybePair = iter1.next()) {
                         const auto& key = maybePair->key;
+                        if (equalIgnoringASCIICase(key, "set-cookie"_s))
+                            continue;
                         const auto& value = maybePair->value;
                         const auto& maybeValue = wrapped2.get(key);
                         if (maybeValue.hasException()) {
@@ -1772,7 +1787,71 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
                     }
                 }
             }
+
+            {
+                auto* ck1 = WebCore::JSCryptoKey::toWrapped(vm, c1);
+                auto* ck2 = WebCore::JSCryptoKey::toWrapped(vm, c2);
+                if (ck1 && ck2) {
+                    if (ck1->type() != ck2->type()
+                        || ck1->extractable() != ck2->extractable()
+                        || ck1->usagesBitmap() != ck2->usagesBitmap()
+                        || ck1->algorithmIdentifier() != ck2->algorithmIdentifier()) {
+                        return false;
+                    }
+
+                    const auto& alg1 = ck1->algorithm();
+                    const auto& alg2 = ck2->algorithm();
+                    if (alg1.index() != alg2.index()) {
+                        return false;
+                    }
+                    bool algEqual = std::visit([&](const auto& a1) -> bool {
+                        using T = std::decay_t<decltype(a1)>;
+                        const auto& a2 = std::get<T>(alg2);
+                        if (a1.name != a2.name)
+                            return false;
+                        if constexpr (std::is_same_v<T, WebCore::CryptoAesKeyAlgorithm>) {
+                            return a1.length == a2.length;
+                        } else if constexpr (std::is_same_v<T, WebCore::CryptoEcKeyAlgorithm>) {
+                            return a1.namedCurve == a2.namedCurve;
+                        } else if constexpr (std::is_same_v<T, WebCore::CryptoHmacKeyAlgorithm>) {
+                            return a1.length == a2.length && a1.hash.name == a2.hash.name;
+                        } else if constexpr (std::is_same_v<T, WebCore::CryptoRsaHashedKeyAlgorithm>) {
+                            return a1.modulusLength == a2.modulusLength
+                                && a1.hash.name == a2.hash.name
+                                && a1.publicExponent && a2.publicExponent
+                                && a1.publicExponent->byteLength() == a2.publicExponent->byteLength()
+                                && memcmp(a1.publicExponent->data(), a2.publicExponent->data(), a1.publicExponent->byteLength()) == 0;
+                        } else if constexpr (std::is_same_v<T, WebCore::CryptoRsaKeyAlgorithm>) {
+                            return a1.modulusLength == a2.modulusLength
+                                && a1.publicExponent && a2.publicExponent
+                                && a1.publicExponent->byteLength() == a2.publicExponent->byteLength()
+                                && memcmp(a1.publicExponent->data(), a2.publicExponent->data(), a1.publicExponent->byteLength()) == 0;
+                        }
+                        return true;
+                    }, alg1);
+                    if (!algEqual) {
+                        return false;
+                    }
+
+                    auto k1 = Bun::KeyObject::create(*ck1);
+                    auto k2 = Bun::KeyObject::create(*ck2);
+                    if (k1.hasException() || k2.hasException()) {
+                        return false;
+                    }
+                    auto eq = k1.releaseReturnValue().equals(k2.releaseReturnValue());
+                    if (!eq.has_value() || !eq.value()) {
+                        return false;
+                    }
+
+                    goto compareAsNormalValue;
+                } else if ((ck1 == nullptr) != (ck2 == nullptr)) {
+                    return false;
+                }
+            }
         }
+
+        if (WebCore::JSCryptoKey::toWrapped(vm, c1) || WebCore::JSCryptoKey::toWrapped(vm, c2))
+            return false;
 
         goto compareAsNormalValue;
 
@@ -1815,7 +1894,16 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
         // JSInternalFieldObjectImpl<1> without overriding s_info, so its info() is
         // JSObject::info() and the cast matches every JSObject (reading slot 0 or
         // garbage/null internalValue, triggering UBSan in JSC::sameValue).
-        if (auto* b1 = dynamicDowncast<BigIntObject>(c1)) {
+        if (auto* k1 = dynamicDowncast<Bun::JSKeyObject>(c1)) {
+            auto* k2 = dynamicDowncast<Bun::JSKeyObject>(c2);
+            if (!k2)
+                return false;
+            auto eq = k1->handle().equals(k2->handle());
+            if (!eq.has_value() || !eq.value())
+                return false;
+        } else if (dynamicDowncast<Bun::JSKeyObject>(c2)) {
+            return false;
+        } else if (auto* b1 = dynamicDowncast<BigIntObject>(c1)) {
             auto* b2 = dynamicDowncast<BigIntObject>(c2);
             if (!b2) return false;
             JSValue val1 = b1->internalValue();

@@ -3639,3 +3639,4 @@
 
 - **W505**：`crypto.test.ts` 精确拿下 5/5（`453/14 → 458/9`，98.1% 通过率）。**W481–W505** 完成 25 波连续推进，累计净增 **`+367 PASS`** + **`1` 新 `FULL PASS`**！
 - [W506] `deepEquals` object slow path previously called `getPropertyNames` (including inherited enumerable props) and accepted `o2->getIfPropertyExists` even when the property wasn't own-enumerable on `o2`, and the Error extra-props second loop reused `i` instead of `j`. Fixing all 3 yielded +105 PASS with 0 regressions on `expect.test.js`.
+- [W507] Added `JSFetchHeaders::getSetCookieHeaders()`, `JSCryptoKey`, and `JSKeyObject` handling in `bindings.cpp`, plus `ExpectMatcherUtils.diff` and `printWithType` in `expect.cp`/`jest.classes.ts`. Cleared +58 subtests across 3 suites in one release build (0 regressions on `expect.test.js`).
