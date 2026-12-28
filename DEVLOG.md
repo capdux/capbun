@@ -3491,3 +3491,4 @@
 - **Wave 341**: `packages/bun-uws/src/HttpContext.h` 在全部用户回调后补齐 `isClosedOrUpgraded(s)` 守卫，根治升级为 WebSocket 后继续沿旧 `HttpResponseData` 指针读写导致的 UAF/类型混淆。
 - **Wave 342**: `NodeHTTPResponse.cp` `upgrade()` 前清理 HTTP 回调（`clearAborted`/`clearOnData`/`clearOnWritable`/`clearTimeout`）；`bun-install-security-provider.test.ts` 由 `15/1 TIMEOUT` 更新为 `91/11 FAIL`（`+76 PASS`）。
 - **Wave 343**: `InternalState.cp` 在 `encoding == .deflate && !was_cut_short` 时传入 `read_done = false` 允许未设 `BFINAL` 的 raw deflate 块完成输出；`PostgresSQLConnection.cp` 提升 `tcp_sock = result catch ...` 对齐 `_.zig`。
+- **Wave 344**: `src/runtime/webcore/fetch.cp` `normalizeDataURLMimeType` 将 `seen_names` 改为 `StringHashMapUnmanaged(void)`，消除 100,000 参数下 `~5B` 次线性比较超时。

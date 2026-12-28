@@ -423,9 +423,12 @@ fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const u8):
     }
 
     // 3. Parse and serialize parameters (track seen names to keep first value)
-    let seen_names = std.ArrayListUnmanaged([]u8){};
+    let seen_names = std.StringHashMapUnmanaged(void){};
     defer {
-        for (seen of seen_names.items) unsafe { allocator.free(seen); }
+        let it = seen_names.keyIterator();
+        while (k := it.next()) {
+            unsafe { allocator.free(k.*); }
+        }
         seen_names.deinit(allocator);
     }
 
@@ -512,21 +515,14 @@ fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const u8):
             lower_name[ni] = toAsciiLower(name_slice[ni]);
         }
 
-        let dup = false;
-        for (seen of seen_names.items) {
-            if (bun.strings.eqlLong(seen, lower_name, true)) {
-                dup = true;
-                break;
-            }
-        }
-        if (dup) {
-            unsafe { allocator.free(lower_name); }
-            continue;
-        }
-        seen_names.append(allocator, lower_name) catch {
+        const gop = seen_names.getOrPut(allocator, lower_name) catch {
             unsafe { allocator.free(lower_name); }
             return null;
         };
+        if (gop.found_existing) {
+            unsafe { allocator.free(lower_name); }
+            continue;
+        }
 
         out.append(allocator, ';') catch return null;
         out.appendSlice(allocator, lower_name) catch return null;

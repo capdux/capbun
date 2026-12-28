@@ -685,14 +685,15 @@ pub fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const 
         while ((si < subtype_slice.len)) : (si = (si + 1)) {
             if (out.append(allocator, toAsciiLower(subtype_slice[@as(usize, @intCast(si))]))) |_| {} else |__ce_7| { _ = &__ce_7; return null; }
         }
-        var seen_names = std.ArrayListUnmanaged([]u8){  };
+        var seen_names = std.StringHashMapUnmanaged(void){  };
         _ = &seen_names;
         defer {
         {
-            for (seen_names.items) |seen| {
-                _ = &seen;
+            var it = seen_names.keyIterator();
+            _ = &it;
+            while (it.next()) |k| {
                 {
-                    _ = allocator.free(seen);
+                    _ = allocator.free(k.*);
                 }
             }
             _ = seen_names.deinit(allocator);
@@ -788,8 +789,8 @@ pub fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const 
             if ((!valid_val)) {
                 continue;
             }
-            var lower_name = (blk_catch_12: { break :blk_catch_12 (((blk_u_4: {
-            break :blk_u_4 allocator.alloc(u8, name_slice.len);
+            var lower_name = (blk_catch_12: { break :blk_catch_12 (((blk_u_3: {
+            break :blk_u_3 allocator.alloc(u8, name_slice.len);
 
 })) catch |__ce_12| { _ = &__ce_12; return null; }); });
             _ = &lower_name;
@@ -797,25 +798,16 @@ pub fn normalizeDataURLMimeType(allocator: std.mem.Allocator, raw_mime: []const 
             while ((ni < name_slice.len)) : (ni = (ni + 1)) {
                 lower_name[cp_cast_int(usize, ni)] = toAsciiLower(name_slice[@as(usize, @intCast(ni))]);
             }
-            var dup = false;
-            _ = &dup;
-            for (seen_names.items) |seen| {
-                _ = &seen;
-                if (bun.strings.eqlLong(seen, lower_name, true)) {
-                    dup = true;
-                    break;
-                }
+            const gop = (blk_catch_13: { break :blk_catch_13 ((seen_names.getOrPut(allocator, lower_name)) catch |__ce_13| { _ = &__ce_13; {
+                _ = allocator.free(lower_name);
             }
-            if (dup) {
+            return null; }); });
+            if (gop.found_existing) {
                 {
                     _ = allocator.free(lower_name);
                 }
                 continue;
             }
-            if (seen_names.append(allocator, lower_name)) |_| {} else |__ce_13| { _ = &__ce_13; {
-                _ = allocator.free(lower_name);
-            }
-            return null; }
             if (out.append(allocator, 59)) |_| {} else |__ce_14| { _ = &__ce_14; return null; }
             if (out.appendSlice(allocator, lower_name)) |_| {} else |__ce_15| { _ = &__ce_15; return null; }
             if (out.append(allocator, 61)) |_| {} else |__ce_16| { _ = &__ce_16; return null; }
@@ -1047,29 +1039,29 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         _ = &reject_unauthorized;
         var check_server_identity: JSValue = JSValue.zero;
         _ = &check_server_identity;
-        var _cleanup = FetchCleanupGuard{ .allocator = allocator, .signal = (blk_u_6: {
-        break :blk_u_6 (&signal);
+        var _cleanup = FetchCleanupGuard{ .allocator = allocator, .signal = (blk_u_4: {
+        break :blk_u_4 (&signal);
 
-}), .unix_socket_path = (blk_u_7: {
-        break :blk_u_7 (&unix_socket_path);
+}), .unix_socket_path = (blk_u_5: {
+        break :blk_u_5 (&unix_socket_path);
 
-}), .url_proxy_buffer = (blk_u_8: {
-        break :blk_u_8 (&url_proxy_buffer);
+}), .url_proxy_buffer = (blk_u_6: {
+        break :blk_u_6 (&url_proxy_buffer);
 
-}), .headers = (blk_u_9: {
-        break :blk_u_9 (&headers);
+}), .headers = (blk_u_7: {
+        break :blk_u_7 (&headers);
 
-}), .body = (blk_u_10: {
-        break :blk_u_10 (&body);
+}), .body = (blk_u_8: {
+        break :blk_u_8 (&body);
 
-}), .hostname = (blk_u_11: {
-        break :blk_u_11 (&hostname);
+}), .hostname = (blk_u_9: {
+        break :blk_u_9 (&hostname);
 
-}), .range = (blk_u_12: {
-        break :blk_u_12 (&range);
+}), .range = (blk_u_10: {
+        break :blk_u_10 (&range);
 
-}), .ssl_config = (blk_u_13: {
-        break :blk_u_13 (&ssl_config);
+}), .ssl_config = (blk_u_11: {
+        break :blk_u_11 (&ssl_config);
 
 }) };
         _ = &_cleanup;
@@ -1462,8 +1454,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         if ((ssl_config == null)) {
             if (vm.rareData().tlsDefaultCiphers()) |default_ciphers| {
                 _ = &default_ciphers;
-                ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(ServerConfig.SSLConfig{ .ssl_ciphers = bun.handleOom((blk_u_19: {
-                break :blk_u_19 bun.default_allocator.dupeZ(u8, default_ciphers);
+                ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(ServerConfig.SSLConfig{ .ssl_ciphers = bun.handleOom((blk_u_17: {
+                break :blk_u_17 bun.default_allocator.dupeZ(u8, default_ciphers);
 
 })).ptr, .is_using_default_ciphers = false, .requires_custom_request_ctx = true, .reject_unauthorized = @intFromBool(vm.getTLSRejectUnauthorized()) });
             }
@@ -1495,8 +1487,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                             var parts: [1][]const u8 = [1][]const u8{ raw };
                             _ = &parts;
                             const resolved = bun.path.joinAbsStringBuf(cwd, (&path_buf), (&parts), .auto);
-                            unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_21: {
-                            break :blk_u_21 allocator.dupe(u8, resolved);
+                            unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_19: {
+                            break :blk_u_19 allocator.dupe(u8, resolved);
 
 })));
                         } else {
@@ -1806,8 +1798,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 _ = &hold;
                 const s_unix = hold.unix();
                 if ((s_unix.len > 0)) {
-                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_29: {
-                    break :blk_u_29 allocator.dupe(u8, s_unix);
+                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom((blk_u_27: {
+                    break :blk_u_27 allocator.dupe(u8, s_unix);
 
 })));
                 }
@@ -2174,8 +2166,8 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             break :brk fullpath;
 };
             url_string.val = jsc.URL.fileURLFromString(bun.String.borrowUTF8(temp_file_path));
-            var pathlike = jsc.Node.PathOrFileDescriptor{ .path = .{ .encoded_slice = ZigString.Slice.init(bun.default_allocator, try (blk_u_30: {
-            break :blk_u_30 bun.default_allocator.dupe(u8, temp_file_path);
+            var pathlike = jsc.Node.PathOrFileDescriptor{ .path = .{ .encoded_slice = ZigString.Slice.init(bun.default_allocator, try (blk_u_28: {
+            break :blk_u_28 bun.default_allocator.dupe(u8, temp_file_path);
 
 })) } };
             _ = &pathlike;
@@ -2252,8 +2244,8 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 }
                 const cred = cred_buf.items;
                 const b64_len = bun.base64.encodeLen(cred);
-                var auth_val = bun.handleOom((blk_u_31: {
-                break :blk_u_31 allocator.alloc(u8, ("Basic ".len + b64_len));
+                var auth_val = bun.handleOom((blk_u_29: {
+                break :blk_u_29 allocator.alloc(u8, ("Basic ".len + b64_len));
 
 }));
                 _ = &auth_val;
@@ -2271,8 +2263,8 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
         _ = &http_body;
         if (body.isS3()) {
             _ = prepare_body: {
-            const s3_stream_js = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (blk_u_32: {
-            break :blk_u_32 (&body.AnyBlob.Blob);
+            const s3_stream_js = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (blk_u_30: {
+            break :blk_u_30 (&body.AnyBlob.Blob);
 
 }), s3.MultiPartUploadOptions.DefaultPartSize);
             const s3_stream_opt = try jsc.WebCore.ReadableStream.fromJS(s3_stream_js, globalThis);
@@ -2343,8 +2335,8 @@ const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_41: { br
 },
 .result => |result| {
 _ = body.detach();
-            body = .{ .AnyBlob = .fromOwnedSlice(allocator, (blk_u_33: {
-            break :blk_u_33 @constCast(result.slice());
+            body = .{ .AnyBlob = .fromOwnedSlice(allocator, (blk_u_31: {
+            break :blk_u_31 @constCast(result.slice());
 
 })) };
             http_body = .{ .AnyBlob = body.AnyBlob };
@@ -2400,8 +2392,8 @@ _ = body.detach();
                 const s3_stream = S3StreamWrapper.new(.{ .url = url, .url_proxy_buffer = url_proxy_buffer, .promise = promise, .global = globalThis });
                 const promise_value = promise.value();
                 const proxy_url = (if (proxy) |p| p.href else "");
-                _ = try bun.S3.uploadStream(credentialsWithOptions.credentials.dupe(), url.s3Path(), (body.ReadableStream.get(globalThis)).?, globalThis, credentialsWithOptions.options, credentialsWithOptions.acl, credentialsWithOptions.storage_class, (if (headers) |h| h.getContentType() else null), (if (headers) |h| h.getContentDisposition() else null), (if (headers) |h| h.getContentEncoding() else null), proxy_url, credentialsWithOptions.request_payer, (blk_u_34: {
-                break :blk_u_34 @ptrCast((&S3StreamWrapper.resolve));
+                _ = try bun.S3.uploadStream(credentialsWithOptions.credentials.dupe(), url.s3Path(), (body.ReadableStream.get(globalThis)).?, globalThis, credentialsWithOptions.options, credentialsWithOptions.acl, credentialsWithOptions.storage_class, (if (headers) |h| h.getContentType() else null), (if (headers) |h| h.getContentDisposition() else null), (if (headers) |h| h.getContentEncoding() else null), proxy_url, credentialsWithOptions.request_payer, (blk_u_32: {
+                break :blk_u_32 @ptrCast((&S3StreamWrapper.resolve));
 
 }), s3_stream);
                 url = .{};
@@ -2424,8 +2416,8 @@ _ = body.detach();
                     _ = allocator.free(old_buffer);
                 }
                 }
-                var buffer = bun.handleOom((blk_u_35: {
-                break :blk_u_35 allocator.alloc(u8, (result.url.len + proxy_.href.len));
+                var buffer = bun.handleOom((blk_u_33: {
+                break :blk_u_33 allocator.alloc(u8, (result.url.len + proxy_.href.len));
 
 }));
                 _ = &buffer;
@@ -2567,8 +2559,8 @@ pub fn isValidStreamTransferEncoding(val: []const u8) bool {
 pub fn setHeaders(headers: *OptHeaders, new_headers: []const picohttp.Header, allocator: std.mem.Allocator) void {
         var old = headers.*;
         _ = &old;
-        headers.* = bun.handleOom(Headers.fromPicoHttpHeaders((blk_u_37: {
-        break :blk_u_37 @constCast(new_headers);
+        headers.* = bun.handleOom(Headers.fromPicoHttpHeaders((blk_u_35: {
+        break :blk_u_35 @constCast(new_headers);
 
 }), allocator));
         if (old) |*h| {
