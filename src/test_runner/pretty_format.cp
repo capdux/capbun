@@ -333,7 +333,21 @@ pub struct JestPrettyFormat {
             }
 
             let class_name = ZigString.init(&name_buf);
-            constructor_value.getClassName(fmt.globalThis, &class_name)?;
+            let used_prop_name = false;
+            let prop_name_str: bun.String = .empty;
+            defer prop_name_str.deref();
+            if (name_val := constructor_value.get(fmt.globalThis, "name") catch null) {
+                if (name_val.isString()) {
+                    prop_name_str = name_val.toBunString(fmt.globalThis) catch .empty;
+                    if (!prop_name_str.isEmpty()) {
+                        class_name = prop_name_str.toZigString();
+                        used_prop_name = true;
+                    }
+                }
+            }
+            if (!used_prop_name) {
+                constructor_value.getClassName(fmt.globalThis, &class_name)?;
+            }
             fmt.addForNewLine(class_name.len);
             writer.print(comptime Output.prettyFmt("<cyan>{f}<r>", enable_ansi_colors), { class_name});
             fmt.addForNewLine(1);

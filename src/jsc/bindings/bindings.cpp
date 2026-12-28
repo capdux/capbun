@@ -4143,7 +4143,10 @@ JSC::JSPromise* JSC__JSPromise__adoptThenable(JSC::JSGlobalObject* globalObject,
     if (scope.exception()) {
         JSValue ex = scope.exception()->value();
         (void)scope.tryClearException();
-        p->reject(vm, ex);
+        auto rejCd = JSC::getCallData(rej);
+        MarkedArgumentBuffer rejArgs;
+        rejArgs.append(ex);
+        JSC::call(globalObject, rej, rejCd, JSC::jsUndefined(), rejArgs);
     }
     return p;
 }

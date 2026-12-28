@@ -4830,3 +4830,9 @@
 - `src/bundler/bundle_v2.cp` / `.zig`：`genericPathWithPrettyInitialized` 中 `.loose` 改为 `if (bun.Environment.isWindows) .loose else .posix`，修复 POSIX 反斜杠 `cwd` 模块 ID 不一致。
 - `src/cli/bunfig.cp` / `.zig`：新增 `[serve.static] cssTarget` 解析与校验（`addErrorFormat` + `?` 抛出，返回 exitCode 1）。
 - `src/runtime/server/HTMLBundle.cp` / `.zig` & `src/bundler/transpiler.cp` / `.zig`：设置 `force_node_env`、补齐 `NODE_ENV`/`BUN_ENV`（使用 `config.define.get(...) == null`）、转发 `serve_css_target` 并守卫 `.unspecified`。
+
+### W483 (`expect.test.js` +4)
+- `src/jsc/bindings/bindings.cpp`：`JSC__JSPromise__adoptThenable` 异常路径改调 `rej` 以尊重 `alreadyResolved`。
+- `src/test_runner/expect.cp` / `.zig`：`getValueAsToThrow` 移除调用前 `handleRejectedPromises()`，并用 `!did_throw` 守卫 promise unwrap。
+- `src/test_runner/pretty_format.cp` / `.zig`：`Any<...>` 优先读取 `constructor.name`，再回退 `getClassName`。
+- `src/test_runner/expect/toBe.cp` / `.zig` & `toBeGreaterThan.cp` / `.zig`：`toBe()` 缺省参数视作 `undefined`；`toBeGreaterThan()` 先 `getValue` 再校验参数个数。

@@ -3596,3 +3596,5 @@
   1. `ImportSuffix` 在 `src/bundler/options.cp` 早已实现但无调用点；先行接入 `.raw`/`.url` 避免未实现 wrapper 前把 `.worker`/`.inline`/`.init` 切到 `.js`，一次净增 `+23 PASS`。
   2. `bunfig.cp` 的 `addError` / `addErrorFormat` 返回 `error.@"Invalid Bunfig"`，必须用 `?` 而非 `catch {}` 才能让 bunfig 校验失败退出码为 `1`。
   3. `bundle_v2.cp:173` 的 `relativePlatformBuf(..., .loose, false)` 是全仓唯一在 POSIX 拆分反斜杠的调用点，改为按平台切换 `.loose` / `.posix` 后立即修复 `../web/index.html` 与 `../../web/index.html` 不一致。
+
+- **W483**：一次性合入 `expect.test.js` 5 处精准修复，`460/17 → 464/13`（`+4 PASS`）。已并入 **W484** 构建队列（`defines.cp` Step 3/4 交换 + CSS linker `dev_server` 目标修正 + `bake.cp` `force_node_env`）。

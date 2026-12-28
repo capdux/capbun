@@ -956,7 +956,6 @@ pub fn getValueAsToThrow(self: *Expect, globalThis: *JSGlobalObject, value: JSVa
             }
             var return_value: JSValue = .zero;
             _ = &return_value;
-            _ = vm.global.handleRejectedPromises();
             var scope = vm.unhandledRejectionScope();
             _ = &scope;
             const prev_unhandled_pending_rejection_to_capture = vm.unhandled_pending_rejection_to_capture;
@@ -973,15 +972,16 @@ pub fn getValueAsToThrow(self: *Expect, globalThis: *JSGlobalObject, value: JSVa
             if ((return_value == .zero)) {
                 return_value = return_value_from_function;
             }
-            if (return_value.asAnyPromise()) |p| {
-                _ = &p;
-                var promise = p;
-                _ = &promise;
-                _ = promise.setHandled(globalThis.vm());
-                _ = try Expect.callThenIfPending(globalThis, return_value, promise);
-                _ = vm.waitForPromise(promise);
-                _ = scope.apply(vm);
-                switch (promise.unwrap(globalThis.vm(), .mark_handled)) {
+            if ((!did_throw)) {
+                if (return_value.asAnyPromise()) |p| {
+                    _ = &p;
+                    var promise = p;
+                    _ = &promise;
+                    _ = promise.setHandled(globalThis.vm());
+                    _ = try Expect.callThenIfPending(globalThis, return_value, promise);
+                    _ = vm.waitForPromise(promise);
+                    _ = scope.apply(vm);
+                    switch (promise.unwrap(globalThis.vm(), .mark_handled)) {
 .fulfilled => {
 return .{ null, return_value_from_function };
 },
@@ -992,6 +992,7 @@ return .{ ((rejected.toError()) orelse (rejected)), return_value_from_function }
 _ = unreachable;
 },
 }
+                }
             }
             if ((return_value != return_value_from_function)) {
                 if (return_value_from_function.asAnyPromise()) |existing| {

@@ -9,12 +9,8 @@ pub fn toBe(
     const arguments_ = callframe.arguments_old(2);
     const arguments = arguments_.slice();
 
-    if (arguments.len < 1) {
-        return globalThis.throwInvalidArguments("toBe() takes 1 argument", .{});
-    }
-
     client.incrementExpectCallCounter();
-    const right = arguments[0];
+    const right: JSValue = if (arguments.len >= 1) arguments[0] else JSValue.js_undefined;
     right.ensureStillAlive();
     const left = client.getValue(globalThis, thisValue, "toBe", "<green>expected<r>")?;
 

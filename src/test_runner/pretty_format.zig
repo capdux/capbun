@@ -533,7 +533,26 @@ pub fn printAsymmetricMatcher(fmt: anytype, comptime Format: anytype, writer: an
                     }
                     var class_name = ZigString.init((&name_buf));
                     _ = &class_name;
-                    _ = try constructor_value.getClassName(fmt.globalThis, (&class_name));
+                    var used_prop_name = false;
+                    _ = &used_prop_name;
+                    var prop_name_str: bun.String = .empty;
+                    _ = &prop_name_str;
+                    defer {
+                    _ = prop_name_str.deref();
+                    }
+                    if (((constructor_value.get(fmt.globalThis, "name")) catch null)) |name_val| {
+                        _ = &name_val;
+                        if (name_val.isString()) {
+                            prop_name_str = (blk_catch_16: { break :blk_catch_16 ((name_val.toBunString(fmt.globalThis)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 .empty; }); });
+                            if ((!prop_name_str.isEmpty())) {
+                                class_name = prop_name_str.toZigString();
+                                used_prop_name = true;
+                            }
+                        }
+                    }
+                    if ((!used_prop_name)) {
+                        _ = try constructor_value.getClassName(fmt.globalThis, (&class_name));
+                    }
                     _ = fmt.addForNewLine(class_name.len);
                     _ = writer.print((comptime Output.prettyFmt("<cyan>{f}<r>", enable_ansi_colors)), .{ .class_name = class_name });
                     _ = fmt.addForNewLine(1);
@@ -720,7 +739,7 @@ pub fn resetLine(self: *PrettyFormatter) void {
     }
 
 pub fn addForNewLine(self: *PrettyFormatter, len: usize) void {
-            self.estimated_line_length = (blk_catch_16: { break :blk_catch_16 ((std.math.add(usize, self.estimated_line_length, len)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 std.math.maxInt(usize); }); });
+            self.estimated_line_length = (blk_catch_18: { break :blk_catch_18 ((std.math.add(usize, self.estimated_line_length, len)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 std.math.maxInt(usize); }); });
     }
 
 pub fn WrappedWriter(comptime Writer: type) type {
@@ -809,19 +828,19 @@ else => continue,
                 self.remaining_values = self.remaining_values[1..];
                 switch (token) {
 Tag.String => {
-if (self.printAs(Tag.String, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_17| { _ = &__ce_17; return; }
+if (self.printAs(Tag.String, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_19| { _ = &__ce_19; return; }
 },
 Tag.Double => {
-if (self.printAs(Tag.Double, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_18| { _ = &__ce_18; return; }
+if (self.printAs(Tag.Double, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_20| { _ = &__ce_20; return; }
 },
 Tag.Object => {
-if (self.printAs(Tag.Object, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_19| { _ = &__ce_19; return; }
+if (self.printAs(Tag.Object, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_21| { _ = &__ce_21; return; }
 },
 Tag.Integer => {
-if (self.printAs(Tag.Integer, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_20| { _ = &__ce_20; return; }
+if (self.printAs(Tag.Integer, Writer, writer_, next_value, next_value.jsType(), enable_ansi_colors)) |_| {} else |__ce_22| { _ = &__ce_22; return; }
 },
 Tag.Undefined => {
-if (self.format((blk_catch_21: { break :blk_catch_21 ((Tag.get(next_value, globalThis)) catch |__ce_21| { _ = &__ce_21; return; }); }), Writer, writer_, next_value, globalThis, enable_ansi_colors)) |_| {} else |__ce_22| { _ = &__ce_22; return; }
+if (self.format((blk_catch_23: { break :blk_catch_23 ((Tag.get(next_value, globalThis)) catch |__ce_23| { _ = &__ce_23; return; }); }), Writer, writer_, next_value, globalThis, enable_ansi_colors)) |_| {} else |__ce_24| { _ = &__ce_24; return; }
 },
 else => {
 _ = unreachable;
@@ -1149,7 +1168,7 @@ var str = ZigString.init("");
                         _ = &c;
                         var utf8_buf: [4]u8 = undefined;
                         _ = &utf8_buf;
-                        const utf8_len = (blk_catch_25: { break :blk_catch_25 ((std.unicode.utf8Encode((if (comptime @typeInfo(@TypeOf(c)) == .@"enum") cp_cast_int(u21, @intFromEnum(c)) else if (comptime @typeInfo(@TypeOf(c)) == .pointer and @typeInfo(@TypeOf(c)).pointer.size != .slice) cp_cast_int(u21, @intFromPtr(c)) else cp_cast_int(u21, c)), (&utf8_buf))) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 0; }); });
+                        const utf8_len = (blk_catch_27: { break :blk_catch_27 ((std.unicode.utf8Encode((if (comptime @typeInfo(@TypeOf(c)) == .@"enum") cp_cast_int(u21, @intFromEnum(c)) else if (comptime @typeInfo(@TypeOf(c)) == .pointer and @typeInfo(@TypeOf(c)).pointer.size != .slice) cp_cast_int(u21, @intFromPtr(c)) else cp_cast_int(u21, c)), (&utf8_buf))) catch |__ce_27| { _ = &__ce_27; break :blk_catch_27 0; }); });
                         _ = writer.print("\"{d}\": \"{s}\",\n", .{ idx, utf8_buf[0..utf8_len] });
                         if ((idx != (length - 1))) {
                             _ = (self.writeIndent(Writer, writer_)) catch unreachable;
@@ -1228,7 +1247,7 @@ _ = unreachable;
                     _ = writer.writeAll(str.slice());
                 } else {
                     if ((str.len > 0)) {
-                        const buf = (blk_catch_28: { break :blk_catch_28 ((strings.allocateLatin1IntoUTF8(bun.default_allocator, str.slice())) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 ""; }); });
+                        const buf = (blk_catch_30: { break :blk_catch_30 ((strings.allocateLatin1IntoUTF8(bun.default_allocator, str.slice())) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 ""; }); });
                         if ((buf.len > 0)) {
                             var buf_guard = FreeGuard(u8){ .allocator = bun.default_allocator, .slice = buf };
                             _ = &buf_guard;
@@ -1425,7 +1444,7 @@ const len: u32 = @truncate(try value.getLength(self.globalThis));
             }
             _ = self.resetLine();
             _ = writer.writeAll("\n");
-            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_34| { _ = &__ce_34;  }
+            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_36| { _ = &__ce_36;  }
             _ = writer.writeAll("]");
             if ((self.indent == 0)) {
                 _ = writer.writeAll("\n");
@@ -1501,15 +1520,15 @@ if (value.@"as"(jsc.WebCore.Response)) |response| {
                                     } else {
                                         if (value.@"as"(bun.api.BuildMessage)) |build_log| {
                                             _ = &build_log;
-                                            if (build_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_39| { _ = &__ce_39;  }
+                                            if (build_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_41| { _ = &__ce_41;  }
                                             return;
                                         } else {
                                             if (value.@"as"(bun.api.ResolveMessage)) |resolve_log| {
                                                 _ = &resolve_log;
-                                                if (resolve_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_40| { _ = &__ce_40;  }
+                                                if (resolve_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_42| { _ = &__ce_42;  }
                                                 return;
                                             } else {
-                                                if ((blk_catch_41: { break :blk_catch_41 ((JestPrettyFormat.printAsymmetricMatcher(self, Format, (&writer), writer_, formatter_name_buf, value, enable_ansi_colors)) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 @as(bool, false); }); })) {
+                                                if ((blk_catch_43: { break :blk_catch_43 ((JestPrettyFormat.printAsymmetricMatcher(self, Format, (&writer), writer_, formatter_name_buf, value, enable_ansi_colors)) catch |__ce_43| { _ = &__ce_43; break :blk_catch_43 @as(bool, false); }); })) {
                                                     return;
                                                 } else {
                                                     if ((jsType != .DOMWrapper)) {
@@ -1533,7 +1552,7 @@ if (value.@"as"(jsc.WebCore.Response)) |response| {
 .Promise => {
 if (self.goodTimeForANewLine()) {
                 _ = writer.writeAll("\n");
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_42| { _ = &__ce_42;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_44| { _ = &__ce_44;  }
             }
             _ = writer.writeAll("Promise {}");
 },
@@ -1582,7 +1601,7 @@ const length_value = ((try value.get(self.globalThis, "size")) orelse (jsc.JSVal
                 _ = &iter;
                 _ = try value.forEach(self.globalThis, (&iter), @TypeOf(iter).forEach);
             }
-            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_43| { _ = &__ce_43;  }
+            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_45| { _ = &__ce_45;  }
             _ = writer.writeAll("}");
             _ = writer.writeAll("\n");
 },
@@ -1594,7 +1613,7 @@ const length_value = ((try value.get(self.globalThis, "size")) orelse (jsc.JSVal
             defer {
             self.quote_strings = prev_quote_strings;
             }
-            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_44| { _ = &__ce_44;  }
+            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_46| { _ = &__ce_46;  }
             const set_name = (if ((value.jsType() == .WeakSet)) "WeakSet" else "Set");
             if ((length == 0)) {
                 return writer.print("{s} {{}}", .{ set_name });
@@ -1614,7 +1633,7 @@ const length_value = ((try value.get(self.globalThis, "size")) orelse (jsc.JSVal
                 _ = &iter;
                 _ = try value.forEach(self.globalThis, (&iter), @TypeOf(iter).forEach);
             }
-            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_45| { _ = &__ce_45;  }
+            if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_47| { _ = &__ce_47;  }
             _ = writer.writeAll("}");
             _ = writer.writeAll("\n");
 },
@@ -1628,7 +1647,7 @@ var str = DerefGuard(bun.String){ .val = bun.String.empty };
             if ((jsType == .JSDate)) {
                 var iso_string_buf: [36]u8 = undefined;
                 _ = &iso_string_buf;
-                var out_buf: []const u8 = (blk_catch_46: { break :blk_catch_46 ((std.fmt.bufPrint((&iso_string_buf), "{f}", .{ str.val })) catch |__ce_46| { _ = &__ce_46; break :blk_catch_46 ""; }); });
+                var out_buf: []const u8 = (blk_catch_48: { break :blk_catch_48 ((std.fmt.bufPrint((&iso_string_buf), "{f}", .{ str.val })) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 ""; }); });
                 _ = &out_buf;
                 if ((out_buf.len > 2)) {
                     out_buf = out_buf[1..(out_buf.len - 1)];
@@ -1982,7 +2001,7 @@ const prev_quote_strings = self.quote_strings;
                         self.indent = (self.indent - 1);
                     }
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_62| { _ = &__ce_62;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_64| { _ = &__ce_64;  }
                     _ = writer.writeAll("}");
                     self.estimated_line_length = (self.estimated_line_length + 1);
                 } else {
@@ -2010,13 +2029,13 @@ const arrayBuffer = (value.asArrayBuffer(self.globalThis)).?;
                     }
                     _ = writer.writeAll("{\n");
                     self.indent = (self.indent + 1);
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_63| { _ = &__ce_63;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_65| { _ = &__ce_65;  }
                     _ = writer.writeAll("\"data\": [");
                     self.indent = (self.indent + 1);
                     for (cp_iter_slice(slice)) |el| {
                         _ = &el;
                         _ = writer.writeAll("\n");
-                        if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_64| { _ = &__ce_64;  }
+                        if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_66| { _ = &__ce_66;  }
                         _ = writer.print("{d},", .{ .el = el });
                     }
                     if ((self.indent > 0)) {
@@ -2024,17 +2043,17 @@ const arrayBuffer = (value.asArrayBuffer(self.globalThis)).?;
                     }
                     if ((slice.len > 0)) {
                         _ = writer.writeAll("\n");
-                        if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_65| { _ = &__ce_65;  }
+                        if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_67| { _ = &__ce_67;  }
                         _ = writer.writeAll("],\n");
                     } else {
                         _ = writer.writeAll("],\n");
                     }
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_66| { _ = &__ce_66;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_68| { _ = &__ce_68;  }
                     _ = writer.writeAll("\"type\": \"Buffer\",\n");
                     if ((self.indent > 0)) {
                         self.indent = (self.indent - 1);
                     }
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_67| { _ = &__ce_67;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_69| { _ = &__ce_69;  }
                     _ = writer.writeAll("}");
                     if ((self.indent == 0)) {
                         _ = writer.writeAll("\n");
@@ -2064,7 +2083,7 @@ const slice_with_type: []align(std.@"meta".alignment([]i8)) i8 = (blk_u_8: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_68| { _ = &__ce_68;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_70| { _ = &__ce_70;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2084,7 +2103,7 @@ const slice_with_type: []align(std.@"meta".alignment([]i16)) i16 = (blk_u_10: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_69| { _ = &__ce_69;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_71| { _ = &__ce_71;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2104,7 +2123,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u16)) u16 = (blk_u_12: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_70| { _ = &__ce_70;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_72| { _ = &__ce_72;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2124,7 +2143,7 @@ const slice_with_type: []align(std.@"meta".alignment([]i32)) i32 = (blk_u_14: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_71| { _ = &__ce_71;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_73| { _ = &__ce_73;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2144,7 +2163,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u32)) u32 = (blk_u_16: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_72| { _ = &__ce_72;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_74| { _ = &__ce_74;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2164,7 +2183,7 @@ const slice_with_type: []align(std.@"meta".alignment([]f16)) f16 = (blk_u_18: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_73| { _ = &__ce_73;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_75| { _ = &__ce_75;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2184,7 +2203,7 @@ const slice_with_type: []align(std.@"meta".alignment([]f32)) f32 = (blk_u_20: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_74| { _ = &__ce_74;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_76| { _ = &__ce_76;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2204,7 +2223,7 @@ const slice_with_type: []align(std.@"meta".alignment([]f64)) f64 = (blk_u_22: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_75| { _ = &__ce_75;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_77| { _ = &__ce_77;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2224,7 +2243,7 @@ const slice_with_type: []align(std.@"meta".alignment([]i64)) i64 = (blk_u_24: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_76| { _ = &__ce_76;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_78| { _ = &__ce_78;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2244,7 +2263,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u64)) u64 = (blk_u_26: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_77| { _ = &__ce_77;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_79| { _ = &__ce_79;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2264,7 +2283,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u8)) u8 = (blk_u_28: {
                 for (cp_iter_slice(slice_with_type)) |el| {
                     _ = &el;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_78| { _ = &__ce_78;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_80| { _ = &__ce_80;  }
                     _ = writer.print("{d},", .{ .el = el });
                 }
 },
@@ -2272,7 +2291,7 @@ const slice_with_type: []align(std.@"meta".alignment([]u8)) u8 = (blk_u_28: {
             }
             if ((slice.len > 0)) {
                 _ = writer.writeAll("\n");
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_79| { _ = &__ce_79;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_81| { _ = &__ce_81;  }
                 _ = writer.writeAll("]");
                 if ((self.indent == 0)) {
                     _ = writer.writeAll("\n");

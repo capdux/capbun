@@ -5,16 +5,16 @@ pub fn toBeGreaterThan(client: *Expect, globalThis: *JSGlobalObject, callFrame: 
     const _arguments = callFrame.arguments_old(1);
     const arguments: []const JSValue = _arguments.ptr[0.._arguments.len];
 
+    client.incrementExpectCallCounter();
+
+    const value: JSValue = client.getValue(globalThis, thisValue, "toBeGreaterThan", "<green>expected<r>")?;
+
     if (arguments.len < 1) {
         return globalThis.throwInvalidArguments("toBeGreaterThan() requires 1 argument", {});
     }
 
-    client.incrementExpectCallCounter();
-
     const other_value = arguments[0];
     other_value.ensureStillAlive();
-
-    const value: JSValue = client.getValue(globalThis, thisValue, "toBeGreaterThan", "<green>expected<r>")?;
 
     if ((!value.isNumber() && !value.isBigInt()) || (!other_value.isNumber() && !other_value.isBigInt())) {
         return globalThis.throw("Expected and actual values must be numbers or bigints", {});

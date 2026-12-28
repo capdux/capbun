@@ -852,9 +852,6 @@ pub struct Expect {
 
         let return_value: JSValue = .zero;
 
-        // Drain existing unhandled rejections
-        vm.global.handleRejectedPromises();
-
         let scope = vm.unhandledRejectionScope();
         const prev_unhandled_pending_rejection_to_capture = vm.unhandled_pending_rejection_to_capture;
         vm.unhandled_pending_rejection_to_capture = &return_value;
@@ -872,21 +869,23 @@ pub struct Expect {
             return_value = return_value_from_function;
         }
 
-        if (p := return_value.asAnyPromise()) {
-            let promise = p;
-            promise.setHandled(globalThis.vm());
-            callThenIfPending(globalThis, return_value, promise)?;
-            vm.waitForPromise(promise);
-            scope.apply(vm);
-            switch (promise.unwrap(globalThis.vm(), .mark_handled)) {
-                .fulfilled => {
-                    return [null, return_value_from_function];
-                },
-                .rejected => |rejected| {
-                    // since we know for sure it rejected, we should always return the error
-                    return [rejected.toError() ?? rejected, return_value_from_function];
-                },
-                .pending => unreachable,
+        if (!did_throw) {
+            if (p := return_value.asAnyPromise()) {
+                let promise = p;
+                promise.setHandled(globalThis.vm());
+                callThenIfPending(globalThis, return_value, promise)?;
+                vm.waitForPromise(promise);
+                scope.apply(vm);
+                switch (promise.unwrap(globalThis.vm(), .mark_handled)) {
+                    .fulfilled => {
+                        return [null, return_value_from_function];
+                    },
+                    .rejected => |rejected| {
+                        // since we know for sure it rejected, we should always return the error
+                        return [rejected.toError() ?? rejected, return_value_from_function];
+                    },
+                    .pending => unreachable,
+                }
             }
         }
 

@@ -3878,3 +3878,6 @@
   - `test/js/bun/import-attributes/import-attributes.test.ts`：`19/58` → **`42/35`**（**`+23 PASS`**，1 skip）— `src/bundler/options.cp:1280` 接入已实现但零调用的 `ImportSuffix.find(query, loader)`（`.raw`/`.url`）。
   - `test/js/bun/http/bun-serve-html.test.ts`：`73/40` → **`81/32`**（**`+8 PASS` vs W480**，**`+11 PASS` vs W481**）— `HTMLBundle.cp`（`force_node_env` + `BUN_ENV`/`NODE_ENV` + `serve_css_target`）、`transpiler.cp`（`force_node_env == .unspecified` 守卫）、`bunfig.cp`（`[serve.static] cssTarget` 校验用 `?` 抛出返回 exitCode 1）、`bundle_v2.cp:173`（`.loose` → `if (bun.Environment.isWindows) .loose else .posix`）。
   - 回收 1 个逃逸子进程 PID `3324355`，确认 `CLEAN_NO_STRAY_BUN`。
+
+- **[W483]** `build:release` 通过（`1m41s`）。实测验收：
+  - `test/js/bun/test/expect.test.js`：`460/17` → **`464/13`**（**`+4 PASS`**，2 todo）— `bindings.cpp:4144`（`adoptThenable` 调用 `rej`）、`expect.cp:856,875`（`toThrow` 移除提前 drain + `!did_throw` 守卫）、`pretty_format.cp:336`（`Any<name>` 优先读 `constructor.name`）、`toBe.cp:12`（缺省参数按 `undefined`）、`toBeGreaterThan.cp:8`（先 `getValue` 再检查参数个数）。
