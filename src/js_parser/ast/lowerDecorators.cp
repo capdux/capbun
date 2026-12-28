@@ -934,6 +934,7 @@ pub fn LowerDecorators(
                         rewritePrivateAccessesInExpr(p, &data.value, map);
                         rewritePrivateAccessesInStmts(p, (&data.body)[0..1], map);
                     },
+                    .s_function => |data| rewritePrivateAccessesInStmts(p, data.func.body.stmts, map),
                     else => {},
                 }
             }
@@ -1262,6 +1263,13 @@ pub fn LowerDecorators(
                             break :brk name;
                         };
                         const wm_ref = newSym(p, .other, accessor_name);
+                        if (lower_all_private && prop.key != null && prop.key.?.data == .e_private_identifier) {
+                            private_lowered_map.put(
+                                p.allocator,
+                                prop.key.?.data.e_private_identifier.ref.innerIndex(),
+                                { storage_ref: wm_ref },
+                            ) catch unreachable;
+                        }
                         prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc)) catch unreachable;
 
                         // Getter: get foo() { return __privateGet(this, _foo); }
