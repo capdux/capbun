@@ -1568,7 +1568,7 @@ self.state.request_stage = .done;
         return;
 },
 .err => |e| {
-if ((e == error.BrokenPipe)) {
+if (((e == error.BrokenPipe) or ((e == error.ConnectionResetByPeer) and self.retriesOnClose()))) {
             self.state.request_stage = .done;
             return;
         }
@@ -1780,7 +1780,7 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
             self.state.pending_response = picohttp.Response{  };
             const response = (blk_catch_15: { break :blk_catch_15 ((picohttp.Response.parseParts(to_read, (&shared_response_headers_buf), (&amount_read))) catch |e| { _ = &e; if ((e == error.ShortRead)) {
                 const is_http_prefix = ((((to_read.len == 0) or ((to_read.len <= 7) and std.mem.startsWith(u8, "HTTP/1.", to_read))) or ((to_read.len <= 5) and std.mem.startsWith(u8, "0\r\n\r\n", to_read))) or ((to_read.len <= 2) and std.mem.startsWith(u8, "\r\n", to_read)));
-                if (((to_read.len < 9) and (!is_http_prefix))) {
+                if ((((to_read.len < 9) and (!is_http_prefix)) and (!self.retriesOnClose()))) {
                     _ = self.closeAndFail(error.Malformed_HTTP_Response, is_ssl, socket);
                     return;
                 }
@@ -2719,15 +2719,16 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                 }
             }
         }
+        const is_head = ((self.custom_method.len == 0) and (self.method == .HEAD));
         if (((((response.status_code >= 100) and (response.status_code < 200)) or (response.status_code == 204)) or (response.status_code == 304))) {
-            if ((self.state.transfer_encoding == .chunked)) {
+            if (((!is_head) and (self.state.transfer_encoding == .chunked))) {
                 self.state.flags.allow_keepalive = false;
             }
             self.state.content_length = 0;
             self.state.transfer_encoding = .identity;
         }
         if ((!self.flags.proxy_tunneling)) {
-            if (((self.state.content_length == null) and (self.state.transfer_encoding != .chunked))) {
+            if ((((self.state.content_length == null) and (self.state.transfer_encoding != .chunked)) and (!(is_head and has_keep_alive_token)))) {
                 self.state.flags.allow_keepalive = false;
             }
         }

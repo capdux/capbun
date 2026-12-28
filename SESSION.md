@@ -3846,3 +3846,9 @@
   - `src/http/http.cp:801,1081`: `retriesOnClose()` 允许 `.sendfile` 并在重试前 `rewind()`。
   - `src/http/http.cp:2940`: `doRedirect` 对非幂等 `resend_request_body_on_redirect`（`POST -> 307`）不复用 keep-alive 连接（3/3 全绿）。
   - 实测 **`test/js/web/fetch/fetch-keepalive.test.ts` `88/19 → 96/11`（`+8 PASS`，W473–W474 累计 `+22 PASS`！）**。
+
+- **W475 (2026-12-29)**:
+  - `src/http/http.cp:3492-3513`: `HEAD` + `304`/`chunked` 及 `HEAD` 无 `Content-Length` + `Connection: keep-alive` 保留 `allow_keepalive`。
+  - `src/http/http.cp:2255`: `.sendfile` 遇 `ECONNRESET` 且 `retriesOnClose()` 时等待 `onClose` 重试。
+  - `src/http/http.cp:2482`: 短脏响应早退增加 `&& !_.retriesOnClose()`（`https junk + close_notify` 转绿）。
+  - 实测 **`test/js/web/fetch/fetch-keepalive.test.ts` `96/11 → 99/8`（`+3 PASS`，W473–W475 累计 `+25 PASS`！）**。

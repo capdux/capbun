@@ -2252,7 +2252,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                                     return;
                                 },
                                 .err => |e| {
-                                    if (e == error.BrokenPipe) {
+                                    if (e == error.BrokenPipe || (e == error.ConnectionResetByPeer && _.retriesOnClose())) {
                                         _.state.request_stage = .done;
                                         return;
                                     }
@@ -2479,7 +2479,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             (to_read.len <= 7 && std.mem.startsWith(u8, "HTTP/1.", to_read)) ||
                             (to_read.len <= 5 && std.mem.startsWith(u8, "0\r\n\r\n", to_read)) ||
                             (to_read.len <= 2 && std.mem.startsWith(u8, "\r\n", to_read));
-                        if (to_read.len < 9 && !is_http_prefix) {
+                        if (to_read.len < 9 && !is_http_prefix && !_.retriesOnClose()) {
                             _.closeAndFail(error.Malformed_HTTP_Response, is_ssl, socket);
                             return;
                         }
@@ -3489,8 +3489,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             // and is not waited for (which could cause a timeout).
             // This applies regardless of whether we're using a proxy tunnel or not,
             // since these status codes NEVER have a body per the HTTP spec.
+            const is_head = _.custom_method.len == 0 && _.method == .HEAD;
             if ((response.status_code >= 100 && response.status_code < 200) || response.status_code == 204 || response.status_code == 304) {
-                if (_.state.transfer_encoding == .chunked) {
+                if (!is_head && _.state.transfer_encoding == .chunked) {
                     _.state.flags.allow_keepalive = false;
                 }
                 _.state.content_length = 0;
@@ -3508,7 +3509,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 // the keep-alive behavior (keep-alive being the default behavior for HTTP/1.1 and not for HTTP/1.0)
                 //
                 // but, we must only do this IF the status code allows it to contain a body.
-                if (_.state.content_length == null && _.state.transfer_encoding != .chunked) {
+                if (_.state.content_length == null && _.state.transfer_encoding != .chunked && !(is_head && has_keep_alive_token)) {
                     _.state.flags.allow_keepalive = false;
                 }
             }
