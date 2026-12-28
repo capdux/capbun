@@ -487,6 +487,13 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         }
                     }
                 }
+                if (embed_ok) {
+                    if (ctx.bundler_options.aot_check) |check_val| {
+                        _ = &check_val;
+                        _ = Output.prettyln("Built with developer options: --aot-check={s}", .{ check_val });
+                        _ = Output.flush();
+                    }
+                }
                 _ = res.__cp_deinit();
                 _ = Global.exit((if (embed_ok) 0 else 1));
                 return;

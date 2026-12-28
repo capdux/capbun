@@ -329,6 +329,12 @@ pub struct BuildCommand {
                     );
                 }
             }
+            if (embed_ok) {
+                if (check_val := ctx.bundler_options.aot_check) {
+                    Output.prettyln("Built with developer options: --aot-check={s}", .{check_val});
+                    Output.flush();
+                }
+            }
             res.~init();
             Global.exit(if (embed_ok) 0 else 1);
             return;

@@ -536,6 +536,19 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             else => 0,
         },
     }) catch e => {
+        if (comptime cmd == .BuildCommand) {
+            if (e == error.InvalidArgument && strings.hasPrefixComptime(diag.arg, "--aot-")) {
+                let flag_name: []const u8 = diag.arg;
+                if (eq := std.mem.indexOfScalar(u8, diag.arg, '=')) {
+                    flag_name = diag.arg[0..eq];
+                }
+                Output.errGeneric(
+                    "unknown flag {s}. The --aot flags for this command are --aot, --aot-allow-code-from-disk, --aot-harden, --aot-huge-heap, --aot-order, --aot-record-order",
+                    .{flag_name},
+                );
+                Global.exit(1);
+            }
+        }
         // Report useful error and exit
         diag.report(Output.errorWriter(), e) catch {};
         cmd.printHelp(false);
@@ -1480,10 +1493,20 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             }
         }
 
+        const is_compile_cmd = brk: {
+            let ci: usize = 1;
+            while (ci < bun.argv.len) : (ci += 1) {
+                const carg = bun.asByteSlice(bun.argv[ci]);
+                if (carg.len > 0 && carg[0] == '-' && !(carg.len > 1 && carg[1] == 'e')) continue;
+                break :brk strings.eqlComptime(carg, "compile");
+            }
+            break :brk false;
+        };
+
         const TargetMatcher = strings.ExactSizeMatcher(8);
         if (_target := args.option("--target")) brk: {
             if (comptime cmd == .BuildCommand) {
-                if (args.flag("--compile")) {
+                if (args.flag("--compile") || is_compile_cmd) {
                     if (_target.len > 4 && strings.hasPrefixComptime(_target, "bun-")) {
                         ctx.bundler_options.compile_target = CLI.Cli.CompileTarget.@"from"(_target[3..]);
                         if (!ctx.bundler_options.compile_target.isSupported()) {
@@ -1534,15 +1557,6 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             }
         }
 
-        const is_compile_cmd = brk: {
-            let ci: usize = 1;
-            while (ci < bun.argv.len) : (ci += 1) {
-                const carg = bun.asByteSlice(bun.argv[ci]);
-                if (carg.len > 0 && carg[0] == '-' && !(carg.len > 1 && carg[1] == 'e')) continue;
-                break :brk strings.eqlComptime(carg, "compile");
-            }
-            break :brk false;
-        };
         ctx.bundler_options.is_compile_command = is_compile_cmd;
 
         const has_aot_flag = args.flag("--aot");
@@ -1569,6 +1583,15 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             ctx.bundler_options.aot = true;
         }
         ctx.bundler_options.no_aot = has_no_aot_flag;
+
+        if (ctx.bundler_options.aot && !ctx.bundler_options.compile_target.isDefault()) {
+            if (is_compile_cmd) {
+                Output.errGeneric("bun compile can't cross-compile. It only builds for the platform it runs on\nnote: run this on the target platform, or pass --no-aot to bundle your code with the Bun runtime instead, like bun build --compile", {});
+            } else {
+                Output.errGeneric("--aot can't cross-compile. It only builds for the platform it runs on", {});
+            }
+            Global.exit(1);
+        }
 
         const has_development = args.flag("--development");
         const has_production = args.flag("--production");

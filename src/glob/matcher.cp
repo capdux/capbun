@@ -795,6 +795,9 @@ struct ExtCompiler {
                         parts.append(_.pushNode(ExtNode{ op: .globstar, b: 1 })?)?;
                         _.nodes.items[tail].b = 1;
                         i = j;
+                    } else if (j == s.len && follow == .non_slash && _.nodes.items[tail].op == .jump) {
+                        parts.append(_.pushNode(ExtNode{ op: .star })?)?;
+                        i = j;
                     } else {
                         parts.append(_.pushNode(ExtNode{ op: .globstar, b: 0 })?)?;
                         i = j;
@@ -1151,8 +1154,10 @@ inline fn isSeparator(c: u8, style: PathStyle): bool {
 inline fn unescape(c: *u8, glob: []const u8, glob_index: *u32): bool {
     if (c.* == 0x5C) {
         glob_index.* += 1;
-        if (glob_index.* >= glob.len)
-            return false;
+        if (glob_index.* >= glob.len) {
+            glob_index.* -= 1;
+            return true;
+        }
 
         c.* = @truncate(switch (glob[glob_index.*]) {
             'a' => 0x61,

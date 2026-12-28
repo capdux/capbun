@@ -429,8 +429,13 @@ else => .group_or,
                                 self.nodes.items[@as(usize, @intCast(tail))].b = 1;
                                 i = j;
                             } else {
-                                _ = try parts.append(try self.pushNode(ExtNode{ .op = .globstar, .b = 0 }));
-                                i = j;
+                                if ((((j == s.len) and (follow == .non_slash)) and (self.nodes.items[@as(usize, @intCast(tail))].op == .jump))) {
+                                    _ = try parts.append(try self.pushNode(ExtNode{ .op = .star }));
+                                    i = j;
+                                } else {
+                                    _ = try parts.append(try self.pushNode(ExtNode{ .op = .globstar, .b = 0 }));
+                                    i = j;
+                                }
                             }
                         }
                         continue;
@@ -1522,7 +1527,8 @@ pub inline fn unescape(c: *u8, glob: []const u8, glob_index: *u32) bool {
         if ((c.* == 92)) {
             glob_index.* = (glob_index.* + 1);
             if ((glob_index.* >= glob.len)) {
-                return false;
+                glob_index.* = (glob_index.* - 1);
+                return true;
             }
             c.* = @truncate((switch (glob[@as(usize, @intCast(glob_index.*))]) {
 'a' => 97,

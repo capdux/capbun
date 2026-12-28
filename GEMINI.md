@@ -483,3 +483,14 @@
       1. `packages/bun-uws/src/HttpContext.h` 全部用户回调后必须守卫 `isClosedOrUpgraded(s)`（防升级 WS 后沿旧 `HttpResponseData` 指针读写导致类型混淆/UAF）；
       2. `NodeHTTPResponse.cp` `upgrade()` 前须置空 `raw_response`、置 `flags.upgraded = true` 并清理 `clearAborted`/`clearOnData`/`clearOnWritable`/`clearTimeout`；`DerefGuard` 必须注册在清理 `_.raw_response` 的 `defer` **之前**（LIFO）；
       3. `for (*x of list.items)` 下 CP lowering 已解引用 `x`，调用 `append(x)` 禁写 `x.*`；`fetch.cp` `normalizeDataURLMimeType` 去重必须用 `StringHashMapUnmanaged(void)`（`ArrayList` 在 100k 参数下 `O(N²)` 超时）。
+
+25. **2026-12-28 23:20 3 小时复盘固化（Wave 364–398 提效与 AOT 突破）**：
+    - **(a) AOT 独立二进制端到端打通 4 要素**：(1) `StandaloneFlags.has_compiled_program` (bit 14)；(2) `Arguments.cp` 剥离 `"compile"` 位置参数、`--explain` 用单值 `args.option`、`cli.cp` 静态 `static fn isCompileCommand()`；(3) `BunBuiltinNames.cpp` 实现 `Bun__AOT__setNamesOfHost()` + `BunAOTCompatStubs.cpp` 注册最小 `JSC::AOT::BuiltinBindingSet`（`console.log` overload `4220`/`4221`，禁 `constinit` 含 `reinterpret_cast`）；(4) `ZigGlobalObject.h:129` `StructureFlags |= JSC::WriteHooksHonorImmutableProperties`（否则 `globalThis cannot be made immutable`）。
+    - **(b) `test/aot/` 并发防 OOM**：`test/aot/harness/commands.ts` 默认按 `availableParallelism()` 并发完整可执行 AOT 构建；在 `MemoryMax=10G` 下必传 **`AOT_PROGRAMS_JOBS=1`**。
+    - **(c) uWS / HTTP / IPC / StackCheck 高频根因**：
+      1. `HttpResponse::hasResponded()` 实为 `!(state & HTTP_RESPONSE_PENDING)`（响应彻底结束），判断“状态行已发出”须同时检查 `!_.flags.has_written_status && !resp.state().isHttpStatusCalled()`；
+      2. `uws_res_end_without_body` 须在 `!(HTTP_END_CALLED | HTTP_WRITE_CALLED)` 时先调 `uwsRes->writeMark()` 补 `Date:` 头；
+      3. `RequestContext.cp` 调 `old.resolve` / `forceClose` 须外包 `_.ref()+DerefGuard` 并在 `forceClose` 前 cancel `_.byte_stream`；
+      4. `ConsoleObject.cp` 将热递归分支（`writePropertyKey`/`enterCircular`/`printObjectClose`）拆为 `noinline` 可将 Debug+ASAN 512 层 `Bun.inspect` 压入栈安全线（`25/0 FULL PASS`）。
+    - **(d) Glob / Symlink / 假 `FAIL` 止损**：`GlobWalker.cp` 对 symlink 目录在 `transitionToDirIterState` 做 `DirId` 环检测（勿将普通目录入 `ancestors`）；`matcher.cp` `{` 分支禁复制 `brace_state` 回溯副本；`error-code-mirror.test.ts`（引 `ErrorCode.rs`）、4 个 `bun:internal-for-testing` 缺后端套件、`v8-heap-snapshot` `StreamPipeToOperation` 与 `fs/cp.test.ts` `Stats.isFile` 猴子补丁属架构差异，直接标记跳过不空转。
+
