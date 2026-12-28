@@ -4774,3 +4774,4 @@
 - **W426**: `src/s3_signing/credentials.{cp,zig}`, `src/dotenv/env_loader.{cp,zig}`, `src/runtime/webcore/s3/{multipart,client}.{cp,zig}`, `src/runtime/webcore/{streams,ResumableSink,fetch}.{cp,zig}`, `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`, `src/jsc/VirtualMachine.{cp,zig}`, `src/js/builtins/ReadableStreamInternals.ts`, `test/stats.db`.
 - **W427**: `src/dotenv/env_loader.{cp,zig}`, `src/runtime/webcore/s3/{simple_request,client}.{cp,zig}`, `test/stats.db`.
 - **W428**: `src/runtime/webcore.{cp,zig}`, `src/runtime/webcore/{Body,fetch}.{cp,zig}`, `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`, `src/runtime/webcore/s3/{client,multipart}.{cp,zig}`, `test/stats.db`.
+- **W429**: `src/runtime/server/{server,NodeHTTPResponse}.{cp,zig}`.

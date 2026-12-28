@@ -911,20 +911,22 @@ pub fn handleAbortOrTimeout(self: *NodeHTTPResponse, comptime event: AbortEvent,
         _ = &_guard_done;
         var ___guard_done_moved = false; _ = &___guard_done_moved;
         defer if (!___guard_done_moved) { ___guard_done_moved = true; const __T = @TypeOf(_guard_done); if (@typeInfo(__T) == .optional) { if (_guard_done) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_done.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_done; _drop_val.__cp_deinit(); } };
-        if (js.onAbortedGetCached(js_this)) |on_aborted| {
-            _ = &on_aborted;
-            if (on_aborted.isCell()) {
-                const globalThis = jsc.VirtualMachine.get().global;
-                defer {
-                {
-                    if ((event == .abort)) {
-                        _ = js.onAbortedSetCached(js_this, globalThis, .zero);
+        if ((js_this != .zero)) {
+            if (js.onAbortedGetCached(js_this)) |on_aborted| {
+                _ = &on_aborted;
+                if (on_aborted.isCell()) {
+                    const globalThis = jsc.VirtualMachine.get().global;
+                    defer {
+                    {
+                        if ((event == .abort)) {
+                            _ = js.onAbortedSetCached(js_this, globalThis, .zero);
+                        }
                     }
+                    }
+                    const vm = globalThis.bunVM();
+                    const event_loop = vm.eventLoop();
+                    _ = event_loop.runCallback(on_aborted, globalThis, js_this, (&.{ jsc.JSValue.jsNumber(@intFromEnum(event)) }));
                 }
-                }
-                const vm = globalThis.bunVM();
-                const event_loop = vm.eventLoop();
-                _ = event_loop.runCallback(on_aborted, globalThis, js_this, (&.{ jsc.JSValue.jsNumber(@intFromEnum(event)) }));
             }
         }
         if ((event == .abort)) {
@@ -1080,7 +1082,7 @@ pub fn onBufferRequestBodyWhilePaused(client: *NodeHTTPResponse, chunk: []const 
         _ = log("onBufferRequestBodyWhilePaused({d}, {})", .{ chunk.len, last });
         if (last) {
             const thisValue = client.getThisValue();
-            if ((js.onDataGetCached(thisValue) != null)) {
+            if (((thisValue != .zero) and (js.onDataGetCached(thisValue) != null))) {
                 client.flags.is_data_buffered_during_pause = false;
                 client.flags.is_data_buffered_during_pause_last = false;
                 _ = client.onDataOrAborted(chunk, true, .none, thisValue);
@@ -1146,15 +1148,17 @@ pub fn onDataOrAborted(self: *NodeHTTPResponse, chunk: []const u8, last: bool, e
         _ = &_guard_on_data;
         var ___guard_on_data_moved = false; _ = &___guard_on_data_moved;
         defer if (!___guard_on_data_moved) { ___guard_on_data_moved = true; const __T = @TypeOf(_guard_on_data); if (@typeInfo(__T) == .optional) { if (_guard_on_data) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_on_data.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_on_data; _drop_val.__cp_deinit(); } };
-        if (js.onDataGetCached(thisValue)) |callback| {
-            _ = &callback;
-            if ((!callback.isCell())) {
-                return;
+        if ((thisValue != .zero)) {
+            if (js.onDataGetCached(thisValue)) |callback| {
+                _ = &callback;
+                if ((!callback.isCell())) {
+                    return;
+                }
+                const globalThis = jsc.VirtualMachine.get().global;
+                const event_loop = globalThis.bunVM().eventLoop();
+                const bytes = self.getBytes(globalThis, chunk);
+                _ = event_loop.runCallback(callback, globalThis, .js_undefined, (&.{ bytes, jsc.JSValue.jsBoolean(last), jsc.JSValue.jsNumber(@intFromEnum(event)) }));
             }
-            const globalThis = jsc.VirtualMachine.get().global;
-            const event_loop = globalThis.bunVM().eventLoop();
-            const bytes = self.getBytes(globalThis, chunk);
-            _ = event_loop.runCallback(callback, globalThis, .js_undefined, (&.{ bytes, jsc.JSValue.jsBoolean(last), jsc.JSValue.jsNumber(@intFromEnum(event)) }));
         }
 }
 
@@ -1171,12 +1175,14 @@ pub fn onDrainCorked(client: *NodeHTTPResponse, offset: u64) void {
         var ___guard_deref_moved = false; _ = &___guard_deref_moved;
         defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
         const thisValue = client.getThisValue();
-        if (js.onWritableGetCached(thisValue)) |on_writable| {
-            _ = &on_writable;
-            if (on_writable.isCell()) {
-                const globalThis = jsc.VirtualMachine.get().global;
-                _ = js.onWritableSetCached(thisValue, globalThis, .zero);
-                _ = globalThis.bunVM().eventLoop().runCallback(on_writable, globalThis, .js_undefined, (&.{ jsc.JSValue.jsNumberFromUint64(offset) }));
+        if ((thisValue != .zero)) {
+            if (js.onWritableGetCached(thisValue)) |on_writable| {
+                _ = &on_writable;
+                if (on_writable.isCell()) {
+                    const globalThis = jsc.VirtualMachine.get().global;
+                    _ = js.onWritableSetCached(thisValue, globalThis, .zero);
+                    _ = globalThis.bunVM().eventLoop().runCallback(on_writable, globalThis, .js_undefined, (&.{ jsc.JSValue.jsNumberFromUint64(offset) }));
+                }
             }
         }
         _ = client.markRequestAsDoneIfNecessary();

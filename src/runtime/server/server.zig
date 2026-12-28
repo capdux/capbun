@@ -1930,7 +1930,7 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             }
             if (object.as(NodeHTTPResponse)) |nodeHttpResponse| {
                 _ = &nodeHttpResponse;
-                if ((nodeHttpResponse.flags.ended or nodeHttpResponse.flags.socket_closed)) {
+                if (((nodeHttpResponse.flags.ended or nodeHttpResponse.flags.socket_closed) or (!std.meta.eql(nodeHttpResponse.server, AnyServer.from(self))))) {
                     return JSValue.@"false";
                 }
                 var data_value = jsc.JSValue.zero;

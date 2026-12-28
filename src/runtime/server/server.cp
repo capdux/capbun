@@ -1105,7 +1105,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             }
 
             if (nodeHttpResponse := object.as(NodeHTTPResponse)) {
-                if (nodeHttpResponse.flags.ended || nodeHttpResponse.flags.socket_closed) {
+                if (nodeHttpResponse.flags.ended || nodeHttpResponse.flags.socket_closed || !std.meta.eql(nodeHttpResponse.server, AnyServer.from(_))) {
                     return JSValue.false;
                 }
 

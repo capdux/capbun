@@ -596,19 +596,21 @@ fn handleAbortOrTimeout(*_, comptime event: AbortEvent, js_value: jsc.JSValue) {
         if (event == .abort) _.raw_response = null;
     }
     const _guard_done = MarkDoneOnAbortGuard{ resp: unsafe { _ }, is_abort: event == .abort };
-    if (on_aborted := js.onAbortedGetCached(js_this)) {
-        if (on_aborted.isCell()) {
-            const globalThis = jsc.VirtualMachine.get().global;
-            defer {
-                if (event == .abort) {
-                    js.onAbortedSetCached(js_this, globalThis, .zero);
+    if (js_this != .zero) {
+        if (on_aborted := js.onAbortedGetCached(js_this)) {
+            if (on_aborted.isCell()) {
+                const globalThis = jsc.VirtualMachine.get().global;
+                defer {
+                    if (event == .abort) {
+                        js.onAbortedSetCached(js_this, globalThis, .zero);
+                    }
                 }
+                const vm = globalThis.bunVM();
+                const event_loop = vm.eventLoop();
+                event_loop.runCallback(on_aborted, globalThis, js_this, &.{
+                    jsc.JSValue.jsNumber(@intFromEnum(event)),
+                });
             }
-            const vm = globalThis.bunVM();
-            const event_loop = vm.eventLoop();
-            event_loop.runCallback(on_aborted, globalThis, js_this, &.{
-                jsc.JSValue.jsNumber(@intFromEnum(event)),
-            });
         }
     }
     if (event == .abort) {
@@ -732,7 +734,7 @@ static fn onBufferRequestBodyWhilePaused(client: *NodeHTTPResponse, chunk: []con
     log("onBufferRequestBodyWhilePaused({d}, {})", .{ chunk.len, last });
     if (last) {
         const thisValue = client.getThisValue();
-        if (js.onDataGetCached(thisValue) != null) {
+        if (thisValue != .zero && js.onDataGetCached(thisValue) != null) {
             client.flags.is_data_buffered_during_pause = false; client.flags.is_data_buffered_during_pause_last = false;
             client.onDataOrAborted(chunk, true, .none, thisValue); return;
         }
@@ -786,18 +788,20 @@ fn onDataOrAborted(*_, chunk: []const u8, last: bool, event: AbortEvent, thisVal
         }
     }
     const _guard_on_data = OnDataLastGuard{ resp: _, last: last };
-    if (callback := js.onDataGetCached(thisValue)) {
-        if (!callback.isCell()) {
-            return;
+    if (thisValue != .zero) {
+        if (callback := js.onDataGetCached(thisValue)) {
+            if (!callback.isCell()) {
+                return;
+            }
+            const globalThis = jsc.VirtualMachine.get().global;
+            const event_loop = globalThis.bunVM().eventLoop();
+            const bytes = _.getBytes(globalThis, chunk);
+            event_loop.runCallback(callback, globalThis, .js_undefined, &.{
+                bytes,
+                jsc.JSValue.jsBoolean(last),
+                jsc.JSValue.jsNumber(@intFromEnum(event)),
+            });
         }
-        const globalThis = jsc.VirtualMachine.get().global;
-        const event_loop = globalThis.bunVM().eventLoop();
-        const bytes = _.getBytes(globalThis, chunk);
-        event_loop.runCallback(callback, globalThis, .js_undefined, &.{
-            bytes,
-            jsc.JSValue.jsBoolean(last),
-            jsc.JSValue.jsNumber(@intFromEnum(event)),
-        });
     }
 }
 pub const BUN_DEBUG_REFCOUNT_NAME = "NodeHTTPServerResponse";
@@ -810,11 +814,13 @@ static fn onDrainCorked(client: *NodeHTTPResponse, offset: u64) {
     client.ref();
     const _guard_deref = DerefGuard<NodeHTTPResponse>{ ptr: client };
     const thisValue = client.getThisValue();
-    if (on_writable := js.onWritableGetCached(thisValue)) {
-        if (on_writable.isCell()) {
-            const globalThis = jsc.VirtualMachine.get().global;
-            js.onWritableSetCached(thisValue, globalThis, .zero);
-            globalThis.bunVM().eventLoop().runCallback(on_writable, globalThis, .js_undefined, &.{jsc.JSValue.jsNumberFromUint64(offset)});
+    if (thisValue != .zero) {
+        if (on_writable := js.onWritableGetCached(thisValue)) {
+            if (on_writable.isCell()) {
+                const globalThis = jsc.VirtualMachine.get().global;
+                js.onWritableSetCached(thisValue, globalThis, .zero);
+                globalThis.bunVM().eventLoop().runCallback(on_writable, globalThis, .js_undefined, &.{jsc.JSValue.jsNumberFromUint64(offset)});
+            }
         }
     }
     client.markRequestAsDoneIfNecessary();
