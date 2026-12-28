@@ -3638,3 +3638,4 @@
 - **W504**：发现 `ComptimeStringMap` 新增稀疏长度键会触发 `src/string/string.zig:907` 空切片编译错误；改在 `PBKDF2.cp` 用线性大小写无关匹配后一次通过，`crypto.test.ts` **`453/14`**（**`+43 PASS`** 累计）。**W481–W504** 累计 **`+362 PASS`** + **`1` 新 `FULL PASS`**。
 
 - **W505**：`crypto.test.ts` 精确拿下 5/5（`453/14 → 458/9`，98.1% 通过率）。**W481–W505** 完成 25 波连续推进，累计净增 **`+367 PASS`** + **`1` 新 `FULL PASS`**！
+- [W506] `deepEquals` object slow path previously called `getPropertyNames` (including inherited enumerable props) and accepted `o2->getIfPropertyExists` even when the property wasn't own-enumerable on `o2`, and the Error extra-props second loop reused `i` instead of `j`. Fixing all 3 yielded +105 PASS with 0 regressions on `expect.test.js`.

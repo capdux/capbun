@@ -3957,3 +3957,4 @@
 - **[W505]** `build:release` 通过（`1m51s`）。实测验收：
   - `test/js/node/crypto/crypto.test.ts`：`453/14` → **`458/9`**（**`+5 PASS`**，**98.1% 通过率**，**仅剩 9 项失败！**，累计 **`+48 PASS`**）— `node_crypto_binding.cpp`（`getCurves` 排序 + `getCipherInfo` null 原型/字段顺序/`undefined`）+ `src/js/node/crypto.ts`（`getRandomValues` 具名函数）。
   - **25 波（W481–W505）里程碑**：累计净增 **`+367` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。
+- [W506] `src/jsc/bindings/bindings.cpp` (`getOwnPropertyNames`, `inA2` own-enumerable membership, Error props `j=0`): `deep-equals.test.ts` `149/129 -> 243/35` (+94), `assert/deep-equal.test.ts` `384/118 -> 395/107` (+11), `expect.test.js` `469/8` (0 regressions). Total **+105 PASS**.

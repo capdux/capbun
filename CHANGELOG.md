@@ -4909,3 +4909,4 @@
 ### W505 (`crypto` +5, `458/9` / 98.1%)
 - `src/jsc/bindings/node/crypto/node_crypto_binding.cpp`：`jsGetCurves` 按字典序排序；`jsGetCipherInfo` 使用 `nullPrototypeObjectStructure`、调整字段顺序并在流模式/无 IV 时保留 `undefined`。
 - `src/js/node/crypto.ts`：`crypto_exports.getRandomValues` 改为具名函数。
+- [W506] `src/jsc/bindings/bindings.cpp`: object slow path uses `getOwnPropertyNames` + `inA2` own-enumerable check; Error props second loop fixes reused `i` -> `j=0`. `deep-equals.test.ts` 243/35 (+94), `assert/deep-equal.test.ts` 395/107 (+11).

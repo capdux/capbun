@@ -1045,9 +1045,9 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
 
     JSC::PropertyNameArrayBuilder a1(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Exclude);
     JSC::PropertyNameArrayBuilder a2(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Exclude);
-    o1->getPropertyNames(globalObject, a1, DontEnumPropertiesMode::Exclude);
+    o1->methodTable()->getOwnPropertyNames(o1, globalObject, a1, DontEnumPropertiesMode::Exclude);
     RETURN_IF_EXCEPTION(scope, false);
-    o2->getPropertyNames(globalObject, a2, DontEnumPropertiesMode::Exclude);
+    o2->methodTable()->getOwnPropertyNames(o2, globalObject, a2, DontEnumPropertiesMode::Exclude);
     RETURN_IF_EXCEPTION(scope, false);
 
     const size_t propertyArrayLength1 = a1.size();
@@ -1063,6 +1063,25 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
     for (i = 0; i < propertyArrayLength1; i++) {
         Identifier i1 = a1[i];
         PropertyName propertyName1 = PropertyName(i1);
+
+        bool inA2 = false;
+        for (size_t k = 0; k < propertyArrayLength2; k++) {
+            if (a2[k] == i1) {
+                inA2 = true;
+                break;
+            }
+        }
+        if (!inA2) {
+            if constexpr (isStrict) {
+                return false;
+            }
+            JSValue prop1 = o1->get(globalObject, propertyName1);
+            RETURN_IF_EXCEPTION(scope, false);
+            if (!prop1 || !prop1.isUndefined()) {
+                return false;
+            }
+            continue;
+        }
 
         JSValue prop1 = o1->get(globalObject, propertyName1);
         RETURN_IF_EXCEPTION(scope, false);
@@ -1455,10 +1474,18 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
                 }
             }
 
-            // for the remaining properties in the other object, make sure they are undefined
-            for (; i < propertyArrayLength2; i++) {
-                Identifier i2 = a2[i];
+            // for any own property in right that wasn't in left, make sure it is undefined
+            for (size_t j = 0; j < propertyArrayLength2; j++) {
+                Identifier i2 = a2[j];
                 if (i2 == vm.propertyNames->stack) continue;
+                bool seen = false;
+                for (size_t k = 0; k < propertyArrayLength1; k++) {
+                    if (a1[k] == i2) {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (seen) continue;
                 PropertyName propertyName2 = PropertyName(i2);
 
                 JSValue prop2 = right->getIfPropertyExists(globalObject, propertyName2);
