@@ -3309,3 +3309,8 @@
   - **`test/js/bun/http/serve-epoll-add-fail.test.ts`**: `7/1` → `6/2` → **`PASS 8/0`（7.6s）**（本会话累计 **+28 FULL PASS**！）
   - `test/js/bun/image/jpeg-golden/jpeg-blocks.test.ts`: 仍 `76/33`（需 `jidctred.c`/`jidctint.c` Pass-1 16 位饱和截断）。
 - `test/stats.db` 汇总：`PASS 2,267`、`FAIL 114`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 219（2026-12-28）：`server.cp` 放行 `Sec-WebSocket-Version: 8` + `require-esm-while-loading` `20/1`
+- 编译 `task-2886`（`1.5.0-debug`, `rc=0`, 1m4s），验收 `task-2890`：
+  - `test/js/first_party/ws/ws-server-compat-handshake.test.ts`: `122/57`（剩余为 `ws.js` `'headers'` 转发与 `perMessageDeflate` TODO）。
+  - `test/js/bun/resolve/require-esm-while-loading.test.ts`: **`20/1`**（仅剩 `required by CJS that import() and outer require() are loading`）。

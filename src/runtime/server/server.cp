@@ -1307,7 +1307,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 return JSValue.false;
             };
 
-            if (!std.mem.eql(u8, sec_ws_version, "13")) {
+            if (!std.mem.eql(u8, sec_ws_version, "13") && !std.mem.eql(u8, sec_ws_version, "8")) {
                 resp.writeStatus("426 Upgrade Required");
                 resp.writeHeader("Sec-WebSocket-Version", "13");
                 resp.writeHeaderInt("Content-Length", 0);

@@ -2137,7 +2137,7 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             var decoded_key: [16]u8 = undefined;
             _ = &decoded_key;
             if (std.base64.standard.Decoder.decode((&decoded_key), sec_websocket_key_slice)) |_| {} else |__ce_2| { _ = &__ce_2; return JSValue.@"false"; }
-            if ((!std.mem.eql(u8, sec_ws_version, "13"))) {
+            if (((!std.mem.eql(u8, sec_ws_version, "13")) and (!std.mem.eql(u8, sec_ws_version, "8")))) {
                 _ = resp.writeStatus("426 Upgrade Required");
                 _ = resp.writeHeader("Sec-WebSocket-Version", "13");
                 _ = resp.writeHeaderInt("Content-Length", 0);

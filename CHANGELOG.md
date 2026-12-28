@@ -4471,3 +4471,7 @@
 - `src/runtime/dns_jsc/dns.{cp,zig}`: `DNSLookup` 保存 `hostname` 并通过纯 CP `GaiErrorInfo`（`code: [:0]const u8`）返回标准 libuv `UV_EAI_*` `SystemError`（`serve-epoll-add-fail` → **PASS 8/0**）。
 - `vendor/libjpeg-turbo/src/jidctred.c`（gitignored）: `DEQUANTIZE` 改为 16 位无符号回绕乘法。
 - `test/stats.db`: `PASS` → **2,267**，`FAIL` → **114**。
+
+### Wave 219
+- `src/runtime/server/server.{cp,zig}`: `Server.upgrade()` 放行 `Sec-WebSocket-Version: 8`（与内置 `ws.js:1471` 对齐）。
+- `test/stats.db`: 更新 `ws-server-compat-handshake`（`122/57`）与 `require-esm-while-loading`（`20/1`）。
