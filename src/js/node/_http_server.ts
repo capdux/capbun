@@ -2229,14 +2229,20 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       if (
         req &&
         !req.complete &&
-        !req._consuming &&
-        req._readableState?.flowing === null &&
-        (req.readableLength >= req.readableHighWaterMark || req.upgrade)
+        ((req.upgrade) ||
+          (!req._consuming &&
+            req._readableState?.flowing === null &&
+            req.readableLength >= req.readableHighWaterMark))
       ) {
         const reqHandle = req[kHandle];
         if (reqHandle) {
           reqHandle.ondata = undefined;
           reqHandle.dumpRequestBody?.();
+        }
+        if (req.upgrade) {
+          req.push(null);
+          req.complete = true;
+          currentHandle.resume?.();
         }
       }
       if (this.readableEnded && !this.destroyed) {

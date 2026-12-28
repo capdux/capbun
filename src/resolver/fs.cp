@@ -782,9 +782,12 @@ pub struct _RealFSLimit {
         fn matchesStat(stat: bun.Stat): bool {
             if (!_.has_stat) return false;
             const mt = stat.mtime();
+            const mt_sec: i64 = @intCast(mt.sec);
+            const now_sec: i64 = std.time.timestamp();
+            if (mt_sec <= 0 || now_sec - mt_sec < RealFSModKey.SafetyGap) return false;
             return _.stat_dev == @as(u64, @intCast(stat.dev)) &&
                 _.stat_ino == @as(u64, @intCast(stat.ino)) &&
-                _.stat_mtime_sec == @as(i64, @intCast(mt.sec)) &&
+                _.stat_mtime_sec == mt_sec &&
                 _.stat_mtime_nsec == @as(i64, @intCast(mt.nsec));
         }
 

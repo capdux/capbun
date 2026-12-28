@@ -995,7 +995,12 @@ pub fn matchesStat(self: DirEntry, stat: bun.Stat) bool {
                 return false;
             }
             const mt = stat.mtime();
-            return ((((self.stat_dev == @as(u64, @intCast(stat.dev))) and (self.stat_ino == @as(u64, @intCast(stat.ino)))) and (self.stat_mtime_sec == @as(i64, @intCast(mt.sec)))) and (self.stat_mtime_nsec == @as(i64, @intCast(mt.nsec))));
+            const mt_sec: i64 = @intCast(mt.sec);
+            const now_sec: i64 = std.time.timestamp();
+            if (((mt_sec <= 0) or ((now_sec - mt_sec) < RealFSModKey.SafetyGap))) {
+                return false;
+            }
+            return ((((self.stat_dev == @as(u64, @intCast(stat.dev))) and (self.stat_ino == @as(u64, @intCast(stat.ino)))) and (self.stat_mtime_sec == mt_sec)) and (self.stat_mtime_nsec == @as(i64, @intCast(mt.nsec))));
     }
 
 pub fn entryEql(a: *Entry, b: *Entry) bool {
