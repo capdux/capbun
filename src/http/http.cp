@@ -2719,6 +2719,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     after_out == before_out &&
                     after_pending == before_pending)
                 {
+                    if (!_.state.isDone()) break;
                     return;
                 }
             }
@@ -3135,6 +3136,14 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 // Done
                 else => {
                     _.state.flags.received_last_chunk = true;
+                    if (pret > 0) {
+                        const leftover = unsafe {
+                            (buffer.list.items.ptr + buffer.list.items.len)[0..@intCast(pret)]
+                        };
+                        if (!std.mem.eql(u8, leftover, end_of_chunked_http1_1_encoding_response_body)) {
+                            _.state.flags.allow_keepalive = false;
+                        }
+                    }
                     const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
                     * = _.state.processBodyBuffer(
                         buffer,
@@ -3225,6 +3234,14 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 // Done
                 else => {
                     _.state.flags.received_last_chunk = true;
+                    if (pret > 0) {
+                        const leftover = unsafe {
+                            (buffer.ptr + buffer.len)[0..@intCast(pret)]
+                        };
+                        if (!std.mem.eql(u8, leftover, end_of_chunked_http1_1_encoding_response_body)) {
+                            _.state.flags.allow_keepalive = false;
+                        }
+                    }
                     _.handleResponseBodyFromSinglePacket(buffer)?;
                     if (_.state.decompressor.hasPendingOutput() || _.state.compressed_body.list.items.len > 0) {
                         return true;

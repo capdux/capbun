@@ -1984,6 +1984,9 @@ pub fn resumeReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
             }
             const after_pending = self.state.decompressor.hasPendingOutput();
             if (((((after_total == before_total) and (after_compressed == before_compressed)) and (after_out == before_out)) and (after_pending == before_pending))) {
+                if ((!self.state.isDone())) {
+                    break;
+                }
                 return;
             }
         }
@@ -2346,6 +2349,15 @@ if (self.progress_node) |progress| {
 },
 else => {
 self.state.flags.received_last_chunk = true;
+        if ((pret > 0)) {
+            const leftover = (blk_u_2: {
+            break :blk_u_2 (buffer.list.items.ptr + buffer.list.items.len)[0..@intCast(pret)];
+
+});
+            if ((!std.mem.eql(u8, leftover, end_of_chunked_http1_1_encoding_response_body))) {
+                self.state.flags.allow_keepalive = false;
+            }
+        }
         const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
         _ = try self.state.processBodyBuffer(buffer, true, max_out, self.signals.isUnclaimed());
         if (self.progress_node) |progress| {
@@ -2368,8 +2380,8 @@ pub fn handleResponseBodyChunkedEncodingFromSinglePacket(self: *HTTPClient, inco
         var buffer: []u8 = undefined;
         _ = &buffer;
         if (self.state.response_message_buffer.owns(incoming_data)) {
-            buffer = (blk_u_2: {
-            break :blk_u_2 @constCast(incoming_data);
+            buffer = (blk_u_3: {
+            break :blk_u_3 @constCast(incoming_data);
 
 });
         } else {
@@ -2411,6 +2423,15 @@ if (self.progress_node) |progress| {
 },
 else => {
 self.state.flags.received_last_chunk = true;
+        if ((pret > 0)) {
+            const leftover = (blk_u_4: {
+            break :blk_u_4 (buffer.ptr + buffer.len)[0..@intCast(pret)];
+
+});
+            if ((!std.mem.eql(u8, leftover, end_of_chunked_http1_1_encoding_response_body))) {
+                self.state.flags.allow_keepalive = false;
+            }
+        }
         _ = try self.handleResponseBodyFromSinglePacket(buffer);
         if ((self.state.decompressor.hasPendingOutput() or (self.state.compressed_body.list.items.len > 0))) {
             return true;
@@ -3279,8 +3300,8 @@ pub fn onConnect(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCont
 }
 
 pub fn configureTLS(client: *HTTPClient, socket: NewHTTPContext(true).HTTPSocket) void {
-        var ssl_ptr: *bun.BoringSSL.c.SSL = (blk_u_8: {
-        break :blk_u_8 @ptrCast(socket.getNativeHandle());
+        var ssl_ptr: *bun.BoringSSL.c.SSL = (blk_u_10: {
+        break :blk_u_10 @ptrCast(socket.getNativeHandle());
 
 });
         _ = &ssl_ptr;
@@ -3347,8 +3368,8 @@ pub fn firstCall(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCont
             }
         }
         if (comptime is_ssl) {
-            const ssl_ptr: *bun.BoringSSL.c.SSL = (blk_u_9: {
-            break :blk_u_9 @ptrCast(socket.getNativeHandle());
+            const ssl_ptr: *bun.BoringSSL.c.SSL = (blk_u_11: {
+            break :blk_u_11 @ptrCast(socket.getNativeHandle());
 
 });
             var proto: [*c]const u8 = undefined;
@@ -3356,8 +3377,8 @@ pub fn firstCall(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCont
             var proto_len: c_uint = 0;
             _ = &proto_len;
             _ = bun.BoringSSL.c.SSL_get0_alpn_selected(ssl_ptr, (&proto), (&proto_len));
-            if ((((proto_len == 2) and (proto != null)) and (blk_u_10: {
-            break :blk_u_10 (((proto.?)[0] == 104) and ((proto.?)[1] == 50));
+            if ((((proto_len == 2) and (proto != null)) and (blk_u_12: {
+            break :blk_u_12 (((proto.?)[0] == 104) and ((proto.?)[1] == 50));
 
 }))) {
                 _ = bun.Output.scoped(.fetch, .visible)("ALPN negotiated h2 {s}", .{ client.url.href });
