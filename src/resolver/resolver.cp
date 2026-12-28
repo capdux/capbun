@@ -749,6 +749,7 @@ pub struct Resolver {
     custom_dir_paths: ([]const bun.String)? = null,
 
     last_esm_failure_reason: string = "",
+    last_esm_failure_note: string = "",
 
     fn getPackageManager(*_): *PackageManager {
         return _.tryGetPackageManager("") catch e => {
@@ -1191,6 +1192,7 @@ pub struct Resolver {
         }
 
         r.last_esm_failure_reason = "";
+        r.last_esm_failure_note = "";
         let tmp = r.resolveWithoutSymlinks(source_dir_normalized, import_path, kind, global_cache);
 
         // Retry without URL query/hash suffix when direct path lookup fails
@@ -2403,6 +2405,7 @@ pub struct Resolver {
                                         return { success: result_copy };
                                     }
                                     r.last_esm_failure_reason = "";
+        r.last_esm_failure_note = "";
                                 }
                             }
                         }
@@ -3244,9 +3247,53 @@ pub struct Resolver {
         }
     }
 
-    static fn recordESMFailure(r: *ThisResolver, status: ESModule.Status, package_subpath: string) {
+    static fn toEsmStatus(status: ESModule.Status): EsmStatus {
+        return switch (status) {
+            .InvalidModuleSpecifier => .InvalidModuleSpecifier,
+            .InvalidPackageTarget => .InvalidPackageTarget,
+            .InvalidPackageConfiguration => .InvalidPackageConfiguration,
+            .Undefined => .Undefined,
+            .Null => .Null,
+            .PackagePathNotExported => .PackagePathNotExported,
+            .PackagePathDisabled => .PackagePathDisabled,
+            .PackageImportNotDefined => .PackageImportNotDefined,
+            .UndefinedNoConditionsMatch => .UndefinedNoConditionsMatch,
+            .UnsupportedDirectoryImport, .UnsupportedDirectoryImportMissingIndex => .UnsupportedDirectoryImport,
+            .Exact => .Exact,
+            .ExactEndsWithStar => .ExactEndsWithStar,
+            .Inexact => .Inexact,
+            .PackageResolve => .PackageResolve,
+            .ModuleNotFound, .ModuleNotFoundMissingExtension => .ModuleNotFound,
+        };
+    }
+
+    static fn recordESMFailure(
+        r: *ThisResolver,
+        status: ESModule.Status,
+        package_subpath: string,
+        resolution_path: string,
+        package_json_path: string,
+        kind: ast.ImportKind,
+    ) {
         if (r.last_esm_failure_reason.len > 0) return;
         r.last_esm_failure_reason = esmFailureReason(status, package_subpath);
+        const rel_pkg = if (strings.startsWith(package_json_path, r.fs.top_level_dir))
+            strings.withoutLeadingPathSeparator(package_json_path[r.fs.top_level_dir.len..])
+        else
+            package_json_path;
+        let failure = EsmFailure{
+            status: toEsmStatus(status),
+            resolution_path: resolution_path,
+            package_json_path: rel_pkg,
+            key: OwnedNote.fromSlice(package_subpath),
+        };
+        const conditions = switch (kind) {
+            .require, .require_resolve => r.opts.conditions.require,
+            .at, .at_conditional => r.opts.conditions.style,
+            else => r.opts.conditions.@"import",
+        };
+        let note = explainEsmFailure(failure, conditions.keys());
+        r.last_esm_failure_note = r.allocator.dupe(u8, note.slice()) catch "";
     }
 
     static fn handleESMResolution(r: *ThisResolver, esm_resolution_: ESModule.Resolution, abs_package_path: string, kind: ast.ImportKind, package_json: *PackageJSON, package_subpath: string): MatchResult? {
@@ -3254,7 +3301,7 @@ pub struct Resolver {
         if (!((esm_resolution.status == .Inexact || esm_resolution.status == .Exact || esm_resolution.status == .ExactEndsWithStar) &&
             esm_resolution.path.len > 0 && esm_resolution.path[0] == std.fs.path.sep))
         {
-            r.recordESMFailure(esm_resolution.status, package_subpath);
+            r.recordESMFailure(esm_resolution.status, package_subpath, esm_resolution.path, package_json.source.path.text, kind);
             return null;
         }
 
@@ -3264,7 +3311,7 @@ pub struct Resolver {
         );
         if (abs_esm_path_opt == null) {
             esm_resolution.status = .ModuleNotFound;
-            r.recordESMFailure(esm_resolution.status, package_subpath);
+            r.recordESMFailure(esm_resolution.status, package_subpath, esm_resolution.path, package_json.source.path.text, kind);
             return null;
         }
         const abs_esm_path: string = abs_esm_path_opt.?;
@@ -3276,7 +3323,7 @@ pub struct Resolver {
                 const resolved_dir_info_opt = r.dirInfoCached(std.fs.path.dirname(abs_esm_path).?) catch null;
                 if (resolved_dir_info_opt == null) {
                     esm_resolution.status = .ModuleNotFound;
-                    r.recordESMFailure(esm_resolution.status, package_subpath);
+                    r.recordESMFailure(esm_resolution.status, package_subpath, esm_resolution.path, package_json.source.path.text, kind);
                     return null;
                 }
                 const resolved_dir_info = resolved_dir_info_opt.?;
@@ -3284,7 +3331,7 @@ pub struct Resolver {
                 const entries_opt = resolved_dir_info.getEntries(r.generation);
                 if (entries_opt == null) {
                     esm_resolution.status = .ModuleNotFound;
-                    r.recordESMFailure(esm_resolution.status, package_subpath);
+                    r.recordESMFailure(esm_resolution.status, package_subpath, esm_resolution.path, package_json.source.path.text, kind);
                     return null;
                 }
                 const entries = entries_opt.?;
@@ -3345,7 +3392,7 @@ pub struct Resolver {
                     }
                     if (entry_query_opt == null) {
                         esm_resolution.status = .ModuleNotFound;
-                        r.recordESMFailure(esm_resolution.status, package_subpath);
+                        r.recordESMFailure(esm_resolution.status, package_subpath, esm_resolution.path, package_json.source.path.text, kind);
                         return null;
                     }
                 }
@@ -3354,7 +3401,7 @@ pub struct Resolver {
                 if (entry_query.entry.kind(&r.fs.fs, r.store_fd) == .dir) {
                     const ends_with_star = esm_resolution.status == .ExactEndsWithStar;
                     esm_resolution.status = .UnsupportedDirectoryImport;
-                    r.recordESMFailure(esm_resolution.status, package_subpath);
+                    r.recordESMFailure(esm_resolution.status, package_subpath, esm_resolution.path, package_json.source.path.text, kind);
 
                     // Try to have a friendly error message if people forget the "/index.js" suffix
                     if (ends_with_star) {
@@ -3421,7 +3468,7 @@ pub struct Resolver {
                     return res_copy;
                 }
                 esm_resolution.status = .ModuleNotFound;
-                r.recordESMFailure(esm_resolution.status, package_subpath);
+                r.recordESMFailure(esm_resolution.status, package_subpath, esm_resolution.path, package_json.source.path.text, kind);
                 return null;
             },
             else => unreachable,
@@ -4086,7 +4133,7 @@ pub struct Resolver {
             if (*debug := r.debug_logs) {
                 debug.addNoteFmt("The path \"{s}\" must not equal \"#\"", .{import_path});
             }
-            r.last_esm_failure_reason = "InvalidModuleSpecifier";
+            r.recordESMFailure(.InvalidModuleSpecifier, import_path, "", package_json.source.path.text, kind);
             return .not_found;
         }
         let module_type = options.ModuleType.unknown;
@@ -4137,7 +4184,7 @@ pub struct Resolver {
             );
         }
 
-        if (result := r.handleESMResolution(esm_resolution, package_json.source.path.name.dir, kind, package_json, "")) {
+        if (result := r.handleESMResolution(esm_resolution, package_json.source.path.name.dir, kind, package_json, import_path)) {
             return { success: result };
         }
 
@@ -5231,6 +5278,11 @@ import Fs from "./fs.zig";
 const Path = Fs.Path;
 
 import package_json_mod from "./package_json.zig";
+import esm_failure_mod from "./esm_failure.cp";
+const EsmFailure = esm_failure_mod.EsmFailure;
+const EsmStatus = esm_failure_mod.EsmStatus;
+const OwnedNote = esm_failure_mod.OwnedNote;
+const explainEsmFailure = esm_failure_mod.explainEsmFailure;
 const BrowserMap = package_json_mod.BrowserMap;
 const ESModule = package_json_mod.ESModule;
 const PackageJSON = package_json_mod.PackageJSON;

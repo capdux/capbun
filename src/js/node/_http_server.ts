@@ -3269,6 +3269,17 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     if (!isQueued) {
       socket.destroy();
     }
+  } else if (socket._readableState === null) {
+    if (http_req[noBodySymbol]) {
+      emitEOFIncomingMessage(http_req);
+    }
+    http_res.shouldKeepAlive = false;
+    http_res.writeHead(200);
+    http_res.flushHeaders();
+    http_res.end();
+    if (!isQueued) {
+      socket.destroySoon();
+    }
   } else if (is_upgrade) {
     clearNodeHTTPPipelineQueue(socket);
     http_res[kCloseCallback] = undefined;

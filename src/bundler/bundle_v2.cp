@@ -902,15 +902,33 @@ pub struct BundleV2 {
                                 import_record.kind,
                             ) catch unreachable;
                         } else {
-                            addError(
-                                log,
-                                source,
-                                import_record.range,
-                                _.allocator(),
-                                "Could not resolve: \"{s}\". Maybe you need to \"bun install\"?",
-                                [ path_to_use],
-                                import_record.kind,
-                            ) catch unreachable;
+                            const esm_note = transpiler.resolver.last_esm_failure_note;
+                            if (esm_note.len > 0) {
+                                addError(
+                                    log,
+                                    source,
+                                    import_record.range,
+                                    _.allocator(),
+                                    "Could not resolve: \"{s}\"",
+                                    [ path_to_use ],
+                                    import_record.kind,
+                                ) catch unreachable;
+                                if (log.msgs.items.len > 0) {
+                                    let notes = _.allocator().alloc(Logger.Data, 1) catch unreachable;
+                                    notes[0] = Logger.rangeData(null, Logger.Range.None, esm_note);
+                                    log.msgs.items[log.msgs.items.len - 1].notes = notes;
+                                }
+                            } else {
+                                addError(
+                                    log,
+                                    source,
+                                    import_record.range,
+                                    _.allocator(),
+                                    "Could not resolve: \"{s}\". Maybe you need to \"bun install\"?",
+                                    [ path_to_use],
+                                    import_record.kind,
+                                ) catch unreachable;
+                            }
                         }
                     } else {
                         addError(
@@ -3668,15 +3686,33 @@ pub struct BundleV2 {
                                     import_record.kind,
                                 ) catch oom_err => bun.handleOom(oom_err);
                             } else {
-                                addError(
-                                    log,
-                                    source,
-                                    import_record.range,
-                                    _.allocator(),
-                                    "Could not resolve: \"{s}\". Maybe you need to \"bun install\"?",
-                                    [ import_record.path.text],
-                                    import_record.kind,
-                                ) catch oom_err => bun.handleOom(oom_err);
+                                const esm_note = transpiler.resolver.last_esm_failure_note;
+                                if (esm_note.len > 0) {
+                                    addError(
+                                        log,
+                                        source,
+                                        import_record.range,
+                                        _.allocator(),
+                                        "Could not resolve: \"{s}\"",
+                                        [ import_record.path.text ],
+                                        import_record.kind,
+                                    ) catch oom_err => bun.handleOom(oom_err);
+                                    if (log.msgs.items.len > 0) {
+                                        let notes = _.allocator().alloc(Logger.Data, 1) catch oom_err => bun.handleOom(oom_err);
+                                        notes[0] = Logger.rangeData(null, Logger.Range.None, esm_note);
+                                        log.msgs.items[log.msgs.items.len - 1].notes = notes;
+                                    }
+                                } else {
+                                    addError(
+                                        log,
+                                        source,
+                                        import_record.range,
+                                        _.allocator(),
+                                        "Could not resolve: \"{s}\". Maybe you need to \"bun install\"?",
+                                        [ import_record.path.text],
+                                        import_record.kind,
+                                    ) catch oom_err => bun.handleOom(oom_err);
+                                }
                             }
                         } else {
                             const buf = bun.path_buffer_pool.get();
