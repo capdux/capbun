@@ -4810,3 +4810,4 @@
 - **W464**: `src/jsc/bindings/bindings.cpp`, `test/stats.db` (`expect` 451/26 -> 454/23).
 - **W465**: `src/jsc/bindings/bindings.cpp` (`Bun__deepMatch` `__proto__` lookup, lines 4027-4031 & 4041-4043 passing, `expect` 454/23).
 - **W466**: `src/jsc/bindings/bindings.cpp`, `src/test_runner/expect.{cp,zig}`, `test/stats.db` (`expect` 454/23 -> 460/17).
+- **W467**: `src/js/thirdparty/undici.js`, `src/jsc/event_loop.{cp,zig}`, `test/stats.db` (`jsdom.test.ts` 3/3 -> 6/0 FULL PASS; `PASS 2,320 -> 2,321`, `FAIL 276 -> 275`).

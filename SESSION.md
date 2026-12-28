@@ -3812,3 +3812,7 @@
 - **W466 (2026-12-29)**:
   - `src/jsc/bindings/bindings.cpp`（新增 `JSC__JSPromise__adoptThenable` + `isMatchingObjectContaining` `__proto__`）+ `src/test_runner/expect.cp:428`（`processPromise` 接入 thenable 采纳）→ **`expect.test.js` `454/23 → 460/17`（`+6 PASS`，6/7 thenable 全绿！W459–W466 累计 `+30 PASS`！）**。
   - 已完成 `191/191` 个 `rc=1` `FAIL` 套件聚类（`task-12990`），并定位 W467 两个 `FULL PASS` 候选：`src/js/thirdparty/undici.js`（`decompress: () => {},`）与 `src/jsc/event_loop.cp`（`autoTick` 结算后重检 `promise.status()`）。
+
+- **W467 (2026-12-29)**:
+  - `src/js/thirdparty/undici.js:315`: 补上 `decompress: () => {},` → **`test/integration/jsdom/jsdom.test.ts` `3/3 → 6/0 FULL PASS`!!（`PASS 2,320 → 2,321`, `FAIL 276 → 275`！）**。
+  - `src/jsc/event_loop.cp:562`: `waitForPromise` 前置 `tickImmediateTasks` 后仍会在 `autoTick()` 内二次运行 `tickImmediateTasks` 并阻塞，W468 改为拆分 `autoTickNoImmediate` 消除阻塞。

@@ -312,6 +312,7 @@ const interceptors = {
   redirect: () => {},
   retry: () => {},
   dump: () => {},
+  decompress: () => {},
 };
 
 // Error classes

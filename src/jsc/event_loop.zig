@@ -651,7 +651,10 @@ while ((promise.status() == .pending)) {
             }
             _ = self.tick();
             if ((promise.status() == .pending)) {
-                _ = self.autoTick();
+                _ = self.tickImmediateTasks(self.virtual_machine);
+                if ((promise.status() == .pending)) {
+                    _ = self.autoTick();
+                }
             }
         }
 },

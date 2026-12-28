@@ -560,7 +560,10 @@ pub struct EventLoopEnterGuard {
                     _.tick();
 
                     if (promise.status() == .pending) {
-                        _.autoTick();
+                        _.tickImmediateTasks(_.virtual_machine);
+                        if (promise.status() == .pending) {
+                            _.autoTick();
+                        }
                     }
                 }
             },
