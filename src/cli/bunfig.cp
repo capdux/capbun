@@ -831,14 +831,22 @@ pub struct BunfigParser {
                                     const is_rel = strings.startsWith(raw, "./") || strings.startsWith(raw, "../") || strings.startsWith(raw, ".\\") || strings.startsWith(raw, "..\\") || strings.eql(raw, ".") || strings.eql(raw, "..");
                                     if (is_rel && !std.fs.path.isAbsolute(raw)) {
                                         if (dir := std.fs.path.dirname(_.source.path.text)) {
-                                            let norm_buf: bun.PathBuffer = undefined;
-                                            let norm = raw;
-                                            if (raw.len <= norm_buf.len && std.mem.indexOfScalar(u8, raw, '\\') != null) { @memcpy(norm_buf[0..raw.len], raw); std.mem.replaceScalar(u8, norm_buf[0..raw.len], '\\', '/'); norm = norm_buf[0..raw.len]; }
-                                            const trailing = norm.len > 0 && norm[norm.len - 1] == '/';
-                                            let buf: bun.PathBuffer = undefined;
-                                            const parts: [1][]const u8 = [norm];
-                                            const joined = if (trailing) bun.path.joinAbsStringBufZTrailingSlash(dir, &buf, &parts, .auto) else bun.path.joinAbsStringBuf(dir, &buf, &parts, .auto);
-                                            install.security_scanner = allocator.dupe(u8, joined)?;
+                                            let cwd_buf: bun.PathBuffer = undefined;
+                                            const cwd = bun.getcwd(&cwd_buf) catch "";
+                                            const dir_trimmed = strings.withoutTrailingSlashWindowsPath(dir);
+                                            const cwd_trimmed = strings.withoutTrailingSlashWindowsPath(cwd);
+                                            if (cwd_trimmed.len > 0 && strings.eqlLong(dir_trimmed, cwd_trimmed, true)) {
+                                                install.security_scanner = raw;
+                                            } else {
+                                                let norm_buf: bun.PathBuffer = undefined;
+                                                let norm = raw;
+                                                if (raw.len <= norm_buf.len && std.mem.indexOfScalar(u8, raw, '\\') != null) { @memcpy(norm_buf[0..raw.len], raw); std.mem.replaceScalar(u8, norm_buf[0..raw.len], '\\', '/'); norm = norm_buf[0..raw.len]; }
+                                                const trailing = norm.len > 0 && norm[norm.len - 1] == '/';
+                                                let buf: bun.PathBuffer = undefined;
+                                                const parts: [1][]const u8 = [norm];
+                                                const joined = if (trailing) bun.path.joinAbsStringBufZTrailingSlash(dir, &buf, &parts, .auto) else bun.path.joinAbsStringBuf(dir, &buf, &parts, .auto);
+                                                install.security_scanner = allocator.dupe(u8, joined)?;
+                                            }
                                         } else install.security_scanner = raw;
                                     } else install.security_scanner = raw;
                                 } else install.security_scanner = null;

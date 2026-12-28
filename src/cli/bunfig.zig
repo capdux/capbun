@@ -983,21 +983,30 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                                     if ((is_rel and (!std.fs.path.isAbsolute(raw)))) {
                                         if (std.fs.path.dirname(self.source.path.text)) |dir| {
                                             _ = &dir;
-                                            var norm_buf: bun.PathBuffer = undefined;
-                                            _ = &norm_buf;
-                                            var norm = raw;
-                                            _ = &norm;
-                                            if (((raw.len <= norm_buf.len) and (std.mem.indexOfScalar(u8, raw, 92) != null))) {
-                                                _ = @memcpy(norm_buf[0..raw.len], raw);
-                                                _ = std.mem.replaceScalar(u8, norm_buf[0..raw.len], 92, 47);
-                                                norm = norm_buf[0..raw.len];
+                                            var cwd_buf: bun.PathBuffer = undefined;
+                                            _ = &cwd_buf;
+                                            const cwd = (blk_catch_5: { break :blk_catch_5 ((bun.getcwd((&cwd_buf))) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 ""; }); });
+                                            const dir_trimmed = strings.withoutTrailingSlashWindowsPath(dir);
+                                            const cwd_trimmed = strings.withoutTrailingSlashWindowsPath(cwd);
+                                            if (((cwd_trimmed.len > 0) and strings.eqlLong(dir_trimmed, cwd_trimmed, true))) {
+                                                install.security_scanner = raw;
+                                            } else {
+                                                var norm_buf: bun.PathBuffer = undefined;
+                                                _ = &norm_buf;
+                                                var norm = raw;
+                                                _ = &norm;
+                                                if (((raw.len <= norm_buf.len) and (std.mem.indexOfScalar(u8, raw, 92) != null))) {
+                                                    _ = @memcpy(norm_buf[0..raw.len], raw);
+                                                    _ = std.mem.replaceScalar(u8, norm_buf[0..raw.len], 92, 47);
+                                                    norm = norm_buf[0..raw.len];
+                                                }
+                                                const trailing = ((norm.len > 0) and (norm[@as(usize, @intCast((norm.len - 1)))] == 47));
+                                                var buf: bun.PathBuffer = undefined;
+                                                _ = &buf;
+                                                const parts: [1][]const u8 = [1][]const u8{ norm };
+                                                const joined = (if (trailing) bun.path.joinAbsStringBufZTrailingSlash(dir, (&buf), (&parts), .auto) else bun.path.joinAbsStringBuf(dir, (&buf), (&parts), .auto));
+                                                install.security_scanner = try allocator.dupe(u8, joined);
                                             }
-                                            const trailing = ((norm.len > 0) and (norm[@as(usize, @intCast((norm.len - 1)))] == 47));
-                                            var buf: bun.PathBuffer = undefined;
-                                            _ = &buf;
-                                            const parts: [1][]const u8 = [1][]const u8{ norm };
-                                            const joined = (if (trailing) bun.path.joinAbsStringBufZTrailingSlash(dir, (&buf), (&parts), .auto) else bun.path.joinAbsStringBuf(dir, (&buf), (&parts), .auto));
-                                            install.security_scanner = try allocator.dupe(u8, joined);
                                         } else {
                                             install.security_scanner = raw;
                                         }
@@ -1052,14 +1061,14 @@ _ = try self.addError(exclusions.loc, "Expected array for minimumReleaseAgeExclu
                     }
                     if (install_obj.get("publicHoistPattern")) |public_hoist_pattern_expr| {
                         _ = &public_hoist_pattern_expr;
-                        install.public_hoist_pattern = (blk_catch_5: { break :blk_catch_5 ((bun.install.PnpmMatcher.fromExpr(allocator, public_hoist_pattern_expr, self.log, self.source)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                        install.public_hoist_pattern = (blk_catch_6: { break :blk_catch_6 ((bun.install.PnpmMatcher.fromExpr(allocator, public_hoist_pattern_expr, self.log, self.source)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                             return error.OutOfMemory;
                         }
                         return error.@"Invalid Bunfig"; }); });
                     }
                     if (install_obj.get("hoistPattern")) |hoist_pattern_expr| {
                         _ = &hoist_pattern_expr;
-                        install.hoist_pattern = (blk_catch_6: { break :blk_catch_6 ((bun.install.PnpmMatcher.fromExpr(allocator, hoist_pattern_expr, self.log, self.source)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                        install.hoist_pattern = (blk_catch_7: { break :blk_catch_7 ((bun.install.PnpmMatcher.fromExpr(allocator, hoist_pattern_expr, self.log, self.source)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                             return error.OutOfMemory;
                         }
                         return error.@"Invalid Bunfig"; }); });
@@ -1251,14 +1260,14 @@ if (str.eqlComptime("none")) {
                                     if (str.eqlComptime("external")) {
                                         self.bunfig.serve_sourcemap = .external;
                                     } else {
-                                        if (self.addError(sourcemap.loc, "Expected sourcemap to be one of 'none', 'linked', 'inline', or 'external'")) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                                        if (self.addError(sourcemap.loc, "Expected sourcemap to be one of 'none', 'linked', 'inline', or 'external'")) |_| {} else |__ce_11| { _ = &__ce_11;  }
                                     }
                                 }
                             }
                         }
 },
 else => {
-if (self.addError(sourcemap.loc, "Expected sourcemap to be boolean or string")) |_| {} else |__ce_11| { _ = &__ce_11;  }
+if (self.addError(sourcemap.loc, "Expected sourcemap to be boolean or string")) |_| {} else |__ce_12| { _ = &__ce_12;  }
 },
 }
                     }
@@ -1551,10 +1560,10 @@ pub const Bunfig = struct {
 
 pub fn parse(allocator: std.mem.Allocator, source: *const logger.Source, ctx: Command.Context, comptime cmd: Command.Tag) !void {
             const log_count = (ctx.log.errors + ctx.log.warnings);
-            const expr = (if (strings.eqlComptime((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).ext, ".toml")) (blk_catch_14: { break :blk_catch_14 ((TOML.parse(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
+            const expr = (if (strings.eqlComptime((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).ext, ".toml")) (blk_catch_15: { break :blk_catch_15 ((TOML.parse(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
                 _ = try ctx.log.addErrorOpts("Failed to parse", .{ .source = source, .redact_sensitive_information = true });
             }
-            return e; }); }) else (blk_catch_15: { break :blk_catch_15 ((JSONParser.parseTSConfig(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
+            return e; }); }) else (blk_catch_16: { break :blk_catch_16 ((JSONParser.parseTSConfig(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
                 _ = try ctx.log.addErrorOpts("Failed to parse", .{ .source = source, .redact_sensitive_information = true });
             }
             return e; }); }));

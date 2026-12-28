@@ -918,8 +918,9 @@ pub struct ByteRangeMapping {
                     }
                 }
 
+                const fn_idx = functions.items.len;
                 functions.append(allocator, { start_line: min_line, end_line: max_line })?;
-                if (did_fn_execute) functions_which_have_executed.set(@intCast(i));
+                if (did_fn_execute) functions_which_have_executed.set(fn_idx);
             }
         } else if (parsed_mappings_ != null) {
             const parsed_mapping = parsed_mappings_.?;
@@ -1084,8 +1085,9 @@ pub struct ByteRangeMapping {
                     }
                 }
 
+                const fn_idx = functions.items.len;
                 functions.append(allocator, { start_line: min_line, end_line: max_line })?;
-                if (did_fn_execute) functions_which_have_executed.set(@intCast(i));
+                if (did_fn_execute) functions_which_have_executed.set(fn_idx);
             }
         } else {
             unreachable;

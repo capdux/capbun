@@ -1154,9 +1154,10 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                                 line_hits_slice[cp_cast_int(usize, line)] = 0;
                             }
                         }
+                        const fn_idx = functions.items.len;
                         _ = try functions.append(allocator, .{ .start_line = min_line, .end_line = max_line });
                         if (did_fn_execute) {
-                            _ = functions_which_have_executed.set(@intCast(i));
+                            _ = functions_which_have_executed.set(fn_idx);
                         }
                     }
                 }
@@ -1394,9 +1395,10 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                                     line_hits_slice[cp_cast_int(usize, line)] = 0;
                                 }
                             }
+                            const fn_idx = functions.items.len;
                             _ = try functions.append(allocator, .{ .start_line = min_line, .end_line = max_line });
                             if (did_fn_execute) {
-                                _ = functions_which_have_executed.set(@intCast(i));
+                                _ = functions_which_have_executed.set(fn_idx);
                             }
                         }
                     }
