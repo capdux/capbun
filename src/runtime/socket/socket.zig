@@ -3637,3 +3637,24 @@ pub fn jsSetSocketOptions(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
         }
         return JSValue.js_undefined;
 }
+
+pub fn jsSweepSocketTimers(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+        const arguments = callframe.arguments();
+        if ((arguments.len < 1)) {
+            return global.throwNotEnoughArguments("sweepSocketTimers", 1, arguments.len);
+        }
+        if ((!arguments.ptr[0].isNumber())) {
+            return global.throwInvalidArguments("Expected a number for count", .{});
+        }
+        const raw_count = arguments.ptr[0].toInt32();
+        if (((raw_count < 0) or (raw_count > std.math.maxInt(u16)))) {
+            return global.throwRangeError(raw_count, .{ .field_name = "count", .min = 0, .max = std.math.maxInt(u16) });
+        }
+        const count: u16 = @intCast(raw_count);
+        var i: u16 = 0;
+        _ = &i;
+        while ((i < count)) : (i = (i + 1)) {
+            _ = bun.uws.Loop.get().timerSweep();
+        }
+        return JSValue.js_undefined;
+}

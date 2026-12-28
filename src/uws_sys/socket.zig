@@ -1201,12 +1201,7 @@ pub fn connectGroup(g: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx
                 }
                 switch (g.connect(kind, ssl_ctx, hostZ, @intCast(port), opts, @sizeOf(OwnerPtr))) {
 .failed => {
-if (bun.Environment.isLinux) {
-                    if ((bun.sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1))) == .NOSPC)) {
-                        return error.ENOSPC;
-                    }
-                }
-                return error.FailedToOpenSocket;
+return error.FailedToOpenSocket;
 },
 .socket => |s| {
 (s.ext(OwnerPtr)).* = owner;

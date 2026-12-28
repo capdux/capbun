@@ -7,8 +7,14 @@ const quic = uws.quic;
 
 import { ClientSession } from "./ClientSession.cp";
 import { PendingConnect } from "./PendingConnect.cp";
-import { Stream } from "./Stream.cp";
 import * as callbacks from "./callbacks.cp";
+
+type OptSocket = (*quic.Socket)?;
+type OptPending = (*quic.PendingConnect)?;
+
+@c {
+    fn us_quic_socket_context_connect_with_ca(ctx: *quic.Context, host: cstr, port: i32, sni: [*:0]const u8, reject: i32, ca_store: *!?, out_qs: *OptSocket, out_pc: *OptPending, user: *!?): i32;
+}
 
 let instance: (*ClientContext)? = null;
 let lsquic_init_once = bun.once(quic.globalInit);
@@ -20,12 +26,7 @@ pub fn get(): (*ClientContext)? {
 pub fn getOrCreate(loop: *uws.Loop): (*ClientContext)? {
     if (i := instance) return i;
     lsquic_init_once.call({});
-    const maybe_qctx = quic.Context.createClient(
-        loop,
-        0,
-        @sizeOf(usize),
-        @sizeOf(usize),
-    );
+    const maybe_qctx = quic.Context.createClient(loop, 0, @sizeOf(usize), @sizeOf(usize));
     if (maybe_qctx == null) return null;
     const qctx = maybe_qctx.?;
 
@@ -42,52 +43,63 @@ export @root struct ClientContext {
 
     fn connect(*_, client: *bun.http.HTTPClient, hostname: string, port: u16): bool {
         let host = hostname;
-        if (host.len >= 2 && host[0] == '[' && host[host.len - 1] == ']') {
-            host = host[1..host.len - 1];
-        }
+        if (host.len >= 2 && host[0] == '[' && host[host.len - 1] == ']') host = host[1..host.len - 1];
         const reject = client.flags.reject_unauthorized;
         const pool_id = client.pool.id;
+        const tls_raw = bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props);
         for (s of _.sessions.items) {
-            if (s.matches(host, port, reject, pool_id) && s.hasHeadroom()) {
+            if (s.matches(host, port, reject, tls_raw, pool_id) && s.hasHeadroom()) {
                 s.enqueue(client);
                 return true;
             }
         }
 
         const host_z = bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, host) });
-        let session = ClientSession.new({
-            qsocket: null,
-            hostname: host_z,
-            port: port,
-            reject_unauthorized: reject,
-            pool_id: pool_id,
-        });
+        let sni_ptr: [*:0]const u8 = host_z.ptr;
+        let ca_store: *!? = null;
+        let tmp_ctx: (*bun.BoringSSL.c.SSL_CTX)? = null;
+        defer { if (c := tmp_ctx) bun.BoringSSL.c.SSL_CTX_free(c); }
+        let session_tls: bun.api.server.ServerConfig.SSLConfig.SharedPtr? = null;
+        if (p := client.tls_props) {
+            const cfg = p.get();
+            if (sn := cfg.server_name) { if (sn[0] != 0) sni_ptr = sn; }
+            if (cfg.ca != null || cfg.ca_file_name != null) {
+                const opts = cfg.asUSocketsForClientVerification();
+                let err_code: bun.uws.create_bun_socket_error_t = .none;
+                if (c := opts.createSSLContext(&err_code)) {
+                    tmp_ctx = c;
+                    if (store := bun.BoringSSL.c.SSL_CTX_get_cert_store(c)) ca_store = unsafe { @ptrCast(store) };
+                } else { unsafe { bun.default_allocator.free(host_z); } return false; }
+            }
+            session_tls = p.clone();
+        }
+        let session = ClientSession.new({ qsocket: null, hostname: host_z, port: port, reject_unauthorized: reject, tls_props: session_tls, pool_id: pool_id });
         * = bun.http.H3.live_sessions.fetchAdd(1, .monotonic);
         session.registry_index = @intCast(_.sessions.items.len);
         bun.handleOom(_.sessions.append(session));
         session.enqueue(client);
 
-        switch (_.qctx.connect(host_z.ptr, port, host_z.ptr, reject, session)) {
-            .socket(qs) => {
+        let qs_out: OptSocket = null;
+        let pc_out: OptPending = null;
+        const reject_int: i32 = if (reject) 1 else 0;
+        const res = unsafe { us_quic_socket_context_connect_with_ca(_.qctx, host_z.ptr, port as i32, sni_ptr, reject_int, ca_store, &qs_out, &pc_out, session) };
+        if (pending := pc_out) {
+            PendingConnect.register(session, pending, _.qctx.loop());
+            return true;
+        }
+        if (res == 1) {
+            if (qs := qs_out) {
                 session.qsocket = qs;
                 qs.ext(ClientSession).* = session;
-            },
-            .pending(pending) => {
-                PendingConnect.register(session, pending, _.qctx.loop());
-            },
-            .err => {
-                _.unregister(session);
-                session.closed = true;
-                while (session.pending.items.len > 0) {
-                    const stream = session.pending.items[0];
-                    session.detach(stream);
-                }
-                * = bun.http.H3.live_sessions.fetchSub(1, .monotonic);
-                session.deref();
-                return false;
-            },
+                return true;
+            }
         }
-        return true;
+        _.unregister(session);
+        session.closed = true;
+        while (session.pending.items.len > 0) session.detach(session.pending.items[0]);
+        * = bun.http.H3.live_sessions.fetchSub(1, .monotonic);
+        session.deref();
+        return false;
     }
 
     fn unregister(*_, session: *ClientSession) {

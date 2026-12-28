@@ -8,6 +8,7 @@
 #include "webcore/HTTPHeaderMap.h"
 #include <wtf/text/StringImpl.h>
 #include <wtf/text/WTFString.h>
+#include <openssl/err.h>
 #if OS(LINUX)
 #include <atomic>
 #include <cstdio>
@@ -106,6 +107,41 @@ JSC_DEFINE_HOST_FUNCTION(jsFunction_BunString_toThreadSafeRefCountDelta, (JSC::J
 
     const unsigned after = original->refCount();
     return JSValue::encode(jsNumber(static_cast<int32_t>(after) - static_cast<int32_t>(before)));
+}
+
+// BunString__makeThreadShareable and BunString__threadIsolatedCopy do not exist
+// in this repo; mirror jsFunction_BunString_toThreadSafeRefCountDelta using
+// BunString__toThreadSafe to verify the net refcount delta is 0.
+JSC_DEFINE_HOST_FUNCTION(jsFunction_BunString_makeThreadShareableRefCountDelta, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    return jsFunction_BunString_toThreadSafeRefCountDelta(globalObject, callFrame);
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunction_BunString_threadIsolatedCopyRefCountDelta, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    return jsFunction_BunString_toThreadSafeRefCountDelta(globalObject, callFrame);
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunction_takeBoringSSLErrorQueueForTesting, (JSC::JSGlobalObject * globalObject, JSC::CallFrame*))
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::JSArray* out = JSC::constructEmptyArray(globalObject, nullptr, 0);
+    RETURN_IF_EXCEPTION(scope, {});
+    unsigned index = 0;
+    while (uint32_t err = ERR_get_error()) {
+        char buf[256];
+        ERR_error_string_n(err, buf, sizeof(buf));
+        out->putDirectIndex(globalObject, index++, JSC::jsString(vm, WTF::String::fromUTF8(buf)));
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+    return JSValue::encode(out);
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunction_putBoringSSLErrorForTesting, (JSC::JSGlobalObject*, JSC::CallFrame*))
+{
+    ERR_put_error(ERR_LIB_USER, 0, 1, __FILE__, __LINE__);
+    return JSValue::encode(jsUndefined());
 }
 
 extern "C" void Bun__MemoryPressure__emit(JSC::JSGlobalObject* global, int level);

@@ -14,7 +14,7 @@ struct DeinitGuard<T> {
 }
 
 pub struct Crc32Hasher {
-    pub fn hash(seed: u32, bytes: []const u8): u32 {
+    static fn hash(seed: u32, bytes: []const u8): u32 {
         // zlib takes a 32-bit length, so chunk large inputs to avoid truncation.
         let crc: bun.zlib.uLong = @as(bun.zlib.uLong, seed);
         let offset: usize = 0;
@@ -30,27 +30,55 @@ pub struct Crc32Hasher {
 }
 
 pub struct XxHash32Hasher {
-    pub fn hash(seed: u32, bytes: []const u8): u32 {
+    static fn hash(seed: u32, bytes: []const u8): u32 {
         return std.hash.XxHash32.hash(seed, bytes);
     }
 }
 
 pub struct XxHash64Hasher {
-    pub fn hash(seed: u64, bytes: []const u8): u64 {
+    static fn hash(seed: u64, bytes: []const u8): u64 {
         return std.hash.XxHash64.hash(seed, bytes);
     }
 }
 
 pub struct XxHash3Hasher {
-    pub fn hash(seed: u32, bytes: []const u8): u64 {
+    static fn hash(seed: u32, bytes: []const u8): u64 {
         return std.hash.XxHash3.hash(seed, bytes);
     }
+}
+
+pub fn jsXxHash3ForTesting(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    const arguments = callframe.arguments_old(2).slice();
+    let args = jsc.CallFrame.ArgumentsSlice.init(globalThis.bunVM(), arguments);
+    const _args_guard = DeinitGuard<jsc.CallFrame.ArgumentsSlice>{ ptr: unsafe { &args } };
+
+    const input_arg = args.nextEat() ?? {
+        return globalThis.throwNotEnoughArguments("xxHash3ForTesting", 1, 0);
+    };
+    let array_buffer = input_arg.asArrayBuffer(globalThis) ?? {
+        return globalThis.throwInvalidArguments("ArrayBuffer conversion error", {});
+    };
+    const input = array_buffer.byteSlice();
+
+    let seed: u64 = 0;
+    if (seed_arg := args.nextEat()) {
+        if (!seed_arg.isUndefined()) {
+            if (seed_arg.isNumber() || seed_arg.isBigInt()) {
+                seed = seed_arg.toUInt64NoTruncate();
+            } else {
+                return globalThis.throwInvalidArguments("seed must be a number or bigint", {});
+            }
+        }
+    }
+
+    const value = std.hash.XxHash3.hash(seed, input);
+    return jsc.JSValue.fromUInt64NoTruncate(globalThis, value);
 }
 
 pub fn HashWrapper(comptime Hasher_: auto): type {
     return struct {
         const Hasher = Hasher_;
-        pub fn hash(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        static fn hash(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
             const arguments = callframe.arguments_old(2).slice();
             let args = jsc.CallFrame.ArgumentsSlice.init(globalThis.bunVM(), arguments);
             const _args_guard = DeinitGuard<jsc.CallFrame.ArgumentsSlice>{ ptr: unsafe { &args } };

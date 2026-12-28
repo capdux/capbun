@@ -66,9 +66,10 @@ export @root struct ClientSession {
         _.closed = true;
     }
 
-    fn matches(hostname: string, port: u16, reject_unauthorized: bool, pool_id: u64): bool {
+    fn matches(hostname: string, port: u16, reject_unauthorized: bool, tls_props: (*bun.api.server.ServerConfig.SSLConfig)?, pool_id: u64): bool {
         return !_.closed && _.port == port &&
             _.reject_unauthorized == reject_unauthorized &&
+            bun.api.server.ServerConfig.SSLConfig.rawPtr(_.tls_props) == tls_props &&
             _.pool_id == pool_id &&
             bun.strings.eqlLong(_.hostname, hostname, true);
     }

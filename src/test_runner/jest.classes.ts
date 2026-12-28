@@ -878,6 +878,10 @@ export default [
         fn: "fnEach",
         length: 1,
       },
+      for: {
+        fn: "fnEach",
+        length: 1,
+      },
     },
   }),
   // define({

@@ -118,8 +118,8 @@ pub fn markClosed(self: *ClientSession) void {
         self.closed = true;
 }
 
-pub fn matches(self: ClientSession, hostname: []const u8, port: u16, reject_unauthorized: bool, pool_id: u64) bool {
-        return (((((!self.closed) and (self.port == port)) and (self.reject_unauthorized == reject_unauthorized)) and (self.pool_id == pool_id)) and bun.strings.eqlLong(self.hostname, hostname, true));
+pub fn matches(self: ClientSession, hostname: []const u8, port: u16, reject_unauthorized: bool, tls_props: ?*bun.api.server.ServerConfig.SSLConfig, pool_id: u64) bool {
+        return ((((((!self.closed) and (self.port == port)) and (self.reject_unauthorized == reject_unauthorized)) and (bun.api.server.ServerConfig.SSLConfig.rawPtr(self.tls_props) == tls_props)) and (self.pool_id == pool_id)) and bun.strings.eqlLong(self.hostname, hostname, true));
 }
 
 pub fn closeIfIdle(self: *ClientSession, pool_id: u64) void {

@@ -6,8 +6,14 @@
 #include <JavaScriptCore/JSString.h>
 #include "ZigGlobalObject.h"
 
+#include <JavaScriptCore/CodeBlock.h>
+#include <JavaScriptCore/FunctionCodeBlock.h>
+#include <JavaScriptCore/FunctionExecutable.h>
+#include <JavaScriptCore/JITCode.h>
 #include <JavaScriptCore/JSBigInt.h>
 #include <JavaScriptCore/JSBigIntInlines.h>
+#include <JavaScriptCore/JSFunction.h>
+#include <JavaScriptCore/JSFunctionInlines.h>
 
 extern "C" bool JSC__JSValue__isLiveCell(JSC::EncodedJSValue);
 
@@ -80,6 +86,38 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionIsLatin1String,
     return {};
 }
 
+JSC_DEFINE_HOST_FUNCTION(jsFunctionJitTierOf, (JSGlobalObject * globalObject, CallFrame* callframe))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSFunction* function = dynamicDowncast<JSFunction>(callframe->argument(0));
+    if (!function) {
+        throwTypeError(globalObject, scope, "Expected a function"_s);
+        return {};
+    }
+    if (function->isHostFunction())
+        return JSValue::encode(JSC::jsString(vm, String("Host"_s)));
+
+    FunctionCodeBlock* codeBlock = function->jsExecutable()->codeBlockForCall();
+    if (!codeBlock)
+        return JSValue::encode(JSC::jsString(vm, String("LLInt"_s)));
+
+    switch (codeBlock->jitType()) {
+    case JITType::None:
+    case JITType::InterpreterThunk:
+        return JSValue::encode(JSC::jsString(vm, String("LLInt"_s)));
+    case JITType::HostCallThunk:
+        return JSValue::encode(JSC::jsString(vm, String("Host"_s)));
+    case JITType::BaselineJIT:
+        return JSValue::encode(JSC::jsString(vm, String("Baseline"_s)));
+    case JITType::DFGJIT:
+        return JSValue::encode(JSC::jsString(vm, String("DFG"_s)));
+    case JITType::FTLJIT:
+        return JSValue::encode(JSC::jsString(vm, String("FTL"_s)));
+    }
+    return JSValue::encode(JSC::jsString(vm, String("None"_s)));
+}
+
 JSC::JSValue createJSCTestingHelpers(Zig::GlobalObject* globalObject)
 {
     auto& vm = JSC::getVM(globalObject);
@@ -109,6 +147,11 @@ JSC::JSValue createJSCTestingHelpers(Zig::GlobalObject* globalObject)
     object->putDirectNativeFunction(
         vm, globalObject, JSC::Identifier::fromString(vm, "isLiveCellAtRawAddress"_s), 1,
         jsFunctionIsLiveCellAtRawAddress, ImplementationVisibility::Public, NoIntrinsic,
+        JSC::PropertyAttribute::DontDelete | 0);
+
+    object->putDirectNativeFunction(
+        vm, globalObject, JSC::Identifier::fromString(vm, "jitTierOf"_s), 1,
+        jsFunctionJitTierOf, ImplementationVisibility::Public, NoIntrinsic,
         JSC::PropertyAttribute::DontDelete | 0);
 
     return object;

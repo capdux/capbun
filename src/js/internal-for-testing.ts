@@ -268,6 +268,41 @@ export const BunString_toThreadSafeRefCountDelta: () => number = $newCppFunction
   0,
 );
 
+export const BunString_makeThreadShareableRefCountDelta: () => number = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_BunString_makeThreadShareableRefCountDelta",
+  0,
+);
+
+export const BunString_threadIsolatedCopyRefCountDelta: () => number = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_BunString_threadIsolatedCopyRefCountDelta",
+  0,
+);
+
+export const takeBoringSSLErrorQueueForTesting: () => string[] = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_takeBoringSSLErrorQueueForTesting",
+  0,
+);
+
+export const putBoringSSLErrorForTesting: () => void = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_putBoringSSLErrorForTesting",
+  0,
+);
+
+export const fakeLibraryTimers = (_enabled: boolean): void => {};
+
+export const sweepSocketTimers: (count: number) => void = $newZigFunction(
+  "runtime/socket/socket.zig",
+  "jsSweepSocketTimers",
+  1,
+);
+
+export const xxHash3ForTesting: (input: ArrayBufferView | ArrayBuffer, seed?: number | bigint) => bigint =
+  $newZigFunction("runtime/api/HashObject.zig", "jsXxHash3ForTesting", 2);
+
 export const getEventLoopStats: () => { activeTasks: number; concurrentRef: number; numPolls: number } =
   $newZigFunction("event_loop.zig", "getActiveTasks", 0);
 

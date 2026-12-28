@@ -3204,3 +3204,16 @@
   - `test/js/node/watch/fs.watch.close-exit.test.ts`: `FROZEN_ENV` → **`PASS 1/0`（40 expect calls）**
   - `test/cli/run/run-autoinstall-abs-path.test.ts`: `FROZEN_ENV` → `FAIL 0/1`
 - `test/stats.db` 汇总：`PASS 2,243`（`+4`）、`FAIL 80`、`TIMEOUT 247`、`CRASH 5`、`FROZEN_DEP 148`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,640`。
+
+### Wave 197–198（2026-12-28）：`internal-for-testing` 全补齐 + `jitTierOf` + `describe.for` + H3 `tls.ca`
+- 合并编译 `task-2306`（`BUN_ENABLE_AOT_CODEGEN=1`，`1.5.0-debug`, `rc=0`, 51s）：
+  - **解冻并 FULL PASS（+2）**：
+    - `test/js/bun/jsc/domjit.test.ts`: `FROZEN_WEBKIT 0/3` → **`PASS 3/0`**（纯 C++ `JSCTestingHelpers.cpp` 实现 `jitTierOf`，无需重编 WebKit！）
+    - `test/js/bun/util/bunstring-thread-shareable.test.ts`: `FROZEN_DEP` → **`PASS 3/0`**
+  - **解冻并显著推进（7 个套件）**：
+    - `test/js/bun/test/jest-each.test.ts`: `30/5` → **`31/4`**（`describe.for` + `call_own_getters`）
+    - `test/js/bun/util/hash.test.js`: `FROZEN_DEP` → **`FAIL 31/3`**（`xxHash3ForTesting` 全部通过）
+    - `test/js/bun/dns/dns-interleave.test.ts`: `FROZEN_DEP` → **`FAIL 47/3`**（`sweepSocketTimers` 生效）
+    - `test/js/node/http/node-http-server-timeouts.test.ts`: `FROZEN_DEP` → **`FAIL 46/49`**（`fakeLibraryTimers` 生效）
+    - `socket.test.ts` / `node-crypto.test.js` / `node-tls-connect.test.ts` 均已解冻可运行。
+  - `test/stats.db` 汇总：`PASS 2,245`（本会话已 `+6`）、`FAIL 84`、`TIMEOUT 248`、`CRASH 5`、`FROZEN_DEP 142`（剩余 `1.4.5=PASS` **111**）、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。

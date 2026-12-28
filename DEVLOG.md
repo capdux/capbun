@@ -3354,3 +3354,8 @@
 - `OverrideMap.cp`：解析 override key 中的 `name@range` 并校验非法 protocol/range，补齐 `hosted-git-info` 边界警告。
 - `jest.classes.ts` + `expect.cp`：绑定 `toSatisfy`（static + proto）、`createSatisfy` 非对称匹配器及 `ExpectTypeOf.toBeNullable` 等类型链式方法。
 - `FROZEN_ENV`：宿主机 `fs.inotify.max_user_instances` 默认 128（已占 99），提至 1024 后 `fs.watch.close-exit.test.ts` 直接全过。
+
+### Wave 197–198 技术要点
+- `JSCTestingHelpers.cpp`：预编译 WebKit 头文件已公开 `FunctionExecutable::codeBlockForCall()` 与 `CodeBlock::jitType()`，用 `dynamicDowncast<JSFunction>` 即可纯 C++ 实现 `jitTierOf`，无需重编 WebKit。
+- `HashObject.cp`：新版 `cpc` 对结构体 `pub fn` 绑定接收者，静态工具方法必须用 `static fn`。
+- `bun bd` 铁律：严禁与 `bun-debug` 后台测试扫盘并行运行（`gen JS modules` 会覆写 `build/debug/js` 造成 `GeneratedJS2Native.h` 失配）。

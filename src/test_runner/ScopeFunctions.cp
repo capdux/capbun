@@ -325,7 +325,7 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
 
         const array = callFrame.argumentsAsArray(1)[0];
         if (array.isUndefinedOrNull() || !array.isArray()) {
-            let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis };
+            let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, call_own_getters: true };
             const _guard_formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ ptr: &formatter };
             return globalThis.throw("Expected array, got {f}", .{ array.toFmt(&formatter) });
         }

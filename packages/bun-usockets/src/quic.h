@@ -90,6 +90,14 @@ int us_quic_socket_context_connect(
     int reject_unauthorized, us_quic_socket_t **out_qs,
     struct us_quic_pending_connect_s **out_pending, void *user);
 
+/* Same as us_quic_socket_context_connect, but verifies the server certificate
+ * chain against `ca_store` (an X509_STORE*) when non-NULL. Takes its own
+ * reference via X509_STORE_up_ref; the caller retains ownership of theirs. */
+int us_quic_socket_context_connect_with_ca(
+    us_quic_socket_context_t *ctx, const char *host, int port, const char *sni,
+    int reject_unauthorized, void *ca_store, us_quic_socket_t **out_qs,
+    struct us_quic_pending_connect_s **out_pending, void *user);
+
 void *us_quic_pending_connect_user(struct us_quic_pending_connect_s *pc);
 struct addrinfo_request *us_quic_pending_connect_addrinfo(
     struct us_quic_pending_connect_s *pc);

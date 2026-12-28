@@ -120,6 +120,7 @@ struct us_quic_socket_s {
     int reject_unauthorized;
     int going_away;
     char *hostname;
+    X509_STORE *ca_store;
     /* ext follows */
 };
 
@@ -643,6 +644,7 @@ static void us_quic_on_conn_closed(lsquic_conn_t *conn) {
         if (*pp == qs) { *pp = qs->next; break; }
     }
     free(qs->hostname);
+    if (qs->ca_store) X509_STORE_free(qs->ca_store);
     free(qs);
 #ifndef LIBUS_USE_LIBUV
     ctx->loop->num_polls--;
@@ -1308,7 +1310,7 @@ static enum ssl_verify_result_t us_quic_client_verify(SSL *ssl, uint8_t *out_ale
     STACK_OF(X509) *chain = SSL_get_peer_full_cert_chain(ssl);
     if (!chain || sk_X509_num(chain) == 0) return ssl_verify_invalid;
     X509 *leaf = sk_X509_value(chain, 0);
-    X509_STORE *store = SSL_CTX_get_cert_store(SSL_get_SSL_CTX(ssl));
+    X509_STORE *store = qs->ca_store ? qs->ca_store : SSL_CTX_get_cert_store(SSL_get_SSL_CTX(ssl));
     X509_STORE_CTX *vctx = X509_STORE_CTX_new();
     if (!vctx) return ssl_verify_invalid;
     int ok = 0;
@@ -1436,7 +1438,8 @@ static us_quic_listen_socket_t *us_quic_client_endpoint(us_quic_socket_context_t
 }
 
 static us_quic_socket_t *us_quic_connect_addr(us_quic_socket_context_t *ctx,
-    const struct sockaddr *peer, const char *sni, int reject_unauthorized)
+    const struct sockaddr *peer, const char *sni, int reject_unauthorized,
+    X509_STORE *ca_store)
 {
     us_quic_listen_socket_t *ls = us_quic_client_endpoint(ctx);
     if (!ls) return NULL;
@@ -1471,6 +1474,10 @@ static us_quic_socket_t *us_quic_connect_addr(us_quic_socket_context_t *ctx,
                 return NULL;
             }
         }
+        if (ca_store) {
+            X509_STORE_up_ref(ca_store);
+            qs->ca_store = ca_store;
+        }
     }
     /* Don't us_quic_process here — the caller hasn't written its session
      * pointer into the conn ext yet, and process_conns can fire on_hsk_done /
@@ -1490,7 +1497,8 @@ static us_quic_socket_t *us_quic_connect_addr(us_quic_socket_context_t *ctx,
  * with a throwaway UDP connect() — that does a route lookup and fails fast on
  * v6 results when the host has no v6 route, letting us fall through to A. */
 static us_quic_socket_t *us_quic_connect_result(us_quic_socket_context_t *ctx,
-    struct addrinfo_result *res, int port, const char *sni, int reject_unauthorized)
+    struct addrinfo_result *res, int port, const char *sni, int reject_unauthorized,
+    X509_STORE *ca_store)
 {
     for (struct addrinfo *ai = &res->entries->info; ai; ai = ai->ai_next) {
         struct sockaddr_storage peer;
@@ -1524,7 +1532,7 @@ static us_quic_socket_t *us_quic_connect_result(us_quic_socket_context_t *ctx,
         }
 
         us_quic_socket_t *qs = us_quic_connect_addr(ctx, (struct sockaddr *) &peer,
-            sni, reject_unauthorized);
+            sni, reject_unauthorized, ca_store);
         if (qs) return qs;
     }
     return NULL;
@@ -1535,15 +1543,17 @@ struct us_quic_pending_connect_s {
     char *sni;
     int port;
     int reject_unauthorized;
+    X509_STORE *ca_store;
     struct addrinfo_request *ai_req;
     void *user;
 };
 
-int us_quic_socket_context_connect(
+int us_quic_socket_context_connect_with_ca(
     us_quic_socket_context_t *ctx, const char *host, int port, const char *sni,
-    int reject_unauthorized, us_quic_socket_t **out_qs,
+    int reject_unauthorized, void *ca_store_void, us_quic_socket_t **out_qs,
     struct us_quic_pending_connect_s **out_pending, void *user)
 {
+    X509_STORE *ca_store = (X509_STORE *) ca_store_void;
     *out_qs = NULL;
     *out_pending = NULL;
 
@@ -1551,7 +1561,7 @@ int us_quic_socket_context_connect(
     /* IP literal — no DNS at all. */
     if (us_quic_resolve(host, port, &peer_ss) == 0) {
         *out_qs = us_quic_connect_addr(ctx, (struct sockaddr *) &peer_ss, sni,
-            reject_unauthorized);
+            reject_unauthorized, ca_store);
         return *out_qs ? 1 : -1;
     }
 
@@ -1563,7 +1573,7 @@ int us_quic_socket_context_connect(
             Bun__addrinfo_freeRequest(ai_req, 1);
             return -1;
         }
-        *out_qs = us_quic_connect_result(ctx, res, port, sni, reject_unauthorized);
+        *out_qs = us_quic_connect_result(ctx, res, port, sni, reject_unauthorized, ca_store);
         Bun__addrinfo_freeRequest(ai_req, *out_qs == NULL);
         return *out_qs ? 1 : -1;
     }
@@ -1579,10 +1589,23 @@ int us_quic_socket_context_connect(
     }
     pc->port = port;
     pc->reject_unauthorized = reject_unauthorized;
+    if (ca_store) {
+        X509_STORE_up_ref(ca_store);
+        pc->ca_store = ca_store;
+    }
     pc->ai_req = ai_req;
     pc->user = user;
     *out_pending = pc;
     return 0;
+}
+
+int us_quic_socket_context_connect(
+    us_quic_socket_context_t *ctx, const char *host, int port, const char *sni,
+    int reject_unauthorized, us_quic_socket_t **out_qs,
+    struct us_quic_pending_connect_s **out_pending, void *user)
+{
+    return us_quic_socket_context_connect_with_ca(
+        ctx, host, port, sni, reject_unauthorized, NULL, out_qs, out_pending, user);
 }
 
 void *us_quic_pending_connect_user(struct us_quic_pending_connect_s *pc) {
@@ -1599,9 +1622,10 @@ us_quic_socket_t *us_quic_pending_connect_resolved(
     struct addrinfo_result *res = Bun__addrinfo_getRequestResult(pc->ai_req);
     if (!res->error && res->entries) {
         qs = us_quic_connect_result(pc->ctx, res, pc->port, pc->sni,
-            pc->reject_unauthorized);
+            pc->reject_unauthorized, pc->ca_store);
     }
     Bun__addrinfo_freeRequest(pc->ai_req, qs == NULL);
+    if (pc->ca_store) X509_STORE_free(pc->ca_store);
     free(pc->sni);
     free(pc);
     return qs;
@@ -1609,6 +1633,7 @@ us_quic_socket_t *us_quic_pending_connect_resolved(
 
 void us_quic_pending_connect_cancel(struct us_quic_pending_connect_s *pc) {
     Bun__addrinfo_freeRequest(pc->ai_req, 1);
+    if (pc->ca_store) X509_STORE_free(pc->ca_store);
     free(pc->sni);
     free(pc);
 }

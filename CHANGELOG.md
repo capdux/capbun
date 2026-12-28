@@ -4386,3 +4386,13 @@
 - `src/install/lockfile/OverrideMap.{cp,zig}`: 拆分 `name@range` 并对非法 range（如 `"github:"`）输出 warning。
 - `src/test_runner/jest.classes.ts`, `src/test_runner/expect.{cp,zig}`: 补齐 `Expect.toSatisfyStatic` / `ExpectStatic.toSatisfy` / `ExpectTypeOf.toBeNullable` 及 7 个链式方法。
 - `test/stats.db`: 解冻并全过 4 个套件（`hosted-git-info/boundary-conditions`, `jest-extended`, `expect-type`, `fs.watch.close-exit`）；`PASS` → **2,243**，`FROZEN_UNIMPLEMENTED` → **464**，`FROZEN_ENV` → **6**。
+
+### Wave 197–198
+- `src/jsc/bindings/InternalForTesting.{h,cpp}`, `src/js/internal-for-testing.ts`: 补齐 `BunString_makeThreadShareableRefCountDelta`, `BunString_threadIsolatedCopyRefCountDelta`, `takeBoringSSLErrorQueueForTesting`, `putBoringSSLErrorForTesting`, `fakeLibraryTimers`, 导出 `sweepSocketTimers` 与 `xxHash3ForTesting`。
+- `src/runtime/socket/socket.{cp,zig}`: 新增 `jsSweepSocketTimers`。
+- `src/runtime/api/HashObject.{cp,zig}`: 新增 `jsXxHash3ForTesting`，并将 `Crc32Hasher`/`XxHash*Hasher`/`HashWrapper` 的 `hash` 改为 `static fn`。
+- `src/uws_sys/socket.{cp,zig}`: 移除 `.failed =>` 分支残留的 `getErrno(-1)`。
+- `src/jsc/bindings/JSCTestingHelpers.cpp`: 新增 `jitTierOf`（`dynamicDowncast<JSFunction>` + `codeBlockForCall()->jitType()`），解冻 `domjit.test.ts` → **PASS 3/0**。
+- `src/test_runner/jest.classes.ts`, `src/test_runner/ScopeFunctions.{cp,zig}`: 新增 `ScopeFunctions.proto.for` 并开启 `call_own_getters: true`。
+- `packages/bun-usockets/src/quic.{h,c}`, `src/http/h3_client/ClientContext.{cp,zig}`, `src/http/h3_client/ClientSession.{cp,zig}`: 支持每连接 `X509_STORE *ca_store` 与 `serverName` SNI 透传及 `tls_props` 会话匹配。
+- `test/stats.db`: `PASS` → **2,245**，`FROZEN_DEP` → **142**，`FROZEN_WEBKIT` → **1,639**。
