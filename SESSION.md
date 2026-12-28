@@ -3780,3 +3780,7 @@
   - `src/jsc/bindings/FormatStackTraceForJS.cpp:890,912`: 为 `Error.captureStackTrace` 的两个分支（已物化 Error 与普通对象）补齐 `protectFrameCells(protectedFrameCells, stackTrace)` → **`capture-stack-trace.test.js` `100/13 → 106/7`（`+6 PASS`，6/6 GC async frames 全绿；W454+W455 累计 `+33 PASS`！）**。
   - `src/install/PackageManager/PackageManagerResolution.cp:288`: `client.crash()` 前刷出 `client.log`（实测 `git+file://` 无额外日志输出，说明任务未向 `client.log` 写错误或提前返回）。
   - `bundler_html_server.test.ts` 复验 `5/1`（`compile/cli/HTMLServerMultipleRoutes` 存在偶发抖动，未盲目翻绿）。
+
+- **W456 (2026-12-29)**:
+  - `src/jsc/bindings/FormatStackTraceForJS.cpp:867`: 拒绝 `import.meta.env`（`m_processEnvObject`）同 Proxy；`ErrorStackTrace.cpp:646` + `FormatStackTraceForJS.cpp:433`: `MustNotTriggerGC` 零分配读取 `Constructor`/`Eval`/`Function`/`Builtin` 标志 → **`capture-stack-trace.test.js` `106/7 → 107/6`（`+1 PASS`，W454–W456 累计 `+34 PASS`！）**。
+  - `task-12712`（聚类至 `[122/194]`）确认 `import-meta-env.test.ts`（`0/211`）因仓内未实现 `ImportMetaEnv.cpp`；`mock-fn.test.js`（`509/335`）中的 `spyOn` accessor 支持确认可在 `JSMockFunction.cpp` 局部实现，转入 W457。

@@ -4801,3 +4801,4 @@
 - **W453**: , ,  ( 98/4 -> 99/3; 4 IFT suite counts updated).
 - **W454**: `src/jsc/bindings/FormatStackTraceForJS.cpp`, `src/jsc/event_loop.{cp,zig}`, `src/js/internal-for-testing.ts`, `test/stats.db` (`capture-stack-trace` 73/40 -> 100/13, `setTimeout` 51/4 -> 52/3).
 - **W455**: `src/jsc/bindings/FormatStackTraceForJS.cpp`, `src/install/PackageManager/PackageManagerResolution.{cp,zig}`, `test/stats.db` (`capture-stack-trace` 100/13 -> 106/7).
+- **W456**: `src/jsc/bindings/FormatStackTraceForJS.cpp`, `src/jsc/bindings/ErrorStackTrace.cpp`, `test/stats.db` (`capture-stack-trace` 106/7 -> 107/6).

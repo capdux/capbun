@@ -644,6 +644,24 @@ String functionName(JSC::VM& vm, JSC::JSGlobalObject* lexicalGlobalObject, const
 {
     bool isConstructor = false;
     if (finalizerSafety == FinalizerSafety::MustNotTriggerGC) {
+        if (flags && frame.hasLineAndColumnInfo()) {
+            if (auto* codeblock = frame.codeBlock()) {
+                if (codeblock->isConstructor()) {
+                    *flags |= static_cast<unsigned int>(FunctionNameFlags::Constructor);
+                }
+                auto codeType = codeblock->codeType();
+                if (codeType == JSC::CodeType::EvalCode) {
+                    *flags |= static_cast<unsigned int>(FunctionNameFlags::Eval);
+                } else if (codeType == JSC::CodeType::FunctionCode) {
+                    *flags |= static_cast<unsigned int>(FunctionNameFlags::Function);
+                }
+                if (auto* unlinked = codeblock->unlinkedCodeBlock()) {
+                    if (unlinked->isBuiltinFunction()) {
+                        *flags |= static_cast<unsigned int>(FunctionNameFlags::Builtin);
+                    }
+                }
+            }
+        }
 
         if (auto* callee = frame.callee()) {
             if (auto* object = callee->getObject()) {

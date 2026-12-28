@@ -434,6 +434,9 @@ WTF::String formatStackTrace(
             if (frame.isAsyncFrame()) {
                 sb.append("async "_s);
             }
+            if ((flags & static_cast<unsigned int>(FunctionNameFlags::Constructor)) && !functionName.startsWith("new "_s)) {
+                sb.append("new "_s);
+            }
             sb.append(functionName);
             sb.append(" ("_s);
         }
@@ -864,7 +867,8 @@ JSC_DEFINE_HOST_FUNCTION(errorConstructorFuncCaptureStackTrace, (JSC::JSGlobalOb
     }
 
     JSC::JSObject* errorObject = objectArg.asCell()->getObject();
-    if (errorObject->type() == JSC::ProxyObjectType || errorObject->type() == JSC::WebAssemblyGCObjectType) {
+    if (errorObject->type() == JSC::ProxyObjectType || errorObject->type() == JSC::WebAssemblyGCObjectType
+        || (globalObject->m_processEnvObject.isInitialized() && errorObject == globalObject->m_processEnvObject.get(globalObject))) {
         return JSC::JSValue::encode(throwTypeError(lexicalGlobalObject, scope, "invalid_argument"_s));
     }
     JSC::JSValue caller = callFrame->argument(1);

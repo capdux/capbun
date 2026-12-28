@@ -3568,3 +3568,4 @@
 - **W453**: Preserving  on relative symlink targets fixes  postinstall detection; adding  flush of  in  unmasks early  resolution errors ().  intercepts  natively in , and  intentionally keeps  uncached for .
 - **W454**: `jsFunctionDefaultErrorPrepareStackTrace` accepts any `JSObject` (already matching `formatStackTraceToJSValue`'s signature), fixing 27/40 failures in `capture-stack-trace.test.js`. Added `iteration`, `loopActive`, and `eventLoopAlive` to `getActiveTasks` / `getEventLoopStats()` (used by 16+ suites/fixtures).
 - **W455**: Added missing `MarkedArgumentBuffer` + `protectFrameCells` in both eager `Error.captureStackTrace` branches (`FormatStackTraceForJS.cpp:890,912`), eliminating GC collection of async stack frames (6/6 green).
+- **W456**: Rejected `import.meta.env` (`m_processEnvObject`) in `Error.captureStackTrace` and set zero-alloc `Constructor`/`Eval`/`Function`/`Builtin` flags in `MustNotTriggerGC` (`ErrorStackTrace.cpp:646`).
