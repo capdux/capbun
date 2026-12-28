@@ -246,6 +246,7 @@ pub const PBKDF2 = struct {
     iteration_count: u32 = 1,
     length: i32 = 0,
     algorithm: EVP.Algorithm,
+    use_md5_sha1: bool = false,
 
 pub fn run(self: PBKDF2, output: []u8) bool {
             const password = self.password.slice();
@@ -259,7 +260,7 @@ pub fn run(self: PBKDF2, output: []u8) bool {
                 return false;
             }
             _ = BoringSSL.ERR_clear_error();
-            const rc = BoringSSL.PKCS5_PBKDF2_HMAC((if ((password.len > 0)) password.ptr else null), @intCast(password.len), salt.ptr, @intCast(salt.len), @intCast(iteration_count), (algorithm.md()).?, @intCast(length), output.ptr);
+            const rc = BoringSSL.PKCS5_PBKDF2_HMAC((if ((password.len > 0)) password.ptr else null), @intCast(password.len), salt.ptr, @intCast(salt.len), @intCast(iteration_count), (if (self.use_md5_sha1) BoringSSL.EVP_md5_sha1() else (algorithm.md()).?), @intCast(length), output.ptr);
             if ((rc <= 0)) {
                 return false;
             }
@@ -397,6 +398,10 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
             return globalThis.throwInvalidArgumentTypeValue("callback", "function", arg5);
         }
         const maybe_alg = try EVP.Algorithm.map.fromJSCaseInsensitive(globalThis, arg4);
+        var algorithm: EVP.Algorithm = .md5;
+        _ = &algorithm;
+        var use_md5_sha1 = false;
+        _ = &use_md5_sha1;
         if ((maybe_alg == null)) {
             if ((!globalThis.hasException())) {
                 var slice = try arg4.toSlice(globalThis, bun.default_allocator);
@@ -409,11 +414,53 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
                 var ___slice_guard_moved = false; _ = &___slice_guard_moved;
                 defer if (!___slice_guard_moved) { ___slice_guard_moved = true; const __T = @TypeOf(_slice_guard); if (@typeInfo(__T) == .optional) { if (_slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _slice_guard; _drop_val.__cp_deinit(); } };
                 const name = slice.slice();
-                return globalThis.ERR(.CRYPTO_INVALID_DIGEST, "Invalid digest: {s}", .{ name }).throw();
+                if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "md5-sha1")) {
+                    use_md5_sha1 = true;
+                } else {
+                    if (((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-sha256") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha2-256")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha256withrsaencryption"))) {
+                        algorithm = .sha256;
+                    } else {
+                        if (((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-sha1-2") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ssl3-sha1")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha1withrsaencryption"))) {
+                            algorithm = .sha1;
+                        } else {
+                            if (((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-md5") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ssl3-md5")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "md5withrsaencryption"))) {
+                                algorithm = .md5;
+                            } else {
+                                if ((((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ripemd") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ripemd-160")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-ripemd160")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ripemd160withrsa"))) {
+                                    algorithm = .ripemd160;
+                                } else {
+                                    if (((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha2-512/256") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-sha512/256")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha512-256withrsaencryption"))) {
+                                        algorithm = .@"sha512-256";
+                                    } else {
+                                        if ((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-sha3-256") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "id-rsassa-pkcs1-v1_5-with-sha3-256"))) {
+                                            algorithm = .@"sha3-256";
+                                        } else {
+                                            if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha224withrsaencryption")) {
+                                                algorithm = .sha224;
+                                            } else {
+                                                if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha384withrsaencryption")) {
+                                                    algorithm = .sha384;
+                                                } else {
+                                                    if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha512withrsaencryption")) {
+                                                        algorithm = .sha512;
+                                                    } else {
+                                                        return globalThis.ERR(.CRYPTO_INVALID_DIGEST, "Invalid digest: {s}", .{ name }).throw();
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                return error.JSError;
             }
-            return error.JSError;
+        } else {
+            algorithm = maybe_alg.?;
         }
-        const algorithm = maybe_alg.?;
         switch (algorithm) {
 .shake128, .shake256 => {
 if ((!globalThis.hasException())) {
@@ -435,7 +482,7 @@ else => {
 
 },
 }
-        var out = PBKDF2{ .iteration_count = @intCast(iteration_count), .length = keylen, .algorithm = algorithm };
+        var out = PBKDF2{ .iteration_count = @intCast(iteration_count), .length = keylen, .algorithm = algorithm, .use_md5_sha1 = use_md5_sha1 };
         _ = &out;
         var _out_guard = PBKDF2ExceptionGuard{ .ptr = (blk_u_4: {
         break :blk_u_4 (&out);

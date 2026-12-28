@@ -4901,3 +4901,7 @@
 ### W503 (`crypto` +34, `mock-fn` +5)
 - `src/jsc/bindings/ncrypto.cpp`：`getDigestByName` 增加栈缓冲 ASCII 小写归一化及 `sha256`/`sha1`/`md5`/`ripemd160`/`sha512-256`/`sha512-224`/`sha3-256`/`md5-sha1`/`blake2b512` 别名映射。
 - `src/jsc/bindings/JSMockFunction.cpp`：`JSMock__js{Restore,Clear,Reset}AllMocks` 返回 `callframe->thisValue()`；`mockImplReturnThisWrapper` 归一化 `thisValue.toThis(globalObject, ECMAMode::strict())`。
+
+### W504 (`crypto` +9, `453/14`)
+- `src/jsc/bindings/ncrypto.cpp`：`getDigestByName` 新增 `sha{224,384,512}withrsaencryption` / `sha{224,384,512}`。
+- `src/runtime/crypto/PBKDF2.cp` / `.zig`：新增 `use_md5_sha1` 标志并在 `fromJS` 回退分支支持全部别名（不改动 `EVP.cp`）。

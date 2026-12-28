@@ -2244,6 +2244,15 @@ const EVP_MD* getDigestByName(const WTF::StringView name)
     if (lv == "sha256" || lv == "rsa-sha256" || lv == "sha2-256" || lv == "sha-256" || lv == "sha256withrsaencryption") {
         return EVP_sha256();
     }
+    if (lv == "sha224withrsaencryption" || lv == "sha224") {
+        return EVP_sha224();
+    }
+    if (lv == "sha384withrsaencryption" || lv == "sha384") {
+        return EVP_sha384();
+    }
+    if (lv == "sha512withrsaencryption" || lv == "sha512") {
+        return EVP_sha512();
+    }
     if (lv == "sha1" || lv == "rsa-sha1" || lv == "rsa-sha1-2" || lv == "ssl3-sha1" || lv == "sha1withrsaencryption" || lv == "sha-1") {
         return EVP_sha1();
     }
