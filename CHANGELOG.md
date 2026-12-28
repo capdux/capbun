@@ -4779,3 +4779,4 @@
 - **W431**: `src/jsc/bindings/webcore/BroadcastChannel.cpp`, `src/jsc/bindings/ScriptExecutionContext.{h,cpp}`, `test/stats.db`.
 - **W432**: `src/jsc/bindings/webcore/SerializedScriptValue.cpp`, `src/runtime/webcore/ByteStream.{cp,zig}`, `test/stats.db`.
 - **W433**: `src/runtime/webcore/ByteStream.{cp,zig}`, `src/js/builtins/ReadableStreamInternals.ts`, `test/stats.db`, `test/stats.md`.
+- **W434**: `src/aot/compile.cp` + `src/aot/compile.zig`（`ast_lower.lowerSource` 显式错误传播，替代 `catch null`）

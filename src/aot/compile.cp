@@ -1173,14 +1173,25 @@ pub struct Build {
             let lowered_mod: ast_lower.LoweredModule? = null;
             if (unit_file_idx < all_sources.items.len && all_sources.items[unit_file_idx].len > 0) {
                 const resolved_path = if (path_slice.len > 0) path_slice else "main.js";
-                const lower_res = ast_lower.lowerSource(_.allocator, resolved_path, all_sources.items[unit_file_idx]) catch null;
-                if (lm := lower_res) {
-                    const extra_fns = lm.functions.items.len;
-                    const fn_base = @as(u32, @intCast(output.program.function_count));
-                    output.program.function_count += 1 + extra_fns;
-                    body_fn_val = fn_base;
-                    lowered_mod = move lm;
-                }
+                let lm = ast_lower.lowerSource(_.allocator, resolved_path, all_sources.items[unit_file_idx]) catch e => {
+                    let msg = std.array_list.Managed(u8).init(_.allocator);
+                    msg.appendSlice("ast_lower failed for ") catch {};
+                    msg.appendSlice(resolved_path) catch {};
+                    msg.appendSlice(": ") catch {};
+                    msg.appendSlice(@errorName(e)) catch {};
+                    _.diagnostics.addInternalError(InternalError{
+                        stage: @intFromEnum(Stage.Lower),
+                        message: move msg,
+                    }) catch {};
+                    mod_path.deinit();
+                    mod_i += 1;
+                    continue;
+                };
+                const extra_fns = lm.functions.items.len;
+                const fn_base = @as(u32, @intCast(output.program.function_count));
+                output.program.function_count += 1 + extra_fns;
+                body_fn_val = fn_base;
+                lowered_mod = move lm;
             }
             output.program.modules.ensureUnusedCapacity(1) catch {
                 if (*lm := lowered_mod) lm.~init();

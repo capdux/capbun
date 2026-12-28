@@ -1135,17 +1135,24 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 _ = &lowered_mod;
                 if (((unit_file_idx < all_sources.items.len) and (all_sources.items[@as(usize, @intCast(unit_file_idx))].len > 0))) {
                     const resolved_path = (if ((path_slice.len > 0)) path_slice else "main.js");
-                    const lower_res = ((ast_lower.lowerSource(self.allocator, resolved_path, all_sources.items[@as(usize, @intCast(unit_file_idx))])) catch null);
-                    if (lower_res) |lm| {
-                        _ = &lm;
-                        const extra_fns = lm.functions.items.len;
-                        const fn_base = @as(u32, @intCast(output.program.function_count));
-                        output.program.function_count = (output.program.function_count + (1 + extra_fns));
-                        body_fn_val = fn_base;
-                        lowered_mod = lm;
-                    }
+                    var lm = (blk_catch_23: { break :blk_catch_23 ((ast_lower.lowerSource(self.allocator, resolved_path, all_sources.items[@as(usize, @intCast(unit_file_idx))])) catch |e| { _ = &e; var msg = std.array_list.Managed(u8).init(self.allocator);
+                    _ = &msg;
+                    if (msg.appendSlice("ast_lower failed for ")) |_| {} else |__ce_24| { _ = &__ce_24;  }
+                    if (msg.appendSlice(resolved_path)) |_| {} else |__ce_25| { _ = &__ce_25;  }
+                    if (msg.appendSlice(": ")) |_| {} else |__ce_26| { _ = &__ce_26;  }
+                    if (msg.appendSlice(@errorName(e))) |_| {} else |__ce_27| { _ = &__ce_27;  }
+                    if (self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Lower), .message = msg })) |_| {} else |__ce_28| { _ = &__ce_28;  }
+                    _ = mod_path.deinit();
+                    mod_i = (mod_i + 1);
+                    continue; }); });
+                    _ = &lm;
+                    const extra_fns = lm.functions.items.len;
+                    const fn_base = @as(u32, @intCast(output.program.function_count));
+                    output.program.function_count = (output.program.function_count + (1 + extra_fns));
+                    body_fn_val = fn_base;
+                    lowered_mod = lm;
                 }
-                if (output.program.modules.ensureUnusedCapacity(1)) |_| {} else |__ce_24| { _ = &__ce_24; if (lowered_mod) |*lm| {
+                if (output.program.modules.ensureUnusedCapacity(1)) |_| {} else |__ce_29| { _ = &__ce_29; if (lowered_mod) |*lm| {
                     _ = &lm;
                     _ = (lm.*).__cp_deinit();
                 }
@@ -1160,9 +1167,9 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 var on_name = std.array_list.Managed(u8).init(self.allocator);
                 _ = &on_name;
                 if (((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) < link_program.strings.items.len)) {
-                    if (on_name.appendSlice(link_program.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name)))))])) |_| {} else |__ce_25| { _ = &__ce_25;  }
+                    if (on_name.appendSlice(link_program.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name)))))])) |_| {} else |__ce_30| { _ = &__ce_30;  }
                 }
-                if (output.program.opened_names.append(OpenedNameEntry{ .holder_wire = on.holder.to_wire(), .name = on_name })) |_| {} else |__ce_26| { _ = &__ce_26;  }
+                if (output.program.opened_names.append(OpenedNameEntry{ .holder_wire = on.holder.to_wire(), .name = on_name })) |_| {} else |__ce_31| { _ = &__ce_31;  }
             }
             const ep_names = (blk_u_61: {
             break :blk_u_61 self.options.paths.entry_point_names.items;
@@ -1176,10 +1183,10 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 var src_p = std.array_list.Managed(u8).init(self.allocator);
                 _ = &src_p;
                 if ((idx < ep_names.len)) {
-                    if (pub_p.appendSlice(ep_names[@as(usize, @intCast(idx))].items)) |_| {} else |__ce_27| { _ = &__ce_27;  }
+                    if (pub_p.appendSlice(ep_names[@as(usize, @intCast(idx))].items)) |_| {} else |__ce_32| { _ = &__ce_32;  }
                 }
-                if (src_p.appendSlice(entry_paths.items[@as(usize, @intCast(idx))])) |_| {} else |__ce_28| { _ = &__ce_28;  }
-                if (output.entry_points.append(EntryPointPaths{ .public_path = pub_p, .source_path = src_p })) |_| {} else |__ce_29| { _ = &__ce_29;  }
+                if (src_p.appendSlice(entry_paths.items[@as(usize, @intCast(idx))])) |_| {} else |__ce_33| { _ = &__ce_33;  }
+                if (output.entry_points.append(EntryPointPaths{ .public_path = pub_p, .source_path = src_p })) |_| {} else |__ce_34| { _ = &__ce_34;  }
             }
             output.holds_source_paths = app_ctx.noted_source_paths;
             _ = self.clock.stop();
@@ -1338,7 +1345,7 @@ pub fn describeMissingLibraryModules(allocator: std.mem.Allocator, missing_modul
                 } else {
                     var num_buf: [32]u8 = undefined;
                     _ = &num_buf;
-                    const formatted = (blk_catch_30: { break :blk_catch_30 ((std.fmt.bufPrint((&num_buf), "number {d}", .{ missing_module_indices[@as(usize, @intCast(i))] })) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 ""; }); });
+                    const formatted = (blk_catch_35: { break :blk_catch_35 ((std.fmt.bufPrint((&num_buf), "number {d}", .{ missing_module_indices[@as(usize, @intCast(i))] })) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 ""; }); });
                     _ = try out.appendSlice(formatted);
                 }
             }
@@ -1975,7 +1982,7 @@ pub fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8) !st
 pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec: []const u8) ?[]u8 {
         const base_dir = ((std.fs.path.dirname(base_file)) orelse (@as([]const u8, ".")));
         const parts: [2][]const u8 = [2][]const u8{ base_dir, spec };
-        const resolved = (blk_catch_31: { break :blk_catch_31 ((std.fs.path.resolve(allocator, parts[0..2])) catch |__ce_31| { _ = &__ce_31; return null; }); });
+        const resolved = (blk_catch_36: { break :blk_catch_36 ((std.fs.path.resolve(allocator, parts[0..2])) catch |__ce_36| { _ = &__ce_36; return null; }); });
         const direct_src = ast_lower.readEntrySource(allocator, resolved);
         if ((direct_src.len > 0)) {
             _ = allocator.free(direct_src);
@@ -1986,7 +1993,7 @@ pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, 
             for (cp_iter_slice(exts)) |ext| {
                 _ = &ext;
                 const cand_parts: [2][]const u8 = [2][]const u8{ resolved, ext };
-                const candidate = (blk_catch_32: { break :blk_catch_32 ((std.mem.concat(allocator, u8, cand_parts[0..2])) catch |__ce_32| { _ = &__ce_32; continue; }); });
+                const candidate = (blk_catch_37: { break :blk_catch_37 ((std.mem.concat(allocator, u8, cand_parts[0..2])) catch |__ce_37| { _ = &__ce_37; continue; }); });
                 const cand_src = ast_lower.readEntrySource(allocator, candidate);
                 if ((cand_src.len > 0)) {
                     _ = allocator.free(cand_src);
@@ -2011,8 +2018,8 @@ pub fn discoverModulesDFS(allocator: std.mem.Allocator, entry_paths: []const []c
         while ((ei < entry_paths.len)) : (ei = (ei + 1)) {
             const ep = entry_paths[@as(usize, @intCast(ei))];
             if ((ep.len == 0)) {
-                if (all_paths.append(ep)) |_| {} else |__ce_33| { _ = &__ce_33;  }
-                if (all_sources.append("")) |_| {} else |__ce_34| { _ = &__ce_34;  }
+                if (all_paths.append(ep)) |_| {} else |__ce_38| { _ = &__ce_38;  }
+                if (all_sources.append("")) |_| {} else |__ce_39| { _ = &__ce_39;  }
                 continue;
             }
             _ = discoverVisitDFS(allocator, ep, (&visited), all_paths, all_sources, owned_paths);
@@ -2024,7 +2031,7 @@ pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, vis
             return;
         }
         const empty_void: void = undefined;
-        if (visited.put(file_path, empty_void)) |_| {} else |__ce_35| { _ = &__ce_35; return; }
+        if (visited.put(file_path, empty_void)) |_| {} else |__ce_40| { _ = &__ce_40; return; }
         const src = ast_lower.readEntrySource(allocator, file_path);
         if ((src.len > 0)) {
             if (((scanRelativeImports(allocator, src)) catch null)) |specs_res| {
@@ -2042,15 +2049,15 @@ pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, vis
                             _ = allocator.free(resolved);
                             continue;
                         }
-                        if (owned_paths.append(resolved)) |_| {} else |__ce_37| { _ = &__ce_37; _ = allocator.free(resolved);
+                        if (owned_paths.append(resolved)) |_| {} else |__ce_42| { _ = &__ce_42; _ = allocator.free(resolved);
                         continue; }
                         _ = discoverVisitDFS(allocator, resolved, visited, all_paths, all_sources, owned_paths);
                     }
                 }
             }
         }
-        if (all_paths.append(file_path)) |_| {} else |__ce_38| { _ = &__ce_38;  }
-        if (all_sources.append(src)) |_| {} else |__ce_39| { _ = &__ce_39; if ((src.len > 0)) {
+        if (all_paths.append(file_path)) |_| {} else |__ce_43| { _ = &__ce_43;  }
+        if (all_sources.append(src)) |_| {} else |__ce_44| { _ = &__ce_44; if ((src.len > 0)) {
             _ = allocator.free(src);
         } }
 }
@@ -2486,7 +2493,7 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         break :blk_u_90 options.lists_modules;
 
 }) };
-        var engine_options = (blk_catch_40: { break :blk_catch_40 ((EngineOptions.create(allocator, request)) catch |__ce_40| { _ = &__ce_40; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
+        var engine_options = (blk_catch_45: { break :blk_catch_45 ((EngineOptions.create(allocator, request)) catch |__ce_45| { _ = &__ce_45; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
         _ = &engine_options;
         var build = Build.init(allocator, options, engine_options.limitValues());
         _ = &build;
@@ -2517,10 +2524,10 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(stage) };
         }
-        var added_names = (blk_catch_41: { break :blk_catch_41 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_41| { _ = &__ce_41; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
+        var added_names = (blk_catch_46: { break :blk_catch_46 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_46| { _ = &__ce_46; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
         return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) }; }); });
         _ = &added_names;
-        var bytes = (blk_catch_42: { break :blk_catch_42 ((build.emitProgram((&output))) catch |__ce_42| { _ = &__ce_42; for (added_names.items) |*an| {
+        var bytes = (blk_catch_47: { break :blk_catch_47 ((build.emitProgram((&output))) catch |__ce_47| { _ = &__ce_47; for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
         }
@@ -2552,13 +2559,13 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = (blk_catch_43: { break :blk_catch_43 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_95: {
+        var eng = (blk_catch_48: { break :blk_catch_48 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_95: {
         break :blk_u_95 (&engine_options.record);
 
-}), "")) catch |__ce_43| { _ = &__ce_43; var msg = std.array_list.Managed(u8).init(allocator);
+}), "")) catch |__ce_48| { _ = &__ce_48; var msg = std.array_list.Managed(u8).init(allocator);
         _ = &msg;
-        if (msg.appendSlice("engine compilation failed")) |_| {} else |__ce_44| { _ = &__ce_44;  }
-        if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_45| { _ = &__ce_45;  }
+        if (msg.appendSlice("engine compilation failed")) |_| {} else |__ce_49| { _ = &__ce_49;  }
+        if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_50| { _ = &__ce_50;  }
         for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
@@ -2571,8 +2578,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         if (((engine_options.makesImage() and (eng.image() == null)) and (!build.diagnostics.hasErrors()))) {
             var msg = std.array_list.Managed(u8).init(allocator);
             _ = &msg;
-            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_46| { _ = &__ce_46;  }
-            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_47| { _ = &__ce_47;  }
+            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_51| { _ = &__ce_51;  }
+            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_52| { _ = &__ce_52;  }
         }
         const has_errors = build.diagnostics.hasErrors();
         const is_internal = build.diagnostics.hasInternalErrors();
@@ -2600,7 +2607,7 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         _ = &imps;
         for (build.importers.items) |imp| {
             _ = &imp;
-            if (imps.append(imp)) |_| {} else |__ce_48| { _ = &__ce_48;  }
+            if (imps.append(imp)) |_| {} else |__ce_53| { _ = &__ce_53;  }
         }
         _ = build.importers.clearRetainingCapacity();
         var comp = Compilation{ .engine = eng, .summary = (blk_mv_98: { __summary_moved = true; break :blk_mv_98 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_99: { __workers_moved = true; break :blk_mv_99 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
