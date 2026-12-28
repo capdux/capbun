@@ -3799,3 +3799,6 @@
 
 - **W462 (2026-12-29)**:
   - `src/jsc/bindings/bindings.cpp`: 放宽 `Bun__deepEquals`（700/710）与 `Bun__deepMatch`（1885/1899）对 `JSDOMWrapperType` 限制以分发自定义 `asymmetricMatch()`，并在 `ExpectStringMatching` 支持 `StringObjectType`；`src/test_runner/expect.cp:1724`: 构造期校验正则并抛出 `SyntaxError` → **`expect.test.js` `439/38 → 447/30`（`+8 PASS`，W459–W462 累计 `+17 PASS`！）**，`mock-fn.test.js` 保持 `532/312` 零回退。
+
+- **W463 (2026-12-29)**:
+  - `src/test_runner/expect/toBeInteger.cp:10`（支持 `-0` 与有限大整数、修正 `.{ received }`）+ `src/test_runner/expect.cp:301,365,835,1445,1548`（`getValueAsToThrow` 放过 `.resolves` 非 Error 值、`matched` 位保留复用变量 `.not` 语义、`applyCustomMatcher` 快照 `flags` + `defer postMatch`）→ **`expect.test.js` `447/30 → 451/26`（`+4 PASS`，W459–W463 累计 `+21 PASS`！）**。

@@ -299,6 +299,7 @@ pub struct Expect {
     pub const fromJSDirect = js.fromJSDirect;
 
     flags: Flags = {},
+    matched: bool = false,
     parent: (*bun.jsc.Jest.bun_test.BunTest.RefData)?,
     custom_label: bun.String = bun.String.empty,
 
@@ -363,6 +364,10 @@ pub struct Expect {
     }
 
     fn getNot(*_, thisValue: JSValue, _: *JSGlobalObject): JSValue {
+        if (_.matched) {
+            _.flags.not = false;
+            _.matched = false;
+        }
         _.flags.not = !_.flags.not;
         return thisValue;
     }
@@ -833,6 +838,9 @@ pub struct Expect {
 
         if (!value.jsType().isFunction()) {
             if (_.flags.promise != .none) {
+                if (_.flags.promise == .resolves && !value.isAnyError()) {
+                    return [null, value];
+                }
                 return [value, return_value_from_function];
             }
 
@@ -1435,13 +1443,16 @@ pub struct Expect {
             matcher_fn: matcher_fn,
         };
 
+        const flags = expect.flags;
+        defer expect.postMatch(globalThis);
+
         // retrieve the captured expected value
         const value_opt = js.capturedValueGetCached(thisValue);
         if (value_opt == null) {
             return globalThis.throw("Internal consistency error: failed to retrieve the captured value", .{});
         }
         let value = value_opt.?;
-        value = processPromise(expect.custom_label, expect.flags, globalThis, value, matcher_name, matcher_params, false)?;
+        value = processPromise(expect.custom_label, flags, globalThis, value, matcher_name, matcher_params, false)?;
         value.ensureStillAlive();
 
         expect.incrementExpectCallCounter();
@@ -1454,7 +1465,7 @@ pub struct Expect {
         matcher_args.appendAssumeCapacity(value);
         for (arg of args) matcher_args.appendAssumeCapacity(arg);
 
-        * = executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, expect.flags, false)?;
+        * = executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, flags, false)?;
 
         return thisValue;
     }
@@ -1546,7 +1557,7 @@ pub struct Expect {
     }
 
     fn postMatch(*_, globalThis: *JSGlobalObject) {
-        _.flags.not = false;
+        _.matched = true;
         let vm = globalThis.bunVM();
         vm.autoGarbageCollect();
     }

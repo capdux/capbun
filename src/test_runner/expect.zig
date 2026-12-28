@@ -411,6 +411,7 @@ pub fn format(self: _CustomMatcherParamsFormatter, writer: *std.Io.Writer) !void
 
 pub const Expect = struct {
     flags: Flags = .{},
+    matched: bool = false,
     parent: ?*bun.jsc.Jest.bun_test.BunTest.RefData,
     custom_label: bun.String = bun.String.empty,
 
@@ -480,6 +481,10 @@ if (use_default_label) {
     }
 
 pub fn getNot(self: *Expect, thisValue: JSValue, _: *JSGlobalObject) JSValue {
+            if (self.matched) {
+                self.flags.not = false;
+                self.matched = false;
+            }
             self.flags.not = (!self.flags.not);
             return thisValue;
     }
@@ -938,6 +943,9 @@ pub fn getValueAsToThrow(self: *Expect, globalThis: *JSGlobalObject, value: JSVa
             _ = &return_value_from_function;
             if ((!value.jsType().isFunction())) {
                 if ((self.flags.promise != .none)) {
+                    if (((self.flags.promise == .resolves) and (!value.isAnyError()))) {
+                        return .{ null, value };
+                    }
                     return .{ value, return_value_from_function };
                 }
                 return globalThis.throw("Expected value must be a function", .{});
@@ -1518,13 +1526,17 @@ pub fn applyCustomMatcher(globalThis: *JSGlobalObject, callFrame: *CallFrame) bu
             const expect: *Expect = expect_opt.?;
             const matcher_name = try matcher_fn.getName(globalThis);
             const matcher_params = CustomMatcherParamsFormatter{ .colors = Output.enable_ansi_colors_stderr, .globalThis = globalThis, .matcher_fn = matcher_fn };
+            const flags = expect.flags;
+            defer {
+            _ = expect.postMatch(globalThis);
+            }
             const value_opt = js.capturedValueGetCached(thisValue);
             if ((value_opt == null)) {
                 return globalThis.throw("Internal consistency error: failed to retrieve the captured value", .{});
             }
             var value = value_opt.?;
             _ = &value;
-            value = try processPromise(expect.custom_label, expect.flags, globalThis, value, matcher_name, matcher_params, false);
+            value = try processPromise(expect.custom_label, flags, globalThis, value, matcher_name, matcher_params, false);
             _ = value.ensureStillAlive();
             _ = expect.incrementExpectCallCounter();
             const args = callFrame.arguments();
@@ -1540,7 +1552,7 @@ pub fn applyCustomMatcher(globalThis: *JSGlobalObject, callFrame: *CallFrame) bu
                 _ = &arg;
                 _ = matcher_args.appendAssumeCapacity(arg);
             }
-            _ = try executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, expect.flags, false);
+            _ = try executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, flags, false);
             return thisValue;
     }
 
@@ -1637,7 +1649,7 @@ pub fn notImplementedStaticProp(globalThis: *JSGlobalObject, _: JSValue, _: JSVa
     }
 
 pub fn postMatch(self: *Expect, globalThis: *JSGlobalObject) void {
-            self.flags.not = false;
+            self.matched = true;
             var vm = globalThis.bunVM();
             _ = &vm;
             _ = vm.autoGarbageCollect();

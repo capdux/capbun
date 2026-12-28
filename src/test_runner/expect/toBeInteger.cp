@@ -7,7 +7,8 @@ pub fn toBeInteger(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Cal
     client.incrementExpectCallCounter();
 
     const not = client.flags.not;
-    const pass = value.isAnyInt() != not;
+    const is_int = value.isAnyInt() || (value.isNumber() && std.math.isFinite(value.asNumber()) && @trunc(value.asNumber()) == value.asNumber());
+    const pass = is_int != not;
 
     if (pass) return JSValue.js_undefined;
 
@@ -17,11 +18,11 @@ pub fn toBeInteger(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Cal
 
     if (not) {
         const signature = comptime getSignature("toBeInteger", "", true);
-        return client.throw(globalThis, signature, "\n\n" ++ "Received: <red>{f}<r>\n", { received});
+        return client.throw(globalThis, signature, "\n\n" ++ "Received: <red>{f}<r>\n", .{ received });
     }
 
     const signature = comptime getSignature("toBeInteger", "", false);
-    return client.throw(globalThis, signature, "\n\n" ++ "Received: <red>{f}<r>\n", { received});
+    return client.throw(globalThis, signature, "\n\n" ++ "Received: <red>{f}<r>\n", .{ received });
 }
 
 import bun from "bun";

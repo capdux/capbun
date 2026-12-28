@@ -4806,3 +4806,4 @@
 - **W458–W460**: `src/test_runner/expect/toBeCloseTo.{cp,zig}`, `src/test_runner/expect.{cp,zig}`, `src/jsc/bindings/JSMockFunction.cpp`, `test/stats.db` (`expect` 430/47 -> 437/40, `mock-fn` 532/312).
 - **W461**: `src/jsc/bindings/bindings.cpp`, `test/stats.db` (`expect` 437/40 -> 439/38).
 - **W462**: `src/jsc/bindings/bindings.cpp`, `src/test_runner/expect.{cp,zig}`, `test/stats.db` (`expect` 439/38 -> 447/30).
+- **W463**: `src/test_runner/expect/toBeInteger.{cp,zig}`, `src/test_runner/expect.{cp,zig}`, `test/stats.db` (`expect` 447/30 -> 451/26).
