@@ -356,7 +356,7 @@ pub fn clean(self: *AWSSignatureCache) void {
             _ = self.cache.clearRetainingCapacity();
     }
 
-pub fn get(self: *AWSSignatureCache, numeric_day: u64, key: []const u8) ?[]const u8 {
+pub fn get(self: *AWSSignatureCache, numeric_day: u64, key: []const u8) ?[DIGESTED_HMAC_256_LEN]u8 {
             _ = self.lock.lock();
             var _guard = MutexGuard{ .m = (blk_u_1: {
             break :blk_u_1 (&self.lock);
@@ -369,7 +369,7 @@ pub fn get(self: *AWSSignatureCache, numeric_day: u64, key: []const u8) ?[]const
                 return null;
             }
             if ((self.date == numeric_day)) {
-                if (self.cache.getKey(key)) |cached| {
+                if (self.cache.get(key)) |cached| {
                     _ = &cached;
                     return cached;
                 }

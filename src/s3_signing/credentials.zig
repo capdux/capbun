@@ -830,6 +830,8 @@ return error.InvalidMethod;
         }
         var tmp_buffer: [4096]u8 = undefined;
         _ = &tmp_buffer;
+        var key_buffer: [4096]u8 = undefined;
+        _ = &key_buffer;
         const MAX_MD_SIZE = bun.BoringSSL.c.EVP_MAX_MD_SIZE;
         _ = &MAX_MD_SIZE;
         var hmac_sig_service: [MAX_MD_SIZE]u8 = undefined;
@@ -838,12 +840,15 @@ return error.InvalidMethod;
         _ = &hmac_sig_service2;
         var sigDateRegionServiceReq: []const u8 = "";
         _ = &sigDateRegionServiceReq;
-        const cache_key = try std.fmt.bufPrint((&tmp_buffer), "{s}{s}{s}", .{ region, service_name, creds.secretAccessKey });
+        var cached_sig: [S3Credentials.DIGESTED_HMAC_256_LEN]u8 = undefined;
+        _ = &cached_sig;
+        const cache_key = try std.fmt.bufPrint((&key_buffer), "{s}{s}{s}", .{ region, service_name, creds.secretAccessKey });
         var cache = (((jsc.VirtualMachine.getMainThreadVM()) orelse (jsc.VirtualMachine.get()))).rareData().awsCache();
         _ = &cache;
         if (cache.get(date_result.numeric_day, cache_key)) |cached| {
             _ = &cached;
-            sigDateRegionServiceReq = cached;
+            cached_sig = cached;
+            sigDateRegionServiceReq = cached_sig[0..];
         } else {
             const sigDate = ((bun.hmac.generate(try std.fmt.bufPrint((&tmp_buffer), "AWS4{s}", .{ creds.secretAccessKey }), amz_day, .sha256, (&hmac_sig_service))) orelse { return error.FailedToGenerateSignature; });
             const sigDateRegion = ((bun.hmac.generate(sigDate, region, .sha256, (&hmac_sig_service2))) orelse { return error.FailedToGenerateSignature; });

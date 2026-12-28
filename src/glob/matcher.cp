@@ -111,8 +111,6 @@ pub fn matchWithStyle(glob: []const u8, path: []const u8, style: PathStyle): Mat
 }
 
 inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle): bool {
-    * = brace_stack;
-    * = brace_budget;
     while (state.glob_index < glob.len || state.path_index < path.len) {
         if (state.glob_index < glob.len) fallthrough: {
             const char = glob[state.glob_index];
@@ -225,9 +223,31 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
                             break :fallthrough;
                         } else break :to_else;
                     },
-                    '{' => break :to_else,
-                    ',' => break :to_else,
-                    '}' => break :to_else,
+                    '{' => {
+                        let reentered = false;
+                        for (brace of brace_stack.slice()) {
+                            if (brace.open_brace_idx == state.glob_index) {
+                                state.glob_index = brace.branch_idx;
+                                state.brace_depth += 1;
+                                reentered = true;
+                                break;
+                            }
+                        }
+                        if (reentered) continue;
+                        return matchBrace(state, glob, path, brace_stack, brace_budget, style);
+                    },
+                    ',' => {
+                        if (state.brace_depth > 0) {
+                            skipBranch(state, glob);
+                            continue;
+                        } else break :to_else;
+                    },
+                    '}' => {
+                        if (state.brace_depth > 0) {
+                            skipBranch(state, glob);
+                            continue;
+                        } else break :to_else;
+                    },
                     else => break :to_else,
                 }
             }
@@ -291,15 +311,96 @@ fn findClassClose(s: []const u8, open: u32): u32? {
     return null;
 }
 
+fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle): bool {
+    let brace_depth: i16 = 0;
+    let in_brackets = false;
+    const open_brace_index = state.glob_index;
+    let branch_index: u32 = 0;
+    while (state.glob_index < glob.len) {
+        switch (glob[state.glob_index]) {
+            '{' => { if (!in_brackets) { brace_depth += 1; if (brace_depth == 1) branch_index = state.glob_index + 1; } },
+            '}' => {
+                if (!in_brackets) {
+                    brace_depth -= 1;
+                    if (brace_depth == 0) {
+                        if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, state.glob_index, brace_stack, brace_budget, style)) return true;
+                        break;
+                    }
+                }
+            },
+            ',' => {
+                if (!in_brackets && brace_depth == 1) {
+                    if (matchBraceBranch(state, glob, path, open_brace_index, branch_index, state.glob_index, brace_stack, brace_budget, style)) return true;
+                    branch_index = state.glob_index + 1;
+                }
+            },
+            '[' => { if (!in_brackets) in_brackets = true; },
+            ']' => in_brackets = false,
+            0x5C => state.glob_index += 1,
+            else => {},
+        }
+        state.glob_index += 1;
+    }
+    return false;
+}
+
+fn matchBraceBranch(state: *State, glob: []const u8, path: []const u8, open_brace_index: u32, branch_index: u32, close_brace_index: u32, brace_stack: *BraceStack, brace_budget: *u32, style: PathStyle): bool {
+    if (brace_budget.* == 0) return false;
+    brace_budget.* -= 1;
+    brace_stack.append(Brace{ open_brace_idx: open_brace_index, branch_idx: branch_index, close_brace_idx: close_brace_index }) catch return false;
+    let branch_state = state.*;
+    branch_state.glob_index = branch_index;
+    branch_state.brace_depth = @intCast(brace_stack.len);
+    const matched = globMatchImpl(&branch_state, glob, branch_index, path, brace_stack, brace_budget, style);
+    * = brace_stack.pop();
+    return matched;
+}
+
+fn skipBranch(state: *State, glob: []const u8) {
+    let in_brackets = false;
+    const end_brace_depth = state.brace_depth - 1;
+    while (state.glob_index < glob.len) {
+        switch (glob[state.glob_index]) {
+            '{' => { if (!in_brackets) state.brace_depth += 1; },
+            '}' => {
+                if (!in_brackets) {
+                    state.brace_depth -= 1;
+                    if (state.brace_depth == end_brace_depth) { state.glob_index += 1; return; }
+                }
+            },
+            '[' => { if (!in_brackets) in_brackets = true; },
+            ']' => in_brackets = false,
+            0x5C => state.glob_index += 1,
+            else => {},
+        }
+        state.glob_index += 1;
+    }
+}
+
 fn needsExtended(glob: []const u8, start: u32): bool {
     let i = start;
+    let brace_depth: u32 = 0;
     while (i < glob.len) {
         const c = glob[i];
         if (c == 0x5C) {
             i += 2;
             continue;
         }
-        if (c == '{') return true;
+        if (c == '{') {
+            brace_depth += 1;
+            if (brace_depth > 8) return true;
+            if (close := findGroupClose(glob, i, '{', '}')) {
+                if (parseBraceSeq(glob[i + 1 .. close]) != null) return true;
+                i += 1;
+                continue;
+            }
+            return true;
+        }
+        if (c == '}' && brace_depth > 0) {
+            brace_depth -= 1;
+            i += 1;
+            continue;
+        }
         if (c == '[') {
             if (close := findClassClose(glob, i)) {
                 i = close + 1;
@@ -501,6 +602,33 @@ struct ExtCompiler {
     glob: []const u8,
     nodes: std.array_list.Managed(ExtNode),
     alts: std.array_list.Managed(u32),
+    brace_close: []u32,
+
+    fn ensureBraceClose(*_): std.mem.Allocator.Error![]const u32 {
+        if (_.brace_close.len == 0 && _.glob.len > 0) {
+            let table = _.nodes.allocator.alloc(u32, _.glob.len)?;
+            errdefer _.nodes.allocator.free(table);
+            @memset(table, 0);
+            let stack = std.array_list.Managed(u32).init(_.nodes.allocator);
+            defer stack.deinit();
+            let i: u32 = 0;
+            while (i < _.glob.len) {
+                const c = _.glob[i];
+                if (c == 0x5C) { i += 2; continue; }
+                if (c == '[') {
+                    if (cls_end := findClassClose(_.glob, i)) { i = cls_end + 1; continue; }
+                }
+                if (c == '{') {
+                    stack.append(i)?;
+                } else if (c == '}') {
+                    if (open := stack.pop()) table[open] = i;
+                }
+                i += 1;
+            }
+            _.brace_close = table;
+        }
+        return _.brace_close;
+    }
 
     fn pushNode(*_, node: ExtNode): !u32 {
         const idx: u32 = @intCast(_.nodes.items.len);
@@ -549,12 +677,17 @@ struct ExtCompiler {
                 continue;
             }
             if (c == '{') {
-                if (close := findGroupClose(s, i, '{', '}')) {
+                const table = _.ensureBraceClose()?;
+                const abs_open = base_off + i;
+                const abs_end = base_off + @as(u32, @intCast(s.len));
+                const abs_close = table[abs_open];
+                if (abs_close > abs_open && abs_close < abs_end) {
+                    const close = abs_close - base_off;
                     const inner = s[i + 1 .. close];
                     if (parseBraceSeq(inner) != null) {
-                        parts.append(_.pushNode(ExtNode{ op: .brace_seq, a: base_off + i + 1, b: base_off + close })?)?;
+                        parts.append(_.pushNode(ExtNode{ op: .brace_seq, a: abs_open + 1, b: abs_close })?)?;
                     } else {
-                        const g = _.compileGroup(.group_or, inner, base_off + i + 1, ',', false)?;
+                        const g = _.compileGroup(.group_or, inner, abs_open + 1, ',', false)?;
                         parts.append(g)?;
                     }
                     i = close + 1;
@@ -898,6 +1031,7 @@ struct ExtRunner {
 }
 
 let empty_ext_memo: [0]u8 = undefined;
+let empty_brace_close: [0]u32 = undefined;
 
 fn extMatch(glob: []const u8, path: []const u8, style: PathStyle): bool {
     const alloc = bun.default_allocator;
@@ -905,9 +1039,11 @@ fn extMatch(glob: []const u8, path: []const u8, style: PathStyle): bool {
         glob: glob,
         nodes: std.array_list.Managed(ExtNode).init(alloc),
         alts: std.array_list.Managed(u32).init(alloc),
+        brace_close: empty_brace_close[0..0],
     };
     defer c.nodes.deinit();
     defer c.alts.deinit();
+    defer if (c.brace_close.len > 0) alloc.free(c.brace_close);
     const end_idx = c.pushNode(ExtNode{ op: .end }) catch return false;
     const start_idx = c.compileSlice(glob, 0, end_idx) catch return false;
     c.patchGroupContinuations();

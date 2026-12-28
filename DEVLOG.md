@@ -3444,3 +3444,8 @@
 - **`node:sqlite` row-shape 缓存**：`bumpResetGeneration()` 每次调用自增导致误重建 `Structure`；按 `m_rowColumnNames` 复验后 3/3 全部复用且 rename 仍正确失效。
 - **`bun-serve-file` 剩余 1 项**：`cancel() in the handler's catch fulfills` 涉及 Bun 私有 `lazyLoadFailed` 标记与 `pipeThrough` 语义，避免盲改破坏 WPT `ReadableStream`。
 - **`node-sqlite` 剩余 2 项**：未实现 `Bun.ModuleGraph` 与 17 处 `WTF::makeUTF8CString` → `tryMakeUTF8CString`（返回 `std::expected`）。
+
+### Wave 286–289 技术要点
+- **`AWSSignatureCache` 双重隐藏 Bug（上游原版同在）**：`credentials.cp` 中 `cache_key` 与 `"AWS4{secret}"` 共用 `tmp_buffer` 导致缓存永远 miss，从而掩盖了 `rare_data.cp:290` `AWSSignatureCache.get()` 误调 `_.cache.getKey(key)`（返回明文密钥串而非 32 字节 HMAC 密钥）的 Bug；两处同步修复后 14/14 `SignatureDoesNotMatch` 彻底清零。
+- **`glob/matcher.cp` $O(N^2) \to O(N)$**：`40,000` 个 `{` 在 `compileSlice` 中重复调用 `findGroupClose`（~16 亿次循环）；懒初始化 `brace_close` 栈表后耗时由 `12,632ms` 降至 `96.95ms`。
+- **`s3.test.ts` `RC=132` panic**：`Blob.cp:991` 在 `path_or_blob == .path` 且前缀 `"s3://"` 时短路失败后越权读取 `path_or_blob.blob.offset`；已补 `path_or_blob == .blob &&`。

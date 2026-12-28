@@ -3607,3 +3607,16 @@
   - `Bun__closeAllNodeSqliteDatabasesForTermination()` 退出前清除 authorizer；
   - `JSStatementSync::ensureRowStructure()` 缓存 `m_rowColumnNames`（3/3 `row-shape structure caching` 全过）。
 - `test/stats.db`：`bun-serve-file.test.ts` → **`215 pass, 1 skip, 3 todo, 1 fail (38.65s)`**；`node-sqlite.test.ts` → **`153 pass, 5 skip, 2 fail (28.11s)`**。
+
+### Wave 286–289（2026-12-28）：`glob` `braces`/`deeply nested` 提速 130x 转绿、`AWSSignatureCache` 双重隐藏 Bug 根治（`s3` `special characters` `0/14 → 12/2`）
+- **Wave 286–287**：
+  - `src/glob/matcher.{cp,zig}`：普通 `{a,b}` glob 恢复零堆分配 `matchBrace` 路径，`comma` 分支补 `!in_brackets`，嵌套深度 > 8 转交 `extMatch` → **`Glob.match > braces` `5s TIMEOUT → PASS (4121.17ms)`、`nested braces` `PASS (36.56ms)`、`comma inside a bracket class` `PASS (2.20ms)`**。
+  - `src/runtime/webcore/Request.{cp,zig}`：`ensureFetchHeaders` `.Locked` 分支改用 `_.getBodyReadableStream(globalThis)`。
+  - `src/runtime/webcore/Response.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.144`）：`setSizeHint` 同步改用 `_.getBodyReadableStream(...)`。
+- **Wave 288**：
+  - `src/s3_signing/credentials.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.117`）：拆出独立 `key_buffer` 消除 `cache_key` 被 `tmp_buffer` 覆盖的 Bug，按值接收 `cached_sig`。
+  - `src/jsc/rare_data.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.115`）：修复上游隐藏 Bug `AWSSignatureCache.get()` 误调 `_.cache.getKey(key)` 返回明文密钥串 → 改为 `_.cache.get(key)` 按值返回 `([32]u8)?` → **`s3.test.ts -t "special characters"` 从 `0/14`（全 `SignatureDoesNotMatch`）飙升至 `12 pass, 2 fail (10.09s)`**。
+- **Wave 289**：
+  - `src/glob/matcher.{cp,zig}`：`ExtCompiler` 增加懒初始化严格 $O(N)$ `brace_close` 栈表 → **`Glob.match > deeply nested braces do not overflow depth counters` `12,632ms TIMEOUT → PASS (96.95ms)`（提速 130x）**。
+  - 实测捕获 `s3.test.ts` `RC=132` panic 顶帧：`access of union field 'blob' while field 'path' is active` @ `src/runtime/webcore/Blob.zig:4203:171`（已于 `Blob.cp:991` 修复，待 Wave 290 构建验收）。
+- 3 小时效率复盘（`17:00 AEDT`）：精炼经验已合并写入 `GEMINI.md` 第 23 条。

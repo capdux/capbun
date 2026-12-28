@@ -459,3 +459,19 @@
       3. `Http3Context.h` / `Http3App.h` 路由方法名必须统一大写（与 `HttpRouter.h` 一致）；`HttpContext.h` 对未结束 HTTP/1.0 `closeDelimited` 超时/对端 EOF 需用 `LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET`。
       4. `vendor/` 目录被 `.gitignore` 忽略，本地补丁（如 `libjpeg-turbo`/`libwebp`）需显式登记在 `DEVLOG.md` 并从 `git add` 排除。
     - **(d) 无现成实现的模块及时止损归类**：如 `highwayStringsForTesting`（缺 21 个 SIMD 内核）、`proxyInternals`（缺 `proxy_testing.{cp,zig}`）、`Bun.serve({ http2: true })` 与 `restart-after-crash`（ASan 拦截主动 SEGV），直接归类 `FROZEN_UNIMPLEMENTED`/`FROZEN_ENV`，把火力集中在真实 bug（如本轮 **+31 PASS、`CRASH 13→5`**）。
+
+23. **2026-12-28 3 小时复盘固化（Wave 235–285 提效与避坑）**：
+    - **(a) 单核心大套件聚类爆破 ROI**：集中 2 路只读子智能体对同一大套件按失败簇并行定位、单次 `bun bd` 批量收割（`bun-serve-file` **`186/30 → 215/1`**、`node-sqlite` **`TIMEOUT 124/4 → 153/2`**，单窗口累计 **+58 PASS**），远高于零散跨目录扫盘。
+    - **(b) SQLite / 生命周期 / 并发铁律**：
+      1. `JSSQLStatement.cpp` 的 `SQLiteSingleton* _instance` 必须 `static thread_local`（`Bun__closeAllSQLiteDatabasesForTermination` 由各 VM 各自退出调用）；
+      2. `NodeSqlite.h` `BusyScope` 必须先 `++m_busyDepth` 再 `sweepOrphaned*()`，且 `finalizeTrackedStatements`/`sweepOrphanedStatements` 用两阶段摘除 + `std::exchange(record->stmt, nullptr)` 并在 `BusyScope` 后复检 `REQUIRE_DB_OPEN`；
+      3. `~JSDatabaseSync()`（GC sweep 期间 `mutatorState != Running`）严禁回调 JS authorizer（有 authorizer 时改挂纯 C `SQLITE_DENY` 回调以回滚未完成写入）；进程退出前清 `nullptr`。
+    - **(c) HTTP/Server/uWS 高频陷阱**：
+      1. `uws_res_prepare_for_sendfile` 写完 `\r\n` 必须置 `HTTP_WRITE_CALLED`，否则 `sendfile` 降级 `BufferedReader` 会双写 `\r\n`；
+      2. `FileResponseStream.onAborted` 必须在触发 JS `on_abort`（用户可能 `closeSync(fd)`）前执行 `if (_.mode == .reader) _.reader.pause()` 以完成 Linux `EPOLL_CTL_DEL`；
+      3. `doRenderHeadResponse` 转发 `.Blob` 至 `doSendfile` 必须转移所有权（`blob.* = .{}`）防 double-deref；`development: true` 404/403 须调 `defaultOnUnhandledRejection` 而非 `vm.onUnhandledRejection`（后者置 `any_unhandled = true` 污染 `exitCode = 1`）；
+      4. `doRenderWithBody` `.Bytes` 分支勿在首字节前提前 `renderMetadata()`（交 `onPipe` 延迟写头），确保首字节前上游报错能进 `runErrorHandler` 返回 `500`；`FileRoute.cp` 过滤 `content-length` 时勿调 `markWroteContentLengthHeader()`。
+    - **(d) CP 重构与测试回归防护**：
+      1. 批量替换英文文案时留意误将错误消息中的 `and`/`or` 改为 `&&`/`||`（如 `validators.cp` 与 `fs.test.ts:6716`）；
+      2. `glob/matcher.cp` 中含 `{` 的普通 glob 须走零分配 `matchBrace`，避免误入 `extMatch` 引发 7.8 万次重编译与堆分配超时；
+      3. `Bun.inspect` 的 `depth = Infinity` 在 `ulimit -s 65536` 下仍于 `400 < n <= 512` 触发硬编码 `StackCheck`（Debug+ASAN 下 `printAs` 单帧过大）。

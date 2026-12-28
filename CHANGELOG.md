@@ -4667,3 +4667,9 @@
 - `src/runtime/server/FileRoute.{cp,zig}`: 移除多余 `markWroteContentLengthHeader()`。
 - `src/jsc/modules/NodeSqliteModule.h` + `src/jsc/bindings/sqlite/NodeSqlite.{h,cpp}`: `Database`/`Statement` 别名、authorizer 回滚/退出清理、`m_rowColumnNames` 缓存。
 - `test/stats.db`: `bun-serve-file.test.ts` **`206/10 → 215/1`**；`node-sqlite.test.ts` **`147/8 → 153/2`**。
+
+### Wave 286–289
+- `src/glob/matcher.{cp,zig}`: 恢复普通 `{a,b}` `matchBrace`、`comma` 补 `!in_brackets`、深度 > 8 转交 `extMatch`、新增严格 $O(N)$ `brace_close` 栈表（`braces` & `deeply nested` 全过）。
+- `src/runtime/webcore/Request.{cp,zig}` + `src/runtime/webcore/Response.{cp,zig}`: `ensureFetchHeaders`/`setSizeHint` 改用 `getBodyReadableStream`。
+- `src/s3_signing/credentials.{cp,zig}` + `src/jsc/rare_data.{cp,zig}`: 拆出 `key_buffer` + 修复 `AWSSignatureCache.get()` `getKey` → `get`（`s3` `special characters` `0/14 → 12/2`）。
+- `GEMINI.md`: 合并写入第 23 条 3 小时效率复盘。

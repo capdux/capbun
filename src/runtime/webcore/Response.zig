@@ -518,7 +518,7 @@ pub fn detachReadableStream(self: *Response, globalObject: *jsc.JSGlobalObject) 
 pub fn setSizeHint(self: *Response, size_hint: Blob.SizeType) void {
         if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Locked)) {
             (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.size_hint = size_hint;
-            if ((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.readable.get((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.global)) |readable| {
+            if (self.getBodyReadableStream((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.global)) |readable| {
                 _ = &readable;
                 if ((readable.ptr == .Bytes)) {
                     readable.ptr.Bytes.size_hint = size_hint;

@@ -1234,8 +1234,8 @@ pub fn ensureFetchHeaders(
             .Blob => |blob| {
                 content_type = blob.content_type;
             },
-            .Locked => |locked| {
-                if (*readable := locked.readable.get(globalThis)) {
+            .Locked => {
+                if (*readable := _.getBodyReadableStream(globalThis)) {
                     switch (readable.ptr) {
                         .Blob => |blob| {
                             content_type = blob.content_type;

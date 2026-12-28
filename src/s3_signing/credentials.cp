@@ -564,16 +564,19 @@ fn s3CredentialsSignRequest(creds: *const S3Credentials!, signOptions: S3Credent
         aws_content_hash = ch;
     }
     let tmp_buffer: [4096]u8 = undefined;
+    let key_buffer: [4096]u8 = undefined;
 
     const MAX_MD_SIZE = bun.BoringSSL.c.EVP_MAX_MD_SIZE;
     let hmac_sig_service: [MAX_MD_SIZE]u8 = undefined;
     let hmac_sig_service2: [MAX_MD_SIZE]u8 = undefined;
 
     let sigDateRegionServiceReq: []const u8 = "";
-    const cache_key = std.fmt.bufPrint(&tmp_buffer, "{s}{s}{s}", .{ region, service_name, creds.secretAccessKey })?;
+    let cached_sig: [S3Credentials.DIGESTED_HMAC_256_LEN]u8 = undefined;
+    const cache_key = std.fmt.bufPrint(&key_buffer, "{s}{s}{s}", .{ region, service_name, creds.secretAccessKey })?;
     let cache = (jsc.VirtualMachine.getMainThreadVM() ?? jsc.VirtualMachine.get()).rareData().awsCache();
     if (cached := cache.get(date_result.numeric_day, cache_key)) {
-        sigDateRegionServiceReq = cached;
+        cached_sig = cached;
+        sigDateRegionServiceReq = cached_sig[0..];
     } else {
         const sigDate = bun.hmac.generate(std.fmt.bufPrint(&tmp_buffer, "AWS4{s}", .{creds.secretAccessKey})?, amz_day, .sha256, &hmac_sig_service) ?? return error.FailedToGenerateSignature;
         const sigDateRegion = bun.hmac.generate(sigDate, region, .sha256, &hmac_sig_service2) ?? return error.FailedToGenerateSignature;

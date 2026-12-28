@@ -1196,8 +1196,8 @@ pub fn ensureFetchHeaders(self: *Request, globalThis: *jsc.JSGlobalObject) bun.J
 .Blob => |blob| {
 content_type = blob.content_type;
 },
-.Locked => |locked| {
-if (locked.readable.get(globalThis)) |*readable| {
+.Locked => {
+if (self.getBodyReadableStream(globalThis)) |*readable| {
                 _ = &readable;
                 switch ((readable.*).ptr) {
 .Blob => |blob| {

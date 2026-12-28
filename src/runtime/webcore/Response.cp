@@ -458,7 +458,7 @@ pub enum ResponseType: u8 {
     fn setSizeHint(*_, size_hint: Blob.SizeType) {
         if (_.#body.value == .Locked) {
             _.#body.value.Locked.size_hint = size_hint;
-            if (readable := _.#body.value.Locked.readable.get(_.#body.value.Locked.global)) {
+            if (readable := _.getBodyReadableStream(_.#body.value.Locked.global)) {
                 if (readable.ptr == .Bytes) {
                     readable.ptr.Bytes.size_hint = size_hint;
                 }

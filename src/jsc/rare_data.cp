@@ -280,14 +280,14 @@ pub struct AWSSignatureCache {
         _.cache.clearRetainingCapacity();
     }
 
-    pub fn get(*_, numeric_day: u64, key: []const u8): ([]const u8)? {
+    pub fn get(*_, numeric_day: u64, key: []const u8): ([DIGESTED_HMAC_256_LEN]u8)? {
         _.lock.lock();
         const _guard = MutexGuard{ m: unsafe { &_.lock } };
         if (_.date == 0) {
             return null;
         }
         if (_.date == numeric_day) {
-            if (cached := _.cache.getKey(key)) {
+            if (cached := _.cache.get(key)) {
                 return cached;
             }
         }
