@@ -475,3 +475,11 @@
       1. 批量替换英文文案时留意误将错误消息中的 `and`/`or` 改为 `&&`/`||`（如 `validators.cp` 与 `fs.test.ts:6716`）；
       2. `glob/matcher.cp` 中含 `{` 的普通 glob 须走零分配 `matchBrace`，避免误入 `extMatch` 引发 7.8 万次重编译与堆分配超时；
       3. `Bun.inspect` 的 `depth = Infinity` 在 `ulimit -s 65536` 下仍于 `400 < n <= 512` 触发硬编码 `StackCheck`（Debug+ASAN 下 `printAs` 单帧过大）。
+
+24. **2026-12-28 20:00 3 小时复盘固化（Wave 336–344 提效与生命周期防护）**：
+    - **(a) TIMEOUT 优先级分诊（避开 86 个 `0-fail` 墙钟超时）**：全仓 `TIMEOUT` 中 `fail_count=0` 的 86 个套件经抽样（`jsonl-parse` 4GiB、`fetch-args` 19×224MiB、`fetch-gzip` 1GiB、`fetch-keepalive`/`test-use-system-ca`/`setTimeout`/`text-decoder`/`fetch-backpressure`/`watch`/`in-process-cron` 60s 整分/`AsyncLocalStorage` 100k Map 拷贝）几乎全为 25s/35s 墙钟截断；后续默认**跳过 `0-fail` `wall_timeout`**，火力集中于 **`fail_count >= 1`（含已修待复测）与 `CRASH`**。
+    - **(b) `cpc_brief.py` 与高频命令纪律**：对存量 `ratio_ok=False` 的大文件（`server.cp`/`resolver.cp`/`fetch.cp`/`InternalState.cp`），`cpc_brief.py` 编译 `PASS` 仍返回 `rc=1`，串联 `bun bd --version` 时用 `;` 确认 `PASS` 后执行而非 `&&`。
+    - **(c) uWS / CP 生命周期与算法退化**：
+      1. `packages/bun-uws/src/HttpContext.h` 全部用户回调后必须守卫 `isClosedOrUpgraded(s)`（防升级 WS 后沿旧 `HttpResponseData` 指针读写导致类型混淆/UAF）；
+      2. `NodeHTTPResponse.cp` `upgrade()` 前须置空 `raw_response`、置 `flags.upgraded = true` 并清理 `clearAborted`/`clearOnData`/`clearOnWritable`/`clearTimeout`；`DerefGuard` 必须注册在清理 `_.raw_response` 的 `defer` **之前**（LIFO）；
+      3. `for (*x of list.items)` 下 CP lowering 已解引用 `x`，调用 `append(x)` 禁写 `x.*`；`fetch.cp` `normalizeDataURLMimeType` 去重必须用 `StringHashMapUnmanaged(void)`（`ArrayList` 在 100k 参数下 `O(N²)` 超时）。
