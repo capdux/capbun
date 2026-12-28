@@ -4396,3 +4396,6 @@
 - `src/test_runner/jest.classes.ts`, `src/test_runner/ScopeFunctions.{cp,zig}`: 新增 `ScopeFunctions.proto.for` 并开启 `call_own_getters: true`。
 - `packages/bun-usockets/src/quic.{h,c}`, `src/http/h3_client/ClientContext.{cp,zig}`, `src/http/h3_client/ClientSession.{cp,zig}`: 支持每连接 `X509_STORE *ca_store` 与 `serverName` SNI 透传及 `tls_props` 会话匹配。
 - `test/stats.db`: `PASS` → **2,245**，`FROZEN_DEP` → **142**，`FROZEN_WEBKIT` → **1,639**。
+
+### Wave 198b
+- `test/stats.db`: 完成 `NODE_PATH=/data/dev/bun/test/node_modules` 111 套件干净扫盘；解冻 105 个 `FROZEN_DEP` 套件（**+13 FULL PASS**），`PASS` → **2,258**，`FROZEN_DEP` → **37**（`-116`）。

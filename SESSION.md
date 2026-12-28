@@ -3217,3 +3217,10 @@
     - `test/js/node/http/node-http-server-timeouts.test.ts`: `FROZEN_DEP` → **`FAIL 46/49`**（`fakeLibraryTimers` 生效）
     - `socket.test.ts` / `node-crypto.test.js` / `node-tls-connect.test.ts` 均已解冻可运行。
   - `test/stats.db` 汇总：`PASS 2,245`（本会话已 `+6`）、`FAIL 84`、`TIMEOUT 248`、`CRASH 5`、`FROZEN_DEP 142`（剩余 `1.4.5=PASS` **111**）、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 198b（2026-12-28）：`NODE_PATH=/data/dev/bun/test/node_modules` 全量解冻扫盘（111 套件）
+- `task-2319` 干净完成（26m15s, 2 并发, 45s 超时, 无并行 `bun bd` 冲突）：
+  - **解冻 105 / 111 个套件**（仅 6 个仍缺依赖），其中 **+13 FULL PASS**：
+    - `expect-label` (4/0), `spyMatchers` (150/0), `randomUUIDv5` (42/0), `stringWidth` (178/0), `stripANSI` (298/0), `express` (1/0), `grpc-js/test-client` (5/0), `test-deadline` (3/0), `test-pick-first` (22/0), `test-resolver` (20/0), `prompts` (1/0), `issue/26225` (3/0), `issue/42989` (2/0)
+  - 新暴露待修汇总：`FAIL +39`、`TIMEOUT +45`、`CRASH +8`（含 `bundler_decorator_metadata`、`bundler_html`、`bundler_minify`、`bundler_plugin`、`esbuild/css`、`bun-patch`、`bunfig-errors`、`prisma`）。
+- `test/stats.db` 汇总：`PASS 2,258`（本会话累计 **`+19`**）、`FAIL 123`、`TIMEOUT 293`、`CRASH 13`、`FROZEN_DEP 37`（从 `153` 暴降 **`-116`**！）、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。
