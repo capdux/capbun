@@ -33,39 +33,61 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
 fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == comptime_int) { return @as(i32, v); } else if (comptime __T == comptime_float) { return @as(f32, v); } else { return v; } }
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (@typeInfo(Payload) == .optional) return @typeInfo(Payload).optional.child; return Payload; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
+fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
 fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
 fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
+fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v.ok; } else if (comptime @typeInfo(__T) == .error_union) { return v catch unreachable; } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val << shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -73,9 +95,13 @@ fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val << shift;
 }
-fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
     const __T = @TypeOf(val);
-    if (comptime @typeInfo(__T) == .comptime_int) return val >> shift;
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
     if (comptime @typeInfo(__T) == .int) {
         const ShiftType = std.math.Log2Int(__T);
         const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
@@ -91,7 +117,7 @@ pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: us
 pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
 pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
-pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
+pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
 pub const StaticElementKind = enum {
@@ -157,6 +183,7 @@ const E = js_ast.E;
 const Expr = js_ast.Expr;
 const ExprNodeList = js_ast.ExprNodeList;
 const Flags = js_ast.Flags;
+const Op = js_ast.Op;
 const S = js_ast.S;
 const Stmt = js_ast.Stmt;
 const Symbol = js_ast.Symbol;
@@ -212,11 +239,11 @@ pub fn assignTo(p: *P, sym_ref: Ref, value: Expr, l: logger.Loc) Expr {
     }
 
 pub fn newWeakMapExpr(p: *P, l: logger.Loc) Expr {
-            return p.newExpr(E.New{ .target = p.newExpr(E.Identifier{ .ref = ((p.findSymbol(l, "WeakMap")) catch unreachable).ref }, l), .args = ExprNodeList.empty, .close_parens_loc = l }, l);
+            return p.newExpr(E.New{ .target = p.newExpr(E.Identifier{ .ref = (((p.findSymbol(l, "WeakMap")) catch unreachable)).ref }, l), .args = ExprNodeList.empty, .close_parens_loc = l }, l);
     }
 
 pub fn newWeakSetExpr(p: *P, l: logger.Loc) Expr {
-            return p.newExpr(E.New{ .target = p.newExpr(E.Identifier{ .ref = ((p.findSymbol(l, "WeakSet")) catch unreachable).ref }, l), .args = ExprNodeList.empty, .close_parens_loc = l }, l);
+            return p.newExpr(E.New{ .target = p.newExpr(E.Identifier{ .ref = (((p.findSymbol(l, "WeakSet")) catch unreachable)).ref }, l), .args = ExprNodeList.empty, .close_parens_loc = l }, l);
     }
 
 pub fn makeStaticBlock(p: *P, expr: Expr, l: logger.Loc) Property {
@@ -254,16 +281,16 @@ pub fn emitPrivateAdd(p: *P, is_static: bool, storage_ref: Ref, value: ?Expr, lo
                 _ = &v;
                 const call = callRt(p, loc, "__privateAdd", (&.{ target, useRef(p, storage_ref, loc), v }));
                 if (is_static) {
-                    _ = ((static_blocks.append(makeStaticBlock(p, call, loc))) catch unreachable);
+                    _ = (static_blocks.append(makeStaticBlock(p, call, loc))) catch unreachable;
                 } else {
-                    _ = ((constructor_inject.append(p.s(S.SExpr{ .value = call }, loc))) catch unreachable);
+                    _ = (constructor_inject.append(p.s(S.SExpr{ .value = call }, loc))) catch unreachable;
                 }
             } else {
                 const call = callRt(p, loc, "__privateAdd", (&.{ target, useRef(p, storage_ref, loc) }));
                 if (is_static) {
-                    _ = ((static_blocks.append(makeStaticBlock(p, call, loc))) catch unreachable);
+                    _ = (static_blocks.append(makeStaticBlock(p, call, loc))) catch unreachable;
                 } else {
-                    _ = ((constructor_inject.append(p.s(S.SExpr{ .value = call }, loc))) catch unreachable);
+                    _ = (constructor_inject.append(p.s(S.SExpr{ .value = call }, loc))) catch unreachable;
                 }
             }
     }
@@ -305,7 +332,7 @@ _ = rewriteExpr(p, (&e.left), kind);
 _ = rewriteExpr(p, (&e.target), kind);
             const call_args = e.args.slice();
             {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
                 const __end_0 = call_args.len;
                 while (idx < __end_0) : (idx += 1) {
@@ -317,7 +344,7 @@ _ = rewriteExpr(p, (&e.target), kind);
 _ = rewriteExpr(p, (&e.target), kind);
             const new_args = e.args.slice();
             {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
                 const __end_1 = new_args.len;
                 while (idx < __end_1) : (idx += 1) {
@@ -333,10 +360,10 @@ _ = rewriteExpr(p, (&e.target), kind);
 _ = rewriteExpr(p, (&e.target), kind);
 },
 .e_spread => |e| {
-_ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)), kind);
+_ = rewriteExpr(p, (&e.value), kind);
 },
 .e_unary => |e| {
-_ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)), kind);
+_ = rewriteExpr(p, (&e.value), kind);
 },
 .e_if => |e| {
 _ = rewriteExpr(p, (&e.test_), kind);
@@ -346,7 +373,7 @@ _ = rewriteExpr(p, (&e.test_), kind);
 .e_array => |e| {
 const items = e.items.slice();
             {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
                 const __end_2 = items.len;
                 while (idx < __end_2) : (idx += 1) {
@@ -358,7 +385,7 @@ const items = e.items.slice();
 for (cp_mut_slice(&e.properties.slice())) |*prop| {
                 _ = &prop;
                 if (((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value) != null)) {
-                    _ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value).?), kind);
+                    _ = rewriteExpr(p, (&(prop.*).value.?), kind);
                 }
                 if (((prop.*).initializer != null)) {
                     _ = rewriteExpr(p, (&(prop.*).initializer.?), kind);
@@ -371,7 +398,7 @@ if ((e.tag != null)) {
             }
             for (cp_mut_slice(&e.parts)) |*part| {
                 _ = &part;
-                _ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf((part.*))) == .@"enum") @intFromEnum((part.*)) else (part.*).value)), kind);
+                _ = rewriteExpr(p, (&(part.*).value), kind);
             }
 },
 .e_arrow => |e| {
@@ -412,17 +439,17 @@ var val = (if (@typeInfo(@TypeOf(sexpr)) == .@"enum") @intFromEnum(sexpr) else s
 for (cp_mut_slice(&local.decls.slice())) |*decl| {
                     _ = &decl;
                     if (((if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value) != null)) {
-                        _ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value).?), kind);
+                        _ = rewriteExpr(p, (&(decl.*).value.?), kind);
                     }
                 }
 },
 .s_return => |ret| {
 if (((if (@typeInfo(@TypeOf(ret)) == .@"enum") @intFromEnum(ret) else ret.value) != null)) {
-                    _ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf(ret)) == .@"enum") @intFromEnum(ret) else ret.value).?), kind);
+                    _ = rewriteExpr(p, (&ret.value.?), kind);
                 }
 },
 .s_throw => |data| {
-_ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)), kind);
+_ = rewriteExpr(p, (&data.value), kind);
 },
 .s_if => |data| {
 _ = rewriteExpr(p, (&data.test_), kind);
@@ -447,11 +474,11 @@ if ((data.init != null)) {
                 _ = rewriteStmts(p, (&data.body)[0..1], kind);
 },
 .s_for_in => |data| {
-_ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)), kind);
+_ = rewriteExpr(p, (&data.value), kind);
                 _ = rewriteStmts(p, (&data.body)[0..1], kind);
 },
 .s_for_of => |data| {
-_ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)), kind);
+_ = rewriteExpr(p, (&data.value), kind);
                 _ = rewriteStmts(p, (&data.body)[0..1], kind);
 },
 .s_while => |data| {
@@ -467,7 +494,7 @@ _ = rewriteExpr(p, (&data.test_), kind);
                 for (cp_mut_slice(&data.cases)) |*case| {
                     _ = &case;
                     if (((if (@typeInfo(@TypeOf((case.*))) == .@"enum") @intFromEnum((case.*)) else (case.*).value) != null)) {
-                        _ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf((case.*))) == .@"enum") @intFromEnum((case.*)) else (case.*).value).?), kind);
+                        _ = rewriteExpr(p, (&(case.*).value.?), kind);
                     }
                     _ = rewriteStmts(p, (case.*).body, kind);
                 }
@@ -487,7 +514,7 @@ _ = rewriteStmts(p, data.body, kind);
 _ = rewriteStmts(p, (&data.stmt)[0..1], kind);
 },
 .s_with => |data| {
-_ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)), kind);
+_ = rewriteExpr(p, (&data.value), kind);
                 _ = rewriteStmts(p, (&data.body)[0..1], kind);
 },
 else => {
@@ -530,6 +557,54 @@ pub fn privateSetExpr(p: *P, obj: Expr, info: PrivateLoweredInfo, val: Expr, l: 
             }
     }
 
+pub fn matchPrivateInfo(target_expr: Expr, map: *const PrivateLoweredMap) ?PrivateLoweredInfo {
+            if ((target_expr.data != .e_index)) {
+                return null;
+            }
+            if ((target_expr.data.e_index.index.data != .e_private_identifier)) {
+                return null;
+            }
+            return map.get(target_expr.data.e_index.index.data.e_private_identifier.ref.innerIndex());
+    }
+
+pub fn clonePrivateObj(p: *P, obj: Expr, obj_tmp: ?Ref, l: logger.Loc) Expr {
+            if (obj_tmp) |tmp| {
+                _ = &tmp;
+                return useRef(p, tmp, l);
+            }
+            if ((obj.data == .e_identifier)) {
+                return useRef(p, obj.data.e_identifier.ref, l);
+            }
+            return obj;
+    }
+
+pub fn compoundAssignOp(op: Op.Code) ?Op.Code {
+            return (switch (op) {
+.bin_add_assign => .bin_add,
+.bin_sub_assign => .bin_sub,
+.bin_mul_assign => .bin_mul,
+.bin_div_assign => .bin_div,
+.bin_rem_assign => .bin_rem,
+.bin_pow_assign => .bin_pow,
+.bin_shl_assign => .bin_shl,
+.bin_shr_assign => .bin_shr,
+.bin_u_shr_assign => .bin_u_shr,
+.bin_bitwise_or_assign => .bin_bitwise_or,
+.bin_bitwise_and_assign => .bin_bitwise_and,
+.bin_bitwise_xor_assign => .bin_bitwise_xor,
+else => null,
+});
+    }
+
+pub fn logicalAssignOp(op: Op.Code) ?Op.Code {
+            return (switch (op) {
+.bin_logical_and_assign => .bin_logical_and,
+.bin_logical_or_assign => .bin_logical_or,
+.bin_nullish_coalescing_assign => .bin_nullish_coalescing,
+else => null,
+});
+    }
+
 pub fn rewritePrivateAccessesInExpr(p: *P, expr: *Expr, map: *const PrivateLoweredMap) void {
             switch (expr.data) {
 .e_index => |e| {
@@ -544,15 +619,71 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
             _ = rewritePrivateAccessesInExpr(p, (&e.index), map);
 },
 .e_binary => |e| {
-if (((e.op == .bin_assign) and (e.left.data == .e_index))) {
-                if ((e.left.data.e_index.index.data == .e_private_identifier)) {
-                    if (map.get(e.left.data.e_index.index.data.e_private_identifier.ref.innerIndex())) |info| {
-                        _ = &info;
-                        _ = rewritePrivateAccessesInExpr(p, (&e.left.data.e_index.target), map);
-                        _ = rewritePrivateAccessesInExpr(p, (&e.right), map);
-                        expr.* = privateSetExpr(p, e.left.data.e_index.target, info, e.right, expr.loc);
-                        return;
+if ((e.op == .bin_assign)) {
+                if (matchPrivateInfo(e.left, map)) |info| {
+                    _ = &info;
+                    _ = rewritePrivateAccessesInExpr(p, (&e.left.data.e_index.target), map);
+                    _ = rewritePrivateAccessesInExpr(p, (&e.right), map);
+                    expr.* = privateSetExpr(p, e.left.data.e_index.target, info, e.right, expr.loc);
+                    return;
+                }
+            }
+            if (compoundAssignOp(e.op)) |bin_op| {
+                _ = &bin_op;
+                if (matchPrivateInfo(e.left, map)) |info| {
+                    _ = &info;
+                    const l = expr.loc;
+                    _ = rewritePrivateAccessesInExpr(p, (&e.left.data.e_index.target), map);
+                    _ = rewritePrivateAccessesInExpr(p, (&e.right), map);
+                    const obj = e.left.data.e_index.target;
+                    var obj_tmp: ?Ref = null;
+                    _ = &obj_tmp;
+                    var obj_setup: ?Expr = null;
+                    _ = &obj_setup;
+                    if (((obj.data != .e_this) and (obj.data != .e_identifier))) {
+                        const tmp = newSym(p, .other, "_a");
+                        obj_tmp = tmp;
+                        obj_setup = assignTo(p, tmp, obj, l);
                     }
+                    const cur = privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l);
+                    const next_val = p.newExpr(E.Binary{ .op = bin_op, .left = cur, .right = e.right }, l);
+                    var res = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
+                    _ = &res;
+                    if (obj_setup) |setup| {
+                        _ = &setup;
+                        res = Expr.joinWithComma(setup, res, p.allocator);
+                    }
+                    expr.* = res;
+                    return;
+                }
+            }
+            if (logicalAssignOp(e.op)) |log_op| {
+                _ = &log_op;
+                if (matchPrivateInfo(e.left, map)) |info| {
+                    _ = &info;
+                    const l = expr.loc;
+                    _ = rewritePrivateAccessesInExpr(p, (&e.left.data.e_index.target), map);
+                    _ = rewritePrivateAccessesInExpr(p, (&e.right), map);
+                    const obj = e.left.data.e_index.target;
+                    var obj_tmp: ?Ref = null;
+                    _ = &obj_tmp;
+                    var obj_setup: ?Expr = null;
+                    _ = &obj_setup;
+                    if (((obj.data != .e_this) and (obj.data != .e_identifier))) {
+                        const tmp = newSym(p, .other, "_a");
+                        obj_tmp = tmp;
+                        obj_setup = assignTo(p, tmp, obj, l);
+                    }
+                    const cur = privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l);
+                    const set_expr = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, e.right, l);
+                    var res = p.newExpr(E.Binary{ .op = log_op, .left = cur, .right = set_expr }, l);
+                    _ = &res;
+                    if (obj_setup) |setup| {
+                        _ = &setup;
+                        res = Expr.joinWithComma(setup, res, p.allocator);
+                    }
+                    expr.* = res;
+                    return;
                 }
             }
             if (((e.op == .bin_in) and (e.left.data == .e_private_identifier))) {
@@ -593,7 +724,7 @@ if ((e.target.data == .e_index)) {
             }
             _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
             {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
                 const __end_8 = e.args.len;
                 while (idx < __end_8) : (idx += 1) {
@@ -602,13 +733,51 @@ if ((e.target.data == .e_index)) {
             }
 },
 .e_unary => |e| {
-_ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)), map);
+if (((((e.op == .un_pre_inc) or (e.op == .un_pre_dec)) or (e.op == .un_post_inc)) or (e.op == .un_post_dec))) {
+                if (matchPrivateInfo((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value), map)) |info| {
+                    _ = &info;
+                    const l = expr.loc;
+                    _ = rewritePrivateAccessesInExpr(p, (&e.value.data.e_index.target), map);
+                    const obj = (if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value).data.e_index.target;
+                    var obj_tmp: ?Ref = null;
+                    _ = &obj_tmp;
+                    var obj_setup: ?Expr = null;
+                    _ = &obj_setup;
+                    if (((obj.data != .e_this) and (obj.data != .e_identifier))) {
+                        const tmp = newSym(p, .other, "_a");
+                        obj_tmp = tmp;
+                        obj_setup = assignTo(p, tmp, obj, l);
+                    }
+                    const bin_op: Op.Code = (if (((e.op == .un_pre_inc) or (e.op == .un_post_inc))) .bin_add else .bin_sub);
+                    const one = p.newExpr(E.Number{ .value = 1 }, l);
+                    const cur_num = p.newExpr(E.Unary{ .op = .un_pos, .value = privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l) }, l);
+                    var res: Expr = undefined;
+                    _ = &res;
+                    if (((e.op == .un_post_inc) or (e.op == .un_post_dec))) {
+                        const val_tmp = newSym(p, .other, "_b");
+                        const save = assignTo(p, val_tmp, cur_num, l);
+                        const next_val = p.newExpr(E.Binary{ .op = bin_op, .left = useRef(p, val_tmp, l), .right = one }, l);
+                        const set_expr = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
+                        res = Expr.joinWithComma(Expr.joinWithComma(save, set_expr, p.allocator), useRef(p, val_tmp, l), p.allocator);
+                    } else {
+                        const next_val = p.newExpr(E.Binary{ .op = bin_op, .left = cur_num, .right = one }, l);
+                        res = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
+                    }
+                    if (obj_setup) |setup| {
+                        _ = &setup;
+                        res = Expr.joinWithComma(setup, res, p.allocator);
+                    }
+                    expr.* = res;
+                    return;
+                }
+            }
+            _ = rewritePrivateAccessesInExpr(p, (&e.value), map);
 },
 .e_dot => |e| {
 _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
 },
 .e_spread => |e| {
-_ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)), map);
+_ = rewritePrivateAccessesInExpr(p, (&e.value), map);
 },
 .e_if => |e| {
 _ = rewritePrivateAccessesInExpr(p, (&e.test_), map);
@@ -616,17 +785,17 @@ _ = rewritePrivateAccessesInExpr(p, (&e.test_), map);
             _ = rewritePrivateAccessesInExpr(p, (&e.no), map);
 },
 .e_await => |e| {
-_ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)), map);
+_ = rewritePrivateAccessesInExpr(p, (&e.value), map);
 },
 .e_yield => |e| {
 if (((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value) != null)) {
-                _ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value).?), map);
+                _ = rewritePrivateAccessesInExpr(p, (&e.value.?), map);
             }
 },
 .e_new => |e| {
 _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
             {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
                 const __end_9 = e.args.len;
                 while (idx < __end_9) : (idx += 1) {
@@ -636,7 +805,7 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
 },
 .e_array => |e| {
 {
-                var idx: i32 = 0;
+                var idx: usize = 0;
                 _ = &idx;
                 const __end_10 = e.items.len;
                 while (idx < __end_10) : (idx += 1) {
@@ -648,7 +817,7 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
 for (cp_mut_slice(&e.properties.slice())) |*prop| {
                 _ = &prop;
                 if (((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value) != null)) {
-                    _ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value).?), map);
+                    _ = rewritePrivateAccessesInExpr(p, (&(prop.*).value.?), map);
                 }
                 if (((prop.*).initializer != null)) {
                     _ = rewritePrivateAccessesInExpr(p, (&(prop.*).initializer.?), map);
@@ -661,7 +830,7 @@ if ((e.tag != null)) {
             }
             for (cp_mut_slice(&e.parts)) |*part| {
                 _ = &part;
-                _ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf((part.*))) == .@"enum") @intFromEnum((part.*)) else (part.*).value)), map);
+                _ = rewritePrivateAccessesInExpr(p, (&(part.*).value), map);
             }
 },
 .e_function => |e| {
@@ -681,21 +850,21 @@ pub fn rewritePrivateAccessesInStmts(p: *P, stmts: []Stmt, map: *const PrivateLo
                 _ = &stmt_item;
                 switch ((stmt_item.*).data) {
 .s_expr => |data| {
-_ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)), map);
+_ = rewritePrivateAccessesInExpr(p, (&data.value), map);
 },
 .s_return => |data| {
 if (((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value) != null)) {
-                    _ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value).?), map);
+                    _ = rewritePrivateAccessesInExpr(p, (&data.value.?), map);
                 }
 },
 .s_throw => |data| {
-_ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)), map);
+_ = rewritePrivateAccessesInExpr(p, (&data.value), map);
 },
 .s_local => |data| {
 for (cp_mut_slice(&data.decls.slice())) |*decl| {
                     _ = &decl;
                     if (((if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value) != null)) {
-                        _ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value).?), map);
+                        _ = rewritePrivateAccessesInExpr(p, (&(decl.*).value.?), map);
                     }
                 }
 },
@@ -722,12 +891,40 @@ if ((data.init != null)) {
                 _ = rewritePrivateAccessesInStmts(p, (&data.body)[0..1], map);
 },
 .s_for_in => |data| {
-_ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)), map);
+_ = rewritePrivateAccessesInExpr(p, (&data.value), map);
                 _ = rewritePrivateAccessesInStmts(p, (&data.body)[0..1], map);
+                if ((data.init.data == .s_expr)) {
+                    if (matchPrivateInfo((if (@typeInfo(@TypeOf(data.init.data.s_expr)) == .@"enum") @intFromEnum(data.init.data.s_expr) else data.init.data.s_expr.value), map)) |info| {
+                        _ = &info;
+                        const l = data.init.loc;
+                        _ = rewritePrivateAccessesInExpr(p, (&data.init.data.s_expr.value.data.e_index.target), map);
+                        const tmp = newSym(p, .other, "_v");
+                        const assign_stmt = p.s(S.SExpr{ .value = privateSetExpr(p, (if (@typeInfo(@TypeOf(data.init.data.s_expr)) == .@"enum") @intFromEnum(data.init.data.s_expr) else data.init.data.s_expr.value).data.e_index.target, info, useRef(p, tmp, l), l) }, l);
+                        const body_stmts = bun.handleOom(p.allocator.alloc(Stmt, 2));
+                        body_stmts[cp_cast_int(usize, 0)] = assign_stmt;
+                        body_stmts[cp_cast_int(usize, 1)] = data.body;
+                        data.init = varDecl(p, tmp, null, l);
+                        data.body = p.s(S.Block{ .stmts = body_stmts }, l);
+                    }
+                }
 },
 .s_for_of => |data| {
-_ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)), map);
+_ = rewritePrivateAccessesInExpr(p, (&data.value), map);
                 _ = rewritePrivateAccessesInStmts(p, (&data.body)[0..1], map);
+                if ((data.init.data == .s_expr)) {
+                    if (matchPrivateInfo((if (@typeInfo(@TypeOf(data.init.data.s_expr)) == .@"enum") @intFromEnum(data.init.data.s_expr) else data.init.data.s_expr.value), map)) |info| {
+                        _ = &info;
+                        const l = data.init.loc;
+                        _ = rewritePrivateAccessesInExpr(p, (&data.init.data.s_expr.value.data.e_index.target), map);
+                        const tmp = newSym(p, .other, "_v");
+                        const assign_stmt = p.s(S.SExpr{ .value = privateSetExpr(p, (if (@typeInfo(@TypeOf(data.init.data.s_expr)) == .@"enum") @intFromEnum(data.init.data.s_expr) else data.init.data.s_expr.value).data.e_index.target, info, useRef(p, tmp, l), l) }, l);
+                        const body_stmts = bun.handleOom(p.allocator.alloc(Stmt, 2));
+                        body_stmts[cp_cast_int(usize, 0)] = assign_stmt;
+                        body_stmts[cp_cast_int(usize, 1)] = data.body;
+                        data.init = varDecl(p, tmp, null, l);
+                        data.body = p.s(S.Block{ .stmts = body_stmts }, l);
+                    }
+                }
 },
 .s_while => |data| {
 _ = rewritePrivateAccessesInExpr(p, (&data.test_), map);
@@ -742,7 +939,7 @@ _ = rewritePrivateAccessesInExpr(p, (&data.test_), map);
                 for (cp_mut_slice(&data.cases)) |*case| {
                     _ = &case;
                     if (((if (@typeInfo(@TypeOf((case.*))) == .@"enum") @intFromEnum((case.*)) else (case.*).value) != null)) {
-                        _ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf((case.*))) == .@"enum") @intFromEnum((case.*)) else (case.*).value).?), map);
+                        _ = rewritePrivateAccessesInExpr(p, (&(case.*).value.?), map);
                     }
                     _ = rewritePrivateAccessesInStmts(p, (case.*).body, map);
                 }
@@ -762,7 +959,7 @@ _ = rewritePrivateAccessesInStmts(p, data.body, map);
 _ = rewritePrivateAccessesInStmts(p, (&data.stmt)[0..1], map);
 },
 .s_with => |data| {
-_ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value)), map);
+_ = rewritePrivateAccessesInExpr(p, (&data.value), map);
                 _ = rewritePrivateAccessesInStmts(p, (&data.body)[0..1], map);
 },
 else => {
@@ -812,7 +1009,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
             _ = &expr_var_decls;
             if (is_expr) {
                 expr_class_ref = newSym(p, .other, "_class");
-                _ = ((expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = expr_class_ref.? }, loc) })) catch unreachable);
+                _ = (expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = expr_class_ref.? }, loc) })) catch unreachable;
                 if (cls.class_name) |cn| {
                     _ = &cn;
                     class_name_ref = cn.ref.?;
@@ -842,14 +1039,14 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
             cls.ts_decorators = .{};
             const init_ref = newSym(p, .other, "_init");
             if (is_expr) {
-                _ = ((expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = init_ref }, loc) })) catch unreachable);
+                _ = (expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = init_ref }, loc) })) catch unreachable;
             }
             var base_ref: ?Ref = null;
             _ = &base_ref;
             if ((cls.@"extends" != null)) {
                 base_ref = newSym(p, .other, "_base");
                 if (is_expr) {
-                    _ = ((expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = base_ref.? }, loc) })) catch unreachable);
+                    _ = (expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = base_ref.? }, loc) })) catch unreachable;
                 }
             }
             var dec_counter: usize = 0;
@@ -865,7 +1062,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                 class_dec_ref = newSym(p, .other, "_dec");
                 const arr = p.newExpr(E.Array{ .items = class_decorators }, loc);
                 if (is_expr) {
-                    _ = ((expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = class_dec_ref.? }, loc) })) catch unreachable);
+                    _ = (expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = class_dec_ref.? }, loc) })) catch unreachable;
                     class_dec_assign_expr = assignTo(p, class_dec_ref.?, arr, loc);
                 } else {
                     class_dec_stmt = varDecl(p, class_dec_ref.?, arr, loc);
@@ -890,21 +1087,21 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                     dec_counter = (dec_counter + 1);
                     const dec_name = (if ((dec_counter == 1)) "_dec" else ((std.fmt.allocPrint(p.allocator, "_dec{d}", .{ dec_counter })) catch unreachable));
                     const dec_ref = newSym(p, .other, dec_name);
-                    _ = ((prop_dec_refs.put(p.allocator, prop_idx, dec_ref)) catch unreachable);
+                    _ = (prop_dec_refs.put(p.allocator, prop_idx, dec_ref)) catch unreachable;
                     if (is_expr) {
-                        _ = ((expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = dec_ref }, loc) })) catch unreachable);
+                        _ = (expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = dec_ref }, loc) })) catch unreachable;
                     }
-                    _ = ((pre_eval_stmts.append(varDecl(p, dec_ref, p.newExpr(E.Array{ .items = prop.ts_decorators }, loc), loc))) catch unreachable);
+                    _ = (pre_eval_stmts.append(varDecl(p, dec_ref, p.newExpr(E.Array{ .items = prop.ts_decorators }, loc), loc))) catch unreachable;
                 }
                 if (((prop.flags.contains(.is_computed) and (prop.key != null)) and (prop.ts_decorators.len > 0))) {
                     computed_key_counter = (computed_key_counter + 1);
                     const key_name = (if ((computed_key_counter == 1)) "_computedKey" else ((std.fmt.allocPrint(p.allocator, "_computedKey{d}", .{ computed_key_counter })) catch unreachable));
                     const key_ref = newSym(p, .other, key_name);
-                    _ = ((computed_key_refs.put(p.allocator, prop_idx, key_ref)) catch unreachable);
+                    _ = (computed_key_refs.put(p.allocator, prop_idx, key_ref)) catch unreachable;
                     if (is_expr) {
-                        _ = ((expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = key_ref }, loc) })) catch unreachable);
+                        _ = (expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = key_ref }, loc) })) catch unreachable;
                     }
-                    _ = ((pre_eval_stmts.append(varDecl(p, key_ref, prop.key.?, loc))) catch unreachable);
+                    _ = (pre_eval_stmts.append(varDecl(p, key_ref, prop.key.?, loc))) catch unreachable;
                     prop.key = useRef(p, key_ref, prop.key.?.loc);
                 }
             }
@@ -918,7 +1115,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                             for (cp_mut_slice(&(pre_stmt.*).data.s_local.decls.slice())) |*decl| {
                                 _ = &decl;
                                 if (((if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value) != null)) {
-                                    _ = rewriteExpr(p, (&(if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value).?), rk);
+                                    _ = rewriteExpr(p, (&(decl.*).value.?), rk);
                                 }
                             }
                         }
@@ -1054,29 +1251,29 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                                     new_info.setter_fn_ref = fn_ref;
                                 }
                             }
-                            _ = ((private_lowered_map.put(p.allocator, npriv_inner, new_info)) catch unreachable);
+                            _ = (private_lowered_map.put(p.allocator, npriv_inner, new_info)) catch unreachable;
                             if ((existing == null)) {
-                                _ = ((prefix_stmts.append(varDecl2(p, ws_ref, newWeakSetExpr(p, loc), fn_ref, null, loc))) catch unreachable);
+                                _ = (prefix_stmts.append(varDecl2(p, ws_ref, newWeakSetExpr(p, loc), fn_ref, null, loc))) catch unreachable;
                             } else {
-                                _ = ((prefix_stmts.append(varDecl(p, fn_ref, null, loc))) catch unreachable);
+                                _ = (prefix_stmts.append(varDecl(p, fn_ref, null, loc))) catch unreachable;
                             }
-                            _ = ((prefix_stmts.append(p.s(S.SExpr{ .value = assignTo(p, fn_ref, (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) orelse (p.newExpr(E.Undefined, loc))), loc) }, loc))) catch unreachable);
+                            _ = (prefix_stmts.append(p.s(S.SExpr{ .value = assignTo(p, fn_ref, (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) orelse (p.newExpr(E.Undefined, loc))), loc) }, loc))) catch unreachable;
                             if ((!emitted_private_adds.contains(npriv_inner))) {
                                 const void_val: void = undefined;
-                                _ = ((emitted_private_adds.put(p.allocator, npriv_inner, void_val)) catch unreachable);
+                                _ = (emitted_private_adds.put(p.allocator, npriv_inner, void_val)) catch unreachable;
                                 _ = emitPrivateAdd(p, prop.flags.contains(.is_static), ws_ref, null, loc, (&constructor_inject_stmts), (&static_private_add_blocks));
                             }
                             continue;
                         } else {
                             const wm_nm = ((std.fmt.allocPrint(p.allocator, "_{s}", .{ npriv_orig[1..] })) catch unreachable);
                             const wm_ref = newSym(p, .other, wm_nm);
-                            _ = ((private_lowered_map.put(p.allocator, npriv_inner, .{ .storage_ref = wm_ref })) catch unreachable);
-                            _ = ((prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable);
+                            _ = (private_lowered_map.put(p.allocator, npriv_inner, .{ .storage_ref = wm_ref })) catch unreachable;
+                            _ = (prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable;
                             const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
                             if ((!prop.flags.contains(.is_static))) {
-                                _ = ((constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })) }, loc))) catch unreachable);
+                                _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })) }, loc))) catch unreachable;
                             } else {
-                                _ = ((static_private_add_blocks.append(makeStaticBlock(p, callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })), loc))) catch unreachable);
+                                _ = (static_private_add_blocks.append(makeStaticBlock(p, callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })), loc))) catch unreachable;
                             }
                             continue;
                         }
@@ -1091,7 +1288,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         break :brk name;
 };
                         const wm_ref = newSym(p, .other, accessor_name);
-                        _ = ((prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable);
+                        _ = (prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable;
                         var get_body = bun.handleOom(p.allocator.alloc(Stmt, 1));
                         _ = &get_body;
                         get_body[cp_cast_int(usize, 0)] = p.s(S.Return{ .value = callRt(p, loc, "__privateGet", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc) })) }, loc);
@@ -1109,25 +1306,25 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         var getter_flags = prop.flags;
                         _ = &getter_flags;
                         _ = getter_flags.insert(.is_method);
-                        _ = ((new_properties.append(.{ .key = prop.key, .value = p.newExpr(E.Function{ .func = get_fn.* }, loc), .kind = .get, .flags = getter_flags })) catch unreachable);
-                        _ = ((new_properties.append(.{ .key = prop.key, .value = p.newExpr(E.Function{ .func = set_fn.* }, loc), .kind = .set, .flags = getter_flags })) catch unreachable);
+                        _ = (new_properties.append(.{ .key = prop.key, .value = p.newExpr(E.Function{ .func = get_fn.* }, loc), .kind = .get, .flags = getter_flags })) catch unreachable;
+                        _ = (new_properties.append(.{ .key = prop.key, .value = p.newExpr(E.Function{ .func = set_fn.* }, loc), .kind = .set, .flags = getter_flags })) catch unreachable;
                         const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
                         if ((!prop.flags.contains(.is_static))) {
-                            _ = ((constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })) }, loc))) catch unreachable);
+                            _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })) }, loc))) catch unreachable;
                         } else {
-                            _ = ((suffix_exprs.append(callRt(p, loc, "__privateAdd", (&.{ useRef(p, class_name_ref, class_name_loc), useRef(p, wm_ref, loc), init_val })))) catch unreachable);
+                            _ = (suffix_exprs.append(callRt(p, loc, "__privateAdd", (&.{ useRef(p, class_name_ref, class_name_loc), useRef(p, wm_ref, loc), init_val })))) catch unreachable;
                         }
                         continue;
                     }
                     if ((prop.kind == .class_static_block)) {
                         if (prop.class_static_block) |sb| {
                             _ = &sb;
-                            _ = ((static_element_order.append(.{ .kind = .block, .index = extracted_static_blocks.items.len })) catch unreachable);
-                            _ = ((extracted_static_blocks.append(sb)) catch unreachable);
+                            _ = (static_element_order.append(.{ .kind = .block, .index = extracted_static_blocks.items.len })) catch unreachable;
+                            _ = (extracted_static_blocks.append(sb)) catch unreachable;
                         }
                         continue;
                     }
-                    _ = ((new_properties.append(prop.*)) catch unreachable);
+                    _ = (new_properties.append(prop.*)) catch unreachable;
                     continue;
                 }
                 var flags: f64 = 0;
@@ -1194,19 +1391,19 @@ else => 5,
                                 new_info.setter_fn_ref = fn_ref;
                             }
                         }
-                        _ = ((private_lowered_map.put(p.allocator, priv_inner, new_info)) catch unreachable);
+                        _ = (private_lowered_map.put(p.allocator, priv_inner, new_info)) catch unreachable;
                         if ((existing == null)) {
-                            _ = ((prefix_stmts.append(varDecl2(p, ws_ref, newWeakSetExpr(p, loc), fn_ref, null, loc))) catch unreachable);
+                            _ = (prefix_stmts.append(varDecl2(p, ws_ref, newWeakSetExpr(p, loc), fn_ref, null, loc))) catch unreachable;
                         } else {
-                            _ = ((prefix_stmts.append(varDecl(p, fn_ref, null, loc))) catch unreachable);
+                            _ = (prefix_stmts.append(varDecl(p, fn_ref, null, loc))) catch unreachable;
                         }
                         dec_arg_count = 6;
                     } else {
                         if ((k == 5)) {
                             const wm_ref = newSym(p, .other, ((std.fmt.allocPrint(p.allocator, "_{s}", .{ private_orig[1..] })) catch unreachable));
                             private_storage_ref = wm_ref;
-                            _ = ((private_lowered_map.put(p.allocator, priv_inner, .{ .storage_ref = wm_ref })) catch unreachable);
-                            _ = ((prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable);
+                            _ = (private_lowered_map.put(p.allocator, priv_inner, .{ .storage_ref = wm_ref })) catch unreachable;
+                            _ = (prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable;
                             dec_arg_count = 5;
                         } else {
                             if ((k == 4)) {
@@ -1214,8 +1411,8 @@ else => 5,
                                 private_storage_ref = wm_ref;
                                 const acc_ref = newSym(p, .other, ((std.fmt.allocPrint(p.allocator, "_{s}_acc", .{ private_orig[1..] })) catch unreachable));
                                 private_method_fn_ref = acc_ref;
-                                _ = ((private_lowered_map.put(p.allocator, priv_inner, .{ .storage_ref = wm_ref, .accessor_desc_ref = acc_ref })) catch unreachable);
-                                _ = ((prefix_stmts.append(varDecl2(p, wm_ref, newWeakMapExpr(p, loc), acc_ref, null, loc))) catch unreachable);
+                                _ = (private_lowered_map.put(p.allocator, priv_inner, .{ .storage_ref = wm_ref, .accessor_desc_ref = acc_ref })) catch unreachable;
+                                _ = (prefix_stmts.append(varDecl2(p, wm_ref, newWeakMapExpr(p, loc), acc_ref, null, loc))) catch unreachable;
                                 dec_arg_count = 6;
                             }
                         }
@@ -1232,7 +1429,7 @@ else => 5,
 };
                         const wm_ref = newSym(p, .other, accessor_name);
                         private_extra_ref = wm_ref;
-                        _ = ((prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable);
+                        _ = (prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable;
                         dec_arg_count = 6;
                     }
                 }
@@ -1287,52 +1484,52 @@ else => 5,
                     }
                     if (private_extra_ref) |pe_ref| {
                         _ = &pe_ref;
-                        (if (@typeInfo(@TypeOf(prop_copy)) == .@"enum") @intFromEnum(prop_copy) else prop_copy.value) = p.newExpr(E.Identifier{ .ref = pe_ref }, loc);
+                        prop_copy.value = p.newExpr(E.Identifier{ .ref = pe_ref }, loc);
                     }
                     const is_accessor = (k == 4);
                     const init_entry = FieldInitEntry{ .prop = prop_copy, .is_private = is_private, .is_accessor = is_accessor };
                     if (prop.flags.contains(.is_static)) {
                         if (is_accessor) {
-                            _ = ((static_non_field_elements.append(element)) catch unreachable);
+                            _ = (static_non_field_elements.append(element)) catch unreachable;
                             static_accessor_count = (static_accessor_count + 1);
                         } else {
-                            _ = ((static_field_decorate.append(element)) catch unreachable);
+                            _ = (static_field_decorate.append(element)) catch unreachable;
                         }
-                        _ = ((static_element_order.append(.{ .kind = .field_or_accessor, .index = static_init_entries.items.len })) catch unreachable);
-                        _ = ((static_init_entries.append(init_entry)) catch unreachable);
+                        _ = (static_element_order.append(.{ .kind = .field_or_accessor, .index = static_init_entries.items.len })) catch unreachable;
+                        _ = (static_init_entries.append(init_entry)) catch unreachable;
                     } else {
                         if (is_accessor) {
-                            _ = ((instance_non_field_elements.append(element)) catch unreachable);
+                            _ = (instance_non_field_elements.append(element)) catch unreachable;
                             instance_accessor_count = (instance_accessor_count + 1);
                         } else {
-                            _ = ((instance_field_decorate.append(element)) catch unreachable);
+                            _ = (instance_field_decorate.append(element)) catch unreachable;
                         }
-                        _ = ((instance_init_entries.append(init_entry)) catch unreachable);
+                        _ = (instance_init_entries.append(init_entry)) catch unreachable;
                     }
                 } else {
                     if ((is_private and (private_storage_ref != null))) {
                         const priv_inner2 = key_expr.data.e_private_identifier.ref.innerIndex();
                         if ((!emitted_private_adds.contains(priv_inner2))) {
                             const void_val2: void = undefined;
-                            _ = ((emitted_private_adds.put(p.allocator, priv_inner2, void_val2)) catch unreachable);
+                            _ = (emitted_private_adds.put(p.allocator, priv_inner2, void_val2)) catch unreachable;
                             _ = emitPrivateAdd(p, prop.flags.contains(.is_static), private_storage_ref.?, null, loc, (&constructor_inject_stmts), (&static_private_add_blocks));
                         }
                         if (prop.flags.contains(.is_static)) {
-                            _ = ((static_non_field_elements.append(element)) catch unreachable);
+                            _ = (static_non_field_elements.append(element)) catch unreachable;
                             has_static_private_methods = true;
                         } else {
-                            _ = ((instance_non_field_elements.append(element)) catch unreachable);
+                            _ = (instance_non_field_elements.append(element)) catch unreachable;
                             has_instance_private_methods = true;
                         }
                     } else {
                         var new_prop = prop.*;
                         _ = &new_prop;
                         new_prop.ts_decorators = .{};
-                        _ = ((new_properties.append(new_prop)) catch unreachable);
+                        _ = (new_properties.append(new_prop)) catch unreachable;
                         if (prop.flags.contains(.is_static)) {
-                            _ = ((static_non_field_elements.append(element)) catch unreachable);
+                            _ = (static_non_field_elements.append(element)) catch unreachable;
                         } else {
-                            _ = ((instance_non_field_elements.append(element)) catch unreachable);
+                            _ = (instance_non_field_elements.append(element)) catch unreachable;
                         }
                     }
                 }
@@ -1341,7 +1538,7 @@ else => 5,
                 for (new_properties.items) |*nprop| {
                     _ = &nprop;
                     if (((if (@typeInfo(@TypeOf((nprop.*))) == .@"enum") @intFromEnum((nprop.*)) else (nprop.*).value) != null)) {
-                        _ = rewritePrivateAccessesInExpr(p, (&(if (@typeInfo(@TypeOf((nprop.*))) == .@"enum") @intFromEnum((nprop.*)) else (nprop.*).value).?), (&private_lowered_map));
+                        _ = rewritePrivateAccessesInExpr(p, (&(nprop.*).value.?), (&private_lowered_map));
                     }
                     if ((nprop.*).class_static_block) |sb| {
                         _ = &sb;
@@ -1365,7 +1562,7 @@ else => 5,
                     _ = rewritePrivateAccessesInStmts(p, sb.stmts.slice(), (&private_lowered_map));
                 }
                 {
-                    var idx: i32 = 0;
+                    var idx: usize = 0;
                     _ = &idx;
                     const __end_23 = static_non_field_elements.items.len;
                     while (idx < __end_23) : (idx += 1) {
@@ -1373,7 +1570,7 @@ else => 5,
                     }
                 }
                 {
-                    var idx: i32 = 0;
+                    var idx: usize = 0;
                     _ = &idx;
                     const __end_24 = instance_non_field_elements.items.len;
                     while (idx < __end_24) : (idx += 1) {
@@ -1381,7 +1578,7 @@ else => 5,
                     }
                 }
                 {
-                    var idx: i32 = 0;
+                    var idx: usize = 0;
                     _ = &idx;
                     const __end_25 = static_field_decorate.items.len;
                     while (idx < __end_25) : (idx += 1) {
@@ -1389,7 +1586,7 @@ else => 5,
                     }
                 }
                 {
-                    var idx: i32 = 0;
+                    var idx: usize = 0;
                     _ = &idx;
                     const __end_26 = instance_field_decorate.items.len;
                     while (idx < __end_26) : (idx += 1) {
@@ -1404,10 +1601,10 @@ else => 5,
             const static_field_base_idx = total_accessor_count;
             const instance_accessor_base_idx = static_accessor_count;
             const instance_field_base_idx = (total_accessor_count + static_field_count);
-            _ = ((suffix_exprs.appendSlice(static_non_field_elements.items)) catch unreachable);
-            _ = ((suffix_exprs.appendSlice(instance_non_field_elements.items)) catch unreachable);
-            _ = ((suffix_exprs.appendSlice(static_field_decorate.items)) catch unreachable);
-            _ = ((suffix_exprs.appendSlice(instance_field_decorate.items)) catch unreachable);
+            _ = (suffix_exprs.appendSlice(static_non_field_elements.items)) catch unreachable;
+            _ = (suffix_exprs.appendSlice(instance_non_field_elements.items)) catch unreachable;
+            _ = (suffix_exprs.appendSlice(static_field_decorate.items)) catch unreachable;
+            _ = (suffix_exprs.appendSlice(instance_field_decorate.items)) catch unreachable;
             if ((class_decorators.len > 0)) {
                 _ = p.recordUsage(class_name_ref);
                 var class_name_str: []const u8 = p.symbols.items[@as(usize, @intCast(class_name_ref.innerIndex()))].original_name;
@@ -1437,10 +1634,10 @@ else => 5,
                     cls_dec_args[cp_cast_int(usize, 3)] = p.newExpr(E.Array{ .items = class_decorators }, loc);
                 }
                 cls_dec_args[cp_cast_int(usize, 4)] = (if (is_expr) useRef(p, expr_class_ref.?, loc) else p.newExpr(E.Identifier{ .ref = class_name_ref }, class_name_loc));
-                _ = ((suffix_exprs.append(assignTo(p, class_name_ref, p.callRuntime(loc, "__decorateElement", cls_dec_args), class_name_loc))) catch unreachable);
+                _ = (suffix_exprs.append(assignTo(p, class_name_ref, p.callRuntime(loc, "__decorateElement", cls_dec_args), class_name_loc))) catch unreachable;
             }
             if (((static_non_field_elements.items.len > 0) or has_static_private_methods)) {
-                _ = ((suffix_exprs.append(callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 3 }, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable);
+                _ = (suffix_exprs.append(callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 3 }, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable;
             }
             {
                 var s_accessor_idx: usize = 0;
@@ -1466,11 +1663,11 @@ const sb = extracted_static_blocks.items[@as(usize, @intCast(elem.index))];
                     if (all_exprs) {
                         for (cp_iter_slice(stmts_slice)) |sb_stmt| {
                             _ = &sb_stmt;
-                            _ = ((suffix_exprs.append((if (@typeInfo(@TypeOf(sb_stmt.data.s_expr)) == .@"enum") @intFromEnum(sb_stmt.data.s_expr) else sb_stmt.data.s_expr.value))) catch unreachable);
+                            _ = (suffix_exprs.append((if (@typeInfo(@TypeOf(sb_stmt.data.s_expr)) == .@"enum") @intFromEnum(sb_stmt.data.s_expr) else sb_stmt.data.s_expr.value))) catch unreachable;
                         }
                     } else {
                         const iife_body = p.newExpr(E.Arrow{ .body = .{ .loc = loc, .stmts = stmts_slice }, .is_async = false }, loc);
-                        _ = ((suffix_exprs.append(p.newExpr(E.Call{ .target = iife_body, .args = ExprNodeList.empty }, loc))) catch unreachable);
+                        _ = (suffix_exprs.append(p.newExpr(E.Call{ .target = iife_body, .args = ExprNodeList.empty }, loc))) catch unreachable;
                     }
 },
 .field_or_accessor => {
@@ -1484,7 +1681,7 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                     s_field_idx = (s_field_idx + 1);
                     break :brk idx;
 });
-                    const run_args_count: usize = (if ((entry.prop.initializer != null)) 4 else 3);
+                    const run_args_count: usize = (if ((entry.prop.initializer != null)) @as(usize, 4) else 3);
                     const run_args = bun.handleOom(p.allocator.alloc(Expr, run_args_count));
                     run_args[cp_cast_int(usize, 0)] = useRef(p, init_ref, loc);
                     run_args[cp_cast_int(usize, 1)] = p.newExpr(E.Number{ .value = initFlag(field_idx) }, loc);
@@ -1496,22 +1693,22 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                     const run_init_call = p.callRuntime(loc, "__runInitializers", run_args);
                     if ((entry.is_accessor or entry.is_private)) {
                         const wm_ref_expr = (if ((entry.is_accessor and (!entry.is_private))) (if (@typeInfo(@TypeOf(entry.prop)) == .@"enum") @intFromEnum(entry.prop) else entry.prop.value).? else entry.prop.key.?);
-                        _ = ((suffix_exprs.append(callRt(p, loc, "__privateAdd", (&.{ useRef(p, class_name_ref, class_name_loc), wm_ref_expr, run_init_call })))) catch unreachable);
+                        _ = (suffix_exprs.append(callRt(p, loc, "__privateAdd", (&.{ useRef(p, class_name_ref, class_name_loc), wm_ref_expr, run_init_call })))) catch unreachable;
                     } else {
                         const assign_target = memberTarget(p, useRef(p, class_name_ref, class_name_loc), entry.prop);
-                        _ = ((suffix_exprs.append(Expr.assign(assign_target, run_init_call))) catch unreachable);
+                        _ = (suffix_exprs.append(Expr.assign(assign_target, run_init_call))) catch unreachable;
                     }
-                    _ = ((suffix_exprs.append(callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = extraInitFlag(field_idx) }, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable);
+                    _ = (suffix_exprs.append(callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = extraInitFlag(field_idx) }, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable;
 },
 }
                 }
             }
             if ((class_decorators.len > 0)) {
-                _ = ((suffix_exprs.append(callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 1 }, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable);
+                _ = (suffix_exprs.append(callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 1 }, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable;
             }
-            _ = ((suffix_exprs.append(callRt(p, loc, "__decoratorMetadata", (&.{ useRef(p, init_ref, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable);
+            _ = (suffix_exprs.append(callRt(p, loc, "__decoratorMetadata", (&.{ useRef(p, init_ref, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable;
             if (((instance_non_field_elements.items.len > 0) or has_instance_private_methods)) {
-                _ = ((constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 5 }, loc), p.newExpr(E.This, loc) })) }, loc))) catch unreachable);
+                _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 5 }, loc), p.newExpr(E.This, loc) })) }, loc))) catch unreachable;
             }
             {
                 var i_accessor_idx: usize = 0;
@@ -1529,7 +1726,7 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                     i_field_idx = (i_field_idx + 1);
                     break :brk idx;
 });
-                    const run_args_count: usize = (if ((entry.prop.initializer != null)) 4 else 3);
+                    const run_args_count: usize = (if ((entry.prop.initializer != null)) @as(usize, 4) else 3);
                     const run_args = bun.handleOom(p.allocator.alloc(Expr, run_args_count));
                     run_args[cp_cast_int(usize, 0)] = useRef(p, init_ref, loc);
                     run_args[cp_cast_int(usize, 1)] = p.newExpr(E.Number{ .value = initFlag(field_idx) }, loc);
@@ -1541,11 +1738,11 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                     const run_init_call = p.callRuntime(loc, "__runInitializers", run_args);
                     if ((entry.is_accessor or entry.is_private)) {
                         const wm_ref_expr = (if ((entry.is_accessor and (!entry.is_private))) (if (@typeInfo(@TypeOf(entry.prop)) == .@"enum") @intFromEnum(entry.prop) else entry.prop.value).? else entry.prop.key.?);
-                        _ = ((constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), wm_ref_expr, run_init_call })) }, loc))) catch unreachable);
+                        _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), wm_ref_expr, run_init_call })) }, loc))) catch unreachable;
                     } else {
-                        _ = ((constructor_inject_stmts.append(Stmt.assign(memberTarget(p, p.newExpr(E.This, loc), entry.prop), run_init_call))) catch unreachable);
+                        _ = (constructor_inject_stmts.append(Stmt.assign(memberTarget(p, p.newExpr(E.This, loc), entry.prop), run_init_call))) catch unreachable;
                     }
-                    _ = ((constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = extraInitFlag(field_idx) }, loc), p.newExpr(E.This, loc) })) }, loc))) catch unreachable);
+                    _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = extraInitFlag(field_idx) }, loc), p.newExpr(E.This, loc) })) }, loc))) catch unreachable;
                 }
             }
             if ((constructor_inject_stmts.items.len > 0)) {
@@ -1581,7 +1778,7 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                             _ = &j;
                             insert_at = (j + 1);
                         }
-                        _ = ((body_stmts.insertSlice(insert_at, constructor_inject_stmts.items)) catch unreachable);
+                        _ = (body_stmts.insertSlice(insert_at, constructor_inject_stmts.items)) catch unreachable;
                         func.func.body.stmts = body_stmts.items;
                         found_constructor = true;
                         break;
@@ -1595,14 +1792,14 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                         const args_ref = newSym(p, .unbound, arguments_str);
                         const spread = p.newExpr(E.Spread{ .value = p.newExpr(E.Identifier{ .ref = args_ref }, loc) }, loc);
                         const call_args = bun.handleOom(ExprNodeList.initOne(p.allocator, spread));
-                        _ = ((ctor_stmts.append(p.s(S.SExpr{ .value = p.newExpr(E.Call{ .target = target, .args = call_args }, loc) }, loc))) catch unreachable);
+                        _ = (ctor_stmts.append(p.s(S.SExpr{ .value = p.newExpr(E.Call{ .target = target, .args = call_args }, loc) }, loc))) catch unreachable;
                     }
-                    _ = ((ctor_stmts.appendSlice(constructor_inject_stmts.items)) catch unreachable);
-                    _ = ((new_properties.insert(0, G.Property{ .flags = Flags.Property.init(.{ .is_method = true }), .key = p.newExpr(E.String{ .data = "constructor" }, loc), .value = p.newExpr(E.Function{ .func = G.Fn{ .name = null, .open_parens_loc = logger.Loc.Empty, .args = &.{}, .body = .{ .loc = loc, .stmts = ctor_stmts.items }, .flags = Flags.Function.init(.{}) } }, loc) })) catch unreachable);
+                    _ = (ctor_stmts.appendSlice(constructor_inject_stmts.items)) catch unreachable;
+                    _ = (new_properties.insert(0, G.Property{ .flags = Flags.Property.init(.{ .is_method = true }), .key = p.newExpr(E.String{ .data = "constructor" }, loc), .value = p.newExpr(E.Function{ .func = G.Fn{ .name = null, .open_parens_loc = logger.Loc.Empty, .args = &.{}, .body = .{ .loc = loc, .stmts = ctor_stmts.items }, .flags = Flags.Function.init(.{}) } }, loc) })) catch unreachable;
                 }
             }
             if ((static_private_add_blocks.items.len > 0)) {
-                _ = ((new_properties.insertSlice(0, static_private_add_blocks.items)) catch unreachable);
+                _ = (new_properties.insertSlice(0, static_private_add_blocks.items)) catch unreachable;
             }
             cls.properties = new_properties.items;
             cls.has_decorators = false;
@@ -1612,19 +1809,19 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                 _ = &comma_parts;
                 if (class_dec_assign_expr) |cda| {
                     _ = &cda;
-                    _ = ((comma_parts.append(cda)) catch unreachable);
+                    _ = (comma_parts.append(cda)) catch unreachable;
                 }
                 if (base_assign_expr) |ba| {
                     _ = &ba;
-                    _ = ((comma_parts.append(ba)) catch unreachable);
+                    _ = (comma_parts.append(ba)) catch unreachable;
                 }
                 _ = appendDeclsAsAssigns((&comma_parts), (&expr_var_decls), pre_eval_stmts.items, p, loc);
                 _ = appendDeclsAsAssigns((&comma_parts), (&expr_var_decls), prefix_stmts.items, p, loc);
-                _ = ((comma_parts.append(assignTo(p, init_ref, init_start_expr, loc))) catch unreachable);
-                _ = ((comma_parts.append(assignTo(p, expr_class_ref.?, p.newExpr(cls.*, loc), loc))) catch unreachable);
-                _ = ((comma_parts.appendSlice(suffix_exprs.items)) catch unreachable);
+                _ = (comma_parts.append(assignTo(p, init_ref, init_start_expr, loc))) catch unreachable;
+                _ = (comma_parts.append(assignTo(p, expr_class_ref.?, p.newExpr(cls.*, loc), loc))) catch unreachable;
+                _ = (comma_parts.appendSlice(suffix_exprs.items)) catch unreachable;
                 const final_ref = (if ((class_decorators.len > 0)) class_name_ref else expr_class_ref.?);
-                _ = ((comma_parts.append(useRef(p, final_ref, loc))) catch unreachable);
+                _ = (comma_parts.append(useRef(p, final_ref, loc))) catch unreachable;
                 var result = comma_parts.items[0];
                 _ = &result;
                 for (cp_iter_slice(comma_parts.items[1..])) |part| {
@@ -1635,7 +1832,7 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                     const var_decl_stmt = p.s(S.Local{ .decls = Decl.List.fromOwnedSlice(expr_var_decls.items) }, loc);
                     if (p.nearest_stmt_list) |stmt_list| {
                         _ = &stmt_list;
-                        _ = ((stmt_list.append(var_decl_stmt)) catch unreachable);
+                        _ = (stmt_list.append(var_decl_stmt)) catch unreachable;
                     }
                 }
                 var out = ((ListManaged(Stmt).initCapacity(p.allocator, 1)) catch unreachable);
@@ -1646,25 +1843,25 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
             var out = ((ListManaged(Stmt).initCapacity(p.allocator, (((prefix_stmts.items.len + pre_eval_stmts.items.len) + 5) + suffix_exprs.items.len))) catch unreachable);
             _ = &out;
             if ((class_dec_stmt.data != .s_empty)) {
-                _ = ((out.append(class_dec_stmt)) catch unreachable);
+                _ = (out.append(class_dec_stmt)) catch unreachable;
             }
             if ((base_decl_stmt.data != .s_empty)) {
-                _ = ((out.append(base_decl_stmt)) catch unreachable);
+                _ = (out.append(base_decl_stmt)) catch unreachable;
             }
-            _ = ((out.appendSlice(pre_eval_stmts.items)) catch unreachable);
-            _ = ((out.appendSlice(prefix_stmts.items)) catch unreachable);
+            _ = (out.appendSlice(pre_eval_stmts.items)) catch unreachable;
+            _ = (out.appendSlice(prefix_stmts.items)) catch unreachable;
             _ = out.appendAssumeCapacity(init_decl_stmt);
             _ = out.appendAssumeCapacity(stmt);
             for (suffix_exprs.items) |expr| {
                 _ = &expr;
-                _ = ((out.append(p.s(S.SExpr{ .value = expr }, expr.loc))) catch unreachable);
+                _ = (out.append(p.s(S.SExpr{ .value = expr }, expr.loc))) catch unreachable;
             }
             if ((!inner_class_ref.eql(class_name_ref))) {
                 _ = p.recordUsage(class_name_ref);
                 var inner_decls = bun.handleOom(p.allocator.alloc(G.Decl, 1));
                 _ = &inner_decls;
                 inner_decls[cp_cast_int(usize, 0)] = .{ .binding = p.b(B.Identifier{ .ref = inner_class_ref }, loc), .value = p.newExpr(E.Identifier{ .ref = class_name_ref }, class_name_loc) };
-                _ = ((out.append(p.s(S.Local{ .kind = .k_let, .decls = Decl.List.fromOwnedSlice(inner_decls) }, loc))) catch unreachable);
+                _ = (out.append(p.s(S.Local{ .kind = .k_let, .decls = Decl.List.fromOwnedSlice(inner_decls) }, loc))) catch unreachable;
             }
             return out.items;
     }
@@ -1673,17 +1870,17 @@ pub fn appendDeclsAsAssigns(parts: *ListManaged(Expr), var_decls: *ListManaged(G
             for (cp_iter_slice(stmts_list)) |pstmt| {
                 _ = &pstmt;
                 if ((pstmt.data == .s_expr)) {
-                    _ = ((parts.append((if (@typeInfo(@TypeOf(pstmt.data.s_expr)) == .@"enum") @intFromEnum(pstmt.data.s_expr) else pstmt.data.s_expr.value))) catch unreachable);
+                    _ = (parts.append((if (@typeInfo(@TypeOf(pstmt.data.s_expr)) == .@"enum") @intFromEnum(pstmt.data.s_expr) else pstmt.data.s_expr.value))) catch unreachable;
                 } else {
                     if ((pstmt.data == .s_local)) {
                         for (cp_iter_slice(pstmt.data.s_local.decls.slice())) |decl_item| {
                             _ = &decl_item;
                             const r = decl_item.binding.data.b_identifier.ref;
-                            _ = ((var_decls.append(.{ .binding = parser.b(B.Identifier{ .ref = r }, l) })) catch unreachable);
+                            _ = (var_decls.append(.{ .binding = parser.b(B.Identifier{ .ref = r }, l) })) catch unreachable;
                             if ((if (@typeInfo(@TypeOf(decl_item)) == .@"enum") @intFromEnum(decl_item) else decl_item.value)) |val| {
                                 _ = &val;
                                 _ = parser.recordUsage(r);
-                                _ = ((parts.append(Expr.assign(parser.newExpr(E.Identifier{ .ref = r }, l), val))) catch unreachable);
+                                _ = (parts.append(Expr.assign(parser.newExpr(E.Identifier{ .ref = r }, l), val))) catch unreachable;
                             }
                         }
                     }

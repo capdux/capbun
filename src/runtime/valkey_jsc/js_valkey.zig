@@ -563,7 +563,7 @@ pub fn createNoJsNoPubsub(globalObject: *jsc.JSGlobalObject, arguments: []const 
                     _ = &p;
                     uri = p;
                 } else {
-                    return globalObject.throw("Expected url protocol to be one of redis, valkey, rediss, valkeys, redis+tls, redis+unix, redis+tls+unix", .{});
+                    return globalObject.throw("Expected url protocol to be one of redis, valkey, rediss, valkeys, redis+tls, valkey+tls, redis+unix, valkey+unix, redis+tls+unix, valkey+tls+unix", .{});
                 }
             }
             const username_str = parsed_url.username();

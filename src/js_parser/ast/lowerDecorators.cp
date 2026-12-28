@@ -373,6 +373,45 @@ pub fn LowerDecorators(
             }
         }
 
+        static fn matchPrivateInfo(target_expr: Expr, map: *const PrivateLoweredMap): PrivateLoweredInfo? {
+            if (target_expr.data != .e_index) return null;
+            if (target_expr.data.e_index.index.data != .e_private_identifier) return null;
+            return map.get(target_expr.data.e_index.index.data.e_private_identifier.ref.innerIndex());
+        }
+
+        static fn clonePrivateObj(p: *P, obj: Expr, obj_tmp: Ref?, l: logger.Loc): Expr {
+            if (tmp := obj_tmp) return useRef(p, tmp, l);
+            if (obj.data == .e_identifier) return useRef(p, obj.data.e_identifier.ref, l);
+            return obj;
+        }
+
+        static fn compoundAssignOp(op: Op.Code): Op.Code? {
+            return switch (op) {
+                .bin_add_assign => .bin_add,
+                .bin_sub_assign => .bin_sub,
+                .bin_mul_assign => .bin_mul,
+                .bin_div_assign => .bin_div,
+                .bin_rem_assign => .bin_rem,
+                .bin_pow_assign => .bin_pow,
+                .bin_shl_assign => .bin_shl,
+                .bin_shr_assign => .bin_shr,
+                .bin_u_shr_assign => .bin_u_shr,
+                .bin_bitwise_or_assign => .bin_bitwise_or,
+                .bin_bitwise_and_assign => .bin_bitwise_and,
+                .bin_bitwise_xor_assign => .bin_bitwise_xor,
+                else => null,
+            };
+        }
+
+        static fn logicalAssignOp(op: Op.Code): Op.Code? {
+            return switch (op) {
+                .bin_logical_and_assign => .bin_logical_and,
+                .bin_logical_or_assign => .bin_logical_or,
+                .bin_nullish_coalescing_assign => .bin_nullish_coalescing,
+                else => null,
+            };
+        }
+
         static fn rewritePrivateAccessesInExpr(p: *P, expr: *Expr, map: *const PrivateLoweredMap) {
             switch (expr.data) {
                 .e_index => |e| {
@@ -386,14 +425,54 @@ pub fn LowerDecorators(
                     rewritePrivateAccessesInExpr(p, &e.index, map);
                 },
                 .e_binary => |e| {
-                    if (e.op == .bin_assign && e.left.data == .e_index) {
-                        if (e.left.data.e_index.index.data == .e_private_identifier) {
-                            if (info := map.get(e.left.data.e_index.index.data.e_private_identifier.ref.innerIndex())) {
-                                rewritePrivateAccessesInExpr(p, &e.left.data.e_index.target, map);
-                                rewritePrivateAccessesInExpr(p, &e.right, map);
-                                expr.* = privateSetExpr(p, e.left.data.e_index.target, info, e.right, expr.loc);
-                                return;
+                    if (e.op == .bin_assign) {
+                        if (info := matchPrivateInfo(e.left, map)) {
+                            rewritePrivateAccessesInExpr(p, &e.left.data.e_index.target, map);
+                            rewritePrivateAccessesInExpr(p, &e.right, map);
+                            expr.* = privateSetExpr(p, e.left.data.e_index.target, info, e.right, expr.loc);
+                            return;
+                        }
+                    }
+                    if (bin_op := compoundAssignOp(e.op)) {
+                        if (info := matchPrivateInfo(e.left, map)) {
+                            const l = expr.loc;
+                            rewritePrivateAccessesInExpr(p, &e.left.data.e_index.target, map);
+                            rewritePrivateAccessesInExpr(p, &e.right, map);
+                            const obj = e.left.data.e_index.target;
+                            let obj_tmp: Ref? = null;
+                            let obj_setup: Expr? = null;
+                            if (obj.data != .e_this && obj.data != .e_identifier) {
+                                const tmp = newSym(p, .other, "_a");
+                                obj_tmp = tmp;
+                                obj_setup = assignTo(p, tmp, obj, l);
                             }
+                            const cur = privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l);
+                            const next_val = p.newExpr(E.Binary{ op: bin_op, left: cur, right: e.right }, l);
+                            let res = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
+                            if (setup := obj_setup) res = Expr.joinWithComma(setup, res, p.allocator);
+                            expr.* = res;
+                            return;
+                        }
+                    }
+                    if (log_op := logicalAssignOp(e.op)) {
+                        if (info := matchPrivateInfo(e.left, map)) {
+                            const l = expr.loc;
+                            rewritePrivateAccessesInExpr(p, &e.left.data.e_index.target, map);
+                            rewritePrivateAccessesInExpr(p, &e.right, map);
+                            const obj = e.left.data.e_index.target;
+                            let obj_tmp: Ref? = null;
+                            let obj_setup: Expr? = null;
+                            if (obj.data != .e_this && obj.data != .e_identifier) {
+                                const tmp = newSym(p, .other, "_a");
+                                obj_tmp = tmp;
+                                obj_setup = assignTo(p, tmp, obj, l);
+                            }
+                            const cur = privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l);
+                            const set_expr = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, e.right, l);
+                            let res = p.newExpr(E.Binary{ op: log_op, left: cur, right: set_expr }, l);
+                            if (setup := obj_setup) res = Expr.joinWithComma(setup, res, p.allocator);
+                            expr.* = res;
+                            return;
                         }
                     }
                     if (e.op == .bin_in && e.left.data == .e_private_identifier) {
@@ -439,7 +518,47 @@ pub fn LowerDecorators(
                     rewritePrivateAccessesInExpr(p, &e.target, map);
                     for (idx of 0..e.args.len) rewritePrivateAccessesInExpr(p, &e.args.slice()[idx], map);
                 },
-                .e_unary => |e| rewritePrivateAccessesInExpr(p, &e.value, map),
+                .e_unary => |e| {
+                    if (e.op == .un_pre_inc || e.op == .un_pre_dec || e.op == .un_post_inc || e.op == .un_post_dec) {
+                        if (info := matchPrivateInfo(e.value, map)) {
+                            const l = expr.loc;
+                            rewritePrivateAccessesInExpr(p, &e.value.data.e_index.target, map);
+                            const obj = e.value.data.e_index.target;
+                            let obj_tmp: Ref? = null;
+                            let obj_setup: Expr? = null;
+                            if (obj.data != .e_this && obj.data != .e_identifier) {
+                                const tmp = newSym(p, .other, "_a");
+                                obj_tmp = tmp;
+                                obj_setup = assignTo(p, tmp, obj, l);
+                            }
+                            const bin_op: Op.Code = if (e.op == .un_pre_inc || e.op == .un_post_inc) .bin_add else .bin_sub;
+                            const one = p.newExpr(E.Number{ value: 1 }, l);
+                            const cur_num = p.newExpr(E.Unary{
+                                op: .un_pos,
+                                value: privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l),
+                            }, l);
+                            let res: Expr = undefined;
+                            if (e.op == .un_post_inc || e.op == .un_post_dec) {
+                                const val_tmp = newSym(p, .other, "_b");
+                                const save = assignTo(p, val_tmp, cur_num, l);
+                                const next_val = p.newExpr(E.Binary{ op: bin_op, left: useRef(p, val_tmp, l), right: one }, l);
+                                const set_expr = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
+                                res = Expr.joinWithComma(
+                                    Expr.joinWithComma(save, set_expr, p.allocator),
+                                    useRef(p, val_tmp, l),
+                                    p.allocator,
+                                );
+                            } else {
+                                const next_val = p.newExpr(E.Binary{ op: bin_op, left: cur_num, right: one }, l);
+                                res = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
+                            }
+                            if (setup := obj_setup) res = Expr.joinWithComma(setup, res, p.allocator);
+                            expr.* = res;
+                            return;
+                        }
+                    }
+                    rewritePrivateAccessesInExpr(p, &e.value, map);
+                },
                 .e_dot => |e| rewritePrivateAccessesInExpr(p, &e.target, map),
                 .e_spread => |e| rewritePrivateAccessesInExpr(p, &e.value, map),
                 .e_if => |e| {
@@ -502,10 +621,40 @@ pub fn LowerDecorators(
                     .s_for_in => |data| {
                         rewritePrivateAccessesInExpr(p, &data.value, map);
                         rewritePrivateAccessesInStmts(p, (&data.body)[0..1], map);
+                        if (data.init.data == .s_expr) {
+                            if (info := matchPrivateInfo(data.init.data.s_expr.value, map)) {
+                                const l = data.init.loc;
+                                rewritePrivateAccessesInExpr(p, &data.init.data.s_expr.value.data.e_index.target, map);
+                                const tmp = newSym(p, .other, "_v");
+                                const assign_stmt = p.s(S.SExpr{
+                                    value: privateSetExpr(p, data.init.data.s_expr.value.data.e_index.target, info, useRef(p, tmp, l), l),
+                                }, l);
+                                const body_stmts = bun.handleOom(p.allocator.alloc(Stmt, 2));
+                                body_stmts[0] = assign_stmt;
+                                body_stmts[1] = data.body;
+                                data.init = varDecl(p, tmp, null, l);
+                                data.body = p.s(S.Block{ stmts: body_stmts }, l);
+                            }
+                        }
                     },
                     .s_for_of => |data| {
                         rewritePrivateAccessesInExpr(p, &data.value, map);
                         rewritePrivateAccessesInStmts(p, (&data.body)[0..1], map);
+                        if (data.init.data == .s_expr) {
+                            if (info := matchPrivateInfo(data.init.data.s_expr.value, map)) {
+                                const l = data.init.loc;
+                                rewritePrivateAccessesInExpr(p, &data.init.data.s_expr.value.data.e_index.target, map);
+                                const tmp = newSym(p, .other, "_v");
+                                const assign_stmt = p.s(S.SExpr{
+                                    value: privateSetExpr(p, data.init.data.s_expr.value.data.e_index.target, info, useRef(p, tmp, l), l),
+                                }, l);
+                                const body_stmts = bun.handleOom(p.allocator.alloc(Stmt, 2));
+                                body_stmts[0] = assign_stmt;
+                                body_stmts[1] = data.body;
+                                data.init = varDecl(p, tmp, null, l);
+                                data.body = p.s(S.Block{ stmts: body_stmts }, l);
+                            }
+                        }
                     },
                     .s_while => |data| {
                         rewritePrivateAccessesInExpr(p, &data.test_, map);
@@ -1527,6 +1676,7 @@ const E = js_ast.E;
 const Expr = js_ast.Expr;
 const ExprNodeList = js_ast.ExprNodeList;
 const Flags = js_ast.Flags;
+const Op = js_ast.Op;
 const S = js_ast.S;
 const Stmt = js_ast.Stmt;
 const Symbol = js_ast.Symbol;

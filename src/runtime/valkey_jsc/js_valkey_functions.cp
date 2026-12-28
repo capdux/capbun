@@ -701,8 +701,8 @@ pub fn hincrbyfloat(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, 
     return promise.toJS();
 }
 
-fn hsetImpl(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, comptime command: []const u8): bun.JSError!JSValue {
-    requireNotSubscriber(client, command)?;
+fn hsetImpl(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, comptime function_name: []const u8, comptime command: []const u8): bun.JSError!JSValue {
+    requireNotSubscriber(client, function_name)?;
 
     const key = callframe.argument(0).toBunString(globalObject)?;
     const _key_deref_guard = DerefGuard<@TypeOf(key)>{ val: key };
@@ -807,11 +807,11 @@ fn hsetImpl(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfram
 }
 
 pub fn hset(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
-    return hsetImpl(client, globalObject, callframe, "HSET");
+    return hsetImpl(client, globalObject, callframe, "hset", "HSET");
 }
 
 pub fn hmset(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
-    return hsetImpl(client, globalObject, callframe, "HMSET");
+    return hsetImpl(client, globalObject, callframe, "hmset", "HMSET");
 }
 
 pub const hdel = compile.@"(key: RedisKey, ...args: RedisKey[])"("hdel", "HDEL", "key", .not_subscriber).call;

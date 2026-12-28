@@ -1032,8 +1032,8 @@ pub fn hincrbyfloat(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, 
         return promise.toJS();
 }
 
-pub fn hsetImpl(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, comptime command: []const u8) bun.JSError!JSValue {
-        _ = try requireNotSubscriber(client, command);
+pub fn hsetImpl(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, comptime function_name: []const u8, comptime command: []const u8) bun.JSError!JSValue {
+        _ = try requireNotSubscriber(client, function_name);
         const key = try callframe.argument(0).toBunString(globalObject);
         var _key_deref_guard = DerefGuard(@TypeOf(key)){ .val = key };
         _ = &_key_deref_guard;
@@ -1128,11 +1128,11 @@ pub fn hsetImpl(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, call
 }
 
 pub fn hset(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
-        return hsetImpl(client, globalObject, callframe, "HSET");
+        return hsetImpl(client, globalObject, callframe, "hset", "HSET");
 }
 
 pub fn hmset(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
-        return hsetImpl(client, globalObject, callframe, "HMSET");
+        return hsetImpl(client, globalObject, callframe, "hmset", "HMSET");
 }
 
 pub fn hsetnx(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {

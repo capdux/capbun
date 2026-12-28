@@ -510,7 +510,7 @@ pub struct JSValkeyClient {
             if (p := valkey.Protocol.Map.get(protocol_slice)) {
                 uri = p;
             } else {
-                return globalObject.throw("Expected url protocol to be one of redis, valkey, rediss, valkeys, redis+tls, redis+unix, redis+tls+unix", .{});
+                return globalObject.throw("Expected url protocol to be one of redis, valkey, rediss, valkeys, redis+tls, valkey+tls, redis+unix, valkey+unix, redis+tls+unix, valkey+tls+unix", .{});
             }
         }
 
