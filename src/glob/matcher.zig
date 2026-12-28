@@ -902,16 +902,7 @@ var reentered = false;
                 if (reentered) {
                     continue;
                 }
-                var brace_state = state.*;
-                _ = &brace_state;
-                if (matchBrace((&brace_state), glob, path, brace_stack, brace_budget, style)) {
-                    return true;
-                }
-                if (((state.wildcard.path_index > 0) and (state.wildcard.path_index <= path.len))) {
-                    _ = state.backtrack();
-                    continue;
-                }
-                return false;
+                return matchBrace(state, glob, path, brace_stack, brace_budget, style);
 },
 ',' => {
 if ((state.brace_depth > 0)) {
@@ -1038,6 +1029,9 @@ else => {
             }
         }
         if ((!found_close)) {
+            return false;
+        }
+        if ((brace_budget.* == 0)) {
             return false;
         }
         var brace_depth: u32 = 0;

@@ -289,6 +289,88 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = Global.exit(1);
                     return;
                 }
+                var opts = aot_engine.defaultRecord();
+                _ = &opts;
+                if (ctx.bundler_options.aot_threads) |threads| {
+                    _ = &threads;
+                    if ((threads > 0)) {
+                        opts.thread_count = threads;
+                    }
+                }
+                if (ctx.bundler_options.aot_huge_heap) {
+                    opts.target.reference_width = .Wide;
+                }
+                if (ctx.bundler_options.aot_symbols) {
+                    opts.reports = (opts.reports | aot_engine.REPORT_SYMBOLS);
+                }
+                if (ctx.bundler_options.aot_references) |refs| {
+                    _ = &refs;
+                    var word_buf: [64]u8 = undefined;
+                    _ = &word_buf;
+                    const w = (blk_catch_0: { break :blk_catch_0 ((std.fmt.bufPrint((&word_buf), "references={s}", .{ refs })) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 ""; }); });
+                    if ((w.len > 0)) {
+                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |rej| {
+                            _ = &rej;
+                            var r = rej;
+                            _ = &r;
+                            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-references={s}: {s}", .{ refs, r.sentence.items });
+                            _ = r.__cp_deinit();
+                            _ = Global.exit(1);
+                            return;
+                        }
+                    }
+                }
+                if (ctx.bundler_options.aot_cpu) |cpu| {
+                    _ = &cpu;
+                    var word_buf: [128]u8 = undefined;
+                    _ = &word_buf;
+                    const w = (blk_catch_1: { break :blk_catch_1 ((std.fmt.bufPrint((&word_buf), "cpu={s}", .{ cpu })) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
+                    if ((w.len > 0)) {
+                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |rej| {
+                            _ = &rej;
+                            var r = rej;
+                            _ = &r;
+                            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-cpu={s}: {s}", .{ cpu, r.sentence.items });
+                            _ = r.__cp_deinit();
+                            _ = Global.exit(1);
+                            return;
+                        }
+                    }
+                }
+                if (ctx.bundler_options.aot_testing) |test_val| {
+                    _ = &test_val;
+                    var word_buf: [128]u8 = undefined;
+                    _ = &word_buf;
+                    const w = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint((&word_buf), "testing={s}", .{ test_val })) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 ""; }); });
+                    if ((w.len > 0)) {
+                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |rej| {
+                            _ = &rej;
+                            var r = rej;
+                            _ = &r;
+                            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-testing={s}: {s}", .{ test_val, r.sentence.items });
+                            _ = r.__cp_deinit();
+                            _ = Global.exit(1);
+                            return;
+                        }
+                    }
+                }
+                if (ctx.bundler_options.aot_check) |check_val| {
+                    _ = &check_val;
+                    var word_buf: [128]u8 = undefined;
+                    _ = &word_buf;
+                    const check_word = (blk_catch_3: { break :blk_catch_3 ((std.fmt.bufPrint((&word_buf), "check={s}", .{ check_val })) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 ""; }); });
+                    if ((check_word.len > 0)) {
+                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), check_word)) |rej| {
+                            _ = &rej;
+                            var r = rej;
+                            _ = &r;
+                            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-check={s}: {s}", .{ check_val, r.sentence.items });
+                            _ = r.__cp_deinit();
+                            _ = Global.exit(1);
+                            return;
+                        }
+                    }
+                }
                 if ((this_transpiler.options.entry_points.len == 0)) {
                     _ = Output.prettyErrorln("<r><red>error<r><d>:<r> Missing entrypoints. What would you like to bundle?", .{});
                     _ = Global.exit(1);
@@ -305,7 +387,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = &pipeline_env;
                     use_4stage = ((pipeline_env.len > 0) and (!std.mem.eql(u8, pipeline_env, "0")));
                 }
-                var program = (blk_catch_1: { break :blk_catch_1 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot)) catch |__ce_1| { _ = &__ce_1; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
+                var program = (blk_catch_5: { break :blk_catch_5 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot)) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
                 _ = Global.exit(1);
                 return; }); });
                 _ = &program;
@@ -315,7 +397,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 const wire_bytes = program.asSlice();
                 if (ctx.bundler_options.aot_out) |aot_out_path| {
                     _ = &aot_out_path;
-                    const out_file = (blk_catch_2: { break :blk_catch_2 ((std.fs.cwd().createFile(aot_out_path, .{ .truncate = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create --aot-out file \"{s}\": {s}", .{ aot_out_path, @errorName(e) });
+                    const out_file = (blk_catch_6: { break :blk_catch_6 ((std.fs.cwd().createFile(aot_out_path, .{ .truncate = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create --aot-out file \"{s}\": {s}", .{ aot_out_path, @errorName(e) });
                     _ = Global.exit(1);
                     return; }); });
                     defer {
@@ -325,38 +407,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = Global.exit(1);
                     return; }
                 }
-                var opts = aot_engine.defaultRecord();
-                _ = &opts;
-                if (ctx.bundler_options.aot_threads) |threads| {
-                    _ = &threads;
-                    if ((threads > 0)) {
-                        opts.thread_count = threads;
-                    }
-                }
-                if (ctx.bundler_options.aot_huge_heap) {
-                    opts.target.reference_width = .Wide;
-                }
-                if (ctx.bundler_options.aot_symbols) {
-                    opts.reports = (opts.reports | aot_engine.REPORT_SYMBOLS);
-                }
-                if (ctx.bundler_options.aot_check) |check_val| {
-                    _ = &check_val;
-                    var word_buf: [128]u8 = undefined;
-                    _ = &word_buf;
-                    const check_word = (blk_catch_4: { break :blk_catch_4 ((std.fmt.bufPrint((&word_buf), "check={s}", .{ check_val })) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 ""; }); });
-                    if ((check_word.len > 0)) {
-                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), check_word)) |rej| {
-                            _ = &rej;
-                            var r = rej;
-                            _ = &r;
-                            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> invalid --aot-check={s}: {s}", .{ check_val, r.sentence.items });
-                            _ = r.__cp_deinit();
-                            _ = Global.exit(1);
-                            return;
-                        }
-                    }
-                }
-                var res = (blk_catch_5: { break :blk_catch_5 ((aot_engine.compileProgram(ctx.allocator, wire_bytes, (&opts), "")) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", .{});
+                var res = (blk_catch_8: { break :blk_catch_8 ((aot_engine.compileProgram(ctx.allocator, wire_bytes, (&opts), "")) catch |__ce_8| { _ = &__ce_8; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", .{});
                 _ = Global.exit(1);
                 return; }); });
                 _ = &res;
@@ -534,17 +585,17 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             }
             break :brk2 ((resolve_path.getIfExistsLongestCommonPath(this_transpiler.options.entry_points)) orelse (@as([]const u8, ".")));
 };
-            var dir = bun.FD.fromStdDir((blk_catch_6: { break :blk_catch_6 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; const err_name = (if ((e == error.FileNotFound)) "ENOENT" else (if ((e == error.NotDir)) "ENOTDIR" else (if ((e == error.AccessDenied)) "EACCES" else @errorName(e))));
+            var dir = bun.FD.fromStdDir((blk_catch_9: { break :blk_catch_9 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; const err_name = (if ((e == error.FileNotFound)) "ENOENT" else (if ((e == error.NotDir)) "ENOTDIR" else (if ((e == error.AccessDenied)) "EACCES" else @errorName(e))));
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> could not open the root directory {f}: {s}", .{ bun.fmt.quote(path), err_name });
-            break :blk_catch_6 Global.exit(1); }); }));
+            break :blk_catch_9 Global.exit(1); }); }));
             _ = &dir;
             var _dir_guard = CloseGuard(@TypeOf(dir)){ .val = dir };
             _ = &_dir_guard;
             var ___dir_guard_moved = false; _ = &___dir_guard_moved;
             defer if (!___dir_guard_moved) { ___dir_guard_moved = true; const __T = @TypeOf(_dir_guard); if (@typeInfo(__T) == .optional) { if (_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _dir_guard; _drop_val.__cp_deinit(); } };
             _ = &_dir_guard;
-            break :brk1 (blk_catch_7: { break :blk_catch_7 ((dir.getFdPath((&src_root_dir_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> resolving root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
-            break :blk_catch_7 Global.exit(1); }); });
+            break :brk1 (blk_catch_10: { break :blk_catch_10 ((dir.getFdPath((&src_root_dir_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> resolving root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
+            break :blk_catch_10 Global.exit(1); }); });
 };
             this_transpiler.options.root_dir = src_root_dir;
             this_transpiler.options.code_splitting = ctx.bundler_options.code_splitting;
@@ -555,9 +606,9 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 _ = try this_transpiler.env.map.put("NODE_ENV", "production");
             }
             if (this_transpiler.configureDefines()) |_| {} else |e| { _ = &e; if ((log.msgs.items.len > 0)) {
-                if (log.print(Output.errorWriter())) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                if (log.print(Output.errorWriter())) |_| {} else |__ce_12| { _ = &__ce_12;  }
             } else {
-                if (Output.errorWriter().print("error: {s}\n", .{ @errorName(e) })) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (Output.errorWriter().print("error: {s}\n", .{ @errorName(e) })) |_| {} else |__ce_13| { _ = &__ce_13;  }
             }
             _ = Output.flush();
             _ = exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }
@@ -642,13 +693,13 @@ this_transpiler.options.macro_remap = macros;
                 }
                 this_transpiler.resolver.opts.entry_naming = this_transpiler.options.entry_naming;
             }
-            const build_result = (blk_catch_11: { break :blk_catch_11 ((BundleV2.generateFromCLI((&this_transpiler), allocator, bun.jsc.AnyEventLoop.init(ctx.allocator), (ctx.debug.hot_reload == .watch), (&reachable_file_count), (&minify_duration), (&input_code_length), fetcher)) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
+            const build_result = (blk_catch_14: { break :blk_catch_14 ((BundleV2.generateFromCLI((&this_transpiler), allocator, bun.jsc.AnyEventLoop.init(ctx.allocator), (ctx.debug.hot_reload == .watch), (&reachable_file_count), (&minify_duration), (&input_code_length), fetcher)) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
                 _ = try log.print(Output.errorWriter());
             } else {
                 _ = try Output.errorWriter().print("error: {s}", .{ @errorName(e) });
             }
             _ = Output.flush();
-            break :blk_catch_11 exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }); });
+            break :blk_catch_14 exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }); });
             if (build_result.metafile) |metafile_json| {
                 _ = &metafile_json;
                 if ((ctx.bundler_options.metafile.len > 0)) {
@@ -675,7 +726,7 @@ _ = Output.err(e, "could not write metafile {f}", .{ bun.fmt.quote(ctx.bundler_o
 }
                 }
                 if ((ctx.bundler_options.metafile_md.len > 0)) {
-                    const metafile_md = (blk_catch_12: { break :blk_catch_12 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_12 blk: {
+                    const metafile_md = (blk_catch_15: { break :blk_catch_15 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_15 blk: {
                     _ = Output.warn("Failed to generate markdown metafile: {s}", .{ @errorName(e) });
                     break :blk null;
 }; }); });
@@ -763,7 +814,7 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
                     root_path = ".";
                 }
             }
-            const root_dir = (if (((root_path.len == 0) or strings.eqlComptime(root_path, "."))) std.fs.cwd() else (blk_catch_13: { break :blk_catch_13 ((std.fs.cwd().makeOpenPath(root_path, .{})) catch |e| { _ = &e; _ = Output.err(e, "could not open output directory {f}", .{ bun.fmt.quote(root_path) });
+            const root_dir = (if (((root_path.len == 0) or strings.eqlComptime(root_path, "."))) std.fs.cwd() else (blk_catch_16: { break :blk_catch_16 ((std.fs.cwd().makeOpenPath(root_path, .{})) catch |e| { _ = &e; _ = Output.err(e, "could not open output directory {f}", .{ bun.fmt.quote(root_path) });
             _ = exitOrWatch(1, (ctx.debug.hot_reload == .watch));
             unreachable; }); }));
             var all_paths = try ctx.allocator.alloc(string, output_files.len);
@@ -802,8 +853,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
                         }
                     }
                 }
-                const result = (blk_catch_14: { break :blk_catch_14 ((bun.StandaloneModuleGraph.toExecutable(compile_target, allocator, output_files, root_dir, this_transpiler.options.public_path, outfile, this_transpiler.env, this_transpiler.options.output_format, ctx.bundler_options.windows, ((ctx.bundler_options.compile_exec_argv) orelse (@as([]const u8, ""))), ctx.bundler_options.compile_executable_path, .{ .disable_default_env_files = (!ctx.bundler_options.compile_autoload_dotenv), .disable_autoload_bunfig = (!ctx.bundler_options.compile_autoload_bunfig), .disable_autoload_tsconfig = (!ctx.bundler_options.compile_autoload_tsconfig), .disable_autoload_package_json = (!ctx.bundler_options.compile_autoload_package_json) })) catch |e| { _ = &e; _ = Output.printErrorln("failed to create executable: {s}", .{ @errorName(e) });
-                break :blk_catch_14 Global.exit(1); }); });
+                const result = (blk_catch_17: { break :blk_catch_17 ((bun.StandaloneModuleGraph.toExecutable(compile_target, allocator, output_files, root_dir, this_transpiler.options.public_path, outfile, this_transpiler.env, this_transpiler.options.output_format, ctx.bundler_options.windows, ((ctx.bundler_options.compile_exec_argv) orelse (@as([]const u8, ""))), ctx.bundler_options.compile_executable_path, .{ .disable_default_env_files = (!ctx.bundler_options.compile_autoload_dotenv), .disable_autoload_bunfig = (!ctx.bundler_options.compile_autoload_bunfig), .disable_autoload_tsconfig = (!ctx.bundler_options.compile_autoload_tsconfig), .disable_autoload_package_json = (!ctx.bundler_options.compile_autoload_package_json) })) catch |e| { _ = &e; _ = Output.printErrorln("failed to create executable: {s}", .{ @errorName(e) });
+                break :blk_catch_17 Global.exit(1); }); });
                 if ((result != .success)) {
                     _ = Output.printErrorln("{s}", .{ result.err.slice() });
                     _ = Global.exit(1);

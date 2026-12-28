@@ -74,7 +74,7 @@ pub fn buildPayload(allocator: std.mem.Allocator, image: []const u8): ([]u8)! {
         modules_ptr: {},
         entry_point_id: 0,
         compile_exec_argv_ptr: {},
-        flags: {},
+        flags: { has_compiled_program: true },
     };
     const off_bytes = std.mem.asBytes(&offsets);
     @memcpy(buf[byte_count .. byte_count + offsets_size], off_bytes);

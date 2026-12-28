@@ -391,7 +391,7 @@ pub fn which() Tag {
             if ((cmd_m == RootCommandMatcher.case("init"))) {
                 return .InitCommand;
             }
-            if (((cmd_m == RootCommandMatcher.case("build")) or (cmd_m == RootCommandMatcher.case("bun")))) {
+            if ((((cmd_m == RootCommandMatcher.case("build")) or (cmd_m == RootCommandMatcher.case("bun"))) or (cmd_m == RootCommandMatcher.case("compile")))) {
                 return .BuildCommand;
             }
             if ((cmd_m == RootCommandMatcher.case("discord"))) {
@@ -494,6 +494,19 @@ pub fn which() Tag {
                 return (if (bun.Environment.enable_fuzzilli) .FuzzilliCommand else .AutoCommand);
             }
             return .AutoCommand;
+    }
+
+pub fn isCompileCommand() bool {
+            var i: usize = 1;
+            _ = &i;
+            while ((i < bun.argv.len)) : (i = (i + 1)) {
+                const arg = bun.asByteSlice(bun.argv[@as(usize, @intCast(i))]);
+                if ((((arg.len > 0) and (arg[0] == 45)) and (!((arg.len > 1) and (arg[1] == 101))))) {
+                    continue;
+                }
+                return strings.eqlComptime(arg, "compile");
+            }
+            return false;
     }
 
 pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
@@ -825,6 +838,9 @@ const intro_text: []const u8 = "<b>Usage<r>:\n  Transpile and bundle one or more
             _ = Output.flush();
             _ = Output.pretty("<b>Flags:<r>", .{});
             _ = Output.flush();
+            if (isCompileCommand()) {
+                _ = clap.simpleHelp((&Arguments.compile_only_params));
+            }
             _ = clap.simpleHelp((&Arguments.build_only_params));
             _ = Output.pretty(("\n\n" ++ outro_text), .{});
             _ = Output.flush();

@@ -400,7 +400,9 @@ pub @packed struct StandaloneFlags {
     disable_autoload_bunfig: bool = false,
     disable_autoload_tsconfig: bool = false,
     disable_autoload_package_json: bool = false,
-    _padding: u28 = 0,
+    _pad_before_compiled: u10 = 0,
+    has_compiled_program: bool = false,
+    _padding: u17 = 0,
 }
 
 pub @c struct StandaloneOffsets {

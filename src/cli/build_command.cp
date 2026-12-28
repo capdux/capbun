@@ -149,6 +149,68 @@ pub struct BuildCommand {
                 Global.exit(1);
                 return;
             }
+            let opts = aot_engine.defaultRecord();
+            if (threads := ctx.bundler_options.aot_threads) {
+                if (threads > 0) opts.thread_count = threads;
+            }
+            if (ctx.bundler_options.aot_huge_heap) {
+                opts.target.reference_width = .Wide;
+            }
+            if (ctx.bundler_options.aot_symbols) {
+                opts.reports |= aot_engine.REPORT_SYMBOLS;
+            }
+            if (refs := ctx.bundler_options.aot_references) {
+                let word_buf: [64]u8 = undefined;
+                const w = std.fmt.bufPrint(&word_buf, "references={s}", .{refs}) catch "";
+                if (w.len > 0) {
+                    if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
+                        let r = rej;
+                        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-references={s}: {s}", .{ refs, r.sentence.items });
+                        r.~init();
+                        Global.exit(1);
+                        return;
+                    }
+                }
+            }
+            if (cpu := ctx.bundler_options.aot_cpu) {
+                let word_buf: [128]u8 = undefined;
+                const w = std.fmt.bufPrint(&word_buf, "cpu={s}", .{cpu}) catch "";
+                if (w.len > 0) {
+                    if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
+                        let r = rej;
+                        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-cpu={s}: {s}", .{ cpu, r.sentence.items });
+                        r.~init();
+                        Global.exit(1);
+                        return;
+                    }
+                }
+            }
+            if (test_val := ctx.bundler_options.aot_testing) {
+                let word_buf: [128]u8 = undefined;
+                const w = std.fmt.bufPrint(&word_buf, "testing={s}", .{test_val}) catch "";
+                if (w.len > 0) {
+                    if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
+                        let r = rej;
+                        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-testing={s}: {s}", .{ test_val, r.sentence.items });
+                        r.~init();
+                        Global.exit(1);
+                        return;
+                    }
+                }
+            }
+            if (check_val := ctx.bundler_options.aot_check) {
+                let word_buf: [128]u8 = undefined;
+                const check_word = std.fmt.bufPrint(&word_buf, "check={s}", .{check_val}) catch "";
+                if (check_word.len > 0) {
+                    if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, check_word)) {
+                        let r = rej;
+                        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-check={s}: {s}", .{ check_val, r.sentence.items });
+                        r.~init();
+                        Global.exit(1);
+                        return;
+                    }
+                }
+            }
             if (this_transpiler.options.entry_points.len == 0) {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> Missing entrypoints. What would you like to bundle?", {});
                 Global.exit(1);
@@ -187,29 +249,6 @@ pub struct BuildCommand {
                 };
             }
 
-            let opts = aot_engine.defaultRecord();
-            if (threads := ctx.bundler_options.aot_threads) {
-                if (threads > 0) opts.thread_count = threads;
-            }
-            if (ctx.bundler_options.aot_huge_heap) {
-                opts.target.reference_width = .Wide;
-            }
-            if (ctx.bundler_options.aot_symbols) {
-                opts.reports |= aot_engine.REPORT_SYMBOLS;
-            }
-            if (check_val := ctx.bundler_options.aot_check) {
-                let word_buf: [128]u8 = undefined;
-                const check_word = std.fmt.bufPrint(&word_buf, "check={s}", .{check_val}) catch "";
-                if (check_word.len > 0) {
-                    if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, check_word)) {
-                        let r = rej;
-                        Output.prettyErrorln("<r><red>error<r><d>:<r> invalid --aot-check={s}: {s}", .{ check_val, r.sentence.items });
-                        r.~init();
-                        Global.exit(1);
-                        return;
-                    }
-                }
-            }
             let res = aot_engine.compileProgram(ctx.allocator, wire_bytes, &opts, "") catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", {});
                 Global.exit(1);

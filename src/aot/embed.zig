@@ -118,7 +118,7 @@ pub fn buildPayload(allocator: std.mem.Allocator, image: []const u8) ![]u8 {
         const rec = AotProgramRecord{ .image_offset = 0, .image_length = @intCast(image.len), .entry_point_count = 0, .flags = 0 };
         const rec_bytes = std.mem.asBytes((&rec));
         _ = @memcpy(buf[padded_image_len..(padded_image_len + record_size)], rec_bytes);
-        const offsets = StandaloneOffsets{ .byte_count = byte_count, .modules_ptr = .{}, .entry_point_id = 0, .compile_exec_argv_ptr = .{}, .flags = .{} };
+        const offsets = StandaloneOffsets{ .byte_count = byte_count, .modules_ptr = .{}, .entry_point_id = 0, .compile_exec_argv_ptr = .{}, .flags = .{ .has_compiled_program = true } };
         const off_bytes = std.mem.asBytes((&offsets));
         _ = @memcpy(buf[byte_count..(byte_count + offsets_size)], off_bytes);
         _ = @memcpy(buf[(byte_count + offsets_size)..total_len], TRAILER);

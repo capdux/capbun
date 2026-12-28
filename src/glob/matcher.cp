@@ -234,13 +234,7 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
                             }
                         }
                         if (reentered) continue;
-                        let brace_state = state.*;
-                        if (matchBrace(&brace_state, glob, path, brace_stack, brace_budget, style)) return true;
-                        if (state.wildcard.path_index > 0 && state.wildcard.path_index <= path.len) {
-                            state.backtrack();
-                            continue;
-                        }
-                        return false;
+                        return matchBrace(state, glob, path, brace_stack, brace_budget, style);
                     },
                     ',' => {
                         if (state.brace_depth > 0) {
@@ -343,6 +337,7 @@ fn matchBrace(state: *State, glob: []const u8, path: []const u8, brace_stack: *B
         }
     }
     if (!found_close) return false;
+    if (brace_budget.* == 0) return false;
 
     let brace_depth: u32 = 0;
     let in_brackets = false;

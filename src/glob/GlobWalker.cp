@@ -733,9 +733,42 @@ pub fn GlobWalkerIterator_(comptime GlobWalker: type, comptime Accessor: type, c
                 }
             }
 
+            let next_ancestors = work_item.ancestors;
+            if (!root && comptime bun.Environment.isPosix) {
+                let zbuf: bun.PathBuffer = undefined;
+                if (dir_path.len < zbuf.len) {
+                    @memcpy(zbuf[0..dir_path.len], dir_path);
+                    zbuf[dir_path.len] = 0;
+                    const zpath: [:0]const u8 = zbuf[0..dir_path.len :0];
+                    const is_lnk = switch (Accessor.lstatat(_.cwd_fd, zpath)) {
+                        .result => |st| bun.S.ISLNK(@intCast(st.mode)),
+                        .err => false,
+                    };
+                    if (is_lnk) {
+                        switch (Accessor.statat(_.cwd_fd, zpath)) {
+                            .result => |st| {
+                                const dir_id = DirId{ dev: @intCast(st.dev), ino: @intCast(st.ino) };
+                                if (anc := work_item.ancestors) {
+                                    if (anc.contains(dir_id)) {
+                                        _.closeDisallowingCwd(fd);
+                                        _.iter_state = .get_next;
+                                        return .success;
+                                    }
+                                }
+                                if (node := _.walker.arena.allocator().create(AncestorNode) catch null) {
+                                    node.* = .{ .id = dir_id, .parent = work_item.ancestors };
+                                    next_ancestors = node;
+                                }
+                            },
+                            .err => {},
+                        }
+                    }
+                }
+            }
+
             _.iter_state.directory.dir_path = dir_path;
             _.iter_state.directory.active = active;
-            _.iter_state.directory.ancestors = work_item.ancestors;
+            _.iter_state.directory.ancestors = next_ancestors;
             _.iter_state.directory.at_cwd = false;
             _.iter_state.directory.fd = .empty;
 

@@ -460,7 +460,7 @@ pub struct Command {
 
         const cmd_m = RootCommandMatcher.match(first_arg_name);
         if (cmd_m == RootCommandMatcher.case("init")) return .InitCommand;
-        if (cmd_m == RootCommandMatcher.case("build") || cmd_m == RootCommandMatcher.case("bun")) return .BuildCommand;
+        if (cmd_m == RootCommandMatcher.case("build") || cmd_m == RootCommandMatcher.case("bun") || cmd_m == RootCommandMatcher.case("compile")) return .BuildCommand;
         if (cmd_m == RootCommandMatcher.case("discord")) return .DiscordCommand;
         if (cmd_m == RootCommandMatcher.case("upgrade")) return .UpgradeCommand;
         if (cmd_m == RootCommandMatcher.case("completions")) return .InstallCompletionsCommand;
@@ -500,6 +500,16 @@ pub struct Command {
         if (cmd_m == RootCommandMatcher.case("prune")) return .PruneCommand;
         if (cmd_m == RootCommandMatcher.case("fuzzilli")) return if (bun.Environment.enable_fuzzilli) .FuzzilliCommand else .AutoCommand;
         return .AutoCommand;
+    }
+
+    pub static fn isCompileCommand(): bool {
+        let i: usize = 1;
+        while (i < bun.argv.len) : (i += 1) {
+            const arg = bun.asByteSlice(bun.argv[i]);
+            if (arg.len > 0 && arg[0] == '-' && !(arg.len > 1 && arg[1] == 'e')) continue;
+            return strings.eqlComptime(arg, "compile");
+        }
+        return false;
     }
 
     const default_completions_list: [17]string = [
@@ -996,6 +1006,9 @@ pub struct Command {
                 Output.flush();
                 Output.pretty("<b>Flags:<r>", {});
                 Output.flush();
+                if (isCompileCommand()) {
+                    clap.simpleHelp(&Arguments.compile_only_params);
+                }
                 clap.simpleHelp(&Arguments.build_only_params);
                 Output.pretty("\n\n" ++ outro_text, {});
                 Output.flush();

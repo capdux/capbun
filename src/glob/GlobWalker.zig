@@ -837,9 +837,47 @@ var e: bun.sys.Error = e_;
                     return .success;
                 }
             }
+            var next_ancestors = work_item.ancestors;
+            _ = &next_ancestors;
+            if (((!root) and (comptime bun.Environment.isPosix))) {
+                var zbuf: bun.PathBuffer = undefined;
+                _ = &zbuf;
+                if ((dir_path.len < zbuf.len)) {
+                    _ = @memcpy(zbuf[0..dir_path.len], dir_path);
+                    zbuf[cp_cast_int(usize, dir_path.len)] = 0;
+                    const zpath: [:0]const u8 = zbuf[0..dir_path.len :0];
+                    const is_lnk = (switch (Accessor.lstatat(self.cwd_fd, zpath)) {
+.result => |st| bun.S.ISLNK(@intCast(st.mode)),
+.err => false,
+});
+                    if (is_lnk) {
+                        switch (Accessor.statat(self.cwd_fd, zpath)) {
+.result => |st| {
+const dir_id = DirId{ .dev = @intCast(st.dev), .ino = @intCast(st.ino) };
+                        if (work_item.ancestors) |anc| {
+                            _ = &anc;
+                            if (anc.contains(dir_id)) {
+                                _ = self.closeDisallowingCwd(fd);
+                                self.iter_state = .get_next;
+                                return .success;
+                            }
+                        }
+                        if (((self.walker.arena.allocator().create(AncestorNode)) catch null)) |node| {
+                            _ = &node;
+                            node.* = .{ .id = dir_id, .parent = work_item.ancestors };
+                            next_ancestors = node;
+                        }
+},
+.err => {
+
+},
+}
+                    }
+                }
+            }
             self.iter_state.directory.dir_path = dir_path;
             self.iter_state.directory.active = active;
-            self.iter_state.directory.ancestors = work_item.ancestors;
+            self.iter_state.directory.ancestors = next_ancestors;
             self.iter_state.directory.at_cwd = false;
             self.iter_state.directory.fd = .empty;
             _ = log("Transition(dirpath={s}, active_count={d})", .{ dir_path, active.count() });

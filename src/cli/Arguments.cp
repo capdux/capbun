@@ -232,16 +232,19 @@ pub const build_only_params = [
     clap.parseParam("--no-compile-autoload-package-json Disable autoloading of package.json at runtime in standalone executable") catch unreachable,
     clap.parseParam("--compile-executable-path <STR>  Path to a Bun executable to use for cross-compilation instead of downloading") catch unreachable,
     clap.parseParam("--aot                            (EXPERIMENTAL) Compile JavaScript and TypeScript to machine code at build time. Requires --compile") catch unreachable,
-    clap.parseParam("--aot-testing <STR>              AOT testing mode (e.g. NoExecutable)") catch unreachable,
-    clap.parseParam("--aot-check <STR>                AOT engine verification checks (e.g. Validate)") catch unreachable,
-    clap.parseParam("--aot-threads <NUMBER>           Number of threads for AOT compilation") catch unreachable,
-    clap.parseParam("--aot-out <STR>                  Write AOT wire program bytes to a file") catch unreachable,
-    clap.parseParam("--aot-huge-heap                  Build AOT executable with wide references (huge heap)") catch unreachable,
-    clap.parseParam("--aot-symbols                    Emit AOT symbol information") catch unreachable,
-    clap.parseParam("--aot-erase-types                Erase TypeScript types during AOT compilation") catch unreachable,
     clap.parseParam("--aot-allow-code-from-disk       Allow AOT executable to load code from disk") catch unreachable,
-    clap.parseParam("--aot-refuse-code-from-disk      Refuse loading code from disk in AOT executable") catch unreachable,
-    clap.parseParam("--no-compile-function-source     Do not embed function source text in compiled executable") catch unreachable,
+    clap.parseParam("--aot-harden                     Enable AOT hardening") catch unreachable,
+    clap.parseParam("--aot-huge-heap                  Build AOT executable with wide references (huge heap)") catch unreachable,
+    clap.parseParam("--aot-order <STR>                Use recorded AOT order file") catch unreachable,
+    clap.parseParam("--aot-program-file <STR>         Run a standalone AOT program file") catch unreachable,
+    clap.parseParam("--aot-record-order <STR>         Record AOT execution order to a file") catch unreachable,
+    clap.parseParam("--trim                           (EXPERIMENTAL) Trim unused runtime features from compiled executable") catch unreachable,
+    clap.parseParam("--trim-locales <STR>             Keep only specified locales when trimming") catch unreachable,
+    clap.parseParam("--explain <STR>?                 Explain AOT decisions (text, json, guards, guards-json, trim, allocations, forms, statistics)") catch unreachable,
+    clap.parseParam("--compile-in-place               Update executable in place when compiling with --aot") catch unreachable,
+    clap.parseParam("--no-compile-function-source     With --aot: don't embed function source code. fn.toString() returns [native code]") catch unreachable,
+    clap.parseParam("--no-compile-runtime             With --aot: write only the compiled program without bundling the Bun runtime") catch unreachable,
+    clap.parseParam("--development                    Enable development mode") catch unreachable,
     clap.parseParam("--no-builtin-modules             Omit builtin modules during AOT compilation") catch unreachable,
     clap.parseParam("--bytecode                       Use a bytecode cache") catch unreachable,
     clap.parseParam("--bytecode-depth <NUMBER>        How many levels of nested functions to compile to bytecode") catch unreachable,
@@ -294,7 +297,24 @@ pub const build_only_params = [
     clap.parseParam("--debug-dump-server-files        When --app is set, dump all server files to disk even when building statically") catch unreachable,
     clap.parseParam("--debug-no-minify                When --app is set, do not minify anything") catch unreachable,
 ] else empty_params;
-pub const build_params = build_only_params ++ transpiler_params_ ++ base_params_;
+pub const compile_only_params = [
+    clap.parseParam("--no-aot                         Bundle with the Bun runtime instead of compiling with AOT") catch unreachable,
+    clap.parseParam("--no-script                      Run bun compile command instead of package.json compile script") catch unreachable,
+];
+
+pub const hidden_aot_params = [
+    clap.parseParam("--aot-testing <STR>              AOT testing mode (e.g. NoExecutable)") catch unreachable,
+    clap.parseParam("--aot-check <STR>                AOT engine verification checks (e.g. Validate)") catch unreachable,
+    clap.parseParam("--aot-threads <STR>              Number of threads for AOT compilation") catch unreachable,
+    clap.parseParam("--aot-references <STR>           AOT reference width (narrow or wide)") catch unreachable,
+    clap.parseParam("--aot-cpu <STR>                  Target CPU for AOT compilation") catch unreachable,
+    clap.parseParam("--aot-out <STR>                  Write AOT wire program bytes to a file") catch unreachable,
+    clap.parseParam("--aot-symbols                    Emit AOT symbol information") catch unreachable,
+    clap.parseParam("--aot-erase-types                Erase TypeScript types during AOT compilation") catch unreachable,
+    clap.parseParam("--aot-refuse-code-from-disk      Refuse loading code from disk in AOT executable") catch unreachable,
+];
+
+pub const build_params = build_only_params ++ compile_only_params ++ hidden_aot_params ++ transpiler_params_ ++ base_params_;
 
 // TODO: update test completions
 pub const test_only_params = [
@@ -1514,18 +1534,147 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             }
         }
 
-        if (args.flag("--compile")) {
+        const is_compile_cmd = brk: {
+            let ci: usize = 1;
+            while (ci < bun.argv.len) : (ci += 1) {
+                const carg = bun.asByteSlice(bun.argv[ci]);
+                if (carg.len > 0 && carg[0] == '-' && !(carg.len > 1 && carg[1] == 'e')) continue;
+                break :brk strings.eqlComptime(carg, "compile");
+            }
+            break :brk false;
+        };
+        ctx.bundler_options.is_compile_command = is_compile_cmd;
+
+        const has_aot_flag = args.flag("--aot");
+        const has_no_aot_flag = args.flag("--no-aot");
+        const has_compile_flag = args.flag("--compile");
+
+        if (has_aot_flag && has_no_aot_flag) {
+            Output.errGeneric("Cannot use both --aot and --no-aot", {});
+            Global.exit(1);
+        }
+
+        if (has_compile_flag || is_compile_cmd) {
             ctx.bundler_options.compile = true;
             ctx.bundler_options.inline_entrypoint_import_meta_main = true;
         }
 
-        if (args.flag("--aot")) {
+        if (is_compile_cmd) {
+            ctx.bundler_options.aot = !has_no_aot_flag;
+        } else if (has_aot_flag) {
             if (!ctx.bundler_options.compile) {
                 Output.errGeneric("--aot requires --compile", {});
-                Global.crash();
+                Global.exit(1);
             }
             ctx.bundler_options.aot = true;
         }
+        ctx.bundler_options.no_aot = has_no_aot_flag;
+
+        const has_development = args.flag("--development");
+        const has_production = args.flag("--production");
+        if (has_development && has_production) {
+            Output.errGeneric("--development cannot be used with --production", {});
+            Global.exit(1);
+        }
+        if (has_development && args.flag("--app")) {
+            Output.errGeneric("--development cannot be used with --app", {});
+            Global.exit(1);
+        }
+        ctx.bundler_options.development = has_development;
+
+        if (args.flag("--trim")) {
+            if (!ctx.bundler_options.compile) {
+                Output.errGeneric("--trim requires --compile", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.trim = true;
+        }
+        if (tl := args.option("--trim-locales")) {
+            ctx.bundler_options.trim_locales = tl;
+        }
+
+        if (args.flag("--aot-huge-heap")) {
+            if (!ctx.bundler_options.aot) {
+                Output.errGeneric("--aot-huge-heap requires --aot", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.aot_huge_heap = true;
+        }
+        if (args.flag("--aot-erase-types")) {
+            if (!ctx.bundler_options.aot) {
+                Output.errGeneric("--aot-erase-types requires --aot", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.aot_erase_types = true;
+        }
+        if (args.flag("--compile-in-place")) {
+            if (!ctx.bundler_options.aot) {
+                Output.errGeneric("--compile-in-place requires --aot", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.compile_in_place = true;
+        }
+        if (args.flag("--no-compile-function-source")) {
+            if (!ctx.bundler_options.aot) {
+                Output.errGeneric("--no-compile-function-source requires --aot", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.compile_function_source = false;
+        }
+        if (args.flag("--no-compile-runtime")) {
+            if (!ctx.bundler_options.aot) {
+                Output.errGeneric("--no-compile-runtime requires --aot", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.compile_runtime = false;
+        }
+
+        if (ev := args.option("--explain")) {
+            if (!ctx.bundler_options.aot) {
+                Output.errGeneric("--explain requires --aot", {});
+                Global.exit(1);
+            }
+            if (ev.len > 0) {
+                const valid = strings.eqlComptime(ev, "text") ||
+                    strings.eqlComptime(ev, "json") ||
+                    strings.eqlComptime(ev, "guards") ||
+                    strings.eqlComptime(ev, "guards-json") ||
+                    strings.eqlComptime(ev, "trim") ||
+                    strings.eqlComptime(ev, "allocations") ||
+                    strings.eqlComptime(ev, "forms") ||
+                    strings.eqlComptime(ev, "statistics");
+                if (!valid) {
+                    Output.errGeneric(
+                        "Invalid value for --explain: \"{s}\". Must be one of text, json, guards, guards-json, trim, allocations, forms, statistics",
+                        .{ev},
+                    );
+                    Global.exit(1);
+                }
+                ctx.bundler_options.explain = ev;
+            } else {
+                ctx.bundler_options.explain = "text";
+            }
+        }
+
+        if (!ctx.bundler_options.compile_runtime) {
+            if (ctx.bundler_options.trim) {
+                Output.errGeneric("Cannot use --trim with --no-compile-runtime, which writes no executable", {});
+                Global.exit(1);
+            }
+            if (ctx.bundler_options.trim_locales != null) {
+                Output.errGeneric("Cannot use --trim-locales with --no-compile-runtime, which writes no executable", {});
+                Global.exit(1);
+            }
+            if (args.option("--compile-executable-path") != null) {
+                Output.errGeneric("Cannot use --compile-executable-path with --no-compile-runtime, which writes no executable", {});
+                Global.exit(1);
+            }
+            if (args.flag("--aot-symbols")) {
+                Output.errGeneric("Cannot use --aot-symbols with --no-compile-runtime, which writes no executable", {});
+                Global.exit(1);
+            }
+        }
+
         if (aot_testing := args.option("--aot-testing")) {
             ctx.bundler_options.aot_testing = aot_testing;
         }
@@ -1535,20 +1684,37 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (aot_out := args.option("--aot-out")) {
             ctx.bundler_options.aot_out = aot_out;
         }
-        if (aot_threads_str := args.option("--aot-threads")) {
-            ctx.bundler_options.aot_threads = std.fmt.parseInt(u32, aot_threads_str, 10) catch {
-                Output.errGeneric("Invalid --aot-threads: {s}", .{aot_threads_str});
-                Global.crash();
-            };
+        if (aot_cpu := args.option("--aot-cpu")) {
+            ctx.bundler_options.aot_cpu = aot_cpu;
         }
-        ctx.bundler_options.aot_huge_heap = args.flag("--aot-huge-heap");
+        if (aot_order := args.option("--aot-order")) {
+            ctx.bundler_options.aot_order = aot_order;
+        }
+        if (aot_record_order := args.option("--aot-record-order")) {
+            ctx.bundler_options.aot_record_order = aot_record_order;
+        }
+        if (aot_prog := args.option("--aot-program-file")) {
+            ctx.bundler_options.aot_program_file = aot_prog;
+        }
+        if (aot_refs := args.option("--aot-references")) {
+            if (!strings.eqlComptime(aot_refs, "narrow") && !strings.eqlComptime(aot_refs, "wide")) {
+                Output.errGeneric("Invalid value for --aot-references: \"{s}\". Must be one of narrow, wide", .{aot_refs});
+                Global.exit(1);
+            }
+            ctx.bundler_options.aot_references = aot_refs;
+        }
+        if (aot_threads_str := args.option("--aot-threads")) {
+            const parsed = std.fmt.parseInt(u32, aot_threads_str, 10) catch 0;
+            if (parsed == 0) {
+                Output.errGeneric("Invalid value for --aot-threads: \"{s}\". Must be a whole number above zero", .{aot_threads_str});
+                Global.exit(1);
+            }
+            ctx.bundler_options.aot_threads = parsed;
+        }
+        ctx.bundler_options.aot_harden = args.flag("--aot-harden");
         ctx.bundler_options.aot_symbols = args.flag("--aot-symbols");
-        ctx.bundler_options.aot_erase_types = args.flag("--aot-erase-types");
         ctx.bundler_options.aot_allow_code_from_disk = args.flag("--aot-allow-code-from-disk");
         ctx.bundler_options.aot_refuse_code_from_disk = args.flag("--aot-refuse-code-from-disk");
-        if (args.flag("--no-compile-function-source")) {
-            ctx.bundler_options.compile_function_source = false;
-        }
         if (args.flag("--no-builtin-modules")) {
             ctx.bundler_options.builtin_modules = false;
         }
