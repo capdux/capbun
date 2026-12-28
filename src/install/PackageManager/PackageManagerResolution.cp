@@ -285,6 +285,10 @@ pub fn verifyResolutions(client: *PackageManager, log_level: PackageManager.Opti
         }
     }
 
-    if (any_failed) client.crash();
+    if (any_failed) {
+        client.log.print(Output.errorWriter()) catch {};
+        client.log.reset();
+        client.crash();
+    }
 }
 

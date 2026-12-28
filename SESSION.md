@@ -3775,3 +3775,8 @@
   - `src/jsc/bindings/FormatStackTraceForJS.cpp:786-791`: `jsFunctionDefaultErrorPrepareStackTrace` 改为接受任意 `JSObject` 并对齐 `TypeError` 消息 `"Error.prepareStackTrace requires the first argument be an object"` → **`capture-stack-trace.test.js` `73/40 → 100/13`（`+27 PASS`！）**。
   - `src/jsc/event_loop.cp:736-749` + `src/js/internal-for-testing.ts:306`: 补齐 `getEventLoopStats()` 的 `iteration`、`loopActive`、`eventLoopAlive` → **`setTimeout.test.js` `51/4 → 52/3`（`+1 PASS`）**，解锁仓内 16+ 处测试/夹具；`dns-lookup-keepalive.test.ts` 保持 `10/14`（暴露出真实 `loopActive` 仍为 `true` 泄漏）。
   - 另已完成 24 个间接依赖 `bun:internal-for-testing` 套件批测（`task-12615`，`systemctl stop` 清理 cgroup）。
+
+- **W455 (2026-12-29)**:
+  - `src/jsc/bindings/FormatStackTraceForJS.cpp:890,912`: 为 `Error.captureStackTrace` 的两个分支（已物化 Error 与普通对象）补齐 `protectFrameCells(protectedFrameCells, stackTrace)` → **`capture-stack-trace.test.js` `100/13 → 106/7`（`+6 PASS`，6/6 GC async frames 全绿；W454+W455 累计 `+33 PASS`！）**。
+  - `src/install/PackageManager/PackageManagerResolution.cp:288`: `client.crash()` 前刷出 `client.log`（实测 `git+file://` 无额外日志输出，说明任务未向 `client.log` 写错误或提前返回）。
+  - `bundler_html_server.test.ts` 复验 `5/1`（`compile/cli/HTMLServerMultipleRoutes` 存在偶发抖动，未盲目翻绿）。

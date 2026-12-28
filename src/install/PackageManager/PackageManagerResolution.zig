@@ -275,7 +275,7 @@ pub fn assignResolution(client: *PackageManager, dependency_id: DependencyID, pa
         var dep = (&buffers.dependencies.items[@as(usize, @intCast(dependency_id))]);
         _ = &dep;
         if (((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).isEmpty() or strings.eql((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(string_buf), dep.version.literal.slice(string_buf)))) {
-            (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name) = client.lockfile.packages.items(.name)[@as(usize, @intCast(package_id))];
+            dep.name = client.lockfile.packages.items(.name)[@as(usize, @intCast(package_id))];
             dep.name_hash = client.lockfile.packages.items(.name_hash)[@as(usize, @intCast(package_id))];
         }
 }
@@ -292,7 +292,7 @@ pub fn assignRootResolution(client: *PackageManager, dependency_id: DependencyID
         var dep = (&buffers.dependencies.items[@as(usize, @intCast(dependency_id))]);
         _ = &dep;
         if (((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).isEmpty() or strings.eql((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(string_buf), dep.version.literal.slice(string_buf)))) {
-            (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name) = client.lockfile.packages.items(.name)[@as(usize, @intCast(package_id))];
+            dep.name = client.lockfile.packages.items(.name)[@as(usize, @intCast(package_id))];
             dep.name_hash = client.lockfile.packages.items(.name_hash)[@as(usize, @intCast(package_id))];
         }
 }
@@ -356,6 +356,8 @@ pub fn verifyResolutions(client: *PackageManager, log_level: PackageManager.Opti
             }
         }
         if (any_failed) {
+            if (client.log.print(Output.errorWriter())) |_| {} else |__ce_6| { _ = &__ce_6;  }
+            _ = client.log.reset();
             _ = client.crash();
         }
 }

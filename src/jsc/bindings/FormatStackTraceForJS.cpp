@@ -887,6 +887,12 @@ JSC_DEFINE_HOST_FUNCTION(errorConstructorFuncCaptureStackTrace, (JSC::JSGlobalOb
             OrdinalNumber line;
             OrdinalNumber column;
             String sourceURL;
+            JSC::MarkedArgumentBuffer protectedFrameCells;
+            protectFrameCells(protectedFrameCells, stackTrace);
+            if (protectedFrameCells.hasOverflowed()) [[unlikely]] {
+                throwOutOfMemoryError(lexicalGlobalObject, scope);
+                return {};
+            }
             JSValue result = computeErrorInfoToJSValue(vm, stackTrace, line, column, sourceURL, errorObject, nullptr);
             RETURN_IF_EXCEPTION(scope, {});
             PropertyDescriptor desc(result, PropertyAttribute::DontEnum | 0);
@@ -909,6 +915,12 @@ JSC_DEFINE_HOST_FUNCTION(errorConstructorFuncCaptureStackTrace, (JSC::JSGlobalOb
         OrdinalNumber line;
         OrdinalNumber column;
         String sourceURL;
+        JSC::MarkedArgumentBuffer protectedFrameCells;
+        protectFrameCells(protectedFrameCells, stackTrace);
+        if (protectedFrameCells.hasOverflowed()) [[unlikely]] {
+            throwOutOfMemoryError(lexicalGlobalObject, scope);
+            return {};
+        }
         JSValue result = computeErrorInfoToJSValue(vm, stackTrace, line, column, sourceURL, errorObject, nullptr);
         RETURN_IF_EXCEPTION(scope, {});
         errorObject->putDirect(vm, vm.propertyNames->stack, result, PropertyAttribute::DontEnum | 0);
