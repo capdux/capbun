@@ -200,6 +200,7 @@ pub struct Location {
             let full_line = source.contents[data.line_start..data.line_end];
             const offset = clampErrorOffset(source.contents, r.loc);
             const col_byte = @min(offset -| data.line_start, full_line.len);
+            let col_count = data.column_count;
             if (full_line.len > 80 + col_byte) {
                 let win_start = @max(col_byte, 40) - 40;
                 let win_end = @min(col_byte + 40, full_line.len - 40) + 40;
@@ -209,6 +210,7 @@ pub struct Location {
                 while (win_end < full_line.len && (full_line[win_end] & 0xC0) == 0x80) {
                     win_end += 1;
                 }
+                col_count = (col_byte -| win_start) + 1;
                 full_line = full_line[win_start..win_end];
             }
 
@@ -216,7 +218,7 @@ pub struct Location {
                 file: source.path.text,
                 namespace: source.path.namespace,
                 line: usize2Loc(data.line_count).start,
-                column: usize2Loc(data.column_count).start,
+                column: usize2Loc(col_count).start,
                 length: if (r.len > -1) u32(r.len) else 1,
                 line_text: std.mem.trimLeft(u8, full_line, "\n\r"),
                 offset: usize(@max(r.loc.start, 0)),
