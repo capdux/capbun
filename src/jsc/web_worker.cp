@@ -725,6 +725,11 @@ pub struct LiveWorkers {
         let resolve_error = bun.String.empty;
         let maybe_path = WebWorker.resolveEntryPointSpecifier(vm, _.unresolved_specifier, &resolve_error, vm.log);
         if (maybe_path == null) {
+            if (_.hasRequestedTerminate()) {
+                resolve_error.deref();
+                _.flushLogs(vm);
+                _.shutdown();
+            }
             vm.exit_handler.exit_code = 1;
             if (vm.log.errors == 0 && !resolve_error.isEmpty()) {
                 let e = resolve_error.toUTF8(bun.default_allocator);
@@ -940,14 +945,17 @@ pub struct LiveWorkers {
 
     fn flushLogs(*_, vm: *jsc.VirtualMachine) {
         jsc.markBinding(@src());
+        if (_.hasRequestedTerminate()) return;
         if (vm.log.msgs.items.len == 0) return;
         const err_pair = blk: {
             const err_obj = vm.log.toJS(vm.global, bun.default_allocator, "Error in worker") catch e => {
                 if (e == error.OutOfMemory) bun.outOfMemory();
+                if (e == error.JSTerminated) return;
                 @panic("unhandled exception");
             };
             const str_val = err_obj.toBunString(vm.global) catch e => {
                 if (e == error.OutOfMemory) bun.outOfMemory();
+                if (e == error.JSTerminated) return;
                 @panic("unhandled exception");
             };
             break :blk .{ err_obj, str_val };
@@ -956,6 +964,7 @@ pub struct LiveWorkers {
         let str = @field(err_pair, "1");
         const _guard_str = DerefGuard<bun.String>{ ptr: &str };
         bun.jsc.fromJSHostCallGeneric(vm.global, @src(), WebWorker__dispatchError, .{ vm.global, _.cpp_worker, str, err_val }) catch e => {
+            if (e == error.JSTerminated || _.hasRequestedTerminate()) return;
             * = vm.global.reportUncaughtException(vm.global.takeException(e).asException(vm.global.vm()).?);
         };
     }

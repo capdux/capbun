@@ -550,14 +550,16 @@ extern "C" bool ReadableStream__isClosedAndEmpty(JSC::EncodedJSValue possibleRea
         return false;
 
     auto controllerVal = readableStream->getDirect(vm, builtinNames.readableStreamControllerPrivateName());
-    if (auto* controller = controllerVal.getObject()) {
-        auto queueVal = controller->getDirect(vm, builtinNames.queuePrivateName());
-        if (auto* queue = queueVal.getObject()) {
-            auto sizeVal = queue->getDirect(vm, JSC::Identifier::fromString(vm, "size"_s));
-            if (!sizeVal.isNumber() || sizeVal.asNumber() != 0)
-                return false;
-        }
-    }
+    auto* controller = controllerVal.getObject();
+    if (!controller)
+        return false;
+    auto queueVal = controller->getDirect(vm, builtinNames.queuePrivateName());
+    auto* queue = queueVal.getObject();
+    if (!queue)
+        return false;
+    auto sizeVal = queue->getDirect(vm, JSC::Identifier::fromString(vm, "size"_s));
+    if (!sizeVal.isNumber() || sizeVal.asNumber() != 0)
+        return false;
     return true;
 }
 

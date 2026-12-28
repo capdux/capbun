@@ -731,6 +731,7 @@ pub fn transitionToDirIterState(self: *@This(), work_item: WorkItem, comptime ro
                     _ = &fd;
                     _ = self.closeDisallowingCwd(fd);
                 }
+                self.iter_state = .get_next;
                 return .{ .err = Syscall.Error.fromCode(.NAMETOOLONG, .open).withPath(work_item.path) };
             }
             _ = @memcpy(self.iter_state.directory.path[0..work_item.path.len], work_item.path);
@@ -749,6 +750,7 @@ if (work_item.fd) |fd| {
                     _ = &fd;
                     _ = self.closeDisallowingCwd(fd);
                 }
+                self.iter_state = .get_next;
                 return .{ .err = e };
 },
 .result => |i| i,
@@ -774,7 +776,8 @@ if (work_item.fd) |fd| {
                 if (had_dot_dot) {
                     break :fd (switch (try Accessor.openat(self.cwd_fd, dir_path)) {
 .err => |err| {
-return .{ .err = self.walker.handleSysErrWithPath(err, dir_path) };
+self.iter_state = .get_next;
+                    return .{ .err = self.walker.handleSysErrWithPath(err, dir_path) };
 },
 .result => |fd_| brk: {
                     _ = self.bumpOpenFds();
@@ -787,7 +790,8 @@ return .{ .err = self.walker.handleSysErrWithPath(err, dir_path) };
             }
             break :fd (switch (try Accessor.openat(self.cwd_fd, dir_path)) {
 .err => |err| {
-return .{ .err = self.walker.handleSysErrWithPath(err, dir_path) };
+self.iter_state = .get_next;
+            return .{ .err = self.walker.handleSysErrWithPath(err, dir_path) };
 },
 .result => |fd_| brk: {
             _ = self.bumpOpenFds();

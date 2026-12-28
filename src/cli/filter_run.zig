@@ -714,7 +714,9 @@ pub fn runScriptsWithFilter(ctx: Command.Context) !noreturn {
             }
             const pkgjson = pkgjson_opt.?;
             const posix_path = try ctx.allocator.dupe(u8, path);
-            _ = std.mem.replaceScalar(u8, posix_path, 92, 47);
+            if (bun.Environment.isWindows) {
+                _ = std.mem.replaceScalar(u8, posix_path, 92, 47);
+            }
             _ = try candidates.append(workspace_selection.Candidate{ .name = (if (@typeInfo(@TypeOf(pkgjson)) == .@"enum" or @typeInfo(@TypeOf(pkgjson)) == .@"union") @tagName(pkgjson) else if (@typeInfo(@TypeOf(pkgjson)) == .pointer and @typeInfo(@TypeOf(pkgjson)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkgjson)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkgjson)).pointer.child) == .@"union")) @tagName(pkgjson.*) else pkgjson.name), .abs_posix_dir = posix_path, .is_root = strings.eql(path, resolve_root) });
             _ = try deps_list.append(pkgjson.dependencies);
             _ = try discovered.append(.{ .package_json_path = dup_pkgjson_path, .name = (if (@typeInfo(@TypeOf(pkgjson)) == .@"enum" or @typeInfo(@TypeOf(pkgjson)) == .@"union") @tagName(pkgjson) else if (@typeInfo(@TypeOf(pkgjson)) == .pointer and @typeInfo(@TypeOf(pkgjson)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkgjson)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkgjson)).pointer.child) == .@"union")) @tagName(pkgjson.*) else pkgjson.name), .scripts = pkgjson.scripts, .deps = pkgjson.dependencies });

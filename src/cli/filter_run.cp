@@ -552,7 +552,7 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
         const pkgjson = pkgjson_opt.?;
 
         const posix_path = ctx.allocator.dupe(u8, path)?;
-        std.mem.replaceScalar(u8, posix_path, '\\', '/');
+        if (bun.Environment.isWindows) std.mem.replaceScalar(u8, posix_path, '\\', '/');
 
         candidates.append(workspace_selection.Candidate{
             name: pkgjson.name,

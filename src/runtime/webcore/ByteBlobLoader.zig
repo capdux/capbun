@@ -153,6 +153,9 @@ pub fn onPull(self: *ByteBlobLoader, buffer: []u8, array: JSValue) streams.Resul
 }
 
 pub fn toAnyBlob(self: *ByteBlobLoader, globalThis: *JSGlobalObject) ?Blob.Any {
+        if (self.pulled) {
+            return null;
+        }
         if (self.store) |store| {
             _ = &store;
             _ = self.detachStore();

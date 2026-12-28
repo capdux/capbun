@@ -118,6 +118,7 @@ struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
     }
 
     pub fn toAnyBlob(*_, globalThis: *JSGlobalObject): Blob.Any? {
+        if (_.pulled) return null;
         if (store := _.store) {
             * = _.detachStore();
             if (_.offset == 0 && _.remain == store.size() && _.content_type.len == 0) {

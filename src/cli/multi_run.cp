@@ -684,7 +684,7 @@ pub fn run(ctx: Command.Context): !noreturn {
             const pkgjson = maybe_pkgjson.?;
 
             const posix_path = ctx.allocator.dupe(u8, path)?;
-            std.mem.replaceScalar(u8, posix_path, '\\', '/');
+            if (bun.Environment.isWindows) std.mem.replaceScalar(u8, posix_path, '\\', '/');
 
             const pkg_name = if (pkgjson.name.len > 0)
                 pkgjson.name

@@ -644,6 +644,7 @@ pub fn GlobWalkerIterator_(comptime GlobWalker: type, comptime Accessor: type, c
                 }
                 if (work_item.path.len >= _.iter_state.directory.path.len) {
                     if (fd := work_item.fd) _.closeDisallowingCwd(fd);
+                    _.iter_state = .get_next;
                     return .{ .err = Syscall.Error.fromCode(.NAMETOOLONG, .open).withPath(work_item.path) };
                 }
                 @memcpy(_.iter_state.directory.path[0..work_item.path.len], work_item.path);
@@ -658,6 +659,7 @@ pub fn GlobWalkerIterator_(comptime GlobWalker: type, comptime Accessor: type, c
                     const norm = switch (_.walker.skipSpecialComponents(single, &dir_path, &_.iter_state.directory.path, &had_dot_dot)) {
                         .err => |e| {
                             if (fd := work_item.fd) _.closeDisallowingCwd(fd);
+                            _.iter_state = .get_next;
                             return .{ .err = e };
                         },
                         .result => |i| i,
@@ -676,9 +678,7 @@ pub fn GlobWalkerIterator_(comptime GlobWalker: type, comptime Accessor: type, c
                 if (fd := work_item.fd) break :fd fd;
                 if (comptime root) {
                     if (had_dot_dot) break :fd switch (Accessor.openat(_.cwd_fd, dir_path)?) {
-                        .err => |err| return .{
-                            .err = _.walker.handleSysErrWithPath(err, dir_path),
-                        },
+                        .err => |err| { _.iter_state = .get_next; return .{ .err = _.walker.handleSysErrWithPath(err, dir_path) }; },
                         .result => |fd_| brk: {
                             _.bumpOpenFds();
                             break :brk fd_;
@@ -690,9 +690,7 @@ pub fn GlobWalkerIterator_(comptime GlobWalker: type, comptime Accessor: type, c
                 }
 
                 break :fd switch (Accessor.openat(_.cwd_fd, dir_path)?) {
-                    .err => |err| return .{
-                        .err = _.walker.handleSysErrWithPath(err, dir_path),
-                    },
+                    .err => |err| { _.iter_state = .get_next; return .{ .err = _.walker.handleSysErrWithPath(err, dir_path) }; },
                     .result => |fd_| brk: {
                         _.bumpOpenFds();
                         break :brk fd_;

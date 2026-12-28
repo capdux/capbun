@@ -640,6 +640,11 @@ pub fn spin(self: *WebWorker) void {
         var maybe_path = WebWorker.resolveEntryPointSpecifier(vm, self.unresolved_specifier, (&resolve_error), vm.log);
         _ = &maybe_path;
         if ((maybe_path == null)) {
+            if (self.hasRequestedTerminate()) {
+                _ = resolve_error.deref();
+                _ = self.flushLogs(vm);
+                _ = self.shutdown();
+            }
             vm.exit_handler.exit_code = 1;
             if (((vm.log.errors == 0) and (!resolve_error.isEmpty()))) {
                 var e = resolve_error.toUTF8(bun.default_allocator);
@@ -817,6 +822,9 @@ pub fn setStatus(self: *WebWorker, status: Status) void {
 
 pub fn flushLogs(self: *WebWorker, vm: *jsc.VirtualMachine) void {
         _ = jsc.markBinding(@src());
+        if (self.hasRequestedTerminate()) {
+            return;
+        }
         if ((vm.log.msgs.items.len == 0)) {
             return;
         }
@@ -824,9 +832,15 @@ pub fn flushLogs(self: *WebWorker, vm: *jsc.VirtualMachine) void {
         const err_obj = (blk_catch_11: { break :blk_catch_11 ((vm.log.toJS(vm.global, bun.default_allocator, "Error in worker")) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
+        if ((e == error.JSTerminated)) {
+            return;
+        }
         @panic("unhandled exception"); }); });
         const str_val = (blk_catch_12: { break :blk_catch_12 ((err_obj.toBunString(vm.global)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
+        }
+        if ((e == error.JSTerminated)) {
+            return;
         }
         @panic("unhandled exception"); }); });
         break :blk .{ err_obj, str_val };
@@ -838,7 +852,10 @@ pub fn flushLogs(self: *WebWorker, vm: *jsc.VirtualMachine) void {
         _ = &_guard_str;
         var ___guard_str_moved = false; _ = &___guard_str_moved;
         defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
-        if (bun.jsc.fromJSHostCallGeneric(vm.global, @src(), WebWorker__dispatchError, .{ vm.global, self.cpp_worker, str, err_val })) |_| {} else |e| { _ = &e; _ = vm.global.reportUncaughtException((vm.global.takeException(e).asException(vm.global.vm())).?); }
+        if (bun.jsc.fromJSHostCallGeneric(vm.global, @src(), WebWorker__dispatchError, .{ vm.global, self.cpp_worker, str, err_val })) |_| {} else |e| { _ = &e; if (((e == error.JSTerminated) or self.hasRequestedTerminate())) {
+            return;
+        }
+        _ = vm.global.reportUncaughtException((vm.global.takeException(e).asException(vm.global.vm())).?); }
 }
 
 pub fn onUnhandledRejection(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, error_instance_or_exception: jsc.JSValue) void {
