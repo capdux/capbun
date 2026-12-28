@@ -1,7 +1,19 @@
 #include "root.h"
 #include "BunBuiltinNames.h"
+#if ENABLE(AOT)
+#include "BunAOTCompile.h"
+#include <JavaScriptCore/AOTHost.h>
+#endif
 
 namespace WebCore {
+
+#if ENABLE(AOT)
+static constexpr ASCIILiteral builtinNameStrings[] = {
+#define BUN_BUILTIN_NAME_STRING(name) #name ""_s,
+    BUN_COMMON_PRIVATE_IDENTIFIERS_EACH_PROPERTY_NAME(BUN_BUILTIN_NAME_STRING)
+#undef BUN_BUILTIN_NAME_STRING
+};
+#endif
 
 // FIXME: Remove the __attribute__((nodebug)) when <rdar://68246686> is fixed.
 // optnone: with the ctor as the only function in this TU, ModuleInlinerWrapperPass
@@ -22,3 +34,11 @@ BunBuiltinNames::BunBuiltinNames(JSC::VM& vm)
 BunBuiltinNames::~BunBuiltinNames() = default;
 
 } // namespace WebCore
+
+#if ENABLE(AOT)
+extern "C" void Bun__AOT__setNamesOfHost()
+{
+    static constexpr uint32_t fingerprint = JSC::AOT::fingerprintOfNames(WebCore::builtinNameStrings);
+    JSC::AOT::setNamesOfHost(WebCore::builtinNameStrings, fingerprint);
+}
+#endif

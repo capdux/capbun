@@ -1,6 +1,11 @@
 #include "root.h"
 
 #include "BunAOTCompile.h"
+#if ENABLE(AOT)
+#include <JavaScriptCore/AOTBuiltinTableBindings.h>
+#include "ConsoleObject.h"
+#include "ZigGlobalObject.h"
+#endif
 #include "BunString.h"
 #include "CodeGenerationFromStrings.h"
 #include "ErrorCode+List.h"
@@ -37,17 +42,51 @@ void writeStderrLiteral(const char (&lit)[N])
 // 1. BunAOTCompile.h (2 symbols) — safe no-op stubs
 // ============================================================================
 
-// Real origin: generated BunAOTHostBindings.cpp (not present in bun-ref or bun).
+#if ENABLE(AOT)
+extern "C" void Bun__ConsoleObject__messageWithTypeAndLevel(void*, uint32_t, uint32_t, JSC::JSGlobalObject*, const JSC::EncodedJSValue*, size_t);
+
+extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__logValues(
+    JSC::JSGlobalObject* globalObject,
+    const JSC::EncodedJSValue* args,
+    size_t count)
+{
+    if (auto consoleClient = globalObject->consoleClient()) {
+        Bun__ConsoleObject__messageWithTypeAndLevel(
+            reinterpret_cast<Bun::ConsoleObject*>(consoleClient.get())->m_client,
+            static_cast<uint32_t>(Bun::MessageType::Log),
+            static_cast<uint32_t>(JSC::MessageLevel::Log),
+            globalObject,
+            args,
+            count);
+    }
+    return JSC::JSValue::encode(JSC::jsUndefined());
+}
+
+static const JSC::AOT::BuiltinDirectFunctionBinding s_minimalDirectFunctions[] = {
+    { .overload = JSC::AOT::BuiltinOverloadID(4220), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__logValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
+    { .overload = JSC::AOT::BuiltinOverloadID(4221), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__logValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
+};
+
+static const JSC::AOT::BuiltinBindingSet s_minimalHostBindings = {
+    .directFunctions = s_minimalDirectFunctions,
+};
+
+extern "C" void Bun__AOT__registerHostBindings()
+{
+    JSC::AOT::BuiltinBindings::registerHost(s_minimalHostBindings);
+}
+#else
 extern "C" void Bun__AOT__registerHostBindings()
 {
 }
+#endif
 
-// Real origin: bun-ref/src/jsc/bindings/BunBuiltinNames.cpp:68
-// Computes JSC::AOT::fingerprintOfNames(WebCore::builtinNameStrings) and calls
-// JSC::AOT::setNamesOfHost(WebCore::builtinNameStrings, fingerprint).
+#if !ENABLE(AOT)
+// Real origin: src/jsc/bindings/BunBuiltinNames.cpp
 extern "C" void Bun__AOT__setNamesOfHost()
 {
 }
+#endif
 
 // ============================================================================
 // 2. BunAOTCompile.cpp (1 symbol) — safe stub

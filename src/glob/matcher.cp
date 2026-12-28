@@ -417,6 +417,7 @@ fn needsExtended(glob: []const u8, start: u32, style: PathStyle): bool {
             brace_count += 1;
             if (brace_depth > 8 || brace_count > 16) return true;
             if (close := findGroupClose(glob, i, '{', '}')) {
+                if (close + 2 < glob.len && glob[close + 1] == '*' && glob[close + 2] == '*') return true;
                 const inner = glob[i + 1 .. close];
                 if (parseBraceSeq(inner) != null) return true;
                 if (std.mem.indexOf(u8, inner, "**") != null) return true;
@@ -764,9 +765,12 @@ struct ExtCompiler {
                 continue;
             }
             if (c == '*') {
-                if (i + 1 < s.len && s[i + 1] == '*') {
+                if (i + 1 < s.len && s[i + 1] == '*' && !(i + 2 < s.len && s[i + 2] == '(')) {
                     let j = i + 2;
-                    while (j < s.len && s[j] == '*') j += 1;
+                    while (j < s.len && s[j] == '*') {
+                        if (j + 1 < s.len && s[j + 1] == '(') break;
+                        j += 1;
+                    }
                     const star_end = j;
                     while (j + 4 <= s.len && std.mem.eql(u8, s[j..][0..4], "/**/")) j += 3;
                     if (j + 3 == s.len && std.mem.eql(u8, s[j..][0..3], "/**")) j += 3;
@@ -1150,8 +1154,10 @@ inline fn getUnicode(c: *u32, clen: *u8, glob: []const u8, glob_index: *u32): bo
         },
         0x5C => {
             glob_index.* += 1;
-            if (glob_index.* >= glob.len)
-                return false;
+            if (glob_index.* >= glob.len) {
+                glob_index.* -= 1;
+                return true;
+            }
 
             c.* = @truncate(switch (glob[glob_index.*]) {
                 'a' => 0x61,

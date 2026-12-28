@@ -391,10 +391,13 @@ else => .group_or,
                     continue;
                 }
                 if ((c == 42)) {
-                    if ((((i + 1) < s.len) and (s[@as(usize, @intCast((i + 1)))] == 42))) {
+                    if (((((i + 1) < s.len) and (s[@as(usize, @intCast((i + 1)))] == 42)) and (!(((i + 2) < s.len) and (s[@as(usize, @intCast((i + 2)))] == 40))))) {
                         var j = (i + 2);
                         _ = &j;
                         while (((j < s.len) and (s[@as(usize, @intCast(j))] == 42))) {
+                            if ((((j + 1) < s.len) and (s[@as(usize, @intCast((j + 1)))] == 40))) {
+                                break;
+                            }
                             j = (j + 1);
                         }
                         const star_end = j;
@@ -1146,6 +1149,9 @@ pub fn needsExtended(glob: []const u8, start: u32, style: PathStyle) bool {
                 }
                 if (findGroupClose(glob, i, 123, 125)) |close| {
                     _ = &close;
+                    if (((((close + 2) < glob.len) and (glob[@as(usize, @intCast((close + 1)))] == 42)) and (glob[@as(usize, @intCast((close + 2)))] == 42))) {
+                        return true;
+                    }
                     const inner = glob[(i + 1)..close];
                     if ((parseBraceSeq(inner) != null)) {
                         return true;
@@ -1516,7 +1522,8 @@ return true;
 '\\' => {
 glob_index.* = (glob_index.* + 1);
         if ((glob_index.* >= glob.len)) {
-            return false;
+            glob_index.* = (glob_index.* - 1);
+            return true;
         }
         c.* = @truncate((switch (glob[@as(usize, @intCast(glob_index.*))]) {
 'a' => 97,
