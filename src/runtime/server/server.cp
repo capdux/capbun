@@ -1762,6 +1762,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             if (protect_on_node_http) on_node_http_to_protect.protect();
             defer if (protect_on_node_http) on_node_http_to_protect.unprotect();
 
+            if (new_config.development != _.config.development) {
+                bun.Output.warn("A running server keeps its `development` option. Restart it to change that.", .{});
+            }
+
             _.onReloadFromZig(&new_config, globalThis);
 
             return _.js_value.tryGet() ?? .js_undefined;

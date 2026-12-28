@@ -4821,3 +4821,4 @@
 - **W475**: `src/http/http.{cp,zig}`, `test/stats.db` (`fetch-keepalive.test.ts` 96/11 -> 99/8, `+25 PASS` across W473–W475).
 - **W476**: `src/runtime/server/HTMLBundle.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`, `src/http/http.{cp,zig}`, `test/stats.db` (`bun-serve-html-build-holds-server` 4/4 -> 6/2, `fetch-keepalive` 99/8 -> 100/7).
 - **W477**: `src/runtime/server/ServerConfig.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 89/18 -> 97/10, `+8 PASS`).
+- **W478**: `src/runtime/server/ServerConfig.{cp,zig}`, `src/runtime/server/server.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 97/10 -> 101/6, `+12 PASS` across W477–W478).

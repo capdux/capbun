@@ -710,7 +710,6 @@ pub static fn fromJS(
             } else {
                 args.development = if (dev.toBoolean()) .development else .production;
             }
-            args.reuse_port = args.development == .production;
         }
         if (global.hasException()) return error.JSError;
 
@@ -1036,7 +1035,7 @@ pub static fn fromJS(
                     }
 
                     if (args.development == .production) {
-                        return global.throwInvalidArguments("TODO: 'development: false' in serve options with 'app'. For now, use `bun build --app` or set 'development: true'", .{});
+                        return global.throwInvalidArguments("`app` is currently only supported when `development: true`. For production, use `bun build --app`", .{});
                     }
 
                     args.bake = bun.bake.UserOptions.fromJS(bake_args_js, global)?;

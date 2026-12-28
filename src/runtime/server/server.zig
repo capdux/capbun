@@ -2619,6 +2619,9 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
                 _ = on_node_http_to_protect.unprotect();
             }
             }
+            if ((new_config.development != self.config.development)) {
+                _ = bun.Output.warn("A running server keeps its `development` option. Restart it to change that.", .{});
+            }
             _ = self.onReloadFromZig((&new_config), globalThis);
             return ((self.js_value.tryGet()) orelse (.js_undefined));
     }

@@ -791,7 +791,6 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
                 } else {
                     args.development = (if (dev.toBoolean()) .development else .production);
                 }
-                args.reuse_port = (args.development == .production);
             }
             if (global.hasException()) {
                 return error.JSError;
@@ -1123,7 +1122,7 @@ else => {
                             return global.throwInvalidArguments("'app' + HTML loader not supported.", .{});
                         }
                         if ((args.development == .production)) {
-                            return global.throwInvalidArguments("TODO: 'development: false' in serve options with 'app'. For now, use `bun build --app` or set 'development: true'", .{});
+                            return global.throwInvalidArguments("`app` is currently only supported when `development: true`. For production, use `bun build --app`", .{});
                         }
                         args.bake = try bun.bake.UserOptions.fromJS(bake_args_js, global);
                     }

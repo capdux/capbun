@@ -3860,3 +3860,7 @@
 - **W477 (2026-12-29)**:
   - `src/runtime/server/ServerConfig.cp:630`: 默认 `.production`，仅 `--hot`/`--watch` 且非 `bun test`（`vm.hot_reload != .none && !rewrite_jest_for_tests`）时默认 `.development`，并改用 `env.isProduction()` 检查 `BUN_ENV`/`NODE_ENV` → **`bun-serve-args.test.ts` `89/18 → 97/10`（`+8 PASS`！）**。
   - `29c9b616` 确认 `bun-serve-html-build-holds-server.test.ts` 最后 2 条 HTTP/2 依赖仓内尚未实现的 `Bun.serve({ http2: true })`。
+
+- **W478 (2026-12-29)**:
+  - `src/runtime/server/ServerConfig.cp:713,1039`: 删除覆盖 `NODE_UNIQUE_ID` 的 `args.reuse_port = args.development == .production` 并对齐 `app` 错误消息；`src/runtime/server/server.cp:1765`: `reload` 变更 `development` 时输出警告。
+  - 实测 **`test/js/bun/http/bun-serve-args.test.ts` `97/10 → 101/6`（`+4 PASS`，W477–W478 累计 `+12 PASS`！）**。
