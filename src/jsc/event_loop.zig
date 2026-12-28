@@ -893,10 +893,15 @@ pub fn externExit(global: *jsc.JSGlobalObject) callconv(.c) void {
 pub fn getActiveTasks(globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         const vm = globalObject.bunVM();
         const event_loop = vm.event_loop;
-        const result = jsc.JSValue.createEmptyObject(globalObject, 3);
+        const result = jsc.JSValue.createEmptyObject(globalObject, 6);
         _ = result.put(globalObject, jsc.ZigString.static("activeTasks"), jsc.JSValue.jsNumber(vm.active_tasks));
+        const loop_active: bool = (if (vm.event_loop_handle) |h| h.isActive() else false);
+        _ = result.put(globalObject, jsc.ZigString.static("loopActive"), jsc.JSValue.jsBoolean(loop_active));
+        _ = result.put(globalObject, jsc.ZigString.static("eventLoopAlive"), jsc.JSValue.jsBoolean(vm.isEventLoopAlive()));
         _ = result.put(globalObject, jsc.ZigString.static("concurrentRef"), jsc.JSValue.jsNumber(event_loop.concurrent_ref.load(.seq_cst)));
         const num_polls: i32 = (if (Environment.isWindows) @intCast(bun.windows.libuv.Loop.get().active_handles) else uws.Loop.get().num_polls);
         _ = result.put(globalObject, jsc.ZigString.static("numPolls"), jsc.JSValue.jsNumber(num_polls));
+        const iteration: u64 = (if (Environment.isWindows) 0 else uws.Loop.get().iterationNumber());
+        _ = result.put(globalObject, jsc.ZigString.static("iteration"), jsc.JSValue.jsNumberFromUint64(iteration));
         return result;
 }

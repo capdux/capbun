@@ -3770,3 +3770,8 @@
   - 完成 59 个直连 IFT 套件零重编批测（`BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`）：消除 ENOENT 暴露出真实缺失导出/超时，同步更新 4 条实测计数。
   - 修复并发布 `W453`: `folder_resolver.cp:393-402`（`.relative` `.symlink` 保留 `./` 前缀）、`install_with_manager.cp:666`（加 `errdefer` 刷出 `manager.log`）。`bun-install-security-provider.test.ts` **`98/4 → 99/3`**，并首次暴露剩余 3 条共同根因 `error: dep@git+file://...#main failed to resolve`。
   - 回滚 `SourceMapStore.cp` 改动（`server-sourcemap` 3/2 → 1/4，待核对 server chunk 真实换行数）。
+
+- **W454 (2026-12-29)**:
+  - `src/jsc/bindings/FormatStackTraceForJS.cpp:786-791`: `jsFunctionDefaultErrorPrepareStackTrace` 改为接受任意 `JSObject` 并对齐 `TypeError` 消息 `"Error.prepareStackTrace requires the first argument be an object"` → **`capture-stack-trace.test.js` `73/40 → 100/13`（`+27 PASS`！）**。
+  - `src/jsc/event_loop.cp:736-749` + `src/js/internal-for-testing.ts:306`: 补齐 `getEventLoopStats()` 的 `iteration`、`loopActive`、`eventLoopAlive` → **`setTimeout.test.js` `51/4 → 52/3`（`+1 PASS`）**，解锁仓内 16+ 处测试/夹具；`dns-lookup-keepalive.test.ts` 保持 `10/14`（暴露出真实 `loopActive` 仍为 `true` 泄漏）。
+  - 另已完成 24 个间接依赖 `bun:internal-for-testing` 套件批测（`task-12615`，`systemctl stop` 清理 cgroup）。

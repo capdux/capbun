@@ -303,7 +303,7 @@ export const sweepSocketTimers: (count: number) => void = $newZigFunction(
 export const xxHash3ForTesting: (input: ArrayBufferView | ArrayBuffer, seed?: number | bigint) => bigint =
   $newZigFunction("runtime/api/HashObject.zig", "jsXxHash3ForTesting", 2);
 
-export const getEventLoopStats: () => { activeTasks: number; concurrentRef: number; numPolls: number } =
+export const getEventLoopStats: () => { activeTasks: number; loopActive: boolean; eventLoopAlive: boolean; concurrentRef: number; numPolls: number; iteration: number } =
   $newZigFunction("event_loop.zig", "getActiveTasks", 0);
 
 export const hostedGitInfo = {
