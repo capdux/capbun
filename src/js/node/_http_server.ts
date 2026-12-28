@@ -1969,9 +1969,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
 
       this.push(null);
       this.read(0);
-      if (this.writableFinished && !this.destroyed) {
+      if (this.writableFinished && !this.destroyed && !this._httpMessage?.[kPendingEndFinish] && !(this._httpMessage?.[kHandle]?.bufferedAmount > 0)) {
         process.nextTick(() => {
-          if (this.writableFinished && !this.destroyed && this[kHandle] && !this[kHandle].closed) {
+          if (this.writableFinished && !this.destroyed && !this._httpMessage?.[kPendingEndFinish] && !(this._httpMessage?.[kHandle]?.bufferedAmount > 0) && this[kHandle] && !this[kHandle].closed) {
             this.destroy();
           }
         });
@@ -3709,7 +3709,7 @@ function callWriteHeadIfObservable(self, headerState) {
 }
 
 function emitDrainNT(self) {
-  if (!self.destroyed && !self.finished && self[kNeedDrain]) {
+  if (!self.destroyed && !self.finished && self[kNeedDrain] && !(self[kHandle]?.bufferedAmount > 0)) {
     self[kNeedDrain] = false;
     self.emit("drain");
   }

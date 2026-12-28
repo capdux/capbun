@@ -3481,3 +3481,4 @@
 - **Wave 328 (2026-12-28)**: `fetch.cp` `dataURLResponse` 补设 `blob.content_type_was_set = true;` 阻止 `Body.cp:2167` 用 `MimeType.init` 覆盖 `charset=us-ascii` 与 `application/json`（`fetch data urls` 7/0）。
 - **Wave 329 (2026-12-28)**: `src/test_runner/pretty_format.cp` 修复 `.Private` 中 `Response`/`BuildArtifact` 漏写 `return;` 导致双打印的问题，并在 JSX 标签识别中补充 `react.transitional.element`。
 - **Wave 330–331 (2026-12-28)**: (1) `P.cp:6945` `preserve_strict_mode` 校验 `stmts[0]` 为 `"use strict"` directive；(2) `js_printer.cp:5122` `.s_expr` 对 `"use strict"` 字面量（含模板字符串）外包括号（`preserve-use-strict-cjs` `2/0 PASS`）；(3) `text_diff.cp:385` Myers 贪心前/后向割点交叉时保留进度更大者而非丢弃 `r`（`diffexample` `3464ms FAIL → 36.14ms PASS`，提速 96x）。
+- **Wave 332 (2026-12-28)**: `_http_server.ts` 的 `ServerSocket.#onData` 在 `kPendingEndFinish` 或 `bufferedAmount > 0` 时延后销毁，且 `emitDrainNT` 在 `bufferedAmount > 0` 时不提前触发 `'drain'`（`node-http-server-socket-end-drain` 81/15 脱离 `TIMEOUT`）。
