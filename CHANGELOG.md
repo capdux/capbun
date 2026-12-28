@@ -4619,3 +4619,6 @@
 - `src/jsc/bindings/bindings.cpp`: `JSGlobalObject__tryTakeException` 修复为返回 `exception->value()`。
 - `src/test_runner/jest.{cp,zig}`: 未解析 `$var` 补 `continue;`，`$a.b.c` 改为逐段判空、数字下标走 `getIndex`、非对象支持 string `.length`、非 ASCII 段走 `getIfPropertyExistsFromPath`（**`jest-each.test.ts` `35/0 FULL PASS`**）。
 - `test/stats.db`: `PASS 2,276`、`FAIL 108`、`TIMEOUT 295`、`CRASH 4`。
+
+### Wave 266
+- `src/runtime/server/HTMLBundle.{cp,zig}`: `.building` 挂起请求调用 `resp.timeout(0)`。

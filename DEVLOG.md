@@ -3409,3 +3409,6 @@
 ### Wave 264–265 技术要点
 - **`JSGlobalObject__tryTakeException` 全仓级缺陷**：`bindings.cpp:6703` 直接返回 `JSValue::encode(exception)`（`JSC::Exception*`），导致 `jest-each` `%j` 对异常调用 `toSliceOrNull` 时触发 `JSCell::toStringSlowCase` 断言（`isSymbol() || isHeapBigInt()`）。改为 `exception->value()` 后全仓受益。
 - **`jest.cp` `$variable` 路径解析**：`getIfPropertyExists` 按 ASCII 解码且断言 `!isObject`/`!parseIndex`，逐段判空并分别处理数字下标、string `.length` 与 UTF-8 单段路径后，`jest-each.test.ts` 35/0 全绿。
+
+### Wave 266 技术要点
+- `HTMLBundle.cp:288`：`.building` 阶段挂起等待 HTML 构建的请求必须禁用 socket 空闲超时（`resp.timeout(0)`），否则会触发 `idleTimeout` 被提前关闭。

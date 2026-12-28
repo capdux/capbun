@@ -285,6 +285,7 @@ pub struct Route {
                     bun.handleOom(_.pending_responses.append(pending));
 
                     _.ref();
+                    resp.timeout(0);
                     resp.onAborted(*RoutePendingResponse, RoutePendingResponse.onAborted, pending);
                     req.setYield(false);
                     break;

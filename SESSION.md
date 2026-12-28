@@ -3529,3 +3529,6 @@
   - 未解析 `$var` 回退路径补 `continue;`（避免吞掉紧邻分隔符）；
   - `$a.b.c` 改为逐段判空查属性，数字下标走 `cur.getIndex`（避免 `ObjectBindings.cpp:22` `!parseIndex` 断言），非对象支持 string `.length`，单段非 ASCII 键走 `getIfPropertyExistsFromPath(globalThis, bun.String.init(seg).toJS(globalThis)?)?`。
 - **`test/js/bun/test/jest-each.test.ts` → `35 pass, 0 fail (45 expect() calls, 5.03s)` FULL PASS（`PASS 2,275 → 2,276`，`FAIL 109 → 108`）**。
+
+### Wave 266（2026-12-28）：`HTMLBundle.cp` `.building` 挂起请求禁用空闲超时
+- `src/runtime/server/HTMLBundle.{cp,zig}`：`.building` 阶段挂起请求时调用 `resp.timeout(0);`（4 门禁 `OK`, `ratio: 1.174`）；`bun-serve-html-build-holds-server.test.ts` 中 4 项生命周期/超时用例均 **PASS**（剩余 4 项为连接已关闭时的 HTML 构建收尾超时）。
