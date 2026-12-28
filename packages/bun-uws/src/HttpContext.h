@@ -708,7 +708,8 @@ private:
             }
         }
         httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_RECEIVED_FIN;
-        if (httpResponseData->hasIncompleteMessage() && !httpResponseData->isDrainingBeforeClose() && !httpResponseData->isUpgradeRequest) {
+        if ((httpResponseData->hasIncompleteHeaders() || (httpResponseData->hasIncompleteMessage() && !httpResponseData->isUpgradeRequest))
+            && !httpResponseData->isDrainingBeforeClose()) {
             httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_EOF_PARSE_ERROR;
         }
         uint32_t state = httpResponseData->state;

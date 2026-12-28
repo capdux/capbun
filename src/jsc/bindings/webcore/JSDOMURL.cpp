@@ -168,7 +168,8 @@ template<> EncodedJSValue JSC_HOST_CALL_ATTRIBUTES JSDOMURLDOMConstructor::const
     RETURN_IF_EXCEPTION(throwScope, {});
     auto object = argument1.value().isUndefined() ? DOMURL::create(WTF::move(url)) : DOMURL::create(WTF::move(url), WTF::move(base));
     if (object.hasException()) [[unlikely]] {
-        auto err = Bun::createError(lexicalGlobalObject, Bun::ErrorCode::ERR_INVALID_URL, "Invalid URL"_s);
+        auto err = JSC::createTypeError(lexicalGlobalObject, "Invalid URL"_s);
+        err->putDirect(vm, Identifier::fromString(vm, "code"_s), jsString(vm, String("ERR_INVALID_URL"_s)));
         err->putDirect(vm, vm.propertyNames->input, argument0.value());
         if (!argument1.value().isUndefined())
             err->putDirect(vm, Identifier::fromString(vm, "base"_s), argument1.value());

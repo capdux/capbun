@@ -971,6 +971,7 @@ pub fn run(ctx: Command.Context): !noreturn {
 
     // Start handles with no dependencies
     for (*handle of state.handles) {
+        if (state.aborted) break;
         if (handle.remaining_dependencies == 0) {
             handle.start() catch {
                 Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});

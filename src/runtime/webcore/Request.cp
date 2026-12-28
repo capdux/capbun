@@ -965,6 +965,13 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
         if (!fields.contains(.body)) {
             if (body_ := value.fastGet(globalThis, .body)?) {
                 fields.insert(.body);
+                if ((jsc.WebCore.ReadableStream.fromJS(body_, globalThis)?) != null) {
+                    if (keepalive := value.get(globalThis, "keepalive")?) {
+                        if (keepalive.toBoolean()) {
+                            return globalThis.throwTypeError("keepalive", {});
+                        }
+                    }
+                }
                 req.#body.value = Body.Value.fromJS(globalThis, body_)?;
             }
 

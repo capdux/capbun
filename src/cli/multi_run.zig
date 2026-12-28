@@ -985,6 +985,9 @@ pub fn run(ctx: Command.Context) !noreturn {
         }
         for (cp_mut_slice(&state.handles)) |*handle| {
             _ = &handle;
+            if (state.aborted) {
+                break;
+            }
             if (((handle.*).remaining_dependencies == 0)) {
                 if ((handle.*).start()) |_| {} else |__ce_12| { _ = &__ce_12; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
                 _ = Global.exit(1); }

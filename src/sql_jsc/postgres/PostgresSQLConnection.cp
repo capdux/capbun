@@ -1480,7 +1480,7 @@ pub enum ChannelBinding: u8 {
                 uws.SocketTCP.connectGroup(group, .postgres, null, hostname.slice(), port, ptr, false);
 
             const tcp_sock = result catch e => {
-                ptr.deinit();
+                ptr.deref();
                 return globalObject.throwError(e, "failed to connect to postgresql");
             };
             ptr.socket = { SocketTCP: tcp_sock };

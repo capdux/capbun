@@ -1157,14 +1157,22 @@ class ChildProcess extends EventEmitter {
 
       if (stdout === undefined) {
         this.#stdout = this.#getBunSpawnIo(1, this.#encoding, true);
-      } else if (stdout && this.#stdioOptions[1] === "pipe" && !stdout?.destroyed) {
-        stdout.resume?.();
+      } else if (stdout && !stdout.destroyed) {
+        if (err) {
+          stdout.destroy?.();
+        } else if (this.#stdioOptions[1] === "pipe") {
+          stdout.resume?.();
+        }
       }
 
       if (stderr === undefined) {
         this.#stderr = this.#getBunSpawnIo(2, this.#encoding, true);
-      } else if (stderr && this.#stdioOptions[2] === "pipe" && !stderr?.destroyed) {
-        stderr.resume?.();
+      } else if (stderr && !stderr.destroyed) {
+        if (err) {
+          stderr.destroy?.();
+        } else if (this.#stdioOptions[2] === "pipe") {
+          stderr.resume?.();
+        }
       }
     }
 

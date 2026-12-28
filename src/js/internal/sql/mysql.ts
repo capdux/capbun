@@ -276,13 +276,15 @@ class PooledMySQLConnection {
 
     try {
       const normalizedSslMode = sslMode === undefined ? 0 : sslMode;
-      if (
-        typeof normalizedSslMode !== "number" ||
-        !Number.isInteger(normalizedSslMode) ||
-        normalizedSslMode < 0 ||
-        normalizedSslMode > 4
-      ) {
-        throw $ERR_INVALID_ARG_TYPE("sslMode", "0 | 1 | 2 | 3 | 4", sslMode);
+      if (typeof normalizedSslMode !== "number") {
+        throw $ERR_INVALID_ARG_TYPE("sslMode", "number", sslMode);
+      }
+      if (!Number.isInteger(normalizedSslMode) || normalizedSslMode < 0 || normalizedSslMode > 4) {
+        throw $ERR_OUT_OF_RANGE(
+          "sslMode",
+          Number.isInteger(normalizedSslMode) ? ">= 0 and <= 4" : "an integer",
+          normalizedSslMode,
+        );
       }
 
       const toTimeoutMs = (value: unknown, fallback: number): number => {

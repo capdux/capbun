@@ -455,7 +455,10 @@ function parseServerUrl(
         );
       }
       // The error of `new URL()` in all but `input`. The intrinsic for this code has `code` on a prototype of its own.
-      throw $ERR_INVALID_URL(input);
+      const error = new TypeError("Invalid URL");
+      $putByValDirect(error, "code", "ERR_INVALID_URL");
+      $putByValDirect(error, "input", input);
+      throw error;
     }
   }
 

@@ -243,7 +243,7 @@ static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_
             upgraded_socket = raw_response.TCP.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
         }
         if (upgraded_socket == null) {
-            client.raw_response = raw_response;
+            client.flags.socket_closed = true;
             client.flags.upgraded = false;
             ws.cancelUpgrade();
             return false;

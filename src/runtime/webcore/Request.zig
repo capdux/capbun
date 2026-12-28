@@ -946,6 +946,14 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
                 if (try value.fastGet(globalThis, .body)) |body_| {
                     _ = &body_;
                     _ = fields.insert(.body);
+                    if ((try jsc.WebCore.ReadableStream.fromJS(body_, globalThis) != null)) {
+                        if (try value.get(globalThis, "keepalive")) |keepalive| {
+                            _ = &keepalive;
+                            if (keepalive.toBoolean()) {
+                                return globalThis.throwTypeError("keepalive", .{});
+                            }
+                        }
+                    }
                     (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try Body.Value.fromJS(globalThis, body_);
                 }
                 if (globalThis.hasException()) {
