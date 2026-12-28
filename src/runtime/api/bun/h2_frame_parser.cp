@@ -1084,6 +1084,7 @@ struct Stream {
                             h2_log("padding: {d} size: {d} max_size: {d} payload_size: {d}", .{ padding, able_to_send.len, max_size, payload_size });
                             _.remoteUsedWindowSize += payload_size;
                             client.remoteUsedWindowSize += payload_size;
+                            client.noteEngineSendConsumed(_.id, payload_size);
 
                             let flags: u8 = if (padding != 0) @intFromEnum(DataFrameFlags.PADDED) else 0; // we ignore end_stream for now because we know we have more data to send
                             let dataHeader: FrameHeader = {
@@ -1112,6 +1113,7 @@ struct Stream {
                             h2_log("padding: {d} size: {d} max_size: {d} payload_size: {d}", .{ padding, frame_slice.len, max_size, payload_size });
                             _.remoteUsedWindowSize += payload_size;
                             client.remoteUsedWindowSize += payload_size;
+                            client.noteEngineSendConsumed(_.id, payload_size);
                             let flags: u8 = if (frame.end_stream && !_.waitForTrailers) @intFromEnum(DataFrameFlags.END_STREAM) else 0;
                             if (padding != 0) flags |= @intFromEnum(DataFrameFlags.PADDED);
                             let dataHeader: FrameHeader = {

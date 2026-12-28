@@ -4523,3 +4523,7 @@
 - `packages/bun-uws/src/Http3Context.h`, `packages/bun-uws/src/Http3App.h`: 修复 HTTP/3 路由方法名大小写不一致（`req.getCaseSensitiveMethod()` + 大写 `"GET"`..`"TRACE"`；**`fetch.tls.wildcard.test.ts` PASS 247/0**）。
 - `packages/bun-uws/src/HttpContext.h`: `onEnd()` 补齐 HTTP/1.0 `closeDelimited` TCP RST 关闭。
 - `test/stats.db`: **`PASS` `2,268` → `2,269`**、`FAIL` `114` → `113`。
+
+### Wave 234
+- `src/runtime/api/bun/h2_frame_parser.{cp,zig}`: `Stream.flushQueue` 补齐 `client.noteEngineSendConsumed(_.id, payload_size)`（**`grpc-js/test-tonic.test.ts` PASS 1/0**）。
+- `test/stats.db`: **`PASS` `2,269` → `2,270`**、`FAIL` `113` → `112`。

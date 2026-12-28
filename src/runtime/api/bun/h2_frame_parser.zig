@@ -903,6 +903,7 @@ pub fn flushQueue(self: *Stream, client: *H2FrameParser, written: *usize) FlushS
                             _ = h2_log("padding: {d} size: {d} max_size: {d} payload_size: {d}", .{ padding, able_to_send.len, max_size, payload_size });
                             self.remoteUsedWindowSize = (self.remoteUsedWindowSize + payload_size);
                             client.remoteUsedWindowSize = (client.remoteUsedWindowSize + payload_size);
+                            _ = client.noteEngineSendConsumed(self.id, payload_size);
                             var flags: u8 = (if ((padding != 0)) @intFromEnum(DataFrameFlags.PADDED) else 0);
                             _ = &flags;
                             var dataHeader: FrameHeader = .{ .@"type" = @intFromEnum(FrameType.HTTP_FRAME_DATA), .flags = flags, .streamIdentifier = @intCast(self.id), .length = @intCast(payload_size) };
@@ -926,6 +927,7 @@ pub fn flushQueue(self: *Stream, client: *H2FrameParser, written: *usize) FlushS
                             _ = h2_log("padding: {d} size: {d} max_size: {d} payload_size: {d}", .{ padding, frame_slice.len, max_size, payload_size });
                             self.remoteUsedWindowSize = (self.remoteUsedWindowSize + payload_size);
                             client.remoteUsedWindowSize = (client.remoteUsedWindowSize + payload_size);
+                            _ = client.noteEngineSendConsumed(self.id, payload_size);
                             var flags: u8 = (if ((frame.end_stream and (!self.waitForTrailers))) @intFromEnum(DataFrameFlags.END_STREAM) else 0);
                             _ = &flags;
                             if ((padding != 0)) {

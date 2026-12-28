@@ -3381,3 +3381,10 @@
   - **`test/js/web/fetch/fetch.tls.wildcard.test.ts`**: `FAIL 246/1` → **`PASS 247/0`**（9.98s）。
   - 同时 `serve-http3.test.ts` 与 `fetch-http3-client.test.ts` 多条 HTTP/3 核心用例转绿。
 - `test/stats.db` 汇总：**`PASS 2,269`**、`FAIL 113`、`TIMEOUT 296`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 234（2026-12-28）：修复 H2 `Stream.flushQueue` 漏调 `noteEngineSendConsumed` → **`grpc-js/test-tonic.test.ts` PASS 1/0**（`PASS` `2,269` → **`2,270`**！）
+- 编译 `task-3429`（`1.5.0-debug`, `rc=0`, 1m24s），验收 `task-3442`：
+  - `src/runtime/api/bun/h2_frame_parser.{cp,zig}`: `Stream.flushQueue` 两处补齐 `client.noteEngineSendConsumed(_.id, payload_size)`（`cpc_brief.py` PASS，4 门禁全绿，`ratio=1.195`）。
+  - **`test/js/third_party/grpc-js/test-tonic.test.ts`**: `FAIL 0/1` → **`PASS 1/0`**（`flow control should work in both directions`, 45.80s）。
+  - `src/js/builtins/CommonJS.ts`: `?? out` 导致 `require-esm-while-loading` `20/1 → 19/2`，已立即回退。
+- `test/stats.db` 汇总：**`PASS 2,270`**、`FAIL 112`、`TIMEOUT 296`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。
