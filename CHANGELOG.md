@@ -4793,3 +4793,4 @@
 - **W445**: `src/test_runner/jest.{cp,zig}`
 - **W446**: `src/bake/hmr-module.ts`
 - **W447**: `src/jsc/VirtualMachine.{cp,zig}`, `test/stats.db`, `test/stats.md`
+- **W448**: `src/jsc/bindings/InspectorLifecycleAgent.cpp`, `src/jsc/bindings/BunDebugger.cpp`, `src/js/internal/debugger.ts`

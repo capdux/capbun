@@ -3560,3 +3560,4 @@
 - **W445**: `src/test_runner/jest.cp:391-397` 在 `onUnhandledRejection` 中对 `sequence.entryMode() == .failing` 直接调用 `buntest.onUncaughtException(..., .start)` 并返回，`bun_test.test.ts` 快照 diff `-90/+10 → -26/+3`。
 - **W446**: `src/bake/hmr-module.ts:9-27,955-975` 补齐 `bun:wrap` 缺失的 `__publicField`/`__private*` 装饰器辅助函数（`DEV:dev-and-prod-11` 转绿）。
 - **W447**: `VirtualMachine.cp:3481,3528,3540,4125,4171` 透传 `jsc_exception: (*Exception)?` 至 `remapZigException`；`dev-and-prod.test.ts` 实测 **`13/0 FULL PASS`**（5.98s）并同步 `stats.db`/`stats.md`。
+- **W448**: (1) `InspectorLifecycleAgent.cpp:184` 使用 `dynamicDowncast<JSC::JSArray>` 防非数组 `process.argv`；(2) `BunDebugger.cpp:205` 仅在 `hasEverConnected` 时 `-1` unref；(3) `debugger.ts:262,480` 补 `allowHalfOpen: true` + `end` handler（`inspect.test.ts` `31/3 → 33/1`）。

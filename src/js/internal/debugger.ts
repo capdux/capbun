@@ -261,6 +261,7 @@ class Debugger {
     let backend;
     return Bun.connect<{ framer: SocketFramer; backend: Backend }>({
       ...networkOptions,
+      allowHalfOpen: true,
       socket: {
         open: socket => {
           let framer: SocketFramer;
@@ -288,6 +289,9 @@ class Debugger {
           socket.data.framer.onData(socket, bytes);
         },
         drain: _socket => {},
+        end: socket => {
+          socket.end();
+        },
         close: socket => {
           if (socket.data) {
             const { backend, framer } = socket.data;
@@ -477,6 +481,7 @@ async function connectToUnixServer(
 
   const socket = await Bun.connect<{ framer: SocketFramer; backend: Backend }>({
     ...connectionOptions,
+    allowHalfOpen: true,
     socket: {
       open: socket => {
         const framer = new SocketFramer((message: string | string[]) => {
@@ -516,6 +521,10 @@ async function connectToUnixServer(
       // Ensure we always drain the socket.
       // This is necessary due to socket.$write usage.
       drain: _socket => {},
+
+      end: socket => {
+        socket.end();
+      },
 
       close: socket => {
         if (socket.data) {
