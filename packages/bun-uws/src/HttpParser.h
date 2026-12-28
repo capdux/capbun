@@ -1274,7 +1274,8 @@ namespace uWS
                     return HttpParserResult::success(consumedTotal, user);
                 }
             }
-            auto result = getHeaders(data, data + length, req->headers, reserved, req->ancientHttp, isConnectRequest, useStrictMethodValidation, maxHeaderSize, maxHeadersCount, lenientHeaders);
+            bool isConnect = isConnectRequest;
+            auto result = getHeaders(data, data + length, req->headers, reserved, req->ancientHttp, isConnect, useStrictMethodValidation, maxHeaderSize, maxHeadersCount, lenientHeaders);
             if(result.isError()) {
                 return result;
             }
@@ -1282,6 +1283,9 @@ namespace uWS
             /* Short read */
             if(!consumed) {
                 return HttpParserResult::success(consumedTotal, user);
+            }
+            if (isConnect) {
+                isConnectRequest = true;
             }
             data += consumed;
             length -= consumed;

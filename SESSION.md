@@ -3394,3 +3394,8 @@
   - `packages/bun-uws/src/HttpContext.h:328`: 对 `!socketData && isConnectRequest` 置位 `HTTP_CONNECTION_CLOSE`；`bun-server.test.ts` `closes the connection after the response to a CONNECT request` **`0/4` → `3/1`**（仅剩 `head split across reads`）。
   - `src/runtime/server/server.{cp,zig}`: `deinitIfWeCan()` 在 `pending_requests == 0 && h3_closing` 时关闭 `h3_listener`；`serve-http3.test.ts` `frees the port` 已不再报 `Failed to listen on UDP port`（`idle` 用例 PASS，其余两条因 `first` 响应在途被关转为 `second,second` vs `first,second`）。
 - 14:02 3 小时效率复盘已合并精炼写入 `GEMINI.md` 第 22 条。
+
+### Wave 236（2026-12-28）：`HttpParser.h` `CONNECT` 分片请求头修复（`CONNECT` **`3/1` → `4/0 FULL PASS`**！）
+- 编译 `task-3492`（`1.5.0-debug`, `rc=0`, 1m7s）：
+  - `packages/bun-uws/src/HttpParser.h:1277`: `getHeaders` 仅在 `consumed != 0` 后写回 `isConnectRequest`，消除 short read 后跳过 `fallback` 缓冲的 Bug。
+  - `bun-server.test.ts` `closes the connection after the response to a CONNECT request`: **`4 pass, 0 fail`**（8 expect calls, 5.04s）。
