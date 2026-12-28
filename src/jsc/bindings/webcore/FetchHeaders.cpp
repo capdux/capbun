@@ -144,11 +144,13 @@ static ExceptionOr<void> appendToHeaderMap(const HTTPHeaderMap::HTTPHeaderMapCon
 }
 
 // https://fetch.spec.whatwg.org/#concept-headers-fill
-static ExceptionOr<void> fillHeaderMap(HTTPHeaderMap& headers, const FetchHeaders::Init& headersInit, FetchHeaders::Guard guard)
+static ExceptionOr<void> fillHeaderMap(HTTPHeaderMap& headers, const FetchHeaders::Init& headersInit, FetchHeaders::Guard guard, bool (*shouldStop)(void*) = nullptr, void* shouldStopContext = nullptr)
 {
     if (std::holds_alternative<Vector<Vector<String>>>(headersInit)) {
         auto& sequence = std::get<Vector<Vector<String>>>(headersInit);
         for (auto& header : sequence) {
+            if (shouldStop && shouldStop(shouldStopContext)) [[unlikely]]
+                return Exception { AbortError };
             if (header.size() != 2)
                 return Exception { TypeError, "Header sub-sequence must contain exactly two items"_s };
             auto result = appendToHeaderMap(header[0], header[1], headers, guard);
@@ -158,6 +160,8 @@ static ExceptionOr<void> fillHeaderMap(HTTPHeaderMap& headers, const FetchHeader
     } else {
         auto& record = std::get<Vector<KeyValuePair<String, String>>>(headersInit);
         for (auto& header : record) {
+            if (shouldStop && shouldStop(shouldStopContext)) [[unlikely]]
+                return Exception { AbortError };
             auto result = appendToHeaderMap(header.key, header.value, headers, guard);
             if (result.hasException())
                 return result.releaseException();
@@ -167,12 +171,12 @@ static ExceptionOr<void> fillHeaderMap(HTTPHeaderMap& headers, const FetchHeader
     return {};
 }
 
-ExceptionOr<Ref<FetchHeaders>> FetchHeaders::create(std::optional<Init>&& headersInit)
+ExceptionOr<Ref<FetchHeaders>> FetchHeaders::create(std::optional<Init>&& headersInit, bool (*shouldStop)(void*), void* shouldStopContext)
 {
     HTTPHeaderMap headers;
 
     if (headersInit) {
-        auto result = fillHeaderMap(headers, *headersInit, Guard::None);
+        auto result = fillHeaderMap(headers, *headersInit, Guard::None, shouldStop, shouldStopContext);
         if (result.hasException())
             return result.releaseException();
     }

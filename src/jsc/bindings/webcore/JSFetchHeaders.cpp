@@ -241,7 +241,13 @@ template<> JSC::EncodedJSValue JSC_HOST_CALL_ATTRIBUTES JSFetchHeadersDOMConstru
     RETURN_IF_EXCEPTION(throwScope, {});
     JSC::Structure* subclassStructure = getSubclassStructureIfNeeded<FetchHeaders>(lexicalGlobalObject, callFrame);
     RETURN_IF_EXCEPTION(throwScope, {});
-    auto object = FetchHeaders::create(WTF::move(init));
+    auto shouldStop = [](void* context) -> bool {
+        auto& vm = *static_cast<JSC::VM*>(context);
+        return vm.hasTerminationRequest() || vm.hasPendingTerminationException() || vm.traps().needHandling(JSC::VMTraps::NeedTermination);
+    };
+    auto object = FetchHeaders::create(WTF::move(init), shouldStop, &vm);
+    if (shouldStop(&vm)) [[unlikely]]
+        return {};
     if constexpr (IsExceptionOr<decltype(object)>)
         RETURN_IF_EXCEPTION(throwScope, {});
     static_assert(TypeOrExceptionOrUnderlyingType<decltype(object)>::isRef);

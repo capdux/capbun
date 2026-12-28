@@ -53,7 +53,7 @@ public:
     };
 
     using Init = std::variant<Vector<Vector<String>>, Vector<KeyValuePair<String, String>>>;
-    static ExceptionOr<Ref<FetchHeaders>> create(std::optional<Init>&&);
+    static ExceptionOr<Ref<FetchHeaders>> create(std::optional<Init>&&, bool (*shouldStop)(void*) = nullptr, void* shouldStopContext = nullptr);
 
     static Ref<FetchHeaders> create(Guard guard = Guard::None, HTTPHeaderMap&& headers = {}) { return adoptRef(*new FetchHeaders { guard, WTF::move(headers) }); }
     static Ref<FetchHeaders> create(const FetchHeaders& headers) { return adoptRef(*new FetchHeaders { headers }); }

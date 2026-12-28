@@ -3455,3 +3455,8 @@
 - 编译 `task-3852`（`1.5.0-debug`, `rc=0`, 1m18s），验收 `task-3856`：
   - `src/js/internal/quic/quic.ts`: `processSessionOptions()` 一次性拷贝 `transportParams`，消除 Proxy 属性二次读取；**`quic-endpoint.test.ts` `connect()/listen() reads each transport parameter once` `2 pass, 0 fail`**（5.77s）。
   - `src/runtime/node/quic/stream.{cp,zig}`: `drainOutbound` 对 `h.eos && outbound_data.len > 0` 等待 body 排空后再发 trailers。
+
+### Wave 249（2026-12-28）：`headers.test.ts` `worker.terminate() ends the constructor` **20s TIMEOUT → `983ms` PASS**（全量 **`159/9`**！）
+- 编译 `task-3879`（`1.5.0-debug`, `rc=0`, 1m9s）：
+  - `src/jsc/bindings/webcore/{FetchHeaders.h,FetchHeaders.cpp,JSFetchHeaders.cpp}`: `FetchHeaders::create` / `fillHeaderMap` 新增 `shouldStop` 回调检查 `VM` 终止请求。
+  - `headers.test.ts` `worker.terminate() ends the constructor`: **20s TIMEOUT → `PASS`**（983.16ms；全量 **`159/9`**，剩余 9 条全部为 `decoded_content_encoding`）。

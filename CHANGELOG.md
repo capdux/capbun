@@ -4577,3 +4577,7 @@
 ### Wave 248
 - `src/js/internal/quic/quic.ts`: `processSessionOptions()` 一次性拷贝 `transportParams` 消除 Proxy 二次读取（`quic-endpoint.test.ts` **`2/0 PASS`**）。
 - `src/runtime/node/quic/stream.{cp,zig}`: `drainOutbound` 对 `h.eos && outbound_data.len > 0` 等待 body 排空后再发 trailers。
+
+### Wave 249
+- `src/jsc/bindings/webcore/{FetchHeaders.h,FetchHeaders.cpp,JSFetchHeaders.cpp}`: `fillHeaderMap` 检查 `VM` 终止标志（`headers.test.ts` `worker.terminate()` **TIMEOUT → `983ms` PASS**）。
+- `test/stats.db`: `headers.test.ts` → **`FAIL 159/9`**（较 W226 前净增 **+10 PASS**）。
