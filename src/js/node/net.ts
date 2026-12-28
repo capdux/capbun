@@ -1484,6 +1484,7 @@ function attachTLSEngine(self, connection, options) {
     connection.once("close", self[kOnUpgradedClose]);
   }
   connection.resume();
+  handle._parentWrap = self;
   self._handle = handle;
 }
 
@@ -1529,6 +1530,7 @@ function attachClientTLS(self, connection, tls, upgradeDuplex) {
         self[kDeferredRawClose] = true;
         self.once("close", self[kCloseRawConnection]);
         raw.connecting = false;
+        tlsHandle._parentWrap = self;
         self._handle = tlsHandle;
       } else {
         self._handle = null;
