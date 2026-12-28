@@ -465,6 +465,16 @@ struct us_socket_t *us_socket_from_fd(struct us_socket_group_t *group, unsigned 
     s->ssl_is_server = 0;
     s->ssl_raw_tap = 0;
     s->ssl_received_eof = 0;
+    s->ssl_io_depth = 0;
+    s->ssl_detach_pending = 0;
+    s->ssl_has_spill = 0;
+    s->ssl_shutdown_pending = 0;
+    s->ssl_sni_state = 0;
+    s->ssl_sni_selected = 0;
+    s->ssl_close_pending = 0;
+    s->ssl_deferred_close = 0;
+    s->ssl_defer_handshake_write = 0;
+    s->ssl_handshake_corked = 0;
     s->connect_state = NULL;
 
     /* We always use nodelay */

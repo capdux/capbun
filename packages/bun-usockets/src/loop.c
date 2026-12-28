@@ -543,6 +543,16 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                         s->ssl_is_server = 0;
                         s->ssl_raw_tap = 0;
                         s->ssl_received_eof = 0;
+                        s->ssl_io_depth = 0;
+                        s->ssl_detach_pending = 0;
+                        s->ssl_has_spill = 0;
+                        s->ssl_shutdown_pending = 0;
+                        s->ssl_sni_state = 0;
+                        s->ssl_sni_selected = 0;
+                        s->ssl_close_pending = 0;
+                        s->ssl_deferred_close = 0;
+                        s->ssl_defer_handshake_write = 0;
+                        s->ssl_handshake_corked = 0;
 
                         /* We always use nodelay */
                         bsd_socket_nodelay(client_fd, 1);

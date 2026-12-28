@@ -4716,3 +4716,4 @@
 - **Wave 330–331 (2026-12-28)**: `src/js_parser/ast/P.{cp,zig}`, `src/js_printer/js_printer.{cp,zig}`, `src/test_runner/diff/text_diff.{cp,zig}`.
 - **Wave 332 (2026-12-28)**: `src/js/node/_http_server.ts`, `test/stats.db`.
 - **Wave 333–334 (2026-12-28)**: `src/runtime/api/bun/process.{cp,zig}`, `src/runtime/api/bun/js_bun_spawn_bindings.{cp,zig}`, `src/shell/subproc.{cp,zig}`, `src/resolver/resolver.{cp,zig}`, `packages/bun-usockets/src/internal/internal.h`, `packages/bun-usockets/src/crypto/openssl.c`, `test/stats.db`.
+- **Wave 335 (2026-12-28)**: `packages/bun-usockets/src/crypto/openssl.c`, `packages/bun-usockets/src/loop.c`, `packages/bun-usockets/src/socket.c`.

@@ -1446,6 +1446,8 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   s->ssl_shutdown_pending = 0;
   s->ssl_sni_state = 0;
   s->ssl_sni_selected = 0;
+  s->ssl_close_pending = 0;
+  s->ssl_deferred_close = 0;
   s->ssl_defer_handshake_write = 0;
   s->ssl_handshake_corked = 0;
 }
@@ -1464,6 +1466,8 @@ void us_internal_ssl_detach(struct us_socket_t *s) {
     s->ssl_detach_pending = 0;
     s->ssl_has_spill = 0;
     s->ssl_shutdown_pending = 0;
+    s->ssl_close_pending = 0;
+    s->ssl_deferred_close = 0;
     s->ssl_defer_handshake_write = 0;
     s->ssl_handshake_corked = 0;
   }
