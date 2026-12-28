@@ -4970,6 +4970,8 @@ function processSessionOptions(options, config = kEmptyObject) {
 
   validateInteger(maxDatagramSendAttempts, "options.maxDatagramSendAttempts", 1, 255);
 
+  const normalizedTransportParams = { __proto__: null, ...transportParams };
+
   // Node accepts number | bigint and rejects everything else with ERR_INVALID_ARG_TYPE.
   for (const name of [
     "initialMaxStreamDataBidiLocal",
@@ -4985,7 +4987,7 @@ function processSessionOptions(options, config = kEmptyObject) {
     "activeConnectionIDLimit",
     "maxDatagramFrameSize",
   ]) {
-    const v = transportParams[name];
+    const v = normalizedTransportParams[name];
     if (v === undefined) continue;
     if (
       (typeof v !== "number" && typeof v !== "bigint") ||
@@ -4998,7 +5000,7 @@ function processSessionOptions(options, config = kEmptyObject) {
     }
   }
 
-  const { preferredAddressIpv4, preferredAddressIpv6 } = transportParams;
+  const { preferredAddressIpv4, preferredAddressIpv6 } = normalizedTransportParams;
   if (preferredAddressIpv4 !== undefined) {
     if (!SocketAddress.isSocketAddress(preferredAddressIpv4)) {
       throw new ERR_INVALID_ARG_TYPE(
@@ -5084,7 +5086,7 @@ function processSessionOptions(options, config = kEmptyObject) {
     minVersion,
     preferredAddressPolicy: getPreferredAddressPolicy(preferredAddressPolicy),
     transportParams: {
-      ...transportParams,
+      ...normalizedTransportParams,
       preferredAddressIpv4: preferredAddressIpv4?.[kSocketAddressHandle],
       preferredAddressIpv6: preferredAddressIpv6?.[kSocketAddressHandle],
     },

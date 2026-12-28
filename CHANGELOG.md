@@ -4573,3 +4573,7 @@
 
 ### Wave 247
 - `src/runtime/node/quic/stream.{cp,zig}`: `sendHeaders` 在 `pending_headers` 非空或 `EAGAIN` 时入队，`drainOutbound` 逐项弹出（`quic-stream.test.ts` `second interim response` **TIMEOUT → PASS 1/0**）。
+
+### Wave 248
+- `src/js/internal/quic/quic.ts`: `processSessionOptions()` 一次性拷贝 `transportParams` 消除 Proxy 二次读取（`quic-endpoint.test.ts` **`2/0 PASS`**）。
+- `src/runtime/node/quic/stream.{cp,zig}`: `drainOutbound` 对 `h.eos && outbound_data.len > 0` 等待 body 排空后再发 trailers。

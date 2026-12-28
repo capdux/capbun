@@ -3450,3 +3450,8 @@
   - `src/runtime/node/quic/stream.{cp,zig}`: `sendHeaders` 在 `pending_headers` 非空或 `us_nq_stream_send_headers` 返回 `EAGAIN` 时入队，`drainOutbound` 逐项弹出且不提前 `wantwrite(0)`。
   - `quic-stream.test.ts` `a client gets a second interim response while the server has nothing else to send`: **20s TIMEOUT → `PASS 1/0`**（`427.36ms`）。
   - 注：`3000-byte value` 仍存在 `bytes: 0`（`-1/+440`），待下轮排查 `drainOutbound` 与 `onStreamWrite` 顺序。
+
+### Wave 248（2026-12-28）：`quic-endpoint` `reads each transport parameter once` **`2/0 PASS`**
+- 编译 `task-3852`（`1.5.0-debug`, `rc=0`, 1m18s），验收 `task-3856`：
+  - `src/js/internal/quic/quic.ts`: `processSessionOptions()` 一次性拷贝 `transportParams`，消除 Proxy 属性二次读取；**`quic-endpoint.test.ts` `connect()/listen() reads each transport parameter once` `2 pass, 0 fail`**（5.77s）。
+  - `src/runtime/node/quic/stream.{cp,zig}`: `drainOutbound` 对 `h.eos && outbound_data.len > 0` 等待 body 排空后再发 trailers。

@@ -476,6 +476,7 @@ pub @c struct QuicStream {
         let sent_non_eos_header = false;
         while (_.inner.pending_headers.items.len > 0) {
             const h = _.inner.pending_headers.items[0];
+            if (h.eos && _.inner.outbound_data.items.len > 0) break;
             const rv = ffi.us_nq_stream_send_headers(r, h.bytes.ptr, h.bytes.len, h.count, if (h.eos) 1 else 0);
             if (rv != 0) {
                 if (bun.sys.getErrno(rv) == .AGAIN) {
