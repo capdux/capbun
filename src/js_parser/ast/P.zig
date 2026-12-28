@@ -3506,13 +3506,8 @@ pub fn classCanBeRemovedIfUnused(p: *P, cls: *G.Class) bool {
                     continue;
                 }
                 if ((property.*).flags.contains(.is_computed)) {
-                    var key = ((((property.*).key) orelse { return false; })).unwrapInlined();
-                    _ = &key;
-                    const is_reference = (switch (key.data) {
-.e_identifier, .e_import_identifier, .e_commonjs_export_identifier, .e_dot => true,
-else => false,
-});
-                    if (((!key.isPrimitiveLiteral()) and (!(is_reference and p.exprCanBeRemovedIfUnusedWithoutDCECheck((&key)))))) {
+                    const key = ((((property.*).key) orelse { return false; })).unwrapInlined();
+                    if ((!key.isPrimitiveLiteral())) {
                         return false;
                     }
                 }
@@ -4487,6 +4482,17 @@ else => {
 },
 }
             return Expr{ .data = (if (@typeInfo(@TypeOf(define_data)) == .@"enum") @intFromEnum(define_data) else define_data.value), .loc = loc };
+    }
+
+pub fn isDotDefineMatchTop(p: *P, expr: Expr, parts: []const []const u8) bool {
+            if (((expr.data == .e_dot) and (parts.len > 1))) {
+                const ex = expr.data.e_dot;
+                if ((ex.optional_chain == .start)) {
+                    const last = (parts.len - 1);
+                    return (strings.eql(parts[@as(usize, @intCast(last))], (if (@typeInfo(@TypeOf(ex)) == .@"enum" or @typeInfo(@TypeOf(ex)) == .@"union") @tagName(ex) else if (@typeInfo(@TypeOf(ex)) == .pointer and @typeInfo(@TypeOf(ex)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ex)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ex)).pointer.child) == .@"union")) @tagName(ex.*) else ex.name)) and p.isDotDefineMatch(ex.target, parts[0..last]));
+                }
+            }
+            return p.isDotDefineMatch(expr, parts);
     }
 
 pub fn isDotDefineMatch(p: *P, expr: Expr, parts: []const []const u8) bool {

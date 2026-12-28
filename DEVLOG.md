@@ -3397,3 +3397,7 @@
 - **Worker 终止 close-delimited RST**：`WebWorker.shutdown()` 调用 `rare.closeAllSocketGroups()` 会直接发 `CLEAN_SHUTDOWN`（FIN）。复用既有 `servers_for_isolation`（仅纳入 `!_.config.is_node_http` 的 `Bun.serve`）并在 `closeAllSocketGroups()` 前调用 `stopAllServersForIsolation()`，零 ABI 改动即可让 `Bun.serve` 发 RST 而 `node:http` 保持 FIN。
 - **`JSReadableStream.m_decodedContentEncoding`**：挂在 `JSReadableStream` 现有 6 字节尾部填充内（0 字节开销、GC 托管零泄漏），并将 `ReadableStream.prototype.tee` 改为复用 `ReadableStream__tee` 的原生函数，零 `BuiltinNames` 改动完成 `bun-serve-headers.test.ts` 57/0 全绿。
 - **`bundler_minify.test.ts` 栈溢出确认**：第 173–204 行 600 层 `if/else` 压测在默认 8 MB 栈的 Debug+ASAN 构建下触发 SIGSEGV；`ulimit -s 65536` 下 `11/0` 全过。
+
+### Wave 260–261 技术要点
+- **`DONT_CONTEXTIFY` Proxy receiver**：`NodeVMGlobalObject::put` 需将非对象或原始 `NodeVMGlobalObject` 的 `slot.thisValue()` 统一规范化为 `thisObject->globalThis()`，且 `NodeVMScript.cpp` 的 `JSC::evaluate` 需传入 `globalObject->globalThis()`，确保 Proxy `[[Set]]` trap 收到 `JSGlobalProxy`。
+- **回退记录**：`bun -e` 传入 `evalMode = true` 并禁用 `useConcurrentJIT`/`useConcurrentGC` 会影响依赖 `-e` 的 worker 并发池用例，已即时回退。

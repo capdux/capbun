@@ -417,7 +417,7 @@ static JSC::EncodedJSValue runInContext(NodeVMGlobalObject* globalObject, NodeVM
     NakedPtr<JSC::Exception> exception;
     JSValue result {};
     auto run = [&] {
-        result = JSC::evaluate(globalObject, script->source(), globalObject, exception);
+        result = JSC::evaluate(globalObject, script->source(), globalObject->globalThis(), exception);
     };
 
     WatchdogScope watchdogScope(vm, options.timeout);
@@ -474,7 +474,7 @@ JSC_DEFINE_HOST_FUNCTION(scriptRunInThisContext, (JSGlobalObject * globalObject,
     NakedPtr<JSC::Exception> exception;
     JSValue result {};
     auto run = [&] {
-        result = JSC::evaluate(globalObject, script->source(), globalObject, exception);
+        result = JSC::evaluate(globalObject, script->source(), globalObject->globalThis(), exception);
     };
 
     WatchdogScope watchdogScope(vm, options.timeout);

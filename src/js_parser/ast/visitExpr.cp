@@ -896,7 +896,7 @@ fn VisitExprVisitors(
 
             if (parts := p.define.dots.get(e_.name)) {
                 for (*define of parts) {
-                    if (p.isDotDefineMatch(expr, define.parts)) {
+                    if (p.isDotDefineMatchTop(expr, define.parts)) {
                         if (expr_in.assign_target == .none) {
                             // Substitute user-specified defines
                             if (!define.data.valueless()) {

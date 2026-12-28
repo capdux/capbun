@@ -740,7 +740,7 @@ pub fn e_dot(p: *P, expr: Expr, expr_in: ExprIn) Expr {
                 _ = &parts;
                 for (cp_mut_slice(&parts)) |*define| {
                     _ = &define;
-                    if (p.isDotDefineMatch(expr, (define.*).parts)) {
+                    if (p.isDotDefineMatchTop(expr, (define.*).parts)) {
                         if ((expr_in.assign_target == .none)) {
                             if ((!(define.*).data.valueless())) {
                                 return p.valueForDefine(expr.loc, expr_in.assign_target, is_delete_target, (&(define.*).data));

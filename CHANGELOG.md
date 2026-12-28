@@ -4604,3 +4604,8 @@
 - `src/runtime/server/server.{cp,zig}` + `src/jsc/web_worker.{cp,zig}`: 非 `node:http` 的 `Bun.serve` 在 Worker 终止前走 `stopAllServersForIsolation()`，并保护 H3 优雅 drain 期间的 `poll_ref`（**`serve-close-delimited-framing.test.ts` `16/0 FULL PASS`**，**`serve-http3` `frees the port` `3/0 PASS` & `delivers a response in flight` PASS**）。
 - `src/jsc/bindings/webcore/{JSReadableStream.h,JSReadableStream.cpp,ReadableStream.cpp}` + `src/runtime/webcore/{ReadableStream,Blob,Body,Response}.{cp,zig}`: 新增 0 字节开销 `JSReadableStream.m_decodedContentEncoding` 并贯通 `tee()` / `Blob.getStream()` / `Body.getBlobWithThisValue()` / `Response.constructor`（**`bun-serve-headers.test.ts` `57/0 FULL PASS`**，`headers.test.ts` 回归 `168/0`）。
 - `test/stats.db`: `PASS 2,273`、`FAIL 111`、`TIMEOUT 295`、`CRASH 4`。
+
+### Wave 260–261
+- `src/js_parser/ast/P.{cp,zig}` + `src/js_parser/ast/visitExpr.{cp,zig}`: 修复 `classCanBeRemovedIfUnused` 对 computed key 的 `ToPropertyKey` 副作用误删，并支持顶层 `optional_chain == .start` 匹配 `define`（`void class` 与 `UndefinedDefineEndsOptionalChain` 双变体全过）。
+- `src/jsc/bindings/NodeVM.cpp` + `src/jsc/bindings/NodeVMScript.cpp`: 收紧 `NodeVMGlobalObject::put` `slot.thisValue()` 守卫并统一 `JSC::evaluate` `thisValue` 为 `globalObject->globalThis()`（**`vm-proxy-in-global-prototype.test.ts` `15/0 FULL PASS`**）。
+- `test/stats.db`: `PASS 2,274`、`FAIL 110`、`TIMEOUT 295`、`CRASH 4`。

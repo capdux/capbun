@@ -4567,16 +4567,8 @@ pub fn NewParser_(
                 }
 
                 if (property.flags.contains(.is_computed)) {
-                    let key = (property.key ?? return false).unwrapInlined();
-                    const is_reference = switch (key.data) {
-                        .e_identifier,
-                        .e_import_identifier,
-                        .e_commonjs_export_identifier,
-                        .e_dot,
-                        => true,
-                        else => false,
-                    };
-                    if (!key.isPrimitiveLiteral() && !(is_reference && p.exprCanBeRemovedIfUnusedWithoutDCECheck(&key))) {
+                    const key = (property.key ?? return false).unwrapInlined();
+                    if (!key.isPrimitiveLiteral()) {
                         return false;
                     }
                 }
@@ -6191,6 +6183,17 @@ pub fn NewParser_(
                 data: define_data.value,
                 loc: loc,
             };
+        }
+
+        static fn isDotDefineMatchTop(p: *P, expr: Expr, parts: []const string): bool {
+            if (expr.data == .e_dot && parts.len > 1) {
+                const ex = expr.data.e_dot;
+                if (ex.optional_chain == .start) {
+                    const last = parts.len - 1;
+                    return strings.eql(parts[last], ex.name) && p.isDotDefineMatch(ex.target, parts[0..last]);
+                }
+            }
+            return p.isDotDefineMatch(expr, parts);
         }
 
         static fn isDotDefineMatch(p: *P, expr: Expr, parts: []const string): bool {

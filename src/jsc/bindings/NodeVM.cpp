@@ -1030,7 +1030,7 @@ bool NodeVMGlobalObject::put(JSCell* cell, JSGlobalObject* globalObject, Propert
         // When op_put_to_scope walks into a Proxy on the global's prototype chain
         // (e.g. DONT_CONTEXTIFY), slot.thisValue() can be undefined/empty; bind it
         // to the JSGlobalProxy so the Proxy [[Set]] trap receives the global object.
-        if (!slot.thisValue() || slot.thisValue().isUndefined()) {
+        if (!slot.thisValue() || !slot.thisValue().isObject() || slot.thisValue() == thisObject) {
             slot.setThisValue(thisObject->globalThis());
         }
         return Base::put(cell, globalObject, propertyName, value, slot);

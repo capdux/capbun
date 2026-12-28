@@ -3503,3 +3503,10 @@
   - `src/runtime/webcore/Blob.{cp,zig}`（`getStream`）+ `src/runtime/webcore/Body.{cp,zig}`（`getBlobWithThisValue`）：补全 `decoded_content_encoding` 透传。
   - **`test/js/bun/http/bun-serve-headers.test.ts` → `57 pass, 0 fail (12.45s)` FULL PASS（`PASS 2,272 → 2,273`，`FAIL 112 → 111`）**；`headers.test.ts` 回归 `168 pass, 1 skip, 0 fail`。
   - `test/bundler/bundler_minify.test.ts -t "does not nest deeply"` 在 `ulimit -s 65536` 下 **`11 pass, 0 fail (11.89s)`**（确认 `RC=139` 为 Debug+ASAN 大栈帧在 600 层 `if/else` 压测下的栈溢出）。
+
+### Wave 260–261（2026-12-28）：`vm-proxy-in-global-prototype` **`15/0 FULL PASS`**、`bundler_minify` 3 项修复全绿
+- **Wave 260**（`task-4338`, `task-4363`）：
+  - `src/js_parser/ast/P.{cp,zig}`：`classCanBeRemovedIfUnused` 移除 `is_reference` 例外（`void class { [a]() {} }` **PASS `27.79ms`**）；新增 `isDotDefineMatchTop` 并在 `src/js_parser/ast/visitExpr.{cp,zig}` 调用（`minify/UndefinedDefineEndsOptionalChain` 与 `Restructured` **双 PASS `1369/1086ms`**）。
+- **Wave 261**（`task-4367`, `task-4371`）：
+  - `src/jsc/bindings/NodeVM.cpp` + `src/jsc/bindings/NodeVMScript.cpp`：收紧 `NodeVMGlobalObject::put` 对 `slot.thisValue()` 的守卫并统一 `JSC::evaluate` `thisValue` 为 `globalObject->globalThis()` → **`test/js/node/vm/vm-proxy-in-global-prototype.test.ts` `15 pass, 1 skip, 0 fail (5.24s)` FULL PASS（`PASS 2,273 → 2,274`，`FAIL 111 → 110`）**。
+  - `src/bun.js.{cp,zig}` + `src/jsc/bindings/ZigGlobalObject.cpp`：尝试在 `-e` 时禁用并发 JIT/GC 导致 `collections and compiles beside workers` 回归（`15/1 → 14/2`），已立即回退。
