@@ -370,7 +370,9 @@ inline else => |entry| entry.into(.SRGB),
 .predefined => |pre_ptr| (switch (pre_ptr.*) {
 inline else => |*entry| entry.into(.SRGB),
 }),
-else => break :formatted,
+else => {
+return .null;
+},
 });
 
 });
@@ -469,7 +471,9 @@ inline else => |entry| entry.into(.HSL),
 .predefined => |pre_ptr| (switch (pre_ptr.*) {
 inline else => |*entry| entry.into(.HSL),
 }),
-else => break :formatted,
+else => {
+return .null;
+},
 });
 
 });
@@ -490,7 +494,9 @@ inline else => |entry| entry.into(.LAB),
 .predefined => |pre_ptr| (switch (pre_ptr.*) {
 inline else => |*entry| entry.into(.LAB),
 }),
-else => break :formatted,
+else => {
+return .null;
+},
 });
 
 });

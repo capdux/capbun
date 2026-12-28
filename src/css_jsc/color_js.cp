@@ -300,7 +300,7 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
                                     .predefined => |pre_ptr| switch (pre_ptr.*) {
                                         inline else => |*entry| entry.into(.SRGB),
                                     },
-                                    else => break :formatted,
+                                    else => return .null,
                                 }
                             };
                             const rgba = srgba.into(.RGBA);
@@ -395,7 +395,7 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
                                     .predefined => |pre_ptr| switch (pre_ptr.*) {
                                         inline else => |*entry| entry.into(.HSL),
                                     },
-                                    else => break :formatted,
+                                    else => return .null,
                                 }
                             };
                             const hsl = hsl_raw.resolveMissing();
@@ -416,7 +416,7 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
                                     .predefined => |pre_ptr| switch (pre_ptr.*) {
                                         inline else => |*entry| entry.into(.LAB),
                                     },
-                                    else => break :formatted,
+                                    else => return .null,
                                 }
                             };
                             const lab = lab_raw.resolveMissing();
