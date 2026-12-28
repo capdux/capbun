@@ -596,6 +596,12 @@ pub fn canTryH3AltSvc(self: HTTPClient) bool {
         if (self.hasTlsOptionsUnsupportedByH3()) {
             return false;
         }
+        if (self.tls_props) |p| {
+            _ = &p;
+            if (p.get().requires_custom_request_ctx) {
+                return false;
+            }
+        }
         return h3AltSvcEnabled();
 }
 

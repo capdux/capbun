@@ -4535,3 +4535,8 @@
 
 ### Wave 236
 - `packages/bun-uws/src/HttpParser.h`: `getHeaders` 仅在 `consumed != 0` 后写回 `isConnectRequest`（`bun-server.test.ts` CONNECT **`3/1` → `4/0 FULL PASS`**）。
+
+### Wave 237
+- `src/runtime/server/server.{cp,zig}`: `server.fetch()` 相对 URL 拼接时解析 `:0` 为实际绑定端口（`bun-server.test.ts` **`TIMEOUT 40/6` → `FAIL 98/2`**）。
+- `src/http/http.{cp,zig}`: `canTryH3AltSvc()` 排除 `requires_custom_request_ctx`（`fetch-http3-client.test.ts` `keep a request on TCP when Alt-Svc offers HTTP/3` PASS）。
+- `test/stats.db`: `bun-server.test.ts` → `FAIL 98/2`（`TIMEOUT` `296` → `295`）。

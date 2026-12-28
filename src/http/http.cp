@@ -1192,6 +1192,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         if (_.unix_socket_path.length() > 0) return false;
         if (_.state.original_request_body == .sendfile) return false;
         if (_.hasTlsOptionsUnsupportedByH3()) return false;
+        if (p := _.tls_props) {
+            if (p.get().requires_custom_request_ctx) return false;
+        }
         return h3AltSvcEnabled();
     }
 

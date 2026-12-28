@@ -3399,3 +3399,9 @@
 - 编译 `task-3492`（`1.5.0-debug`, `rc=0`, 1m7s）：
   - `packages/bun-uws/src/HttpParser.h:1277`: `getHeaders` 仅在 `consumed != 0` 后写回 `isConnectRequest`，消除 short read 后跳过 `fallback` 缓冲的 Bug。
   - `bun-server.test.ts` `closes the connection after the response to a CONNECT request`: **`4 pass, 0 fail`**（8 expect calls, 5.04s）。
+
+### Wave 237（2026-12-28）：`bun-server.test.ts` `TIMEOUT 40/6` → **`FAIL 98/2`** + H3 Alt-Svc TCP 保持 PASS
+- 编译 `task-3530`（`1.5.0-debug`, `rc=0`, 1m9s），验收 `task-3536`：
+  - `src/runtime/server/server.{cp,zig}`: `server.fetch()` 拼接相对 URL 时将末尾 `:0` 替换为实际绑定的 `listener`/`h3_listener` 端口；`bun-server.test.ts` 全量 **`TIMEOUT 40/6` → `FAIL 95/5` → `FAIL 98/2`**（3 条 `joins a relative URL onto the bound port` 全 PASS）。
+  - `src/http/http.{cp,zig}`: `canTryH3AltSvc()` 排除 `requires_custom_request_ctx`；`fetch-http3-client.test.ts` `keep a request on TCP when Alt-Svc offers HTTP/3` **`PASS 1/0`**。
+- `test/stats.db` 汇总：`PASS 2,270`、`FAIL 113`、`TIMEOUT 295`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。

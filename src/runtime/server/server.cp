@@ -1786,10 +1786,35 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 // `bun.String.cloneUTF8(url.href)` below makes its own copy, so this
                 // buffer must be freed before we leave the block.
                 const owned_url_buf: []const u8 = if (url.hostname.len == 0) (
-                    if (url.search.len > 0 && !strings.endsWith(url.pathname, url.search))
-                        bun.handleOom(std.fmt.allocPrint(_.allocator, "{s}{s}{s}", .{ _.base_url_string_for_joining, url.pathname, url.search }))
-                    else
-                        bun.handleOom(strings.append(_.allocator, _.base_url_string_for_joining, url.pathname))
+                    blk_join: {
+                        const base = _.base_url_string_for_joining;
+                        let bound_port: i32 = 0;
+                        if (strings.endsWithComptime(base, ":0") && _.config.address == .tcp && _.config.address.tcp.port == 0) {
+                            if (l := _.listener) {
+                                const p = l.getLocalPort();
+                                if (p > 0) bound_port = p;
+                            }
+                            if (comptime has_h3) {
+                                if (bound_port == 0) {
+                                    if (h3l := _.h3_listener) {
+                                        const p = h3l.getLocalPort();
+                                        if (p > 0) bound_port = p;
+                                    }
+                                }
+                            }
+                        }
+                        if (bound_port > 0) {
+                            const prefix = base[0 .. base.len - 2];
+                            if (url.search.len > 0 && !strings.endsWith(url.pathname, url.search)) {
+                                break :blk_join bun.handleOom(std.fmt.allocPrint(_.allocator, "{s}:{d}{s}{s}", .{ prefix, bound_port, url.pathname, url.search }));
+                            }
+                            break :blk_join bun.handleOom(std.fmt.allocPrint(_.allocator, "{s}:{d}{s}", .{ prefix, bound_port, url.pathname }));
+                        }
+                        if (url.search.len > 0 && !strings.endsWith(url.pathname, url.search)) {
+                            break :blk_join bun.handleOom(std.fmt.allocPrint(_.allocator, "{s}{s}{s}", .{ base, url.pathname, url.search }));
+                        }
+                        break :blk_join bun.handleOom(strings.append(_.allocator, base, url.pathname));
+                    }
                 ) else
                     bun.handleOom(_.allocator.dupe(u8, temp_url_str));
                 const _guard_owned_url_buf = FreeGuard<@TypeOf(owned_url_buf)>{ alloc: _.allocator, slice: owned_url_buf };
