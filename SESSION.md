@@ -3303,3 +3303,9 @@
   - **`test/js/bun/image/jpeg-golden/jpeg-rules-many.test.ts`**: `17/7` → `19/5` → **`PASS 24/0`（13.3s）**（本会话累计 **+27 FULL PASS**！）
   - `test/js/bun/http/serve-epoll-add-fail.test.ts`: `6/2`（待查 `fetch() epoll_ctl` 与剩余 `getaddrinfo` 断言）。
 - `test/stats.db` 汇总：`PASS 2,266`、`FAIL 115`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 217（2026-12-28）：`serve-epoll-add-fail.test.ts` 全过 **`8/0`**（`PASS` → **2,267**）
+- 编译 `task-2842`（`1.5.0-debug`, `rc=0`, 1m17s），验收 `task-2846`：
+  - **`test/js/bun/http/serve-epoll-add-fail.test.ts`**: `7/1` → `6/2` → **`PASS 8/0`（7.6s）**（本会话累计 **+28 FULL PASS**！）
+  - `test/js/bun/image/jpeg-golden/jpeg-blocks.test.ts`: 仍 `76/33`（需 `jidctred.c`/`jidctint.c` Pass-1 16 位饱和截断）。
+- `test/stats.db` 汇总：`PASS 2,267`、`FAIL 114`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。

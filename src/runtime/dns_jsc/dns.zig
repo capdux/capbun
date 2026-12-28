@@ -415,7 +415,7 @@ pub fn lookup(dns_res: *Resolver, query: GetAddrInfo, globalThis: *jsc.JSGlobalO
             var cache = dns_res.getOrPutIntoPendingCache(key, .pending_host_cache_native);
             _ = &cache;
             if ((cache == .inflight)) {
-                var dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, globalThis.allocator()));
+                var dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, (if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name), globalThis.allocator()));
                 _ = &dns_lookup;
                 _ = cache.inflight.append(dns_lookup);
                 return dns_lookup.promise.value();
@@ -500,7 +500,7 @@ pub fn lookup(dns_res: *Resolver, query_init: GetAddrInfo, globalThis: *jsc.JSGl
             var cache = dns_res.getOrPutIntoPendingCache(key, .pending_host_cache_native);
             _ = &cache;
             if ((cache == .inflight)) {
-                var dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, globalThis.allocator()));
+                var dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, (if (@typeInfo(@TypeOf(query_init)) == .@"enum" or @typeInfo(@TypeOf(query_init)) == .@"union") @tagName(query_init) else if (@typeInfo(@TypeOf(query_init)) == .pointer and @typeInfo(@TypeOf(query_init)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query_init)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query_init)).pointer.child) == .@"union")) @tagName(query_init.*) else query_init.name), globalThis.allocator()));
                 _ = &dns_lookup;
                 _ = cache.inflight.append(dns_lookup);
                 return dns_lookup.promise.value();
@@ -550,7 +550,7 @@ pub fn lookup(dns_res: *Resolver, query: GetAddrInfo, globalThis: *jsc.JSGlobalO
             var cache = dns_res.getOrPutIntoPendingCache(key, .pending_host_cache_native);
             _ = &cache;
             if ((cache == .inflight)) {
-                var dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, globalThis.allocator()));
+                var dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, (if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name), globalThis.allocator()));
                 _ = &dns_lookup;
                 _ = cache.inflight.append(dns_lookup);
                 return dns_lookup.promise.value();
@@ -942,7 +942,7 @@ pub fn init(cache: Resolver.CacheHit, backend: Backend, resolver: ?*Resolver, qu
                 _ = &resolver_;
                 _ = resolver_.ref();
             }
-            request.* = .{ .backend = backend, .resolver_for_caching = resolver, .hash = query.hash(), .head = .{ .resolver = resolver, .globalThis = globalThis, .poll_ref = poll_ref, .promise = jsc.JSPromise.Strong.init(globalThis), .allocated = false } };
+            request.* = .{ .backend = backend, .resolver_for_caching = resolver, .hash = query.hash(), .head = .{ .resolver = resolver, .globalThis = globalThis, .poll_ref = poll_ref, .promise = jsc.JSPromise.Strong.init(globalThis), .hostname = bun.String.cloneUTF8((if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name)), .allocated = false } };
             request.tail = (&request.head);
             if ((cache == .@"new")) {
                 request.resolver_for_caching = resolver;
@@ -1148,15 +1148,21 @@ pub fn deinit(self: *CAresReverse) void {
     const log = Output.scoped(.CAresReverse, .visible);
 };
 
+pub const GaiErrorInfo = struct {
+    code: [:0]const u8,
+    errno: i32,
+};
+
 pub const DNSLookup = struct {
     resolver: ?*Resolver,
     globalThis: *jsc.JSGlobalObject = undefined,
     promise: jsc.JSPromise.Strong,
+    hostname: bun.String = bun.String.empty,
     allocated: bool = false,
     next: ?*DNSLookup = null,
     poll_ref: Async.KeepAlive,
 
-pub fn init(resolver: *Resolver, globalThis: *jsc.JSGlobalObject, allocator: std.mem.Allocator) !*DNSLookup {
+pub fn init(resolver: *Resolver, globalThis: *jsc.JSGlobalObject, hostname: []const u8, allocator: std.mem.Allocator) !*DNSLookup {
             _ = log("init", .{});
             _ = &allocator;
             var obj = bun.new(DNSLookup, undefined);
@@ -1165,7 +1171,7 @@ pub fn init(resolver: *Resolver, globalThis: *jsc.JSGlobalObject, allocator: std
             var poll_ref = Async.KeepAlive.init();
             _ = &poll_ref;
             _ = poll_ref.ref(globalThis.bunVM());
-            obj.* = .{ .resolver = resolver, .globalThis = globalThis, .poll_ref = poll_ref, .promise = jsc.JSPromise.Strong.init(globalThis), .allocated = true };
+            obj.* = .{ .resolver = resolver, .globalThis = globalThis, .poll_ref = poll_ref, .promise = jsc.JSPromise.Strong.init(globalThis), .hostname = bun.String.cloneUTF8(hostname), .allocated = true };
             return obj;
     }
 
@@ -1177,9 +1183,20 @@ pub fn onCompleteNative(self: *DNSLookup, result: GetAddrInfo.Result.Any) void {
 
 pub fn processGetAddrInfoNative(self: *DNSLookup, status: i32, result: ?*std.c.addrinfo) void {
             _ = log("processGetAddrInfoNative: status={d}", .{ status });
-            if (c_ares.Error.initEAI(status)) |err| {
-                _ = &err;
-                _ = err.toDeferred("getaddrinfo", null, (&self.promise)).rejectLater(self.globalThis);
+            if ((status != 0)) {
+                const info = getaddrinfoErrorInfo(status);
+                const host_str = self.hostname;
+                self.hostname = bun.String.empty;
+                const sys_err = jsc.SystemError{ .errno = info.errno, .code = bun.String.static(info.code), .message = bun.handleOom(bun.String.createFormat("getaddrinfo {s} {f}", .{ info.code, host_str })), .syscall = bun.String.static("getaddrinfo"), .hostname = host_str };
+                const instance = sys_err.toErrorInstance(self.globalThis);
+                const dns_name = (blk_catch_9: { break :blk_catch_9 ((bun.String.static("DNSException").toJS(self.globalThis)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 .zero; }); });
+                if ((dns_name != .zero)) {
+                    _ = instance.put(self.globalThis, "name", dns_name);
+                }
+                var promise = self.promise;
+                _ = &promise;
+                self.promise = .{};
+                if (promise.rejectTask(self.globalThis, instance)) |_| {} else |__ce_10| { _ = &__ce_10;  }
                 _ = self.releaseInternal();
                 return;
             }
@@ -1208,7 +1225,7 @@ pub fn processGetAddrInfo(self: *DNSLookup, err_: ?c_ares.Error, _: i32, result:
 
 pub fn onComplete(self: *DNSLookup, result: *c_ares.AddrInfo) void {
             _ = log("onComplete", .{});
-            const array = (blk_catch_9: { break :blk_catch_9 ((result.toJSArray(self.globalThis)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 .zero; }); });
+            const array = (blk_catch_11: { break :blk_catch_11 ((result.toJSArray(self.globalThis)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 .zero; }); });
             _ = self.onCompleteWithArray(array);
     }
 
@@ -1218,7 +1235,7 @@ pub fn onCompleteWithArray(self: *DNSLookup, result: jsc.JSValue) void {
             _ = &promise;
             self.promise = .{};
             const globalThis = self.globalThis;
-            if (promise.resolveTask(globalThis, result)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+            if (promise.resolveTask(globalThis, result)) |_| {} else |__ce_12| { _ = &__ce_12;  }
             if (self.resolver) |resolver| {
                 _ = &resolver;
                 _ = resolver.requestCompleted();
@@ -1228,6 +1245,8 @@ pub fn onCompleteWithArray(self: *DNSLookup, result: jsc.JSValue) void {
 
 pub fn releaseInternal(self: *DNSLookup) void {
             _ = log("release", .{});
+            _ = self.hostname.deref();
+            self.hostname = bun.String.empty;
             _ = self.poll_ref.unref(self.globalThis.bunVM());
             if (self.resolver) |resolver| {
                 _ = &resolver;
@@ -2230,7 +2249,7 @@ pub fn checkTimeouts(self: *Resolver, now: *const timespec, vm: *jsc.VirtualMach
             defer if (!___timer_guard_moved) { ___timer_guard_moved = true; const __T = @TypeOf(_timer_guard); if (@typeInfo(__T) == .optional) { if (_timer_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _timer_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _timer_guard; _drop_val.__cp_deinit(); } };
             self.event_loop_timer.state = .PENDING;
             const maybe_channel: ?*c_ares.Channel = blk: {
-            break :blk (blk_catch_14: { break :blk_catch_14 ((self.getChannelOrError(vm.global)) catch |__ce_14| { _ = &__ce_14; break :blk null; }); });
+            break :blk (blk_catch_16: { break :blk_catch_16 ((self.getChannelOrError(vm.global)) catch |__ce_16| { _ = &__ce_16; break :blk null; }); });
 };
             if (maybe_channel) |channel| {
                 _ = &channel;
@@ -2331,7 +2350,7 @@ pub fn drainPendingCares(self: *Resolver, index: u8, err: ?c_ares.Error, timeout
             _ = &pending;
             var prev_global = key.lookup.head.globalThis;
             _ = &prev_global;
-            var array = (blk_catch_15: { break :blk_catch_15 ((addr.toJSResponse(self.vm.allocator, prev_global, lookup_name)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 .zero; }); });
+            var array = (blk_catch_17: { break :blk_catch_17 ((addr.toJSResponse(self.vm.allocator, prev_global, lookup_name)) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 .zero; }); });
             _ = &array;
             var _addr_guard = DeinitGuard(@TypeOf(addr)){ .val = addr };
             _ = &_addr_guard;
@@ -2344,7 +2363,7 @@ pub fn drainPendingCares(self: *Resolver, index: u8, err: ?c_ares.Error, timeout
             while (pending) |value| {
                 const new_global = value.globalThis;
                 if ((prev_global != new_global)) {
-                    array = (blk_catch_16: { break :blk_catch_16 ((addr.toJSResponse(self.vm.allocator, new_global, lookup_name)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 .zero; }); });
+                    array = (blk_catch_18: { break :blk_catch_18 ((addr.toJSResponse(self.vm.allocator, new_global, lookup_name)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 .zero; }); });
                     prev_global = new_global;
                 }
                 pending = value.next;
@@ -2378,7 +2397,7 @@ pub fn drainPendingHostCares(self: *Resolver, index: u8, err: ?c_ares.Error, tim
             _ = &pending;
             var prev_global = key.lookup.head.globalThis;
             _ = &prev_global;
-            var array = (blk_catch_17: { break :blk_catch_17 ((addr.toJSArray(prev_global)) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 .zero; }); });
+            var array = (blk_catch_19: { break :blk_catch_19 ((addr.toJSArray(prev_global)) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 .zero; }); });
             _ = &array;
             var _addr_guard = DeinitGuard(@TypeOf(addr)){ .val = addr };
             _ = &_addr_guard;
@@ -2391,7 +2410,7 @@ pub fn drainPendingHostCares(self: *Resolver, index: u8, err: ?c_ares.Error, tim
             while (pending) |value| {
                 const new_global = value.globalThis;
                 if ((prev_global != new_global)) {
-                    array = (blk_catch_18: { break :blk_catch_18 ((addr.toJSArray(new_global)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 .zero; }); });
+                    array = (blk_catch_20: { break :blk_catch_20 ((addr.toJSArray(new_global)) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 .zero; }); });
                     prev_global = new_global;
                 }
                 pending = value.next;
@@ -2409,7 +2428,7 @@ pub fn drainPendingHostNative(self: *Resolver, index: u8, globalObject: *jsc.JSG
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
-            const array_opt = (blk_catch_19: { break :blk_catch_19 ((result.toJS(globalObject)) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 .zero; }); });
+            const array_opt = (blk_catch_21: { break :blk_catch_21 ((result.toJS(globalObject)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 .zero; }); });
             if ((array_opt == null)) {
                 var pending: ?*DNSLookup = key.lookup.head.next;
                 _ = &pending;
@@ -2437,7 +2456,7 @@ pub fn drainPendingHostNative(self: *Resolver, index: u8, globalObject: *jsc.JSG
                 const new_global = value.globalThis;
                 pending = value.next;
                 if ((prev_global != new_global)) {
-                    array = ((blk_catch_20: { break :blk_catch_20 ((result.toJS(new_global)) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 .zero; }); })).?;
+                    array = ((blk_catch_22: { break :blk_catch_22 ((result.toJS(new_global)) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 .zero; }); })).?;
                     prev_global = new_global;
                 }
                 _ = array.ensureStillAlive();
@@ -2470,7 +2489,7 @@ pub fn drainPendingAddrCares(self: *Resolver, index: u8, err: ?c_ares.Error, tim
             _ = &pending;
             var prev_global = key.lookup.head.globalThis;
             _ = &prev_global;
-            var array = (blk_catch_21: { break :blk_catch_21 ((addr.toJSResponse(self.vm.allocator, prev_global, "")) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 .zero; }); });
+            var array = (blk_catch_23: { break :blk_catch_23 ((addr.toJSResponse(self.vm.allocator, prev_global, "")) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 .zero; }); });
             _ = &array;
             _ = array.ensureStillAlive();
             _ = key.lookup.head.onComplete(array);
@@ -2479,7 +2498,7 @@ pub fn drainPendingAddrCares(self: *Resolver, index: u8, err: ?c_ares.Error, tim
             while (pending) |value| {
                 const new_global = value.globalThis;
                 if ((prev_global != new_global)) {
-                    array = (blk_catch_22: { break :blk_catch_22 ((addr.toJSResponse(self.vm.allocator, new_global, "")) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 .zero; }); });
+                    array = (blk_catch_24: { break :blk_catch_24 ((addr.toJSResponse(self.vm.allocator, new_global, "")) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 .zero; }); });
                     prev_global = new_global;
                 }
                 pending = value.next;
@@ -2513,7 +2532,7 @@ pub fn drainPendingNameInfoCares(self: *Resolver, index: u8, err: ?c_ares.Error,
             _ = &pending;
             var prev_global = key.lookup.head.globalThis;
             _ = &prev_global;
-            var array = (blk_catch_23: { break :blk_catch_23 ((name_info.toJSResponse(self.vm.allocator, prev_global)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 .zero; }); });
+            var array = (blk_catch_25: { break :blk_catch_25 ((name_info.toJSResponse(self.vm.allocator, prev_global)) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 .zero; }); });
             _ = &array;
             _ = array.ensureStillAlive();
             _ = key.lookup.head.onComplete(array);
@@ -2522,7 +2541,7 @@ pub fn drainPendingNameInfoCares(self: *Resolver, index: u8, err: ?c_ares.Error,
             while (pending) |value| {
                 const new_global = value.globalThis;
                 if ((prev_global != new_global)) {
-                    array = (blk_catch_24: { break :blk_catch_24 ((name_info.toJSResponse(self.vm.allocator, new_global)) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 .zero; }); });
+                    array = (blk_catch_26: { break :blk_catch_26 ((name_info.toJSResponse(self.vm.allocator, new_global)) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 .zero; }); });
                     prev_global = new_global;
                 }
                 pending = value.next;
@@ -2840,7 +2859,7 @@ return globalThis.throwValue(try err.toJSWithSyscallAndHostname(globalThis, "get
                 _ = cache.inflight.append(cares_reverse);
                 return cares_reverse.promise.value();
             }
-            var request = (blk_catch_26: { break :blk_catch_26 ((GetHostByAddrInfoRequest.init(cache, self, ip, globalThis, "pending_addr_cache_cares")) catch |e| { _ = &e; break :blk_catch_26 @as(*GetHostByAddrInfoRequest, bun.handleOom(e)); }); });
+            var request = (blk_catch_28: { break :blk_catch_28 ((GetHostByAddrInfoRequest.init(cache, self, ip, globalThis, "pending_addr_cache_cares")) catch |e| { _ = &e; break :blk_catch_28 @as(*GetHostByAddrInfoRequest, bun.handleOom(e)); }); });
             _ = &request;
             const promise = request.tail.promise.value();
             if ((!request.cache.pending_cache)) {
@@ -2877,7 +2896,7 @@ pub fn globalLookup(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                     }
                     port = try port_value.toPortNumber(globalThis);
                 }
-                lookup_options = (blk_catch_27: { break :blk_catch_27 ((GetAddrInfo.Options.fromJS(optionsObject, globalThis)) catch |e| { _ = &e; if ((e == error.InvalidFlags)) {
+                lookup_options = (blk_catch_29: { break :blk_catch_29 ((GetAddrInfo.Options.fromJS(optionsObject, globalThis)) catch |e| { _ = &e; if ((e == error.InvalidFlags)) {
                     const flags_val = ((try optionsObject.getTruthy(globalThis, "flags")) orelse (jsc.JSValue.js_undefined));
                     return globalThis.throwInvalidArgumentValue("flags", flags_val);
                 } else {
@@ -3231,7 +3250,7 @@ const syscall_name = (comptime std.fmt.comptimePrint("query{c}{s}", .{ std.ascii
                 _ = cache.inflight.append(cares_lookup);
                 return cares_lookup.promise.value();
             }
-            var request = (blk_catch_28: { break :blk_catch_28 ((ResolveInfoRequest(cares_type, type_name).init(cache, self, name, globalThis, cache_name)) catch |e| { _ = &e; break :blk_catch_28 bun.handleOom(e); }); });
+            var request = (blk_catch_30: { break :blk_catch_30 ((ResolveInfoRequest(cares_type, type_name).init(cache, self, name, globalThis, cache_name)) catch |e| { _ = &e; break :blk_catch_30 bun.handleOom(e); }); });
             _ = &request;
             const promise = request.tail.promise.value();
             if ((!request.cache.pending_cache)) {
@@ -3260,13 +3279,13 @@ const syscall = bun.String.createAtomASCII((if (@typeInfo(@TypeOf(query)) == .@"
             var cache = self.getOrPutIntoPendingCache(key, .pending_host_cache_cares);
             _ = &cache;
             if ((cache == .inflight)) {
-                var dns_lookup = bun.handleOom(DNSLookup.init(self, globalThis, globalThis.allocator()));
+                var dns_lookup = bun.handleOom(DNSLookup.init(self, globalThis, (if (@typeInfo(@TypeOf(query)) == .@"enum" or @typeInfo(@TypeOf(query)) == .@"union") @tagName(query) else if (@typeInfo(@TypeOf(query)) == .pointer and @typeInfo(@TypeOf(query)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(query)).pointer.child) == .@"union")) @tagName(query.*) else query.name), globalThis.allocator()));
                 _ = &dns_lookup;
                 _ = cache.inflight.append(dns_lookup);
                 return dns_lookup.promise.value();
             }
             const hints_buf = .{ query.toCAres() };
-            var request = (blk_catch_29: { break :blk_catch_29 ((GetAddrInfoRequest.init(cache, .c_ares, self, query, globalThis, "pending_host_cache_cares")) catch |e| { _ = &e; break :blk_catch_29 @as(*GetAddrInfoRequest, bun.handleOom(e)); }); });
+            var request = (blk_catch_31: { break :blk_catch_31 ((GetAddrInfoRequest.init(cache, .c_ares, self, query, globalThis, "pending_host_cache_cares")) catch |e| { _ = &e; break :blk_catch_31 @as(*GetAddrInfoRequest, bun.handleOom(e)); }); });
             _ = &request;
             const promise = request.tail.promise.value();
             const is_pending_cache = request.cache.pending_cache;
@@ -3576,7 +3595,7 @@ pub fn globalLookupService(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
                 _ = cache.inflight.append(info);
                 return info.promise.value();
             }
-            var request = (blk_catch_32: { break :blk_catch_32 ((GetNameInfoRequest.init(cache, resolver, cache_name, globalThis, "pending_nameinfo_cache_cares")) catch |e| { _ = &e; break :blk_catch_32 @as(*GetNameInfoRequest, bun.handleOom(e)); }); });
+            var request = (blk_catch_34: { break :blk_catch_34 ((GetNameInfoRequest.init(cache, resolver, cache_name, globalThis, "pending_nameinfo_cache_cares")) catch |e| { _ = &e; break :blk_catch_34 @as(*GetNameInfoRequest, bun.handleOom(e)); }); });
             _ = &request;
             const promise = request.tail.promise.value();
             if ((!request.cache.pending_cache)) {
@@ -3599,7 +3618,7 @@ pub fn setRuntimeDefaultResultOrderOption(globalThis: *jsc.JSGlobalObject, callf
             if ((arguments.len < 1)) {
                 return globalThis.throwNotEnoughArguments("setRuntimeDefaultResultOrderOption", 1, arguments.len);
             }
-            var slice = (blk_catch_33: { break :blk_catch_33 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
+            var slice = (blk_catch_35: { break :blk_catch_35 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
             _ = &slice;
             var _slice_guard = DeinitGuard(*jsc.ZigString.Slice){ .val = (&slice) };
             _ = &_slice_guard;
@@ -3661,13 +3680,13 @@ pub fn dnsGetaddrinfoError(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             if ((arguments.len < 2)) {
                 return globalThis.throwNotEnoughArguments("dnsGetaddrinfoError", 2, arguments.len);
             }
-            var code_slice = (blk_catch_34: { break :blk_catch_34 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
+            var code_slice = (blk_catch_36: { break :blk_catch_36 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
             _ = &code_slice;
             var _code_guard = DeinitGuard(*jsc.ZigString.Slice){ .val = (&code_slice) };
             _ = &_code_guard;
             var ___code_guard_moved = false; _ = &___code_guard_moved;
             defer if (!___code_guard_moved) { ___code_guard_moved = true; const __T = @TypeOf(_code_guard); if (@typeInfo(__T) == .optional) { if (_code_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _code_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _code_guard; _drop_val.__cp_deinit(); } };
-            var host_slice = (blk_catch_35: { break :blk_catch_35 ((arguments[1].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
+            var host_slice = (blk_catch_37: { break :blk_catch_37 ((arguments[1].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
             _ = &host_slice;
             var _host_guard = DeinitGuard(*jsc.ZigString.Slice){ .val = (&host_slice) };
             _ = &_host_guard;
@@ -3683,7 +3702,7 @@ pub fn dnsGetaddrinfoError(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             const hostname = host_slice.slice();
             const sys_err = jsc.SystemError{ .errno = @intFromEnum(err), .code = bun.String.static(err_code), .message = bun.handleOom(bun.String.createFormat("getaddrinfo {s} {s}", .{ err_code, hostname })), .syscall = bun.String.static("getaddrinfo"), .hostname = bun.String.cloneUTF8(hostname) };
             const instance = sys_err.toErrorInstance(globalThis);
-            const dns_name = (blk_catch_36: { break :blk_catch_36 ((bun.String.static("DNSException").toJS(globalThis)) catch |e| { _ = &e; return e; }); });
+            const dns_name = (blk_catch_38: { break :blk_catch_38 ((bun.String.static("DNSException").toJS(globalThis)) catch |e| { _ = &e; return e; }); });
             _ = instance.put(globalThis, "name", dns_name);
             return instance;
     }
@@ -3692,7 +3711,7 @@ pub fn addressesForTesting(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue, ou
             if ((!val.isArray())) {
                 return globalThis.throwInvalidArguments("expected addresses: string[]", .{});
             }
-            const raw_len = (blk_catch_37: { break :blk_catch_37 ((val.getLength(globalThis)) catch |e| { _ = &e; return e; }); });
+            const raw_len = (blk_catch_39: { break :blk_catch_39 ((val.getLength(globalThis)) catch |e| { _ = &e; return e; }); });
             if ((raw_len > MAX_ADDRESSES_FOR_TESTING)) {
                 return globalThis.throwInvalidArguments("addresses must have at most 64 entries", .{});
             }
@@ -3700,14 +3719,14 @@ pub fn addressesForTesting(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue, ou
             var i: usize = 0;
             _ = &i;
             while ((i < count)) : (i = (i + 1)) {
-                const elem = (blk_catch_38: { break :blk_catch_38 ((val.getIndex(globalThis, @intCast(i))) catch |e| { _ = &e; return e; }); });
-                var elem_slice = (blk_catch_39: { break :blk_catch_39 ((elem.toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
+                const elem = (blk_catch_40: { break :blk_catch_40 ((val.getIndex(globalThis, @intCast(i))) catch |e| { _ = &e; return e; }); });
+                var elem_slice = (blk_catch_41: { break :blk_catch_41 ((elem.toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
                 _ = &elem_slice;
                 var _elem_guard = DeinitGuard(*jsc.ZigString.Slice){ .val = (&elem_slice) };
                 _ = &_elem_guard;
                 var ___elem_guard_moved = false; _ = &___elem_guard_moved;
                 defer if (!___elem_guard_moved) { ___elem_guard_moved = true; const __T = @TypeOf(_elem_guard); if (@typeInfo(__T) == .optional) { if (_elem_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _elem_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _elem_guard; _drop_val.__cp_deinit(); } };
-                const parsed = (blk_catch_40: { break :blk_catch_40 ((std.net.Address.parseIp(elem_slice.slice(), 0)) catch |__ce_40| { _ = &__ce_40; return globalThis.throwInvalidArguments("addresses[{d}] is not an IPv4 or IPv6 literal", .{ i }); }); });
+                const parsed = (blk_catch_42: { break :blk_catch_42 ((std.net.Address.parseIp(elem_slice.slice(), 0)) catch |__ce_42| { _ = &__ce_42; return globalThis.throwInvalidArguments("addresses[{d}] is not an IPv4 or IPv6 literal", .{ i }); }); });
                 out[cp_cast_int(usize, i)] = std.mem.zeroes(std.c.sockaddr.storage);
                 if ((parsed.any.family == std.posix.AF.INET)) {
                     {
@@ -3741,7 +3760,7 @@ pub fn dnsIsLocalhostName(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallF
             if ((arguments.len < 1)) {
                 return globalThis.throwNotEnoughArguments("dnsIsLocalhostName", 1, arguments.len);
             }
-            var host_slice = (blk_catch_41: { break :blk_catch_41 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
+            var host_slice = (blk_catch_43: { break :blk_catch_43 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
             _ = &host_slice;
             var _host_guard = DeinitGuard(*jsc.ZigString.Slice){ .val = (&host_slice) };
             _ = &_host_guard;
@@ -3757,7 +3776,7 @@ pub fn dnsIsAllLoopbackOfOneFamily(globalThis: *jsc.JSGlobalObject, callframe: *
             }
             var addrs: [MAX_ADDRESSES_FOR_TESTING]std.c.sockaddr.storage = undefined;
             _ = &addrs;
-            const count = (blk_catch_42: { break :blk_catch_42 ((addressesForTesting(globalThis, arguments[0], (&addrs))) catch |e| { _ = &e; return e; }); });
+            const count = (blk_catch_44: { break :blk_catch_44 ((addressesForTesting(globalThis, arguments[0], (&addrs))) catch |e| { _ = &e; return e; }); });
             return jsc.JSValue.jsBoolean(internal.isAllLoopbackOfOneFamily(addrs[0..count]));
     }
 
@@ -3766,7 +3785,7 @@ pub fn dnsCacheSeed(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             if ((arguments.len < 2)) {
                 return globalThis.throwNotEnoughArguments("dnsCacheSeed", 2, arguments.len);
             }
-            var host_slice = (blk_catch_43: { break :blk_catch_43 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
+            var host_slice = (blk_catch_45: { break :blk_catch_45 ((arguments[0].toSlice(globalThis, bun.default_allocator)) catch |e| { _ = &e; return e; }); });
             _ = &host_slice;
             var _host_guard = DeinitGuard(*jsc.ZigString.Slice){ .val = (&host_slice) };
             _ = &_host_guard;
@@ -3774,7 +3793,7 @@ pub fn dnsCacheSeed(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             defer if (!___host_guard_moved) { ___host_guard_moved = true; const __T = @TypeOf(_host_guard); if (@typeInfo(__T) == .optional) { if (_host_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _host_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _host_guard; _drop_val.__cp_deinit(); } };
             var addrs: [MAX_ADDRESSES_FOR_TESTING]std.c.sockaddr.storage = undefined;
             _ = &addrs;
-            const count = (blk_catch_44: { break :blk_catch_44 ((addressesForTesting(globalThis, arguments[1], (&addrs))) catch |e| { _ = &e; return e; }); });
+            const count = (blk_catch_46: { break :blk_catch_46 ((addressesForTesting(globalThis, arguments[1], (&addrs))) catch |e| { _ = &e; return e; }); });
             if ((count == 0)) {
                 return globalThis.throwInvalidArguments("addresses must not be empty", .{});
             }
@@ -3805,7 +3824,7 @@ pub fn dnsCacheSeed(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             }
             dns_cache_size = global_cache.len;
             _ = global_cache.lock.unlock();
-            const arr = (blk_catch_45: { break :blk_catch_45 ((jsc.JSValue.createEmptyArray(globalThis, results.len)) catch |e| { _ = &e; return e; }); });
+            const arr = (blk_catch_47: { break :blk_catch_47 ((jsc.JSValue.createEmptyArray(globalThis, results.len)) catch |e| { _ = &e; return e; }); });
             var j: usize = 0;
             _ = &j;
             while ((j < results.len)) : (j = (j + 1)) {
@@ -4074,6 +4093,40 @@ pub fn deinit(self: *@This()) void {
     }
     const log = Output.scoped(.CAresLookup, .hidden);
 };
+}
+
+pub fn getaddrinfoErrorInfo(status: i32) GaiErrorInfo {
+        if (comptime Environment.isWindows) {
+            return (switch (status) {
+libuv.UV_EAI_NONAME => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+libuv.UV_EAI_NODATA => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3007 },
+libuv.UV_EAI_AGAIN => GaiErrorInfo{ .code = "EAI_AGAIN", .errno = -3001 },
+libuv.UV_EAI_FAIL => GaiErrorInfo{ .code = "EAI_FAIL", .errno = -3004 },
+libuv.UV_EAI_MEMORY => GaiErrorInfo{ .code = "EAI_MEMORY", .errno = -3006 },
+libuv.UV_EAI_FAMILY => GaiErrorInfo{ .code = "EAI_FAMILY", .errno = -3005 },
+libuv.UV_EAI_ADDRFAMILY => GaiErrorInfo{ .code = "EAI_ADDRFAMILY", .errno = -3000 },
+libuv.UV_EAI_OVERFLOW => GaiErrorInfo{ .code = "EAI_OVERFLOW", .errno = -3009 },
+libuv.UV_EAI_SOCKTYPE => GaiErrorInfo{ .code = "EAI_SOCKTYPE", .errno = -3011 },
+libuv.UV_EAI_BADFLAGS => GaiErrorInfo{ .code = "EAI_BADFLAGS", .errno = -3002 },
+libuv.UV_EAI_SERVICE => GaiErrorInfo{ .code = "EAI_SERVICE", .errno = -3010 },
+else => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+});
+        }
+        return (switch (status) {
+@intFromEnum(std.c.EAI.NONAME) => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+@intFromEnum(std.c.EAI.NODATA) => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3007 },
+@intFromEnum(std.c.EAI.AGAIN) => GaiErrorInfo{ .code = "EAI_AGAIN", .errno = -3001 },
+@intFromEnum(std.c.EAI.FAIL) => GaiErrorInfo{ .code = "EAI_FAIL", .errno = -3004 },
+@intFromEnum(std.c.EAI.MEMORY) => GaiErrorInfo{ .code = "EAI_MEMORY", .errno = -3006 },
+@intFromEnum(std.c.EAI.FAMILY) => GaiErrorInfo{ .code = "EAI_FAMILY", .errno = -3005 },
+@intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ .code = "EAI_ADDRFAMILY", .errno = -3000 },
+@intFromEnum(std.c.EAI.OVERFLOW) => GaiErrorInfo{ .code = "EAI_OVERFLOW", .errno = -3009 },
+@intFromEnum(std.c.EAI.SOCKTYPE) => GaiErrorInfo{ .code = "EAI_SOCKTYPE", .errno = -3011 },
+@intFromEnum(std.c.EAI.BADFLAGS) => GaiErrorInfo{ .code = "EAI_BADFLAGS", .errno = -3002 },
+@intFromEnum(std.c.EAI.SERVICE) => GaiErrorInfo{ .code = "EAI_SERVICE", .errno = -3010 },
+@intFromEnum(std.c.EAI.SYSTEM) => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+else => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+});
 }
 
 extern "c" fn us_internal_dns_callback(socket: *bun.uws.ConnectingSocket, req: *InternalRequest) callconv(.c) void;

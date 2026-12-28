@@ -157,7 +157,7 @@ pub struct LibInfo {
         let cache = dns_res.getOrPutIntoPendingCache(key, .pending_host_cache_native);
 
         if (cache == .inflight) {
-            let dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, globalThis.allocator()));
+            let dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, query.name, globalThis.allocator()));
             cache.inflight.append(dns_lookup);
             return dns_lookup.promise.value();
         }
@@ -254,7 +254,7 @@ pub struct LibC {
 
         let cache = dns_res.getOrPutIntoPendingCache(key, .pending_host_cache_native);
         if (cache == .inflight) {
-            let dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, globalThis.allocator()));
+            let dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, query_init.name, globalThis.allocator()));
             cache.inflight.append(dns_lookup);
             return dns_lookup.promise.value();
         }
@@ -308,7 +308,7 @@ pub struct LibUVBackend {
 
         let cache = dns_res.getOrPutIntoPendingCache(key, .pending_host_cache_native);
         if (cache == .inflight) {
-            let dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, globalThis.allocator()));
+            let dns_lookup = bun.handleOom(DNSLookup.init(dns_res, globalThis, query.name, globalThis.allocator()));
             cache.inflight.append(dns_lookup);
             return dns_lookup.promise.value();
         }
@@ -886,6 +886,7 @@ pub struct GetAddrInfoRequest {
                 .globalThis = globalThis,
                 .poll_ref = poll_ref,
                 .promise = jsc.JSPromise.Strong.init(globalThis),
+                .hostname = bun.String.cloneUTF8(query.name),
                 .allocated = false,
             },
         };
@@ -1164,15 +1165,55 @@ pub fn CAresLookup(comptime cares_type: type, comptime type_name: []const u8): t
     };
 }
 
+struct GaiErrorInfo {
+    code: [:0]const u8,
+    errno: i32,
+}
+
+fn getaddrinfoErrorInfo(status: i32): GaiErrorInfo {
+    if (comptime Environment.isWindows) {
+        return switch (status) {
+            libuv.UV_EAI_NONAME => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+            libuv.UV_EAI_NODATA => GaiErrorInfo{ code: "ENOTFOUND", errno: -3007 },
+            libuv.UV_EAI_AGAIN => GaiErrorInfo{ code: "EAI_AGAIN", errno: -3001 },
+            libuv.UV_EAI_FAIL => GaiErrorInfo{ code: "EAI_FAIL", errno: -3004 },
+            libuv.UV_EAI_MEMORY => GaiErrorInfo{ code: "EAI_MEMORY", errno: -3006 },
+            libuv.UV_EAI_FAMILY => GaiErrorInfo{ code: "EAI_FAMILY", errno: -3005 },
+            libuv.UV_EAI_ADDRFAMILY => GaiErrorInfo{ code: "EAI_ADDRFAMILY", errno: -3000 },
+            libuv.UV_EAI_OVERFLOW => GaiErrorInfo{ code: "EAI_OVERFLOW", errno: -3009 },
+            libuv.UV_EAI_SOCKTYPE => GaiErrorInfo{ code: "EAI_SOCKTYPE", errno: -3011 },
+            libuv.UV_EAI_BADFLAGS => GaiErrorInfo{ code: "EAI_BADFLAGS", errno: -3002 },
+            libuv.UV_EAI_SERVICE => GaiErrorInfo{ code: "EAI_SERVICE", errno: -3010 },
+            else => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+        };
+    }
+    return switch (status) {
+        @intFromEnum(std.c.EAI.NONAME) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+        @intFromEnum(std.c.EAI.NODATA) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3007 },
+        @intFromEnum(std.c.EAI.AGAIN) => GaiErrorInfo{ code: "EAI_AGAIN", errno: -3001 },
+        @intFromEnum(std.c.EAI.FAIL) => GaiErrorInfo{ code: "EAI_FAIL", errno: -3004 },
+        @intFromEnum(std.c.EAI.MEMORY) => GaiErrorInfo{ code: "EAI_MEMORY", errno: -3006 },
+        @intFromEnum(std.c.EAI.FAMILY) => GaiErrorInfo{ code: "EAI_FAMILY", errno: -3005 },
+        @intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ code: "EAI_ADDRFAMILY", errno: -3000 },
+        @intFromEnum(std.c.EAI.OVERFLOW) => GaiErrorInfo{ code: "EAI_OVERFLOW", errno: -3009 },
+        @intFromEnum(std.c.EAI.SOCKTYPE) => GaiErrorInfo{ code: "EAI_SOCKTYPE", errno: -3011 },
+        @intFromEnum(std.c.EAI.BADFLAGS) => GaiErrorInfo{ code: "EAI_BADFLAGS", errno: -3002 },
+        @intFromEnum(std.c.EAI.SERVICE) => GaiErrorInfo{ code: "EAI_SERVICE", errno: -3010 },
+        @intFromEnum(std.c.EAI.SYSTEM) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+        else => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+    };
+}
+
 pub struct DNSLookup {
     resolver: (*Resolver)?,
     globalThis: *jsc.JSGlobalObject = undefined,
     promise: jsc.JSPromise.Strong,
+    hostname: bun.String = bun.String.empty,
     allocated: bool = false,
     next: (*DNSLookup)? = null,
     poll_ref: Async.KeepAlive,
 
-    pub static fn init(resolver: *Resolver, globalThis: *jsc.JSGlobalObject, allocator: std.mem.Allocator): !*DNSLookup {
+    pub static fn init(resolver: *Resolver, globalThis: *jsc.JSGlobalObject, hostname: []const u8, allocator: std.mem.Allocator): !*DNSLookup {
         log("init", .{});
         * = allocator;
         let obj = bun.new(DNSLookup, undefined);
@@ -1185,6 +1226,7 @@ pub struct DNSLookup {
             .globalThis = globalThis,
             .poll_ref = poll_ref,
             .promise = jsc.JSPromise.Strong.init(globalThis),
+            .hostname = bun.String.cloneUTF8(hostname),
             .allocated = true,
         };
         return obj;
@@ -1198,8 +1240,25 @@ pub struct DNSLookup {
 
     pub fn processGetAddrInfoNative(_: *DNSLookup, status: i32, result: (*std.c.addrinfo)?) {
         log("processGetAddrInfoNative: status={d}", .{status});
-        if (err := c_ares.Error.initEAI(status)) {
-            err.toDeferred("getaddrinfo", null, &_.promise).rejectLater(_.globalThis);
+        if (status != 0) {
+            const info = getaddrinfoErrorInfo(status);
+            const host_str = _.hostname;
+            _.hostname = bun.String.empty;
+            const sys_err = jsc.SystemError{
+                .errno = info.errno,
+                .code = bun.String.static(info.code),
+                .message = bun.handleOom(bun.String.createFormat("getaddrinfo {s} {f}", .{ info.code, host_str })),
+                .syscall = bun.String.static("getaddrinfo"),
+                .hostname = host_str,
+            };
+            const instance = sys_err.toErrorInstance(_.globalThis);
+            const dns_name = bun.String.static("DNSException").toJS(_.globalThis) catch .zero;
+            if (dns_name != .zero) {
+                instance.put(_.globalThis, "name", dns_name);
+            }
+            let promise = _.promise;
+            _.promise = .{};
+            promise.rejectTask(_.globalThis, instance) catch {};
             _.releaseInternal();
             return;
         }
@@ -1244,6 +1303,8 @@ pub struct DNSLookup {
 
     pub fn releaseInternal(_: *DNSLookup) {
         log("release", .{});
+        _.hostname.deref();
+        _.hostname = bun.String.empty;
         _.poll_ref.unref(_.globalThis.bunVM());
         if (resolver := _.resolver) {
             resolver.deref();
@@ -3405,7 +3466,7 @@ pub struct Resolver {
         const key = GetAddrInfoRequest.PendingCacheKey.init(query);
         let cache = _.getOrPutIntoPendingCache(key, .pending_host_cache_cares);
         if (cache == .inflight) {
-            let dns_lookup = bun.handleOom(DNSLookup.init(_, globalThis, globalThis.allocator()));
+            let dns_lookup = bun.handleOom(DNSLookup.init(_, globalThis, query.name, globalThis.allocator()));
             cache.inflight.append(dns_lookup);
             return dns_lookup.promise.value();
         }

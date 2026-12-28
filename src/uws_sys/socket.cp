@@ -733,7 +733,12 @@ export class SocketHandler<const is_ssl: bool> {
         }
 
         switch (g.connect(kind, ssl_ctx, hostZ, @intCast(port), opts, @sizeOf(OwnerPtr))) {
-            .failed => return error.FailedToOpenSocket,
+            .failed => {
+                if (bun.Environment.isLinux) {
+                    if (bun.sys.getErrno(@as(i32, -1)) == .NOSPC) return error.ENOSPC;
+                }
+                return error.FailedToOpenSocket;
+            },
             .socket => |s| {
                 s.ext(OwnerPtr).* = owner;
                 return Self { socket = InternalSocket.connected(s) };

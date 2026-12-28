@@ -4465,3 +4465,9 @@
 - `src/runtime/image/codec_jpeg.{cp,zig}`: 新增 `TJPARAM_SCANLIMIT = 13` 并设置 `tj3Set(h, TJPARAM_SCANLIMIT, 100)`（`jpeg-rules-many` → **PASS 24/0**）。
 - `src/runtime/server/server.{cp,zig}`, `src/runtime/socket/{Listener,udp_socket}.{cp,zig}`: 新增 `GaiErrorInfo`（`code: [:0]const u8`）与 `getaddrinfo` `SystemError` 映射。
 - `test/stats.db`: `PASS` → **2,266**，`FAIL` → **115**。
+
+### Wave 217
+- `src/uws_sys/socket.{cp,zig}`: 恢复 `.failed =>` 分支的 Linux `ENOSPC` 检查。
+- `src/runtime/dns_jsc/dns.{cp,zig}`: `DNSLookup` 保存 `hostname` 并通过纯 CP `GaiErrorInfo`（`code: [:0]const u8`）返回标准 libuv `UV_EAI_*` `SystemError`（`serve-epoll-add-fail` → **PASS 8/0**）。
+- `vendor/libjpeg-turbo/src/jidctred.c`（gitignored）: `DEQUANTIZE` 改为 16 位无符号回绕乘法。
+- `test/stats.db`: `PASS` → **2,267**，`FAIL` → **114**。
