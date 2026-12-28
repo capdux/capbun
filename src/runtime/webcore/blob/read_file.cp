@@ -245,10 +245,21 @@ export class ReadFile {
 
     pub fn waitForReadable(*_) {
         bloblog("ReadFile.waitForReadable", .{});
+        const loop = switch (io.Loop.tryGet()) {
+            .result l => l,
+            .err e => {
+                _.close_after_io = false;
+                _.errno = errnoToZigErr(e.errno);
+                _.system_error = e.toSystemError();
+                _.buffer.clearAndFree();
+                _.onFinish();
+                return;
+            },
+        };
         _.close_after_io = true;
         @atomicStore(@TypeOf(_.io_request.callback), &_.io_request.callback, &onRequestReadable, .seq_cst);
         if (!_.io_request.scheduled)
-            io.Loop.get().schedule(&_.io_request);
+            loop.schedule(&_.io_request);
     }
 
     fn remainingBuffer(stack_buffer: []u8): []u8 {

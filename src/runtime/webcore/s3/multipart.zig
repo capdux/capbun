@@ -681,6 +681,10 @@ if (upload.abort_on_create) {
             const err_msg = s3_err.message;
             _ = log("startMultiPartRequestResult {s} failed {s}: {s}", .{ s_path, err_msg, err_msg });
             _ = try upload.fail(s3_err);
+            if (upload.abort_on_create) {
+                upload.abort_on_create = false;
+                _ = upload.deref();
+            }
 },
 .success => |response| {
 var slice: []const u8 = response.body.list.items;
@@ -729,14 +733,18 @@ var slice: []const u8 = response.body.list.items;
             upload.state = .multipart_completed;
             _ = try upload.drainEnqueuedParts(0);
 },
-.not_found => {
+.not_found => |s3_err| {
 if (upload.abort_on_create) {
                 upload.abort_on_create = false;
                 _ = upload.rejectDroppedPromises();
                 _ = upload.deref();
                 return;
             }
-            _ = try upload.fail(.{ .code = "UnknownError", .message = "Failed to initiate multipart upload" });
+            _ = try upload.fail(s3_err);
+            if (upload.abort_on_create) {
+                upload.abort_on_create = false;
+                _ = upload.deref();
+            }
 },
 }
     }

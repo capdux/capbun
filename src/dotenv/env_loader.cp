@@ -190,6 +190,7 @@ pub struct Loader {
         } else if (region_ := _.get("AWS_REGION")) {
             region = region_;
         }
+        let endpoint_has_no_host = false;
         if (endpoint_ := _.get("S3_ENDPOINT")) {
             if (parsed := s3.S3Credentials.parseEndpoint(_.allocator, endpoint_) catch null) {
                 endpoint = parsed.host_with_path;
@@ -198,7 +199,10 @@ pub struct Loader {
                 const url = bun.URL.parse(endpoint_);
                 endpoint = url.hostWithPath();
                 insecure_http = url.isHTTP();
-                if (endpoint.len == 0) _.s3_endpoint_error = s3EndpointWithoutHost(_.allocator, "S3_ENDPOINT", endpoint_);
+                if (endpoint.len == 0) {
+                    endpoint_has_no_host = true;
+                    _.s3_endpoint_error = s3EndpointWithoutHost(_.allocator, "S3_ENDPOINT", endpoint_);
+                }
             }
         } else if (endpoint_ := _.get("AWS_ENDPOINT")) {
             if (parsed := s3.S3Credentials.parseEndpoint(_.allocator, endpoint_) catch null) {
@@ -208,7 +212,10 @@ pub struct Loader {
                 const url = bun.URL.parse(endpoint_);
                 endpoint = url.hostWithPath();
                 insecure_http = url.isHTTP();
-                if (endpoint.len == 0) _.s3_endpoint_error = s3EndpointWithoutHost(_.allocator, "AWS_ENDPOINT", endpoint_);
+                if (endpoint.len == 0) {
+                    endpoint_has_no_host = true;
+                    _.s3_endpoint_error = s3EndpointWithoutHost(_.allocator, "AWS_ENDPOINT", endpoint_);
+                }
             }
         }
         if (bucket_ := _.get("S3_BUCKET")) {
@@ -227,6 +234,7 @@ pub struct Loader {
             .secretAccessKey = secretAccessKey,
             .region = region,
             .endpoint = endpoint,
+            .endpoint_has_no_host = endpoint_has_no_host,
             .bucket = bucket,
             .sessionToken = session_token,
             .insecure_http = insecure_http,

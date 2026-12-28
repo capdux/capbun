@@ -4770,3 +4770,4 @@
 - **W422**: `src/jsc/bindings/ErrorStackTrace.cpp`, `src/cli/repl.{cp,zig}`, `test/stats.db`.
 - **W423**: `src/logger/logger.{cp,zig}`.
 - **W424**: `src/runtime/image/Image.{cp,zig}`, `test/stats.db`.
+- **W425**: `src/jsc/bindings/FormatStackTraceForJS.cpp`, `src/io/io.{cp,zig}`, `src/runtime/webcore/blob/{read_file,write_file}.{cp,zig}`, `src/bundler/linker_context/inlineNamespacePropertyAccesses.{cp,zig}`, `src/runtime/server/server.{cp,zig}`, `src/http/http.{cp,zig}`, `src/dotenv/env_loader.{cp,zig}`, `src/runtime/webcore/S3Client.{cp,zig}`, `src/runtime/webcore/s3/multipart.{cp,zig}`, `test/stats.db`.

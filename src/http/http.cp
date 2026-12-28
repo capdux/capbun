@@ -3449,6 +3449,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             // since these status codes NEVER have a body per the HTTP spec.
             if ((response.status_code >= 100 && response.status_code < 200) || response.status_code == 204 || response.status_code == 304) {
                 _.state.content_length = 0;
+                _.state.transfer_encoding = .identity;
             }
 
             // Don't do this for proxies because those connections will be open for awhile.
@@ -3661,7 +3662,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 return ShouldContinue.continue_streaming;
             }
 
-            if ((_.custom_method.len > 0 || _.method.hasBody()) && (content_length == null || content_length.? > 0 || _.state.transfer_encoding == .chunked || is_server_sent_events)) {
+            const has_zero_content_length = content_length != null && content_length.? == 0;
+            if ((_.custom_method.len > 0 || _.method.hasBody()) && !has_zero_content_length && (content_length == null || content_length.? > 0 || _.state.transfer_encoding == .chunked || is_server_sent_events)) {
                 if (_.state.flags.is_redirect_pending) {
                     _.state.flags.allow_keepalive = false;
                     return ShouldContinue.finished;

@@ -555,7 +555,7 @@ pub fn writeFormatCredentials(credentials: *S3Credentials, options: S3.MultiPart
             defer {
             formatter.indent = (if ((formatter.indent > 0)) (formatter.indent - 1) else 0);
             }
-            const endpoint = (if ((credentials.endpoint.len > 0)) credentials.endpoint else (if (credentials.virtual_hosted_style) "https://<bucket>.s3.<region>.amazonaws.com" else "https://s3.<region>.amazonaws.com"));
+            const endpoint = (if ((credentials.endpoint.len > 0)) credentials.endpoint else (if (credentials.endpointIsRefused()) "<no host>" else (if (credentials.virtual_hosted_style) "https://<bucket>.s3.<region>.amazonaws.com" else "https://s3.<region>.amazonaws.com")));
             _ = try formatter.writeIndent(Writer, writer);
             _ = try writer.writeAll(Output.prettyFmt("<r>endpoint<d>:<r> \"", enable_ansi_colors));
             _ = try writer.print(Output.prettyFmt("<r><b>{s}<r>\"", enable_ansi_colors), .{ endpoint });

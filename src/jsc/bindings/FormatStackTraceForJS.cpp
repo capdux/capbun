@@ -864,6 +864,9 @@ JSC_DEFINE_HOST_FUNCTION(errorConstructorFuncCaptureStackTrace, (JSC::JSGlobalOb
     }
 
     JSC::JSObject* errorObject = objectArg.asCell()->getObject();
+    if (errorObject->type() == JSC::ProxyObjectType || errorObject->type() == JSC::WebAssemblyGCObjectType) {
+        return JSC::JSValue::encode(throwTypeError(lexicalGlobalObject, scope, "invalid_argument"_s));
+    }
     JSC::JSValue caller = callFrame->argument(1);
 
     size_t stackTraceLimit = globalObject->stackTraceLimit().value_or(DEFAULT_ERROR_STACK_TRACE_LIMIT);

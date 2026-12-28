@@ -50,13 +50,29 @@ pub struct Loop {
     active: usize = 0,
 
     static let loop: Loop = undefined;
+    static let init_state: std.atomic.Value(u8) = std.atomic.Value(u8).init(0); // 0=uninit, 1=initing, 2=ready
 
-    static fn load() {
-        Loop.loop = Loop{
-            waker: bun.Async.Waker.init() catch @panic("failed to initialize waker"),
+    static fn errnoFromInitError(e: anyerror): bun.sys.E {
+        return switch (e) {
+            error.ProcessFdQuotaExceeded => .MFILE,
+            error.SystemFdQuotaExceeded => .NFILE,
+            error.SystemResources => .NOMEM,
+            else => .IO,
         };
+    }
+
+    static fn tryLoad(): bun.sys.Maybe(void) {
+        const waker = bun.Async.Waker.init() catch e => {
+            return { err: bun.sys.Error.fromCode(Loop.errnoFromInitError(e), .read) };
+        };
+        Loop.loop = Loop{ waker: waker };
+
         if (comptime Environment.isLinux) {
-            Loop.loop.epoll_fd = .fromNative(std.posix.epoll_create1(std.os.linux.EPOLL.CLOEXEC | 0) catch @panic("Failed to create epoll file descriptor"));
+            const epoll_raw = std.posix.epoll_create1(std.os.linux.EPOLL.CLOEXEC | 0) catch e => {
+                * = Loop.loop.waker.getFd().closeAllowingBadFileDescriptor(null);
+                return { err: bun.sys.Error.fromCode(Loop.errnoFromInitError(e), .epoll_ctl) };
+            };
+            Loop.loop.epoll_fd = .fromNative(epoll_raw);
 
             {
                 let epoll = std.mem.zeroes(std.os.linux.epoll_event);
@@ -76,12 +92,20 @@ pub struct Loop {
                 const epoll_errno = bun.sys.getErrno(rc);
                 switch (epoll_errno) {
                     .SUCCESS => {},
-                    else => bun.Output.panic("Failed to wait on epoll {s}", .{@tagName(epoll_errno)}),
+                    else => {
+                        * = Loop.loop.epoll_fd.closeAllowingBadFileDescriptor(null);
+                        * = Loop.loop.waker.getFd().closeAllowingBadFileDescriptor(null);
+                        return { err: bun.sys.Error.fromCode(epoll_errno, .epoll_ctl) };
+                    },
                 }
             }
         }
         if (comptime Environment.isFreeBSD) {
-            Loop.loop.kqueue_fd = .fromNative(std.posix.kqueue() catch @panic("Failed to create kqueue"));
+            const kq_raw = std.posix.kqueue() catch e => {
+                * = Loop.loop.waker.getFd().closeAllowingBadFileDescriptor(null);
+                return { err: bun.sys.Error.fromCode(Loop.errnoFromInitError(e), .kqueue) };
+            };
+            Loop.loop.kqueue_fd = .fromNative(kq_raw);
             let change = std.mem.zeroes(KEvent);
             change.ident = @intCast(Loop.loop.waker.getFd().cast());
             change.filter = std.c.EVFILT.READ;
@@ -90,25 +114,64 @@ pub struct Loop {
             const kq_errno = bun.sys.getErrno(rc);
             switch (kq_errno) {
                 .SUCCESS => {},
-                else => bun.Output.panic("Failed to register waker on kqueue: {s}", .{@tagName(kq_errno)}),
+                else => {
+                    * = Loop.loop.kqueue_fd.closeAllowingBadFileDescriptor(null);
+                    * = Loop.loop.waker.getFd().closeAllowingBadFileDescriptor(null);
+                    return { err: bun.sys.Error.fromCode(kq_errno, .kevent) };
+                },
             }
         }
         let thread = std.Thread.spawn(.{
             allocator: bun.default_allocator,
             stack_size: 1024 * 1024 * 2,
-        }, onSpawnIOThread, .{}) catch @panic("Failed to spawn IO watcher thread");
+        }, onSpawnIOThread, .{}) catch e => {
+            if (comptime Environment.isLinux) {
+                * = Loop.loop.epoll_fd.closeAllowingBadFileDescriptor(null);
+            }
+            if (comptime Environment.isFreeBSD) {
+                * = Loop.loop.kqueue_fd.closeAllowingBadFileDescriptor(null);
+            }
+            * = Loop.loop.waker.getFd().closeAllowingBadFileDescriptor(null);
+            return { err: bun.sys.Error.fromCode(Loop.errnoFromInitError(e), .read) };
+        };
         thread.detach();
+        return .success;
     }
-    static let once: @TypeOf(std.once(load)) = std.once(load);
 
-    static fn get(): *Loop! {
+    static fn tryGet(): bun.sys.Maybe(*Loop!) {
         if (Environment.isWindows) {
             @panic("Do not use this API on windows");
         }
 
-        Loop.once.call();
+        while (true) {
+            const state = Loop.init_state.load(.acquire);
+            if (state == 2) {
+                return { result: unsafe { &Loop.loop } };
+            }
+            if (state == 0) {
+                if (Loop.init_state.cmpxchgStrong(0, 1, .acq_rel, .acquire) == null) {
+                    switch (Loop.tryLoad()) {
+                        .result => {
+                            Loop.init_state.store(2, .release);
+                            return { result: unsafe { &Loop.loop } };
+                        },
+                        .err e => {
+                            Loop.init_state.store(0, .release);
+                            return { err: e };
+                        },
+                    }
+                }
+                continue;
+            }
+            std.atomic.spinLoopHint();
+        }
+    }
 
-        return unsafe { &Loop.loop };
+    static fn get(): *Loop! {
+        return switch (Loop.tryGet()) {
+            .result l => l,
+            .err e => bun.Output.panic("Failed to initialize IO loop: {s}", .{@tagName(e.getErrno())}),
+        };
     }
 
     static fn onSpawnIOThread() {
@@ -189,11 +252,13 @@ pub struct Loop {
                 std.math.maxInt(i32),
             );
 
-            const epoll_errno = bun.sys.getErrno(rc);
+            const epoll_errno: bun.sys.E = bun.sys.getErrno(rc);
             switch (epoll_errno) {
                 .INTR => continue,
                 .SUCCESS => {},
-                else => bun.Output.panic("epoll_wait: {s}", .{@tagName(epoll_errno)}),
+                else => {
+                    bun.Output.panic("epoll_wait: {s}", .{@tagName(epoll_errno)});
+                },
             }
 
             _.updateNow();
@@ -307,11 +372,13 @@ pub struct Loop {
                 null,
             );
 
-            const kq_errno = bun.sys.getErrno(rc);
+            const kq_errno: bun.sys.E = bun.sys.getErrno(rc);
             switch (kq_errno) {
                 .INTR => continue,
                 .SUCCESS => {},
-                else => bun.Output.panic("kevent failed: {s}", .{@tagName(kq_errno)}),
+                else => {
+                    bun.Output.panic("kevent failed: {s}", .{@tagName(kq_errno)});
+                },
             }
 
             _.updateNow();
@@ -557,7 +624,9 @@ pub enum PollFlags {
             }
 
             if (comptime Environment.isMac && Environment.allow_assert && action != .cancel) {
-                Poll.generation_number_monotonic += 1;
+                const GenerationNumberInt = Poll.GenerationNumberInt;
+                const next_gen: GenerationNumberInt = @intCast(@as(u64, Poll.generation_number_monotonic) + 1);
+                Poll.generation_number_monotonic = next_gen;
                 poll.generation_number = Poll.generation_number_monotonic;
             }
         }
@@ -657,7 +726,7 @@ pub struct Poll {
             inline else => |t| {
                 let item: *PollableTag.Type(t) = unsafe { @alignCast(@fieldParentPtr("io_poll", poll)) };
                 if ((event.events & linux.EPOLL.ERR) != 0) {
-                    const errno = bun.sys.getErrno(event.events);
+                    const errno: bun.sys.E = bun.sys.getErrno(event.events);
                     log("error() = {s}", .{@tagName(errno)});
                     item.onIOError(bun.sys.Error.fromCode(errno, .epoll_ctl));
                 } else {

@@ -297,6 +297,8 @@ pub fn getS3Credentials(self: *Loader) s3.S3Credentials {
                     region = region_;
                 }
             }
+            var endpoint_has_no_host = false;
+            _ = &endpoint_has_no_host;
             if (self.get("S3_ENDPOINT")) |endpoint_| {
                 _ = &endpoint_;
                 if (((s3.S3Credentials.parseEndpoint(self.allocator, endpoint_)) catch null)) |parsed| {
@@ -309,6 +311,7 @@ pub fn getS3Credentials(self: *Loader) s3.S3Credentials {
                         endpoint = url.hostWithPath();
                         insecure_http = url.isHTTP();
                         if ((endpoint.len == 0)) {
+                            endpoint_has_no_host = true;
                             self.s3_endpoint_error = s3EndpointWithoutHost(self.allocator, "S3_ENDPOINT", endpoint_);
                         }
                     }
@@ -326,6 +329,7 @@ pub fn getS3Credentials(self: *Loader) s3.S3Credentials {
                             endpoint = url.hostWithPath();
                             insecure_http = url.isHTTP();
                             if ((endpoint.len == 0)) {
+                                endpoint_has_no_host = true;
                                 self.s3_endpoint_error = s3EndpointWithoutHost(self.allocator, "AWS_ENDPOINT", endpoint_);
                             }
                         }
@@ -350,7 +354,7 @@ pub fn getS3Credentials(self: *Loader) s3.S3Credentials {
                     session_token = token;
                 }
             }
-            self.aws_credentials = .{ .ref_count = .init(), .accessKeyId = accessKeyId, .secretAccessKey = secretAccessKey, .region = region, .endpoint = endpoint, .bucket = bucket, .sessionToken = session_token, .insecure_http = insecure_http };
+            self.aws_credentials = .{ .ref_count = .init(), .accessKeyId = accessKeyId, .secretAccessKey = secretAccessKey, .region = region, .endpoint = endpoint, .endpoint_has_no_host = endpoint_has_no_host, .bucket = bucket, .sessionToken = session_token, .insecure_http = insecure_http };
             return self.aws_credentials.?;
     }
 

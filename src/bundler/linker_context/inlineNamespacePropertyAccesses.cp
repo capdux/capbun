@@ -31,6 +31,7 @@ const NsPropInliner = struct {
     inlined_items: *std.AutoArrayHashMap(Ref, bun.StringArrayHashMap(Ref)),
     changed_ns_refs: *std.AutoArrayHashMap(Ref, void),
     un_inlined_ns_uses: *std.AutoArrayHashMap(PartRefKey, void),
+    stack_check: bun.StackCheck,
 
     fn visitStmts(*_, stmts: []js_ast.Stmt) {
         let i: usize = 0;
@@ -63,6 +64,7 @@ const NsPropInliner = struct {
     }
 
     fn visitStmt(*_, stmt: *js_ast.Stmt) {
+        if (!_.stack_check.isSafeToRecurse()) return;
         switch (stmt.data) {
             .s_block blk => _.visitStmts(blk.stmts),
             .s_do_while dw => {
@@ -151,6 +153,7 @@ const NsPropInliner = struct {
     }
 
     fn visitExpr(*_, expr: *js_ast.Expr, is_protected: bool) {
+        if (!_.stack_check.isSafeToRecurse()) return;
         switch (expr.data) {
             .e_array arr => _.visitExprSlice(arr.items.slice()),
             .e_unary un => {
@@ -430,6 +433,7 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext): bun.OOM!void {
             imports_to_bind: imports_to_bind,
             named_imports: named_imports,
             inlined_items: &inlined_items,
+            stack_check: bun.StackCheck.init(),
             changed_ns_refs: &changed_ns_refs,
             un_inlined_ns_uses: &un_inlined_ns_uses,
         };

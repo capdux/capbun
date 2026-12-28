@@ -2677,6 +2677,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
         }
         if (((((response.status_code >= 100) and (response.status_code < 200)) or (response.status_code == 204)) or (response.status_code == 304))) {
             self.state.content_length = 0;
+            self.state.transfer_encoding = .identity;
         }
         if ((!self.flags.proxy_tunneling)) {
             if (((self.state.content_length == null) and (self.state.transfer_encoding != .chunked))) {
@@ -2823,7 +2824,8 @@ else => {
             self.state.flags.allow_keepalive = false;
             return ShouldContinue.continue_streaming;
         }
-        if ((((self.custom_method.len > 0) or self.method.hasBody()) and ((((content_length == null) or (content_length.? > 0)) or (self.state.transfer_encoding == .chunked)) or is_server_sent_events))) {
+        const has_zero_content_length = ((content_length != null) and (content_length.? == 0));
+        if (((((self.custom_method.len > 0) or self.method.hasBody()) and (!has_zero_content_length)) and ((((content_length == null) or (content_length.? > 0)) or (self.state.transfer_encoding == .chunked)) or is_server_sent_events))) {
             if (self.state.flags.is_redirect_pending) {
                 self.state.flags.allow_keepalive = false;
                 return ShouldContinue.finished;

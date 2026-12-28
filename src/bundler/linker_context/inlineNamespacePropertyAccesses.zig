@@ -118,6 +118,7 @@ const NsPropInliner = struct {
     inlined_items: *std.AutoArrayHashMap(Ref, bun.StringArrayHashMap(Ref)),
     changed_ns_refs: *std.AutoArrayHashMap(Ref, void),
     un_inlined_ns_uses: *std.AutoArrayHashMap(PartRefKey, void),
+    stack_check: bun.StackCheck,
 
 pub fn visitStmts(self: *@This(), stmts: []js_ast.Stmt) void {
             var i: usize = 0;
@@ -143,7 +144,7 @@ pub fn visitProps(self: *@This(), props: []js_ast.G.Property) void {
                     _ = self.visitExpr((&props[@as(usize, @intCast(i))].key.?), false);
                 }
                 if (((if (@typeInfo(@TypeOf(props[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(props[@as(usize, @intCast(i))]) else props[@as(usize, @intCast(i))].value) != null)) {
-                    _ = self.visitExpr((&(if (@typeInfo(@TypeOf(props[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(props[@as(usize, @intCast(i))]) else props[@as(usize, @intCast(i))].value).?), false);
+                    _ = self.visitExpr((&props[@as(usize, @intCast(i))].value.?), false);
                 }
                 if ((props[@as(usize, @intCast(i))].initializer != null)) {
                     _ = self.visitExpr((&props[@as(usize, @intCast(i))].initializer.?), false);
@@ -162,6 +163,9 @@ pub fn visitArgs(self: *@This(), args: []js_ast.G.Arg) void {
     }
 
 pub fn visitStmt(self: *@This(), stmt: *js_ast.Stmt) void {
+            if ((!self.stack_check.isSafeToRecurse())) {
+                return;
+            }
             switch (stmt.data) {
 .s_block => |blk| {
 _ = self.visitStmts(blk.stmts);
@@ -184,12 +188,12 @@ if ((f.init != null)) {
 },
 .s_for_in => |fi| {
 _ = self.visitStmt((&fi.init));
-            _ = self.visitExpr((&(if (@typeInfo(@TypeOf(fi)) == .@"enum") @intFromEnum(fi) else fi.value)), false);
+            _ = self.visitExpr((&fi.value), false);
             _ = self.visitStmt((&fi.body));
 },
 .s_for_of => |fo| {
 _ = self.visitStmt((&fo.init));
-            _ = self.visitExpr((&(if (@typeInfo(@TypeOf(fo)) == .@"enum") @intFromEnum(fo) else fo.value)), false);
+            _ = self.visitExpr((&fo.value), false);
             _ = self.visitStmt((&fo.body));
 },
 .s_if => |i| {
@@ -211,13 +215,13 @@ if (self.tryRewriteAwaitImportDestructuring(stmt, l)) {
             _ = &i;
             while ((i < decls.len)) : (i = (i + 1)) {
                 if (((if (@typeInfo(@TypeOf(decls[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(decls[@as(usize, @intCast(i))]) else decls[@as(usize, @intCast(i))].value) != null)) {
-                    _ = self.visitExpr((&(if (@typeInfo(@TypeOf(decls[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(decls[@as(usize, @intCast(i))]) else decls[@as(usize, @intCast(i))].value).?), false);
+                    _ = self.visitExpr((&decls[@as(usize, @intCast(i))].value.?), false);
                 }
             }
 },
 .s_return => |r| {
 if (((if (@typeInfo(@TypeOf(r)) == .@"enum") @intFromEnum(r) else r.value) != null)) {
-                _ = self.visitExpr((&(if (@typeInfo(@TypeOf(r)) == .@"enum") @intFromEnum(r) else r.value).?), false);
+                _ = self.visitExpr((&r.value.?), false);
             }
 },
 .s_switch => |sw| {
@@ -226,13 +230,13 @@ _ = self.visitExpr((&sw.test_), false);
             _ = &i;
             while ((i < sw.cases.len)) : (i = (i + 1)) {
                 if (((if (@typeInfo(@TypeOf(sw.cases[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(sw.cases[@as(usize, @intCast(i))]) else sw.cases[@as(usize, @intCast(i))].value) != null)) {
-                    _ = self.visitExpr((&(if (@typeInfo(@TypeOf(sw.cases[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(sw.cases[@as(usize, @intCast(i))]) else sw.cases[@as(usize, @intCast(i))].value).?), false);
+                    _ = self.visitExpr((&sw.cases[@as(usize, @intCast(i))].value.?), false);
                 }
                 _ = self.visitStmts(sw.cases[@as(usize, @intCast(i))].body);
             }
 },
 .s_throw => |t| {
-_ = self.visitExpr((&(if (@typeInfo(@TypeOf(t)) == .@"enum") @intFromEnum(t) else t.value)), false);
+_ = self.visitExpr((&t.value), false);
 },
 .s_try => |t| {
 _ = self.visitStmts(t.body);
@@ -248,24 +252,24 @@ _ = self.visitExpr((&w.test_), false);
             _ = self.visitStmt((&w.body));
 },
 .s_with => |w| {
-_ = self.visitExpr((&(if (@typeInfo(@TypeOf(w)) == .@"enum") @intFromEnum(w) else w.value)), false);
+_ = self.visitExpr((&w.value), false);
             _ = self.visitStmt((&w.body));
 },
 .s_expr => |e| {
-_ = self.visitExpr((&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)), false);
+_ = self.visitExpr((&e.value), false);
 },
 .s_export_default => |ed| {
 switch ((if (@typeInfo(@TypeOf(ed)) == .@"enum") @intFromEnum(ed) else ed.value)) {
 .expr => {
-_ = self.visitExpr((&(if (@typeInfo(@TypeOf(ed)) == .@"enum") @intFromEnum(ed) else ed.value).expr), false);
+_ = self.visitExpr((&ed.value.expr), false);
 },
 .stmt => {
-_ = self.visitStmt((&(if (@typeInfo(@TypeOf(ed)) == .@"enum") @intFromEnum(ed) else ed.value).stmt));
+_ = self.visitStmt((&ed.value.stmt));
 },
 }
 },
 .s_export_equals => |ee| {
-_ = self.visitExpr((&(if (@typeInfo(@TypeOf(ee)) == .@"enum") @intFromEnum(ee) else ee.value)), false);
+_ = self.visitExpr((&ee.value), false);
 },
 .s_function => |f| {
 _ = self.visitFn((&f.func));
@@ -292,13 +296,16 @@ pub fn visitClass(self: *@This(), c: *js_ast.G.Class) void {
     }
 
 pub fn visitExpr(self: *@This(), expr: *js_ast.Expr, is_protected: bool) void {
+            if ((!self.stack_check.isSafeToRecurse())) {
+                return;
+            }
             switch (expr.data) {
 .e_array => |arr| {
 _ = self.visitExprSlice(arr.items.slice());
 },
 .e_unary => |un| {
 const protect = (((((un.op == .un_delete) or (un.op == .un_pre_inc)) or (un.op == .un_pre_dec)) or (un.op == .un_post_inc)) or (un.op == .un_post_dec));
-            _ = self.visitExpr((&(if (@typeInfo(@TypeOf(un)) == .@"enum") @intFromEnum(un) else un.value)), protect);
+            _ = self.visitExpr((&un.value), protect);
 },
 .e_binary => |bin| {
 const is_assign = (@intFromEnum(bin.op) >= @intFromEnum(js_ast.Op.Code.bin_assign));
@@ -365,7 +372,7 @@ if ((jsx.tag != null)) {
 _ = self.visitProps(obj.properties.slice());
 },
 .e_spread => |sp| {
-_ = self.visitExpr((&(if (@typeInfo(@TypeOf(sp)) == .@"enum") @intFromEnum(sp) else sp.value)), false);
+_ = self.visitExpr((&sp.value), false);
 },
 .e_template => |tpl| {
 if ((tpl.tag != null)) {
@@ -374,15 +381,15 @@ if ((tpl.tag != null)) {
             var i: usize = 0;
             _ = &i;
             while ((i < tpl.parts.len)) : (i = (i + 1)) {
-                _ = self.visitExpr((&(if (@typeInfo(@TypeOf(tpl.parts[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(tpl.parts[@as(usize, @intCast(i))]) else tpl.parts[@as(usize, @intCast(i))].value)), false);
+                _ = self.visitExpr((&tpl.parts[@as(usize, @intCast(i))].value), false);
             }
 },
 .e_await => |aw| {
-_ = self.visitExpr((&(if (@typeInfo(@TypeOf(aw)) == .@"enum") @intFromEnum(aw) else aw.value)), false);
+_ = self.visitExpr((&aw.value), false);
 },
 .e_yield => |y| {
 if (((if (@typeInfo(@TypeOf(y)) == .@"enum") @intFromEnum(y) else y.value) != null)) {
-                _ = self.visitExpr((&(if (@typeInfo(@TypeOf(y)) == .@"enum") @intFromEnum(y) else y.value).?), false);
+                _ = self.visitExpr((&y.value.?), false);
             }
 },
 .e_if => |i| {
@@ -630,7 +637,7 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext) bun.OOM!void {
             }
             var parts = parts_list[@as(usize, @intCast(id))].slice();
             _ = &parts;
-            var inliner = NsPropInliner{ .client = client, .source_id = id, .ns_targets = (&ns_targets), .resolved_exports = resolved_exports, .imports_to_bind = imports_to_bind, .named_imports = named_imports, .inlined_items = (&inlined_items), .changed_ns_refs = (&changed_ns_refs), .un_inlined_ns_uses = (&un_inlined_ns_uses) };
+            var inliner = NsPropInliner{ .client = client, .source_id = id, .ns_targets = (&ns_targets), .resolved_exports = resolved_exports, .imports_to_bind = imports_to_bind, .named_imports = named_imports, .inlined_items = (&inlined_items), .stack_check = bun.StackCheck.init(), .changed_ns_refs = (&changed_ns_refs), .un_inlined_ns_uses = (&un_inlined_ns_uses) };
             _ = &inliner;
             _ = inlined_items.clearRetainingCapacity();
             _ = changed_ns_refs.clearRetainingCapacity();

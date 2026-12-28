@@ -3190,7 +3190,7 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
             if (self.listener) |listener| {
                 _ = &listener;
                 self.listener = null;
-                if (self.h3Released()) {
+                if ((self.h3Released() and (abrupt or (((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasActiveWebSockets()))))) {
                     _ = self.unref();
                 }
                 if ((!ssl_enabled)) {
@@ -4217,7 +4217,7 @@ pub fn warn(p: *void, _p_resp: *Ctx.Resp) void {
                 ctx.request_body_content_len = req_len;
                 ctx.flags.is_transfer_encoding = req.isTransferEncoding();
                 if ((((req_len > 0) or ctx.flags.is_transfer_encoding) or ((comptime Ctx.is_h3) and (req.header("content-length") == null)))) {
-                    (if (@typeInfo(@TypeOf(ctx.request_body.?)) == .@"enum") @intFromEnum(ctx.request_body.?) else ctx.request_body.?.value) = .{ .Locked = .{ .task = ctx, .global = self.globalThis, .onStartBuffering = Ctx.onStartBufferingCallback, .onStartStreaming = Ctx.onStartStreamingRequestBodyCallback, .onReadableStreamAvailable = Ctx.onRequestBodyReadableStreamAvailable } };
+                    ctx.request_body.?.value = .{ .Locked = .{ .task = ctx, .global = self.globalThis, .onStartBuffering = Ctx.onStartBufferingCallback, .onStartStreaming = Ctx.onStartStreamingRequestBodyCallback, .onReadableStreamAvailable = Ctx.onRequestBodyReadableStreamAvailable } };
                     ctx.flags.is_waiting_for_request_body = true;
                     _ = resp.onData(ctx, Ctx.onBufferedBodyChunk);
                 }

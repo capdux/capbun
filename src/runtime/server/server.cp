@@ -2313,7 +2313,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             }
             if (listener := _.listener) {
                 _.listener = null;
-                if (_.h3Released()) _.unref();
+                if (_.h3Released() && (abrupt || (_.pending_requests == 0 && _.active_connection_count == 0 && !_.hasActiveWebSockets()))) _.unref();
 
                 if (!ssl_enabled)
                     _.vm.removeListeningSocketForWatchMode(listener.socket(ssl_enabled).fd());

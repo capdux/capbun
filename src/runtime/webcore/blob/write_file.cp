@@ -129,10 +129,20 @@ export class WriteFile {
     }
 
     pub fn waitForWritable(*_) {
+        const loop = switch (io.Loop.tryGet()) {
+            .result l => l,
+            .err e => {
+                _.close_after_io = false;
+                _.errno = errnoToZigErr(e.errno);
+                _.system_error = e.toSystemError();
+                _.onFinish();
+                return;
+            },
+        };
         _.close_after_io = true;
         @atomicStore(@TypeOf(_.io_request.callback), &_.io_request.callback, &onRequestWritable, .seq_cst);
         if (!_.io_request.scheduled)
-            io.Loop.get().schedule(&_.io_request);
+            loop.schedule(&_.io_request);
     }
 
     pub static fn createWithCtx(

@@ -535,6 +535,10 @@ export class MultiPartUpload {
                 const err_msg = s3_err.message;
                 log("startMultiPartRequestResult {s} failed {s}: {s}", .{ s_path, err_msg, err_msg });
                 upload.fail(s3_err)?;
+                if (upload.abort_on_create) {
+                    upload.abort_on_create = false;
+                    upload.deref();
+                }
             },
             .success(response) => {
                 let slice: string = response.body.list.items;
@@ -584,17 +588,18 @@ export class MultiPartUpload {
                 upload.state = .multipart_completed;
                 upload.drainEnqueuedParts(0)?;
             },
-            .not_found => {
+            .not_found(s3_err) => {
                 if (upload.abort_on_create) {
                     upload.abort_on_create = false;
                     upload.rejectDroppedPromises();
                     upload.deref();
                     return;
                 }
-                upload.fail(.{
-                    .code = "UnknownError",
-                    .message = "Failed to initiate multipart upload",
-                })?;
+                upload.fail(s3_err)?;
+                if (upload.abort_on_create) {
+                    upload.abort_on_create = false;
+                    upload.deref();
+                }
             },
         }
     }

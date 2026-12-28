@@ -335,10 +335,21 @@ pub fn onRequestReadable(request: *io.Request) io.Action {
 
 pub fn waitForReadable(self: *ReadFile) void {
             _ = bloblog("ReadFile.waitForReadable", .{});
+            const loop = (switch (io.Loop.tryGet()) {
+.result => |l| l,
+.err => |e| {
+self.close_after_io = false;
+            self.errno = errnoToZigErr(e.errno);
+            self.system_error = e.toSystemError();
+            _ = self.buffer.clearAndFree();
+            _ = self.onFinish();
+            return;
+},
+});
             self.close_after_io = true;
             _ = @atomicStore(@TypeOf(self.io_request.callback), (&self.io_request.callback), (&onRequestReadable), .seq_cst);
             if ((!self.io_request.scheduled)) {
-                _ = io.Loop.get().schedule((&self.io_request));
+                _ = loop.schedule((&self.io_request));
             }
     }
 
