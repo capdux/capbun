@@ -3425,3 +3425,9 @@
 ### Wave 273 技术要点
 - **`resolve_path.cp` `E0200` 解封**：`joinAbs2` 原先声明局部数组 `const parts: [2]string = [part, part2];` 触发 `cpc` 借用检查误报，改为字面量 `&.{ part, part2 }` 后通过全 4 门禁。
 - **回退记录**：无 `wasActive` 引用计数保护直接调 `dog->exitedVM()` 会触发 `Watchdog.cpp:124` 的 `ASSERTION FAILED: m_hasEnteredVM`，已回退。
+
+### Wave 274–276 技术要点
+- **`bun:sqlite` 并发 Worker ASAN crash**：`JSSQLStatement.cpp` 的进程级 `static SQLiteSingleton* _instance` 被多 Worker 并发 `append` 破坏；因 `Bun__closeAllSQLiteDatabasesForTermination` 由各 VM 各自退出时调用，改为 `static thread_local` 零锁根治。
+- **`node:sqlite` ASAN heap-use-after-free**：`BusyScope` 先 sweep 再自增 `m_busyDepth` 导致 `sqlite3_finalize` 内触发的 JS authorizer `close()` 未走 `m_deferredClose`，在 `fts5DisconnectMethod` 提前释放 zombie `db`；先自增 `m_busyDepth` 并两阶段 `std::exchange(record->stmt, nullptr)` 后彻底消除，同时 `~JSDatabaseSync()` 关闭前清 authorizer 避免 GC sweep 调 JS 断言。
+- **`Bun.inspect` `depth=Infinity` 512 层**：即使 `ulimit -s 65536` 下也在 `400 < n <= 512` 触发 `StackCheck`，说明 `printAs` Debug+ASAN 单帧过大且受 `StackCheck` 硬编码阈值制约。
+- **`http2-wrapper.test.ts`**：依赖 Node.js 内部 hack `(new tls.TLSSocket(new PassThrough()))._handle._parentWrap.constructor`，Bun 中 `_handle` 为原生 `TLSSocketPrototype`（`_parentWrap` 为 `undefined`）。

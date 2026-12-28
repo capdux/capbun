@@ -211,12 +211,16 @@ public:
         {
             if (db) {
                 // Every connection entry point takes a BusyScope, so this is
-                // where orphaned sessions/statements get their deferred sweep — before
-                // the depth bump so re-entrant calls from UDF/authorizer
-                // callbacks are skipped by the m_busyDepth guard.
-                db->sweepOrphanedSessions();
-                db->sweepOrphanedStatements();
+                // where orphaned sessions/statements get their deferred sweep.
+                // Bump m_busyDepth BEFORE sweeping so a re-entrant close()
+                // from an authorizer callback triggered by sqlite3_finalize()
+                // defers sqlite3_close_v2() until this outermost scope unwinds.
+                const bool wasIdle = db->m_busyDepth == 0;
                 ++db->m_busyDepth;
+                if (wasIdle) {
+                    db->sweepOrphanedSessions();
+                    db->sweepOrphanedStatements();
+                }
             }
         }
         ~BusyScope()

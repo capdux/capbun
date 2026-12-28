@@ -855,7 +855,7 @@ pub fn dispatchOne(self: *ThreadSafeFunction, is_first: bool) bool {
     }
 
 pub fn call(self: *ThreadSafeFunction, task: ?*anyopaque, is_first: bool) bun.JSTerminated!void {
-            if (self.aborted.load(.seq_cst)) {
+            if ((self.aborted.load(.seq_cst) or (!NapiEnv.NapiEnv__canCallIntoJS(self.env.get())))) {
                 switch (self.callback) {
 .js => {
 return;

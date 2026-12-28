@@ -4641,3 +4641,13 @@
 - `src/paths/resolve_path.{cp,zig}`: `joinAbs2` 消除既有 `E0200`，`normalizeStringNodeT` 仅对绝对路径预留首字节 `/`（4 门禁 `OK`）。
 - `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`: 回退 `dog->exitedVM()` 消除 `m_hasEnteredVM` 断言回归。
 - `test/stats.db`: `bun-serve-file.test.ts` 退出 `TIMEOUT`（**`TIMEOUT 293 → 292`**）。
+
+### Wave 274–276
+- `src/napi/napi.{cp,zig}`: `ThreadSafeFunction.call()` 增补 `canCallIntoJS()` 守卫。
+- `src/runtime/node/util/validators.{cp,zig}`: 恢复 5 处字符串中的 `and`/`or`。
+- `src/jsc/bindings/sqlite/JSSQLStatement.cpp`: `_instance` 改为 `thread_local`。
+- `src/jsc/bindings/sqlite/NodeSqlite.{h,cpp}`: `BusyScope` 先 bump 再 sweep、两阶段 `std::exchange` 释放、`~JSDatabaseSync()` 清 authorizer、`loadExtension` 补 `BusyScope`。
+- `src/runtime/server/FileRoute.{cp,zig}`: 修正 `writeMark()` 顺序与 `content-length` 标记逻辑。
+- `src/runtime/server/RequestContext.{cp,zig}`: 自动 `Content-Disposition` 补 `inline; ` 前缀与 RFC 9110 `qdtext` 校验。
+- `src/jsc/ConsoleObject.{cp,zig}`: 递归热路径轻量 RAII Guard 改回原生 `defer`。
+- `test/stats.db`: `node-sqlite.test.ts` 退出 `TIMEOUT`（`147/8/5`，**`TIMEOUT 292 → 291`**）。

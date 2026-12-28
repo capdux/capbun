@@ -2709,11 +2709,21 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 if (filename := _.blob.getFileName()) {
                     const basename = std.fs.path.basename(filename);
                     if (basename.len > 0) {
-                        let filename_buf: [1024]u8 = undefined;
-                        resp.writeHeader(
-                            "content-disposition",
-                            std.fmt.bufPrint(&filename_buf, "filename=\"{s}\"", .{basename[0..@min(basename.len, 1024 - 32)]}) catch "",
-                        );
+                        const truncated = basename[0..@min(basename.len, 1024 - 32)];
+                        let valid_qdtext = true;
+                        for (b of truncated) {
+                            if (b != '\t' && (b < 0x20 || b == '"' || b == '\\' || b == 0x7f)) {
+                                valid_qdtext = false;
+                                break;
+                            }
+                        }
+                        if (valid_qdtext) {
+                            let filename_buf: [1024]u8 = undefined;
+                            resp.writeHeader(
+                                "content-disposition",
+                                std.fmt.bufPrint(&filename_buf, "inline; filename=\"{s}\"", .{truncated}) catch "",
+                            );
+                        }
                     }
                 }
             }

@@ -1527,7 +1527,7 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                     fmt.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
                 }
 
-                const _inc_g = IncGuard{ ptr: unsafe { &ctx.i } };
+                defer ctx.i += 1;
                 if (ctx.i > 0) {
                     if (!fmt.single_line && (ctx.always_newline || fmt.always_newline_scope || fmt.goodTimeForANewLine())) {
                         writer.writeAll("\n");
@@ -2567,7 +2567,11 @@ pub struct Formatter {
 
         const Wrapped = WrappedWriter(Writer);
         let writer = Wrapped{ ctx: writer_, estimated_line_length: &_.estimated_line_length };
-        const _wf_g = WriterFailedGuard<@TypeOf(&writer)>{ formatter: _, writer: unsafe { &writer } };
+        defer {
+            if (writer.failed) {
+                _.failed = true;
+            }
+        }
         if (comptime Format.canHaveCircularReferences()) {
             if (!_.stack_check.isSafeToRecurse()) {
                 _.failed = true;
@@ -2592,7 +2596,13 @@ pub struct Formatter {
             }
         }
 
-        let _map_rem_g = MapRemoveGuard{ formatter: _, value: value, active: Format.canHaveCircularReferences() && remove_before_recurse };
+        defer {
+            if (comptime Format.canHaveCircularReferences()) {
+                if (remove_before_recurse) {
+                    * = _.map.remove(value);
+                }
+            }
+        }
 
         switch (comptime Format) {
             .StringPossiblyFormatted => {
@@ -3187,9 +3197,11 @@ pub struct Formatter {
                 } else if (JestPrettyFormat.printAsymmetricMatcher(_, Format, &writer, writer_, Formatter.name_buf, value, enable_ansi_colors)?) {
                     return;
                 } else if (jsType != .DOMWrapper) {
-                    if (_map_rem_g.active) {
-                        _map_rem_g.active = false;
-                        * = _.map.remove(value);
+                    if (comptime Format.canHaveCircularReferences()) {
+                        if (remove_before_recurse) {
+                            remove_before_recurse = false;
+                            * = _.map.remove(value);
+                        }
                     }
 
                     if (value.isCallable()) {
@@ -3198,9 +3210,11 @@ pub struct Formatter {
 
                     return _.printAs(.Object, Writer, writer_, value, jsType, enable_ansi_colors)?;
                 }
-                if (_map_rem_g.active) {
-                    _map_rem_g.active = false;
-                    * = _.map.remove(value);
+                if (comptime Format.canHaveCircularReferences()) {
+                    if (remove_before_recurse) {
+                        remove_before_recurse = false;
+                        * = _.map.remove(value);
+                    }
                 }
 
                 return _.printAs(.Object, Writer, writer_, value, .Event, enable_ansi_colors)?;
@@ -3270,7 +3284,8 @@ pub struct Formatter {
                 const length_value = size_opt ?? jsc.JSValue.jsNumberFromInt32(0);
                 const length = length_value.coerce(i32, _.globalThis)?;
 
-                const _qs_g = RestoreQuoteStringsGuard{ fmt: _, prev: _.quote_strings };
+                const prev_quote_strings = _.quote_strings;
+                defer _.quote_strings = prev_quote_strings;
                 _.quote_strings = true;
 
                 const map_name = if (value.jsType() == .WeakMap) "WeakMap" else "Map";
@@ -3319,7 +3334,8 @@ pub struct Formatter {
                     return;
                 }
 
-                const _qs_g = RestoreQuoteStringsGuard{ fmt: _, prev: _.quote_strings };
+                const prev_quote_strings = _.quote_strings;
+                defer _.quote_strings = prev_quote_strings;
                 _.quote_strings = true;
 
                 writer.print("MapIterator {{ ", .{});
@@ -3357,7 +3373,8 @@ pub struct Formatter {
                     return;
                 }
 
-                const _qs_g = RestoreQuoteStringsGuard{ fmt: _, prev: _.quote_strings };
+                const prev_quote_strings = _.quote_strings;
+                defer _.quote_strings = prev_quote_strings;
                 _.quote_strings = true;
 
                 writer.print("SetIterator {{ ", .{});
@@ -3390,7 +3407,8 @@ pub struct Formatter {
                 const length_value = size_opt ?? jsc.JSValue.jsNumberFromInt32(0);
                 const length = length_value.coerce(i32, _.globalThis)?;
 
-                const _qs_g = RestoreQuoteStringsGuard{ fmt: _, prev: _.quote_strings };
+                const prev_quote_strings = _.quote_strings;
+                defer _.quote_strings = prev_quote_strings;
                 _.quote_strings = true;
 
                 const set_name = if (value.jsType() == .WeakSet) "WeakSet" else "Set";
@@ -3483,9 +3501,11 @@ pub struct Formatter {
                 const event_type: EventType = switch (EventType.map.fromJS(_.globalThis, event_type_value)? ?? .unknown) {
                     .MessageEvent, .ErrorEvent => |evt| evt,
                     else => {
-                        if (_map_rem_g.active) {
-                            _map_rem_g.active = false;
-                            * = _.map.remove(value);
+                        if (comptime Format.canHaveCircularReferences()) {
+                            if (remove_before_recurse) {
+                                remove_before_recurse = false;
+                                * = _.map.remove(value);
+                            }
                         }
 
                         return _.printAs(.Object, Writer, writer_, value, .Event, enable_ansi_colors)?;
@@ -3829,7 +3849,8 @@ pub struct Formatter {
             },
             .Object => {
                 bun.assert(value.isCell());
-                const _qs_g = RestoreQuoteStringsGuard{ fmt: _, prev: _.quote_strings };
+                const prev_quote_strings = _.quote_strings;
+                defer _.quote_strings = prev_quote_strings;
                 _.quote_strings = true;
 
                 const Iterator = PropertyIterator(Writer, enable_ansi_colors);
@@ -3853,7 +3874,8 @@ pub struct Formatter {
                 //
                 //   Then, we print it each property on a new line, recursively.
                 //
-                const _an_g = RestoreAlwaysNewlineGuard{ fmt: _, prev: _.always_newline_scope };
+                const prev_always_newline_scope = _.always_newline_scope;
+                defer _.always_newline_scope = prev_always_newline_scope;
                 let iter = Iterator{
                     formatter: _,
                     writer: writer_,
@@ -3892,13 +3914,13 @@ pub struct Formatter {
                     if (value.isClass(_.globalThis)) {
                         if (remove_before_recurse) {
                             * = _.map.remove(value);
-                            _map_rem_g.active = false;
+                            remove_before_recurse = false;
                         }
                         _.printAs(.Class, Writer, writer_, value, jsType, enable_ansi_colors)?;
                     } else if (value.isCallable()) {
                         if (remove_before_recurse) {
                             * = _.map.remove(value);
-                            _map_rem_g.active = false;
+                            remove_before_recurse = false;
                         }
                         _.printAs(.Function, Writer, writer_, value, jsType, enable_ansi_colors)?;
                     } else {
@@ -4045,7 +4067,8 @@ pub struct Formatter {
     }
 
     pub fn formatValue(*_, comptime Writer: type, writer: Writer, value: JSValue, globalThis: *JSGlobalObject, comptime enable_ansi_colors: bool): bun.JSError!void {
-        const _gt_g = RestoreGlobalThisGuard{ fmt: _, prev: _.globalThis };
+        const prev_globalThis = _.globalThis;
+        defer _.globalThis = prev_globalThis;
         _.globalThis = globalThis;
         let single_val: [1]JSValue = [value];
         _.remaining_values = single_val[0..1];
@@ -4055,7 +4078,8 @@ pub struct Formatter {
     }
 
     fn format(*_, result: Tag.Result, comptime Writer: type, writer: Writer, value: JSValue, globalThis: *JSGlobalObject, comptime enable_ansi_colors: bool): bun.JSError!void {
-        const _gt_g = RestoreGlobalThisGuard{ fmt: _, prev: _.globalThis };
+        const prev_globalThis = _.globalThis;
+        defer _.globalThis = prev_globalThis;
         _.globalThis = globalThis;
 
         // This looks incredibly redundant. We make the ConsoleObject.Formatter.Tag a

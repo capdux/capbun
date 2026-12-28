@@ -234,6 +234,9 @@ pub fn writeHeaders(self: *FileRoute, resp: AnyResponse) void {
                 _ = resp.writeHeader("last-modified", last_modified);
             }
         }
+        if (self.has_content_length_header) {
+            _ = resp.markWroteContentLengthHeader();
+        }
 }
 
 pub fn writeStatusCode(status_code: u16, resp: AnyResponse) void {
@@ -394,8 +397,8 @@ const stat_size: u64 = @intCast(@max(stat.size, 0));
 };
         _ = req.setYield(false);
         _ = FileRoute.writeStatusCode(status_code, resp);
-        _ = self.writeHeaders(resp);
         _ = resp.writeMark();
+        _ = self.writeHeaders(resp);
         if ((status_code == 412)) {
             if ((!resp.state().hasWrittenContentLengthHeader())) {
                 _ = resp.writeHeaderInt("content-length", 0);
@@ -523,7 +526,7 @@ pub fn writeRouteHeaders(headers: *const Headers, server: ?AnyServer, resp: AnyR
             _ = &name;
             const value = values[@as(usize, @intCast(idx))];
             const key = name.slice(buf);
-            if (((!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length")) and (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding")))) {
+            if ((!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding"))) {
                 _ = resp.writeHeader(key, value.slice(buf));
             }
             idx = (idx + 1);

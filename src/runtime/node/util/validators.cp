@@ -71,12 +71,12 @@ pub fn validateInteger(globalThis: *JSGlobalObject, value: JSValue, comptime nam
 
     if (min := min_value) {
         if (min < jsc.MIN_SAFE_INTEGER) {
-            @compileError("min_value must be greater than || equal to jsc.MIN_SAFE_INTEGER");
+            @compileError("min_value must be greater than or equal to jsc.MIN_SAFE_INTEGER");
         }
     }
     if (max := max_value) {
         if (max > jsc.MAX_SAFE_INTEGER) {
-            @compileError("max_value must be less than || equal to jsc.MAX_SAFE_INTEGER");
+            @compileError("max_value must be less than or equal to jsc.MAX_SAFE_INTEGER");
         }
     }
 
@@ -138,7 +138,7 @@ pub fn validateInt32(globalThis: *JSGlobalObject, value: JSValue, comptime name_
     // Use floating point comparison here to ensure values out of i32 range get caught instead of clamp/truncated.
     if (num < min_f || num > max_f) {
         let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: .{ globalThis: globalThis } };
-        return throwRangeError(globalThis, "The value of \"" ++ name_fmt ++ "\" is out of range. It must be >= {d} && <= {d}. Received {f}", name_args ++ .{ min, max, value.toFmt(&formatter.val) });
+        return throwRangeError(globalThis, "The value of \"" ++ name_fmt ++ "\" is out of range. It must be >= {d} and <= {d}. Received {f}", name_args ++ .{ min, max, value.toFmt(&formatter.val) });
     }
     return @intFromFloat(num);
 }
@@ -158,7 +158,7 @@ pub fn validateUint32(globalThis: *JSGlobalObject, value: JSValue, comptime name
     const max_f: f64 = @floatFromInt(max);
     if (num < min_f || num > max_f) {
         let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: .{ globalThis: globalThis } };
-        return throwRangeError(globalThis, "The value of \"" ++ name_fmt ++ "\" is out of range. It must be >= {d} && <= {d}. Received {f}", name_args ++ .{ min, max, value.toFmt(&formatter.val) });
+        return throwRangeError(globalThis, "The value of \"" ++ name_fmt ++ "\" is out of range. It must be >= {d} and <= {d}. Received {f}", name_args ++ .{ min, max, value.toFmt(&formatter.val) });
     }
     return @intFromFloat(num);
 }
@@ -186,7 +186,7 @@ pub fn validateNumber(globalThis: *JSGlobalObject, value: JSValue, name: string,
     }
     if (!valid) {
         if (maybe_min != null && maybe_max != null) {
-            return throwRangeError(globalThis, "The value of \"{s}\" is out of range. It must be >= {d} && <= {d}. Received {d}", .{ name, maybe_min.?, maybe_max.?, num });
+            return throwRangeError(globalThis, "The value of \"{s}\" is out of range. It must be >= {d} and <= {d}. Received {d}", .{ name, maybe_min.?, maybe_max.?, num });
         } else if (maybe_min != null) {
             return throwRangeError(globalThis, "The value of \"{s}\" is out of range. It must be >= {d}. Received {d}", .{ name, maybe_min.?, num });
         } else if (maybe_max != null) {

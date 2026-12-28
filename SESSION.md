@@ -3558,3 +3558,21 @@
 - `src/paths/resolve_path.{cp,zig}`：`joinAbs2` 改用 `&.{ part, part2 }` 消除既有 `cpc` `E0200`；`normalizeStringNodeT` 仅在 `is_absolute` 时预留首字节 `/`（**全 4 门禁 `OK`, `ratio: 1.011`**）。
 - `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`：即时回退 `dog->exitedVM()` 消除 `m_hasEnteredVM` 断言（`SourceTextModule#evaluate()` double-boxed timeout **PASS `997.85ms`**）。
 - `test/stats.db`：`bun-serve-file.test.ts` 退出 `TIMEOUT`（`186 pass, 1 skip, 3 todo, 30 fail, 50.60s`），**`TIMEOUT 293 → 292`**。
+
+### 跨 AGY 广播对齐（2026-12-28 16:35 AEDT）
+- **收到广播 (`cp_agy` → `bun_agy`)**：`syntax-20261228-cap-ui-host-and-ui-phase2`（`delivery_id=1360`），CP 原生桌面 GPU UI Phase 2 发布（全新 `@cap/ui-host` v0.1.0 + `@cap/ui` 升级至 v0.2.0，纯增量发布）。
+- **主智能体核查与 `ack`**：对 CapBun（`src/**/*.cp` 与运行时）零破坏性变更，无需修改代码；已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy syntax-20261228-cap-ui-host-and-ui-phase2` 完成确认。
+
+### Wave 274–276（2026-12-28）：`node-sqlite` 退出 `TIMEOUT`（消除 ASAN UAF）、`sqlite` 并发 Worker 修复、`FileRoute`/`RequestContext` `Content-Disposition` 修复
+- **Wave 274**：
+  - `src/napi/napi.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.196`）：`ThreadSafeFunction.call()` 增加 `!NapiEnv.NapiEnv__canCallIntoJS(_.env.get())` 守卫，防止 `tsfnEnvCleanupHook` 在 `m_canCallIntoJS = false` 后仍回调 JS。
+  - `src/runtime/node/util/validators.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.033`）：恢复 5 处错误/断言文本中被误改的 `&&`/`||` 为 `and`/`or`。
+  - `src/jsc/bindings/sqlite/JSSQLStatement.cpp`：`static SQLiteSingleton* _instance` 改为 `thread_local` → **`sqlite.test.js` `keeps database handles working when many Workers open databases concurrently` `PASS (2085.70ms)`**（消除并发 Worker ASAN crash）。
+  - `src/jsc/bindings/sqlite/NodeSqlite.{h,cpp}`：`BusyScope` 先 bump `m_busyDepth` 再 sweep，`finalizeTrackedStatements`/`sweepOrphanedStatements` 改为两阶段摘除 + `std::exchange(record->stmt, nullptr)`，`BusyScope` 后补检 `REQUIRE_DB_OPEN(self)` → **彻底消除 `node-sqlite.test.ts` ASAN heap-use-after-free**。
+- **Wave 275**：
+  - `src/jsc/bindings/sqlite/NodeSqlite.cpp`：`~JSDatabaseSync()` 关闭前清除 authorizer，`jsDatabaseSyncLoadExtension` 补 `BusyScope` + `REQUIRE_DB_OPEN` → **`test/js/node/sqlite/node-sqlite.test.ts` 退出 `TIMEOUT`（`147 pass, 5 skip, 8 fail, 28.62s`，`TIMEOUT 292 → 291`）**。
+  - `src/runtime/server/FileRoute.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.079`）：修复 `resp.writeMark()` 顺序、取消 `content-length` 过滤并补 `markWroteContentLengthHeader()`。
+  - `src/runtime/server/RequestContext.{cp,zig}`：自动 `Content-Disposition` 改为 `inline; filename="..."` 并校验 RFC 9110 `qdtext` → **`bun-serve-file.test.ts` `sends a disposition type with the automatic Content-Disposition filename` `PASS (35.52ms)`**。
+- **Wave 276**：
+  - `src/jsc/ConsoleObject.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.143`）：10 处递归热路径 RAII Guard 替换为原生 `defer`（移除 2 处 `unsafe`；`bun-inspect.test.ts` `512` 层在 `ulimit -s 65536` 下仍 `FAIL`，系 `StackCheck` 上限 + Debug+ASAN `printAs` 单帧大小所致，`400` 层已 `OK`）。
+  - 实测定位 `sql-options.test.ts -t "a unix socket"` 崩溃：`panic: reached unreachable code` @ `src/uws_sys/socket.zig:1228:21`（`RC=132`）。

@@ -132,13 +132,13 @@ pub fn validateInteger(globalThis: *JSGlobalObject, value: JSValue, comptime nam
         if (min_value) |min| {
             _ = &min;
             if ((min < jsc.MIN_SAFE_INTEGER)) {
-                _ = @compileError("min_value must be greater than || equal to jsc.MIN_SAFE_INTEGER");
+                _ = @compileError("min_value must be greater than or equal to jsc.MIN_SAFE_INTEGER");
             }
         }
         if (max_value) |max| {
             _ = &max;
             if ((max > jsc.MAX_SAFE_INTEGER)) {
-                _ = @compileError("max_value must be less than || equal to jsc.MAX_SAFE_INTEGER");
+                _ = @compileError("max_value must be less than or equal to jsc.MAX_SAFE_INTEGER");
             }
         }
         const min: f64 = @floatFromInt(((min_value) orelse (jsc.MIN_SAFE_INTEGER)));
@@ -195,7 +195,7 @@ pub fn validateInt32(globalThis: *JSGlobalObject, value: JSValue, comptime name_
             _ = &formatter;
             var __formatter_moved = false; _ = &__formatter_moved;
             defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
-            return throwRangeError(globalThis, (("The value of \"" ++ name_fmt) ++ "\" is out of range. It must be >= {d} && <= {d}. Received {f}"), (name_args ++ .{ min, max, value.toFmt((&formatter.val)) }));
+            return throwRangeError(globalThis, (("The value of \"" ++ name_fmt) ++ "\" is out of range. It must be >= {d} and <= {d}. Received {f}"), (name_args ++ .{ min, max, value.toFmt((&formatter.val)) }));
         }
         return @intFromFloat(num);
 }
@@ -221,7 +221,7 @@ pub fn validateUint32(globalThis: *JSGlobalObject, value: JSValue, comptime name
             _ = &formatter;
             var __formatter_moved = false; _ = &__formatter_moved;
             defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
-            return throwRangeError(globalThis, (("The value of \"" ++ name_fmt) ++ "\" is out of range. It must be >= {d} && <= {d}. Received {f}"), (name_args ++ .{ min, max, value.toFmt((&formatter.val)) }));
+            return throwRangeError(globalThis, (("The value of \"" ++ name_fmt) ++ "\" is out of range. It must be >= {d} and <= {d}. Received {f}"), (name_args ++ .{ min, max, value.toFmt((&formatter.val)) }));
         }
         return @intFromFloat(num);
 }
@@ -256,7 +256,7 @@ pub fn validateNumber(globalThis: *JSGlobalObject, value: JSValue, name: []const
         }
         if ((!valid)) {
             if (((maybe_min != null) and (maybe_max != null))) {
-                return throwRangeError(globalThis, "The value of \"{s}\" is out of range. It must be >= {d} && <= {d}. Received {d}", .{ name, maybe_min.?, maybe_max.?, num });
+                return throwRangeError(globalThis, "The value of \"{s}\" is out of range. It must be >= {d} and <= {d}. Received {d}", .{ name, maybe_min.?, maybe_max.?, num });
             } else {
                 if ((maybe_min != null)) {
                     return throwRangeError(globalThis, "The value of \"{s}\" is out of range. It must be >= {d}. Received {d}", .{ name, maybe_min.?, num });

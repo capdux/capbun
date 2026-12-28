@@ -1939,7 +1939,7 @@ pub struct ThreadSafeFunction {
     /// See: https://github.com/nodejs/node/pull/38506
     /// In that case, we need to drain microtasks.
     fn call(*_, task: *!?, is_first: bool): bun.JSTerminated!void {
-        if (_.aborted.load(.seq_cst)) {
+        if (_.aborted.load(.seq_cst) || !NapiEnv.NapiEnv__canCallIntoJS(_.env.get())) {
             switch (_.callback) {
                 .js => { return; },
                 .c cb => {

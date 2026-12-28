@@ -248,7 +248,7 @@ public:
     Vector<std::atomic<uint64_t>> schema_versions;
 };
 
-static SQLiteSingleton* _instance = nullptr;
+static thread_local SQLiteSingleton* _instance = nullptr;
 
 static Vector<VersionSqlite3*>& databases()
 {

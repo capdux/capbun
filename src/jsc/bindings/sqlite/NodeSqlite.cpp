@@ -896,6 +896,9 @@ JSDatabaseSync::~JSDatabaseSync()
     // was called from inside a UDF/authorizer and the heap is destructed on
     // exit; closing the connection mid-sqlite3_step is a use-after-free.
     if (!isBusy()) {
+        // Never invoke JS authorizer callbacks during GC sweep (mutatorState != Running).
+        if (m_db)
+            sqlite3_set_authorizer(m_db, nullptr, nullptr);
         closeInternal();
         return;
     }
@@ -1019,7 +1022,7 @@ void JSDatabaseSync::sweepOrphanedSessions()
     // mid-sqlite3_step), so it only flags the record. Skip while busy — a
     // UDF callback can re-enter exec()/prepare() while the connection is
     // inside sqlite3_step and the preupdate hook may be iterating sessions.
-    if (m_sessions.isEmpty() || m_busyDepth > 0)
+    if (m_sessions.isEmpty())
         return;
     m_sessions.removeAllMatching([](auto& record) {
         if (!record->wrapperGone)
@@ -1035,28 +1038,28 @@ void JSDatabaseSync::sweepOrphanedSessions()
 
 void JSDatabaseSync::finalizeTrackedStatements()
 {
-    for (auto& record : m_statements) {
-        if (record->stmt) {
-            sqlite3_finalize(record->stmt);
-            record->stmt = nullptr;
-        }
+    auto stmts = std::exchange(m_statements, {});
+    for (auto& record : stmts) {
+        if (sqlite3_stmt* stmt = std::exchange(record->stmt, nullptr))
+            sqlite3_finalize(stmt);
     }
-    m_statements.clear();
 }
 
 void JSDatabaseSync::sweepOrphanedStatements()
 {
-    if (m_statements.isEmpty() || m_busyDepth > 0)
+    if (m_statements.isEmpty())
         return;
-    m_statements.removeAllMatching([](auto& record) {
+    Vector<Ref<NodeSqliteStmtRecord>> toFinalize;
+    m_statements.removeAllMatching([&](auto& record) {
         if (!record->wrapperGone)
             return false;
-        if (record->stmt) {
-            sqlite3_finalize(record->stmt);
-            record->stmt = nullptr;
-        }
+        toFinalize.append(record);
         return true;
     });
+    for (auto& record : toFinalize) {
+        if (sqlite3_stmt* stmt = std::exchange(record->stmt, nullptr))
+            sqlite3_finalize(stmt);
+    }
 }
 
 bool JSDatabaseSync::open(JSGlobalObject* globalObject, ThrowScope& scope)
@@ -1300,6 +1303,9 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncExec, (JSGlobalObject * globalObject, Cal
     THIS_DATABASE();
     REQUIRE_DB_OPEN(self);
     JSDatabaseSync::BusyScope busy { self };
+    // Re-check after BusyScope: sweeping orphaned statements may trigger an
+    // authorizer that calls close() (deferred until unwind, nulling m_db).
+    REQUIRE_DB_OPEN(self);
     JSValue sqlVal = callFrame->argument(0);
     if (!sqlVal.isString()) {
         return throwNodeArgType(globalObject, scope, "sql"_s, "a string"_s);
@@ -1325,6 +1331,9 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncPrepare, (JSGlobalObject * globalObject, 
     THIS_DATABASE();
     REQUIRE_DB_OPEN(self);
     JSDatabaseSync::BusyScope busy { self };
+    // Re-check after BusyScope: sweeping orphaned statements may trigger an
+    // authorizer that calls close() (deferred until unwind, nulling m_db).
+    REQUIRE_DB_OPEN(self);
     JSValue sqlVal = callFrame->argument(0);
     if (!sqlVal.isString()) {
         return throwNodeArgType(globalObject, scope, "sql"_s, "a string"_s);
@@ -1446,6 +1455,8 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncLoadExtension, (JSGlobalObject * globalOb
     if (!self->allowLoadExtension() || !self->enableLoadExtensionIsOn()) {
         return throwNodeState(globalObject, scope, "extension loading is not allowed"_s);
     }
+    JSDatabaseSync::BusyScope busy { self };
+    REQUIRE_DB_OPEN(self);
     JSValue pathVal = callFrame->argument(0);
     if (!pathVal.isString()) {
         return throwNodeArgType(globalObject, scope, "path"_s, "a string"_s);
@@ -1483,6 +1494,9 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncFunction, (JSGlobalObject * globalObject,
     THIS_DATABASE();
     REQUIRE_DB_OPEN(self);
     JSDatabaseSync::BusyScope busy { self };
+    // Re-check after BusyScope: sweeping orphaned statements may trigger an
+    // authorizer that calls close() (deferred until unwind, nulling m_db).
+    REQUIRE_DB_OPEN(self);
 
     JSValue nameVal = callFrame->argument(0);
     if (!nameVal.isString()) {
@@ -1560,6 +1574,9 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncAggregate, (JSGlobalObject * globalObject
     THIS_DATABASE();
     REQUIRE_DB_OPEN(self);
     JSDatabaseSync::BusyScope busy { self };
+    // Re-check after BusyScope: sweeping orphaned statements may trigger an
+    // authorizer that calls close() (deferred until unwind, nulling m_db).
+    REQUIRE_DB_OPEN(self);
 
     JSValue nameVal = callFrame->argument(0);
     if (!nameVal.isString()) {
@@ -2009,6 +2026,9 @@ JSC_DEFINE_HOST_FUNCTION(jsDatabaseSyncSerialize, (JSGlobalObject * globalObject
     THIS_DATABASE();
     REQUIRE_DB_OPEN(self);
     JSDatabaseSync::BusyScope busy { self };
+    // Re-check after BusyScope: sweeping orphaned statements may trigger an
+    // authorizer that calls close() (deferred until unwind, nulling m_db).
+    REQUIRE_DB_OPEN(self);
 
     WTF::String dbName = "main"_s;
     JSValue arg0 = callFrame->argument(0);
