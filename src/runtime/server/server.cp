@@ -2589,9 +2589,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                     error_instance.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(tcp.port));
                                     break :error_set;
                                 }
-                                if (code == bun.sys.E.NOSPC) {
+                                if (code == bun.sys.E.NOSPC || code == bun.sys.E.MFILE || code == bun.sys.E.NFILE || code == bun.sys.E.INVAL) {
                                     const sys_err = bun.sys.Error.fromCode(code, .listen);
                                     error_instance = sys_err.toJS(globalThis) catch return;
+                                    error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(host_str).toJS(globalThis));
+                                    error_instance.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(tcp.port));
                                     break :error_set;
                                 }
                                 if (code == bun.sys.E.SUCCESS) {
@@ -4117,6 +4119,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                             if (code != .SUCCESS && (code == bun.sys.E.NOSPC || @intFromEnum(code) > 12)) {
                                                 const sys_err = bun.sys.Error.fromCode(code, .bind);
                                                 if (err_val := sys_err.toJS(globalThis) catch null) {
+                                                    let msg_buf: [128]u8 = undefined;
+                                                    if (msg := std.fmt.bufPrint(&msg_buf, "Failed to listen on UDP port {d} for HTTP/3", .{h3_port}) catch null) err_val.put(globalThis, jsc.ZigString.static("message"), jsc.ZigString.initUTF8(msg).toJS(globalThis));
                                                     if (h := host) err_val.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(std.mem.span(h)).toJS(globalThis));
                                                     err_val.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(h3_port));
                                                     switch (globalThis.throwValue(err_val)) { else => {} }

@@ -222,7 +222,7 @@ pub fn boot(ctx: Command.Context, entry_path: []const u8, loader: ?bun.options.L
                 _ = Global.exit(exit_code);
                 return;
             }
-            _ = bun.jsc.initialize(ctx.runtime_options.eval.eval_and_print);
+            _ = bun.jsc.initialize((ctx.runtime_options.eval.eval_and_print or (ctx.runtime_options.eval.script.len > 0)));
             _ = js_ast.Expr.Data.Store.create();
             _ = js_ast.Stmt.Data.Store.create();
             const arena_ = Arena.init();

@@ -79,6 +79,8 @@ pub struct ProcessHandle {
 
     remaining_dependencies: usize = 0,
     dependents: std.array_list.Managed(*ProcessHandle) = std.array_list.Managed(*ProcessHandle).init(bun.default_allocator),
+    next_in_chain: (*ProcessHandle)? = null,
+    skipped: bool = false,
     visited: bool = false,
     visiting: bool = false,
 
@@ -220,10 +222,38 @@ pub struct State {
 
     fn processExit(*_, handle: *ProcessHandle)! {
         _.remaining_scripts -= 1;
+        const failed = switch (handle.process.?.status) { .exited e => e.code != 0, .signaled => true, .err => true, .running => false };
+        if (!_.pretty_output) {
+            _.draw_buf.clearRetainingCapacity();
+            if (handle.buffer.items.len > 0) {
+                _.draw_buf.writer().print("{s}: {s}\n", .{ handle.config.package_name, handle.buffer.items })?;
+                handle.buffer.clearRetainingCapacity();
+            }
+            switch (handle.process.?.status) {
+                .exited exited => _.draw_buf.writer().print("{s} {s}: Exited with code {d}\n", .{ handle.config.package_name, handle.config.script_name, exited.code })?,
+                .signaled signal => _.draw_buf.writer().print("{s} {s}: Signaled with code {s}\n", .{ handle.config.package_name, handle.config.script_name, bun.SignalCode.name(signal) ?? "UNKNOWN" })?,
+                else => {},
+            }
+            _.flushDrawBuf();
+        }
+        if (failed && !_.aborted) {
+            let cur = handle.next_in_chain;
+            while (next := cur) {
+                if (!next.skipped && next.process == null) {
+                    next.skipped = true;
+                    if (!_.pretty_output) { _.draw_buf.clearRetainingCapacity(); _.draw_buf.writer().print("{s} {s}: Skipped\n", .{ next.config.package_name, next.config.script_name })?; _.flushDrawBuf(); }
+                    for (dep of next.dependents.items) {
+                        dep.remaining_dependencies -= 1;
+                        if (!dep.skipped && dep.process == null && dep.remaining_dependencies == 0) dep.start() catch { Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{}); Global.exit(1); };
+                    }
+                }
+                cur = next.next_in_chain;
+            }
+        }
         if (!_.aborted) {
             for (dependent of handle.dependents.items) {
                 dependent.remaining_dependencies -= 1;
-                if (dependent.remaining_dependencies == 0) {
+                if (!dependent.skipped && dependent.process == null && dependent.remaining_dependencies == 0) {
                     dependent.start() catch {
                         Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
                         Global.exit(1);
@@ -231,27 +261,7 @@ pub struct State {
                 }
             }
         }
-        if (_.pretty_output) {
-            if (!_.aborted) {
-                _.redraw(false) catch {};
-            }
-        } else {
-            _.draw_buf.clearRetainingCapacity();
-            if (handle.buffer.items.len > 0) {
-                _.draw_buf.writer().print("{s}: {s}\n", .{ handle.config.package_name, handle.buffer.items })?;
-                handle.buffer.clearRetainingCapacity();
-            }
-            switch (handle.process.?.status) {
-                .exited exited => {
-                    _.draw_buf.writer().print("{s} {s}: Exited with code {d}\n", .{ handle.config.package_name, handle.config.script_name, exited.code })?;
-                },
-                .signaled signal => {
-                    _.draw_buf.writer().print("{s} {s}: Signaled with code {s}\n", .{ handle.config.package_name, handle.config.script_name, @tagName(signal) })?;
-                },
-                else => {},
-            }
-            _.flushDrawBuf();
-        }
+        if (_.pretty_output && !_.aborted) _.redraw(false) catch {};
     }
 
     fn redraw(*_, is_abort: bool)! {
@@ -341,13 +351,15 @@ pub struct State {
                         if (code == .SIGINT) {
                             _.draw_buf.writer().print(fmt("<red>Interrupted<r>\n"), .{})?;
                         } else {
-                            _.draw_buf.writer().print(fmt("<red>Signaled with code {s}<r>\n"), .{ @tagName(code) })?;
+                            _.draw_buf.writer().print(fmt("<red>Signaled with code {s}<r>\n"), .{ bun.SignalCode.name(code) ?? "UNKNOWN" })?;
                         }
                     },
                     .err => {
                         _.draw_buf.appendSlice(fmt("<red>Error<r>\n"))?;
                     },
                 }
+            } else if (handle.skipped) {
+                _.draw_buf.appendSlice(fmt("<d>Skipped<r>\n"))?;
             } else {
                 _.draw_buf.writer().print(fmt("<cyan><d>Waiting for {d} other script(s)<r>\n"), .{ handle.remaining_dependencies })?;
             }
@@ -736,8 +748,9 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
     if (state.handles.len > 1) {
         let i: usize = 0;
         while (i < state.handles.len - 1) : (i += 1) {
-            if (bun.strings.eql(state.handles[i].config.package_name, state.handles[i + 1].config.package_name)) {
+            if (bun.strings.eql(state.handles[i].config.package_json_path, state.handles[i + 1].config.package_json_path)) {
                 state.handles[i].dependents.append(&state.handles[i + 1])?;
+                state.handles[i].next_in_chain = &state.handles[i + 1];
                 state.handles[i + 1].remaining_dependencies += 1;
             }
         }

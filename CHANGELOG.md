@@ -4703,3 +4703,4 @@
 ### Wave 301
 - `src/jsc/bindings/NodeVM.cpp`: `getNodeVMContextOptions` 忽略 `undefined` 的 `strings`/`wasm` 成员。
 - **Wave 302–304 (2026-12-28)**: `src/glob/matcher.{cp,zig}`, `src/runtime/api/bun/h2_frame_parser.{cp,zig}`, `src/runtime/api/BunObject.{cp,zig}`, `src/http/InternalState.{cp,zig}`, `src/runtime/webcore/streams.{cp,zig}`, `src/runtime/server/server.{cp,zig}`, `src/js/node/vm.ts`, `src/js/node/_http_server.ts`, `src/js/builtins/{ReadableStreamInternals,CompressionStream,DecompressionStream}.ts`, `src/jsc/bindings/{NodeVMScript.cpp,NodeVM.cpp,BunGlobalScope.h,BunGlobalScope.cpp}`, `packages/bun-uws/src/Http3Response.h`, `test/stats.db`.
+- **Wave 305–309 (2026-12-28)**: `src/runtime/server/server.{cp,zig}`, `src/cli/filter_run.{cp,zig}`, `src/bun.js.{cp,zig}`, `src/http/InternalState.{cp,zig}`, `src/js/node/http2.ts`, `src/jsc/bindings/bindings.cpp`, `src/jsc/bindings/ZigGlobalObject.cpp`, `src/jsc/bindings/sqlite/JSSQLStatement.cpp`.

@@ -349,7 +349,10 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
             JSC::Options::useWasm() = true;
             JSC::Options::useJIT() = true;
             JSC::Options::useBBQJIT() = true;
-            JSC::Options::useConcurrentJIT() = true;
+            JSC::Options::useConcurrentJIT() = !evalMode;
+            if (evalMode) {
+                JSC::Options::useConcurrentGC() = false;
+            }
             // JSC::Options::useSigillCrashAnalyzer() = true;
             JSC::Options::useSourceProviderCache() = true;
             // JSC::Options::useUnlinkedCodeBlockJettisoning() = false;

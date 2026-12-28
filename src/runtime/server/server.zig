@@ -3418,9 +3418,11 @@ _ = error_set: {
                         _ = error_instance.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(tcp.port));
                         break :error_set;
                     }
-                    if ((code == bun.sys.E.NOSPC)) {
+                    if (((((code == bun.sys.E.NOSPC) or (code == bun.sys.E.MFILE)) or (code == bun.sys.E.NFILE)) or (code == bun.sys.E.INVAL))) {
                         const sys_err = bun.sys.Error.fromCode(code, .listen);
                         error_instance = (blk_catch_13: { break :blk_catch_13 ((sys_err.toJS(globalThis)) catch |__ce_13| { _ = &__ce_13; return; }); });
+                        _ = error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(host_str).toJS(globalThis));
+                        _ = error_instance.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(tcp.port));
                         break :error_set;
                     }
                     if ((code == bun.sys.E.SUCCESS)) {
@@ -4880,6 +4882,12 @@ var host: ?[*:0]const u8 = null;
                                         const sys_err = bun.sys.Error.fromCode(code, .bind);
                                         if (((sys_err.toJS(globalThis)) catch null)) |err_val| {
                                             _ = &err_val;
+                                            var msg_buf: [128]u8 = undefined;
+                                            _ = &msg_buf;
+                                            if (((std.fmt.bufPrint((&msg_buf), "Failed to listen on UDP port {d} for HTTP/3", .{ h3_port })) catch null)) |msg| {
+                                                _ = &msg;
+                                                _ = err_val.put(globalThis, jsc.ZigString.static("message"), jsc.ZigString.initUTF8(msg).toJS(globalThis));
+                                            }
                                             if (host) |h| {
                                                 _ = &h;
                                                 _ = err_val.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(std.mem.span(h)).toJS(globalThis));
@@ -4974,12 +4982,12 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
             if (self.on_clienterror.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_44: { break :blk_catch_44 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_44| { _ = &__ce_44; return; }); });
+                const node_socket = (blk_catch_45: { break :blk_catch_45 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_45| { _ = &__ce_45; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
                 const error_code_value = JSValue.jsNumber(error_code);
-                const raw_packet_value = (blk_catch_45: { break :blk_catch_45 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_45| { _ = &__ce_45; return; }); });
+                const raw_packet_value = (blk_catch_46: { break :blk_catch_46 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_46| { _ = &__ce_46; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
@@ -4992,12 +5000,12 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
 pub fn onTlsClientErrorCallback(self: *@This(), socket: *uws.Socket, code: []const u8, message: []const u8) void {
             if (self.on_tls_clienterror.get()) |callback| {
                 _ = &callback;
-                const node_socket = (blk_catch_47: { break :blk_catch_47 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ true, socket, self.globalThis })) catch |__ce_47| { _ = &__ce_47; return; }); });
+                const node_socket = (blk_catch_48: { break :blk_catch_48 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ true, socket, self.globalThis })) catch |__ce_48| { _ = &__ce_48; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
-                const code_str = (blk_catch_48: { break :blk_catch_48 ((bun.String.createUTF8ForJS(self.globalThis, code)) catch |__ce_48| { _ = &__ce_48; return; }); });
-                const msg_str = (blk_catch_49: { break :blk_catch_49 ((bun.String.createUTF8ForJS(self.globalThis, message)) catch |__ce_49| { _ = &__ce_49; return; }); });
+                const code_str = (blk_catch_49: { break :blk_catch_49 ((bun.String.createUTF8ForJS(self.globalThis, code)) catch |__ce_49| { _ = &__ce_49; return; }); });
+                const msg_str = (blk_catch_50: { break :blk_catch_50 ((bun.String.createUTF8ForJS(self.globalThis, message)) catch |__ce_50| { _ = &__ce_50; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
@@ -5031,10 +5039,10 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
             if (srv.on_connection.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_51: { break :blk_catch_51 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_57: {
+                const node_socket = (blk_catch_52: { break :blk_catch_52 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_57: {
                 break :blk_u_57 @ptrCast(res);
 
-}), srv.globalThis })) catch |__ce_51| { _ = &__ce_51; return; }); });
+}), srv.globalThis })) catch |__ce_52| { _ = &__ce_52; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }

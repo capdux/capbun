@@ -4317,19 +4317,15 @@ class ServerHttp2Session extends Http2Session {
     if (!parser) return false;
     if (!this[bunHTTP2Socket]) return false;
 
+    if (payload.byteLength !== 8) {
+      throw $ERR_HTTP2_PING_LENGTH();
+    }
     if (typeof callback === "function") {
-      if (payload.byteLength !== 8) {
-        const error = $ERR_HTTP2_PING_LENGTH();
-        callback(error, 0, payload);
-        return;
-      }
       if (this.#pingCallbacks) {
         this.#pingCallbacks.push([callback, Date.now()]);
       } else {
         this.#pingCallbacks = [[callback, Date.now()]];
       }
-    } else if (payload.byteLength !== 8) {
-      throw $ERR_HTTP2_PING_LENGTH();
     }
 
     if (this[kPerfSessionState]) this[kPerfSessionState].framesSent++;
@@ -5066,19 +5062,15 @@ class ClientHttp2Session extends Http2Session {
     if (!parser) return false;
     if (!this[bunHTTP2Socket]) return false;
 
+    if (payload.byteLength !== 8) {
+      throw $ERR_HTTP2_PING_LENGTH();
+    }
     if (typeof callback === "function") {
-      if (payload.byteLength !== 8) {
-        const error = $ERR_HTTP2_PING_LENGTH();
-        callback(error, 0, payload);
-        return;
-      }
       if (this.#pingCallbacks) {
         this.#pingCallbacks.push([callback, Date.now()]);
       } else {
         this.#pingCallbacks = [[callback, Date.now()]];
       }
-    } else if (payload.byteLength !== 8) {
-      throw $ERR_HTTP2_PING_LENGTH();
     }
 
     if (this[kPerfSessionState]) this[kPerfSessionState].framesSent++;

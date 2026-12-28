@@ -26,6 +26,7 @@
 #include "JavaScriptCore/DeleteAllCodeEffort.h"
 #include "JavaScriptCore/BooleanObject.h"
 #include "JSFFIFunction.h"
+#include "NodeVM.h"
 #include "headers.h"
 
 #include "BunClientData.h"
@@ -1715,10 +1716,15 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
         return g1->m_globalThis == g2->m_globalThis;
     }
     case GlobalProxyType: {
-        if (c1Type != c2Type) return false;
+        if (c1Type != c2Type) {
+            if ((c2Type == ObjectType || c2Type == FinalObjectType) && dynamicDowncast<Bun::NodeVMGlobalObject>(dynamicDowncast<JSC::JSGlobalProxy>(c1)->target())) break;
+            return false;
+        }
         auto* gp1 = dynamicDowncast<JSC::JSGlobalProxy>(c1);
         auto* gp2 = dynamicDowncast<JSC::JSGlobalProxy>(c2);
-        return gp1->target()->m_globalThis == gp2->target()->m_globalThis;
+        if (gp1->target()->m_globalThis == gp2->target()->m_globalThis) return true;
+        if (dynamicDowncast<Bun::NodeVMGlobalObject>(gp1->target()) && dynamicDowncast<Bun::NodeVMGlobalObject>(gp2->target())) break;
+        return false;
     }
     case NumberObjectType:
     case BooleanObjectType: {

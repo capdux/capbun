@@ -1303,6 +1303,11 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementDeserialize, (JSC::JSGlobalObject * lexic
     }
     if (byteLength) {
         memcpy(data, ptr, byteLength);
+        if (byteLength >= 20 && memcmp(data, "SQLite format 3\0", 16) == 0) {
+            auto* bytes = reinterpret_cast<unsigned char*>(data);
+            if (bytes[18] == 2) bytes[18] = 1;
+            if (bytes[19] == 2) bytes[19] = 1;
+        }
     }
 
     sqlite3* db = nullptr;

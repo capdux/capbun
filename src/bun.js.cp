@@ -186,7 +186,7 @@ pub struct Run {
             return;
         }
 
-        bun.jsc.initialize(ctx.runtime_options.eval.eval_and_print);
+        bun.jsc.initialize(ctx.runtime_options.eval.eval_and_print || ctx.runtime_options.eval.script.len > 0);
 
         js_ast.Expr.Data.Store.create();
         js_ast.Stmt.Data.Store.create();
