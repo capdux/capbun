@@ -3936,3 +3936,7 @@
 - **[W500]** `build:release` 通过（`1m39s`）。实测验收：
   - `test/js/bun/test/mock-fn.test.js`：`711/143` → **`718/136`**（**`+7 PASS`**，0 回归，`40,215` expect() calls，累计 **`+186 PASS`**）— `JSMockFunction.cpp` Hunk 5（`spyOn` 无 `accessType` 访问 accessor 时读取返回值并安装返回 mock 的 wrapper getter，保留 `origSetter`）。
   - **20 波（W481–W500）里程碑**：累计净增 **`+266` 子测试 PASS** + **`1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。
+
+- **[W501]** `build:release` 通过（`37s` 增量 C++ 重链）。实测验收：
+  - `test/js/bun/test/mock-fn.test.js`：`718/136` → **`746/108`**（**`+28 PASS`**，0 崩溃，`40,843` expect() calls，累计 **`+214 PASS`**）— `JSMockFunction.cpp` + `jest.cp` 实现 `vi.mockObject` C++ MVP（零递归 BFS + GC-rooted `JSMap` + 稀疏数组 + `nullPrototypeObjectStructure`）。
+  - **W481–W501 累计净增 `+294` 子测试 PASS + `1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。

@@ -302,10 +302,11 @@ pub struct Jest {
         module.put(globalObject, ZigString.static("expect"), Expect.js.getConstructor(globalObject));
 
         const isMockFunction = jsc.JSFunction.create(globalObject, "isMockFunction", JSMock__jsIsMockFunction, 1, .{});
-        const vi = JSValue.createEmptyObject(globalObject, 7 + bun_test.FakeTimers.timerFnsCount);
+        const vi = JSValue.createEmptyObject(globalObject, 8 + bun_test.FakeTimers.timerFnsCount);
         vi.put(globalObject, ZigString.static("fn"), viMockFn);
         vi.put(globalObject, ZigString.static("isMockFunction"), isMockFunction);
         vi.put(globalObject, ZigString.static("mock"), mockModuleFn);
+        vi.put(globalObject, ZigString.static("mockObject"), jsc.JSFunction.create(globalObject, "mockObject", JSMock__jsMockObject, 2, .{}));
         vi.put(globalObject, ZigString.static("spyOn"), viSpyOn);
         vi.put(globalObject, ZigString.static("restoreAllMocks"), restoreAllMocks);
         vi.put(globalObject, ZigString.static("resetAllMocks"), resetAllMocks);
@@ -320,6 +321,7 @@ pub struct Jest {
     @callconv(jsc.conv) static extern fn JSMock__jsJestFn(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsViFn(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsIsMockFunction(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
+    @callconv(jsc.conv) static extern fn JSMock__jsMockObject(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsModuleMock(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsNow(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;
     @callconv(jsc.conv) static extern fn JSMock__jsSetSystemTime(globalObject: *JSGlobalObject, callframe: *CallFrame): JSValue;

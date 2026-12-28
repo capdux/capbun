@@ -4891,3 +4891,6 @@
 
 ### W500 (`mock-fn` +7, `718/136`)
 - `src/jsc/bindings/JSMockFunction.cpp`：`createSpyOn` 在 `slot.isAccessor() && !hasAccessType` 分支读取 getter 返回值，非可调用时抛 `TypeError`，可调用时以 `JSBoundFunction` wrapper getter 安装 mock 并保留 `origSetter`。
+
+### W501 (`mock-fn` +28, `746/108`)
+- `src/jsc/bindings/JSMockFunction.cpp` & `src/test_runner/jest.cp` / `.zig`：实现并注册 `vi.mockObject` C++ MVP（零递归 BFS、`MarkedArgumentBuffer`、`JSMap` 循环引用保护、稀疏数组、`JSModuleNamespaceObject` `nullPrototypeObjectStructure`、`Symbol.toStringTag` 安全探测）。

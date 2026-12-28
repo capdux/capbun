@@ -29,6 +29,7 @@
 #include "AsyncContextFrame.h"
 #include "ErrorCode.h"
 #include "NodeVM.h"
+#include <JavaScriptCore/JSMap.h>
 #include <wtf/text/MakeString.h>
 
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsNow);
@@ -43,6 +44,7 @@ BUN_DECLARE_HOST_FUNCTION(JSMock__jsMockFn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsJestFn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsViFn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsIsMockFunction);
+BUN_DECLARE_HOST_FUNCTION(JSMock__jsMockObject);
 
 static inline bool shouldUseDefineOwnProperty(JSC::JSObject* object)
 {
@@ -2592,6 +2594,248 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsIsMockFunction, (JSC::JSGlobalObject * lexica
     }
     JSValue val = callframe->argument(0);
     return JSValue::encode(jsBoolean(dynamicDowncast<JSMockFunction>(val) != nullptr));
+}
+
+static bool shouldKeepAsIs(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::JSObject* obj)
+{
+    if (obj == globalObject)
+        return true;
+    if (dynamicDowncast<JSMockFunction>(obj))
+        return true;
+    if (tryJSDynamicCast<JSModuleNamespaceObject*>(obj))
+        return false;
+    if (obj->isCallable() || JSC::isArray(globalObject, obj))
+        return false;
+
+    switch (obj->type()) {
+    case JSC::JSDateType:
+    case JSC::RegExpObjectType:
+    case JSC::JSMapType:
+    case JSC::JSSetType:
+    case JSC::JSWeakMapType:
+    case JSC::JSWeakSetType:
+    case JSC::JSPromiseType:
+    case JSC::ErrorInstanceType:
+    case JSC::ArrayBufferType:
+    case JSC::ProxyObjectType:
+    case JSC::NumberObjectType:
+    case JSC::StringObjectType:
+    case JSC::BooleanObjectType:
+        return true;
+    default:
+        break;
+    }
+    if (JSC::isTypedView(obj->type()))
+        return true;
+
+    JSC::PropertySlot slot(obj, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+    if (obj->getPropertySlot(globalObject, vm.propertyNames->toStringTagSymbol, slot) && slot.isValue()) {
+        JSC::JSValue tag = slot.getValue(globalObject, vm.propertyNames->toStringTagSymbol);
+        if (tag.isString()) {
+            WTF::String str = tag.toWTFString(globalObject);
+            if (str != "Object"_s && str != "Module"_s)
+                return true;
+        }
+    }
+    return false;
+}
+
+static JSMockFunction* createMockObjectFunction(JSC::VM& vm, Zig::GlobalObject* globalObject, JSC::JSObject* src, bool spy)
+{
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSMockFunction* mockFn = JSMockFunction::create(
+        vm,
+        globalObject,
+        globalObject->mockModule.mockFunctionStructure.getInitializedOnMainThread(globalObject));
+    if (!mockFn) [[unlikely]] {
+        throwOutOfMemoryError(globalObject, scope);
+        return nullptr;
+    }
+    mockFn->copyNameAndLength(vm, globalObject, src);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    if (spy) {
+        pushImpl(mockFn, globalObject, JSMockImplementation::Kind::Call, src, false);
+        JSMockImplementation* initial = JSMockImplementation::create(
+            globalObject,
+            globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject),
+            JSMockImplementation::Kind::Call,
+            src,
+            false);
+        mockFn->initialImplementation.set(vm, mockFn, initial);
+    }
+    mockFn->initFlavorMockName(vm, JSMockFunction::MockFlavor::Vitest, spy);
+
+    if (!globalObject->mockModule.activeMocks) {
+        ActiveSpySet* activeMocks = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
+        globalObject->mockModule.activeMocks.set(vm, globalObject, activeMocks);
+    }
+    uncheckedDowncast<ActiveSpySet>(globalObject->mockModule.activeMocks.get())->add(vm, mockFn, mockFn);
+    return mockFn;
+}
+
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (callframe->argumentCount() < 1)
+        return JSValue::encode(jsUndefined());
+
+    JSValue rootVal = callframe->argument(0);
+    bool spy = false;
+    if (callframe->argumentCount() > 1 && callframe->argument(1).isObject()) {
+        JSValue spyOpt = callframe->argument(1).get(globalObject, Identifier::fromString(vm, "spy"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        spy = spyOpt.toBoolean(globalObject);
+    }
+
+    if (!rootVal.isObject())
+        return JSValue::encode(rootVal);
+
+    JSObject* rootObj = rootVal.getObject();
+    if (shouldKeepAsIs(vm, globalObject, rootObj))
+        return JSValue::encode(rootVal);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    JSMap* seen = JSMap::create(vm, globalObject->mapStructure());
+    MarkedArgumentBuffer seenRoot;
+    seenRoot.append(seen);
+    MarkedArgumentBuffer srcWorklist;
+    MarkedArgumentBuffer dstWorklist;
+
+    auto allocateTarget = [&](JSObject* src, bool& outNeedsWalk) -> JSObject* {
+        outNeedsWalk = false;
+        JSValue existing = seen->get(globalObject, src);
+        if (!existing.isUndefined())
+            return existing.getObject();
+
+        JSObject* dst = nullptr;
+        bool isNamespace = tryJSDynamicCast<JSModuleNamespaceObject*>(src) != nullptr;
+        bool isArr = !isNamespace && JSC::isArray(globalObject, src);
+        if (scope.exception())
+            return nullptr;
+
+        if (isArr) {
+            JSArray* dstArr = JSArray::tryCreate(vm, globalObject->arrayStructureForIndexingTypeDuringAllocation(ArrayWithUndecided), 0);
+            if (!dstArr) [[unlikely]] {
+                throwOutOfMemoryError(globalObject, scope);
+                return nullptr;
+            }
+            if (spy) {
+                JSValue lenVal = src->get(globalObject, vm.propertyNames->length);
+                RETURN_IF_EXCEPTION(scope, nullptr);
+                uint32_t len = lenVal.toUInt32(globalObject);
+                RETURN_IF_EXCEPTION(scope, nullptr);
+                dstArr->setLength(globalObject, len);
+                RETURN_IF_EXCEPTION(scope, nullptr);
+                outNeedsWalk = true;
+            }
+            dst = dstArr;
+        } else if (src->isCallable()) {
+            dst = createMockObjectFunction(vm, globalObject, src, spy);
+            RETURN_IF_EXCEPTION(scope, nullptr);
+            outNeedsWalk = true;
+        } else if (isNamespace) {
+            dst = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
+            dst->putDirect(vm, vm.propertyNames->toStringTagSymbol, jsString(vm, String("Module"_s)), static_cast<unsigned>(PropertyAttribute::DontEnum));
+            outNeedsWalk = true;
+        } else if (spy) {
+            dst = src;
+            outNeedsWalk = true;
+        } else {
+            dst = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype());
+            outNeedsWalk = true;
+        }
+
+        seen->set(globalObject, src, dst);
+        if (outNeedsWalk) {
+            srcWorklist.append(src);
+            dstWorklist.append(dst);
+        }
+        return dst;
+    };
+
+    bool unused = false;
+    JSObject* result = allocateTarget(rootObj, unused);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    for (size_t i = 0; i < srcWorklist.size(); ++i) {
+        JSObject* src = srcWorklist.at(i).getObject();
+        JSObject* dst = dstWorklist.at(i).getObject();
+        bool dstIsArray = JSC::isArray(globalObject, dst);
+        bool dstInPlace = (src == dst);
+        bool dstIsExtensible = !dstInPlace || dst->isExtensible(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+
+        PropertyNameArrayBuilder keys(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Exclude);
+        src->methodTable()->getOwnPropertyNames(src, globalObject, keys, DontEnumPropertiesMode::Include);
+        RETURN_IF_EXCEPTION(scope, {});
+
+        for (const Identifier& key : keys) {
+            if (dstIsArray && key == vm.propertyNames->length)
+                continue;
+            if (src->isCallable() && (key == vm.propertyNames->name || key == vm.propertyNames->length || key == vm.propertyNames->arguments || key == vm.propertyNames->caller))
+                continue;
+            if (key == vm.propertyNames->toStringTagSymbol && tryJSDynamicCast<JSModuleNamespaceObject*>(src))
+                continue;
+
+            PropertyDescriptor desc;
+            bool hasOwn = src->getOwnPropertyDescriptor(globalObject, key, desc);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (!hasOwn)
+                continue;
+
+            if (desc.isAccessorDescriptor()) {
+                if (!dstInPlace) {
+                    PropertyDescriptor mockDesc;
+                    mockDesc.setEnumerable(desc.enumerable());
+                    mockDesc.setConfigurable(desc.configurable());
+                    if (desc.getter().isCallable()) {
+                        auto* g = createMockObjectFunction(vm, globalObject, desc.getter().getObject(), false);
+                        RETURN_IF_EXCEPTION(scope, {});
+                        mockDesc.setGetter(g);
+                    }
+                    if (desc.setter().isCallable()) {
+                        auto* s = createMockObjectFunction(vm, globalObject, desc.setter().getObject(), false);
+                        RETURN_IF_EXCEPTION(scope, {});
+                        mockDesc.setSetter(s);
+                    }
+                    dst->methodTable()->defineOwnProperty(dst, globalObject, key, mockDesc, false);
+                    RETURN_IF_EXCEPTION(scope, {});
+                }
+                continue;
+            }
+
+            if (dstInPlace && (!desc.writable() || !dstIsExtensible))
+                continue;
+
+            JSValue val = desc.value();
+            JSValue mapped = val;
+            if (val.isObject()) {
+                JSObject* valObj = val.getObject();
+                if (!shouldKeepAsIs(vm, globalObject, valObj)) {
+                    RETURN_IF_EXCEPTION(scope, {});
+                    bool childWalk = false;
+                    mapped = allocateTarget(valObj, childWalk);
+                    RETURN_IF_EXCEPTION(scope, {});
+                }
+                RETURN_IF_EXCEPTION(scope, {});
+            }
+
+            if (mapped == val && dstInPlace)
+                continue;
+
+            if (auto index = parseIndex(key)) {
+                dst->putDirectIndex(globalObject, *index, mapped, 0, PutDirectIndexLikePutDirect);
+                RETURN_IF_EXCEPTION(scope, {});
+            } else {
+                dst->putDirect(vm, key, mapped, 0);
+            }
+        }
+    }
+
+    return JSValue::encode(result);
 }
 
 #undef CHECK_IS_MOCK_FUNCTION
