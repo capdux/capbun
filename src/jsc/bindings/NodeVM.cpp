@@ -994,6 +994,8 @@ void NodeVMGlobalObject::finishCreation(JSC::VM& vm)
         }
         if (parentGlobalObject->m_exposeGC)
             JSC__JSGlobalObject__addGc(this);
+        parentGlobalObject->m_nodeVMGlobalObjects.removeAllMatching([](const JSC::Weak<JSC::JSGlobalObject>& w) { return !w; });
+        parentGlobalObject->m_nodeVMGlobalObjects.append(JSC::Weak<JSC::JSGlobalObject>(this));
     }
 }
 

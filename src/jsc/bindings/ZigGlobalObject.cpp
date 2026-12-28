@@ -646,6 +646,11 @@ extern "C" void Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(Zig::Glo
 extern "C" void Zig__GlobalObject__retireForTestIsolation(Zig::GlobalObject* globalObject)
 {
     globalObject->setMicrotaskRunnability(JSC::QueuedTaskResult::Discard);
+    for (auto& weakChild : globalObject->m_nodeVMGlobalObjects) {
+        if (auto* child = weakChild.get())
+            child->setMicrotaskRunnability(JSC::QueuedTaskResult::Discard);
+    }
+    globalObject->m_nodeVMGlobalObjects.clear();
     if (auto* ctx = globalObject->scriptExecutionContext()) {
         ctx->markTerminating();
     }

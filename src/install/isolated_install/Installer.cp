@@ -899,7 +899,7 @@ pub struct TopTask {
                             .version = if (pkg_res.tag == .npm) pkg_res.value.npm.version else null,
                             .version_buf = lockfile.buffers.string_bytes.items,
                         },
-                        installer.lockfile.buffers.resolutions.items,
+                        pkg_resolutions_lists[pkg_id].get(installer.lockfile.buffers.resolutions.items),
                         pkg_metas,
                         manager.options.cpu,
                         manager.options.os,

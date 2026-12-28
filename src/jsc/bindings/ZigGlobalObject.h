@@ -57,6 +57,7 @@ struct node_module;
 #include <JavaScriptCore/JSGlobalObject.h>
 #include <JavaScriptCore/JSTypeInfo.h>
 #include <JavaScriptCore/Structure.h>
+#include <JavaScriptCore/Weak.h>
 #include "DOMConstructors.h"
 #include "BunPlugin.h"
 #include "JSMockFunction.h"
@@ -829,6 +830,8 @@ public:
     napi_env makeNapiEnvForFFI();
     bool hasNapiFinalizers() const;
     void adoptNapiEnvsForTestIsolation(GlobalObject* oldGlobal);
+
+    WTF::Vector<JSC::Weak<JSC::JSGlobalObject>> m_nodeVMGlobalObjects;
 
 private:
     DOMGuardedObjectSet m_guardedObjects WTF_GUARDED_BY_LOCK(m_gcLock);

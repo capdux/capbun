@@ -1019,7 +1019,7 @@ if ((self.entry_id == .root)) {
                 _ = enqueue_lifecycle_scripts: {
                 var pkg_scripts: Package.Scripts = pkg_script_lists[@as(usize, @intCast(pkg_id))];
                 _ = &pkg_scripts;
-                if ((is_trusted and manager.postinstall_optimizer.shouldIgnoreLifecycleScripts(.{ .name_hash = pkg_name_hash, .version = (if ((pkg_res.tag == .npm)) (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version else null), .version_buf = lockfile.buffers.string_bytes.items }, installer.lockfile.buffers.resolutions.items, pkg_metas, manager.options.cpu, manager.options.os, null))) {
+                if ((is_trusted and manager.postinstall_optimizer.shouldIgnoreLifecycleScripts(.{ .name_hash = pkg_name_hash, .version = (if ((pkg_res.tag == .npm)) (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version else null), .version_buf = lockfile.buffers.string_bytes.items }, pkg_resolutions_lists[@as(usize, @intCast(pkg_id))].get(installer.lockfile.buffers.resolutions.items), pkg_metas, manager.options.cpu, manager.options.os, null))) {
                     break :enqueue_lifecycle_scripts;
                 }
                 var log = DeinitGuard(bun.logger.Log){ .val = bun.logger.Log.init(bun.default_allocator) };
