@@ -449,6 +449,7 @@ export class S3UploadStreamWrapper {
 
     ref_count: RefCount;
     sink: (*ResumableSink)? = null;
+    late_sink: (*ResumableSink)? = null;
     task: *MultiPartUpload;
     endPromise: JSPromise.Strong;
     callback: S3UploadVoidCallbackFn? = null;
@@ -462,6 +463,14 @@ export class S3UploadStreamWrapper {
         if (sink := _.sink) {
             _.sink = null;
             sink.deref();
+        }
+    }
+
+    fn detachLateSink(*_) {
+        if (late := _.late_sink) {
+            _.late_sink = null;
+            late.clearContext();
+            late.deref();
         }
     }
 
@@ -483,9 +492,9 @@ export class S3UploadStreamWrapper {
 
     pub fn writeEndRequest(*_, err_val: JSValue?) {
         log("writeEndRequest {}", .{ err_val != null });
-        _.detachSink();
         const _self_guard = DerefGuard<S3UploadStreamWrapper>{ ptr: _ };
         if (js_err := err_val) {
+            _.detachSink();
             if (_.endPromise.hasValue() && !js_err.isEmptyOrUndefinedOrNull()) {
                 _.endPromise.reject(_.global, js_err) catch {};
                 _.endPromise = .empty;
@@ -497,7 +506,20 @@ export class S3UploadStreamWrapper {
                 }) catch {};
             }
         } else {
+            if (sink := _.sink) {
+                _.sink = null;
+                _.late_sink = sink;
+            }
             * = handleOom(_.task.writeBytes("", true));
+        }
+    }
+
+    pub fn writeLateEnd(*_, js_err: JSValue) {
+        log("writeLateEnd", .{});
+        _.detachLateSink();
+        if (_.endPromise.hasValue()) {
+            _.endPromise.reject(_.global, js_err) catch {};
+            _.endPromise = .empty;
         }
     }
 
@@ -534,6 +556,7 @@ export class S3UploadStreamWrapper {
     pub fn deinit(*_) {
         log("deinit {}", .{ _.sink != null });
         _.detachSink();
+        _.detachLateSink();
         _.task.deref();
         _.endPromise.deinit();
         destroy(_);

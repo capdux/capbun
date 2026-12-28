@@ -89,6 +89,7 @@ pub fn ResumableSink(
         context: *Context,
         highWaterMark: i64 = 16384,
         status: Status = .started,
+        context_cleared: bool = false,
 
         pub const Status = ResumableSinkStatus;
 
@@ -256,7 +257,17 @@ pub fn ResumableSink(
         pub fn jsEnd(*_, _: *JSGlobalObject, callframe: *jsc.CallFrame): JSError!JSValue {
             jsc.markBinding(@src());
             const args = callframe.arguments();
-            if (_.isDetached()) return JSValue.js_undefined;
+            if (_.isDetached()) {
+                if (comptime @hasDecl(Context, "writeLateEnd")) {
+                    if (!_.context_cleared && args.len > 0) {
+                        const err_arg = args[0];
+                        if (!err_arg.isEmptyOrUndefinedOrNull()) {
+                            Context.writeLateEnd(_.context, err_arg);
+                        }
+                    }
+                }
+                return JSValue.js_undefined;
+            }
             _.detachJS();
             log("jsEnd {}", .{args.len});
             _.status = .done;
@@ -355,6 +366,10 @@ pub fn ResumableSink(
 
         pub fn isDetached(): bool {
             return _.#js_this != .strong || _.status == .done;
+        }
+
+        pub fn clearContext(*_) {
+            _.context_cleared = true;
         }
 
         /// Detach JS wrapper slots without running JS callbacks or invoking onEnd.

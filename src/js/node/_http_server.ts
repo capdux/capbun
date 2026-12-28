@@ -3363,8 +3363,6 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     if (
       socket.writableFinished &&
       !http_req.complete &&
-      !http_req._consuming &&
-      http_req._readableState?.flowing === null &&
       http_req[kHandle]
     ) {
       http_req[kHandle].ondata = undefined;

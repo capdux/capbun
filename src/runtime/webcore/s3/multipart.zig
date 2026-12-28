@@ -932,7 +932,7 @@ pub fn partSizeInBytes(self: *const MultiPartUpload) usize {
 pub fn continueStream(self: *MultiPartUpload) void {
             if ((self.state == .wait_stream_check)) {
                 self.state = .not_started;
-                if (self.ended) {
+                if ((self.ended or (self.buffered.size() >= self.partSizeInBytes()))) {
                     _ = self.processBuffered(self.partSizeInBytes());
                 }
             }
@@ -963,9 +963,6 @@ pub fn write(self: *MultiPartUpload, chunk: []const u8, is_last: bool, comptime 
             defer if (!__self_guard_moved) { __self_guard_moved = true; const __T = @TypeOf(self_guard); if (@typeInfo(__T) == .optional) { if (self_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { self_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = self_guard; _drop_val.__cp_deinit(); } };
             if ((((self.state == .wait_stream_check) and (chunk.len == 0)) and is_last)) {
                 self.ended = true;
-                if ((self.buffered.size() > 0)) {
-                    _ = self.processBuffered(self.partSizeInBytes());
-                }
                 return (if (self.hasBackpressure()) .backpressure else .want_more);
             }
             if (is_last) {
@@ -988,7 +985,9 @@ _ = try self.buffered.writeUTF16((blk_u_17: {
 }
                     self.total_written = (self.total_written + (self.buffered.size() - before));
                 }
-                _ = self.processBuffered(self.partSizeInBytes());
+                if ((self.state != .wait_stream_check)) {
+                    _ = self.processBuffered(self.partSizeInBytes());
+                }
             } else {
                 if ((chunk.len == 0)) {
                     return (if (self.hasBackpressure()) .backpressure else .want_more);
@@ -1011,7 +1010,7 @@ _ = try self.buffered.writeUTF16((blk_u_18: {
                 self.total_written = (self.total_written + (self.buffered.size() - before));
                 var partSize = self.partSizeInBytes();
                 _ = &partSize;
-                if ((self.buffered.size() >= partSize)) {
+                if (((self.state != .wait_stream_check) and (self.buffered.size() >= partSize))) {
                     _ = self.processBuffered(partSize);
                 }
             }

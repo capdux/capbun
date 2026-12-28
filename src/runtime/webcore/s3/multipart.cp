@@ -795,7 +795,7 @@ export class MultiPartUpload {
     pub fn continueStream(*_) {
         if (_.state == .wait_stream_check) {
             _.state = .not_started;
-            if (_.ended) {
+            if (_.ended || _.buffered.size() >= _.partSizeInBytes()) {
                 _.processBuffered(_.partSizeInBytes());
             }
         }
@@ -818,9 +818,6 @@ export class MultiPartUpload {
         let self_guard = DerefGuard<MultiPartUpload>{ ptr: _ };
         if (_.state == .wait_stream_check && chunk.len == 0 && is_last) {
             _.ended = true;
-            if (_.buffered.size() > 0) {
-                _.processBuffered(_.partSizeInBytes());
-            }
             return if (_.hasBackpressure()) .backpressure else .want_more;
         }
         if (is_last) {
@@ -834,7 +831,9 @@ export class MultiPartUpload {
                 }
                 _.total_written += _.buffered.size() - before;
             }
-            _.processBuffered(_.partSizeInBytes());
+            if (_.state != .wait_stream_check) {
+                _.processBuffered(_.partSizeInBytes());
+            }
         } else {
             if (chunk.len == 0) return if (_.hasBackpressure()) .backpressure else .want_more;
             const before = _.buffered.size();
@@ -845,7 +844,7 @@ export class MultiPartUpload {
             }
             _.total_written += _.buffered.size() - before;
             let partSize = _.partSizeInBytes();
-            if (_.buffered.size() >= partSize) {
+            if (_.state != .wait_stream_check && _.buffered.size() >= partSize) {
                 _.processBuffered(partSize);
             }
         }

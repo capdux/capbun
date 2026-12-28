@@ -181,6 +181,7 @@ pub fn ResumableSink(comptime js: type, comptime Context: type) type {
     context: *Context,
     highWaterMark: i64 = 16384,
     status: Status = .started,
+    context_cleared: bool = false,
 
 pub fn constructor(globalThis: *JSGlobalObject, _: *jsc.CallFrame) JSError!*ThisSink {
             return globalThis.throwInvalidArguments("ResumableSink is not constructable", .{});
@@ -331,6 +332,14 @@ pub fn jsEnd(self: *@This(), _: *JSGlobalObject, callframe: *jsc.CallFrame) JSEr
             _ = jsc.markBinding(@src());
             const args = callframe.arguments();
             if (self.isDetached()) {
+                if (comptime @hasDecl(Context, "writeLateEnd")) {
+                    if (((!self.context_cleared) and (args.len > 0))) {
+                        const err_arg = args[0];
+                        if ((!err_arg.isEmptyOrUndefinedOrNull())) {
+                            _ = Context.writeLateEnd(self.context, err_arg);
+                        }
+                    }
+                }
                 return JSValue.js_undefined;
             }
             _ = self.detachJS();
@@ -438,6 +447,10 @@ pub fn cancel(self: *@This(), reason: JSValue) void {
 
 pub fn isDetached(self: @This()) bool {
             return ((self.@"#js_this" != .strong) or (self.status == .done));
+    }
+
+pub fn clearContext(self: *@This()) void {
+            self.context_cleared = true;
     }
 
 pub fn detachJS(self: *@This()) void {
