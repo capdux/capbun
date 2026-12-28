@@ -2057,7 +2057,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 if (entry_points.len > 0 && (strings.eqlComptime(
                     entry_points[0],
                     "build",
-                ) || strings.eqlComptime(entry_points[0], "bun"))) {
+                ) || strings.eqlComptime(entry_points[0], "bun") || strings.eqlComptime(entry_points[0], "compile"))) {
                     let out_entry = entry_points[1..];
                     let epi: usize = 0;
                     while (epi < entry_points.len) : (epi += 1) {

@@ -186,15 +186,19 @@ pub struct BuildCommand {
                 }
             }
             if (test_val := ctx.bundler_options.aot_testing) {
-                let word_buf: [128]u8 = undefined;
-                const w = std.fmt.bufPrint(&word_buf, "testing={s}", .{test_val}) catch "";
-                if (w.len > 0) {
-                    if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
-                        let r = rej;
-                        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-testing={s}: {s}", .{ test_val, r.sentence.items });
-                        r.~init();
-                        Global.exit(1);
-                        return;
+                const is_cli_testing_switch = strings.eqlComptime(test_val, "NoExecutable") ||
+                    strings.eqlComptime(test_val, "TypeErrorsWarn");
+                if (!is_cli_testing_switch) {
+                    let word_buf: [128]u8 = undefined;
+                    const w = std.fmt.bufPrint(&word_buf, "testing={s}", .{test_val}) catch "";
+                    if (w.len > 0) {
+                        if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
+                            let r = rej;
+                            Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-testing={s}: {s}", .{ test_val, r.sentence.items });
+                            r.~init();
+                            Global.exit(1);
+                            return;
+                        }
                     }
                 }
             }

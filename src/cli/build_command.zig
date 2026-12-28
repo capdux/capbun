@@ -339,18 +339,21 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 }
                 if (ctx.bundler_options.aot_testing) |test_val| {
                     _ = &test_val;
-                    var word_buf: [128]u8 = undefined;
-                    _ = &word_buf;
-                    const w = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint((&word_buf), "testing={s}", .{ test_val })) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 ""; }); });
-                    if ((w.len > 0)) {
-                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |rej| {
-                            _ = &rej;
-                            var r = rej;
-                            _ = &r;
-                            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-testing={s}: {s}", .{ test_val, r.sentence.items });
-                            _ = r.__cp_deinit();
-                            _ = Global.exit(1);
-                            return;
+                    const is_cli_testing_switch = (strings.eqlComptime(test_val, "NoExecutable") or strings.eqlComptime(test_val, "TypeErrorsWarn"));
+                    if ((!is_cli_testing_switch)) {
+                        var word_buf: [128]u8 = undefined;
+                        _ = &word_buf;
+                        const w = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint((&word_buf), "testing={s}", .{ test_val })) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 ""; }); });
+                        if ((w.len > 0)) {
+                            if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |rej| {
+                                _ = &rej;
+                                var r = rej;
+                                _ = &r;
+                                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-testing={s}: {s}", .{ test_val, r.sentence.items });
+                                _ = r.__cp_deinit();
+                                _ = Global.exit(1);
+                                return;
+                            }
                         }
                     }
                 }

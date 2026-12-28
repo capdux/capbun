@@ -1837,7 +1837,7 @@ else => {
             _ = &entry_points;
             switch ((comptime cmd)) {
 .BuildCommand => {
-if (((entry_points.len > 0) and (strings.eqlComptime(entry_points[0], "build") or strings.eqlComptime(entry_points[0], "bun")))) {
+if (((entry_points.len > 0) and ((strings.eqlComptime(entry_points[0], "build") or strings.eqlComptime(entry_points[0], "bun")) or strings.eqlComptime(entry_points[0], "compile")))) {
                 var out_entry = entry_points[1..];
                 _ = &out_entry;
                 var epi: usize = 0;
