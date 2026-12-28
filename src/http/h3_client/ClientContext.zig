@@ -61,7 +61,7 @@ pub fn connect(self: *ClientContext, client: *bun.http.HTTPClient, hostname: []c
                     sni_ptr = sn;
                 }
             }
-            if (((cfg.ca != null) or (cfg.ca_file_name != null))) {
+            if ((((cfg.ca != null) or (cfg.ca_file_name != null)) or (cfg.crl != null))) {
                 const opts = cfg.asUSocketsForClientVerification();
                 var err_code: bun.uws.create_bun_socket_error_t = .none;
                 _ = &err_code;
@@ -79,7 +79,9 @@ pub fn connect(self: *ClientContext, client: *bun.http.HTTPClient, hostname: []c
                     {
                         _ = bun.default_allocator.free(host_z);
                     }
-                    return false;
+                    const mapped_err = (if ((err_code == .invalid_crl)) error.InvalidCRL else error.FailedToOpenSocket);
+                    _ = client.fail(mapped_err);
+                    return true;
                 }
             }
             session_tls = p.clone();

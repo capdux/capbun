@@ -615,7 +615,7 @@ pub fn hasTlsOptionsUnsupportedByH3(self: HTTPClient) bool {
             if ((!cfg.requires_custom_request_ctx)) {
                 return false;
             }
-            return ((((((((((((((cfg.cert != null) or (cfg.key != null)) or (cfg.crl != null)) or (cfg.key_file_name != null)) or (cfg.cert_file_name != null)) or (cfg.sigalgs != null)) or (cfg.ecdh_curve != null)) or (cfg.session_timeout != 0)) or (cfg.allow_partial_trust_chain != 0)) or (cfg.secure_options != 0)) or (cfg.min_version != 0)) or (cfg.max_version != 0)) or (cfg.protos != null)) or (cfg.ssl_ciphers != null));
+            return (((((((((((((cfg.cert != null) or (cfg.key != null)) or (cfg.key_file_name != null)) or (cfg.cert_file_name != null)) or (cfg.sigalgs != null)) or (cfg.ecdh_curve != null)) or (cfg.session_timeout != 0)) or (cfg.allow_partial_trust_chain != 0)) or (cfg.secure_options != 0)) or (cfg.min_version != 0)) or (cfg.max_version != 0)) or (cfg.protos != null)) or (cfg.ssl_ciphers != null));
         }
         return false;
 }

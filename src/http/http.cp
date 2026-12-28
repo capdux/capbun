@@ -1205,7 +1205,6 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             if (!cfg.requires_custom_request_ctx) return false;
             return cfg.cert != null ||
                 cfg.key != null ||
-                cfg.crl != null ||
                 cfg.key_file_name != null ||
                 cfg.cert_file_name != null ||
                 cfg.sigalgs != null ||

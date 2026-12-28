@@ -4544,3 +4544,6 @@
 ### Wave 238
 - `src/runtime/server/server.{cp,zig}`: `server.fetch()` 支持 `DOMURL` 对象。
 - `src/runtime/server/RequestContext.{cp,zig}`: 移除 `doRenderStream` 无条件 `App.Response.onWritable(...)`。
+
+### Wave 239
+- `src/http/h3_client/ClientContext.{cp,zig}`, `src/http/http.{cp,zig}`: 放行 `cfg.crl` 触发校验并按 HTTP/1.1 映射 `InvalidCRL` / `FailedToOpenSocket`（`fetch-http3-client.test.ts` `reports options that can't be loaded` PASS）。

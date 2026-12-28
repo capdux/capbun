@@ -3410,3 +3410,8 @@
 - 编译 `task-3558`（`1.5.0-debug`, `rc=0`, 1m7s），验收 `task-3566`：
   - `src/runtime/server/server.{cp,zig}`: `server.fetch()` 接受 `jsc.DOMURL.cast(first_arg) != null`（`GET`/`POST` `new URL(...)` PASS，剩余自定义方法 `LIST`）。
   - `src/runtime/server/RequestContext.{cp,zig}`: 移除 `doRenderStream` 无条件 `App.Response.onWritable(...)`。
+
+### Wave 239（2026-12-28）：HTTP/3 `createSSLContext` 错误映射与 HTTP/1.1 对齐（`PASS`）
+- 编译 `task-3582`（`1.5.0-debug`, `rc=0`, 1m8s）：
+  - `src/http/h3_client/ClientContext.{cp,zig}` + `src/http/http.{cp,zig}`: 放行 `cfg.crl != null` 进入 `createSSLContext(&err_code)`，失败时按 HTTP/1.1 映射 `.invalid_crl => InvalidCRL` / 其他 => `FailedToOpenSocket`。
+  - `fetch-http3-client.test.ts` `reports options that can't be loaded as HTTP/1.1 does`: **`PASS 1/0`**（79.55ms）。

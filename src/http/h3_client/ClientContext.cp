@@ -63,13 +63,18 @@ export @root struct ClientContext {
         if (p := client.tls_props) {
             const cfg = p.get();
             if (sn := cfg.server_name) { if (sn[0] != 0) sni_ptr = sn; }
-            if (cfg.ca != null || cfg.ca_file_name != null) {
+            if (cfg.ca != null || cfg.ca_file_name != null || cfg.crl != null) {
                 const opts = cfg.asUSocketsForClientVerification();
                 let err_code: bun.uws.create_bun_socket_error_t = .none;
                 if (c := opts.createSSLContext(&err_code)) {
                     tmp_ctx = c;
                     if (store := bun.BoringSSL.c.SSL_CTX_get_cert_store(c)) ca_store = unsafe { @ptrCast(store) };
-                } else { unsafe { bun.default_allocator.free(host_z); } return false; }
+                } else {
+                    unsafe { bun.default_allocator.free(host_z); }
+                    const mapped_err = if (err_code == .invalid_crl) error.InvalidCRL else error.FailedToOpenSocket;
+                    client.fail(mapped_err);
+                    return true;
+                }
             }
             session_tls = p.clone();
         }
