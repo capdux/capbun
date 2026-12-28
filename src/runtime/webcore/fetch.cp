@@ -142,6 +142,7 @@ pub struct S3StreamWrapper {
                 wrapper.promise.resolve(global, response_js)?;
             },
             .failure e => {
+                const body_msg = if (std.mem.eql(u8, e.code, "ERR_S3_INVALID_ENDPOINT")) "Invalid S3 endpoint" else e.message;
                 const response = bun.new(Response, Response.init(
                     .{
                         .method = .PUT,
@@ -151,7 +152,7 @@ pub struct S3StreamWrapper {
                     .{
                         .value = .{
                             .InternalBlob = .{
-                                .bytes = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, bun.handleOom(unsafe { bun.default_allocator.dupe(u8, e.message) })),
+                                .bytes = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, bun.handleOom(unsafe { bun.default_allocator.dupe(u8, body_msg) })),
                                 .was_string = true,
                             },
                         },

@@ -418,7 +418,7 @@ export class MultiPartUpload {
         if (_.state != .finished) {
             let old_state = _.state;
             _.state = .finished;
-            _.callback(.{ .failure = s3_err }, _.callback_context)?;
+            const cb_res = _.callback(.{ .failure = s3_err }, _.callback_context);
 
             if (old_state == .multipart_completed) {
                 _.rollbackMultiPartRequest() catch e => {
@@ -430,6 +430,7 @@ export class MultiPartUpload {
             } else {
                 _.deref();
             }
+            cb_res?;
         }
     }
 

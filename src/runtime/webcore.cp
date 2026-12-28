@@ -131,6 +131,7 @@ pub union(enum) DrainResult {
     estimated_size: usize,
     empty: void,
     aborted: void,
+    errored: jsc.JSValue,
 }
 
 pub enum Lifetime {

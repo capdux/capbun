@@ -1502,6 +1502,20 @@ pub fn onStartStreamingHTTPResponseBodyCallback(ctx: *anyopaque) jsc.WebCore.Dra
             var tasklet = cast(*FetchTasklet, ctx);
             _ = &tasklet;
             if (tasklet.signal_store.aborted.load(.monotonic)) {
+                if (tasklet.abort_reason.get()) |reason| {
+                    _ = &reason;
+                    _ = reason.ensureStillAlive();
+                    return jsc.WebCore.DrainResult{ .errored = reason };
+                }
+                if (tasklet.signal) |signal| {
+                    _ = &signal;
+                    if (signal.reasonIfAborted(tasklet.global_this)) |reason| {
+                        _ = &reason;
+                        const js_reason = reason.toJS(tasklet.global_this);
+                        _ = js_reason.ensureStillAlive();
+                        return jsc.WebCore.DrainResult{ .errored = js_reason };
+                    }
+                }
                 return jsc.WebCore.DrainResult{ .aborted = undefined };
             }
             if (tasklet.http) |http_| {

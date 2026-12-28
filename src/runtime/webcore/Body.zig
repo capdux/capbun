@@ -651,6 +651,12 @@ var locked = (blk_u_1: {
                 locked.onStartStreaming = null;
                 drain_result = drain(locked.task.?);
             }
+            if ((drain_result == .errored)) {
+                const reason = drain_result.errored;
+                _ = reason.ensureStillAlive();
+                self.* = .{ .Error = .{ .JSValue = .create(reason, globalThis) } };
+                return self.toReadableStream(globalThis);
+            }
             if (((drain_result == .empty) or (drain_result == .aborted))) {
                 self.* = .Null;
                 return jsc.WebCore.ReadableStream.empty(globalThis);
@@ -1186,6 +1192,12 @@ pub fn tee(self: *Value, globalThis: *jsc.JSGlobalObject, owned_readable: ?*jsc.
                 _ = &drain;
                 locked.onStartStreaming = null;
                 drain_result = drain(locked.task.?);
+            }
+            if ((drain_result == .errored)) {
+                const reason = drain_result.errored;
+                _ = reason.ensureStillAlive();
+                self.* = .{ .Error = .{ .JSValue = .create(reason, globalThis) } };
+                return Value{ .Error = .{ .JSValue = .create(reason, globalThis) } };
             }
             if (((drain_result == .empty) or (drain_result == .aborted))) {
                 self.* = .Null;

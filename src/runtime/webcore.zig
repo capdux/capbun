@@ -119,6 +119,7 @@ pub const DrainResult = union(enum) {
     estimated_size: usize,
     empty: void,
     aborted: void,
+    errored: jsc.JSValue,
 };
 
 pub const DOMExceptionCode = JSErrorCodeMod.DOMExceptionCode;

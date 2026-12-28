@@ -395,6 +395,9 @@ pub fn writableStream(
     storage_class: StorageClass?,
     request_payer: bool,
 ): JSError!JSValue {
+    if (_.endpointIsRefused()) {
+        return S3ErrorJsc.throwSignError(error.EndpointHasNoHost, globalThis);
+    }
     let proxy_url = proxy ?? "";
     _.ref();
     let ct_dup = if (content_type != null) dupeBytesManaged(content_type.?) else null;

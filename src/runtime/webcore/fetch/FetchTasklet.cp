@@ -1166,6 +1166,21 @@ export class FetchTasklet {
     pub static fn onStartStreamingHTTPResponseBodyCallback(ctx: *!): jsc.WebCore.DrainResult {
         let tasklet = cast(*FetchTasklet, ctx);
         if (tasklet.signal_store.aborted.load(.monotonic)) {
+            if (reason := tasklet.abort_reason.get()) {
+                reason.ensureStillAlive();
+                return jsc.WebCore.DrainResult{
+                    .errored = reason,
+                };
+            }
+            if (signal := tasklet.signal) {
+                if (reason := signal.reasonIfAborted(tasklet.global_this)) {
+                    const js_reason = reason.toJS(tasklet.global_this);
+                    js_reason.ensureStillAlive();
+                    return jsc.WebCore.DrainResult{
+                        .errored = js_reason,
+                    };
+                }
+            }
             return jsc.WebCore.DrainResult{
                 .aborted = undefined,
             };

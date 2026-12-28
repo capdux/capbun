@@ -586,6 +586,13 @@ pub union(enum) Value {
                     drain_result = drain(locked.task.?);
                 }
 
+                if (drain_result == .errored) {
+                    const reason = drain_result.errored;
+                    reason.ensureStillAlive();
+                    _.* = { Error: { JSValue: .create(reason, globalThis) } };
+                    return _.toReadableStream(globalThis);
+                }
+
                 if (drain_result == .empty || drain_result == .aborted) {
                     _.* = .Null;
                     return jsc.WebCore.ReadableStream.empty(globalThis);
@@ -1153,6 +1160,13 @@ pub union(enum) Value {
         if (drain := locked.onStartStreaming) {
             locked.onStartStreaming = null;
             drain_result = drain(locked.task.?);
+        }
+
+        if (drain_result == .errored) {
+            const reason = drain_result.errored;
+            reason.ensureStillAlive();
+            _.* = { Error: { JSValue: .create(reason, globalThis) } };
+            return Value{ Error: { JSValue: .create(reason, globalThis) } };
         }
 
         if (drain_result == .empty || drain_result == .aborted) {

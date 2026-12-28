@@ -552,7 +552,7 @@ pub fn fail(self: *MultiPartUpload, s3_err: S3Error) JSTerminatedError!void {
                 var old_state = self.state;
                 _ = &old_state;
                 self.state = .finished;
-                _ = try self.callback(.{ .failure = s3_err }, self.callback_context);
+                const cb_res = self.callback(.{ .failure = s3_err }, self.callback_context);
                 if ((old_state == .multipart_completed)) {
                     if (self.rollbackMultiPartRequest()) |_| {} else |e| { _ = &e; _ = self.deref();
                     return e; }
@@ -563,6 +563,7 @@ pub fn fail(self: *MultiPartUpload, s3_err: S3Error) JSTerminatedError!void {
                         _ = self.deref();
                     }
                 }
+                _ = try cb_res;
             }
     }
 

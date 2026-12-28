@@ -300,8 +300,9 @@ const response = bun.new(Response, Response.init(Response.Init{ .method = .PUT, 
             _ = try wrapper.promise.resolve(global, response_js);
 },
 .failure => |e| {
-const response = bun.new(Response, Response.init(.{ .method = .PUT, .status_code = 500, .status_text = bun.String.createAtomIfPossible(e.code) }, .{ .value = .{ .InternalBlob = .{ .bytes = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, bun.handleOom((blk_u_0: {
-            break :blk_u_0 bun.default_allocator.dupe(u8, e.message);
+const body_msg = (if (std.mem.eql(u8, e.code, "ERR_S3_INVALID_ENDPOINT")) "Invalid S3 endpoint" else e.message);
+            const response = bun.new(Response, Response.init(.{ .method = .PUT, .status_code = 500, .status_text = bun.String.createAtomIfPossible(e.code) }, .{ .value = .{ .InternalBlob = .{ .bytes = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, bun.handleOom((blk_u_0: {
+            break :blk_u_0 bun.default_allocator.dupe(u8, body_msg);
 
 }))), .was_string = true } } }, bun.String.createAtomIfPossible(wrapper.url.href), false));
             const response_js = Response.makeMaybePooled(@as(*jsc.JSGlobalObject, @ptrCast(@alignCast(global))), response);

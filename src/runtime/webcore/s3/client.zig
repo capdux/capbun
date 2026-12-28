@@ -696,6 +696,9 @@ pub fn upload(self: *S3Credentials, path: []const u8, content: []const u8, conte
 }
 
 pub fn writableStream(self: *S3Credentials, path: []const u8, globalThis: *JSGlobalObject, options: MultiPartUploadOptions, content_type: ?[]const u8, content_disposition: ?[]const u8, content_encoding: ?[]const u8, proxy: ?[]const u8, storage_class: ?StorageClass, request_payer: bool) JSError!JSValue {
+        if (self.endpointIsRefused()) {
+            return S3ErrorJsc.throwSignError(error.EndpointHasNoHost, globalThis);
+        }
         var proxy_url = ((proxy) orelse (@as([]const u8, "")));
         _ = &proxy_url;
         _ = self.ref();
