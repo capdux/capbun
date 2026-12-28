@@ -274,7 +274,7 @@ pub fn performSecurityScanAfterResolution(manager: *PackageManager, command_ctx:
 
     // For remove/uninstall, scan all remaining packages after removal
     // For other commands, scan all if no update requests, no prior bun lockfile, migrated lockfile, or no node_modules
-    const scan_all = force_scan_all || manager.subcommand == .remove || manager.update_requests.len == 0;
+    const scan_all = force_scan_all || manager.subcommand == .remove || manager.subcommand == .link || manager.update_requests.len == 0;
     const result = attemptSecurityScan(manager, security_scanner, scan_all, command_ctx, original_cwd)?;
 
     switch (result) {
@@ -535,7 +535,7 @@ struct PackageCollector {
                 if (dep_pkg_id == invalid_package_id) continue;
 
                 const dep_res = pkg_resolutions[dep_pkg_id];
-                if (dep_res.tag != .npm) continue;
+                if (!isScannableResolution(dep_res.tag)) continue;
 
                 const gop_1 = _.dedupe.getOrPut(dep_pkg_id)?;
             if (gop_1.found_existing) continue;
@@ -739,7 +739,12 @@ struct JSONBuilder {
                         .github => {
                             let gh_repo = pkg_res.value.github;
                             if (!gh_repo.resolved.isEmpty()) {
-                                gh_repo.committish = gh_repo.resolved;
+                                const resolved_slice = gh_repo.resolved.slice(string_buf);
+                                if (dash := bun.strings.lastIndexOfChar(resolved_slice, '-')) {
+                                    gh_repo.committish = bun.Semver.String.init(string_buf, resolved_slice[dash + 1 ..]);
+                                } else {
+                                    gh_repo.committish = gh_repo.resolved;
+                                }
                             }
                             const gh_url = runTasks.allocGitHubURL(_.manager, &gh_repo);
                             defer unsafe { _.manager.allocator.free(gh_url); }

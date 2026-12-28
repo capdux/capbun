@@ -477,7 +477,7 @@ pub fn collectAllPackages(self: *PackageCollector) !void {
                             continue;
                         }
                         const dep_res = pkg_resolutions[@as(usize, @intCast(dep_pkg_id))];
-                        if ((dep_res.tag != .npm)) {
+                        if ((!isScannableResolution(dep_res.tag))) {
                             continue;
                         }
                         const gop_1 = try self.dedupe.getOrPut(dep_pkg_id);
@@ -734,7 +734,13 @@ if ((pkg_res.tag == .folder)) {
 var gh_repo = (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).github;
                 _ = &gh_repo;
                 if ((!gh_repo.resolved.isEmpty())) {
-                    gh_repo.committish = gh_repo.resolved;
+                    const resolved_slice = gh_repo.resolved.slice(string_buf);
+                    if (bun.strings.lastIndexOfChar(resolved_slice, 45)) |dash| {
+                        _ = &dash;
+                        gh_repo.committish = bun.Semver.String.init(string_buf, resolved_slice[(dash + 1)..]);
+                    } else {
+                        gh_repo.committish = gh_repo.resolved;
+                    }
                 }
                 const gh_url = runTasks.allocGitHubURL(self.manager, (&gh_repo));
                 defer {
@@ -1249,7 +1255,7 @@ pub fn performSecurityScanAfterResolution(manager: *PackageManager, command_ctx:
         if ((manager.options.dry_run or (!manager.options.do.install_packages))) {
             return null;
         }
-        const scan_all = ((force_scan_all or (manager.subcommand == .remove)) or (manager.update_requests.len == 0));
+        const scan_all = (((force_scan_all or (manager.subcommand == .remove)) or (manager.subcommand == .link)) or (manager.update_requests.len == 0));
         const result = try attemptSecurityScan(manager, security_scanner, scan_all, command_ctx, original_cwd);
         switch (result) {
 .success => |scan_results| {

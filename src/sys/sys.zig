@@ -3284,7 +3284,8 @@ pub fn existsOSPath(path: bun.OSPathSliceZ, file_only: bool) bool {
 
 pub fn exists(path: []const u8) bool {
         if (comptime Environment.isPosix) {
-            return (syscall.access((&(blk_catch_17: { break :blk_catch_17 ((std.posix.toPosixPath(path)) catch |__ce_17| { _ = &__ce_17; return false; }); })), 0) == 0);
+            const posix_path = (blk_catch_17: { break :blk_catch_17 ((std.posix.toPosixPath(path)) catch |__ce_17| { _ = &__ce_17; return false; }); });
+            return (syscall.access((&posix_path), 0) == 0);
         }
         if (comptime Environment.isWindows) {
             return (getFileAttributes(path) != null);
