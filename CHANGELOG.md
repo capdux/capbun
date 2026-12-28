@@ -4794,3 +4794,4 @@
 - **W446**: `src/bake/hmr-module.ts`
 - **W447**: `src/jsc/VirtualMachine.{cp,zig}`, `test/stats.db`, `test/stats.md`
 - **W448**: `src/jsc/bindings/InspectorLifecycleAgent.cpp`, `src/jsc/bindings/BunDebugger.cpp`, `src/js/internal/debugger.ts`
+- **W449**: `src/jsc/Debugger.{cp,zig}`, `src/jsc/VirtualMachine.{cp,zig}`, `src/jsc/bindings/ZigSourceProvider.cpp`, `test/stats.db`, `test/stats.md`

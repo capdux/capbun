@@ -92,6 +92,7 @@ Ref<SourceProvider> SourceProvider::create(
 
     bool shouldGenerateCodeCoverage = isCodeCoverageEnabled && !isBuiltin && BunTest__shouldGenerateCodeCoverage(resolvedSource.source_url);
 
+    const bool bytecodeNeedsDeref = resolvedSource.needsDeref;
     if (resolvedSource.needsDeref && !isBuiltin) {
         resolvedSource.needsDeref = false;
         resolvedSource.source_code.deref();
@@ -114,14 +115,14 @@ Ref<SourceProvider> SourceProvider::create(
     };
 
     const auto getProvider = [&]() -> Ref<SourceProvider> {
-        if (resolvedSource.bytecode_cache != nullptr) {
+        if (resolvedSource.bytecode_cache != nullptr && !globalObject->hasDebugger()) {
             const auto destructorPtr = [](const void* ptr) {
                 mi_free(const_cast<void*>(ptr));
             };
             const auto destructorNoOp = [](const void* ptr) {
                 // no-op, for bun build --compile.
             };
-            const auto destructor = resolvedSource.needsDeref ? destructorPtr : destructorNoOp;
+            const auto destructor = bytecodeNeedsDeref ? destructorPtr : destructorNoOp;
 
             bool valid = resolvedSource.bytecode_cache_size >= 64 + 24;
             size_t payloadSize = 0;

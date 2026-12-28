@@ -409,7 +409,7 @@ fn start(other_vm: *VirtualMachine) {
         if (!debugger.must_block_until_connected) {
             return;
         }
-        defer debugger.must_block_until_connected = false;
+        debugger.must_block_until_connected = false;
 
         Debugger.log("spin", .{});
         while (futex_atomic.load(.monotonic) > 0) {

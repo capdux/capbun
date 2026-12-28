@@ -1164,6 +1164,12 @@ pub fn reload(client: *VirtualMachine, _: (*HotReloader.Task)?) {
     jsc.API.cron.CronJob.clearAllForVM(client, .reload);
     client.global.reload() catch @panic("Failed to reload");
     client.hot_reload_counter += 1;
+    // Do not re-entrantly reload the entry point while still blocked in --inspect-wait.
+    if (dbg := client.debugger) {
+        if (dbg.wait_for_connection != .off) {
+            return;
+        }
+    }
     // reloadEntryPoint() stores into pending_internal_promise on every return path.
     * = client.reloadEntryPoint(client.main) catch {
         if (client.log.msgs.items.len > 0) {

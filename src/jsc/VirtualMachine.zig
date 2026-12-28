@@ -1624,6 +1624,12 @@ if ((client.pending_internal_promise_reported_at != client.hot_reload_counter)) 
         _ = jsc.API.cron.CronJob.clearAllForVM(client, .reload);
         if (client.global.reload()) |_| {} else |__ce_18| { _ = &__ce_18; @panic("Failed to reload"); }
         client.hot_reload_counter = (client.hot_reload_counter + 1);
+        if (client.debugger) |dbg| {
+            _ = &dbg;
+            if ((dbg.wait_for_connection != .off)) {
+                return;
+            }
+        }
         if (client.reloadEntryPoint(client.main)) |_| {} else |__ce_19| { _ = &__ce_19; if ((client.log.msgs.items.len > 0)) {
             if (client.log.print(Output.errorWriter())) |_| {} else |__ce_20| { _ = &__ce_20;  }
             _ = Output.flush();

@@ -386,9 +386,7 @@ pub fn waitForDebuggerIfNecessary(vm: *VirtualMachine) void {
         if ((!debugger.must_block_until_connected)) {
             return;
         }
-        defer {
         debugger.must_block_until_connected = false;
-        }
         _ = Debugger.log("spin", .{});
         while ((futex_atomic.load(.monotonic) > 0)) {
             _ = bun.Futex.waitForever((&futex_atomic), 1);
