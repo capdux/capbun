@@ -4775,3 +4775,4 @@
 - **W427**: `src/dotenv/env_loader.{cp,zig}`, `src/runtime/webcore/s3/{simple_request,client}.{cp,zig}`, `test/stats.db`.
 - **W428**: `src/runtime/webcore.{cp,zig}`, `src/runtime/webcore/{Body,fetch}.{cp,zig}`, `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`, `src/runtime/webcore/s3/{client,multipart}.{cp,zig}`, `test/stats.db`.
 - **W429**: `src/runtime/server/{server,NodeHTTPResponse}.{cp,zig}`.
+- **W430**: `src/jsc/bindings/BunProcess.cpp`, `src/shell/states/Cmd.{cp,zig}`, `test/stats.db`.

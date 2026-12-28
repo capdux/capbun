@@ -742,15 +742,19 @@ pub struct ShellAsyncSubprocessDone {
                         * = rstream;
                         return global.throw("ReadableStream is not supported as a shell redirect yet", .{});
                     } else if (req := _.base.interpreter.jsobjs[val.idx].as(jsc.WebCore.Response)) {
-                        req.getBodyValue().toBlobIfPossible();
+                        let body_value = req.getBodyValue();
+                        if (body_value.* == .Locked && body_value.Locked.promise != null) {
+                            return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                        }
+                        body_value.toBlobIfPossible();
                         if (_.node.redirect.stdin) {
-                            spawn_args.stdio[stdin_no].extractBlob(global, req.getBodyValue().useAsAnyBlob(), stdin_no)?;
+                            spawn_args.stdio[stdin_no].extractBlob(global, body_value.useAsAnyBlob(), stdin_no)?;
                         }
                         if (_.node.redirect.stdout) {
-                            spawn_args.stdio[stdout_no].extractBlob(global, req.getBodyValue().useAsAnyBlob(), stdout_no)?;
+                            spawn_args.stdio[stdout_no].extractBlob(global, body_value.useAsAnyBlob(), stdout_no)?;
                         }
                         if (_.node.redirect.stderr) {
-                            spawn_args.stdio[stderr_no].extractBlob(global, req.getBodyValue().useAsAnyBlob(), stderr_no)?;
+                            spawn_args.stdio[stderr_no].extractBlob(global, body_value.useAsAnyBlob(), stderr_no)?;
                         }
                     } else {
                         const jsval = _.base.interpreter.jsobjs[val.idx];

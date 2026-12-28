@@ -781,15 +781,20 @@ if ((self.base.eventLoop() != .js)) {
                         } else {
                             if (self.base.interpreter.jsobjs[@as(usize, @intCast(val.idx))].as(jsc.WebCore.Response)) |req| {
                                 _ = &req;
-                                _ = req.getBodyValue().toBlobIfPossible();
+                                var body_value = req.getBodyValue();
+                                _ = &body_value;
+                                if (((body_value.* == .Locked) and (body_value.Locked.promise != null))) {
+                                    return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                                }
+                                _ = body_value.toBlobIfPossible();
                                 if (self.node.redirect.stdin) {
-                                    _ = try spawn_args.stdio[@as(usize, @intCast(stdin_no))].extractBlob(global, req.getBodyValue().useAsAnyBlob(), stdin_no);
+                                    _ = try spawn_args.stdio[@as(usize, @intCast(stdin_no))].extractBlob(global, body_value.useAsAnyBlob(), stdin_no);
                                 }
                                 if (self.node.redirect.stdout) {
-                                    _ = try spawn_args.stdio[@as(usize, @intCast(stdout_no))].extractBlob(global, req.getBodyValue().useAsAnyBlob(), stdout_no);
+                                    _ = try spawn_args.stdio[@as(usize, @intCast(stdout_no))].extractBlob(global, body_value.useAsAnyBlob(), stdout_no);
                                 }
                                 if (self.node.redirect.stderr) {
-                                    _ = try spawn_args.stdio[@as(usize, @intCast(stderr_no))].extractBlob(global, req.getBodyValue().useAsAnyBlob(), stderr_no);
+                                    _ = try spawn_args.stdio[@as(usize, @intCast(stderr_no))].extractBlob(global, body_value.useAsAnyBlob(), stderr_no);
                                 }
                             } else {
                                 const jsval = self.base.interpreter.jsobjs[@as(usize, @intCast(val.idx))];

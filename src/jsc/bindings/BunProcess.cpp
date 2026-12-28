@@ -5346,13 +5346,8 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionIsStandardStream, (JSC::JSGlobalObject * glob
     if (!processObj)
         return JSValue::encode(jsBoolean(false));
 
-    bool isBunProcess = dynamicDowncast<Process>(processObj) != nullptr;
     auto checkProp = [&](ASCIILiteral name) -> bool {
         auto ident = Identifier::fromString(vm, name);
-        if (isBunProcess) {
-            if (processObj->getDirectOffset(vm, ident) == JSC::invalidOffset)
-                return false;
-        }
         JSValue stream = processObj->get(globalObject, ident);
         RETURN_IF_EXCEPTION(scope, false);
         bool eq = JSC::JSValue::strictEqual(globalObject, dest, stream);
