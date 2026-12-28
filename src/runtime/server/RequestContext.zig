@@ -1438,7 +1438,10 @@ pub fn finalizeWithoutDeinit(self: *@This()) void {
                 }
                 const bv = response.getBodyValue();
                 if ((bv.* == .Locked)) {
-                    bv.* = .Used;
+                    const lock = (&bv.Locked);
+                    if (((((lock.onReceiveValue == null) and (lock.task == null)) and (lock.action == .none)) and (lock.promise == null))) {
+                        bv.* = .Used;
+                    }
                 }
             }
             _ = self.response_weakref.deref();

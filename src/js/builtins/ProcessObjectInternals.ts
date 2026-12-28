@@ -353,6 +353,7 @@ export function initializeNextTickQueue(
   var nextTickQueue = nextTickQueue;
   var drainMicrotasks = drainMicrotasksFn;
   var reportUncaughtException = reportUncaughtExceptionFn;
+  var callNextTickCallback = callNextTickCallbackFn;
 
   const { validateFunction } = require("internal/validators");
 
@@ -371,7 +372,9 @@ export function initializeNextTickQueue(
           var restore = $getInternalField($asyncContext, 0);
           $putInternalField($asyncContext, 0, frame);
           try {
-            if (args === undefined) {
+            if (callNextTickCallback) {
+              callNextTickCallback(callback, args);
+            } else if (args === undefined) {
               callback();
             } else {
               switch (args.length) {

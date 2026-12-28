@@ -949,7 +949,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     response.detachReadableStream(globalThis);
                 }
                 const bv = response.getBodyValue();
-                if (bv.* == .Locked) bv.* = .Used;
+                if (bv.* == .Locked) {
+                    const lock = &bv.Locked;
+                    if (lock.onReceiveValue == null && lock.task == null && lock.action == .none && lock.promise == null) {
+                        bv.* = .Used;
+                    }
+                }
             }
             _.response_weakref.deref();
             if (cookies := _.cookies) {

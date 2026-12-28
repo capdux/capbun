@@ -3823,3 +3823,7 @@
 - **W469 (2026-12-29)**:
   - `src/runtime/server/RequestContext.cp:3361`: `cancelUnreadBody` 仅在非 `.Null`/`.Empty`/`.Used`/`.Error` 时写入 `.Used` → **`serve-reused-response.test.ts` `14/6 → 18/2`（`+4 PASS`！）**。
   - `src/jsc/bindings/bindings.cpp:6842` + `src/test_runner/bun_test.cp:849`: 新增 `JSGlobalObject__tryTakeExceptionCell` 保留抛出字符串的 `JSC::Exception*` 堆栈 → **`bun_test.test.ts` 快照 diff `-26/+3 → -10/+1`（`failed describe: error` 与 `completion is not 2` 代码框全绿，仅剩 `nextTick` 内 `throw "uh oh"` 与重复 `promise error`！）**。
+
+- **W470 (2026-12-29)**:
+  - `src/js/builtins/ProcessObjectInternals.ts:355,374`: 启用已存在的 `callNextTickCallbackFn(callback, args)` 保留 `nextTick` 抛出字符串的 `JSC::Exception*` 堆栈 → **`bun_test.test.ts` 快照 diff `-10/+1 → -2/+0`（`throw "uh oh"` 代码框全绿，仅剩 2 行 `error: promise error`！）**。
+  - `src/runtime/server/RequestContext.cp:951`: `finalizeWithoutDeinit` 守卫 `.Locked`（无 pending lock 才置 `.Used`）→ **`serve-reused-response.test.ts` `HEAD` 从 `5000ms` 超时降至 `37.59ms`**（`GET`/`HEAD` 均仅剩 stderr `ECONNRESET`）。
