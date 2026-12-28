@@ -4905,3 +4905,7 @@
 ### W504 (`crypto` +9, `453/14`)
 - `src/jsc/bindings/ncrypto.cpp`：`getDigestByName` 新增 `sha{224,384,512}withrsaencryption` / `sha{224,384,512}`。
 - `src/runtime/crypto/PBKDF2.cp` / `.zig`：新增 `use_md5_sha1` 标志并在 `fromJS` 回退分支支持全部别名（不改动 `EVP.cp`）。
+
+### W505 (`crypto` +5, `458/9` / 98.1%)
+- `src/jsc/bindings/node/crypto/node_crypto_binding.cpp`：`jsGetCurves` 按字典序排序；`jsGetCipherInfo` 使用 `nullPrototypeObjectStructure`、调整字段顺序并在流模式/无 IV 时保留 `undefined`。
+- `src/js/node/crypto.ts`：`crypto_exports.getRandomValues` 改为具名函数。

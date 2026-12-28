@@ -70,12 +70,20 @@ JSC_DEFINE_HOST_FUNCTION(jsGetCurves, (JSC::JSGlobalObject * lexicalGlobalObject
     Vector<EC_builtin_curve> curves(numCurves);
     EC_get_builtin_curves(curves.begin(), numCurves);
 
+    Vector<const char*> curveNames;
+    curveNames.reserveInitialCapacity(numCurves);
+    for (size_t i = 0; i < numCurves; i++) {
+        curveNames.append(OBJ_nid2sn(curves[i].nid));
+    }
+    std::sort(curveNames.begin(), curveNames.end(), [](const char* a, const char* b) {
+        return strcmp(a, b) < 0;
+    });
+
     JSArray* result = JSC::constructEmptyArray(lexicalGlobalObject, nullptr, numCurves);
     RETURN_IF_EXCEPTION(scope, {});
 
     for (size_t i = 0; i < numCurves; i++) {
-        const char* curveName = OBJ_nid2sn(curves[i].nid);
-        auto curveWTFStr = WTF::String::fromUTF8(curveName);
+        auto curveWTFStr = WTF::String::fromUTF8(curveNames[i]);
         JSString* curveStr = JSC::jsString(vm, curveWTFStr);
         result->putDirectIndex(lexicalGlobalObject, i, curveStr);
         RETURN_IF_EXCEPTION(scope, {});
@@ -302,7 +310,7 @@ JSC_DEFINE_HOST_FUNCTION(jsGetCipherInfo, (JSC::JSGlobalObject * lexicalGlobalOb
         }
     }
 
-    JSObject* result = JSC::constructEmptyObject(lexicalGlobalObject);
+    JSObject* result = JSC::constructEmptyObject(vm, lexicalGlobalObject->nullPrototypeObjectStructure());
 
     if (!modeLabel.isEmpty()) {
         result->putDirect(vm, JSC::Identifier::fromString(vm, "mode"_s), jsString(vm, String::fromUTF8(modeLabel)));
@@ -310,16 +318,9 @@ JSC_DEFINE_HOST_FUNCTION(jsGetCipherInfo, (JSC::JSGlobalObject * lexicalGlobalOb
 
     result->putDirect(vm, JSC::Identifier::fromString(vm, "name"_s), jsString(vm, name.convertToASCIILowercase()));
     result->putDirect(vm, JSC::Identifier::fromString(vm, "nid"_s), jsNumber(cipher.getNid()));
-
-    if (!cipher.isStreamMode()) {
-        result->putDirect(vm, JSC::Identifier::fromString(vm, "blockSize"_s), jsNumber(blockSize));
-    }
-
-    if (ivLength != 0) {
-        result->putDirect(vm, JSC::Identifier::fromString(vm, "ivLength"_s), jsNumber(ivLength));
-    }
-
     result->putDirect(vm, JSC::Identifier::fromString(vm, "keyLength"_s), jsNumber(keyLength));
+    result->putDirect(vm, JSC::Identifier::fromString(vm, "blockSize"_s), !cipher.isStreamMode() ? jsNumber(blockSize) : jsUndefined());
+    result->putDirect(vm, JSC::Identifier::fromString(vm, "ivLength"_s), ivLength != 0 ? jsNumber(ivLength) : jsUndefined());
 
     return JSValue::encode(result);
 }
