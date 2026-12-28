@@ -343,7 +343,7 @@ fn wrapRulesWithConditions(
                 let new_rules = bun.css.BundlerCssRuleList{};
                 new_rules.v.append(temp_allocator, {
                     media: bun.css.BundlerMediaRule{
-                        query: item.media.cloneWithSrcAndDstImportRecords(dst_import_records_allocator, src_import_records, dst_import_records),
+                        query: item.media.cloneWithSrcAndDstImportRecords(temp_allocator, src_import_records, dst_import_records),
                         rules: ast.rules,
                         loc: bun.css.Location.dummy(),
                     },

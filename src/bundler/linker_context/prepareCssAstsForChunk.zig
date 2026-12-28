@@ -280,6 +280,7 @@ prefix_end = idx;
 }
 
 pub fn wrapRulesWithConditions(ast: *bun.css.BundlerStyleSheet, temp_allocator: std.mem.Allocator, dst_import_records_allocator: std.mem.Allocator, conditions: *const BabyList(bun.css.ImportConditions), src_import_records: *const bun.BabyList(bun.ImportRecord), dst_import_records: *bun.BabyList(bun.ImportRecord)) void {
+    _ = dst_import_records_allocator;
         var dummy_import_records: bun.BabyList(bun.ImportRecord) = .{};
         _ = &dummy_import_records;
         defer {
@@ -333,7 +334,7 @@ pub fn wrapRulesWithConditions(ast: *bun.css.BundlerStyleSheet, temp_allocator: 
                 ast.rules = brk: {
                 var new_rules = bun.css.BundlerCssRuleList{  };
                 _ = &new_rules;
-                if (new_rules.v.append(temp_allocator, .{ .media = bun.css.BundlerMediaRule{ .query = item.media.cloneWithSrcAndDstImportRecords(dst_import_records_allocator, src_import_records, dst_import_records), .rules = ast.rules, .loc = bun.css.Location.dummy() } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                if (new_rules.v.append(temp_allocator, .{ .media = bun.css.BundlerMediaRule{ .query = item.media.cloneWithSrcAndDstImportRecords(temp_allocator, src_import_records, dst_import_records), .rules = ast.rules, .loc = bun.css.Location.dummy() } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 break :brk new_rules;
 };
             }

@@ -560,8 +560,8 @@ export function runOnLoadPlugins(
         }
 
         const chosenLoader = LOADERS_MAP[loader];
-        if (chosenLoader === undefined) {
-          throw new TypeError(`Loader ${loader} is not supported.`);
+        if (!Object.hasOwn(LOADERS_MAP, loader) || typeof chosenLoader !== "number") {
+          throw new TypeError(`onLoad() returned the loader "${loader}", which is not supported`);
         }
 
         this.onLoadAsync(internalID, contents as any, chosenLoader);

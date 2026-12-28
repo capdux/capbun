@@ -1661,7 +1661,7 @@ pub union(enum) BundlerLoadValue {
             loader_as_int: JSValue,
         ) {
             jsc.markBinding(@src());
-            if (source_code_value.isEmptyOrUndefinedOrNull() || loader_as_int.isEmptyOrUndefinedOrNull()) {
+            if (source_code_value.isEmptyOrUndefinedOrNull() || loader_as_int.isEmptyOrUndefinedOrNull() || !loader_as_int.isNumber()) {
                 _.value = { no_match: undefined };
 
                 if (_.was_file && !_.called_defer) {

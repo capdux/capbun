@@ -3238,3 +3238,9 @@
   - **`test/cli/inspect/BunFrontendDevServer.test.ts`**: `FROZEN_DEP` → `6/1` → **`PASS 7/0`**（本会话累计 **+21 FULL PASS**！）
   - `test/js/bun/http/bun-serve-routes.test.ts`: 仍 `83/9`（补齐 `server.cp` `app.any("/*", ...)` 后 6 项回落与 yield 404 仍失败，已转查 `HttpRouter.h`）。
 - `test/stats.db` 汇总：`PASS 2,260`、`FAIL 121`、`TIMEOUT 293`、`CRASH 13`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 201（2026-12-28）：消除 2 个 `bundler_*` CRASH（`CRASH` `13` → **`11`**）
+- 合并编译 `task-2438`（`1.5.0-debug`, `rc=0`, 1m20s），验收 `task-2450`：
+  - **`test/bundler/bundler_html.test.ts`**: `CRASH 0/0 (rc=-4 ThreadLock)` → **`FAIL 28/17 (20.2s, 0 CRASH)`**
+  - **`test/bundler/bundler_plugin.test.ts`**: `CRASH 0/0 (rc=-6 ASSERTION)` → **`TIMEOUT 0/0 (60.1s, 0 CRASH)`**
+- `test/stats.db` 汇总：`PASS 2,260`、`FAIL 122`、`TIMEOUT 294`、`CRASH 11`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。

@@ -4411,3 +4411,8 @@
 - `src/bake/DevServer/HmrSocket.{cp,zig}`: 删除重复 `notifyInspectorClientNavigation` 调用，`BunFrontendDevServer.test.ts` → **PASS 7/0**。
 - `src/runtime/server/server.{cp,zig}`: 在 method-specific `"/*"` 分支后补齐 `app.any("/*", ...)` / `h3_app.any("/*", ...)` 回落。
 - `test/stats.db`: `PASS` → **2,260**。
+
+### Wave 201
+- `src/bundler/linker_context/prepareCssAstsForChunk.{cp,zig}`: `.media` 克隆改用 worker 线程 `temp_allocator`，消除 `bundler_html.test.ts` `ThreadLock` CRASH（→ **FAIL 28/17, 0 CRASH**）。
+- `src/js/builtins/BundlerPlugin.ts`, `src/runtime/api/JSBundler.{cp,zig}`: `LOADERS_MAP` 加 `Object.hasOwn` / `typeof === "number"` 防护，并在 `JSBundlerPlugin__onLoadAsync` 加 `!loader_as_int.isNumber()` 校验，消除 `bundler_plugin.test.ts` `rc=-6` 断言 CRASH（→ **TIMEOUT, 0 CRASH**）。
+- `test/stats.db`: `CRASH` `13` → **11**。

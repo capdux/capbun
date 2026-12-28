@@ -1879,7 +1879,7 @@ pub fn onNotifyDeferMini(load: *BundlerLoad, bundle: *BundleV2) void {
 
 pub export fn JSBundlerPlugin__onLoadAsync(self: *BundlerLoad, _: *anyopaque, source_code_value: JSValue, loader_as_int: JSValue) callconv(.c) void {
             _ = jsc.markBinding(@src());
-            if ((source_code_value.isEmptyOrUndefinedOrNull() or loader_as_int.isEmptyOrUndefinedOrNull())) {
+            if (((source_code_value.isEmptyOrUndefinedOrNull() or loader_as_int.isEmptyOrUndefinedOrNull()) or (!loader_as_int.isNumber()))) {
                 self.value = .{ .no_match = undefined };
                 if ((self.was_file and (!self.called_defer))) {
                     _ = self.bv2.graph.pool.worker_pool.schedule(bun.ThreadPool.Batch.@"from"((&self.parse_task.task)));
