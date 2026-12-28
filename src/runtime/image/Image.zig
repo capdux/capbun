@@ -587,6 +587,7 @@ pub fn setFormat(self: *Image, global: *jsc.JSGlobalObject, callframe: *jsc.Call
         var enc: codecs.EncodeOptions = ((self.pipeline.output) orelse (.{ .format = fmt }));
         _ = &enc;
         enc.format = fmt;
+        enc.max_bytes = null;
         const args = callframe.arguments();
         if (((args.len > 0) and args[0].isObject())) {
             const opt = args[0];
@@ -623,6 +624,24 @@ pub fn setFormat(self: *Image, global: *jsc.JSGlobalObject, callframe: *jsc.Call
             if (try opt.get(global, "progressive")) |p| {
                 _ = &p;
                 enc.progressive = p.toBoolean();
+            }
+            if ((fmt == .jpeg)) {
+                if (try opt.get(global, "maxBytes")) |mb| {
+                    _ = &mb;
+                    if ((!mb.isUndefined())) {
+                        if ((!mb.isNumber())) {
+                            return global.throwInvalidArguments("maxBytes must be a non-negative number", .{});
+                        }
+                        const n = mb.asNumber();
+                        if ((std.math.isNan(n) or (n < 0))) {
+                            return global.throwInvalidArguments("maxBytes must be a non-negative number", .{});
+                        }
+                        if ((!std.math.isInf(n))) {
+                            const max_u64_f: f64 = @floatFromInt(std.math.maxInt(u64));
+                            enc.max_bytes = (if ((n >= max_u64_f)) std.math.maxInt(u64) else @intFromFloat(n));
+                        }
+                    }
+                }
             }
         }
         self.pipeline.output = enc;

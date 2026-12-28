@@ -88,8 +88,9 @@ public:
         while ((int) idleTimeout - margin * 2 >= margin * 2 && margin < 16) {
             margin = (unsigned short) (margin << 1);
         }
+        unsigned short first = idleTimeout - (sendPingsAutomatically ? margin : 0);
         idleTimeoutComponents = {
-            idleTimeout - (sendPingsAutomatically ? margin : 0), /* reduce normal idleTimeout if it is extended by ping-timeout */
+            first ? (unsigned short) (first + 1) : (unsigned short) 0, /* reduce normal idleTimeout if it is extended by ping-timeout; +1 avoids firing < first when armed just after a sweep */
             margin /* ping-timeout - also used for end() timeout */
         };
     }

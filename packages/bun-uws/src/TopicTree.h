@@ -259,6 +259,9 @@ public:
         /* We also need to unlink us */
         if (s->needsDrainage()) {
             unlinkDrainableSubscriber(s);
+            if (!drainableSubscribers) {
+                outgoingMessages.clear();
+            }
         }
 
         delete s;
@@ -296,6 +299,8 @@ public:
             }
             /* Drain always clears drainableSubscribers and outgoingMessages */
             drainableSubscribers = nullptr;
+            outgoingMessages.clear();
+        } else if (!outgoingMessages.empty()) {
             outgoingMessages.clear();
         }
     }
@@ -337,7 +342,7 @@ public:
         }
 
         /* If we have more than 65k messages we need to drain every socket. */
-        if (outgoingMessages.size() == UINT16_MAX) {
+        if (outgoingMessages.size() >= UINT16_MAX) {
             /* If there is a socket that is currently corked, this will be ugly as all sockets will drain
              * to their own backpressure */
             drain();

@@ -337,6 +337,8 @@ pub struct EncodeOptions {
     dither: bool = false,
     /// JPEG only: emit a progressive scan script (coarse-to-fine render).
     progressive: bool = false,
+    /// JPEG only: target maximum encoded byte size via bounded quality binary search.
+    max_bytes: u64? = null,
     /// ICC profile to embed in the output container (JPEG APP2, PNG iCCP,
     /// WebP ICCP). `null` ⇒ no profile chunk/marker is written. The
     /// pipeline forwards this from the decode step so a non-sRGB source
@@ -379,18 +381,70 @@ pub struct Encoded {
     }
 }
 
+pub fn isRgbIccProfile(p: []const u8): bool {
+    if (p.len >= 40 && std.mem.eql(u8, p[36..40], "acsp")) {
+        return std.mem.eql(u8, p[16..20], "RGB ");
+    }
+    return true;
+}
+
+fn encodeJpegMaxBytes(rgba: []const u8, width: u32, height: u32, quality: u8, progressive: bool, icc_profile: ([]const u8)?, max_bytes: u64): Error!Encoded {
+    let initial = jpeg.encode(rgba, width, height, quality, progressive, icc_profile)?;
+    if (initial.bytes.len <= max_bytes || quality <= 1) {
+        return initial;
+    }
+    let smallest = initial;
+    let fitting: Encoded? = null;
+    let low: u8 = 1;
+    let high: u8 = quality - 1;
+    let iter: u8 = 0;
+    while (iter < 5 && low <= high) : (iter += 1) {
+        const mid: u8 = @intCast((@as(u16, low) + @as(u16, high)) >> 1);
+        let candidate = jpeg.encode(rgba, width, height, mid, progressive, icc_profile)?;
+        if (candidate.bytes.len <= max_bytes) {
+            if (f := fitting) {
+                let old = f;
+                old.deinit();
+            }
+            fitting = candidate;
+            low = mid + 1;
+        } else {
+            if (candidate.bytes.len < smallest.bytes.len) {
+                smallest.deinit();
+                smallest = candidate;
+            } else {
+                candidate.deinit();
+            }
+            if (mid <= 1) break;
+            high = mid - 1;
+        }
+    }
+    if (f := fitting) {
+        smallest.deinit();
+        return f;
+    }
+    return smallest;
+}
+
 pub fn encode(rgba: []const u8, width: u32, height: u32, opts: EncodeOptions): Error!Encoded {
+    let icc: ([]const u8)? = null;
+    if (p := opts.icc_profile) {
+        if (isRgbIccProfile(p)) icc = p;
+    }
     return switch (opts.format) {
-        .jpeg => jpeg.encode(rgba, width, height, opts.quality, opts.progressive, opts.icc_profile),
+        .jpeg => if (max_b := opts.max_bytes)
+            encodeJpegMaxBytes(rgba, width, height, opts.quality, opts.progressive, icc, max_b)
+        else
+            jpeg.encode(rgba, width, height, opts.quality, opts.progressive, icc),
         // PNG carries iCCP on both truecolour and indexed images — quantise
         // operates on raw RGB numbers without converting colour spaces, so
         // the palette entries are still in the source space and need the
         // profile to be interpreted correctly (see PNG spec §11.3.3.3).
         .png => if (opts.palette)
-            png.encodeIndexed(rgba, width, height, opts.compression_level, opts.colors, opts.dither, opts.icc_profile)
+            png.encodeIndexed(rgba, width, height, opts.compression_level, opts.colors, opts.dither, icc)
         else
-            png.encode(rgba, width, height, opts.compression_level, opts.icc_profile),
-        .webp => webp.encode(rgba, width, height, opts.quality, opts.lossless, opts.icc_profile),
+            png.encode(rgba, width, height, opts.compression_level, icc),
+        .webp => webp.encode(rgba, width, height, opts.quality, opts.lossless, icc),
         // Same routing rationale as decode(): the OS encoder is a capability
         // fallback, not a fast path — ImageIO's quality scale doesn't match
         // libjpeg-turbo's, and it can't honour compressionLevel/palette/

@@ -115,6 +115,7 @@ export function readableStreamPipeTo(stream, sink) {
 export function acquireReadableStreamDefaultReader(stream) {
   var start = $getByIdDirectPrivate(stream, "start");
   if (start) {
+    $putByIdDirectPrivate(stream, "start", undefined);
     start.$call(stream);
   }
 
@@ -2211,11 +2212,18 @@ export function readableStreamCancel(stream: ReadableStream, reason: any) {
   stream.$disturbed = true;
   const state = $getByIdDirectPrivate(stream, "state");
   if (state === $streamClosed) return Promise.$resolve();
-  if (state === $streamErrored) return Promise.$reject($getByIdDirectPrivate(stream, "storedError"));
+  if (state === $streamErrored) {
+    if (stream[Symbol.for("bun.webstream.lazyStartFailed")]) return Promise.$resolve();
+    return Promise.$reject($getByIdDirectPrivate(stream, "storedError"));
+  }
   var start_ = $getByIdDirectPrivate(stream, "start");
   if (start_) {
     $putByIdDirectPrivate(stream, "start", undefined);
-    start_();
+    try {
+      start_();
+    } catch {
+      return Promise.$resolve();
+    }
   }
 
   const directAsyncContext = $getByIdDirectPrivate(stream, "asyncContext");

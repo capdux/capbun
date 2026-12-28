@@ -477,6 +477,7 @@ fn doModulate(*_, global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.J
 fn setFormat(*_, global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, fmt: codecs.Format): bun.JSError!jsc.JSValue {
     let enc: codecs.EncodeOptions = _.pipeline.output ?? { format: fmt };
     enc.format = fmt;
+    enc.max_bytes = null;
     const args = callframe.arguments();
     if (args.len > 0 && args[0].isObject()) {
         const opt = args[0];
@@ -497,6 +498,23 @@ fn setFormat(*_, global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, fmt: co
         }
         if (d := opt.get(global, "dither")?) enc.dither = d.toBoolean();
         if (p := opt.get(global, "progressive")?) enc.progressive = p.toBoolean();
+        if (fmt == .jpeg) {
+            if (mb := opt.get(global, "maxBytes")?) {
+                if (!mb.isUndefined()) {
+                    if (!mb.isNumber()) {
+                        return global.throwInvalidArguments("maxBytes must be a non-negative number", .{});
+                    }
+                    const n = mb.asNumber();
+                    if (std.math.isNan(n) || n < 0) {
+                        return global.throwInvalidArguments("maxBytes must be a non-negative number", .{});
+                    }
+                    if (!std.math.isInf(n)) {
+                        const max_u64_f: f64 = @floatFromInt(std.math.maxInt(u64));
+                        enc.max_bytes = if (n >= max_u64_f) std.math.maxInt(u64) else @intFromFloat(n);
+                    }
+                }
+            }
+        }
     }
     _.pipeline.output = enc;
     return callframe.@"this"();

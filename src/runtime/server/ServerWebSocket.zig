@@ -673,13 +673,9 @@ pub fn publish(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callfram
 
 pub fn publishText(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
         const args = callframe.arguments_old(4);
-        if ((args.len < 1)) {
-            _ = log("publish()", .{});
-            return globalThis.throw("publishText requires at least 1 argument", .{});
-        }
-        const topic_value = args.ptr[0];
-        const message_value = args.ptr[1];
-        const compress_value = args.ptr[2];
+        const topic_value = (if ((args.len >= 1)) args.ptr[0] else JSValue.js_undefined);
+        const message_value = (if ((args.len >= 2)) args.ptr[1] else JSValue.js_undefined);
+        const compress_value = (if ((args.len >= 3)) args.ptr[2] else JSValue.js_undefined);
         if ((topic_value.isEmptyOrUndefinedOrNull() or (!topic_value.isString()))) {
             _ = log("publish() topic invalid", .{});
             return globalThis.throwInvalidArgumentTypeValue("topic", "string", topic_value);
@@ -857,10 +853,7 @@ pub fn publishTextWithoutTypeChecks(self: *ServerWebSocket, globalThis: *jsc.JSG
 
 pub fn cork(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, this_value: jsc.JSValue) bun.JSError!JSValue {
         const args = callframe.arguments_old(1);
-        if ((args.len < 1)) {
-            return globalThis.throwNotEnoughArguments("cork", 1, 0);
-        }
-        const callback = args.ptr[0];
+        const callback = (if ((args.len >= 1)) args.ptr[0] else JSValue.js_undefined);
         if ((callback.isEmptyOrUndefinedOrNull() or (!callback.isCallable()))) {
             return globalThis.throwInvalidArgumentTypeValue("callback", "function", callback);
         }
@@ -885,12 +878,8 @@ pub fn send(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe: 
             _ = log("send() closed", .{});
             return JSValue.jsNumber(0);
         }
-        if ((args.len < 1)) {
-            _ = log("send()", .{});
-            return globalThis.throw("send requires at least 1 argument", .{});
-        }
-        const message_value = args.ptr[0];
-        const compress_value = args.ptr[1];
+        const message_value = (if ((args.len >= 1)) args.ptr[0] else JSValue.js_undefined);
+        const compress_value = (if ((args.len >= 2)) args.ptr[1] else JSValue.js_undefined);
         if ((((!compress_value.isBoolean()) and (!compress_value.isUndefined())) and (compress_value != .zero))) {
             return globalThis.throw("send expects compress to be a boolean", .{});
         }
@@ -982,8 +971,8 @@ pub fn sendText(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callfra
             _ = log("sendText() closed", .{});
             return JSValue.jsNumber(0);
         }
-        const message_value = args.ptr[0];
-        const compress_value = args.ptr[1];
+        const message_value = (if ((args.len >= 1)) args.ptr[0] else JSValue.js_undefined);
+        const compress_value = (if ((args.len >= 2)) args.ptr[1] else JSValue.js_undefined);
         if ((((!compress_value.isBoolean()) and (!compress_value.isUndefined())) and (compress_value != .zero))) {
             return globalThis.throw("sendText expects compress to be a boolean", .{});
         }
@@ -1069,8 +1058,8 @@ pub fn sendBinary(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callf
             _ = log("sendBinary() closed", .{});
             return JSValue.jsNumber(0);
         }
-        const message_value = args.ptr[0];
-        const compress_value = args.ptr[1];
+        const message_value = (if ((args.len >= 1)) args.ptr[0] else JSValue.js_undefined);
+        const compress_value = (if ((args.len >= 2)) args.ptr[1] else JSValue.js_undefined);
         if ((((!compress_value.isBoolean()) and (!compress_value.isUndefined())) and (compress_value != .zero))) {
             return globalThis.throw("sendBinary expects compress to be a boolean", .{});
         }

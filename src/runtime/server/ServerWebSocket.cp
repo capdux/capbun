@@ -551,13 +551,9 @@ fn publishText(
     callframe: *jsc.CallFrame,
 ): JSValue ! bun.JSError {
     const args = callframe.arguments_old(4);
-    if (args.len < 1) {
-        log("publish()", .{});
-        return globalThis.throw("publishText requires at least 1 argument", .{});
-    }
-    const topic_value = args.ptr[0];
-    const message_value = args.ptr[1];
-    const compress_value = args.ptr[2];
+    const topic_value = if (args.len >= 1) args.ptr[0] else JSValue.js_undefined;
+    const message_value = if (args.len >= 2) args.ptr[1] else JSValue.js_undefined;
+    const compress_value = if (args.len >= 3) args.ptr[2] else JSValue.js_undefined;
     if (topic_value.isEmptyOrUndefinedOrNull() || !topic_value.isString()) {
         log("publish() topic invalid", .{});
         return globalThis.throwInvalidArgumentTypeValue("topic", "string", topic_value);
@@ -711,10 +707,7 @@ fn cork(
     this_value: jsc.JSValue,
 ): JSValue ! bun.JSError {
     const args = callframe.arguments_old(1);
-    if (args.len < 1) {
-        return globalThis.throwNotEnoughArguments("cork", 1, 0);
-    }
-    const callback = args.ptr[0];
+    const callback = if (args.len >= 1) args.ptr[0] else JSValue.js_undefined;
     if (callback.isEmptyOrUndefinedOrNull() || !callback.isCallable()) {
         return globalThis.throwInvalidArgumentTypeValue("callback", "function", callback);
     }
@@ -746,12 +739,8 @@ fn send(
         log("send() closed", .{});
         return JSValue.jsNumber(0);
     }
-    if (args.len < 1) {
-        log("send()", .{});
-        return globalThis.throw("send requires at least 1 argument", .{});
-    }
-    const message_value = args.ptr[0];
-    const compress_value = args.ptr[1];
+    const message_value = if (args.len >= 1) args.ptr[0] else JSValue.js_undefined;
+    const compress_value = if (args.len >= 2) args.ptr[1] else JSValue.js_undefined;
     if (!compress_value.isBoolean() && !compress_value.isUndefined() && compress_value != .zero) {
         return globalThis.throw("send expects compress to be a boolean", .{});
     }
@@ -833,8 +822,8 @@ fn sendText(
         log("sendText() closed", .{});
         return JSValue.jsNumber(0);
     }
-    const message_value = args.ptr[0];
-    const compress_value = args.ptr[1];
+    const message_value = if (args.len >= 1) args.ptr[0] else JSValue.js_undefined;
+    const compress_value = if (args.len >= 2) args.ptr[1] else JSValue.js_undefined;
     if (!compress_value.isBoolean() && !compress_value.isUndefined() && compress_value != .zero) {
         return globalThis.throw("sendText expects compress to be a boolean", .{});
     }
@@ -909,8 +898,8 @@ fn sendBinary(
         log("sendBinary() closed", .{});
         return JSValue.jsNumber(0);
     }
-    const message_value = args.ptr[0];
-    const compress_value = args.ptr[1];
+    const message_value = if (args.len >= 1) args.ptr[0] else JSValue.js_undefined;
+    const compress_value = if (args.len >= 2) args.ptr[1] else JSValue.js_undefined;
     if (!compress_value.isBoolean() && !compress_value.isUndefined() && compress_value != .zero) {
         return globalThis.throw("sendBinary expects compress to be a boolean", .{});
     }

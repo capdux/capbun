@@ -98,6 +98,8 @@ export function initializeReadableStream(
         }
       } catch (e) {
         $readableStreamError(this, e);
+        this[Symbol.for("bun.webstream.lazyStartFailed")] = true;
+        throw e;
       }
     });
   } else {
@@ -556,14 +558,28 @@ export function pipeTo(this, destination) {
 
   if ($isWritableStreamLocked(internalDestination)) return Promise.$reject(new TypeError("WritableStream is locked"));
 
-  return $readableStreamPipeToWritableStream(
-    this,
-    internalDestination,
-    preventClose,
-    preventAbort,
-    preventCancel,
-    signal,
-  );
+  try {
+    return $readableStreamPipeToWritableStream(
+      this,
+      internalDestination,
+      preventClose,
+      preventAbort,
+      preventCancel,
+      signal,
+    );
+  } catch (e) {
+    if (this[Symbol.for("bun.webstream.lazyStartFailed")]) {
+      return $readableStreamPipeToWritableStream(
+        this,
+        internalDestination,
+        preventClose,
+        preventAbort,
+        preventCancel,
+        signal,
+      );
+    }
+    return Promise.$reject(e);
+  }
 }
 
 export function tee(this) {

@@ -1687,7 +1687,7 @@ pub struct LinkerContext {
                     const source_index = piece.query.index;
                     const additional_files: []AdditionalFile = _.parse_graph.input_files.items(.additional_files)[source_index].slice();
                     bun.assert(additional_files.len > 0);
-                    switch (additional_files[0]) {
+                    switch (additional_files[additional_files.len - 1]) {
                         .output_file output_file_id => {
                             const path = _.parse_graph.additional_output_files.items[output_file_id].dest_path;
                             hash.write(bun.path.relativePlatform(from_chunk_dir, path, .posix, false));

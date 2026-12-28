@@ -631,7 +631,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                 }
             }
 
-            if ((events & LIBUS_SOCKET_READABLE) || (error && s->flags.is_paused && !us_socket_is_closed(s))) {
+            if ((events & LIBUS_SOCKET_READABLE) || (error && s->flags.is_paused && s->no_defer_eof_on_pause && !us_socket_is_closed(s))) {
                 /* Contexts may prioritize down sockets that are currently readable, e.g. when SSL handshake has to be done.
                  * SSL handshakes are CPU intensive, so we limit the number of handshakes per loop iteration, and move the rest
                  * to the low-priority queue */
@@ -788,6 +788,12 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
              * SO_ERROR read below would consume that socket's error (a refused connect
              * then reports ECONNRESET). Nothing is left to close in that case. */
             if (error && s && !us_socket_is_closed(s)) {
+                if (s->flags.is_paused && !s->no_defer_eof_on_pause) {
+                    s->poll_stopped_on_pause = 1;
+                    us_poll_stop(&s->p, loop);
+                    s->p.state.poll_type = us_internal_poll_type(&s->p);
+                    return;
+                }
                 /* Peer-initiated error event — same rationale as the recv-error
                  * branch above: bypass us_internal_ssl_close so on_handshake
                  * isn't fired for a passive close. */

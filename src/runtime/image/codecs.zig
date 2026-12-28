@@ -77,6 +77,34 @@ inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
 inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const jpeg = @import("./codec_jpeg.zig");
@@ -268,6 +296,7 @@ pub const EncodeOptions = struct {
     colors: u16 = 256,
     dither: bool = false,
     progressive: bool = false,
+    max_bytes: ?u64 = null,
     icc_profile: ?[]const u8 = null,
 };
 
@@ -425,11 +454,76 @@ return error.UnsupportedOnPlatform;
         return .{ .format = fmt, .width = w, .height = h };
 }
 
+pub fn isRgbIccProfile(p: []const u8) bool {
+        if (((p.len >= 40) and std.mem.eql(u8, p[36..40], "acsp"))) {
+            return std.mem.eql(u8, p[16..20], "RGB ");
+        }
+        return true;
+}
+
+pub fn encodeJpegMaxBytes(rgba: []const u8, width: u32, height: u32, quality: u8, progressive: bool, icc_profile: ?[]const u8, max_bytes: u64) Err!Encoded {
+        var initial = try jpeg.encode(rgba, width, height, quality, progressive, icc_profile);
+        _ = &initial;
+        if (((initial.bytes.len <= max_bytes) or (quality <= 1))) {
+            return initial;
+        }
+        var smallest = initial;
+        _ = &smallest;
+        var fitting: ?Encoded = null;
+        _ = &fitting;
+        var low: u8 = 1;
+        _ = &low;
+        var high: u8 = (quality - 1);
+        _ = &high;
+        var iter: u8 = 0;
+        _ = &iter;
+        while (((iter < 5) and (low <= high))) : (iter = (iter + 1)) {
+            const mid: u8 = @intCast(cp_shr(((if (comptime @typeInfo(@TypeOf(low)) == .@"enum") cp_cast_int(u16, @intFromEnum(low)) else if (comptime @typeInfo(@TypeOf(low)) == .pointer and @typeInfo(@TypeOf(low)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(low)) else cp_cast_int(u16, low)) + (if (comptime @typeInfo(@TypeOf(high)) == .@"enum") cp_cast_int(u16, @intFromEnum(high)) else if (comptime @typeInfo(@TypeOf(high)) == .pointer and @typeInfo(@TypeOf(high)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(high)) else cp_cast_int(u16, high))), 1));
+            var candidate = try jpeg.encode(rgba, width, height, mid, progressive, icc_profile);
+            _ = &candidate;
+            if ((candidate.bytes.len <= max_bytes)) {
+                if (fitting) |f| {
+                    _ = &f;
+                    var old = f;
+                    _ = &old;
+                    _ = old.deinit();
+                }
+                fitting = candidate;
+                low = (mid + 1);
+            } else {
+                if ((candidate.bytes.len < smallest.bytes.len)) {
+                    _ = smallest.deinit();
+                    smallest = candidate;
+                } else {
+                    _ = candidate.deinit();
+                }
+                if ((mid <= 1)) {
+                    break;
+                }
+                high = (mid - 1);
+            }
+        }
+        if (fitting) |f| {
+            _ = &f;
+            _ = smallest.deinit();
+            return f;
+        }
+        return smallest;
+}
+
 pub fn encode(rgba: []const u8, width: u32, height: u32, opts: EncodeOptions) Err!Encoded {
+        var icc: ?[]const u8 = null;
+        _ = &icc;
+        if (opts.icc_profile) |p| {
+            _ = &p;
+            if (isRgbIccProfile(p)) {
+                icc = p;
+            }
+        }
         return (switch (opts.format) {
-.jpeg => jpeg.encode(rgba, width, height, opts.quality, opts.progressive, opts.icc_profile),
-.png => (if (opts.palette) png.encodeIndexed(rgba, width, height, opts.compression_level, opts.colors, opts.dither, opts.icc_profile) else png.encode(rgba, width, height, opts.compression_level, opts.icc_profile)),
-.webp => webp.encode(rgba, width, height, opts.quality, opts.lossless, opts.icc_profile),
+.jpeg => (if (opts.max_bytes) |max_b| encodeJpegMaxBytes(rgba, width, height, opts.quality, opts.progressive, icc, max_b) else jpeg.encode(rgba, width, height, opts.quality, opts.progressive, icc)),
+.png => (if (opts.palette) png.encodeIndexed(rgba, width, height, opts.compression_level, opts.colors, opts.dither, icc) else png.encode(rgba, width, height, opts.compression_level, icc)),
+.webp => webp.encode(rgba, width, height, opts.quality, opts.lossless, icc),
 .heic, .avif => blk: {
         if (system_backend) |b| {
             _ = &b;

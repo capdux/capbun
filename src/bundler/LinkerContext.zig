@@ -1365,7 +1365,7 @@ var from_chunk_dir = ((std.fs.path.dirnamePosix(chunk.final_rel_path)) orelse (@
                 const source_index = piece.query.index;
                 const additional_files: []AdditionalFile = self.parse_graph.input_files.items(.additional_files)[@as(usize, @intCast(source_index))].slice();
                 _ = bun.assert((additional_files.len > 0));
-                switch (additional_files[0]) {
+                switch (additional_files[@as(usize, @intCast((additional_files.len - 1)))]) {
 .output_file => |output_file_id| {
 const path = self.parse_graph.additional_output_files.items[@as(usize, @intCast(output_file_id))].dest_path;
                 _ = hash.write(bun.path.relativePlatform(from_chunk_dir, path, .posix, false));

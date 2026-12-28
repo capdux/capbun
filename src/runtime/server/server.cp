@@ -886,7 +886,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
         pub const doUpgrade = host_fn.wrapInstanceMethod(ThisServer, "onUpgrade", false);
 
-        pub const doPublish = host_fn.wrapInstanceMethod(ThisServer, "publish", false);
+        pub const doPublish = publish;
 
         pub const doReload = onReload;
 
@@ -1028,22 +1028,32 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.config.static_routes.items[_.config.static_routes.items.len - 1].is_html_bundle_chunk = true;
         }
 
-        pub fn publish(*_, globalThis: *jsc.JSGlobalObject, topic: ZigString, message_value: JSValue, compress_value: JSValue?): bun.JSError!JSValue {
+        pub fn publish(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+            const args = callframe.argumentsUndef(3);
+            if (args.len < 1 || args.ptr[0].isUndefined() || args.ptr[0].isNull()) {
+                return globalThis.throw("server.publish() expects a topic string as its first argument", .{});
+            }
+
+            let topic_js = args.ptr[0].toJSString(globalThis)?;
+            defer topic_js.ensureStillAlive();
+
+            if (args.len < 2) {
+                return globalThis.throw("server.publish() expects a message as its second argument", .{});
+            }
+
             if (_.config.websocket == null)
                 return JSValue.jsNumber(0);
 
-            if (topic.len == 0) {
+            const topic_view = topic_js.view(globalThis);
+            let topic_slice = topic_view.toSlice(bun.default_allocator);
+            const _guard_topic_slice = DeinitGuard<@TypeOf(topic_slice)>{ ptr: unsafe { &topic_slice } };
+            if (topic_slice.len == 0) {
                 httplog("publish() topic invalid", .{});
                 return globalThis.throw("publish requires a topic string", .{});
             }
 
-            let topic_slice = topic.toSlice(bun.default_allocator);
-            const _guard_topic_slice = DeinitGuard<@TypeOf(topic_slice)>{ ptr: unsafe { &topic_slice } };
-            if (topic_slice.len == 0) {
-                return globalThis.throw("publish requires a non-empty topic", .{});
-            }
-
-            const compress = if (compress_val := compress_value) (if (compress_val.isUndefined()) true else compress_val.toBoolean()) else true;
+            const message_value = args.ptr[1];
+            const compress = if (args.len >= 3 && !args.ptr[2].isUndefined()) args.ptr[2].toBoolean() else true;
 
             if (buffer := message_value.asArrayBuffer(globalThis)) {
                 const app = _.app ?? return JSValue.jsNumber(0);
@@ -1312,7 +1322,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 return JSValue.false;
             };
 
-            if (!std.mem.eql(u8, sec_ws_version, "13") && !std.mem.eql(u8, sec_ws_version, "8")) {
+            if (!std.mem.eql(u8, sec_ws_version, "13")) {
                 resp.writeStatus("426 Upgrade Required");
                 resp.writeHeader("Sec-WebSocket-Version", "13");
                 resp.writeHeaderInt("Content-Length", 0);

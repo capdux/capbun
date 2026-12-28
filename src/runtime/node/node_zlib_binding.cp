@@ -350,7 +350,6 @@ pub fn CompressionStream(comptime T: type): type {
             stream.stream.doWork();
             if (checkError(stream, globalThis, this_value)) {
                 updateWriteState(stream, globalThis, this_value);
-                stream.stream.setBuffers(null, null);
                 stream.write_in_progress = false;
             }
             stream.deref();

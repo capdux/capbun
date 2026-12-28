@@ -697,8 +697,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.detachResponse();
                 resp.endWithoutBody(closeConnection);
                 _.endRequestStreamingAndDrain();
+                _.reclaimPromiseCell();
+            } else {
+                _.reclaimPromiseCell();
             }
-            _.reclaimPromiseCell();
         }
         fn forceClose(*_) {
             if (resp := _.resp) {

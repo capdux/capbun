@@ -1841,15 +1841,24 @@ pub fn appendHTMLChunkRoute(self: *@This(), path: []const u8, route: AnyRoute, m
             self.config.static_routes.items[@as(usize, @intCast((self.config.static_routes.items.len - 1)))].is_html_bundle_chunk = true;
     }
 
-pub fn publish(self: *@This(), globalThis: *jsc.JSGlobalObject, topic: ZigString, message_value: JSValue, compress_value: ?JSValue) bun.JSError!JSValue {
+pub fn publish(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
+            const args = callframe.argumentsUndef(3);
+            if ((((args.len < 1) or args.ptr[0].isUndefined()) or args.ptr[0].isNull())) {
+                return globalThis.throw("server.publish() expects a topic string as its first argument", .{});
+            }
+            var topic_js = try args.ptr[0].toJSString(globalThis);
+            _ = &topic_js;
+            defer {
+            _ = topic_js.ensureStillAlive();
+            }
+            if ((args.len < 2)) {
+                return globalThis.throw("server.publish() expects a message as its second argument", .{});
+            }
             if ((self.config.websocket == null)) {
                 return JSValue.jsNumber(0);
             }
-            if ((topic.len == 0)) {
-                _ = httplog("publish() topic invalid", .{});
-                return globalThis.throw("publish requires a topic string", .{});
-            }
-            var topic_slice = topic.toSlice(bun.default_allocator);
+            const topic_view = topic_js.view(globalThis);
+            var topic_slice = topic_view.toSlice(bun.default_allocator);
             _ = &topic_slice;
             var _guard_topic_slice = DeinitGuard(@TypeOf(topic_slice)){ .ptr = (blk_u_4: {
             break :blk_u_4 (&topic_slice);
@@ -1859,9 +1868,11 @@ pub fn publish(self: *@This(), globalThis: *jsc.JSGlobalObject, topic: ZigString
             var ___guard_topic_slice_moved = false; _ = &___guard_topic_slice_moved;
             defer if (!___guard_topic_slice_moved) { ___guard_topic_slice_moved = true; const __T = @TypeOf(_guard_topic_slice); if (@typeInfo(__T) == .optional) { if (_guard_topic_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_topic_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_topic_slice; _drop_val.__cp_deinit(); } };
             if ((topic_slice.len == 0)) {
-                return globalThis.throw("publish requires a non-empty topic", .{});
+                _ = httplog("publish() topic invalid", .{});
+                return globalThis.throw("publish requires a topic string", .{});
             }
-            const compress = (if (compress_value) |compress_val| (if (compress_val.isUndefined()) true else compress_val.toBoolean()) else true);
+            const message_value = args.ptr[1];
+            const compress = (if (((args.len >= 3) and (!args.ptr[2].isUndefined()))) args.ptr[2].toBoolean() else true);
             if (message_value.asArrayBuffer(globalThis)) |buffer| {
                 _ = &buffer;
                 const app = ((self.app) orelse { return JSValue.jsNumber(0); });
@@ -2162,7 +2173,7 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             var decoded_key: [16]u8 = undefined;
             _ = &decoded_key;
             if (std.base64.standard.Decoder.decode((&decoded_key), sec_websocket_key_slice)) |_| {} else |__ce_2| { _ = &__ce_2; return JSValue.@"false"; }
-            if (((!std.mem.eql(u8, sec_ws_version, "13")) and (!std.mem.eql(u8, sec_ws_version, "8")))) {
+            if ((!std.mem.eql(u8, sec_ws_version, "13"))) {
                 _ = resp.writeStatus("426 Upgrade Required");
                 _ = resp.writeHeader("Sec-WebSocket-Version", "13");
                 _ = resp.writeHeaderInt("Content-Length", 0);
@@ -5119,7 +5130,7 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
     pub const doStop = host_fn.wrapInstanceMethod(ThisServer, "stopFromJS", false);
     pub const dispose = host_fn.wrapInstanceMethod(ThisServer, "disposeFromJS", false);
     pub const doUpgrade = host_fn.wrapInstanceMethod(ThisServer, "onUpgrade", false);
-    pub const doPublish = host_fn.wrapInstanceMethod(ThisServer, "publish", false);
+    pub const doPublish = publish;
     pub const doReload = onReload;
     pub const doFetch = onFetch;
     pub const doRequestIP = host_fn.wrapInstanceMethod(ThisServer, "requestIP", false);

@@ -593,7 +593,6 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             _ = stream.stream.doWork();
             if (checkError(stream, globalThis, this_value)) {
                 _ = updateWriteState(stream, globalThis, this_value);
-                _ = stream.stream.setBuffers(null, null);
                 stream.write_in_progress = false;
             }
             _ = stream.deref();

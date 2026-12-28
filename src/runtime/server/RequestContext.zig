@@ -1125,8 +1125,10 @@ pub fn endWithoutBody(self: *@This(), closeConnection: bool) void {
                 _ = self.detachResponse();
                 _ = resp.endWithoutBody(closeConnection);
                 _ = self.endRequestStreamingAndDrain();
+                _ = self.reclaimPromiseCell();
+            } else {
+                _ = self.reclaimPromiseCell();
             }
-            _ = self.reclaimPromiseCell();
     }
 
 pub fn forceClose(self: *@This()) void {
