@@ -1641,7 +1641,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         }
 
         pub fn reloadStaticRoutes(*_): !bool {
-            if (_.app == null) {
+            if (_.app == null || _.flags.terminated) {
                 // Static routes will get cleaned up when the server is stopped
                 return false;
             }

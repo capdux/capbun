@@ -4427,3 +4427,8 @@
 - `src/options_types/Context.{cp,zig}`, `src/bundler/options.{cp,zig}`, `src/bundler/LinkerContext.{cp,zig}`, `src/runtime/api/JSBundler.{cp,zig}`, `src/cli/Arguments.{cp,zig}`: `deprecated_namespace_object_setters` 默认值改为 `false`。
 - `src/bundler/linker_context/doStep5.{cp,zig}`: namespace 导出改为 UTF-16 code unit 排序（`esbuild/importstar` → **PASS 105/0**）。
 - `test/stats.db`: `PASS` → **2,261**。
+
+### Wave 205
+- `src/jsc/bindings/{webcore,webcrypto}/*.cpp` (34 文件): 对空 `scriptExecutionContext()->url()` 跳过 `setLabelForCell("url ")`（`v8-heap-snapshot` → **7/1**）。
+- `src/runtime/node/zlib/NativeZlib.{cp,zig}`: 允许 `.GUNZIP`/`.UNZIP` 使用 `windowBits == 0`（`AsyncLocalStorage-tracking` → **76/2**）。
+- `src/runtime/server/server.{cp,zig}`: `reloadStaticRoutes` 增加 `_.flags.terminated` 检查。

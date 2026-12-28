@@ -2444,7 +2444,7 @@ pub fn reloadDomainRoutes(self: *@This()) void {
     }
 
 pub fn reloadStaticRoutes(self: *@This()) !bool {
-            if ((self.app == null)) {
+            if (((self.app == null) or self.flags.terminated)) {
                 return false;
             }
             self.config = try self.config.cloneForReloadingStaticRoutes();

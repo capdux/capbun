@@ -3256,3 +3256,8 @@
   - **`test/bundler/esbuild/importstar.test.ts`**: `FROZEN_DEP` → `102/3` → **`PASS 105/0`**（本会话累计 **+22 FULL PASS**！）
   - **`test/bundler/bundler_html.test.ts`**: `28/17` → **`29/16`**（`html/SeparateCSSWhenLayerNamesDiffer` 通过！）
 - `test/stats.db` 汇总：`PASS 2,261`、`FAIL 120`、`TIMEOUT 294`、`CRASH 11`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 205（2026-12-28）：`v8-heap-snapshot` `6/2` → **`7/1`** + `AsyncLocalStorage-tracking` `75/3` → **`76/2`**
+- 合并编译 `task-2552`（`1.5.0-debug`, `rc=0`, 1m7s），验收 `task-2556`：
+  - **`test/js/bun/util/v8-heap-snapshot.test.ts`**: `6/2` → **`7/1`**（全部 13 个 Web API 对象类名校验通过；仅剩 `labels Web Streams internal edges`）。
+  - **`test/js/node/async_hooks/AsyncLocalStorage-tracking.test.ts`**: `75/3` → **`76/2`**（`zlib-gunzip` 通过；仅剩 `worker_threads-message` 与 `http2-session-settings`）。

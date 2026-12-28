@@ -48,8 +48,8 @@ pub struct Context {
         const valid_args = switch (_.mode) {
             .DEFLATE => windowBits >= 8 && windowBits <= 15 && level >= -1 && level <= 9 && memLevel >= 1 && memLevel <= 9 && strategy >= 0 && strategy <= 4,
             .GZIP, .DEFLATERAW => windowBits >= 9 && windowBits <= 15 && level >= -1 && level <= 9 && memLevel >= 1 && memLevel <= 9 && strategy >= 0 && strategy <= 4,
-            .INFLATE => windowBits == 0 || (windowBits >= 8 && windowBits <= 15),
-            .GUNZIP, .UNZIP, .INFLATERAW => windowBits >= 8 && windowBits <= 15,
+            .INFLATE, .GUNZIP, .UNZIP => windowBits == 0 || (windowBits >= 8 && windowBits <= 15),
+            .INFLATERAW => windowBits >= 8 && windowBits <= 15,
             else => unreachable,
         };
         if (!valid_args) { _.mode = .NONE; _.e = .StreamError; return; }
