@@ -498,7 +498,16 @@ pub fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_pro
                 upgrade_head_len = (upgrade_head_len +| (("Sec-WebSocket-Extensions: ".len + sec_websocket_extensions_value.len) + "\r\n".len));
             }
             client.bytes_written = (client.bytes_written +| upgrade_head_len);
-            _ = client.poll_ref.unref(client.server.globalThis().bunVM());
+            const vm = client.server.globalThis().bunVM();
+            _ = client.poll_ref.unref(vm);
+            if ((client.body_read_ref.has or (client.body_read_state == .pending))) {
+                const had_ref = client.body_read_ref.has;
+                _ = client.body_read_ref.unref(vm);
+                client.body_read_state = .done;
+                if (had_ref) {
+                    _ = client.markRequestAsDoneIfNecessary();
+                }
+            }
         }
         return true;
 }

@@ -910,15 +910,19 @@ class BunWebSocketMocked extends EventEmitter {
     while ((chunk = this.#enquedMessages[0]) && this.#state === 1) {
       const [data, compress, cb] = chunk;
       const written = ws.send(data, compress);
-      if (written < 1) {
-        // backpressure wait until next drain event
+      if (written === 0) {
+        // dropped due to backpressure, wait until next drain event
         return;
       }
 
-      this.#bufferedAmount -= chunk.length;
+      this.#bufferedAmount -= data.length;
       this.#enquedMessages.shift();
 
       if (typeof cb === "function") queueMicrotask(() => cb(null));
+      if (written === -1) {
+        // queued internally by uWS, wait until next drain event before sending more
+        return;
+      }
     }
   }
 
@@ -999,7 +1003,17 @@ class BunWebSocketMocked extends EventEmitter {
       // 1+ - The number of bytes sent is always the byte length of the data never less
       // 0 - dropped due to backpressure (not sent)
       // -1 - enqueue the data internaly
-      // we dont need to do anything with the return value here
+      // Preserve FIFO ordering if earlier messages are already queued.
+      if (this.#enquedMessages.length > 0) {
+        if (typeof cb === "function") {
+          const snap = require("node:async_hooks").AsyncLocalStorage.snapshot();
+          const origCb = cb;
+          cb = err => snap(origCb, err);
+        }
+        this.#enquedMessages.push([data, compress, cb]);
+        this.#bufferedAmount += data.length;
+        return;
+      }
       const written = this.#ws.send(data, compress);
       if (written === 0) {
         // dropped
@@ -1387,10 +1401,18 @@ class WebSocketServer extends EventEmitter {
    */
   completeUpgrade(extensions, key, protocols, request, socket, head, cb) {
     const response = socket._httpMessage;
-    const server = socket.server[serverSymbol] || socket.server[kBunInternals];
+    const server = socket.server?.[serverSymbol] || socket.server?.[kBunInternals];
     const req = request[kHandle] || socket[kHandle]?.response || socket[kHandle] || socket[kBunInternals];
 
     if (this._state > RUNNING) return abortHandshake(response, 503);
+    if (!server || !req) {
+      if (response && !response.writableEnded) {
+        abortHandshake(response, 500);
+      } else {
+        socket.destroy();
+      }
+      return;
+    }
 
     let protocol = "";
     if (protocols.size) {

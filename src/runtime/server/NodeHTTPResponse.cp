@@ -259,7 +259,16 @@ static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_
         client.bytes_written +|= upgrade_head_len;
         // Unref the poll_ref since the socket is now upgraded to WebSocket
         // and will have its own lifecycle management
-        client.poll_ref.unref(client.server.globalThis().bunVM());
+        const vm = client.server.globalThis().bunVM();
+        client.poll_ref.unref(vm);
+        if (client.body_read_ref.has || client.body_read_state == .pending) {
+            const had_ref = client.body_read_ref.has;
+            client.body_read_ref.unref(vm);
+            client.body_read_state = .done;
+            if (had_ref) {
+                client.markRequestAsDoneIfNecessary();
+            }
+        }
     }
     return true;
 }

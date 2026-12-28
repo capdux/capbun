@@ -4784,3 +4784,4 @@
 - **W436**: `src/runtime/webcore/ResumableSink.{cp,zig}`, `src/shell/subproc.{cp,zig}`, `src/js/node/_http_server.ts`, `src/js/node/_http_client.ts`
 - **W437**: `src/js/node/_http_client.ts`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `src/runtime/api/bun/js_bun_spawn_bindings.{cp,zig}`
 - **W438**: `src/runtime/webcore/s3/multipart.{cp,zig}`, `src/runtime/webcore/ResumableSink.{cp,zig}`, `src/runtime/webcore/s3/client.{cp,zig}`, `src/js/node/_http_server.ts`
+- **W439**: `src/js/thirdparty/ws.js`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`
