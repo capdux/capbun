@@ -861,17 +861,13 @@ _ = NodeHTTPResponse__writeInformational_https(bytes.ptr, bytes.len, (blk_u_9: {
 }
 
 pub fn handleAbortOrTimeout(self: *NodeHTTPResponse, comptime event: AbortEvent, js_value: jsc.JSValue) void {
-        defer {
-        {
+        if (self.flags.request_has_completed) {
             if ((event == .abort)) {
                 self.raw_response = null;
-            }
-        }
-        }
-        if (self.flags.request_has_completed) {
-            if (((event == .abort) and self.body_read_ref.has)) {
-                _ = self.body_read_ref.unref(jsc.VirtualMachine.get());
-                self.body_read_state = .done;
+                if (self.body_read_ref.has) {
+                    _ = self.body_read_ref.unref(jsc.VirtualMachine.get());
+                    self.body_read_state = .done;
+                }
             }
             return;
         }
@@ -885,6 +881,13 @@ pub fn handleAbortOrTimeout(self: *NodeHTTPResponse, comptime event: AbortEvent,
         _ = &_guard_deref;
         var ___guard_deref_moved = false; _ = &___guard_deref_moved;
         defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
+        defer {
+        {
+            if ((event == .abort)) {
+                self.raw_response = null;
+            }
+        }
+        }
         var _guard_done = MarkDoneOnAbortGuard{ .resp = (blk_u_10: {
         break :blk_u_10 self;
 

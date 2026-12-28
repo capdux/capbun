@@ -559,13 +559,13 @@ static fn writeInformational(client: *NodeHTTPResponse, globalObject: *jsc.JSGlo
     return .js_undefined;
 }
 fn handleAbortOrTimeout(*_, comptime event: AbortEvent, js_value: jsc.JSValue) {
-    defer {
-        if (event == .abort) _.raw_response = null;
-    }
     if (_.flags.request_has_completed) {
-        if (event == .abort && _.body_read_ref.has) {
-            _.body_read_ref.unref(jsc.VirtualMachine.get());
-            _.body_read_state = .done;
+        if (event == .abort) {
+            _.raw_response = null;
+            if (_.body_read_ref.has) {
+                _.body_read_ref.unref(jsc.VirtualMachine.get());
+                _.body_read_state = .done;
+            }
         }
         return;
     }
@@ -576,6 +576,9 @@ fn handleAbortOrTimeout(*_, comptime event: AbortEvent, js_value: jsc.JSValue) {
     }
     _.ref();
     const _guard_deref = DerefGuard<NodeHTTPResponse>{ ptr: _ };
+    defer {
+        if (event == .abort) _.raw_response = null;
+    }
     const _guard_done = MarkDoneOnAbortGuard{ resp: unsafe { _ }, is_abort: event == .abort };
     if (on_aborted := js.onAbortedGetCached(js_this)) {
         if (on_aborted.isCell()) {
