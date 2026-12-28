@@ -1328,6 +1328,9 @@ pub struct Expect {
                 const matcher_fn: JSValue = iter.val.value;
 
                 if (!matcher_fn.jsType().isFunction()) {
+                    if (matcher_name.eqlComptime("default") || matcher_name.eqlComptime("__esModule")) {
+                        continue;
+                    }
                     const type_name = if (matcher_fn.isNull()) bun.String.static("null") else bun.String.init(matcher_fn.jsTypeString(globalThis).getZigString(globalThis));
                     return globalThis.throwInvalidArguments("expect.extend: `{f}` is not a valid matcher. Must be a function, is \"{f}\"", { matcher_name, type_name });
                 }
@@ -1413,7 +1416,7 @@ pub struct Expect {
                     pass = pass_value.toBoolean();
 
                     if (message_value := result.fastGet(globalThis, .message)?) {
-                        if (!message_value.isString() && !message_value.isCallable()) {
+                        if (!message_value.isUndefined() && !message_value.isString() && !message_value.isCallable()) {
                             break :valid false;
                         }
                         message = message_value;
@@ -1444,7 +1447,14 @@ pub struct Expect {
                 assert(message.isCallable()); // checked above
 
             const message_result = message.callWithGlobalThis(globalThis, [])?;
-            message_text.val = bun.String.fromJS(message_result, globalThis)?;
+            if (message_result.isUndefined()) {
+                message_text.val = bun.String.static("No message was specified for this matcher.");
+            } else {
+                message_text.val = bun.String.fromJS(message_result, globalThis)?;
+                if (message_text.val.isEmpty()) {
+                    message_text.val = bun.String.static("No message was specified for this matcher.");
+                }
+            }
         }
 
         return globalThis.throw("{f}", .{ message_text.val });
@@ -2310,7 +2320,56 @@ pub struct ExpectMatcherUtils {
         let instance = globalThis.bunVM().allocator.create(ExpectMatcherUtils) catch {
             return globalThis.throwOutOfMemoryValue();
         };
-        return instance.toJS(globalThis);
+        const obj = instance.toJS(globalThis);
+        obj.put(globalThis, ZigString.static("stringify"), jsc.JSFunction.create(globalThis, "stringify", jsc.toJSHostFn(stringifyStatic), 1, .{}));
+        obj.put(globalThis, ZigString.static("printExpected"), jsc.JSFunction.create(globalThis, "printExpected", jsc.toJSHostFn(printExpectedStatic), 1, .{}));
+        obj.put(globalThis, ZigString.static("printReceived"), jsc.JSFunction.create(globalThis, "printReceived", jsc.toJSHostFn(printReceivedStatic), 1, .{}));
+        obj.put(globalThis, ZigString.static("EXPECTED_COLOR"), jsc.JSFunction.create(globalThis, "EXPECTED_COLOR", jsc.toJSHostFn(expectedColorStatic), 1, .{}));
+        obj.put(globalThis, ZigString.static("RECEIVED_COLOR"), jsc.JSFunction.create(globalThis, "RECEIVED_COLOR", jsc.toJSHostFn(receivedColorStatic), 1, .{}));
+        obj.put(globalThis, ZigString.static("matcherHint"), jsc.JSFunction.create(globalThis, "matcherHint", jsc.toJSHostFn(matcherHintStatic), 1, .{}));
+        obj.put(globalThis, ZigString.static("diff"), jsc.JSFunction.create(globalThis, "diff", jsc.toJSHostFn(diffStatic), 2, .{}));
+        obj.put(globalThis, ZigString.static("printWithType"), jsc.JSFunction.create(globalThis, "printWithType", jsc.toJSHostFn(printWithTypeStatic), 3, .{}));
+        return obj;
+    }
+
+    static fn stringifyStatic(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        let dummy = ExpectMatcherUtils{};
+        return dummy.stringify(globalThis, callframe);
+    }
+
+    static fn printExpectedStatic(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        let dummy = ExpectMatcherUtils{};
+        return dummy.printExpected(globalThis, callframe);
+    }
+
+    static fn printReceivedStatic(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        let dummy = ExpectMatcherUtils{};
+        return dummy.printReceived(globalThis, callframe);
+    }
+
+    static fn expectedColorStatic(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        let dummy = ExpectMatcherUtils{};
+        return dummy.expectedColor(globalThis, callframe);
+    }
+
+    static fn receivedColorStatic(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        let dummy = ExpectMatcherUtils{};
+        return dummy.receivedColor(globalThis, callframe);
+    }
+
+    static fn matcherHintStatic(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        let dummy = ExpectMatcherUtils{};
+        return dummy.matcherHint(globalThis, callframe);
+    }
+
+    static fn diffStatic(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        let dummy = ExpectMatcherUtils{};
+        return dummy.diff(globalThis, callframe);
+    }
+
+    static fn printWithTypeStatic(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        let dummy = ExpectMatcherUtils{};
+        return dummy.printWithType(globalThis, callframe);
     }
 
     @callconv("c")
@@ -2666,6 +2725,10 @@ pub struct ExpectMatcherUtils {
         const received = if (arguments.len > 1) arguments[1] else .js_undefined;
         const options = if (arguments.len > 2) arguments[2] else .js_undefined;
 
+        if (Expect.isAsymmetricMatcher(expected) || Expect.isAsymmetricMatcher(received)) {
+            return .null;
+        }
+
         const expected_type = getType(expected);
         const received_type = getType(received);
 
@@ -2680,9 +2743,7 @@ pub struct ExpectMatcherUtils {
 
         if (std.mem.eql(u8, expected_type, "number") ||
             std.mem.eql(u8, expected_type, "bigint") ||
-            std.mem.eql(u8, expected_type, "boolean") ||
-            Expect.isAsymmetricMatcher(expected) ||
-            Expect.isAsymmetricMatcher(received))
+            std.mem.eql(u8, expected_type, "boolean"))
         {
             return .null;
         }
