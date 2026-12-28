@@ -4554,3 +4554,7 @@
 - `packages/bun-uws/src/App.h`: `TemplatedApp::close()` 对 `isOpenCloseDelimited` 发 TCP RST（`by stop(true)` 2 条 `body "part"` 转 PASS）。
 - `src/http/h3_client/ClientSession.{cp,zig}`: 3xx redirect 分支补调 `stream.abort()`。
 - `test/stats.db`: `bun-server.test.ts` → `FAIL 99/1`。
+
+### Wave 242
+- `src/http/h3_client/ClientSession.{cp,zig}`: 3xx redirect `stream.abort()` 后改调 `_.detachWith(stream, false)` 避免抹掉 `SMQF_SEND_STOP_SENDING`。
+- `packages/bun-usockets/src/quic.c`: `us_quic_stream_shutdown_read`/`close`/`reset` 补 `s->ctx->pending_write_bytes++`。

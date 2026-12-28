@@ -314,13 +314,13 @@ pub fn deliver(self: *ClientSession, stream: *Stream, done: bool) void {
             _ = &result;
             if (client.state.flags.is_redirect_pending) {
                 _ = stream.abort();
-                _ = self.detachWith(stream, true);
+                _ = self.detachWith(stream, false);
                 return client.doRedirectH3();
             }
             if (((result == .finished) or (done and (stream.body_buffer.items.len == 0)))) {
                 if (client.state.flags.is_redirect_pending) {
                     _ = stream.abort();
-                    _ = self.detachWith(stream, true);
+                    _ = self.detachWith(stream, false);
                     return client.doRedirectH3();
                 }
                 _ = client.cloneMetadata();

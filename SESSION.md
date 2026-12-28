@@ -3423,3 +3423,9 @@
   - `packages/bun-uws/src/App.h`: `TemplatedApp::close()` 在 `us_socket_group_close_all` 前对 `isOpenCloseDelimited` 发 TCP RST；`serve-close-delimited-framing.test.ts` `by stop(true)` 2 条 `body "part"` 转 PASS（3 组全部 `body "part"` 已全绿）。
   - `src/http/h3_client/ClientSession.{cp,zig}`: 3xx redirect 补调 `stream.abort()`（`a redirect stops the download` 仍收 `-1n`，待下轮跟进）。
 - `test/stats.db` 汇总：`PASS 2,270`、`FAIL 113`、`TIMEOUT 295`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 242（2026-12-28）：`ClientSession` redirect 保留 `STOP_SENDING` + `quic.c` 补 `pending_write_bytes++`
+- 编译 `task-3669`（`1.5.0-debug`, `rc=0`, 1m5s），验收 `task-3675`：
+  - `src/http/h3_client/ClientSession.{cp,zig}`: 3xx redirect `stream.abort()` 后改调 `_.detachWith(stream, false)` 避免 `qs.reset()` 抹掉 `SMQF_SEND_STOP_SENDING`（`cpc_brief.py` PASS，`ratio=1.172`）。
+  - `packages/bun-usockets/src/quic.c`: `us_quic_stream_shutdown_read`/`close`/`reset` 补 `s->ctx->pending_write_bytes++` 与同文件其他接口对齐。
+  - 注：`a redirect stops the download`（`-1n`）与 `stopSending() sends the frame right away`（15s timeout）仍未翻绿，需后续进一步抓 `lsquic` 日志排查。

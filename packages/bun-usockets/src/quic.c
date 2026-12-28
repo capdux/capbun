@@ -1203,11 +1203,17 @@ void us_quic_stream_flush(us_quic_stream_t *s) {
 }
 
 void us_quic_stream_shutdown_read(us_quic_stream_t *s) {
-    if (s->stream) lsquic_stream_shutdown(s->stream, 0);
+    if (s->stream) {
+        lsquic_stream_shutdown(s->stream, 0);
+        s->ctx->pending_write_bytes++;
+    }
 }
 
 void us_quic_stream_close(us_quic_stream_t *s) {
-    if (s->stream) lsquic_stream_close(s->stream);
+    if (s->stream) {
+        lsquic_stream_close(s->stream);
+        s->ctx->pending_write_bytes++;
+    }
 }
 
 /* From lsquic_stream.h (not in the public header). */
@@ -1221,7 +1227,10 @@ void lsquic_stream_maybe_reset(struct lsquic_stream *, uint64_t error_code, int)
  * the wire-level "I'm cancelling this send" and lets the server treat it
  * as a stream-level cancellation rather than a malformed message. */
 void us_quic_stream_reset(us_quic_stream_t *s) {
-    if (s->stream) lsquic_stream_maybe_reset(s->stream, 0x10C, 1);
+    if (s->stream) {
+        lsquic_stream_maybe_reset(s->stream, 0x10C, 1);
+        s->ctx->pending_write_bytes++;
+    }
 }
 
 int us_quic_stream_has_unacked(us_quic_stream_t *s) {
