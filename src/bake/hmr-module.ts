@@ -15,6 +15,12 @@ import {
   __legacyDecorateParamTS,
   __legacyMetadataTS,
   __name,
+  __privateAdd,
+  __privateGet,
+  __privateIn,
+  __privateMethod,
+  __privateSet,
+  __publicField,
   __runInitializers,
   __using,
 } from "../runtime.bun";
@@ -958,6 +964,12 @@ registerSynthetic("bun:wrap", {
   __decorateElement,
   __using,
   __callDispose,
+  __publicField,
+  __privateIn,
+  __privateGet,
+  __privateAdd,
+  __privateSet,
+  __privateMethod,
 });
 
 if (side === "server") {

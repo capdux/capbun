@@ -3558,3 +3558,4 @@
 - **W443**: `resolver.cp` 新增栈上零分配 `ProbedDirs`（32×4KB）于 `dirInfoCachedMaybeLog` 与 `loadAsFile` 记录真实探测目录；`VirtualMachine.cp:2348-2367` 在 `.not_found` 时以 `global_cache=.disable` 跑一遍探测并调用 `refreshDirEntries`，`resolve-error` diff `-16→-14→-6`（仅剩 3 个子用例）。
 - **W444**: (1) `resolver.cp:2177` `refreshDirEntries` 在 `rfs.entries.get(path) == null` 时置 `needs_full_bust = true`（`resolve-error.test.ts` **`43/0 FULL PASS`**）；(2) `bundle_v2.cp:542` 在 `ct.configureDefines()?` 前置 `defines_loaded = false` 并过滤 `CompileTarget.defineKeys()`（`bundler_html_server.test.ts` `4/2 → 5/1`）。
 - **W445**: `src/test_runner/jest.cp:391-397` 在 `onUnhandledRejection` 中对 `sequence.entryMode() == .failing` 直接调用 `buntest.onUncaughtException(..., .start)` 并返回，`bun_test.test.ts` 快照 diff `-90/+10 → -26/+3`。
+- **W446**: `src/bake/hmr-module.ts:9-27,955-975` 补齐 `bun:wrap` 缺失的 `__publicField`/`__private*` 装饰器辅助函数（`DEV:dev-and-prod-11` 转绿）。

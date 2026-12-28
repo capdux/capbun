@@ -4791,3 +4791,4 @@
 - **W443**: `src/resolver/resolver.{cp,zig}`, `src/jsc/VirtualMachine.{cp,zig}`
 - **W444**: `src/resolver/resolver.{cp,zig}`, `src/bundler/bundle_v2.{cp,zig}`, `test/stats.db`, `test/stats.md`
 - **W445**: `src/test_runner/jest.{cp,zig}`
+- **W446**: `src/bake/hmr-module.ts`
