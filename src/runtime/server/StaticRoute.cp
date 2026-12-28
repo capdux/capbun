@@ -162,7 +162,18 @@ pub struct InitFromBytesOptions {
             }
 
             let headers: Headers = .{ .allocator = bun.default_allocator };
+            let decoded_enc = response.decodedContentEncoding();
             if (h := response.getInitHeaders()) {
+                if (decoded_enc == .identity) {
+                    decoded_enc = h.decodedContentEncoding();
+                }
+                if (decoded_enc != .identity) {
+                    if (ce := h.fastGet(.ContentEncoding)) {
+                        if (StaticRoute.contentEncodingMatchesDecoded(ce.slice(), decoded_enc)) {
+                            h.fastRemove(.ContentEncoding);
+                        }
+                    }
+                }
                 headers = Headers.fromFetchHeaders(globalThis, h, bun.default_allocator, .{}) catch e => {
                     let mut_blob = blob;
                     mut_blob.detach();
@@ -194,7 +205,7 @@ pub struct InitFromBytesOptions {
                 .cached_blob_size = blob.size(),
                 .has_content_disposition = has_content_disposition,
                 .connection_close = StaticRoute.computeConnectionClose(&headers),
-                .decoded_content_encoding = response.decodedContentEncoding(),
+                .decoded_content_encoding = decoded_enc,
                 .headers = headers,
                 .server = null,
                 .status_code = response.statusCode(),

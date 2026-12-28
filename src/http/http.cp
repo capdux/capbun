@@ -1196,7 +1196,26 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
     }
 
     fn hasTlsOptionsUnsupportedByH3(): bool {
-        return _.signals.get(.cert_errors) || (_.tls_props != null && _.tls_props.?.get().requires_custom_request_ctx);
+        if (_.signals.get(.cert_errors)) return true;
+        if (p := _.tls_props) {
+            const cfg = p.get();
+            if (!cfg.requires_custom_request_ctx) return false;
+            return cfg.cert != null ||
+                cfg.key != null ||
+                cfg.crl != null ||
+                cfg.key_file_name != null ||
+                cfg.cert_file_name != null ||
+                cfg.sigalgs != null ||
+                cfg.ecdh_curve != null ||
+                cfg.session_timeout != 0 ||
+                cfg.allow_partial_trust_chain != 0 ||
+                cfg.secure_options != 0 ||
+                cfg.min_version != 0 ||
+                cfg.max_version != 0 ||
+                cfg.protos != null ||
+                cfg.ssl_ciphers != null;
+        }
+        return false;
     }
 
     fn retryAfterH2Coalesce(*_) {

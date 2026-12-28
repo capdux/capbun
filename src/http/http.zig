@@ -600,7 +600,18 @@ pub fn canTryH3AltSvc(self: HTTPClient) bool {
 }
 
 pub fn hasTlsOptionsUnsupportedByH3(self: HTTPClient) bool {
-        return (self.signals.get(.cert_errors) or ((self.tls_props != null) and self.tls_props.?.get().requires_custom_request_ctx));
+        if (self.signals.get(.cert_errors)) {
+            return true;
+        }
+        if (self.tls_props) |p| {
+            _ = &p;
+            const cfg = p.get();
+            if ((!cfg.requires_custom_request_ctx)) {
+                return false;
+            }
+            return ((((((((((((((cfg.cert != null) or (cfg.key != null)) or (cfg.crl != null)) or (cfg.key_file_name != null)) or (cfg.cert_file_name != null)) or (cfg.sigalgs != null)) or (cfg.ecdh_curve != null)) or (cfg.session_timeout != 0)) or (cfg.allow_partial_trust_chain != 0)) or (cfg.secure_options != 0)) or (cfg.min_version != 0)) or (cfg.max_version != 0)) or (cfg.protos != null)) or (cfg.ssl_ciphers != null));
+        }
+        return false;
 }
 
 pub fn retryAfterH2Coalesce(self: *HTTPClient) void {

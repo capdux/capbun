@@ -227,8 +227,21 @@ return globalThis.throwInvalidArguments("Body must be fully buffered before it c
             }
             var headers: Headers = .{ .allocator = bun.default_allocator };
             _ = &headers;
+            var decoded_enc = response.decodedContentEncoding();
+            _ = &decoded_enc;
             if (response.getInitHeaders()) |h| {
                 _ = &h;
+                if ((decoded_enc == .identity)) {
+                    decoded_enc = h.decodedContentEncoding();
+                }
+                if ((decoded_enc != .identity)) {
+                    if (h.fastGet(.ContentEncoding)) |ce| {
+                        _ = &ce;
+                        if (StaticRoute.contentEncodingMatchesDecoded(ce.slice(), decoded_enc)) {
+                            _ = h.fastRemove(.ContentEncoding);
+                        }
+                    }
+                }
                 headers = (blk_catch_0: { break :blk_catch_0 ((Headers.fromFetchHeaders(globalThis, h, bun.default_allocator, .{})) catch |e| { _ = &e; var mut_blob = blob;
                 _ = &mut_blob;
                 _ = mut_blob.detach();
@@ -249,7 +262,7 @@ else => "",
                     _ = try ETag.appendToHeaders(blob.slice(), (&headers));
                 }
             }
-            return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = blob, .cached_blob_size = blob.size(), .has_content_disposition = has_content_disposition, .connection_close = StaticRoute.computeConnectionClose((&headers)), .decoded_content_encoding = response.decodedContentEncoding(), .headers = headers, .server = null, .status_code = response.statusCode() });
+            return bun.new(StaticRoute, .{ .ref_count = .init(), .blob = blob, .cached_blob_size = blob.size(), .has_content_disposition = has_content_disposition, .connection_close = StaticRoute.computeConnectionClose((&headers)), .decoded_content_encoding = decoded_enc, .headers = headers, .server = null, .status_code = response.statusCode() });
         }
         if (argument.as(jsc.WebCore.Blob)) |blob| {
             _ = &blob;

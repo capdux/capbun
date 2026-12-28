@@ -194,7 +194,6 @@ ExceptionOr<void> FetchHeaders::fill(const FetchHeaders& otherHeaders)
         headers.getSetCookieHeaders().appendVector(otherHeaders.m_headers.getSetCookieHeaders());
         setInternalHeaders(WTF::move(headers));
         m_decodedContentEncoding = otherHeaders.m_decodedContentEncoding;
-        m_updateCounter++;
         return {};
     }
 
@@ -203,15 +202,16 @@ ExceptionOr<void> FetchHeaders::fill(const FetchHeaders& otherHeaders)
         if (result.hasException())
             return result.releaseException();
     }
+    ++m_updateCounter;
 
     return {};
 }
 
 ExceptionOr<void> FetchHeaders::append(const String& name, const String& value)
 {
-    ++m_updateCounter;
     auto result = appendToHeaderMap(name, value, m_headers, m_guard);
     if (!result.hasException()) {
+        ++m_updateCounter;
         HTTPHeaderName headerName;
         if (findHTTPHeaderName(name, headerName) && (headerName == HTTPHeaderName::ContentEncoding || headerName == HTTPHeaderName::ContentLength))
             m_decodedContentEncoding = 0;

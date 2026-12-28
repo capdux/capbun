@@ -4506,3 +4506,8 @@
 - `src/js_parser/ast/parseTypescript.{cp,zig}`: `ts_namespace.arg_ref = arg_ref` 后回填 `property_accesses` 的空 `namespace_ref`（`bundler_decorator_metadata.test.ts` → **FAIL 5/13**）。
 - `src/js_parser/ast/P.{cp,zig}`: `classCanBeRemovedIfUnused` 对非 `null` `extends` 返回 `false`（`bundler_minify.test.ts:142` PASS）。
 - `test/stats.db`: **`CRASH` `7` → `5`**。
+
+### Wave 230
+- `src/http/http.{cp,zig}`: `hasTlsOptionsUnsupportedByH3()` 放行 `server_name`/`ca`/`ca_file_name`。
+- `src/runtime/server/StaticRoute.{cp,zig}`: `fromJS` 回退读 `h.decodedContentEncoding()` 并移除匹配的源 `Content-Encoding`。
+- `src/jsc/bindings/webcore/FetchHeaders.cpp`: 修复 `fill`/`append` 中 `m_updateCounter` 计数时机。

@@ -3355,3 +3355,9 @@
   - **`test/bundler/bundler_minify.test.ts`**: `-t "still tests whether a class extends"` **`PASS 1/0`**（`P.cp` `classCanBeRemovedIfUnused`）。
   - `src/js/internal/streams/duplex.ts`: 因未配套保护 `_http_server.ts:2827` 导致 `node-http-request-end-reads-its-socket` 超时，已回退。
 - `test/stats.db` 汇总：`PASS 2,267`、`FAIL 115`、`TIMEOUT 296`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 230（2026-12-28）：HTTP/3 `hasTlsOptionsUnsupportedByH3` 放行 `ca`/`serverName` + `StaticRoute` & `FetchHeaders` 计数修复
+- 编译 `task-3291`（`1.5.0-debug`, `rc=0`, 1m7s），验收 `task-3301`：
+  - `src/http/http.{cp,zig}`: `hasTlsOptionsUnsupportedByH3()` 不再因 `server_name`/`ca`/`ca_file_name` 拦截 HTTP/3；`fetch.tls.wildcard.test.ts` 已真实进入 HTTP/3 握手（`99ms` → `448ms`，剩余部分证书名差异 `-9/+2`）。
+  - `src/runtime/server/StaticRoute.{cp,zig}`: `fromJS` 回退读 `h.decodedContentEncoding()` 并调用 `h.fastRemove(.ContentEncoding)`。
+  - `src/jsc/bindings/webcore/FetchHeaders.cpp`: 修复 `fill`/`append` 中 `m_updateCounter` 计数时机（`headers.test.ts` `151/17`、`bun-serve-headers.test.ts` `52/5`）。
