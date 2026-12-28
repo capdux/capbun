@@ -509,7 +509,7 @@ pub struct StatWatcher {
             return;
         }
         const globalThis = _.globalThis;
-        const jsvalue = statToJSStats(globalThis, &_.getLastStat(), _.bigint) catch e => return globalThis.reportActiveExceptionAsUnhandled(e);
+        const jsvalue = statToJSStats(globalThis, &_.getLastStat(), _.bigint) catch e => { if (e == error.JSTerminated || globalThis.vm().hasTerminationRequest()) return; return globalThis.reportActiveExceptionAsUnhandled(e); };
         js.gc.prevStat.set(js_this, globalThis, jsvalue);
 
         const cb_args: [2]jsc.JSValue = [ jsvalue, jsvalue ];
@@ -518,10 +518,10 @@ pub struct StatWatcher {
                 globalThis,
                 .js_undefined,
                 unsafe { &cb_args },
-            ) catch e => globalThis.reportActiveExceptionAsUnhandled(e);
+            ) catch e => { if (e == error.JSTerminated || globalThis.vm().hasTerminationRequest()) return; globalThis.reportActiveExceptionAsUnhandled(e); };
         }
 
-        if (_.closed) {
+        if (_.closed || globalThis.vm().hasTerminationRequest()) {
             return;
         }
         _.scheduler.data.append(_);

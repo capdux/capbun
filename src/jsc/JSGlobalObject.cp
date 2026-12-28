@@ -749,6 +749,7 @@ inline fn argsIsEmpty(comptime T: type): bool {
     ///         return global.reportActiveExceptionAsUnhandled(err);
     ///
     pub fn reportActiveExceptionAsUnhandled(*_, e: bun.JSError) {
+        if (e == error.JSTerminated || _.vm().hasTerminationRequest()) return;
         const exception = _.takeException(e);
         if (!exception.isTerminationException()) {
             * = _.bunVM().uncaughtException(_, exception, false);

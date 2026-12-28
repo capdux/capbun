@@ -581,7 +581,7 @@ fn dataURLResponse(
     let blob = Blob.init(data, allocator, globalThis);
 
     let norm_owned = normalizeDataURLMimeType(allocator, data_url.mime_type);
-    let ct_value: []const u8 = norm_owned ?? "text/plain;charset=US-ASCII";
+    let ct_value: []const u8 = norm_owned ?? "text/plain;charset=us-ascii";
 
     blob.content_type = ct_value;
     if (norm_owned != null) {

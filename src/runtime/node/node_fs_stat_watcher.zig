@@ -597,7 +597,10 @@ pub fn initialStatErrorOnMainThread(self: *StatWatcher) void {
                 return;
             }
             const globalThis = self.globalThis;
-            const jsvalue = (blk_catch_2: { break :blk_catch_2 ((statToJSStats(globalThis, (&self.getLastStat()), self.bigint)) catch |e| { _ = &e; return globalThis.reportActiveExceptionAsUnhandled(e); }); });
+            const jsvalue = (blk_catch_2: { break :blk_catch_2 ((statToJSStats(globalThis, (&self.getLastStat()), self.bigint)) catch |e| { _ = &e; if (((e == error.JSTerminated) or globalThis.vm().hasTerminationRequest())) {
+                return;
+            }
+            return globalThis.reportActiveExceptionAsUnhandled(e); }); });
             _ = js.gc.prevStat.set(js_this, globalThis, jsvalue);
             const cb_args: [2]jsc.JSValue = [2]jsc.JSValue{ jsvalue, jsvalue };
             if (js.listenerGetCached(js_this)) |listener| {
@@ -605,9 +608,12 @@ pub fn initialStatErrorOnMainThread(self: *StatWatcher) void {
                 if (listener.call(globalThis, .js_undefined, (blk_u_7: {
                 break :blk_u_7 (&cb_args);
 
-}))) |_| {} else |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e); }
+}))) |_| {} else |e| { _ = &e; if (((e == error.JSTerminated) or globalThis.vm().hasTerminationRequest())) {
+                    return;
+                }
+                _ = globalThis.reportActiveExceptionAsUnhandled(e); }
             }
-            if (self.closed) {
+            if ((self.closed or globalThis.vm().hasTerminationRequest())) {
                 return;
             }
             _ = self.scheduler.data.append(self);

@@ -861,7 +861,7 @@ pub fn dataURLResponse(_data_url: DataURL, globalThis: *JSGlobalObject, allocato
         _ = &blob;
         var norm_owned = normalizeDataURLMimeType(allocator, data_url.mime_type);
         _ = &norm_owned;
-        var ct_value: []const u8 = ((norm_owned) orelse (@as([]const u8, "text/plain;charset=US-ASCII")));
+        var ct_value: []const u8 = ((norm_owned) orelse (@as([]const u8, "text/plain;charset=us-ascii")));
         _ = &ct_value;
         blob.content_type = ct_value;
         if ((norm_owned != null)) {

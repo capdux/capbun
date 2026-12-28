@@ -766,6 +766,9 @@ pub fn tryTakeException(self: *JSGlobalObject) ?JSValue {
     }
 
 pub fn reportActiveExceptionAsUnhandled(self: *JSGlobalObject, e: bun.JSError) void {
+            if (((e == error.JSTerminated) or self.vm().hasTerminationRequest())) {
+                return;
+            }
             const exception = self.takeException(e);
             if ((!exception.isTerminationException())) {
                 _ = self.bunVM().uncaughtException(self, exception, false);
