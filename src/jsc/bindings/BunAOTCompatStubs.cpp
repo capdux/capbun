@@ -2,7 +2,10 @@
 
 #include "BunAOTCompile.h"
 #if ENABLE(AOT)
+#include <JavaScriptCore/AOTBuiltinIDs.h>
+#include <JavaScriptCore/AOTBuiltinTable.h>
 #include <JavaScriptCore/AOTBuiltinTableBindings.h>
+#include <cstring>
 #include "ConsoleObject.h"
 #include "ZigGlobalObject.h"
 #endif
@@ -90,9 +93,79 @@ extern "C" void Bun__AOT__registerHostBindings()
 {
     JSC::AOT::BuiltinBindings::registerHost(s_minimalHostBindings);
 }
+
+extern "C" size_t Bun__AOT__formatTrimUsesLine(
+    uint32_t builtinID,
+    uint32_t usesMask,
+    char* out,
+    size_t capacity)
+{
+    if (!out || !capacity || !usesMask)
+        return 0;
+    if ((usesMask & (1u << 7)) != 0 || (usesMask & ~1u) == 0)
+        return 0;
+
+    const auto& table = JSC::AOT::BuiltinTable::singleton();
+    const JSC::AOT::BuiltinID id(builtinID);
+    if (!table.contains(id) || id == JSC::AOT::Builtins::GlobalThis)
+        return 0;
+
+    const auto& entry = table.at(id);
+    size_t pos = 0;
+    auto append = [&](const char* data, size_t len) {
+        if (!len || pos >= capacity)
+            return;
+        size_t n = len < (capacity - pos) ? len : (capacity - pos);
+        std::memcpy(out + pos, data, n);
+        pos += n;
+    };
+    auto appendLit = [&](const char* lit) { append(lit, std::strlen(lit)); };
+    auto appendName = [&](JSC::AOT::BuiltinName name) {
+        auto span = table.textOf(name);
+        append(reinterpret_cast<const char*>(span.data()), span.size());
+    };
+    auto appendBuiltinText = [&](JSC::AOT::BuiltinID bid) {
+        auto text = table.textOf(bid);
+        if (text.is8Bit()) {
+            auto bytes = text.span8();
+            append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        }
+    };
+
+    appendLit("trim: uses ");
+    if (entry.holder == JSC::AOT::Builtins::GlobalThis) {
+        appendLit("global ");
+        appendName(entry.name);
+    } else if (!entry.holder || !table.contains(entry.holder)) {
+        switch (entry.kind) {
+        case JSC::AOT::BuiltinKind::Namespace:
+            appendLit("module ");
+            break;
+        case JSC::AOT::BuiltinKind::NativeBinding:
+            appendLit("native ");
+            break;
+        default:
+            appendLit("builtin ");
+            break;
+        }
+        appendBuiltinText(id);
+    } else if (table.at(entry.holder).kind == JSC::AOT::BuiltinKind::Prototype) {
+        appendLit("property ");
+        appendName(entry.name);
+    } else {
+        appendBuiltinText(entry.holder);
+        append(" ", 1);
+        appendName(entry.name);
+    }
+    return pos;
+}
 #else
 extern "C" void Bun__AOT__registerHostBindings()
 {
+}
+extern "C" size_t Bun__AOT__formatTrimUsesLine(uint32_t, uint32_t, char*, size_t)
+{
+    return 0;
 }
 #endif
 

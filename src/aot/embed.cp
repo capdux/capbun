@@ -298,14 +298,41 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8): bool {
     if (bun.getenvZ("BUN_DEBUG_AOT") != null) {
         Output.prettyErrorln("[aot] useImage verdict={d} (image={d}B)", .{ verdict, image.len });
     }
-    if (comptime Environment.isLinux) {
-        if (verdict != 1) {
+    if (verdict != 1) {
+        if (comptime Environment.isLinux) {
             if (fd := memfd_opt) {
                 std.posix.close(fd);
             }
         }
+        const sentence = verdictSentence(verdict) ?? "unknown error";
+        Output.prettyErrorln("<r><red>error<r><d>:<r> can't run this executable's compiled code: {s}", .{sentence});
+        Output.flush();
+        std.process.exit(1);
     }
     return true;
+}
+
+fn verdictSentence(verdict: u32): ([]const u8)? {
+    return switch (verdict) {
+        0 => "this build of Bun doesn't support ahead-of-time compiled code",
+        1 => null,
+        2 => "compiled code is disabled (BUN_JSC_useAOT=0)",
+        3 => "the file is corrupt (bad header)",
+        4 => "the file is truncated. Copy or download it again",
+        5 => "the code isn't page-aligned. Something modified the executable after it was built",
+        6 => "it needs the lowest pages of the address space to be unmapped, and this system maps them or doesn't let a program ask",
+        7 => "it contains no code",
+        8 => "its code could not be mapped as executable memory",
+        9 => "it needs a reserved address range for the JavaScript heap, and this process doesn't have one. Rebuild with --aot-huge-heap to remove the heap limit",
+        10 => "it was built with different engine options than this process uses. Unset any BUN_JSC_* environment variables, or rebuild",
+        11 => "the file is corrupt (bad tables)",
+        12 => "the compiler that built it doesn't match the runtime in this executable. Rebuild it",
+        13 => "it was built for a different build of Bun than the one in this executable. Rebuild it",
+        14 => "its code can't be placed at a random address here, and it doesn't run at a fixed one. The system refuses to map the file as executable memory and to move the loaded code with mremap",
+        15 => "its header names code or data outside the segments the executable loads them in. Something modified the executable after it was built",
+        16 => "the executable's own file can't be opened for reading, and this build of Bun doesn't run without that",
+        else => "unknown error",
+    };
 }
 
 pub fn evaluateEntryModule(global: *bun.jsc.JSGlobalObject!, module_index: u32): bool {

@@ -525,6 +525,7 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
             if ((!bun.feature_flag.BUN_BE_BUN.get())) {
                 if (try bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)) |graph| {
                     _ = &graph;
+                    _ = bun.jsc.initialize(false);
                     if (aot_embed.tryActivateFromGraph(graph.bytes)) {
                         if ((graph.files.count() == 0)) {
                             context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator };
@@ -532,7 +533,6 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                             break :blk_u_3 @ptrCast((&context_data));
 
 });
-                            _ = bun.jsc.initialize(false);
                             _ = bun.ast.Expr.Data.Store.create();
                             _ = bun.ast.Stmt.Data.Store.create();
                             var aot_arena = std.heap.ArenaAllocator.init(bun.default_allocator);

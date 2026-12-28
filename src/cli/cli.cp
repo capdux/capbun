@@ -565,6 +565,7 @@ pub struct Command {
         // bun build --compile entry point
         if (!bun.feature_flag.BUN_BE_BUN.get()) {
             if (graph := bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)?) {
+                bun.jsc.initialize(false);
                 if (aot_embed.tryActivateFromGraph(graph.bytes)) {
                     if (graph.files.count() == 0) {
                         context_data = {
@@ -574,7 +575,6 @@ pub struct Command {
                             allocator: bun.default_allocator,
                         };
                         global_cli_ctx = unsafe { @ptrCast(&context_data) };
-                        bun.jsc.initialize(false);
                         bun.ast.Expr.Data.Store.create();
                         bun.ast.Stmt.Data.Store.create();
                         let aot_arena = std.heap.ArenaAllocator.init(bun.default_allocator);

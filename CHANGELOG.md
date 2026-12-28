@@ -4754,3 +4754,4 @@
 - **W399**: `src/cli/{Arguments,build_command}.{cp,zig}`, `src/glob/matcher.{cp,zig}`, `GEMINI.md`.
 - **W400**: `src/clap/streaming.{cp,zig}`, `src/cli/Arguments.{cp,zig}`, `src/jsc/bindings/BunAOTCompatStubs.cpp`.
 - **W401**: `src/aot/embed.{cp,zig}`, `src/cli/build_command.{cp,zig}`.
+- **W402–405**: `src/aot/embed.{cp,zig}`, `src/cli/{build_command,cli}.{cp,zig}`, `src/jsc/bindings/{BunAOTCompatStubs,BunAOTRuntime}.cpp`, `test/stats.db`.

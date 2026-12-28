@@ -343,8 +343,8 @@ pub struct BuildCommand {
                 }
             }
             if (explain_trim && err_bytes.len == 0 && img_len > 0) {
+                const builtins_bytes = res.builtinsUsedBytes();
                 if (bun.getenvZ("BUN_DEBUG_AOT") != null) {
-                    const builtins_bytes = res.builtinsUsedBytes();
                     const features_bytes = res.featuresUsedBytes();
                     const unseen_bytes = res.unseenCodeBytes();
                     const locales_bytes = res.localesUsedBytes();
@@ -353,6 +353,17 @@ pub struct BuildCommand {
                         .{ builtins_bytes.len, features_bytes.len, unseen_bytes.len, locales_bytes.len },
                     );
                 }
+                let off: usize = 0;
+                let line_buf: [256]u8 = undefined;
+                while (off + 24 <= builtins_bytes.len) : (off += 24) {
+                    const builtin_id = std.mem.readInt(u32, builtins_bytes[off..][0..4], .little);
+                    const uses_mask = std.mem.readInt(u32, builtins_bytes[off + 4 ..][0..4], .little);
+                    const line_len = unsafe { Bun__AOT__formatTrimUsesLine(builtin_id, uses_mask, &line_buf, line_buf.len) };
+                    if (line_len > 0) {
+                        Output.prettyln("{s}", .{line_buf[0..line_len]});
+                    }
+                }
+                Output.flush();
             }
             res.~init();
             Global.exit(if (embed_ok) 0 else 1);
@@ -1163,6 +1174,15 @@ import aot_compile from "../aot/compile.cp";
 import aot_options from "../aot/options.cp";
 import aot_opts_types from "../options_types/aot_options.cp";
 import aot_embed from "../aot/embed.cp";
+
+@c {
+    fn Bun__AOT__formatTrimUsesLine(
+        builtin_id: u32,
+        uses_mask: u32,
+        out: [*]u8!,
+        capacity: usize,
+    ): usize;
+}
 import fs from "../resolver/fs.zig";
 import options from "../bundler/options.zig";
 import resolve_path from "../paths/resolve_path.zig";
