@@ -57,6 +57,61 @@ pub struct DoneGuard<T> {
     }
 }
 
+fn utf16CodeUnitAt(s: []const u8, pos: *usize, pending_low: *u16): u16? {
+    if (pending_low.* != 0) {
+        const low = pending_low.*;
+        pending_low.* = 0;
+        return low;
+    }
+    if (pos.* >= s.len) return null;
+    const b0 = s[pos.*];
+    if (b0 < 0x80) {
+        pos.* += 1;
+        return @as(u16, b0);
+    }
+    const seq_len = std.unicode.utf8ByteSequenceLength(b0) catch {
+        pos.* += 1;
+        return @as(u16, b0);
+    };
+    if (pos.* + seq_len > s.len) {
+        pos.* += 1;
+        return @as(u16, b0);
+    }
+    const cp = std.unicode.utf8Decode(s[pos.* .. pos.* + seq_len]) catch {
+        pos.* += 1;
+        return @as(u16, b0);
+    };
+    pos.* += seq_len;
+    if (cp <= 0xFFFF) {
+        return @as(u16, @intCast(cp));
+    }
+    const adj = cp - 0x10000;
+    pending_low.* = @as(u16, @intCast(0xDC00 + (adj & 0x3FF)));
+    return @as(u16, @intCast(0xD800 + (adj >> 10)));
+}
+
+fn compareUTF16CodeUnits(_: void, a: string, b: string): bool {
+    let ia: usize = 0;
+    let ib: usize = 0;
+    let la: u16 = 0;
+    let lb: u16 = 0;
+    while (true) {
+        const ca = utf16CodeUnitAt(a, &ia, &la);
+        const cb = utf16CodeUnitAt(b, &ib, &lb);
+        if (va := ca) {
+            if (vb := cb) {
+                if (va != vb) {
+                    return va < vb;
+                }
+            } else {
+                return false;
+            }
+        } else {
+            return cb != null;
+        }
+    }
+}
+
 /// Step 5: Create namespace exports for every file. This is always necessary
 /// for CommonJS files, and is also necessary for other files if they are
 /// imported using an import star statement.
@@ -132,7 +187,8 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) {
     // if yes, we could just move all the hidden exports to the end of the array
     // and only store a count instead of an array
     if (!is_lifted_commonjs) {
-        strings.sortAsc(aliases.items);
+        const empty_sort_ctx: void = undefined;
+        std.mem.sort(string, aliases.items, empty_sort_ctx, compareUTF16CodeUnits);
     }
     const export_aliases = aliases.toOwnedSlice() catch unreachable;
     c.graph.meta.items(.sorted_and_filtered_export_aliases)[id] = export_aliases;

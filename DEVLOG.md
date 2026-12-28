@@ -3366,3 +3366,7 @@
 
 ### Wave 200 技术要点
 - `HmrSocket.cp`：`.set_url` 原先先后两次调用 `agent.notifyClientNavigated`，删除第 147 行重复调用即解决。
+
+### Wave 203–204 技术要点
+- `doStep5.cp`：JS `Object.keys(ns)` 要求按 UTF-16 代码单元顺序（代理对 `0xD800..0xDBFF` < BMP `0xE000..0xFFFF`），不能直接用 UTF-8 字节序 `strings.sortAsc`。
+- `Chunk.cp`：CSS `@layer` hash 原先误用 `layers.inner().len - 1` 且无逗号分隔符，导致 `@layer x.y, z` 与 `@layer x, yz` 冲突。

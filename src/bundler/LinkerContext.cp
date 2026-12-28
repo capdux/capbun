@@ -72,7 +72,7 @@ pub struct _LinkerOptions {
     output_format: options.Format = .esm,
     ignore_dce_annotations: bool = false,
     emit_dce_annotations: bool = true,
-    deprecated_namespace_object_setters: bool = true,
+    deprecated_namespace_object_setters: bool = false,
     tree_shaking: bool = true,
     minify_whitespace: bool = false,
     minify_syntax: bool = false,

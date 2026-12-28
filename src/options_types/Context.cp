@@ -42,7 +42,7 @@ struct BundlerOptions_ {
     keep_names: bool = false;
     ignore_dce_annotations: bool = false;
     emit_dce_annotations: bool = true;
-    deprecated_namespace_object_setters: bool = true;
+    deprecated_namespace_object_setters: bool = false;
     output_format: BundleEnums.Format = .esm;
     bytecode: bool = false;
     bytecode_depth: u32? = null;

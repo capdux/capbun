@@ -3250,3 +3250,9 @@
   - **`test/js/bun/http/bun-serve-routes.test.ts`**: `83/9` → **`85/7`**（`answers 501 to an unknown method` 与 `answers 404 when the only matching route yields` 双双通过；剩余 6 项 `/*` 回落 + 1 项 H1/H2/H3 一致）。
   - `src/runtime/server/HTMLBundle.{cp,zig}` 3 处无泄漏修复已合入（ratio `1.173`）。
   - `src/bundler/linker_context/inlineNamespacePropertyAccesses.{cp,zig}` 已跳过动态 `export *` 目标。
+
+### Wave 203–204（2026-12-28）：`esbuild/importstar.test.ts` 全过 **`105/0`** + `bundler_html` `28/17` → **`29/16`**
+- 合并编译 `task-2509`（`1.5.0-debug`, `rc=0`, 1m6s），验收 `task-2505` / `task-2514`：
+  - **`test/bundler/esbuild/importstar.test.ts`**: `FROZEN_DEP` → `102/3` → **`PASS 105/0`**（本会话累计 **+22 FULL PASS**！）
+  - **`test/bundler/bundler_html.test.ts`**: `28/17` → **`29/16`**（`html/SeparateCSSWhenLayerNamesDiffer` 通过！）
+- `test/stats.db` 汇总：`PASS 2,261`、`FAIL 120`、`TIMEOUT 294`、`CRASH 11`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。

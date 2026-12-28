@@ -258,9 +258,10 @@ pub struct ChunkCssImportOrder {
         switch (_.kind) {
             .layers layers => {
                 for (layer of layers.inner().sliceConst()) {
+                    const layer_names = layer.v.slice();
                     let i: usize = 0;
-                    for (layer_name of layer.v.slice()) {
-                        const is_last = i == layers.inner().len - 1;
+                    for (layer_name of layer_names) {
+                        const is_last = i == layer_names.len - 1;
                         if (is_last) {
                             hasher.update(layer_name);
                         } else {
@@ -269,6 +270,7 @@ pub struct ChunkCssImportOrder {
                         }
                         i += 1;
                     }
+                    hasher.update(",");
                 }
                 hasher.update("\x00");
             },

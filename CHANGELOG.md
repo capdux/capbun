@@ -4421,3 +4421,9 @@
 - `packages/bun-uws/src/{HttpRouter,HttpParser,HttpContext,Http3Context}.h`, `src/runtime/server/server.{cp,zig}`: 保留 root `"*"` 哨兵节点、初始化 `didYield=false` 并对 yield 返 404、H3 展开 `supportedHttpMethods` 并移除 `server.cp` 冗余 per-method `/*` 补齐循环（`bun-serve-routes` → **85/7**）。
 - `src/runtime/server/HTMLBundle.{cp,zig}`: 修复 `onAborted` 泄漏、`scheduleBundle` `pending_requests` 错误泄漏及 `onComplete` 空 server 排水。
 - `src/bundler/linker_context/inlineNamespacePropertyAccesses.{cp,zig}`: 跳过含 `export_star_import_records` 的动态目标。
+
+### Wave 203–204
+- `src/bundler/Chunk.{cp,zig}`: 修复 `ChunkCssImportOrder.hash` 的 `is_last` 长度比较并补齐 `@layer` 分隔符（`bundler_html` → **29/16**）。
+- `src/options_types/Context.{cp,zig}`, `src/bundler/options.{cp,zig}`, `src/bundler/LinkerContext.{cp,zig}`, `src/runtime/api/JSBundler.{cp,zig}`, `src/cli/Arguments.{cp,zig}`: `deprecated_namespace_object_setters` 默认值改为 `false`。
+- `src/bundler/linker_context/doStep5.{cp,zig}`: namespace 导出改为 UTF-16 code unit 排序（`esbuild/importstar` → **PASS 105/0**）。
+- `test/stats.db`: `PASS` → **2,261**。

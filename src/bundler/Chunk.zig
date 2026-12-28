@@ -272,11 +272,12 @@ pub fn hash(self: ChunkCssImportOrder, hasher: anytype) void {
 .layers => |layers| {
 for (cp_iter_slice(layers.inner().sliceConst())) |layer| {
                 _ = &layer;
+                const layer_names = layer.v.slice();
                 var i: usize = 0;
                 _ = &i;
-                for (cp_iter_slice(layer.v.slice())) |layer_name| {
+                for (cp_iter_slice(layer_names)) |layer_name| {
                     _ = &layer_name;
-                    const is_last = (i == (layers.inner().len - 1));
+                    const is_last = (i == (layer_names.len - 1));
                     if (is_last) {
                         _ = hasher.update(layer_name);
                     } else {
@@ -285,6 +286,7 @@ for (cp_iter_slice(layers.inner().sliceConst())) |layer| {
                     }
                     i = (i + 1);
                 }
+                _ = hasher.update(",");
             }
             _ = hasher.update("\x00");
 },
