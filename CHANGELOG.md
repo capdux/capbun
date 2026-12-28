@@ -4511,3 +4511,6 @@
 - `src/http/http.{cp,zig}`: `hasTlsOptionsUnsupportedByH3()` 放行 `server_name`/`ca`/`ca_file_name`。
 - `src/runtime/server/StaticRoute.{cp,zig}`: `fromJS` 回退读 `h.decodedContentEncoding()` 并移除匹配的源 `Content-Encoding`。
 - `src/jsc/bindings/webcore/FetchHeaders.cpp`: 修复 `fill`/`append` 中 `m_updateCounter` 计数时机。
+
+### Wave 231
+- `packages/bun-uws/src/HttpContext.h`: `onTimeout()` 对未结束的 HTTP/1.0 / `closeDelimited` 响应使用 `LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET`（`by the idle timeout` 2 条 `body "part"` 转 PASS）。

@@ -717,10 +717,18 @@ private:
         // Node.js by default closes the connection but they emit the timeout event before that
         HttpResponseData<SSL> *httpResponseData = reinterpret_cast<HttpResponseData<SSL> *>(asyncSocket->getAsyncSocketData());
 
+        bool isOpenCloseDelimited =
+            (httpResponseData->fromAncientRequest || httpResponseData->closeDelimited)
+            && (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
+            && !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER)
+            && !httpResponseData->noBodyStatus;
         if (httpResponseData->onTimeout) {
             httpResponseData->onTimeout((HttpResponse<SSL> *)s, httpResponseData->userData);
         }
         asyncSocket->uncork();
+        if (isOpenCloseDelimited && !us_socket_is_closed(s)) {
+            return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET, nullptr);
+        }
         return us_socket_close_now(s);
     }
 

@@ -3361,3 +3361,8 @@
   - `src/http/http.{cp,zig}`: `hasTlsOptionsUnsupportedByH3()` 不再因 `server_name`/`ca`/`ca_file_name` 拦截 HTTP/3；`fetch.tls.wildcard.test.ts` 已真实进入 HTTP/3 握手（`99ms` → `448ms`，剩余部分证书名差异 `-9/+2`）。
   - `src/runtime/server/StaticRoute.{cp,zig}`: `fromJS` 回退读 `h.decodedContentEncoding()` 并调用 `h.fastRemove(.ContentEncoding)`。
   - `src/jsc/bindings/webcore/FetchHeaders.cpp`: 修复 `fill`/`append` 中 `m_updateCounter` 计数时机（`headers.test.ts` `151/17`、`bun-serve-headers.test.ts` `52/5`）。
+
+### Wave 231（2026-12-28）：HTTP/1.0 `closeDelimited` 空闲超时改发 TCP RST
+- 编译 `task-3318`（`1.5.0-debug`, `rc=0`, 1m6s），验收 `task-3338`：
+  - `packages/bun-uws/src/HttpContext.h`: `onTimeout()` 对未结束的 HTTP/1.0 / `closeDelimited` 响应使用 `LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET`。
+  - `serve-close-delimited-framing.test.ts` `by the idle timeout`: **`HTTP/1.0, body "part", tls: false` PASS** + **`HTTP/1.0, body "part", tls: true` PASS**（`body ""` 也已真实发出 `ECONNRESET`）。
