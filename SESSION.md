@@ -3434,3 +3434,8 @@
 - 编译 `task-3763`（`1.5.0-debug`, `rc=0`, 35s），验收 `task-3768`：
   - `src/jsc/bindings/webcore/JSFetchHeaders.cpp` + `bindings.cpp` + `src/jsc/FetchHeaders.{cp,zig}` + `Response.cp`/`Request.cp`/`fetch.cp`/`server.cp`: 新增 `hasDefaultHeadersIterator`、`WebCore__FetchHeaders__castAsInit` 与 `Bun__FetchHeaders__throwInvalidInit`（`ERR_INVALID_ARG_TYPE` + 期望文案）；**`headers.test.ts` `151/17` → `157/11`**（5 条构造器/迭代器全过 + 1 额外通过；注 `subclass with the built-in iterator` 因未沿原型链查找而退步 1 条，待下轮补齐）。
   - `packages/bun-usockets/src/node_quic_shim.c`: `nq_hsi_process_header` 新增 `nq_has_crlf` 校验（伪头返回 `-1` 触发 `0x10e`，普通字段静默丢弃且不计配额）；**`quic-stream.test.ts` `received HTTP/3 fields with CR or LF` `0/7` → `6/1`**（仅剩依赖 `internal/test/binding` 的 1 条）。
+
+### Wave 245（2026-12-28）：`hasDefaultHeadersIterator` 原型链遍历（`headers.test.ts` **`157/11` → `158/10`**）
+- 编译 `task-3782`（`1.5.0-debug`, `rc=0`, 1m8s）：
+  - `src/jsc/bindings/webcore/JSFetchHeaders.cpp`: `hasDefaultHeadersIterator` 改为沿原型链检查至 `Headers.prototype`。
+  - `headers.test.ts` `a Headers object as HeadersInit`: **`9 pass, 0 fail`**（含 `subclass with the built-in iterator`；全量 **`158/10`**）。

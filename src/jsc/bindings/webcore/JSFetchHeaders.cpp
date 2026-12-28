@@ -127,10 +127,20 @@ static bool hasDefaultHeadersIterator(JSC::JSGlobalObject* lexicalGlobalObject, 
 {
     JSC::VM& vm = JSC::getVM(lexicalGlobalObject);
     JSObject* proto = JSFetchHeaders::prototype(vm, *headersGlobalObject);
-    JSC::PropertySlot instanceSlot(existingJsFetchHeaders, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-    bool hasOwnIterator = existingJsFetchHeaders->getOwnPropertySlot(existingJsFetchHeaders, lexicalGlobalObject, vm.propertyNames->iteratorSymbol, instanceSlot);
-    RETURN_IF_EXCEPTION(throwScope, false);
-    if (hasOwnIterator || existingJsFetchHeaders->getPrototypeDirect() != proto)
+    JSObject* current = existingJsFetchHeaders;
+    while (current && current != proto) {
+        JSC::PropertySlot slot(current, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+        bool hasOwn = current->getOwnPropertySlot(current, lexicalGlobalObject, vm.propertyNames->iteratorSymbol, slot);
+        RETURN_IF_EXCEPTION(throwScope, false);
+        if (hasOwn)
+            return false;
+        JSValue nextProto = current->getPrototype(lexicalGlobalObject);
+        RETURN_IF_EXCEPTION(throwScope, false);
+        if (!nextProto.isObject())
+            return false;
+        current = asObject(nextProto);
+    }
+    if (current != proto)
         return false;
     JSC::PropertySlot protoSlot(proto, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
     if (proto->getOwnPropertySlot(proto, lexicalGlobalObject, vm.propertyNames->iteratorSymbol, protoSlot) && protoSlot.isValue()) {

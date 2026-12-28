@@ -4563,3 +4563,7 @@
 - `src/jsc/bindings/webcore/JSFetchHeaders.cpp`, `src/jsc/bindings/bindings.cpp`, `src/jsc/FetchHeaders.{cp,zig}`, `src/runtime/webcore/{Response,Request,fetch}.{cp,zig}`, `src/runtime/server/server.{cp,zig}`: 统一 `castAsInit` 与 `ERR_INVALID_ARG_TYPE` 报错文案（**`headers.test.ts` `151/17` → `157/11`**）。
 - `packages/bun-usockets/src/node_quic_shim.c`: `nq_hsi_process_header` 新增 `nq_has_crlf` 校验（**`quic-stream.test.ts` CR/LF `0/7` → `6/1`**）。
 - `test/stats.db`: `headers.test.ts` → `FAIL 157/11`。
+
+### Wave 245
+- `src/jsc/bindings/webcore/JSFetchHeaders.cpp`: `hasDefaultHeadersIterator` 沿原型链查找至 `Headers.prototype`（`a Headers object as HeadersInit` **`9/0 PASS`**）。
+- `test/stats.db`: `headers.test.ts` → `FAIL 158/10`。
