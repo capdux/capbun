@@ -4632,3 +4632,7 @@
 - `src/sys/fd.{cp,zig}`: debug `close(fd)` 对 stdio 跳过 `dumpCurrentStackTrace`（**`double close of fd 2` PASS**）。
 - `src/runtime/node/util/validators.{cp,zig}`: 恢复 `globalThis.throwRangeError(...)`。
 - `test/stats.db`: `sql-handles` 与 `fs` 退出 `TIMEOUT`（**`TIMEOUT 295 → 293`**）。
+
+### Wave 271–272
+- `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`: 恢复 `noTimeLimit` 时补 `dog->exitedVM()`。
+- `src/runtime/node/node_fs.{cp,zig}`: 补全 7 处 `EINTR` 重试循环（`fdatasync`/`fsync`/`link`/`mkdtemp`/`rmdir`/`truncateInner`/`unlink`）。

@@ -3549,3 +3549,7 @@
   - `src/jsc/bindings/UtilInspect.cpp`：`JSC__JSValue__callCustomInspectFunction` 经 `defaultGlobalObject(lexicalGlobalObject)` 规范化，消除 `NodeVMGlobalObject*` 类型混淆 → **`vm.test.ts` `renders a bad timeout` `2/0 FULL PASS`**。
   - `src/sys/fd.{cp,zig}`：`close(fd)` 在 debug 模式下对 stdio（`<= 2`）跳过 `dumpCurrentStackTrace` → **`fs.test.ts` `double close of fd 2` 5s TIMEOUT → PASS（`9.10s`）**。
   - `src/runtime/node/util/validators.{cp,zig}`：恢复 `globalThis.throwRangeError(...)`（`an id beyond 2 ** 32` 待进一步核对差异）。
+
+### Wave 271–272（2026-12-28）：`node_fs.cp` 补全全部 7 处 `EINTR` 重试、`WatchdogScope` 补 `exitedVM()`
+- `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`：`WatchdogScope::exit()` 与 `NodeVMModule` 恢复 `noTimeLimit` 时调用 `dog->exitedVM()`（`vm.test.ts` 两项 `leaves nothing` 仍超时待查绝对 deadline）。
+- `src/runtime/node/node_fs.{cp,zig}`：补全 `fdatasync`/`fsync`/`link`/`mkdtemp`（恢复 `XXXXXX` 与 NUL）/`rmdir`/`truncateInner`/`unlink` 全部 7 处 `EINTR` 重试（`unlinkat` 在 `src/sys/sys.cp` 中已自带重试）；**`LD_PRELOAD` `shim.so` 实测 7/7 全部 `EINTR` 重试通过（`ALL SYNC OK`, `RC=0`）**。

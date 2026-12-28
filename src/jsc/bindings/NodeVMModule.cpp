@@ -123,7 +123,11 @@ JSValue NodeVMModule::evaluate(JSGlobalObject* globalObject, uint32_t timeout, b
     }
 
     if (timeout != 0) {
-        vm.watchdog()->setTimeLimit(WTF::Seconds::fromMilliseconds(*oldLimit));
+        auto restoredLimit = WTF::Seconds::fromMilliseconds(*oldLimit);
+        vm.watchdog()->setTimeLimit(restoredLimit);
+        if (restoredLimit.isInfinity()) {
+            vm.watchdog()->exitedVM();
+        }
     }
 
     if (vm.hasPendingTerminationException()) {

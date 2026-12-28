@@ -381,6 +381,9 @@ struct WatchdogScope {
             if (auto* dog = vm.watchdog()) {
                 auto restoredLimit = WTF::Seconds::fromMilliseconds(oldLimit);
                 dog->setTimeLimit(restoredLimit);
+                if (restoredLimit.isInfinity()) {
+                    dog->exitedVM();
+                }
             }
         }
     }

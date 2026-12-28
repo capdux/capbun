@@ -4579,7 +4579,13 @@ pub struct NodeFS {
         if (Environment.isWindows) {
             return Syscall.fdatasync(args.fd);
         }
-        return Maybe(Return.Fdatasync).errnoSysFd(system.fdatasync(args.fd.native()), .fdatasync, args.fd) ?? .success;
+        while (true) {
+            if (e := Maybe(Return.Fdatasync).errnoSysFd(system.fdatasync(args.fd.native()), .fdatasync, args.fd)) {
+                if (e.getErrno() == .INTR) continue;
+                return e;
+            }
+            return .success;
+        }
     }
 
     fn fstat(_: *NodeFS, args: Arguments.Fstat, _: Flavor): Maybe(Return.Fstat) {
@@ -4608,8 +4614,13 @@ pub struct NodeFS {
         if (Environment.isWindows) {
             return Syscall.fsync(args.fd);
         }
-        return Maybe(Return.Fsync).errnoSys(system.fsync(args.fd.native()), .fsync) ??
-            .success;
+        while (true) {
+            if (e := Maybe(Return.Fsync).errnoSys(system.fsync(args.fd.native()), .fsync)) {
+                if (e.getErrno() == .INTR) continue;
+                return e;
+            }
+            return .success;
+        }
     }
 
     fn ftruncate(_: *NodeFS, args: Arguments.FTruncate, _: Flavor): Maybe(Return.Ftruncate) {
@@ -4679,8 +4690,13 @@ pub struct NodeFS {
             };
         }
 
-        return Maybe(Return.Link).errnoSysPD(system.link(from_path, to), .link, args.old_path.slice(), args.new_path.slice()) ??
-            .success;
+        while (true) {
+            if (e := Maybe(Return.Link).errnoSysPD(system.link(from_path, to), .link, args.old_path.slice(), args.new_path.slice())) {
+                if (e.getErrno() == .INTR) continue;
+                return e;
+            }
+            return .success;
+        }
     }
 
     fn lstat(*_, args: Arguments.Lstat, _: Flavor): Maybe(Return.Lstat) {
@@ -4972,26 +4988,33 @@ pub struct NodeFS {
             });
         }
 
-        const rc = c.mkdtemp(prefix_buf);
-        if (ptr := rc) {
-            return .initResult({
-                bytes: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bun.sliceTo(ptr, 0)) }),
-                encoding: args.encoding,
-            });
-        }
+        while (true) {
+            const rc = c.mkdtemp(prefix_buf);
+            if (ptr := rc) {
+                return .initResult({
+                    bytes: bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bun.sliceTo(ptr, 0)) }),
+                    encoding: args.encoding,
+                });
+            }
 
-        // c.getErrno(rc) returns SUCCESS if rc is -1 so we call std.c._errno() directly
-        const errno = @as(std.c.E, @enumFromInt(std.c._errno().*));
-        if (flavor == .sync) {
-            @memcpy(prefix_buf[len..][0..6], "XXXXXX");
+            // c.getErrno(rc) returns SUCCESS if rc is -1 so we call std.c._errno() directly
+            const errno = @as(std.c.E, @enumFromInt(std.c._errno().*));
+            if (errno == .INTR) {
+                @memcpy(prefix_buf[len..][0..6], "XXXXXX");
+                prefix_buf[len..][6] = 0;
+                continue;
+            }
+            if (flavor == .sync) {
+                @memcpy(prefix_buf[len..][0..6], "XXXXXX");
+            }
+            return {
+                err: Syscall.Error{
+                    errno: @as(Syscall.Error.Int, @truncate(@intFromEnum(errno))),
+                    syscall: .mkdtemp,
+                    path: prefix_buf[0 .. len + 6],
+                },
+            };
         }
-        return {
-            err: Syscall.Error{
-                errno: @as(Syscall.Error.Int, @truncate(@intFromEnum(errno))),
-                syscall: .mkdtemp,
-                path: prefix_buf[0 .. len + 6],
-            },
-        };
     }
 
     fn open(*_, args: Arguments.Open, _: Flavor): Maybe(Return.Open) {
@@ -6681,8 +6704,14 @@ pub struct NodeFS {
             };
         }
 
-        return Maybe(Return.Rmdir).errnoSysP(system.rmdir(args.path.sliceZ(&_.sync_error_buf)), .rmdir, args.path.slice()) ??
-            .success;
+        const path = args.path.sliceZ(&_.sync_error_buf);
+        while (true) {
+            if (e := Maybe(Return.Rmdir).errnoSysP(system.rmdir(path), .rmdir, args.path.slice())) {
+                if (e.getErrno() == .INTR) continue;
+                return e;
+            }
+            return .success;
+        }
     }
 
     fn rm(*_, args: Arguments.Rm, _: Flavor): Maybe(Return.Rm) {
@@ -6961,8 +6990,14 @@ pub struct NodeFS {
             };
         }
 
-        return Maybe(Return.Truncate).errnoSysP(c.truncate(path.sliceZ(&_.sync_error_buf), len), .truncate, path.slice()) ??
-            .success;
+        const path_z = path.sliceZ(&_.sync_error_buf);
+        while (true) {
+            if (e := Maybe(Return.Truncate).errnoSysP(c.truncate(path_z, len), .truncate, path.slice())) {
+                if (e.getErrno() == .INTR) continue;
+                return e;
+            }
+            return .success;
+        }
     }
 
     fn truncate(*_, args: Arguments.Truncate, _: Flavor): Maybe(Return.Truncate) {
@@ -6983,8 +7018,14 @@ pub struct NodeFS {
                 .result result => .{ .result = result },
             };
         }
-        return Maybe(Return.Unlink).errnoSysP(system.unlink(args.path.sliceZ(&_.sync_error_buf)), .unlink, args.path.slice()) ??
-            .success;
+        const path = args.path.sliceZ(&_.sync_error_buf);
+        while (true) {
+            if (e := Maybe(Return.Unlink).errnoSysP(system.unlink(path), .unlink, args.path.slice())) {
+                if (e.getErrno() == .INTR) continue;
+                return e;
+            }
+            return .success;
+        }
     }
 
     fn watchFile(_: *NodeFS, args: Arguments.WatchFile, comptime flavor: Flavor): Maybe(Return.WatchFile) {

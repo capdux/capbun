@@ -3417,3 +3417,7 @@
 - **`UtilInspect.cpp` 类型混淆**：`JSC__JSValue__callCustomInspectFunction` 原接收 `Zig::GlobalObject*`，但 `NodeVMGlobalObject` 继承自 `Bun::GlobalScope` 而非 `Zig::GlobalObject`，导致越界读取 `m_utilInspectFunction`/`internalModuleRegistry`；改为经 `defaultGlobalObject(lexicalGlobalObject)` 规范化后 2 项测试全绿。
 - **`File` 序列化双写 `name`**：`JSDOMFile__construct_` 将文件名写入 `bytes.stored_name`（甚至为此分配空 `BlobStore`），导致 `_onStructuredCloneSerialize` 双写文件名；统一写入 `blob.name` 后 `the bytes of serialize()` 30/30 全过。
 - **`fd.close` debug 栈打印挂起**：在用户主动关闭 fd 2 时调用 `dumpCurrentStackTrace` 会拉起外部 symbolizer 并向已关闭的 fd 2 输出导致超时；仅对 `_.native() > 2` 打印即可。
+
+### Wave 271–272 技术要点
+- **`node_fs.cp` `EINTR` 重试**：7 处 syscall 在 `EINTR` 时重试（`mkdtemp` 需恢复尾部 `"XXXXXX\0"`），经 `LD_PRELOAD` shim 实测 7/7 `ALL SYNC OK`；`fs.test.ts` 单测 5s 超时系 debug 构建下 `cc` 编译 shim + 子进程启动耗时所致。
+- **`resolve_path.cp` 暂记**：`normalizeStringNodeT` 相对路径预留首字节 bug 已定位，但 `cpc` 在该文件存在既有 `E0200`（`Cannot return reference to local variable 'parts'`），后续需先解封 `cpc` 再修改。
