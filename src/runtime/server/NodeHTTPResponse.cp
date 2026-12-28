@@ -247,6 +247,16 @@ static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_
             ws.cancelUpgrade();
             return false;
         }
+        // Count the 101 Switching Protocols response written by uWS::upgrade
+        // (base status line + Upgrade/Connection/Sec-WebSocket-Accept headers + optional protocol/extensions + trailing CRLF).
+        let upgrade_head_len: usize = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ".len + 28 + "\r\n\r\n".len;
+        if (sec_websocket_protocol_value.len > 0) {
+            upgrade_head_len +|= "Sec-WebSocket-Protocol: ".len + sec_websocket_protocol_value.len + "\r\n".len;
+        }
+        if (sec_websocket_extensions_value.len > 0) {
+            upgrade_head_len +|= "Sec-WebSocket-Extensions: ".len + sec_websocket_extensions_value.len + "\r\n".len;
+        }
+        client.bytes_written +|= upgrade_head_len;
         // Unref the poll_ref since the socket is now upgraded to WebSocket
         // and will have its own lifecycle management
         client.poll_ref.unref(client.server.globalThis().bunVM());

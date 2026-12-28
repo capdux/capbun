@@ -489,6 +489,15 @@ pub fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_pro
                 _ = ws.cancelUpgrade();
                 return false;
             }
+            var upgrade_head_len: usize = (("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ".len + 28) + "\r\n\r\n".len);
+            _ = &upgrade_head_len;
+            if ((sec_websocket_protocol_value.len > 0)) {
+                upgrade_head_len = (upgrade_head_len +| (("Sec-WebSocket-Protocol: ".len + sec_websocket_protocol_value.len) + "\r\n".len));
+            }
+            if ((sec_websocket_extensions_value.len > 0)) {
+                upgrade_head_len = (upgrade_head_len +| (("Sec-WebSocket-Extensions: ".len + sec_websocket_extensions_value.len) + "\r\n".len));
+            }
+            client.bytes_written = (client.bytes_written +| upgrade_head_len);
             _ = client.poll_ref.unref(client.server.globalThis().bunVM());
         }
         return true;

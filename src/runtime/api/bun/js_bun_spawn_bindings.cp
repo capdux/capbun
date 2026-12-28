@@ -1131,6 +1131,7 @@ pub fn spawnMaybeSync(
             }
             subprocess.closeReadablePipes();
             subprocess.finalizeStreams();
+            subprocess.process.status = .{ @"err": e };
             subprocess.process.detach();
             subprocess.process.deref();
             MaxBuf.removeFromSubprocess(&subprocess.stdout_maxbuf);

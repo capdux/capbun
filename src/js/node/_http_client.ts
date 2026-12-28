@@ -554,25 +554,37 @@ function ClientRequest(input, options, cb) {
         res.httpVersion = statusMatch ? statusMatch[1] : "1.1";
         res.statusCode = statusMatch ? Number(statusMatch[2]) : 200;
         res.statusMessage = statusMatch?.[3] || "";
-        res.headers = Object.create(null);
-        res.rawHeaders = [];
+        const headersObj = Object.create(null);
+        const rawHeadersArr: string[] = [];
         for (let i = 1; i < lines.length; i++) {
           const colon = lines[i].indexOf(":");
           if (colon > 0) {
             const name = lines[i].slice(0, colon).trim();
             const val = lines[i].slice(colon + 1).trim();
-            res.rawHeaders.push(name, val);
+            rawHeadersArr.push(name, val);
             const lower = name.toLowerCase();
             if (lower === "set-cookie") {
-              const prev = res.headers[lower];
+              const prev = headersObj[lower];
               if (prev !== undefined) prev.push(val);
-              else res.headers[lower] = [val];
+              else headersObj[lower] = [val];
             } else {
-              const prev = res.headers[lower];
-              res.headers[lower] = prev !== undefined ? prev + ", " + val : val;
+              const prev = headersObj[lower];
+              headersObj[lower] = prev !== undefined ? prev + ", " + val : val;
             }
           }
         }
+        Object.defineProperty(res, "headers", {
+          value: headersObj,
+          writable: true,
+          configurable: true,
+          enumerable: true,
+        });
+        Object.defineProperty(res, "rawHeaders", {
+          value: rawHeadersArr,
+          writable: true,
+          configurable: true,
+          enumerable: true,
+        });
         this.res = res;
         this[kClearTimeout]();
         if (method === "CONNECT") {

@@ -1257,6 +1257,7 @@ _ = subprocess.process.killAndReap();
         }
         _ = subprocess.closeReadablePipes();
         _ = subprocess.finalizeStreams();
+        subprocess.process.status = .{ .@"err" = e };
         _ = subprocess.process.detach();
         _ = subprocess.process.deref();
         _ = MaxBuf.removeFromSubprocess((&subprocess.stdout_maxbuf));
