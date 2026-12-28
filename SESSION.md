@@ -3796,3 +3796,6 @@
 
 - **W461 (2026-12-29)**:
   - `src/jsc/bindings/bindings.cpp`: `JSC__JSValue__getIfPropertyExistsFromPath` 6 处补充 `isUndefinedOrNull()` 守卫 + `ExpectStringMatching` 正则匹配 + `matchAsymmetricMatcherAndGetFlags` 自定义 `asymmetricMatch()` 分发 → **`expect.test.js` `437/40 → 439/38`（`+2 PASS`，`toHaveProperty` null/undefined 遍历全绿；W459–W461 累计 `+9 PASS`！）**。
+
+- **W462 (2026-12-29)**:
+  - `src/jsc/bindings/bindings.cpp`: 放宽 `Bun__deepEquals`（700/710）与 `Bun__deepMatch`（1885/1899）对 `JSDOMWrapperType` 限制以分发自定义 `asymmetricMatch()`，并在 `ExpectStringMatching` 支持 `StringObjectType`；`src/test_runner/expect.cp:1724`: 构造期校验正则并抛出 `SyntaxError` → **`expect.test.js` `439/38 → 447/30`（`+8 PASS`，W459–W462 累计 `+17 PASS`！）**，`mock-fn.test.js` 保持 `532/312` 零回退。

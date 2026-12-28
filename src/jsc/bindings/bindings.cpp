@@ -450,7 +450,7 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
         JSValue expectedTestValue = expectStringMatching->m_testValue.get();
 
         if (otherProp.isString()) {
-            if (expectedTestValue.isString()) {
+            if (expectedTestValue.isString() || (expectedTestValue.isCell() && expectedTestValue.asCell()->type() == StringObjectType)) {
                 auto& vm = JSC::getVM(globalObject);
                 String pattern = expectedTestValue.toWTFString(globalObject);
                 RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
@@ -697,7 +697,7 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
     // need to check this before primitives, asymmetric matchers
     // can match against any type of value.
     if constexpr (enableAsymmetricMatchers) {
-        if (v2.isCell() && !v2.isEmpty() && v2.asCell()->type() == JSC::JSType(JSDOMWrapperType)) {
+        if (!v2.isEmpty() && v2.isObject()) {
             switch (matchAsymmetricMatcher(globalObject, v2, v1, scope)) {
             case AsymmetricMatcherResult::FAIL:
                 return false;
@@ -707,7 +707,9 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
                 // continue comparison
                 break;
             }
-        } else if (v1.isCell() && !v1.isEmpty() && v1.asCell()->type() == JSC::JSType(JSDOMWrapperType)) {
+            RETURN_IF_EXCEPTION(scope, false);
+        }
+        if (!v1.isEmpty() && v1.isObject()) {
             switch (matchAsymmetricMatcher(globalObject, v1, v2, scope)) {
             case AsymmetricMatcherResult::FAIL:
                 return false;
@@ -717,6 +719,7 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
                 // continue comparison
                 break;
             }
+            RETURN_IF_EXCEPTION(scope, false);
         }
     }
 
@@ -1882,7 +1885,7 @@ bool Bun__deepMatch(
         JSCell* propCell = prop.isCell() ? prop.asCell() : nullptr;
 
         if constexpr (enableAsymmetricMatchers) {
-            if (subsetPropCell && subsetPropCell->type() == JSC::JSType(JSDOMWrapperType)) {
+            if (subsetPropCell && subsetPropCell->isObject()) {
                 switch (matchAsymmetricMatcher(globalObject, subsetProp, prop, throwScope)) {
                 case AsymmetricMatcherResult::FAIL:
                     return false;
@@ -1896,7 +1899,9 @@ bool Bun__deepMatch(
                 case AsymmetricMatcherResult::NOT_MATCHER:
                     break;
                 }
-            } else if (propCell && propCell->type() == JSC::JSType(JSDOMWrapperType)) {
+                RETURN_IF_EXCEPTION(throwScope, false);
+            }
+            if (propCell && propCell->isObject()) {
                 switch (matchAsymmetricMatcher(globalObject, prop, subsetProp, throwScope)) {
                 case AsymmetricMatcherResult::FAIL:
                     return false;
@@ -1910,6 +1915,7 @@ bool Bun__deepMatch(
                 case AsymmetricMatcherResult::NOT_MATCHER:
                     break;
                 }
+                RETURN_IF_EXCEPTION(throwScope, false);
             }
         }
 

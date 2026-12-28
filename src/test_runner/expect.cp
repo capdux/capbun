@@ -1723,6 +1723,17 @@ pub struct ExpectStringMatching {
 
         const test_value = args[0];
 
+        if (test_value.isString()) {
+            let pat = test_value.toBunString(globalThis)?;
+            defer pat.deref();
+            if (re := jsc.RegularExpression.init(pat, .none) catch null) {
+                let re_mut = re;
+                re_mut.deinit();
+            } else {
+                return globalThis.throwValue(globalThis.createSyntaxErrorInstance("Invalid regular expression: {f}", .{ pat }));
+            }
+        }
+
         const string_matching = globalThis.bunVM().allocator.create(ExpectStringMatching)?;
         string_matching.* = {};
 
