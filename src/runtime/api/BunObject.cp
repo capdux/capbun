@@ -2332,8 +2332,8 @@ pub struct JSZstdJob {
             };
         } else {
             // Decompression path
-            job.output = bun.zstd.decompressAlloc(allocator, input) catch {
-                job.error_message = "Decompression failed";
+            job.output = bun.zstd.decompressAlloc(allocator, input) catch e => {
+                job.error_message = if (e == err.OutOfMemory) "Out of memory" else "Decompression failed";
                 return;
             };
         }
@@ -2521,6 +2521,9 @@ pub struct JSZstd {
         const allocator = bun.default_allocator;
 
         const output = bun.zstd.decompressAlloc(allocator, input) catch e => {
+            if (e == err.OutOfMemory) {
+                return globalThis.throwOutOfMemory();
+            }
             return globalThis.ERR(.ZSTD, "Decompression failed: {s}", .{ @errorName(e) }).throw();
         };
 

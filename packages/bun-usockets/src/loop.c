@@ -575,7 +575,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                          * in the buffer. Dispatch readable now instead of returning to epoll just to
                          * learn what we already know. The POLL_TYPE_SOCKET handler tolerates
                          * EWOULDBLOCK for the rare case where the defer timed out with no data. */
-                        if (listen_socket->deferred_accept && s && !us_socket_is_closed(s)) {
+                        if (listen_socket->deferred_accept && s && !us_socket_is_closed(s) && !s->flags.is_paused) {
                             us_internal_dispatch_ready_poll((struct us_poll_t *) s, 0, 0, LIBUS_SOCKET_READABLE);
                         }
 

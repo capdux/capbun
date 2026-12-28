@@ -3996,6 +3996,10 @@ pub fn handleRequestFor(self: *@This(), comptime Ctx: type, should_deinit_contex
                 _ = ctx.renderMissing();
                 return;
             }
+            if ((ctx.flags.aborted or self.flags.terminated)) {
+                _ = ctx.setAbortHandler();
+                return;
+            }
             _ = ctx.toAsync(req, prepared.request_object);
     }
 

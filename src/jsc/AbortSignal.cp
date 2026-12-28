@@ -134,6 +134,7 @@ pub struct TimeoutImpl {
     fn WebCore__AbortSignal__unref(arg0: *AbortSignal);
     fn WebCore__AbortSignal__getTimeout(arg0: *AbortSignal): (*TimeoutImpl)?;
     fn WebCore__AbortSignal__signal(signal: *AbortSignal, global: *JSGlobalObject, reason: CommonAbortReason);
+    fn WebCore__AbortSignal__signalWithValue(signal: *AbortSignal, global: *JSGlobalObject, reason: JSValue);
     fn WebCore__AbortSignal__incrementPendingActivity(signal: *AbortSignal);
     fn WebCore__AbortSignal__decrementPendingActivity(signal: *AbortSignal);
     fn WebCore__AbortSignal__releaseTimeoutIfUnobserved(signal: *AbortSignal);
@@ -187,6 +188,15 @@ pub struct TimeoutImpl {
     ) {
         bun.analytics.Features.abort_signal += 1;
         return WebCore__AbortSignal__signal(_, globalObject, reason);
+    }
+
+    fn signalWithValue(
+        *_,
+        globalObject: *jsc.JSGlobalObject,
+        reason: JSValue,
+    ) {
+        bun.analytics.Features.abort_signal += 1;
+        return WebCore__AbortSignal__signalWithValue(_, globalObject, reason);
     }
 
     fn pendingActivityRef(*_) {

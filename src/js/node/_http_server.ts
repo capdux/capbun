@@ -17,7 +17,8 @@ const { allMethods } = process.binding("http_parser");
 const { validateObject, validateLinkHeaderValue, validateBoolean, validateInteger, validateFunction, isUint8Array } = require("internal/validators");
 const { kTimeout, getTimerDuration } = require("internal/timers");
 const { addServerAbortSignalOption } = require("internal/net/server_abort_signal");
-const { ConnResetException } = require("internal/shared");
+const { ConnResetException, ErrnoException } = require("internal/shared");
+const { UV_ECANCELED } = process.binding("uv");
 const { AsyncLocalStorage } = require("node:async_hooks");
 
 const { throwOnInvalidTLSArray } = require("internal/tls");
@@ -1990,6 +1991,24 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   }
 
   #onClose(closeReason = 0) {
+    if (closeReason === 4) {
+      if (this.#closeHandled) return;
+      const pending = this.#pendingCallback;
+      if (!pending) return;
+      this.#closeHandled = true;
+      this.#pendingCallback = null;
+      clearTimeout(this[kTimeout]);
+      this[kTimeout] = null;
+      this.server?.[kConnections]?.delete(this);
+      this[kHandle] = null;
+      this[kBunServer] = undefined;
+      const err = new ErrnoException(UV_ECANCELED, "write");
+      (pending as Function)(err);
+      if (!this.destroyed) {
+        this.destroy(err);
+      }
+      return;
+    }
     if (this.#closeHandled) return;
     this.#closeHandled = true;
     clearTimeout(this[kTimeout]);
@@ -2391,7 +2410,11 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this._unrefTimer();
     const doWrite = () => {
       const handle = this[kHandle];
-      if (!handle || this.destroyed || handle.closed) {
+      if (!handle) {
+        _callback($ERR_SOCKET_CLOSED());
+        return;
+      }
+      if (this.destroyed || handle.closed) {
         _callback();
         return;
       }

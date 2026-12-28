@@ -1815,6 +1815,13 @@ Socket.prototype._destroy = function _destroy(err, callback) {
         } catch {}
       }
     }
+    const writeCallback = this[kwriteCallback];
+    if (writeCallback) {
+      this[kwriteCallback] = null;
+      this._pendingData = null;
+      this._pendingEncoding = "";
+      writeCallback(err || new ErrnoException(UV_ECANCELED, "write"));
+    }
     callback(err);
     if (upgraded && !upgraded.destroyed) {
       upgraded.destroy();

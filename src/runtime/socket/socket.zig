@@ -1487,6 +1487,7 @@ else => {
     }
 
 pub fn detachAndCloseForIPC(self: *@This(), vm: *jsc.VirtualMachine) void {
+            const had_pending_write = (self.buffered_data_for_node_net.len > 0);
             if ((!self.socket.isDetached())) {
                 _ = self.closeBoundFd();
                 const OptThisPtr = @FieldType(struct {
@@ -1514,6 +1515,20 @@ else => {
                     _ = raw_fd.close();
                 }
                 _ = self.poll_ref.unref(vm);
+                if (had_pending_write) {
+                    if (self.handlers) |handlers| {
+                        _ = &handlers;
+                        const callback = handlers.onClose;
+                        if ((((callback != .zero) and (vm.scriptExecutionStatus() == .running)) and (!handlers.globalObject.hasException()))) {
+                            const globalObject = handlers.globalObject;
+                            const this_value = self.getThisValue(globalObject);
+                            if (((bun.sys.Error.fromCode(.CANCELED, .write).toJS(globalObject)) catch null)) |js_err| {
+                                _ = &js_err;
+                                if (callback.call(globalObject, this_value, (&.{ this_value, js_err }))) |_| {} else |e| { _ = &e; _ = handlers.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+                            }
+                        }
+                    }
+                }
                 _ = self.deref();
             }
             if (self.twin) |raw| {
@@ -1612,7 +1627,7 @@ pub fn handleNewSession(self: *@This(), session: *BoringSSL.SSL_SESSION) void {
                 return;
             }
             const buffer_size = @as(usize, @intCast(size));
-            const buffer = (blk_catch_4: { break :blk_catch_4 ((JSValue.createBufferFromLength(globalObject, buffer_size)) catch |__ce_4| { _ = &__ce_4; _ = globalObject.clearException();
+            const buffer = (blk_catch_6: { break :blk_catch_6 ((JSValue.createBufferFromLength(globalObject, buffer_size)) catch |__ce_6| { _ = &__ce_6; _ = globalObject.clearException();
             return; }); });
             var buffer_ptr = (blk_u_2: {
             break :blk_u_2 @as([*c]u8, @alignCast(@ptrCast((buffer.asArrayBuffer(globalObject)).?.ptr)));
@@ -1753,7 +1768,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
             _ = self.markActive();
-            if (h.resolvePromise(this_value)) |_| {} else |__ce_6| { _ = &__ce_6;  }
+            if (h.resolvePromise(this_value)) |_| {} else |__ce_8| { _ = &__ce_8;  }
             if (globalObject.hasException()) {
                 return;
             }
@@ -1770,7 +1785,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
             _ = &_scope_guard;
             var ___scope_guard_moved = false; _ = &___scope_guard_moved;
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
-            const result = (blk_catch_7: { break :blk_catch_7 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_7 globalObject.takeException(e); }); });
+            const result = (blk_catch_9: { break :blk_catch_9 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_9 globalObject.takeException(e); }); });
             if (result.toError()) |e| {
                 _ = &e;
                 var _inactive_guard = MarkInactiveGuard(This){ .ptr = self };
@@ -1782,7 +1797,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
                 } else {
                     _ = log("Already closed", .{});
                 }
-                if ((blk_catch_8: { break :blk_catch_8 ((h.rejectPromise(e)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 true; }); })) {
+                if ((blk_catch_10: { break :blk_catch_10 ((h.rejectPromise(e)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 true; }); })) {
                     return;
                 }
                 _ = h.callErrorHandler(this_value, (&.{ this_value, e }));
@@ -2009,14 +2024,14 @@ pub fn onHandshake(self: *@This(), s: Socket, success: i32, ssl_error: uws.us_bu
             var result: jsc.JSValue = jsc.JSValue.zero;
             _ = &result;
             if (is_open) {
-                result = (blk_catch_10: { break :blk_catch_10 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_10 globalObject.takeException(e); }); });
+                result = (blk_catch_12: { break :blk_catch_12 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_12 globalObject.takeException(e); }); });
                 if ((h.mode != .server)) {
                     _ = h.onOpen.unprotect();
                     h.onOpen = .zero;
                 }
             } else {
                 const authorization_error: JSValue = (if ((is_altname_err or (((ssl_error.error_no == 0) and hostname_mismatch) and (!self.flags.defers_server_identity)))) ((self.storedVerifyErrorToJS(globalObject)) orelse (JSValue.jsNull())) else (if ((ssl_error.error_no != 0)) try ssl_error.toJS(globalObject) else JSValue.jsNull()));
-                result = (blk_catch_11: { break :blk_catch_11 ((callback.call(globalObject, this_value, (&.{ this_value, JSValue.jsBoolean(self.flags.authorized), authorization_error }))) catch |e| { _ = &e; break :blk_catch_11 globalObject.takeException(e); }); });
+                result = (blk_catch_13: { break :blk_catch_13 ((callback.call(globalObject, this_value, (&.{ this_value, JSValue.jsBoolean(self.flags.authorized), authorization_error }))) catch |e| { _ = &e; break :blk_catch_13 globalObject.takeException(e); }); });
             }
             if (result.toError()) |err_value| {
                 _ = &err_value;
@@ -2037,7 +2052,7 @@ pub fn onClose(self: *@This(), socket: Socket, code: c_int, reason: ?*anyopaque)
                 _ = &raw;
                 self.twin = null;
                 raw.poll_ref_owner = null;
-                if (raw.onClose(socket, code, reason)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                if (raw.onClose(socket, code, reason)) |_| {} else |__ce_14| { _ = &__ce_14;  }
             }
             var _deref_guard = DerefGuard(This){ .ptr = self };
             _ = &_deref_guard;
@@ -2096,7 +2111,7 @@ pub fn onData(self: *@This(), s: Socket, data: []const u8) void {
             }
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            const output_value = (blk_catch_14: { break :blk_catch_14 ((h.binary_type.toJS(data, globalObject)) catch |e| { _ = &e; _ = self.handleError(globalObject.takeError(e));
+            const output_value = (blk_catch_16: { break :blk_catch_16 ((h.binary_type.toJS(data, globalObject)) catch |e| { _ = &e; _ = self.handleError(globalObject.takeError(e));
             return; }); });
             var _scope_guard = HandlersScopeGuard(This, @TypeOf(h.enter())){ .socket = self, .scope = h.enter() };
             _ = &_scope_guard;
@@ -2285,19 +2300,19 @@ pub fn bindImpl(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
                     return JSValue.jsNumber(negBindErrno(error.InvalidArgument));
                 }
             }
-            const addr_utf8 = ((blk_catch_17: { break :blk_catch_17 ((args.ptr[0].toBunString(globalThis)) catch |__ce_17| { _ = &__ce_17; return JSValue.jsNumber(negBindErrno(error.InvalidArgument)); }); })).toUTF8(default_allocator);
+            const addr_utf8 = ((blk_catch_19: { break :blk_catch_19 ((args.ptr[0].toBunString(globalThis)) catch |__ce_19| { _ = &__ce_19; return JSValue.jsNumber(negBindErrno(error.InvalidArgument)); }); })).toUTF8(default_allocator);
             defer {
             _ = addr_utf8.deinit();
             }
-            const addr = (blk_catch_19: { break :blk_catch_19 (((if (is_v6) std.net.Address.parseIp6(addr_utf8.slice(), @intCast(port_i32)) else std.net.Address.parseIp4(addr_utf8.slice(), @intCast(port_i32)))) catch |__ce_19| { _ = &__ce_19; return JSValue.jsNumber(negBindErrno(error.InvalidArgument)); }); });
-            const sock = (blk_catch_20: { break :blk_catch_20 ((std.posix.socket(addr.any.family, ((std.posix.SOCK.STREAM | std.posix.SOCK.NONBLOCK) | std.posix.SOCK.CLOEXEC), 0)) catch |e| { _ = &e; return JSValue.jsNumber(negBindErrno(e)); }); });
+            const addr = (blk_catch_21: { break :blk_catch_21 (((if (is_v6) std.net.Address.parseIp6(addr_utf8.slice(), @intCast(port_i32)) else std.net.Address.parseIp4(addr_utf8.slice(), @intCast(port_i32)))) catch |__ce_21| { _ = &__ce_21; return JSValue.jsNumber(negBindErrno(error.InvalidArgument)); }); });
+            const sock = (blk_catch_22: { break :blk_catch_22 ((std.posix.socket(addr.any.family, ((std.posix.SOCK.STREAM | std.posix.SOCK.NONBLOCK) | std.posix.SOCK.CLOEXEC), 0)) catch |e| { _ = &e; return JSValue.jsNumber(negBindErrno(e)); }); });
             const fd = bun.FD.fromNative((if (Environment.isWindows) (blk_u_3: {
             break :blk_u_3 @ptrCast(sock);
 
 }) else sock));
             if ((!Environment.isWindows)) {
                 const one: i32 = 1;
-                if (std.posix.setsockopt(sock, std.posix.SOL.SOCKET, std.posix.SO.REUSEADDR, std.mem.asBytes((&one)))) |_| {} else |__ce_21| { _ = &__ce_21;  }
+                if (std.posix.setsockopt(sock, std.posix.SOL.SOCKET, std.posix.SO.REUSEADDR, std.mem.asBytes((&one)))) |_| {} else |__ce_23| { _ = &__ce_23;  }
             }
             if (std.posix.bind(sock, (&addr.any), addr.getOsSockLen())) |_| {} else |e| { _ = &e; _ = fd.close();
             return JSValue.jsNumber(negBindErrno(e)); }
@@ -2429,7 +2444,7 @@ pub fn writeOrEndBuffered(self: *@This(), globalObject: *jsc.JSGlobalObject, dat
             var stack_fallback = std.heap.stackFallback((16 * 1024), bun.default_allocator);
             _ = &stack_fallback;
             const allow_string_object = true;
-            var buffer: jsc.Node.StringOrBuffer = (if (data_value.isUndefined()) jsc.Node.StringOrBuffer.empty else (((blk_catch_24: { break :blk_catch_24 ((jsc.Node.StringOrBuffer.fromJSWithEncodingValueAllowStringObject(globalObject, stack_fallback.get(), data_value, encoding_value, allow_string_object)) catch |__ce_24| { _ = &__ce_24; return .fail; }); })) orelse {
+            var buffer: jsc.Node.StringOrBuffer = (if (data_value.isUndefined()) jsc.Node.StringOrBuffer.empty else (((blk_catch_26: { break :blk_catch_26 ((jsc.Node.StringOrBuffer.fromJSWithEncodingValueAllowStringObject(globalObject, stack_fallback.get(), data_value, encoding_value, allow_string_object)) catch |__ce_26| { _ = &__ce_26; return .fail; }); })) orelse {
             if ((!globalObject.hasException())) {
                 const inv_err = globalObject.throwInvalidArgumentTypeValue("data", "string, buffer, or blob", data_value);
                 if ((inv_err == error.JSError)) {
@@ -2554,7 +2569,7 @@ pub fn writeOrEnd(self: *@This(), globalObject: *jsc.JSGlobalObject, args: []jsc
             }
             var stack_fallback = std.heap.stackFallback((16 * 1024), bun.default_allocator);
             _ = &stack_fallback;
-            var buffer: jsc.Node.BlobOrStringOrBuffer = (if (args[0].isUndefined()) jsc.Node.BlobOrStringOrBuffer{ .string_or_buffer = jsc.Node.StringOrBuffer.empty } else (((blk_catch_25: { break :blk_catch_25 ((jsc.Node.BlobOrStringOrBuffer.fromJSWithEncodingValueAllowRequestResponse(globalObject, stack_fallback.get(), args[0], encoding_value, true)) catch |__ce_25| { _ = &__ce_25; return .fail; }); })) orelse {
+            var buffer: jsc.Node.BlobOrStringOrBuffer = (if (args[0].isUndefined()) jsc.Node.BlobOrStringOrBuffer{ .string_or_buffer = jsc.Node.StringOrBuffer.empty } else (((blk_catch_27: { break :blk_catch_27 ((jsc.Node.BlobOrStringOrBuffer.fromJSWithEncodingValueAllowRequestResponse(globalObject, stack_fallback.get(), args[0], encoding_value, true)) catch |__ce_27| { _ = &__ce_27; return .fail; }); })) orelse {
             if ((!globalObject.hasException())) {
                 const inv_err = globalObject.throwInvalidArgumentTypeValue("data", "string, buffer, or blob", args[0]);
                 if ((inv_err == error.JSError)) {

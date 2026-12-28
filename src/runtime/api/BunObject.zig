@@ -1020,7 +1020,7 @@ pub fn runTask(task: *jsc.WorkPoolTask) void {
 },
 });
             } else {
-                job.output = (blk_catch_9: { break :blk_catch_9 ((bun.zstd.decompressAlloc(allocator, input)) catch |__ce_9| { _ = &__ce_9; job.error_message = "Decompression failed";
+                job.output = (blk_catch_9: { break :blk_catch_9 ((bun.zstd.decompressAlloc(allocator, input)) catch |e| { _ = &e; job.error_message = (if ((e == error.OutOfMemory)) "Out of memory" else "Decompression failed");
                 return; }); });
             }
     }
@@ -1197,7 +1197,10 @@ pub fn decompressSync(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) bu
             defer if (!___buf_g_moved) { ___buf_g_moved = true; const __T = @TypeOf(_buf_g); if (@typeInfo(__T) == .optional) { if (_buf_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _buf_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _buf_g; _drop_val.__cp_deinit(); } };
             const input = buffer.slice();
             const allocator = bun.default_allocator;
-            const output = (blk_catch_11: { break :blk_catch_11 ((bun.zstd.decompressAlloc(allocator, input)) catch |e| { _ = &e; return globalThis.ERR(.ZSTD, "Decompression failed: {s}", .{ @errorName(e) }).throw(); }); });
+            const output = (blk_catch_11: { break :blk_catch_11 ((bun.zstd.decompressAlloc(allocator, input)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                return globalThis.throwOutOfMemory();
+            }
+            return globalThis.ERR(.ZSTD, "Decompression failed: {s}", .{ @errorName(e) }).throw(); }); });
             return jsc.JSValue.createBuffer(globalThis, output);
     }
 

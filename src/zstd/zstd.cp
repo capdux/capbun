@@ -254,6 +254,9 @@ export struct ZstdReaderArrayList {
             }
             if (c.ZSTD_isError(rc) != 0) {
                 _.state = .Error;
+                if (c.ZSTD_getErrorCode(rc) == c.ZSTD_error_memory_allocation) {
+                    return err.OutOfMemory;
+                }
                 return err.ZstdDecompressionError;
             }
 

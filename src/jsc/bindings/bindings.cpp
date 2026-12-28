@@ -6186,6 +6186,14 @@ extern "C" WebCore::AbortSignal* WebCore__AbortSignal__signal(WebCore::AbortSign
     return arg0;
 }
 
+extern "C" WebCore::AbortSignal* WebCore__AbortSignal__signalWithValue(WebCore::AbortSignal* arg0, JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue reason)
+{
+    (void)globalObject;
+    WebCore::AbortSignal* abortSignal = reinterpret_cast<WebCore::AbortSignal*>(arg0);
+    abortSignal->signalAbort(JSC::JSValue::decode(reason));
+    return arg0;
+}
+
 extern "C" JSC::EncodedJSValue WebCore__AbortSignal__reasonIfAborted(WebCore::AbortSignal* signal, JSC::JSGlobalObject* globalObject, CommonAbortReason* reason)
 {
     if (signal->aborted()) {

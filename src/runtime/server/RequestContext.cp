@@ -215,7 +215,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (_.flags.has_abort_handler) return;
             if (resp := _.resp) {
                 _.flags.has_abort_handler = true;
-                if (!http3 && resp.isClosed()) {
+                if (!http3 && (resp.isClosed() || (_.server != null && _.server.?.flags.terminated))) {
                     if (req := _.req) {
                         if (request := _.request_weakref.get()) {
                             _.toAsyncWithoutAbortHandler(req, request);
@@ -2991,19 +2991,53 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     } else {
                         readable.@"error"(globalThis, err_msg.toErrorInstance(globalThis));
                     }
+                    const abort_reason = jsc.ZigString.static("Request body exceeded maxRequestBodySize").toDOMExceptionInstance(globalThis, .AbortError);
                     if (signal := _.signal) {
                         _.signal = null;
                         const _guard_sig = SignalUnrefGuard<@TypeOf(signal)>{ signal: signal };
                         if (!signal.aborted()) {
-                            signal.signal(globalThis, .ConnectionClosed);
+                            signal.signalWithValue(globalThis, abort_reason);
                         }
                     }
-                    if (_.resp != null && !resp.hasResponded()) {
+                    if (_.resp != null && !resp.hasResponded() && !_.flags.has_written_status && !resp.state().isHttpStatusCalled()) {
                         _.flags.has_written_status = true;
                         resp.writeStatus("413 Payload Too Large");
-                    }
-                    if (_.resp != null) {
                         _.endWithoutBody(comptime !http3);
+                    } else if (_.resp != null) {
+                        if (bs := _.byte_stream) {
+                            _.byte_stream = null;
+                            bs.unpipeWithoutDeref();
+                            if (stream := _.response_body_readable_stream_ref.get(globalThis)) {
+                                const _guard_stream = EnsureStillAliveGuard<@TypeOf(stream.value)>{ val: stream.value };
+                                stream.abort(globalThis);
+                            } else {
+                                bs.parent().cancel();
+                            }
+                            _.response_body_readable_stream_ref.deinit();
+                            _.deref();
+                        }
+                        if (wrapper := _.sink) {
+                            _.sink = null;
+                            wrapper.sink.done = true;
+                            wrapper.sink.res = null;
+                            wrapper.sink.aborted = true;
+                            wrapper.sink.onEnd = null;
+                            wrapper.sink.end_ctx = null;
+                            wrapper.sink.abort();
+                            wrapper.detach(wrapper.sink.globalThis);
+                            wrapper.sink.destroy();
+                        }
+                        const saved_response = _.response_weakref.get();
+                        _.forceClose();
+                        if (response := saved_response) {
+                            if (stream := response.getBodyReadableStream(globalThis)) {
+                                const _guard_stream = EnsureStillAliveGuard<@TypeOf(stream.value)>{ val: stream.value };
+                                response.detachReadableStream(globalThis);
+                                stream.cancelWithReason(globalThis, abort_reason);
+                            }
+                            const bv = response.getBodyValue();
+                            if (bv.* == .Locked) bv.* = .Used;
+                        }
                     } else {
                         _.reclaimPromiseCell();
                     }
@@ -3061,19 +3095,53 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     body.value.toErrorInstance(.{
                         .Message = bun.String.static("Request body exceeded maxRequestBodySize"),
                     }, globalThis) catch {};
+                    const abort_reason = jsc.ZigString.static("Request body exceeded maxRequestBodySize").toDOMExceptionInstance(globalThis, .AbortError);
                     if (signal := _.signal) {
                         _.signal = null;
                         const _guard_sig = SignalUnrefGuard<@TypeOf(signal)>{ signal: signal };
                         if (!signal.aborted()) {
-                            signal.signal(globalThis, .ConnectionClosed);
+                            signal.signalWithValue(globalThis, abort_reason);
                         }
                     }
-                    if (_.resp != null && !resp.hasResponded()) {
+                    if (_.resp != null && !resp.hasResponded() && !_.flags.has_written_status && !resp.state().isHttpStatusCalled()) {
                         _.flags.has_written_status = true;
                         resp.writeStatus("413 Payload Too Large");
-                    }
-                    if (_.resp != null) {
                         _.endWithoutBody(comptime !http3);
+                    } else if (_.resp != null) {
+                        if (bs := _.byte_stream) {
+                            _.byte_stream = null;
+                            bs.unpipeWithoutDeref();
+                            if (stream := _.response_body_readable_stream_ref.get(globalThis)) {
+                                const _guard_stream = EnsureStillAliveGuard<@TypeOf(stream.value)>{ val: stream.value };
+                                stream.abort(globalThis);
+                            } else {
+                                bs.parent().cancel();
+                            }
+                            _.response_body_readable_stream_ref.deinit();
+                            _.deref();
+                        }
+                        if (wrapper := _.sink) {
+                            _.sink = null;
+                            wrapper.sink.done = true;
+                            wrapper.sink.res = null;
+                            wrapper.sink.aborted = true;
+                            wrapper.sink.onEnd = null;
+                            wrapper.sink.end_ctx = null;
+                            wrapper.sink.abort();
+                            wrapper.detach(wrapper.sink.globalThis);
+                            wrapper.sink.destroy();
+                        }
+                        const saved_response = _.response_weakref.get();
+                        _.forceClose();
+                        if (response := saved_response) {
+                            if (stream := response.getBodyReadableStream(globalThis)) {
+                                const _guard_stream = EnsureStillAliveGuard<@TypeOf(stream.value)>{ val: stream.value };
+                                response.detachReadableStream(globalThis);
+                                stream.cancelWithReason(globalThis, abort_reason);
+                            }
+                            const bv = response.getBodyValue();
+                            if (bv.* == .Locked) bv.* = .Used;
+                        }
                     } else {
                         _.reclaimPromiseCell();
                     }
@@ -3102,6 +3170,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     }
                     _.request_body_buf = std.array_list.Managed(u8).init(_.allocator);
                     if (old == .Locked) {
+                        _.ref();
+                        const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
                         let loop = vm.eventLoop();
                         loop.enter();
                         const _guard_el = ExitGuard<@TypeOf(loop)>{ ptr: loop };

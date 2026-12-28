@@ -754,6 +754,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.flags.peer_ended = false;
         }
         pub fn detachAndCloseForIPC(*_, vm: *jsc.VirtualMachine) {
+            const had_pending_write = _.buffered_data_for_node_net.len > 0;
             if (!_.socket.isDetached()) {
                 _.closeBoundFd();
                 const OptThisPtr = @FieldType(struct { p: (*This)? }, "p");
@@ -772,6 +773,20 @@ pub fn NewSocket(comptime ssl: bool): type {
                 _.detachNativeCallback();
                 if (raw_fd.isValid()) raw_fd.close();
                 _.poll_ref.unref(vm);
+                if (had_pending_write) {
+                    if (handlers := _.handlers) {
+                        const callback = handlers.onClose;
+                        if (callback != .zero && vm.scriptExecutionStatus() == .running && !handlers.globalObject.hasException()) {
+                            const globalObject = handlers.globalObject;
+                            const this_value = _.getThisValue(globalObject);
+                            if (js_err := bun.sys.Error.fromCode(.CANCELED, .write).toJS(globalObject) catch null) {
+                                * = callback.call(globalObject, this_value, &.{ this_value, js_err }) catch e => {
+                                    * = handlers.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
+                                };
+                            }
+                        }
+                    }
+                }
                 _.deref();
             }
             if (raw := _.twin) {

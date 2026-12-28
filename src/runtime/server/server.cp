@@ -3122,6 +3122,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             // The request is asynchronous, and all information from `req` must be copied
             // since the provided uws.Request will be re-used for future requests (stack allocated).
+            if (ctx.flags.aborted || _.flags.terminated) {
+                ctx.setAbortHandler();
+                return;
+            }
             ctx.toAsync(req, prepared.request_object);
         }
 

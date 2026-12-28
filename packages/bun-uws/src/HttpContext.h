@@ -630,7 +630,7 @@ private:
         auto *httpContextData = getSocketContextDataS(s);
 
 
-        if (httpResponseData->isConnectRequest && httpResponseData->socketData && httpContextData->onSocketDrain) {
+        if ((httpResponseData->isConnectRequest || !httpResponseData->onWritable) && httpResponseData->socketData && httpContextData->onSocketDrain) {
             httpContextData->onSocketDrain(httpResponseData->socketData, SSL, (struct us_socket_t *) s);
             if (isClosedOrUpgraded(s)) {
                 return s;

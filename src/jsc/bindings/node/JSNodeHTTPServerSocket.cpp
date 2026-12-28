@@ -304,6 +304,9 @@ void JSNodeHTTPServerSocket::onDrain()
 
     auto bufferedSize = this->streamBuffer.bufferedSize();
     if (bufferedSize > 0) {
+        if (!this->socket) {
+            return;
+        }
         auto* globalObject = defaultGlobalObject(this->globalObject());
         auto scope = DECLARE_TOP_EXCEPTION_SCOPE(globalObject->vm());
         us_socket_buffered_js_write(this->socket, this->is_ssl, this->ended, &this->streamBuffer, globalObject, JSValue::encode(JSC::jsUndefined()), JSValue::encode(JSC::jsUndefined()));
@@ -645,6 +648,7 @@ extern "C" void Bun__NodeHTTPServerSocket__detachAndCloseForIPC(JSC::JSGlobalObj
     auto* serverSocket = dynamicDowncast<Bun::JSNodeHTTPServerSocket>(JSC::JSValue::decode(value));
     if (!serverSocket)
         return;
+    const bool hadPendingWrite = serverSocket->streamBuffer.bufferedSize() > 0;
     us_socket_t* socket = serverSocket->socket;
     serverSocket->socket = nullptr;
     if (socket && !us_socket_is_closed(socket)) {
@@ -662,6 +666,10 @@ extern "C" void Bun__NodeHTTPServerSocket__detachAndCloseForIPC(JSC::JSGlobalObj
         if (fd >= 0)
             ::close(fd);
 #endif
+    }
+    if (hadPendingWrite) {
+        serverSocket->onClose(4);
+        return;
     }
     serverSocket->detach();
 }

@@ -1461,6 +1461,10 @@ extern "C"
     {
       uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;
       auto *data = uwsRes->getHttpResponseData();
+      if (!(data->state & (uWS::HttpResponseData<true>::HTTP_END_CALLED | uWS::HttpResponseData<true>::HTTP_WRITE_CALLED)))
+      {
+        uwsRes->writeMark();
+      }
       if (close_connection || (data->state & (uWS::HttpResponseData<true>::HTTP_CONNECTION_CLOSE | uWS::HttpResponseData<true>::HTTP_CLOSE_WHEN_IDLE)))
       {
         if (!data->wroteConnectionHeader)
@@ -1484,6 +1488,10 @@ extern "C"
     {
       uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
       auto *data = uwsRes->getHttpResponseData();
+      if (!(data->state & (uWS::HttpResponseData<false>::HTTP_END_CALLED | uWS::HttpResponseData<false>::HTTP_WRITE_CALLED)))
+      {
+        uwsRes->writeMark();
+      }
       if (close_connection || (data->state & (uWS::HttpResponseData<false>::HTTP_CONNECTION_CLOSE | uWS::HttpResponseData<false>::HTTP_CLOSE_WHEN_IDLE)))
       {
         if (!data->wroteConnectionHeader)
