@@ -43,6 +43,13 @@ struct PendingRespGuard {
     }
 }
 
+struct PendingAbortFlag {
+    aborted: bool = false,
+    fn onAborted(*_, _: HTTPResponse) {
+        _.aborted = true;
+    }
+}
+
 //! This object is a description of an HTML bundle. It is created by importing an
 //! HTML file, and can be passed to the `static` option in `Bun.serve`. The build
 //! is done lazily (state held in HTMLBundle.Route or DevServer.RouteBundle.HTML).
@@ -262,7 +269,13 @@ pub struct Route {
                 .pending => {
                     if (bun.Environment.enable_logs)
                         debug("onRequest: {s} - pending", .{req.url()});
+                    let abort_flag = PendingAbortFlag{};
+                    resp.onAborted(*PendingAbortFlag, PendingAbortFlag.onAborted, unsafe { &abort_flag });
                     bun.handleOom(_.scheduleBundle(server));
+                    if (abort_flag.aborted) {
+                        return;
+                    }
+                    resp.clearAborted();
                     continue;
                 },
                 .building => {
@@ -313,14 +326,19 @@ pub struct Route {
 
     fn scheduleBundle(*_, server: AnyServer): ! {
         let srv = server;
+        srv.onPendingRequest();
         switch (srv.getOrLoadPlugins(.{ .html_bundle_route = _ })) {
-            .err => _.state = .{ .err_val = bun.logger.Log.init(bun.default_allocator) },
+            .err => {
+                srv.onRequestComplete();
+                _.state = .{ .err_val = bun.logger.Log.init(bun.default_allocator) };
+            },
             .ready => |plugins| {
-                _.onPluginsResolved(plugins)?;
-                srv.onPendingRequest();
+                _.onPluginsResolved(plugins) catch e => {
+                    srv.onRequestComplete();
+                    return e;
+                };
             },
             .pending => {
-                srv.onPendingRequest();
                 _.state = .{ .building = null };
             },
         }

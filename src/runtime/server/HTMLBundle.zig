@@ -137,6 +137,14 @@ pub fn __cp_deinit(self: *PendingRespGuard) void {
     }
 };
 
+pub const PendingAbortFlag = struct {
+    aborted: bool = false,
+
+pub fn onAborted(self: *PendingAbortFlag, _: HTTPResponse) void {
+            self.aborted = true;
+    }
+};
+
 pub const HTMLBundle = @This();
 
 ref_count: RefCount = .init(),
@@ -337,7 +345,17 @@ _ = resp.writeStatus("503 Service Unavailable");
 if (bun.Environment.enable_logs) {
                     _ = debug("onRequest: {s} - pending", .{ req.url() });
                 }
+                var abort_flag = PendingAbortFlag{  };
+                _ = &abort_flag;
+                _ = resp.onAborted(*PendingAbortFlag, PendingAbortFlag.onAborted, (blk_u_0: {
+                break :blk_u_0 (&abort_flag);
+
+}));
                 _ = bun.handleOom(self.scheduleBundle(server));
+                if (abort_flag.aborted) {
+                    return;
+                }
+                _ = resp.clearAborted();
                 continue;
 },
 .building => {
@@ -384,17 +402,18 @@ if (bun.Environment.enable_logs) {
 pub fn scheduleBundle(self: *Route, server: AnyServer) !void {
             var srv = server;
             _ = &srv;
+            _ = srv.onPendingRequest();
             switch (srv.getOrLoadPlugins(.{ .html_bundle_route = self })) {
 .err => {
-self.state = .{ .err_val = bun.logger.Log.init(bun.default_allocator) };
+_ = srv.onRequestComplete();
+            self.state = .{ .err_val = bun.logger.Log.init(bun.default_allocator) };
 },
 .ready => |plugins| {
-_ = try self.onPluginsResolved(plugins);
-            _ = srv.onPendingRequest();
+if (self.onPluginsResolved(plugins)) |_| {} else |e| { _ = &e; _ = srv.onRequestComplete();
+            return e; }
 },
 .pending => {
-_ = srv.onPendingRequest();
-            self.state = .{ .building = null };
+self.state = .{ .building = null };
 },
 }
     }
@@ -409,8 +428,8 @@ pub fn setBuildError(self: *Route, server: AnyServer, log: bun.logger.Log) void 
                 switch (bun.Output.enable_ansi_colors_stderr) {
 inline else => |enable_ansi_colors| {
 const writer = bun.Output.errorWriterBuffered();
-                if (log.printWithEnableAnsiColors(writer, enable_ansi_colors)) |_| {} else |__ce_1| { _ = &__ce_1;  }
-                if (writer.flush()) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                if (log.printWithEnableAnsiColors(writer, enable_ansi_colors)) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                if (writer.flush()) |_| {} else |__ce_3| { _ = &__ce_3;  }
 },
 }
             }
@@ -424,8 +443,8 @@ pub fn onPluginsResolved(self: *Route, plugins: ?*jsc.API.JSBundler.Plugin) !voi
             const vm = global.bunVM();
             var config: JSBundler.Config = .{};
             _ = &config;
-            var _cfg_guard = ConfigErrGuard{ .cfg = (blk_u_0: {
-            break :blk_u_0 (&config);
+            var _cfg_guard = ConfigErrGuard{ .cfg = (blk_u_1: {
+            break :blk_u_1 (&config);
 
 }) };
             _ = &_cfg_guard;
@@ -501,8 +520,8 @@ pub fn onPluginsResolved(self: *Route, plugins: ?*jsc.API.JSBundler.Plugin) !voi
                 {
                     var i: usize = 0;
                     _ = &i;
-                    const __end_1 = define.keys.len;
-                    while (i < __end_1) : (i += 1) {
+                    const __end_2 = define.keys.len;
+                    while (i < __end_2) : (i += 1) {
                         _ = bun.handleOom(config.define.put(define.keys[@as(usize, @intCast(i))], define.values[@as(usize, @intCast(i))]));
                     }
                 }
@@ -582,8 +601,8 @@ if (bun.Environment.enable_logs) {
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_3 = output_files.len;
-                while (idx < __end_3) : (idx += 1) {
+                const __end_4 = output_files.len;
+                while (idx < __end_4) : (idx += 1) {
                     if (((output_files[@as(usize, @intCast(idx))].output_kind == .@"entry-point") and (output_files[@as(usize, @intCast(idx))].loader == .html))) {
                         html_index = @as(usize, @intCast(idx));
                         break;
@@ -598,8 +617,8 @@ if (bun.Environment.enable_logs) {
                 {
                     var i: usize = 0;
                     _ = &i;
-                    const __end_4 = output_files.len;
-                    while (i < __end_4) : (i += 1) {
+                    const __end_5 = output_files.len;
+                    while (i < __end_5) : (i += 1) {
                         const output_file = (&output_files[@as(usize, @intCast(i))]);
                         const blob = jsc.WebCore.Blob.Any{ .Blob = bun.handleOom(output_file.toBlob(bun.default_allocator, globalThis)) };
                         var headers = bun.http.Headers{ .allocator = bun.default_allocator };
@@ -613,7 +632,7 @@ if (bun.Environment.enable_logs) {
                         const hash: u64 = (if ((output_file.hash != 0)) output_file.hash else std.hash.XxHash64.hash(0, blob.Blob.sharedView()));
                         var hashbuf: [64]u8 = undefined;
                         _ = &hashbuf;
-                        const etag_str = (blk_catch_3: { break :blk_catch_3 ((std.fmt.bufPrint((&hashbuf), "\"{f}\"", .{ bun.fmt.hexIntLower(hash) })) catch |e| { _ = &e; break :blk_catch_3 (__sw_blk_5: { const __disc_5 = e; _ = &__disc_5; if ((!cp_has_ok_val(__disc_5) and !cp_is_null_val(__disc_5))) { const __err_v_5 = cp_unwrap_err_val(__disc_5); _ = &__err_v_5; if (cp_match_tag(__err_v_5, .NoSpaceLeft)) {  break :__sw_blk_5 cp_val(unreachable); } }  unreachable; }); }); });
+                        const etag_str = (blk_catch_4: { break :blk_catch_4 ((std.fmt.bufPrint((&hashbuf), "\"{f}\"", .{ bun.fmt.hexIntLower(hash) })) catch |e| { _ = &e; break :blk_catch_4 (__sw_blk_6: { const __disc_6 = e; _ = &__disc_6; if ((!cp_has_ok_val(__disc_6) and !cp_is_null_val(__disc_6))) { const __err_v_6 = cp_unwrap_err_val(__disc_6); _ = &__err_v_6; if (cp_match_tag(__err_v_6, .NoSpaceLeft)) {  break :__sw_blk_6 cp_val(unreachable); } }  unreachable; }); }); });
                         _ = bun.handleOom(headers.append("ETag", etag_str));
                         if ((!server.config().isDevelopment())) {
                             _ = bun.handleOom(headers.append("Cache-Control", (if (is_html) "no-cache" else "public, max-age=31536000, immutable")));
@@ -657,8 +676,8 @@ _ = unreachable;
 pub fn resumePendingResponses(self: *Route) void {
             var pending = self.pending_responses;
             _ = &pending;
-            var _pending_guard = PendingListGuard{ .list = (blk_u_6: {
-            break :blk_u_6 (&pending);
+            var _pending_guard = PendingListGuard{ .list = (blk_u_7: {
+            break :blk_u_7 (&pending);
 
 }) };
             _ = &_pending_guard;

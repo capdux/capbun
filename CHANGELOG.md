@@ -4819,3 +4819,4 @@
 - **W473**: `src/http/HTTPContext.{cp,zig}`, `src/http/http.{cp,zig}`, `test/stats.db` (`fetch-keepalive.test.ts` 74/33 -> 88/19, `+14 PASS`).
 - **W474**: `src/http/http.{cp,zig}`, `test/stats.db` (`fetch-keepalive.test.ts` 88/19 -> 96/11, `+22 PASS` across W473–W474).
 - **W475**: `src/http/http.{cp,zig}`, `test/stats.db` (`fetch-keepalive.test.ts` 96/11 -> 99/8, `+25 PASS` across W473–W475).
+- **W476**: `src/runtime/server/HTMLBundle.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`, `src/http/http.{cp,zig}`, `test/stats.db` (`bun-serve-html-build-holds-server` 4/4 -> 6/2, `fetch-keepalive` 99/8 -> 100/7).

@@ -1764,9 +1764,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                 },
                 .Used, .Null, .Error => {
+                    const has_conn = if (comptime !http3)
+                        (if (h := response.getFetchHeaders()) h.fastHas(.Connection) else false)
+                    else
+                        false;
                     req_ctx.renderMetadata();
                     if (comptime !http3) {
-                        const has_conn = if (h := response.getFetchHeaders()) h.fastHas(.Connection) else false;
                         if (!req_ctx.shouldCloseConnection() && !has_conn) {
                             App.Response.writeHeader(resp, "connection", "keep-alive");
                         }

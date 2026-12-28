@@ -2175,6 +2175,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     log("sendInitialRequestPayload", .{});
                     _.setTimeout(socket);
                     const result = _.sendInitialRequestPayload(is_first_call, is_ssl, socket) catch (e) {
+                        if (e == error.WriteFailed && _.retriesOnClose()) {
+                            _.state.request_stage = .done;
+                            return;
+                        }
                         _.closeAndFail(e, is_ssl, socket);
                         return;
                     };
