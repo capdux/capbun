@@ -1160,15 +1160,10 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, j
                 }
             }
         }
-        if ((((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) == .Blob) and ((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type.len > 0))) {
-            if ((response.@"#init".headers == null)) {
-                response.@"#init".headers = FetchHeaders.createEmpty();
-            }
-            if ((!response.@"#init".headers.?.fastHas(.ContentType))) {
-                const raw_ct = (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type;
-                const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
-                _ = try response.@"#init".headers.?.put(.ContentType, content_type, globalThis);
-            }
+        if ((((((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) == .Blob) and (response.@"#init".headers != null)) and ((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type.len > 0)) and (!response.@"#init".headers.?.fastHas(.ContentType)))) {
+            const raw_ct = (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type;
+            const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
+            _ = try response.@"#init".headers.?.put(.ContentType, content_type, globalThis);
         }
         _ = response.calculateEstimatedByteSize();
         _ = response.checkBodyStreamRef(globalThis);

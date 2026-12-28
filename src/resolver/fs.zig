@@ -976,6 +976,31 @@ pub fn deinit(d: *DirEntry, allocator: std.mem.Allocator) void {
             }
     }
 
+pub fn entryEql(a: *Entry, b: *Entry) bool {
+            if ((a == b)) {
+                return true;
+            }
+            const a_addr = (blk_u_4: {
+            break :blk_u_4 @intFromPtr(a);
+
+});
+            const b_addr = (blk_u_5: {
+            break :blk_u_5 @intFromPtr(b);
+
+});
+            const first = (if ((a_addr < b_addr)) a else b);
+            const second = (if ((a_addr < b_addr)) b else a);
+            _ = (if (comptime @typeInfo(@TypeOf(first.mutex)) == .pointer) (first.mutex) else &(first.mutex)).lock();
+            defer {
+            _ = (if (comptime @typeInfo(@TypeOf(first.mutex)) == .pointer) (first.mutex) else &(first.mutex)).unlock();
+            }
+            _ = (if (comptime @typeInfo(@TypeOf(second.mutex)) == .pointer) (second.mutex) else &(second.mutex)).lock();
+            defer {
+            _ = (if (comptime @typeInfo(@TypeOf(second.mutex)) == .pointer) (second.mutex) else &(second.mutex)).unlock();
+            }
+            return ((((a.need_stat == b.need_stat) and (a.cache.kind == b.cache.kind)) and strings.eqlLong(a.base(), b.base(), true)) and strings.eqlLong(a.cache.symlink.slice(), b.cache.symlink.slice(), true));
+    }
+
 pub fn replaceOrUpdate(existing: *DirEntry, new_entry: *DirEntry, allocator: std.mem.Allocator) *DirEntry {
             if ((existing.data.count() == new_entry.data.count())) {
                 var same = true;
@@ -985,7 +1010,7 @@ pub fn replaceOrUpdate(existing: *DirEntry, new_entry: *DirEntry, allocator: std
                 while (it.next()) |kv| {
                     if (existing.data.get(kv.key_ptr.*)) |old_val| {
                         _ = &old_val;
-                        if ((old_val == kv.value_ptr.*)) {
+                        if (DirEntry.entryEql(old_val, kv.value_ptr.*)) {
                             continue;
                         }
                     }
@@ -1001,8 +1026,8 @@ pub fn replaceOrUpdate(existing: *DirEntry, new_entry: *DirEntry, allocator: std
                     return existing;
                 }
             }
-            const fresh = bun.handleOom((blk_u_4: {
-            break :blk_u_4 allocator.create(DirEntry);
+            const fresh = bun.handleOom((blk_u_6: {
+            break :blk_u_6 allocator.create(DirEntry);
 
 }));
             fresh.* = new_entry.*;
@@ -1292,8 +1317,8 @@ pub fn create(self: *RealFSTmpfileWindows, rfs: *RealFS, name: [:0]const u8) !vo
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const fd_path = try bun.getFdPath(self.fd, (&buf));
-            self.existing_path = try (blk_u_5: {
-            break :blk_u_5 bun.default_allocator.dupe(u8, fd_path);
+            self.existing_path = try (blk_u_7: {
+            break :blk_u_7 bun.default_allocator.dupe(u8, fd_path);
 
 });
     }
@@ -1376,8 +1401,8 @@ if (((bun.env_var.SYSTEMROOT.get()) orelse (bun.env_var.WINDIR.get()))) |windir|
                 var parts: [1][]const u8 = [1][]const u8{ "AppData\\Local\\Temp" };
                 _ = &parts;
                 const out = bun.path.joinAbsStringBuf(profile, (&buf), (&parts), .loose);
-                return bun.handleOom((blk_u_6: {
-                break :blk_u_6 bun.default_allocator.dupe(u8, out);
+                return bun.handleOom((blk_u_8: {
+                break :blk_u_8 bun.default_allocator.dupe(u8, out);
 
 }));
             }
@@ -1638,8 +1663,8 @@ pub fn readDirectoryWithIterator(fs: *RealFS, dir_maybe_trail_slash: []const u8,
                     const result = EntriesOption{ .entries = updated };
                     return try fs.entries.put((&cache_result.?), result);
                 }
-                const entries_ptr = bun.handleOom((blk_u_7: {
-                break :blk_u_7 bun.default_allocator.create(DirEntry);
+                const entries_ptr = bun.handleOom((blk_u_9: {
+                break :blk_u_9 bun.default_allocator.create(DirEntry);
 
 }));
                 entries_ptr.* = entries;
@@ -1721,8 +1746,8 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 const read_count = (blk_catch_16: { break :blk_catch_16 ((file.readAll(buf).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); });
                 if (((read_count + 1) < buf.len)) {
-                    const allocation = try (blk_u_8: {
-                    break :blk_u_8 allocator.dupeZ(u8, buf[0..read_count]);
+                    const allocation = try (blk_u_10: {
+                    break :blk_u_10 allocator.dupeZ(u8, buf[0..read_count]);
 
 });
                     var local_contents: []u8 = allocation[0..read_count];
@@ -1743,8 +1768,8 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 if ((size == 0)) {
                     return PathContentsPair{ .path = Path.init(path), .contents = "" };
                 }
-                var buf = try (blk_u_9: {
-                break :blk_u_9 allocator.alloc(u8, (size + 1));
+                var buf = try (blk_u_11: {
+                break :blk_u_11 allocator.alloc(u8, (size + 1));
 
 });
                 _ = &buf;
@@ -2046,16 +2071,16 @@ pub fn relativeFrom(f: *@This(), from_path: []const u8) []const u8 {
 
 pub fn absAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]const u8 {
             const joined = path_handler.joinAbsString(f.top_level_dir, parts, .loose);
-            return try (blk_u_10: {
-            break :blk_u_10 allocator.dupe(u8, joined);
+            return try (blk_u_12: {
+            break :blk_u_12 allocator.dupe(u8, joined);
 
 });
     }
 
 pub fn absAllocZ(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![*:0]const u8 {
             const joined = path_handler.joinAbsString(f.top_level_dir, parts, .loose);
-            return try (blk_u_11: {
-            break :blk_u_11 allocator.dupeZ(u8, joined);
+            return try (blk_u_13: {
+            break :blk_u_13 allocator.dupeZ(u8, joined);
 
 });
     }
@@ -2085,13 +2110,13 @@ pub fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]c
             }
             if ((total_len < join_buf.len)) {
                 const joined = f.join(parts);
-                return try (blk_u_13: {
-                break :blk_u_13 allocator.dupe(u8, joined);
+                return try (blk_u_15: {
+                break :blk_u_15 allocator.dupe(u8, joined);
 
 });
             }
-            const buf = try (blk_u_14: {
-            break :blk_u_14 allocator.alloc(u8, (total_len + 2));
+            const buf = try (blk_u_16: {
+            break :blk_u_16 allocator.alloc(u8, (total_len + 2));
 
 });
             defer {
@@ -2100,8 +2125,8 @@ pub fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]c
             }
             }
             const joined = path_handler.joinStringBuf(buf, parts, .loose);
-            return try (blk_u_15: {
-            break :blk_u_15 allocator.dupe(u8, joined);
+            return try (blk_u_17: {
+            break :blk_u_17 allocator.dupe(u8, joined);
 
 });
     }

@@ -884,7 +884,8 @@ int us_x509_verify_cert(X509_STORE_CTX *ctx, int purpose) {
       chain &&
       (verify_err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT ||
        verify_err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY ||
-       verify_err == X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE)) {
+       verify_err == X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE ||
+       verify_err == X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT)) {
     for (int i = (int)sk_X509_num(chain) - 1; i >= 0; i--) {
       X509 *x = sk_X509_value(chain, (size_t)i);
       if (X509_cmp_time(X509_get0_notAfter(x), NULL) <= 0) {
@@ -1781,9 +1782,12 @@ static void ssl_update_handshake(struct us_socket_t *s) {
     return;
   }
 
-  if (us_socket_is_closed(s) ||
-      (s_ssl(s) && SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
+  if (us_socket_is_closed(s)) {
     ssl_trigger_handshake(s, 0);
+    return;
+  }
+  if (s_ssl(s) && (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
+    ssl_trigger_handshake_econnreset(s);
     return;
   }
 
@@ -2059,6 +2063,13 @@ restart:
             s->ssl_handshake_corked = (corking && s->ssl_has_spill) ? 1 : 0;
             ssl_trigger_handshake(s, 1);
             if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED) {
+            if (corking && s->ssl_has_spill) ssl_discard_spill(s);
+            s->ssl_fatal_error = 1;
+            ssl_trigger_handshake_econnreset(s);
+            if (ssl_gone(s)) return NULL;
+            ssl_close(s, 0, NULL);
+            return NULL;
           } else if (corking && s->ssl_has_spill) {
             ssl_discard_spill(s);
           }
@@ -2106,6 +2117,11 @@ restart:
             s->ssl_fatal_error = 1;
             ssl_dispatch_protocol_error(s, ssl_err);
             if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
+            s->ssl_fatal_error = 1;
+            ssl_trigger_handshake_econnreset(s);
+            if (ssl_gone(s)) return NULL;
           } else if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
                      ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
             if (read) {
@@ -2120,11 +2136,6 @@ restart:
                      has_peer_cert &&
                      us_internal_ssl_verify_error(s).error != 0) {
             ssl_trigger_handshake(s, 0);
-            if (ssl_gone(s)) return NULL;
-          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
-            s->ssl_fatal_error = 1;
-            ssl_trigger_handshake_econnreset(s);
             if (ssl_gone(s)) return NULL;
           }
           s->ssl_fatal_error = 1;
@@ -2273,11 +2284,18 @@ int us_internal_ssl_write(struct us_socket_t *s, const char *data, int length) {
     } else if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
       unsigned long ssl_err = ssl_peek_protocol_error();
       ERR_clear_error();
-      s->ssl_fatal_error = 1;
-      if (err == SSL_ERROR_SYSCALL && ssl_err == 0 && s->ssl_handshake_state == HANDSHAKE_PENDING) {
-        ssl_trigger_handshake_econnreset(s);
-        if (!ssl_gone(s)) {
-          us_internal_socket_close_raw(s, LIBUS_ECONNRESET, NULL);
+      if (err == SSL_ERROR_SYSCALL && ssl_err == 0 && s->ssl_handshake_state == HANDSHAKE_COMPLETED) {
+        /* Peer may have reset the upload after sending a response (e.g. 413);
+         * stop further writes without killing the read path before on_data
+         * drains what already arrived. */
+        SSL_set_shutdown(s_ssl(s), SSL_get_shutdown(s_ssl(s)) | SSL_SENT_SHUTDOWN);
+      } else {
+        s->ssl_fatal_error = 1;
+        if (err == SSL_ERROR_SYSCALL && ssl_err == 0 && s->ssl_handshake_state == HANDSHAKE_PENDING) {
+          ssl_trigger_handshake_econnreset(s);
+          if (!ssl_gone(s)) {
+            us_internal_socket_close_raw(s, LIBUS_ECONNRESET, NULL);
+          }
         }
       }
     }

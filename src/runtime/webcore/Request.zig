@@ -1121,15 +1121,10 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
         }
         _ = req.url.deref();
         req.url = href;
-        if ((((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) == .Blob) and ((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type.len > 0))) {
-            if ((req.@"#headers" == null)) {
-                req.@"#headers" = FetchHeaders.createEmpty();
-            }
-            if ((!req.@"#headers".?.fastHas(.ContentType))) {
-                const raw_ct = (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type;
-                const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
-                _ = try req.@"#headers".?.put(.ContentType, content_type, globalThis);
-            }
+        if ((((((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) == .Blob) and (req.@"#headers" != null)) and ((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type.len > 0)) and (!req.@"#headers".?.fastHas(.ContentType)))) {
+            const raw_ct = (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type;
+            const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
+            _ = try req.@"#headers".?.put(.ContentType, content_type, globalThis);
         } else {
             if (((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) == .Locked)) {
                 if ((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Locked.readable.get(globalThis)) |readable| {

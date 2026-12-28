@@ -1033,16 +1033,13 @@ pub enum ResponseType: u8 {
         }
 
         if (response.#body.value == .Blob &&
-            response.#body.value.Blob.content_type.len > 0)
+            response.#init.headers != null &&
+            response.#body.value.Blob.content_type.len > 0 &&
+            !response.#init.headers.?.fastHas(.ContentType))
         {
-            if (response.#init.headers == null) {
-                response.#init.headers = FetchHeaders.createEmpty();
-            }
-            if (!response.#init.headers.?.fastHas(.ContentType)) {
-                const raw_ct = response.#body.value.Blob.content_type;
-                const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
-                response.#init.headers.?.put(.ContentType, content_type, globalThis)?;
-            }
+            const raw_ct = response.#body.value.Blob.content_type;
+            const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
+            response.#init.headers.?.put(.ContentType, content_type, globalThis)?;
         }
 
         response.calculateEstimatedByteSize();

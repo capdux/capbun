@@ -765,6 +765,22 @@ pub struct _RealFSLimit {
             unsafe { allocator.free(d.dir); }
         }
 
+        static fn entryEql(a: *Entry, b: *Entry): bool {
+            if (a == b) return true;
+            const a_addr = unsafe { @intFromPtr(a) };
+            const b_addr = unsafe { @intFromPtr(b) };
+            const first = if (a_addr < b_addr) a else b;
+            const second = if (a_addr < b_addr) b else a;
+            first.mutex.lock();
+            defer first.mutex.unlock();
+            second.mutex.lock();
+            defer second.mutex.unlock();
+            return a.need_stat == b.need_stat &&
+                a.cache.kind == b.cache.kind &&
+                strings.eqlLong(a.base(), b.base(), true) &&
+                strings.eqlLong(a.cache.symlink.slice(), b.cache.symlink.slice(), true);
+        }
+
         /// Publish a refreshed DirEntry without mutating or freeing `existing.data` in place,
         /// because concurrent reader threads may be calling `existing.get(...)` without holding `entries_mutex`.
         static fn replaceOrUpdate(existing: *DirEntry, new_entry: *DirEntry, allocator: std.mem.Allocator): *DirEntry {
@@ -773,7 +789,7 @@ pub struct _RealFSLimit {
                 let it = new_entry.data.iterator();
                 while (kv := it.next()) {
                     if (old_val := existing.data.get(kv.key_ptr.*)) {
-                        if (old_val == kv.value_ptr.*) continue;
+                        if (DirEntry.entryEql(old_val, kv.value_ptr.*)) continue;
                     }
                     same = false;
                     break;

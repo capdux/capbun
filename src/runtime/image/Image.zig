@@ -299,6 +299,10 @@ pub const Pipeline = struct {
 pub const PipelineTaskInput = struct {
     bytes: []const u8 = &.{},
     path: ?[:0]const u8 = null,
+    file_path_owned: ?[:0]u8 = null,
+    file_fd: ?bun.FD = null,
+    file_offset: u64 = 0,
+    file_max_len: u64 = jsc.WebCore.Blob.max_size,
     pinned: jsc.JSValue = .zero,
     copied: ?[]u8 = null,
 
@@ -313,6 +317,10 @@ pub fn release(self: *PipelineTaskInput) void {
             if (self.copied) |c| {
                 _ = &c;
                 _ = freeBytes(c);
+            }
+            if (self.file_path_owned) |p| {
+                _ = &p;
+                _ = freeBytesZ(p);
             }
     }
 };
@@ -1047,6 +1055,35 @@ pub fn start(image: *Image, global: *jsc.JSGlobalObject, this_value: jsc.JSValue
                 return global.throw("Image: Blob source is no longer a Blob", .{});
             }
             const blob = blob_opt.?;
+            if (blob.store) |store| {
+                _ = &store;
+                if ((store.data == .file)) {
+                    var input: PipelineTaskInput = .{ .file_offset = blob.offset, .file_max_len = blob.size };
+                    _ = &input;
+                    switch (store.data.file.pathlike) {
+.path => |p| {
+input.file_path_owned = (blk_catch_6: { break :blk_catch_6 ((dupeBytesZ(p.slice())) catch |__ce_6| { _ = &__ce_6; var mut_del3 = blk: {
+                    break :blk deliver;
+};
+                    _ = &mut_del3;
+                    _ = mut_del3.deinit();
+                    break :blk_catch_6 @as([:0]u8, bun.outOfMemory()); }); });
+},
+.fd => |fd| {
+input.file_fd = fd;
+},
+}
+                    const job = PipelineTask.new(.{ .image = image, .global = global, .pipeline = image.pipeline, .input = input, .kind = kind, .deliver = deliver, .max_pixels = image.max_pixels, .auto_orient = image.auto_orient });
+                    if ((image.pending_tasks == 0)) {
+                        _ = image.this_ref.setStrong(this_value, global);
+                    }
+                    image.pending_tasks = (image.pending_tasks + 1);
+                    var task = AsyncImageTask.createOnJSThread(bun.default_allocator, global, job);
+                    _ = &task;
+                    _ = task.schedule();
+                    return task.promise.value();
+                }
+            }
             if ((image.pending_tasks == 0)) {
                 _ = image.this_ref.setStrong(this_value, global);
             }
@@ -1085,19 +1122,19 @@ if ((image.source == .blob)) {
             }
             const this_val_opt = image.this_ref.tryGet();
             if ((this_val_opt == null)) {
-                if (outer.reject(global, global.createErrorInstance("Image: collected before read completed", .{}))) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                if (outer.reject(global, global.createErrorInstance("Image: collected before read completed", .{}))) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 _ = deliver.deinit();
                 return;
             }
             const this_value = this_val_opt.?;
-            const inner = (blk_catch_7: { break :blk_catch_7 ((image.schedule(global, this_value, kind, deliver)) catch |__ce_7| { _ = &__ce_7; _ = deliver.deinit();
-            if (outer.reject(global, global.createErrorInstance("Image: pipeline schedule failed", .{}))) |_| {} else |__ce_8| { _ = &__ce_8;  }
+            const inner = (blk_catch_8: { break :blk_catch_8 ((image.schedule(global, this_value, kind, deliver)) catch |__ce_8| { _ = &__ce_8; _ = deliver.deinit();
+            if (outer.reject(global, global.createErrorInstance("Image: pipeline schedule failed", .{}))) |_| {} else |__ce_9| { _ = &__ce_9;  }
             return; }); });
-            if (outer.resolve(global, inner)) |_| {} else |__ce_9| { _ = &__ce_9;  }
+            if (outer.resolve(global, inner)) |_| {} else |__ce_10| { _ = &__ce_10;  }
 },
 .err => |e| {
 _ = deliver.deinit();
-            if (outer.reject(global, e.toErrorInstance(global))) |_| {} else |__ce_10| { _ = &__ce_10;  }
+            if (outer.reject(global, e.toErrorInstance(global))) |_| {} else |__ce_11| { _ = &__ce_11;  }
 },
 }
     }
@@ -1123,46 +1160,84 @@ pub fn run(self: *PipelineTask) void {
             defer if (!___guard_owned_file_moved) { ___guard_owned_file_moved = true; const __T = @TypeOf(_guard_owned_file); if (@typeInfo(__T) == .optional) { if (_guard_owned_file) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_owned_file.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_owned_file; _drop_val.__cp_deinit(); } };
             var input: []const u8 = undefined;
             _ = &input;
-            if (self.input.path) |p| {
-                _ = &p;
-                const oflags = (bun.O.RDONLY | (if (bun.Environment.isPosix) bun.O.NONBLOCK else (if (comptime @typeInfo(@TypeOf(bun.O.RDONLY)) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(@TypeOf(bun.O.RDONLY), @enumFromInt(0)) else @as(@TypeOf(bun.O.RDONLY), 0))));
-                var file = (switch (bun.sys.File.openat(bun.FD.cwd(), p, oflags, 0)) {
+            const file_path_opt: ?[:0]const u8 = ((self.input.file_path_owned) orelse (self.input.path));
+            if (((file_path_opt != null) or (self.input.file_fd != null))) {
+                var err_path: []const u8 = "";
+                _ = &err_path;
+                if (file_path_opt) |p| {
+                    _ = &p;
+                    err_path = p;
+                }
+                var file: bun.sys.File = undefined;
+                _ = &file;
+                var owns_fd = false;
+                _ = &owns_fd;
+                if (file_path_opt) |p| {
+                    _ = &p;
+                    const oflags = (bun.O.RDONLY | (if (bun.Environment.isPosix) bun.O.NONBLOCK else (if (comptime @typeInfo(@TypeOf(bun.O.RDONLY)) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(@TypeOf(bun.O.RDONLY), @enumFromInt(0)) else @as(@TypeOf(bun.O.RDONLY), 0))));
+                    file = (switch (bun.sys.File.openat(bun.FD.cwd(), p, oflags, 0)) {
 .result => |f| f,
 .err => |e| {
 self.result = .{ .io_err = e.withPath(p) };
-                return;
+                    return;
 },
 });
-                _ = &file;
-                var _guard_file = CloseGuard(bun.sys.File){ .ptr = (&file) };
-                _ = &_guard_file;
-                var ___guard_file_moved = false; _ = &___guard_file_moved;
-                defer if (!___guard_file_moved) { ___guard_file_moved = true; const __T = @TypeOf(_guard_file); if (@typeInfo(__T) == .optional) { if (_guard_file) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_file.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_file; _drop_val.__cp_deinit(); } };
+                    owns_fd = true;
+                } else {
+                    file = .{ .handle = self.input.file_fd.? };
+                }
+                defer {
+                if (owns_fd) {
+                    _ = file.close();
+                }
+                }
                 const st = (switch (file.stat()) {
 .result => |s| s,
 .err => |e| {
-self.result = .{ .io_err = e.withPath(p) };
+self.result = .{ .io_err = (if ((file_path_opt != null)) e.withPath(err_path) else e) };
                 return;
 },
 });
                 if ((!bun.S.ISREG(@intCast(st.mode)))) {
-                    self.result = .{ .io_err = .{ .errno = @intFromEnum(bun.sys.E.NODEV), .syscall = .read, .path = p } };
+                    self.result = .{ .io_err = .{ .errno = @intFromEnum(bun.sys.E.NODEV), .syscall = .read, .path = err_path } };
                     return;
                 }
-                if ((@as(u64, @intCast(@max(st.size, 0))) > max_input_file_bytes)) {
+                const file_size: u64 = @intCast(@max(st.size, 0));
+                const start: u64 = @min(file_size, self.input.file_offset);
+                const available: u64 = (file_size - start);
+                const effective_len: u64 = (if ((self.input.file_max_len == jsc.WebCore.Blob.max_size)) available else @min(available, self.input.file_max_len));
+                if ((effective_len > max_input_file_bytes)) {
                     self.result = PipelineResult{ .@"err" = error.TooManyPixels };
                     return;
                 }
-                const r = file.readToEnd(bun.default_allocator);
-                if (r.err) |e| {
-                    _ = &e;
-                    var bytes = r.bytes;
-                    _ = &bytes;
-                    _ = bytes.deinit();
-                    self.result = .{ .io_err = e.withPath(p) };
+                const target_len: usize = @intCast(effective_len);
+                var buf = (blk_catch_12: { break :blk_catch_12 ((std.array_list.Managed(u8).initCapacity(bun.default_allocator, target_len)) catch |__ce_12| { _ = &__ce_12; self.result = PipelineResult{ .@"err" = error.OutOfMemory };
+                return; }); });
+                _ = &buf;
+                _ = buf.expandToCapacity();
+                var read_total: usize = 0;
+                _ = &read_total;
+                while ((read_total < target_len)) {
+                    switch (bun.sys.pread(file.handle, buf.items[read_total..], @intCast((start + read_total)))) {
+.result => |n| {
+if ((n == 0)) {
+                        break;
+                    }
+                    read_total = (read_total + n);
+},
+.err => |e| {
+_ = buf.deinit();
+                    self.result = .{ .io_err = (if ((file_path_opt != null)) e.withPath(err_path) else e) };
                     return;
+},
+}
                 }
-                owned_file = r.bytes.items;
+                if ((read_total < target_len)) {
+                    _ = buf.shrinkAndFree(read_total);
+                }
+                owned_file = (blk_catch_13: { break :blk_catch_13 ((buf.toOwnedSlice()) catch |__ce_13| { _ = &__ce_13; _ = buf.deinit();
+                self.result = PipelineResult{ .@"err" = error.OutOfMemory };
+                return; }); });
                 input = owned_file.?;
             } else {
                 input = self.input.slice();
@@ -1183,7 +1258,7 @@ self.result = .{ .io_err = e.withPath(p) };
                     self.result = PipelineResult{ .@"meta" = MetaResult{ .w = w, .h = h, .format = p.format } };
                     return;
                 } else {
-                    const probe_err = (blk_catch_12: { break :blk_catch_12 ((codecs.probe(input, self.max_pixels)) catch |e| { _ = &e; break :blk_catch_12 (if ((e == error.UnsupportedOnPlatform)) null else ({
+                    const probe_err = (blk_catch_15: { break :blk_catch_15 ((codecs.probe(input, self.max_pixels)) catch |e| { _ = &e; break :blk_catch_15 (if ((e == error.UnsupportedOnPlatform)) null else ({
                     self.result = PipelineResult{ .@"err" = e };
                     return;
 })); }); });
@@ -1208,7 +1283,7 @@ self.result = .{ .io_err = e.withPath(p) };
                 }
                 hint = codecs.DecodeHint{ .target_w = tw, .target_h = th };
             }
-            var decoded = (blk_catch_13: { break :blk_catch_13 ((codecs.decode(input, self.max_pixels, hint)) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
+            var decoded = (blk_catch_16: { break :blk_catch_16 ((codecs.decode(input, self.max_pixels, hint)) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
             return; }); });
             _ = &decoded;
             var _guard_decoded = DeinitGuard(@TypeOf(decoded)){ .ptr = (&decoded) };
@@ -1228,7 +1303,7 @@ self.result = .{ .io_err = e.withPath(p) };
                 return;
             }
             if ((self.kind == .placeholder)) {
-                self.result = (blk_catch_15: { break :blk_catch_15 ((PipelineTask.makePlaceholder(decoded.rgba, decoded.width, decoded.height)) catch |e| { _ = &e; break :blk_catch_15 @as(PipelineResult, PipelineResult{ .@"err" = e }); }); });
+                self.result = (blk_catch_18: { break :blk_catch_18 ((PipelineTask.makePlaceholder(decoded.rgba, decoded.width, decoded.height)) catch |e| { _ = &e; break :blk_catch_18 @as(PipelineResult, PipelineResult{ .@"err" = e }); }); });
                 return;
             }
             if (self.applyPipeline((&decoded))) |_| {} else |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
@@ -1241,7 +1316,7 @@ else => src_format,
             if ((enc.icc_profile == null)) {
                 enc.icc_profile = decoded.icc_profile;
             }
-            const out = (blk_catch_17: { break :blk_catch_17 ((codecs.encode(decoded.rgba, decoded.width, decoded.height, enc)) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
+            const out = (blk_catch_20: { break :blk_catch_20 ((codecs.encode(decoded.rgba, decoded.width, decoded.height, enc)) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
             return; }); });
             self.result = PipelineResult{ .encoded = EncodedResult{ .out = out, .format = enc.format, .w = decoded.width, .h = decoded.height } };
     }
@@ -1291,7 +1366,9 @@ pub fn then(self: *PipelineTask, promise: *jsc.JSPromise) bun.JSTerminated!void 
             _ = &_guard_self;
             var ___guard_self_moved = false; _ = &___guard_self_moved;
             defer if (!___guard_self_moved) { ___guard_self_moved = true; const __T = @TypeOf(_guard_self); if (@typeInfo(__T) == .optional) { if (_guard_self) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_self.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_self; _drop_val.__cp_deinit(); } };
+            defer {
             _ = self.input.release();
+            }
             const global = self.global;
             switch (self.result) {
 .encoded => |r| {
@@ -1312,7 +1389,7 @@ switch (self.deliver) {
 .uint8array => {
 var ab = jsc.ArrayBuffer.fromBytes(enc.out.bytes, .Uint8Array);
             _ = &ab;
-            _ = try promise.resolve(global, (blk_catch_18: { break :blk_catch_18 ((ab.toJSWithContext(global, null, enc.out.free)) catch |__ce_18| { _ = &__ce_18; return promise.reject(global, error.JSError); }); }));
+            _ = try promise.resolve(global, (blk_catch_21: { break :blk_catch_21 ((ab.toJSWithContext(global, null, enc.out.free)) catch |__ce_21| { _ = &__ce_21; return promise.reject(global, error.JSError); }); }));
 },
 .buffer => {
 _ = try promise.resolve(global, jsc.JSValue.createBufferWithCtx(global, enc.out.bytes, null, enc.out.free));
@@ -1346,14 +1423,14 @@ var enc_out = enc.out;
             const buf = buf_list.items;
             _ = @memcpy(buf[0..pre.len], pre);
             const wrote = (pre.len + bun.base64.encode(buf[pre.len..], enc.out.bytes));
-            const str = (blk_catch_20: { break :blk_catch_20 ((bun.String.createUTF8ForJS(global, buf[0..wrote])) catch |__ce_20| { _ = &__ce_20; return promise.reject(global, error.JSError); }); });
+            const str = (blk_catch_23: { break :blk_catch_23 ((bun.String.createUTF8ForJS(global, buf[0..wrote])) catch |__ce_23| { _ = &__ce_23; return promise.reject(global, error.JSError); }); });
             _ = try promise.resolve(global, str);
 },
 .write_dest => |*dest| {
 const dest_js_opt = dest.get();
             if ((dest_js_opt == null)) {
                 _ = enc.out.deinit();
-                if (promise.reject(global, global.createErrorInstance("Image.write: destination was collected", .{}))) |_| {} else |__ce_21| { _ = &__ce_21;  }
+                if (promise.reject(global, global.createErrorInstance("Image.write: destination was collected", .{}))) |_| {} else |__ce_24| { _ = &__ce_24;  }
                 return;
             }
             const dest_js = dest_js_opt.?;
@@ -1364,13 +1441,13 @@ const dest_js_opt = dest.get();
             _ = &_guard_arg_slice;
             var ___guard_arg_slice_moved = false; _ = &___guard_arg_slice_moved;
             defer if (!___guard_arg_slice_moved) { ___guard_arg_slice_moved = true; const __T = @TypeOf(_guard_arg_slice); if (@typeInfo(__T) == .optional) { if (_guard_arg_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_arg_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_arg_slice; _drop_val.__cp_deinit(); } };
-            var path_or_blob = (blk_catch_22: { break :blk_catch_22 ((jsc.WebCore.Blob.writeDestinationFromJS(global, (&arg_slice))) catch |e| { _ = &e; return promise.reject(global, e); }); });
+            var path_or_blob = (blk_catch_25: { break :blk_catch_25 ((jsc.WebCore.Blob.writeDestinationFromJS(global, (&arg_slice))) catch |e| { _ = &e; return promise.reject(global, e); }); });
             _ = &path_or_blob;
             var _guard_path_or_blob = PathOrBlobGuard{ .ptr = (&path_or_blob) };
             _ = &_guard_path_or_blob;
             var ___guard_path_or_blob_moved = false; _ = &___guard_path_or_blob_moved;
             defer if (!___guard_path_or_blob_moved) { ___guard_path_or_blob_moved = true; const __T = @TypeOf(_guard_path_or_blob); if (@typeInfo(__T) == .optional) { if (_guard_path_or_blob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_path_or_blob.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_path_or_blob; _drop_val.__cp_deinit(); } };
-            const write_promise = (blk_catch_23: { break :blk_catch_23 ((jsc.WebCore.Blob.writeFileInternal(global, (&path_or_blob), data, .{})) catch |__ce_23| { _ = &__ce_23; return promise.reject(global, error.JSError); }); });
+            const write_promise = (blk_catch_26: { break :blk_catch_26 ((jsc.WebCore.Blob.writeFileInternal(global, (&path_or_blob), data, .{})) catch |__ce_26| { _ = &__ce_26; return promise.reject(global, error.JSError); }); });
             _ = try promise.resolve(global, write_promise);
 },
 }

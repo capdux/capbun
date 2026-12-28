@@ -1127,16 +1127,13 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
     req.url = href;
 
     if (req.#body.value == .Blob &&
-        req.#body.value.Blob.content_type.len > 0)
+        req.#headers != null &&
+        req.#body.value.Blob.content_type.len > 0 &&
+        !req.#headers.?.fastHas(.ContentType))
     {
-        if (req.#headers == null) {
-            req.#headers = FetchHeaders.createEmpty();
-        }
-        if (!req.#headers.?.fastHas(.ContentType)) {
-            const raw_ct = req.#body.value.Blob.content_type;
-            const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
-            req.#headers.?.put(.ContentType, content_type, globalThis)?;
-        }
+        const raw_ct = req.#body.value.Blob.content_type;
+        const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
+        req.#headers.?.put(.ContentType, content_type, globalThis)?;
     } else if (req.#body.value == .Locked) {
         if (readable := req.#body.value.Locked.readable.get(globalThis)) {
             req.preserveStreamContentType(globalThis, readable)?;

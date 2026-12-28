@@ -175,6 +175,10 @@ pub err PinTaskError {
 pub struct PipelineTaskInput {
     bytes: []const u8 = [],
     path: ([:0]const u8)? = null,
+    file_path_owned: ([:0]u8)? = null,
+    file_fd: bun.FD? = null,
+    file_offset: u64 = 0,
+    file_max_len: u64 = jsc.WebCore.Blob.max_size,
     pinned: jsc.JSValue = .zero,
     copied: ([]u8)? = null,
 
@@ -184,6 +188,7 @@ pub struct PipelineTaskInput {
     fn release(*_) {
         if (_.pinned != .zero) JSC__JSValue__unpinArrayBuffer(_.pinned);
         if (c := _.copied) freeBytes(c);
+        if (p := _.file_path_owned) freeBytesZ(p);
     }
 }
 
@@ -910,6 +915,42 @@ struct BlobReadChain {
         }
         const blob = blob_opt.?;
 
+        if (store := blob.store) {
+            if (store.data == .file) {
+                let input: PipelineTaskInput = {
+                    file_offset: blob.offset,
+                    file_max_len: blob.size,
+                };
+                switch (store.data.file.pathlike) {
+                    .path p => {
+                        input.file_path_owned = dupeBytesZ(p.slice()) catch {
+                            let mut_del3 = blk: { break :blk deliver; };
+                            mut_del3.deinit();
+                            bun.outOfMemory();
+                        };
+                    },
+                    .fd fd => {
+                        input.file_fd = fd;
+                    },
+                }
+                const job = PipelineTask.new({
+                    image: image,
+                    global: global,
+                    pipeline: image.pipeline,
+                    input: input,
+                    kind: kind,
+                    deliver: deliver,
+                    max_pixels: image.max_pixels,
+                    auto_orient: image.auto_orient,
+                });
+                if (image.pending_tasks == 0) image.this_ref.setStrong(this_value, global);
+                image.pending_tasks += 1;
+                let task = AsyncImageTask.createOnJSThread(bun.default_allocator, global, job);
+                task.schedule();
+                return task.promise.value();
+            }
+        }
+
         // Same Strong-ref contract as the regular pending_tasks bump — keeps
         // the wrapper (and its sourceJS slot) alive until the read settles.
         if (image.pending_tasks == 0) image.this_ref.setStrong(this_value, global);
@@ -1008,53 +1049,74 @@ pub struct PipelineTask {
         let owned_file: ([]u8)? = null;
         const _guard_owned_file = OptFreeGuard{ ptr: &owned_file };
         let input: []const u8 = undefined;
-        if (p := _.input.path) {
-            // The path string came straight from the constructor, so treat
-            // it as untrusted: open + fstat first instead of `readFrom`.
-            //   • !S_ISREG → ENODEV. `/dev/zero`/`/dev/urandom` would
-            //     otherwise pread forever (st_size=0, never returns 0) until
-            //     the doubling ArrayList OOMs the process; a FIFO with no
-            //     writer would park this WorkPool thread in-kernel forever.
-            //   • st_size cap → file-based decompression-bomb fails up
-            //     front with a clear error instead of materialising a
-            //     multi-GB encoded buffer before `maxPixels` even runs.
-            // O_NONBLOCK so the open itself can't block on a FIFO. POSIX-only:
-            // on Windows it omits FILE_SYNCHRONOUS_IO_NONALERT (overlapped
-            // handle) and the subsequent sync read fails EINVAL. Windows has
-            // no open-blocking FIFOs in the same sense; the !S_ISREG check
-            // below still rejects pipes/devices.
-            const oflags = bun.O.RDONLY | if (bun.Environment.isPosix) bun.O.NONBLOCK else @as(@TypeOf(bun.O.RDONLY), 0);
-            let file = switch (bun.sys.File.openat(bun.FD.cwd(), p, oflags, 0)) {
-                .result f => f,
-                .err e => {
-                    _.result = { io_err: e.withPath(p) };
-                    return;
-                },
-            };
-            const _guard_file = CloseGuard<bun.sys.File>{ ptr: &file };
+        const file_path_opt: ([:0]const u8)? = _.input.file_path_owned ?? _.input.path;
+        if (file_path_opt != null || _.input.file_fd != null) {
+            let err_path: []const u8 = "";
+            if (p := file_path_opt) { err_path = p; }
+            let file: bun.sys.File = undefined;
+            let owns_fd = false;
+            if (p := file_path_opt) {
+                const oflags = bun.O.RDONLY | if (bun.Environment.isPosix) bun.O.NONBLOCK else @as(@TypeOf(bun.O.RDONLY), 0);
+                file = switch (bun.sys.File.openat(bun.FD.cwd(), p, oflags, 0)) {
+                    .result f => f,
+                    .err e => {
+                        _.result = { io_err: e.withPath(p) };
+                        return;
+                    },
+                };
+                owns_fd = true;
+            } else {
+                file = { handle: _.input.file_fd.? };
+            }
+            defer if (owns_fd) file.close();
             const st = switch (file.stat()) {
                 .result s => s,
                 .err e => {
-                    _.result = { io_err: e.withPath(p) };
+                    _.result = { io_err: if (file_path_opt != null) e.withPath(err_path) else e };
                     return;
                 },
             };
             if (!bun.S.ISREG(@intCast(st.mode))) {
-                _.result = { io_err: { errno: @intFromEnum(bun.sys.E.NODEV), syscall: .read, path: p } };
+                _.result = { io_err: { errno: @intFromEnum(bun.sys.E.NODEV), syscall: .read, path: err_path } };
                 return;
             }
-            if (@as(u64, @intCast(@max(st.size, 0))) > max_input_file_bytes) {
+            const file_size: u64 = @intCast(@max(st.size, 0));
+            const start: u64 = @min(file_size, _.input.file_offset);
+            const available: u64 = file_size - start;
+            const effective_len: u64 = if (_.input.file_max_len == jsc.WebCore.Blob.max_size)
+                available
+            else
+                @min(available, _.input.file_max_len);
+            if (effective_len > max_input_file_bytes) {
                 _.result = PipelineResult{ @"err": error.TooManyPixels };
                 return;
             }
-            const r = file.readToEnd(bun.default_allocator);
-            if (e := r.err) {
-                let bytes = r.bytes;
-                bytes.deinit();
-                _.result = { io_err: e.withPath(p) };
+            const target_len: usize = @intCast(effective_len);
+            let buf = std.array_list.Managed(u8).initCapacity(bun.default_allocator, target_len) catch {
+                _.result = PipelineResult{ @"err": error.OutOfMemory };
                 return;
+            };
+            buf.expandToCapacity();
+            let read_total: usize = 0;
+            while (read_total < target_len) {
+                switch (bun.sys.pread(file.handle, buf.items[read_total..], @intCast(start + read_total))) {
+                    .result n => {
+                        if (n == 0) break;
+                        read_total += n;
+                    },
+                    .err e => {
+                        buf.deinit();
+                        _.result = { io_err: if (file_path_opt != null) e.withPath(err_path) else e };
+                        return;
+                    },
+                }
             }
-            owned_file = r.bytes.items;
+            if (read_total < target_len) buf.shrinkAndFree(read_total);
+            owned_file = buf.toOwnedSlice() catch {
+                buf.deinit();
+                _.result = PipelineResult{ @"err": error.OutOfMemory };
+                return;
+            };
             input = owned_file.?;
         } else {
             input = _.input.slice();
@@ -1202,9 +1264,9 @@ pub struct PipelineTask {
     /// Back on the JS thread.
     fn then(*_, promise: *jsc.JSPromise): bun.JSTerminated!void {
         const _guard_self = DeinitGuard<PipelineTask>{ ptr: _ };
-        // JS thread again — release the per-task pin so user code can
-        // transfer/detach the source now.
-        _.input.release();
+        // JS thread again — release the per-task pin/owned path *after*
+        // `switch (_.result)` finishes reading `io_err.path`.
+        defer _.input.release();
         const global = _.global;
         // Stash final dims here (JS thread) — `run()` is on a WorkPool thread
         // so writing `this.image.*` there would race the synchronous getters.
