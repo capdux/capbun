@@ -3634,3 +3634,10 @@
 ### Wave 293–294（2026-12-28）：`body.test.ts` `Content-Type` **`38/1`（+20 PASS）**、`glob` `****/**/` 3/3 & 多组 `{a/**,b}` 全过
 - `src/runtime/webcore/Body.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.2`）：`getBlobWithThisValue` 允许 `fetch_headers.fastGet(.ContentType)` 覆盖 `!blob.content_type_was_set` → **`body.test.ts -t "Content-Type"` `18/21 → 38 pass, 1 fail (11.84s)`（全部 20 个功能用例 100% 全绿）**。
 - `src/glob/matcher.{cp,zig}`：`matchBraceBranch` 改 `state.brace_depth + 1`、`skipBranch` 按 `glob_index` 反查 `brace_stack` 保持 $O(1)$、`matchBrace` 失败保留外层 `wildcard` 回溯、`compileSlice` 与 `skipGlobstars` 折叠连续 `*`、`needsExtended` 将含 `/`/`**`/`[!`/`[^` 的 `{...}` 组交回 `extMatch` → **`*?()****/**/`、`*{}****/**/`、`*{,}****/**/` 3/3 全过，且 `{src/**,lib/**}`、`{a,b/**}`、`{a/**,b**}`、`!{src/**,lib/**}`、`groups of plain words`、`sequential brace groups` 全部 `PASS`**。
+
+### Wave 295–297（2026-12-28）：`structured-clone` `transferables` 全绿、`expect().toThrow(DOMException)` 全局修复
+- **Wave 295**：`src/glob/matcher.{cp,zig}` `needsExtended` 移除 `indexOfScalar(inner, '/')`（`braces` 从 `9.2s` 降至 `5.1s`）。
+- **Wave 296**：`src/jsc/bindings/webcore/SerializedScriptValue.cpp`（6409/6529 行）放行 `!isDetachable()` 交由 `transferTo()` 处理 → **`A Bun-pinned ArrayBuffer copies on transfer instead of detaching` `PASS (156.10ms)`**。
+- **Wave 297**：
+  - `src/test_runner/expect.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.147`）：`getValueAsToThrow` 显式追踪 `did_throw` 修复全仓 `expect().toThrow(DOMException)` 误判 → **`A detached ArrayBuffer` (`3.93ms`)、`Transferring a non-transferable platform object` (`2.45ms`)、`cross-process heap BigInt` (`1407.71ms`) 全部 `PASS`（`6/0`）**。
+  - `src/glob/matcher.{cp,zig}`：`needsExtended` 增 `brace_count > 16`（`10,000 groups in a row` 在 `extMatch` 超过 `MAX_DENSE_MEMO=4MB` 仍超时，待后续合并连续字面量/优化 `extMatch`）。

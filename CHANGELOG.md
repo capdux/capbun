@@ -4684,3 +4684,8 @@
 ### Wave 293–294
 - `src/runtime/webcore/Body.{cp,zig}`: `getBlobWithThisValue` 允许 header 覆盖 `!content_type_was_set`（`body.test.ts` `Content-Type` **`18/21 → 38/1`**）。
 - `src/glob/matcher.{cp,zig}`: `brace_depth + 1` + $O(1)$ `skipBranch` + 外层 `wildcard` 回溯 + `****/**/` 折叠 + 复杂 `{...}` 转交 `extMatch`。
+
+### Wave 295–297
+- `src/jsc/bindings/webcore/SerializedScriptValue.cpp`: 放行 `!isDetachable()` 交由 `transferTo()`（`A Bun-pinned ArrayBuffer` `PASS`）。
+- `src/test_runner/expect.{cp,zig}`: `getValueAsToThrow` 追踪 `did_throw`（修复全仓 `toThrow(DOMException)`）。
+- `src/glob/matcher.{cp,zig}`: 收窄 `needsExtended` 并增 `brace_count > 16`。

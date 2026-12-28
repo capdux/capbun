@@ -3457,3 +3457,7 @@
 ### Wave 293–294 技术要点
 - **`body.test.ts` `blob()` after `.body`**：`Bun.file(path, { type })` 仅设 `blob.content_type` 而不改 `store.data.file.mime_type`，访问 `.body` 后由 `initWithStore` 重建的 `Blob` 带有非空默认 MIME 但 `content_type_was_set == false`；改为 `blob.content_type.len == 0 || !blob.content_type_was_set` 后 20/20 功能用例全绿。
 - **`glob/matcher.cp` `****/**/` 与 `matchBrace`**：`matchBrace` 返回时若吞掉外层 `*` 的 `wildcard` 会导致 `*{}****/**/` 无法回溯；按 `glob_index` 反查 `brace_stack` 同时保住 $O(1)$ 跳转与顺序花括号 `brace_depth`。后续需避免 `needsExtended` 把纯 `braces` 夹具（含 `/`）推回无缓存 `extMatch`（否则 `braces` 由 `4.1s` 退化至 `9.2s`）。
+
+### Wave 295–297 技术要点
+- **`toThrow(DOMException)` 全局失效**：`JSC__JSValue__toError_` 不识别 `JSDOMException`（非 `ErrorInstance`），导致 `Expect.getValueAsToThrow` 误判同步 `throw` 为未抛出；新增 `did_throw` 标志后全仓恢复正常。
+- **Bun-pinned `ArrayBuffer` transfer**：`ArrayBuffer.h` 中 `pin()` 与 `pinAndLock()` 共用 `m_pinCount`，`SerializedScriptValue.cpp` 提前用 `!isDetachable()` 拒绝了所有 `m_pinCount != 0` 的 buffer；移除提前拦截后交由 `transferTo()` 正确走 `copyTo()` 回退。

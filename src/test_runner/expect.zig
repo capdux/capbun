@@ -950,7 +950,12 @@ pub fn getValueAsToThrow(self: *Expect, globalThis: *JSGlobalObject, value: JSVa
             const prev_unhandled_pending_rejection_to_capture = vm.unhandled_pending_rejection_to_capture;
             vm.unhandled_pending_rejection_to_capture = (&return_value);
             vm.onUnhandledRejection = (&VirtualMachine.onQuietUnhandledRejectionHandlerCaptureValue);
-            return_value_from_function = (blk_catch_4: { break :blk_catch_4 ((value.call(globalThis, .js_undefined, &.{})) catch |e| { _ = &e; break :blk_catch_4 globalThis.takeException(e); }); });
+            var did_throw = false;
+            _ = &did_throw;
+            return_value_from_function = (blk_catch_4: { break :blk_catch_4 ((value.call(globalThis, .js_undefined, &.{})) catch |e| { _ = &e; break :blk_catch_4 brk: {
+            did_throw = true;
+            break :brk globalThis.takeException(e);
+}; }); });
             vm.unhandled_pending_rejection_to_capture = prev_unhandled_pending_rejection_to_capture;
             _ = vm.global.handleRejectedPromises();
             if ((return_value == .zero)) {
@@ -983,6 +988,9 @@ _ = unreachable;
                 }
             }
             _ = scope.apply(vm);
+            if (did_throw) {
+                return .{ ((return_value.toError()) orelse (return_value)), return_value_from_function };
+            }
             return .{ ((return_value.toError()) orelse (return_value_from_function.toError())), return_value_from_function };
     }
 

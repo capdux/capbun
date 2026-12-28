@@ -1113,6 +1113,8 @@ pub fn needsExtended(glob: []const u8, start: u32) bool {
         _ = &i;
         var brace_depth: u32 = 0;
         _ = &brace_depth;
+        var brace_count: u32 = 0;
+        _ = &brace_count;
         while ((i < glob.len)) {
             const c = glob[@as(usize, @intCast(i))];
             if ((c == 92)) {
@@ -1121,16 +1123,14 @@ pub fn needsExtended(glob: []const u8, start: u32) bool {
             }
             if ((c == 123)) {
                 brace_depth = (brace_depth + 1);
-                if ((brace_depth > 8)) {
+                brace_count = (brace_count + 1);
+                if (((brace_depth > 8) or (brace_count > 16))) {
                     return true;
                 }
                 if (findGroupClose(glob, i, 123, 125)) |close| {
                     _ = &close;
                     const inner = glob[(i + 1)..close];
                     if ((parseBraceSeq(inner) != null)) {
-                        return true;
-                    }
-                    if ((std.mem.indexOfScalar(u8, inner, 47) != null)) {
                         return true;
                     }
                     if ((std.mem.indexOf(u8, inner, "**") != null)) {

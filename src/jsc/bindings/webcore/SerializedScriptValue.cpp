@@ -6406,7 +6406,7 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
                 throwVMTypeError(&lexicalGlobalObject, scope, errorMessageForTransfer(arrayBuffer));
                 RELEASE_AND_RETURN(scope, Exception { ExistingExceptionError });
             }
-            if (arrayBuffer->isDetached() || arrayBuffer->isShared() || !arrayBuffer->isDetachable())
+            if (arrayBuffer->isDetached() || arrayBuffer->isShared())
                 return Exception { DataCloneError };
             arrayBuffers.append(WTF::move(arrayBuffer));
             continue;
@@ -6526,7 +6526,7 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
     }
 
     for (auto& ab : arrayBuffers) {
-        if (ab->isDetached() || ab->isShared() || !ab->isDetachable())
+        if (ab->isDetached() || ab->isShared())
             RELEASE_AND_RETURN(scope, (Exception { DataCloneError }));
     }
 

@@ -406,6 +406,7 @@ fn skipBranch(state: *State, brace_stack: *BraceStack) {
 fn needsExtended(glob: []const u8, start: u32): bool {
     let i = start;
     let brace_depth: u32 = 0;
+    let brace_count: u32 = 0;
     while (i < glob.len) {
         const c = glob[i];
         if (c == 0x5C) {
@@ -414,11 +415,11 @@ fn needsExtended(glob: []const u8, start: u32): bool {
         }
         if (c == '{') {
             brace_depth += 1;
-            if (brace_depth > 8) return true;
+            brace_count += 1;
+            if (brace_depth > 8 || brace_count > 16) return true;
             if (close := findGroupClose(glob, i, '{', '}')) {
                 const inner = glob[i + 1 .. close];
                 if (parseBraceSeq(inner) != null) return true;
-                if (std.mem.indexOfScalar(u8, inner, '/') != null) return true;
                 if (std.mem.indexOf(u8, inner, "**") != null) return true;
                 if (std.mem.indexOf(u8, inner, "[!") != null) return true;
                 if (std.mem.indexOf(u8, inner, "[^") != null) return true;

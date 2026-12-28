@@ -848,7 +848,11 @@ pub struct Expect {
         const prev_unhandled_pending_rejection_to_capture = vm.unhandled_pending_rejection_to_capture;
         vm.unhandled_pending_rejection_to_capture = &return_value;
         vm.onUnhandledRejection = &VirtualMachine.onQuietUnhandledRejectionHandlerCaptureValue;
-        return_value_from_function = value.call(globalThis, .js_undefined, []) catch e => globalThis.takeException(e);
+        let did_throw = false;
+        return_value_from_function = value.call(globalThis, .js_undefined, []) catch e => brk: {
+            did_throw = true;
+            break :brk globalThis.takeException(e);
+        };
         vm.unhandled_pending_rejection_to_capture = prev_unhandled_pending_rejection_to_capture;
 
         vm.global.handleRejectedPromises();
@@ -883,6 +887,9 @@ pub struct Expect {
 
         scope.apply(vm);
 
+        if (did_throw) {
+            return [return_value.toError() ?? return_value, return_value_from_function];
+        }
         return [return_value.toError() ?? return_value_from_function.toError(), return_value_from_function];
     }
     fn fnToErrStringOrUndefined(*_, globalThis: *JSGlobalObject, value: JSValue): !JSValue? {
