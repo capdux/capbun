@@ -3501,3 +3501,4 @@
 - **Wave 354**: `perf_hooks.ts` 移除假 `PerformanceResourceTiming` 桩，在原生 `performance` 上按需定义 `nodeTiming`/`eventLoopUtilization`/`timerify` 并直接导出原生 `performance`。
 - **Wave 355–357**: `ConsoleObject.cp` `.toJSON` 分支恢复 `catch`+`clearException()` 对齐 `_.zig`；`perf_hooks.ts` 用 `Object.setPrototypeOf` 替代 `$toClass(PerformanceNodeTiming, ...)` 以保留类体内的 `toJSON()` 方法。
 - **Wave 359+360**: `resolver.cp` `dirInfoForResolution` 在 `needs_iter == false` 时复用 `cached_entry.entries.fd` 或按需打开 `open_dir`；`process.cp` `killAndReap` 改用 `std.posix.errno(wait_rc) == .INTR` 正确处理 `std.c.waitpid` 的 `EINTR` 重试。
+- **Wave 361**: `multi_run.cp`/`filter_run.cp` 在 POSIX `start(fd, true)` 前暂置 `close_handle = false` 并在 `is_done` 时保存 `unwatched_fd` 于 `processExit` drain；`filter_run.cp` 启动循环期间置 `starting = true` 延迟 `redraw()` 并补齐 `proc.killAndReap()`。

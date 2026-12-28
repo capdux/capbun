@@ -119,6 +119,7 @@ pub const PipeReader = struct {
     reader: bun.io.BufferedReader = bun.io.BufferedReader.init(This),
     handle: *ProcessHandle = undefined,
     is_stderr: bool,
+    unwatched_fd: bun.FD = bun.invalid_fd,
     line_buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
 
 pub fn onReadChunk(self: *PipeReader, chunk: []const u8, hasMore: bun.io.ReadState) bool {
@@ -211,12 +212,24 @@ pub fn start(self: *ProcessHandle) !void {
                 if (spawned.stdout) |stdout_fd| {
                     _ = &stdout_fd;
                     _ = bun.sys.setNonblocking(stdout_fd);
+                    self.stdout_reader.reader.flags.close_handle = false;
                     _ = try self.stdout_reader.reader.start(stdout_fd, true).unwrap();
+                    if (self.stdout_reader.reader.flags.is_done) {
+                        self.stdout_reader.unwatched_fd = stdout_fd;
+                    } else {
+                        self.stdout_reader.reader.flags.close_handle = true;
+                    }
                 }
                 if (spawned.stderr) |stderr_fd| {
                     _ = &stderr_fd;
                     _ = bun.sys.setNonblocking(stderr_fd);
+                    self.stderr_reader.reader.flags.close_handle = false;
                     _ = try self.stderr_reader.reader.start(stderr_fd, true).unwrap();
+                    if (self.stderr_reader.reader.flags.is_done) {
+                        self.stderr_reader.unwatched_fd = stderr_fd;
+                    } else {
+                        self.stderr_reader.reader.flags.close_handle = true;
+                    }
                 }
             } else {
                 _ = try self.stdout_reader.reader.startWithCurrentPipe().unwrap();
@@ -327,8 +340,43 @@ pub fn flushPipeBuffer(self: *State, handle: *ProcessHandle, pipe: *PipeReader) 
             }
     }
 
+pub fn drainUnwatched(self: *State, pipe: *PipeReader) void {
+            if (comptime Environment.isPosix) {
+                const fd = pipe.unwatched_fd;
+                if ((fd == bun.invalid_fd)) {
+                    return;
+                }
+                pipe.unwatched_fd = bun.invalid_fd;
+                defer {
+                _ = fd.close();
+                }
+                var buf: [4096]u8 = undefined;
+                _ = &buf;
+                while (true) {
+                    switch (bun.sys.read(fd, (&buf))) {
+.result => |n| {
+if ((n == 0)) {
+                        break;
+                    }
+                    if (self.readChunk(pipe, buf[0..n])) |_| {} else |__ce_5| { _ = &__ce_5;  }
+},
+.err => |e| {
+if ((e.getErrno() == .AGAIN)) {
+                        continue;
+                    }
+                    break;
+},
+}
+                }
+            }
+    }
+
 pub fn processExit(self: *State, handle: *ProcessHandle) !void {
             self.remaining_scripts = (self.remaining_scripts - 1);
+            if (comptime Environment.isPosix) {
+                _ = self.drainUnwatched((&handle.stdout_reader));
+                _ = self.drainUnwatched((&handle.stderr_reader));
+            }
             _ = try self.flushPipeBuffer(handle, (&handle.stdout_reader));
             _ = try self.flushPipeBuffer(handle, (&handle.stderr_reader));
             const writer = Output.errorWriter();
@@ -386,7 +434,7 @@ pub fn startDependents(self: *State, dependents: []*ProcessHandle) void {
                 _ = &dependent;
                 dependent.remaining_dependencies = (dependent.remaining_dependencies - 1);
                 if ((dependent.remaining_dependencies == 0)) {
-                    if (dependent.start()) |_| {} else |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
+                    if (dependent.start()) |_| {} else |__ce_6| { _ = &__ce_6; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
                     _ = Global.exit(1); }
                 }
             }
@@ -574,7 +622,7 @@ pub fn quotePatterns(allocator: std.mem.Allocator, patterns: []const []const u8)
 }
 
 pub fn errorScriptNotFound(allocator: std.mem.Allocator, workspaces: bool, filters: []const []const u8, package_names: []const []const u8, script_names: []const []const u8) noreturn {
-        const scripts = (blk_catch_6: { break :blk_catch_6 ((quotePatterns(allocator, script_names)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 @as([]u8, bun.outOfMemory()); }); });
+        const scripts = (blk_catch_7: { break :blk_catch_7 ((quotePatterns(allocator, script_names)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 @as([]u8, bun.outOfMemory()); }); });
         const n = package_names.len;
         if ((n == 1)) {
             _ = Output.errGeneric("Script {s} not found in package \"{s}\"", .{ scripts, package_names[0] });
@@ -582,7 +630,7 @@ pub fn errorScriptNotFound(allocator: std.mem.Allocator, workspaces: bool, filte
             if (workspaces) {
                 _ = Output.errGeneric("Script {s} not found in {d} workspace packages", .{ scripts, n });
             } else {
-                const quoted_filters = (blk_catch_7: { break :blk_catch_7 ((quotePatterns(allocator, filters)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 @as([]u8, bun.outOfMemory()); }); });
+                const quoted_filters = (blk_catch_8: { break :blk_catch_8 ((quotePatterns(allocator, filters)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 @as([]u8, bun.outOfMemory()); }); });
                 _ = Output.errGeneric("Script {s} not found in {d} packages matching {s}", .{ scripts, n, quoted_filters });
             }
         }
@@ -647,7 +695,7 @@ pub fn addScriptConfigs(configs: *std.array_list.Managed(ScriptConfig), group_in
         } else {
             const is_file = ((raw_name.len > 0) and ((((raw_name[0] == 46) or (raw_name[0] == 47)) or (Environment.isWindows and (raw_name[0] == 92))) or hasRunnableExtension(raw_name)));
             const command_z = (if (is_file) brk: {
-            const bun_path = (blk_catch_8: { break :blk_catch_8 ((bun.selfExePath()) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 "bun"; }); });
+            const bun_path = (blk_catch_9: { break :blk_catch_9 ((bun.selfExePath()) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 "bun"; }); });
             const cmd_str = try std.fmt.allocPrint(allocator, ("\"{s}\" {s}" ++ "\x00"), .{ bun_path, raw_name });
             break :brk cmd_str[0..(cmd_str.len - 1) :0];
 } else try allocator.dupeZ(u8, raw_name));
@@ -836,8 +884,8 @@ pub fn run(ctx: Command.Context) !noreturn {
             }
         } else {
             const PATH = try RunCommand.configurePathForRunWithPackageJsonDir(ctx, "", (&this_transpiler), null, cwd, ctx.debug.run_in_bun);
-            var maybe_root_dir_info = (blk_catch_10: { break :blk_catch_10 ((this_transpiler.resolver.readDirInfo(cwd)) catch |__ce_10| { _ = &__ce_10; _ = Output.prettyErrorln("<r><red>error<r>: Failed to read directory", .{});
-            break :blk_catch_10 Global.exit(1); }); });
+            var maybe_root_dir_info = (blk_catch_11: { break :blk_catch_11 ((this_transpiler.resolver.readDirInfo(cwd)) catch |__ce_11| { _ = &__ce_11; _ = Output.prettyErrorln("<r><red>error<r>: Failed to read directory", .{});
+            break :blk_catch_11 Global.exit(1); }); });
             _ = &maybe_root_dir_info;
             if ((maybe_root_dir_info == null)) {
                 _ = Output.prettyErrorln("<r><red>error<r>: Failed to read directory", .{});
@@ -938,7 +986,7 @@ pub fn run(ctx: Command.Context) !noreturn {
         for (cp_mut_slice(&state.handles)) |*handle| {
             _ = &handle;
             if (((handle.*).remaining_dependencies == 0)) {
-                if ((handle.*).start()) |_| {} else |__ce_11| { _ = &__ce_11; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
+                if ((handle.*).start()) |_| {} else |__ce_12| { _ = &__ce_12; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
                 _ = Global.exit(1); }
             }
         }

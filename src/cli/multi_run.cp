@@ -26,6 +26,7 @@ pub struct PipeReader {
     reader: bun.io.BufferedReader = bun.io.BufferedReader.init(This),
     handle: *ProcessHandle = undefined, // set in ProcessHandle.start()
     is_stderr: bool,
+    unwatched_fd: bun.FD = bun.invalid_fd,
     line_buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
 
     fn onReadChunk(*_, chunk: []const u8, hasMore: bun.io.ReadState): bool {
@@ -117,11 +118,23 @@ pub struct ProcessHandle {
         if (Environment.isPosix) {
             if (stdout_fd := spawned.stdout) {
                 * = bun.sys.setNonblocking(stdout_fd);
+                _.stdout_reader.reader.flags.close_handle = false;
                 _.stdout_reader.reader.start(stdout_fd, true).unwrap()?;
+                if (_.stdout_reader.reader.flags.is_done) {
+                    _.stdout_reader.unwatched_fd = stdout_fd;
+                } else {
+                    _.stdout_reader.reader.flags.close_handle = true;
+                }
             }
             if (stderr_fd := spawned.stderr) {
                 * = bun.sys.setNonblocking(stderr_fd);
+                _.stderr_reader.reader.flags.close_handle = false;
                 _.stderr_reader.reader.start(stderr_fd, true).unwrap()?;
+                if (_.stderr_reader.reader.flags.is_done) {
+                    _.stderr_reader.unwatched_fd = stderr_fd;
+                } else {
+                    _.stderr_reader.reader.flags.close_handle = true;
+                }
             }
         } else {
             _.stdout_reader.reader.startWithCurrentPipe().unwrap()?;
@@ -249,9 +262,36 @@ pub struct State {
         }
     }
 
+    fn drainUnwatched(*_, pipe: *PipeReader) {
+        if (comptime Environment.isPosix) {
+            const fd = pipe.unwatched_fd;
+            if (fd == bun.invalid_fd) return;
+            pipe.unwatched_fd = bun.invalid_fd;
+            defer fd.close();
+            let buf: [4096]u8 = undefined;
+            while (true) {
+                switch (bun.sys.read(fd, &buf)) {
+                    .result n => {
+                        if (n == 0) break;
+                        _.readChunk(pipe, buf[0..n]) catch {};
+                    },
+                    .err e => {
+                        if (e.getErrno() == .AGAIN) continue;
+                        break;
+                    },
+                }
+            }
+        }
+    }
+
     fn processExit(*_, handle: *ProcessHandle)! {
         _.remaining_scripts -= 1;
 
+        // Drain any unwatched POSIX pipe fds (e.g. epoll_ctl ENOSPC on start)
+        if (comptime Environment.isPosix) {
+            _.drainUnwatched(&handle.stdout_reader);
+            _.drainUnwatched(&handle.stderr_reader);
+        }
         // Flush remaining buffers (stdout first, then stderr)
         _.flushPipeBuffer(handle, &handle.stdout_reader)?;
         _.flushPipeBuffer(handle, &handle.stderr_reader)?;

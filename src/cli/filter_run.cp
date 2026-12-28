@@ -69,6 +69,8 @@ pub struct ProcessHandle {
 
     stdout: bun.io.BufferedReader = bun.io.BufferedReader.init(ProcessHandle),
     stderr: bun.io.BufferedReader = bun.io.BufferedReader.init(ProcessHandle),
+    unwatched_stdout: bun.FD = bun.invalid_fd,
+    unwatched_stderr: bun.FD = bun.invalid_fd,
     buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
 
     process: ProcessState? = null,
@@ -116,11 +118,23 @@ pub struct ProcessHandle {
         if (Environment.isPosix) {
             if (stdout := spawned.stdout) {
                 * = bun.sys.setNonblocking(stdout);
+                handle.stdout.flags.close_handle = false;
                 handle.stdout.start(stdout, true).unwrap()?;
+                if (handle.stdout.flags.is_done) {
+                    handle.unwatched_stdout = stdout;
+                } else {
+                    handle.stdout.flags.close_handle = true;
+                }
             }
             if (stderr := spawned.stderr) {
                 * = bun.sys.setNonblocking(stderr);
+                handle.stderr.flags.close_handle = false;
                 handle.stderr.start(stderr, true).unwrap()?;
+                if (handle.stderr.flags.is_done) {
+                    handle.unwatched_stderr = stderr;
+                } else {
+                    handle.stderr.flags.close_handle = true;
+                }
             }
         } else {
             handle.stdout.startWithCurrentPipe().unwrap()?;
@@ -133,8 +147,10 @@ pub struct ProcessHandle {
         switch (proc.watchOrReap()) {
             .result => {},
             .err e => {
-                if (!proc.hasExited())
+                if (!proc.hasExited()) {
+                    proc.killAndReap();
                     proc.onExit(.{ .err = e }, &std.mem.zeroes(bun.spawn.Rusage));
+                }
             },
         }
     }
@@ -184,6 +200,8 @@ pub struct State {
     pretty_output: bool,
     shell_bin: [:0]const u8,
     aborted: bool = false,
+    starting: bool = false,
+    needs_redraw: bool = false,
     env: *bun.DotEnv.Loader,
 
     fn isDone(*_): bool {
@@ -220,8 +238,34 @@ pub struct State {
         }
     }
 
+    fn drainUnwatchedFd(*_, handle: *ProcessHandle, fd_ptr: *bun.FD) {
+        if (comptime Environment.isPosix) {
+            const fd = fd_ptr.*;
+            if (fd == bun.invalid_fd) return;
+            fd_ptr.* = bun.invalid_fd;
+            defer fd.close();
+            let buf: [4096]u8 = undefined;
+            while (true) {
+                switch (bun.sys.read(fd, &buf)) {
+                    .result n => {
+                        if (n == 0) break;
+                        _.readChunk(handle, buf[0..n]) catch {};
+                    },
+                    .err e => {
+                        if (e.getErrno() == .AGAIN) continue;
+                        break;
+                    },
+                }
+            }
+        }
+    }
+
     fn processExit(*_, handle: *ProcessHandle)! {
         _.remaining_scripts -= 1;
+        if (comptime Environment.isPosix) {
+            _.drainUnwatchedFd(handle, &handle.unwatched_stdout);
+            _.drainUnwatchedFd(handle, &handle.unwatched_stderr);
+        }
         const failed = switch (handle.process.?.status) { .exited e => e.code != 0, .signaled => true, .err => true, .running => false };
         if (!_.pretty_output) {
             _.draw_buf.clearRetainingCapacity();
@@ -267,7 +311,13 @@ pub struct State {
                 }
             }
         }
-        if (_.pretty_output && !_.aborted) _.redraw(false) catch {};
+        if (_.pretty_output && !_.aborted) {
+            if (_.starting) {
+                _.needs_redraw = true;
+            } else {
+                _.redraw(false) catch {};
+            }
+        }
     }
 
     fn redraw(*_, is_abort: bool)! {
@@ -762,6 +812,7 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
         }
     }
 
+    state.starting = true;
     for (*handle of state.handles) {
         if (handle.remaining_dependencies == 0) {
             handle.start() catch {
@@ -769,6 +820,10 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
                 Global.exit(1);
             };
         }
+    }
+    state.starting = false;
+    if (state.needs_redraw && state.pretty_output && !state.aborted) {
+        state.redraw(false) catch {};
     }
 
     AbortHandler.install();

@@ -141,6 +141,8 @@ pub const ProcessHandle = struct {
     state: *State,
     stdout: bun.io.BufferedReader = bun.io.BufferedReader.init(ProcessHandle),
     stderr: bun.io.BufferedReader = bun.io.BufferedReader.init(ProcessHandle),
+    unwatched_stdout: bun.FD = bun.invalid_fd,
+    unwatched_stderr: bun.FD = bun.invalid_fd,
     buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
     process: ?ProcessState = null,
     options: bun.spawn.SpawnOptions,
@@ -194,12 +196,24 @@ pub fn start(self: *ProcessHandle) !void {
                 if (spawned.stdout) |stdout| {
                     _ = &stdout;
                     _ = bun.sys.setNonblocking(stdout);
+                    handle.stdout.flags.close_handle = false;
                     _ = try handle.stdout.start(stdout, true).unwrap();
+                    if (handle.stdout.flags.is_done) {
+                        handle.unwatched_stdout = stdout;
+                    } else {
+                        handle.stdout.flags.close_handle = true;
+                    }
                 }
                 if (spawned.stderr) |stderr| {
                     _ = &stderr;
                     _ = bun.sys.setNonblocking(stderr);
+                    handle.stderr.flags.close_handle = false;
                     _ = try handle.stderr.start(stderr, true).unwrap();
+                    if (handle.stderr.flags.is_done) {
+                        handle.unwatched_stderr = stderr;
+                    } else {
+                        handle.stderr.flags.close_handle = true;
+                    }
                 }
             } else {
                 _ = try handle.stdout.startWithCurrentPipe().unwrap();
@@ -213,6 +227,7 @@ pub fn start(self: *ProcessHandle) !void {
 },
 .err => |e| {
 if ((!proc.hasExited())) {
+                _ = proc.killAndReap();
                 _ = proc.onExit(.{ .err = e }, (&std.mem.zeroes(bun.spawn.Rusage)));
             }
 },
@@ -263,6 +278,8 @@ pub const State = struct {
     pretty_output: bool,
     shell_bin: [:0]const u8,
     aborted: bool = false,
+    starting: bool = false,
+    needs_redraw: bool = false,
     env: *bun.DotEnv.Loader,
 
 pub fn isDone(self: *State) bool {
@@ -301,8 +318,43 @@ pub fn readChunk(self: *State, handle: *ProcessHandle, chunk: []const u8) !void 
             }
     }
 
+pub fn drainUnwatchedFd(self: *State, handle: *ProcessHandle, fd_ptr: *bun.FD) void {
+            if (comptime Environment.isPosix) {
+                const fd = fd_ptr.*;
+                if ((fd == bun.invalid_fd)) {
+                    return;
+                }
+                fd_ptr.* = bun.invalid_fd;
+                defer {
+                _ = fd.close();
+                }
+                var buf: [4096]u8 = undefined;
+                _ = &buf;
+                while (true) {
+                    switch (bun.sys.read(fd, (&buf))) {
+.result => |n| {
+if ((n == 0)) {
+                        break;
+                    }
+                    if (self.readChunk(handle, buf[0..n])) |_| {} else |__ce_5| { _ = &__ce_5;  }
+},
+.err => |e| {
+if ((e.getErrno() == .AGAIN)) {
+                        continue;
+                    }
+                    break;
+},
+}
+                }
+            }
+    }
+
 pub fn processExit(self: *State, handle: *ProcessHandle) !void {
             self.remaining_scripts = (self.remaining_scripts - 1);
+            if (comptime Environment.isPosix) {
+                _ = self.drainUnwatchedFd(handle, (&handle.unwatched_stdout));
+                _ = self.drainUnwatchedFd(handle, (&handle.unwatched_stderr));
+            }
             const failed = (switch (handle.process.?.status) {
 .exited => |e| (e.code != 0),
 .signaled => true,
@@ -349,7 +401,7 @@ else => {
                             _ = &dep;
                             dep.remaining_dependencies = (dep.remaining_dependencies - 1);
                             if ((((!dep.skipped) and (dep.process == null)) and (dep.remaining_dependencies == 0))) {
-                                if (dep.start()) |_| {} else |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
+                                if (dep.start()) |_| {} else |__ce_6| { _ = &__ce_6; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
                                 _ = Global.exit(1); }
                             }
                         }
@@ -362,13 +414,17 @@ else => {
                     _ = &dependent;
                     dependent.remaining_dependencies = (dependent.remaining_dependencies - 1);
                     if ((((!dependent.skipped) and (dependent.process == null)) and (dependent.remaining_dependencies == 0))) {
-                        if (dependent.start()) |_| {} else |__ce_6| { _ = &__ce_6; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
+                        if (dependent.start()) |_| {} else |__ce_7| { _ = &__ce_7; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
                         _ = Global.exit(1); }
                     }
                 }
             }
             if ((self.pretty_output and (!self.aborted))) {
-                if (self.redraw(false)) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                if (self.starting) {
+                    self.needs_redraw = true;
+                } else {
+                    if (self.redraw(false)) |_| {} else |__ce_8| { _ = &__ce_8;  }
+                }
             }
     }
 
@@ -501,7 +557,7 @@ _ = try self.draw_buf.appendSlice(fmt("<red>Error<r>\n"));
     }
 
 pub fn flushDrawBuf(self: *State) void {
-            if (std.fs.File.stdout().writeAll(self.draw_buf.items)) |_| {} else |__ce_8| { _ = &__ce_8;  }
+            if (std.fs.File.stdout().writeAll(self.draw_buf.items)) |_| {} else |__ce_9| { _ = &__ce_9;  }
     }
 
 pub fn abort(self: *State) void {
@@ -517,7 +573,7 @@ pub fn abort(self: *State) void {
 
 pub fn finalize(self: *State) u8 {
             if (self.aborted) {
-                if (self.redraw(true)) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                if (self.redraw(true)) |_| {} else |__ce_10| { _ = &__ce_10;  }
             }
             for (cp_iter_slice(self.handles)) |handle| {
                 _ = &handle;
@@ -828,7 +884,7 @@ pub fn runScriptsWithFilter(ctx: Command.Context) !noreturn {
         const event_loop = bun.jsc.MiniEventLoop.initGlobal(this_transpiler.env, null);
         _ = bun.ParentDeathWatchdog.installOnEventLoop(bun.jsc.EventLoopHandle.init(event_loop));
         const path_env = ((this_transpiler.env.get("PATH")) orelse (@as([]const u8, "")));
-        const shell_bin_opt = (if (Environment.isPosix) RunCommand.findShell(path_env, fsinstance.top_level_dir) else (blk_catch_10: { break :blk_catch_10 ((bun.selfExePath()) catch |__ce_10| { _ = &__ce_10; return error.MissingShell; }); }));
+        const shell_bin_opt = (if (Environment.isPosix) RunCommand.findShell(path_env, fsinstance.top_level_dir) else (blk_catch_11: { break :blk_catch_11 ((bun.selfExePath()) catch |__ce_11| { _ = &__ce_11; return error.MissingShell; }); }));
         if ((shell_bin_opt == null)) {
             return error.MissingShell;
         }
@@ -901,12 +957,17 @@ pub fn runScriptsWithFilter(ctx: Command.Context) !noreturn {
                 }
             }
         }
+        state.starting = true;
         for (cp_mut_slice(&state.handles)) |*handle| {
             _ = &handle;
             if (((handle.*).remaining_dependencies == 0)) {
-                if ((handle.*).start()) |_| {} else |__ce_11| { _ = &__ce_11; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
+                if ((handle.*).start()) |_| {} else |__ce_12| { _ = &__ce_12; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
                 _ = Global.exit(1); }
             }
+        }
+        state.starting = false;
+        if (((state.needs_redraw and state.pretty_output) and (!state.aborted))) {
+            if (state.redraw(false)) |_| {} else |__ce_13| { _ = &__ce_13;  }
         }
         _ = AbortHandler.install();
         while ((!state.isDone())) {

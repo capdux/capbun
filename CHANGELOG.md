@@ -4734,3 +4734,4 @@
 - **Wave 354 (`perf_hooks` native exports)**: `src/js/node/perf_hooks.ts`, `test/stats.db` (`globals.test.js` `every module loads` `PASS`, `perf_hooks.test.ts` `19/7`).
 - **Wave 355–357 (`globals.test.js` `24/0 FULL PASS`)**: `src/jsc/ConsoleObject.{cp,zig}`, `src/js/node/perf_hooks.ts`, `test/stats.db` (`PASS 2,282 → 2,283`, `FAIL 116 → 115`).
 - **Wave 359+360 (`resolver` valid `open_dir` + `process.cp` `EINTR` errno)**: `src/resolver/resolver.{cp,zig}`, `src/runtime/api/bun/process.{cp,zig}`.
+- **Wave 361 (`spawn-pipe-start-error` `31/3`)**: `src/cli/{multi_run,filter_run}.{cp,zig}`, `test/stats.db` (`26/8` → `31/3`, `+5 PASS`).
