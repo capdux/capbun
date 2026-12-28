@@ -4475,3 +4475,7 @@
 ### Wave 219
 - `src/runtime/server/server.{cp,zig}`: `Server.upgrade()` 放行 `Sec-WebSocket-Version: 8`（与内置 `ws.js:1471` 对齐）。
 - `test/stats.db`: 更新 `ws-server-compat-handshake`（`122/57`）与 `require-esm-while-loading`（`20/1`）。
+
+### Wave 221
+- `src/test_runner/diff_format.{cp,zig}`: 修复 `_.expected` 可选解包后取址。
+- `test/stats.db`: `bun-file-fd-read.test.ts` → `FROZEN_UNIMPLEMENTED`；`CRASH` `10` → **9**。

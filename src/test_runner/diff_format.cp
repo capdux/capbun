@@ -31,6 +31,7 @@ pub struct DiffFormatter {
         if (_.received == null || _.expected == null) return;
 
         const received = _.received.?;
+        const expected = _.expected.?;
         let received_guard = DeinitGuard<std.Io.Writer.Allocating>{ val: std.Io.Writer.Allocating.init(allocator) };
         let expected_guard = DeinitGuard<std.Io.Writer.Allocating>{ val: std.Io.Writer.Allocating.init(allocator) };
 
@@ -55,7 +56,7 @@ pub struct DiffFormatter {
             JestPrettyFormat.format(
                 .Debug,
                 _.globalThis,
-                unsafe { @as([*]const JSValue, &_.expected) },
+                unsafe { @as([*]const JSValue, &expected) },
                 1,
                 &expected_guard.val.writer,
                 fmt_options,

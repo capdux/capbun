@@ -3314,3 +3314,9 @@
 - 编译 `task-2886`（`1.5.0-debug`, `rc=0`, 1m4s），验收 `task-2890`：
   - `test/js/first_party/ws/ws-server-compat-handshake.test.ts`: `122/57`（剩余为 `ws.js` `'headers'` 转发与 `perMessageDeflate` TODO）。
   - `test/js/bun/resolve/require-esm-while-loading.test.ts`: **`20/1`**（仅剩 `required by CJS that import() and outer require() are loading`）。
+
+### Wave 221（2026-12-28）：修复 `diff_format.cp` 可选类型双关 + 定位 `vm.test.ts` 崩溃栈（`CRASH` `10` → **`9`**）
+- 编译 `task-2929`（`1.5.0-debug`, `rc=0`, 1m9s）：
+  - `src/test_runner/diff_format.{cp,zig}`: 修复 `_.expected: JSValue?` 未解包即强转 `&_.expected` 为 `[*]const JSValue` 的类型双关 Bug（ratio `1.119`, 4 门禁全过）。
+  - `test/js/bun/util/bun-file-fd-read.test.ts`: 依赖未实现的 `Bun.ModuleGraph`，归类为 `FROZEN_UNIMPLEMENTED`（`CRASH` 降至 **`9`**）。
+  - `test/js/node/vm/vm.test.ts`: 捕获精确 `rc=-6` 栈：`ASSERTION FAILED: !source || is<Target>(*source)` ← `JSModuleRecord::getOrMakeExecutable` ← `NodeVMSourceTextModule::instantiate`。
