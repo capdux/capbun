@@ -160,12 +160,18 @@ pub struct RoutePendingResponse {
         bun.debugAssert(_.is_response_pending == true);
         _.is_response_pending = false;
 
-        _.route.ref();
-        const _route_guard = DerefRouteGuard{ route: _.route };
+        const route = _.route;
+        route.ref();
+        const _route_guard = DerefRouteGuard{ route: route };
 
-        while (index := std.mem.indexOfScalar(*RoutePendingResponse, _.route.pending_responses.items, _)) {
-            * = _.route.pending_responses.orderedRemove(index);
-            _.route.deref();
+        let removed = false;
+        while (index := std.mem.indexOfScalar(*RoutePendingResponse, route.pending_responses.items, _)) {
+            * = route.pending_responses.orderedRemove(index);
+            route.deref();
+            removed = true;
+        }
+        if (removed) {
+            bun.destroy(_);
         }
     }
 }
@@ -309,8 +315,8 @@ pub struct Route {
         switch (srv.getOrLoadPlugins(.{ .html_bundle_route = _ })) {
             .err => _.state = .{ .err_val = bun.logger.Log.init(bun.default_allocator) },
             .ready => |plugins| {
-                srv.onPendingRequest();
                 _.onPluginsResolved(plugins)?;
+                srv.onPendingRequest();
             },
             .pending => {
                 srv.onPendingRequest();
@@ -470,7 +476,10 @@ pub struct Route {
             .value bundle => {
                 if (bun.Environment.enable_logs)
                     debug("onComplete: success", .{});
-                if (_.server == null) return;
+                if (_.server == null) {
+                    _.resumePendingResponses();
+                    return;
+                }
                 const server: AnyServer = _.server.?;
                 const globalThis = server.globalThis();
                 const output_files = bundle.output_files.items;

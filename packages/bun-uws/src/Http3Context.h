@@ -80,8 +80,12 @@ struct Http3Context {
     void onHttp(std::string_view method, std::string_view pattern,
                 MoveOnlyFunction<void(Http3Response *, Http3Request *)> &&handler) {
         Http3ContextData *cd = getContextData();
-        std::vector<std::string_view> methods =
-            method == "*" ? std::vector<std::string_view>{"*"} : std::vector<std::string_view>{method};
+        std::span<const std::string_view> methods;
+        if (method == "*") {
+            methods = detail::supportedHttpMethods;
+        } else {
+            methods = {&method, 1};
+        }
         cd->router.add(methods, pattern, [handler = std::move(handler)](auto *router) mutable {
             auto &ud = router->getUserData();
             ud.httpRequest->setYield(false);

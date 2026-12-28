@@ -3508,14 +3508,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             // --- 3. Register compiled user routes (this.user_routes) & Track "/*" Coverage ---
             let star_methods_covered_by_user = bun.http.Method.Set.initEmpty();
-            let has_any_user_route_for_star_path = false; // True if "/*" path appears in user_routes at all
             let has_any_ws_route_for_star_path = false;
 
             for (*user_route of _.user_routes.items) {
                 const is_star_path = strings.eqlComptime(user_route.route.path, "/*");
-                if (is_star_path) {
-                    has_any_user_route_for_star_path = true;
-                }
 
                 if (should_add_chrome_devtools_json_route) {
                     if (strings.eqlComptime(user_route.route.path, chrome_devtools_route) || strings.hasPrefix(user_route.route.path, "/.well-known/")) {
@@ -3604,12 +3600,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             // --- 5. Register static routes & Track "/*" Coverage ---
             let needs_plugins = dev_server != null;
-            let has_static_route_for_star_path = false;
 
             if (_.config.static_routes.items.len > 0) {
                 for (*entry of _.config.static_routes.items) {
                     if (strings.eqlComptime(entry.path, "/*")) {
-                        has_static_route_for_star_path = true;
                         switch (entry.method) {
                             .any => {
                                 star_methods_covered_by_user = .initFull();
@@ -3700,24 +3694,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 // User/Static/Dev has already provided a "/*" handler for ALL methods.
                 // No further global "/*" HTTP fallback needed.
             } else {
-                if (has_any_user_route_for_star_path || has_static_route_for_star_path || has_dev_server_for_star_path) {
-                    // A "/*" route exists, but doesn't cover all methods.
-                    // Apply the global handler to the *remaining* methods for "/*".
-                    // So we flip the bits for the methods that are not covered by the user/static/dev routes
-                    star_methods_covered_by_user.toggleAll();
-                    let iter = star_methods_covered_by_user.iterator();
-                    while (method_to_cover := iter.next()) {
-                        switch (_.config.onNodeHTTPRequest) {
-                            .zero => switch (_.config.onRequest) {
-                                .zero => app.method(method_to_cover, "/*", _, on404),
-                                else => app.method(method_to_cover, "/*", _, onRequest),
-                            },
-                            else => app.method(method_to_cover, "/*", _, onNodeHTTPRequest),
-                        }
-                    }
-                }
-                // Also register any-method fallback so non-standard methods and
-                // yielding method-specific "/*" routes fall through instead of 501.
+                // Register any-method fallback so uncovered methods, non-standard methods,
+                // and yielding method-specific "/*" routes fall through instead of 501.
                 switch (_.config.onNodeHTTPRequest) {
                     .zero => switch (_.config.onRequest) {
                         .zero => app.any("/*", _, on404),
@@ -3727,29 +3705,15 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 }
             }
 
-            // H3 fallback — same two-way as H1 above, but driven by
-            // user/static "/*" coverage only (DevServer routes are not mirrored
-            // to H3). h3_app.any("/*") would overwrite a user .any "/*"
-            // mirrored at line 2714, so skip when coverage is already full;
-            // for method-specific "/*" routes fill the complement per method
-            // and also register any-method fallback.
+            // H3 fallback — driven by user/static "/*" coverage only (DevServer routes
+            // are not mirrored to H3). h3_app.any("/*") would overwrite a user .any "/*"
+            // mirrored at line 2714, so skip when coverage is already full; otherwise
+            // register any-method fallback.
             if (comptime has_h3) {
                 if (h3_app := _.h3_app) {
                     if (h3_star_covered.eql(bun.http.Method.Set.initFull())) {
                         // user/static "/*" already covers every method
                     } else {
-                        if (has_any_user_route_for_star_path || has_static_route_for_star_path) {
-                            let uncovered = h3_star_covered;
-                            uncovered.toggleAll();
-                            let iter = uncovered.iterator();
-                            while (m := iter.next()) {
-                                if (_.config.onRequest != .zero) {
-                                    h3_app.method(m, "/*", _, onH3Request);
-                                } else {
-                                    h3_app.method(m, "/*", _, onH3404);
-                                }
-                            }
-                        }
                         if (_.config.onRequest != .zero) {
                             h3_app.any("/*", _, onH3Request);
                         } else {

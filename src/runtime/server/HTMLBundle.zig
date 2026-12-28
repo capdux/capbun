@@ -239,14 +239,21 @@ pub fn deinit(self: *RoutePendingResponse) void {
 pub fn onAborted(self: *RoutePendingResponse, _: HTTPResponse) void {
             _ = bun.debugAssert((self.is_response_pending == true));
             self.is_response_pending = false;
-            _ = self.route.ref();
-            var _route_guard = DerefRouteGuard{ .route = self.route };
+            const route = self.route;
+            _ = route.ref();
+            var _route_guard = DerefRouteGuard{ .route = route };
             _ = &_route_guard;
             var ___route_guard_moved = false; _ = &___route_guard_moved;
             defer if (!___route_guard_moved) { ___route_guard_moved = true; const __T = @TypeOf(_route_guard); if (@typeInfo(__T) == .optional) { if (_route_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _route_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _route_guard; _drop_val.__cp_deinit(); } };
-            while (std.mem.indexOfScalar(*RoutePendingResponse, self.route.pending_responses.items, self)) |index| {
-                _ = self.route.pending_responses.orderedRemove(index);
-                _ = self.route.deref();
+            var removed = false;
+            _ = &removed;
+            while (std.mem.indexOfScalar(*RoutePendingResponse, route.pending_responses.items, self)) |index| {
+                _ = route.pending_responses.orderedRemove(index);
+                _ = route.deref();
+                removed = true;
+            }
+            if (removed) {
+                _ = bun.destroy(self);
             }
     }
 };
@@ -381,8 +388,8 @@ pub fn scheduleBundle(self: *Route, server: AnyServer) !void {
 self.state = .{ .err_val = bun.logger.Log.init(bun.default_allocator) };
 },
 .ready => |plugins| {
-_ = srv.onPendingRequest();
-            _ = try self.onPluginsResolved(plugins);
+_ = try self.onPluginsResolved(plugins);
+            _ = srv.onPendingRequest();
 },
 .pending => {
 _ = srv.onPendingRequest();
@@ -547,6 +554,7 @@ if (bun.Environment.enable_logs) {
                 _ = debug("onComplete: success", .{});
             }
             if ((self.server == null)) {
+                _ = self.resumePendingResponses();
                 return;
             }
             const server: AnyServer = self.server.?;

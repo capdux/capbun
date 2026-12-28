@@ -318,6 +318,7 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext): bun.OOM!void {
     const parts_list = ast_fields.items(.parts);
     const ast_flags_list = ast_fields.items(.flags);
     const css_asts = ast_fields.items(.css);
+    const export_star_import_records = ast_fields.items(.export_star_import_records);
     const flags = client.graph.@"meta".items(.flags);
     const imports_to_bind = client.graph.@"meta".items(.imports_to_bind);
     const resolved_exports = client.graph.@"meta".items(.resolved_exports);
@@ -349,7 +350,8 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext): bun.OOM!void {
             if (imp.data.import_ref.eql(exports_refs[target_id]) &&
                 exports_kind[target_id] == .esm &&
                 !ast_flags_list[target_id].uses_exports_ref &&
-                flags[target_id].wrap != .cjs)
+                flags[target_id].wrap != .cjs &&
+                export_star_import_records[target_id].len == 0)
             {
                 ns_targets.put(itb_keys[i], .{
                     target_id: target_id,

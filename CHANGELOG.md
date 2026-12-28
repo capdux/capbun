@@ -4416,3 +4416,8 @@
 - `src/bundler/linker_context/prepareCssAstsForChunk.{cp,zig}`: `.media` 克隆改用 worker 线程 `temp_allocator`，消除 `bundler_html.test.ts` `ThreadLock` CRASH（→ **FAIL 28/17, 0 CRASH**）。
 - `src/js/builtins/BundlerPlugin.ts`, `src/runtime/api/JSBundler.{cp,zig}`: `LOADERS_MAP` 加 `Object.hasOwn` / `typeof === "number"` 防护，并在 `JSBundlerPlugin__onLoadAsync` 加 `!loader_as_int.isNumber()` 校验，消除 `bundler_plugin.test.ts` `rc=-6` 断言 CRASH（→ **TIMEOUT, 0 CRASH**）。
 - `test/stats.db`: `CRASH` `13` → **11**。
+
+### Wave 202
+- `packages/bun-uws/src/{HttpRouter,HttpParser,HttpContext,Http3Context}.h`, `src/runtime/server/server.{cp,zig}`: 保留 root `"*"` 哨兵节点、初始化 `didYield=false` 并对 yield 返 404、H3 展开 `supportedHttpMethods` 并移除 `server.cp` 冗余 per-method `/*` 补齐循环（`bun-serve-routes` → **85/7**）。
+- `src/runtime/server/HTMLBundle.{cp,zig}`: 修复 `onAborted` 泄漏、`scheduleBundle` `pending_requests` 错误泄漏及 `onComplete` 空 server 排水。
+- `src/bundler/linker_context/inlineNamespacePropertyAccesses.{cp,zig}`: 跳过含 `export_star_import_records` 的动态目标。

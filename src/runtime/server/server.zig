@@ -4224,16 +4224,11 @@ pub fn setRoutes(self: *@This()) jsc.JSValue {
             }
             var star_methods_covered_by_user = bun.http.Method.Set.initEmpty();
             _ = &star_methods_covered_by_user;
-            var has_any_user_route_for_star_path = false;
-            _ = &has_any_user_route_for_star_path;
             var has_any_ws_route_for_star_path = false;
             _ = &has_any_ws_route_for_star_path;
             for (self.user_routes.items) |*user_route| {
                 _ = &user_route;
                 const is_star_path = strings.eqlComptime((user_route.*).route.path, "/*");
-                if (is_star_path) {
-                    has_any_user_route_for_star_path = true;
-                }
                 if (should_add_chrome_devtools_json_route) {
                     if ((strings.eqlComptime((user_route.*).route.path, chrome_devtools_route) or strings.hasPrefix((user_route.*).route.path, "/.well-known/"))) {
                         should_add_chrome_devtools_json_route = false;
@@ -4314,13 +4309,10 @@ _ = app.head(route_path, self, onNodeHTTPRequest);
             }
             var needs_plugins = (dev_server != null);
             _ = &needs_plugins;
-            var has_static_route_for_star_path = false;
-            _ = &has_static_route_for_star_path;
             if ((self.config.static_routes.items.len > 0)) {
                 for (self.config.static_routes.items) |*entry| {
                     _ = &entry;
                     if (strings.eqlComptime((entry.*).path, "/*")) {
-                        has_static_route_for_star_path = true;
                         switch ((entry.*).method) {
 .any => {
 star_methods_covered_by_user = .initFull();
@@ -4413,28 +4405,6 @@ _ = ServerConfig.applyStaticRoute(any_server, ssl_enabled, self.app.?, _Ptrs.HTM
             }
             if (star_methods_covered_by_user.eql(bun.http.Method.Set.initFull())) {
             } else {
-                if (((has_any_user_route_for_star_path or has_static_route_for_star_path) or has_dev_server_for_star_path)) {
-                    _ = star_methods_covered_by_user.toggleAll();
-                    var iter = star_methods_covered_by_user.iterator();
-                    _ = &iter;
-                    while (iter.next()) |method_to_cover| {
-                        switch (self.config.onNodeHTTPRequest) {
-.zero => {
-switch (self.config.onRequest) {
-.zero => {
-_ = app.method(method_to_cover, "/*", self, on404);
-},
-else => {
-_ = app.method(method_to_cover, "/*", self, onRequest);
-},
-}
-},
-else => {
-_ = app.method(method_to_cover, "/*", self, onNodeHTTPRequest);
-},
-}
-                    }
-                }
                 switch (self.config.onNodeHTTPRequest) {
 .zero => {
 switch (self.config.onRequest) {
@@ -4456,20 +4426,6 @@ _ = app.any("/*", self, onNodeHTTPRequest);
                     _ = &h3_app;
                     if (h3_star_covered.eql(bun.http.Method.Set.initFull())) {
                     } else {
-                        if ((has_any_user_route_for_star_path or has_static_route_for_star_path)) {
-                            var uncovered = h3_star_covered;
-                            _ = &uncovered;
-                            _ = uncovered.toggleAll();
-                            var iter = uncovered.iterator();
-                            _ = &iter;
-                            while (iter.next()) |m| {
-                                if ((self.config.onRequest != .zero)) {
-                                    _ = h3_app.method(m, "/*", self, onH3Request);
-                                } else {
-                                    _ = h3_app.method(m, "/*", self, onH3404);
-                                }
-                            }
-                        }
                         if ((self.config.onRequest != .zero)) {
                             _ = h3_app.any("/*", self, onH3Request);
                         } else {

@@ -40,56 +40,6 @@
 
 namespace uWS {
 
-namespace detail {
-
-template <typename T, typename... Args>
-[[nodiscard]] constexpr auto makeArray(T&& el0, Args&&... values) noexcept {
-    return std::array<std::decay_t<T>, 1 + sizeof...(Args)>{
-        std::forward<T>(el0), std::forward<Args>(values)...
-    };
-}
-
-static constexpr auto supportedHttpMethods = makeArray<std::string_view>(
-    "ACL",
-    "BIND",
-    "CHECKOUT",
-    "CONNECT",
-    "COPY",
-    "DELETE",
-    "GET",
-    "HEAD",
-    "LINK",
-    "LOCK",
-    "M-SEARCH",
-    "MERGE",
-    "MKACTIVITY",
-    "MKADDRESSBOOK",
-    "MKCALENDAR",
-    "MKCOL",
-    "MOVE",
-    "NOTIFY",
-    "OPTIONS",
-    "PATCH",
-    "POST",
-    "PROPFIND",
-    "PROPPATCH",
-    "PURGE",
-    "PUT",
-    "QUERY",
-    "REBIND",
-    "REPORT",
-    "SEARCH",
-    "SOURCE",
-    "SUBSCRIBE",
-    "TRACE",
-    "UNBIND",
-    "UNLINK",
-    "UNLOCK",
-    "UNSUBSCRIBE"
-);
-
-} // namespace detail
-
 template<bool> struct HttpResponse;
 
 /* Real heap-allocated owner of one HTTP server's socket group + router state.
@@ -405,10 +355,16 @@ private:
             /* Route the method and URL */
             dispatchedRequest = true;
             selectedRouter->getUserData() = {(HttpResponse<SSL> *) s, httpRequest};
+            httpRequest->setYield(false);
             if (!selectedRouter->route(httpRequest->getCaseSensitiveMethod(), httpRequest->getUrl())) {
                 /* We have to force close this socket as we have no handler for it */
-                static constexpr char response501[] = "HTTP/1.1 501 Not Implemented\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
-                us_socket_write((us_socket_t *) s, response501, (int) (sizeof(response501) - 1));
+                if (httpRequest->getYield()) {
+                    static constexpr char response404[] = "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+                    us_socket_write((us_socket_t *) s, response404, (int) (sizeof(response404) - 1));
+                } else {
+                    static constexpr char response501[] = "HTTP/1.1 501 Not Implemented\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+                    us_socket_write((us_socket_t *) s, response501, (int) (sizeof(response501) - 1));
+                }
                 us_socket_close((us_socket_t *) s, 0, nullptr);
                 return nullptr;
             }

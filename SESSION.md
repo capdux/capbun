@@ -3244,3 +3244,9 @@
   - **`test/bundler/bundler_html.test.ts`**: `CRASH 0/0 (rc=-4 ThreadLock)` → **`FAIL 28/17 (20.2s, 0 CRASH)`**
   - **`test/bundler/bundler_plugin.test.ts`**: `CRASH 0/0 (rc=-6 ASSERTION)` → **`TIMEOUT 0/0 (60.1s, 0 CRASH)`**
 - `test/stats.db` 汇总：`PASS 2,260`、`FAIL 122`、`TIMEOUT 294`、`CRASH 11`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 202（2026-12-28）：`bun-serve-routes` 83/9 → **85/7**（501 哨兵 + yield 404 修复）
+- 合并编译 `task-2467`（`1.5.0-debug`, `rc=0`, 1m4s），验收 `task-2476`：
+  - **`test/js/bun/http/bun-serve-routes.test.ts`**: `83/9` → **`85/7`**（`answers 501 to an unknown method` 与 `answers 404 when the only matching route yields` 双双通过；剩余 6 项 `/*` 回落 + 1 项 H1/H2/H3 一致）。
+  - `src/runtime/server/HTMLBundle.{cp,zig}` 3 处无泄漏修复已合入（ratio `1.173`）。
+  - `src/bundler/linker_context/inlineNamespacePropertyAccesses.{cp,zig}` 已跳过动态 `export *` 目标。

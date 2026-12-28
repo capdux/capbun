@@ -24,6 +24,7 @@
 #include <string_view>
 #include <string>
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <utility>
 #include <span>
@@ -31,6 +32,56 @@
 #include "MoveOnlyFunction.h"
 
 namespace uWS {
+
+namespace detail {
+
+template <typename T, typename... Args>
+[[nodiscard]] constexpr auto makeArray(T&& el0, Args&&... values) noexcept {
+    return std::array<std::decay_t<T>, 1 + sizeof...(Args)>{
+        std::forward<T>(el0), std::forward<Args>(values)...
+    };
+}
+
+static constexpr auto supportedHttpMethods = makeArray<std::string_view>(
+    "ACL",
+    "BIND",
+    "CHECKOUT",
+    "CONNECT",
+    "COPY",
+    "DELETE",
+    "GET",
+    "HEAD",
+    "LINK",
+    "LOCK",
+    "M-SEARCH",
+    "MERGE",
+    "MKACTIVITY",
+    "MKADDRESSBOOK",
+    "MKCALENDAR",
+    "MKCOL",
+    "MOVE",
+    "NOTIFY",
+    "OPTIONS",
+    "PATCH",
+    "POST",
+    "PROPFIND",
+    "PROPPATCH",
+    "PURGE",
+    "PUT",
+    "QUERY",
+    "REBIND",
+    "REPORT",
+    "SEARCH",
+    "SOURCE",
+    "SUBSCRIBE",
+    "TRACE",
+    "UNBIND",
+    "UNLINK",
+    "UNLOCK",
+    "UNSUBSCRIBE"
+);
+
+} // namespace detail
 
 template <typename UserDataType>
 struct HttpRouter {
@@ -288,7 +339,7 @@ public:
         }
 
         /* Always test any route last (this check should not be necessary if we always have at least one handler) */
-        if (root.children.empty()) [[unlikely]] {
+        if (root.children.empty() || root.children.back()->name != ANY_METHOD_TOKEN) [[unlikely]] {
             return false;
         }
         return executeHandlers(root.children.back().get(), 0, userData);
@@ -347,8 +398,8 @@ public:
             }
         }
 
-        /* Cull this node (but skip the root node) */
-        if (parent /*&& parent != &root*/) {
+        /* Cull this node (but skip the root node and root's ANY_METHOD_TOKEN sentinel) */
+        if (parent && !(parent == &root && node->name == ANY_METHOD_TOKEN)) {
             /* Scan for equal (remove), greater (lower by 1) */
             for (auto it = node->handlers.begin(); it != node->handlers.end(); ) {
                 if ((*it & HANDLER_MASK) > (handler & HANDLER_MASK)) {
