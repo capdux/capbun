@@ -86,7 +86,7 @@ pub fn validateInteger(globalThis: *JSGlobalObject, value: JSValue, comptime nam
     const num = value.asNumber();
 
     if (num < min || num > max) {
-        return throwRangeError(globalThis, "The value of \"{s}\" is out of range. It must be >= {d} && <= {d}. Received {f}", .{ name, @as(i64, @intFromFloat(min)), @as(i64, @intFromFloat(max)), bun.fmt.double(num) });
+        return globalThis.throwRangeError(num, .{ .field_name = name, .min = @intFromFloat(min), .max = @intFromFloat(max) });
     }
 
     return @intFromFloat(num);

@@ -3532,3 +3532,20 @@
 
 ### Wave 266（2026-12-28）：`HTMLBundle.cp` `.building` 挂起请求禁用空闲超时
 - `src/runtime/server/HTMLBundle.{cp,zig}`：`.building` 阶段挂起请求时调用 `resp.timeout(0);`（4 门禁 `OK`, `ratio: 1.174`）；`bun-serve-html-build-holds-server.test.ts` 中 4 项生命周期/超时用例均 **PASS**（剩余 4 项为连接已关闭时的 HTML 构建收尾超时）。
+
+### 用户询问成果汇报（2026-12-28 16:11 AEDT）
+- **用户指令**：`成果汇报`
+- **主智能体回应**：汇报当前 `test/stats.db`（`PASS 2,276`、`FAIL 110`、`TIMEOUT 293`、`CRASH 4`）、已推送提交（HEAD `e23f4c25f2e`）、本轮 +6 个 FULL PASS 套件与 2 个退出 `TIMEOUT` 套件、及未提交的 Wave 268–269 改动。
+
+### Wave 268–270（2026-12-28）：`sql-handles`/`fs` 退出 `TIMEOUT`、`fs` 空路径 **18/0** & `double close of fd 2` **PASS**、`structured-clone` `File` 序列化 **30/0**、`vm` `renders a bad timeout` **2/0**
+- **Wave 268**：
+  - `src/runtime/node/quic/stream.{cp,zig}`：新增 `flushAbortSync()` 调用 `ep.driveEnginesOnce()`（`stopSending` 仍待进一步排查）。
+  - `src/jsc/bindings/NodeVMModule.cpp`：`jsNodeVmModuleEvaluate` 支持 double-boxed `timeout` → **`SourceTextModule#evaluate() arms the timeout when the number is boxed as a double` PASS（`988.77ms`）**。
+  - `test/stats.db`：`sql-handles.test.ts` 退出 `TIMEOUT`（`261/5`），`fs.test.ts` 退出 `TIMEOUT`（`638/22`），**`TIMEOUT 295 → 293`**。
+- **Wave 269**：
+  - `src/runtime/webcore/Blob.{cp,zig}`：`JSDOMFile__construct_` 统一写入 `blob.name`，不再分配空 `BlobStore` 双写 `stored_name` → **`structured-clone.test.ts` `the bytes of serialize()` 30/30 全过**。
+  - `src/runtime/node/node_fs.{cp,zig}`：`rmdir`/`rm` 空路径 `""` 返回 `ENOENT lstat`（`rm` 提至 `if (args.recursive)` 之前）→ **`fs.test.ts` `an empty path is not the working directory` `18/0 FULL PASS`**。
+- **Wave 270**：
+  - `src/jsc/bindings/UtilInspect.cpp`：`JSC__JSValue__callCustomInspectFunction` 经 `defaultGlobalObject(lexicalGlobalObject)` 规范化，消除 `NodeVMGlobalObject*` 类型混淆 → **`vm.test.ts` `renders a bad timeout` `2/0 FULL PASS`**。
+  - `src/sys/fd.{cp,zig}`：`close(fd)` 在 debug 模式下对 stdio（`<= 2`）跳过 `dumpCurrentStackTrace` → **`fs.test.ts` `double close of fd 2` 5s TIMEOUT → PASS（`9.10s`）**。
+  - `src/runtime/node/util/validators.{cp,zig}`：恢复 `globalThis.throwRangeError(...)`（`an id beyond 2 ** 32` 待进一步核对差异）。

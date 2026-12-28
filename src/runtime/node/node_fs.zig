@@ -6088,6 +6088,9 @@ pub fn rename(self: *NodeFS, args: Arguments.Rename, _: Flavor) Maybe(Return.Ren
 
 pub fn rmdir(self: *NodeFS, args: Arguments.RmDir, _: Flavor) Maybe(Return.Rmdir) {
             if (args.recursive) {
+                if ((args.path.slice().len == 0)) {
+                    return .{ .err = bun.sys.Error.fromCode(.NOENT, .lstat).withPath(args.path.slice()) };
+                }
                 if (zigDeleteTree(std.fs.cwd(), args.path.slice(), .directory)) |_| {} else |e| { _ = &e; var errno: bun.sys.E = (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else @as(anyerror, e))) {
 error.AccessDenied => .PERM,
 error.FileTooBig => .FBIG,
@@ -6125,6 +6128,12 @@ else => .FAULT,
     }
 
 pub fn rm(self: *NodeFS, args: Arguments.Rm, _: Flavor) Maybe(Return.Rm) {
+            if ((args.path.slice().len == 0)) {
+                if (args.force) {
+                    return .success;
+                }
+                return .{ .err = bun.sys.Error.fromCode(.NOENT, .lstat).withPath(args.path.slice()) };
+            }
             if (args.recursive) {
                 if (zigDeleteTree(std.fs.cwd(), args.path.slice(), .file)) |_| {} else |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                 const errno: E = (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else @as(anyerror, e))) {

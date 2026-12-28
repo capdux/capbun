@@ -400,8 +400,10 @@ JSC_DEFINE_HOST_FUNCTION(jsNodeVmModuleEvaluate, (JSC::JSGlobalObject * globalOb
 
     JSValue timeoutValue = callFrame->argument(0);
     uint32_t timeout = 0;
-    if (timeoutValue.isUInt32()) {
-        timeout = timeoutValue.asUInt32();
+    if (timeoutValue.isNumber()) {
+        double d = timeoutValue.asNumber();
+        if (d > 0 && d <= std::numeric_limits<uint32_t>::max())
+            timeout = static_cast<uint32_t>(d);
     }
 
     JSValue breakOnSigintValue = callFrame->argument(1);

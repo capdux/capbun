@@ -420,7 +420,9 @@ else
                 if (e := result) {
                     if (e.errno == @intFromEnum(E.BADF)) {
                         bun.Output.debugWarn("close({s}) = EBADF. This is an indication of a file descriptor UAF", .{fd_fmt});
-                        bun.crash_handler.dumpCurrentStackTrace(return_address ?? @returnAddress(), .{ .frame_count = 4, .stop_at_jsc_llint = true });
+                        if (_.native() > 2) {
+                            bun.crash_handler.dumpCurrentStackTrace(return_address ?? @returnAddress(), .{ .frame_count = 4, .stop_at_jsc_llint = true });
+                        }
                     } else {
                         log("close({s}) = {f}", .{ fd_fmt, e });
                     }

@@ -42,16 +42,17 @@ JSObject* createInspectOptionsObject(VM& vm, Zig::GlobalObject* globalObject, un
 }
 
 extern "C" JSC::EncodedJSValue JSC__JSValue__callCustomInspectFunction(
-    Zig::GlobalObject* globalObject,
+    JSC::JSGlobalObject* lexicalGlobalObject,
     JSC::EncodedJSValue encodedFunctionValue,
     JSC::EncodedJSValue encodedThisValue,
     unsigned depth,
     unsigned max_depth,
     bool colors)
 {
+    auto* globalObject = defaultGlobalObject(lexicalGlobalObject);
     JSValue functionToCall = JSValue::decode(encodedFunctionValue);
     JSValue thisValue = JSValue::decode(encodedThisValue);
-    auto& vm = JSC::getVM(globalObject);
+    auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
 
     JSObject* options = Bun::createInspectOptionsObject(vm, globalObject, max_depth, colors);
@@ -65,7 +66,7 @@ extern "C" JSC::EncodedJSValue JSC__JSValue__callCustomInspectFunction(
     arguments.append(options);
     arguments.append(inspectFn);
 
-    auto inspectRet = JSC::profiledCall(globalObject, ProfilingReason::API, functionToCall, callData, thisValue, arguments);
+    auto inspectRet = JSC::profiledCall(lexicalGlobalObject, ProfilingReason::API, functionToCall, callData, thisValue, arguments);
     RETURN_IF_EXCEPTION(scope, {});
     RELEASE_AND_RETURN(scope, JSValue::encode(inspectRet));
 }

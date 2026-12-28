@@ -441,7 +441,9 @@ else => null,
                     _ = &e;
                     if ((e.errno == @intFromEnum(E.BADF))) {
                         _ = bun.Output.debugWarn("close({s}) = EBADF. This is an indication of a file descriptor UAF", .{ fd_fmt });
-                        _ = bun.crash_handler.dumpCurrentStackTrace(((return_address) orelse (@returnAddress())), .{ .frame_count = 4, .stop_at_jsc_llint = true });
+                        if ((self.native() > 2)) {
+                            _ = bun.crash_handler.dumpCurrentStackTrace(((return_address) orelse (@returnAddress())), .{ .frame_count = 4, .stop_at_jsc_llint = true });
+                        }
                     } else {
                         _ = log("close({s}) = {f}", .{ fd_fmt, e });
                     }
@@ -456,6 +458,7 @@ pub fn stdioTag(self: FD) ?Stdio {
             return (if ((os == .windows)) (switch (self.decodeWindows()) {
 .windows => |handle| {
 const process = std.os.windows.peb().ProcessParameters;
+            _ = &process;
             if ((handle == process.hStdInput)) {
                 return .std_in;
             } else {

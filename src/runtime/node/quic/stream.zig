@@ -938,8 +938,21 @@ pub fn resetStream(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame
                 _ = &r;
                 _ = ffi.us_nq_stream_reset(r, code);
             }
-            _ = self.kickWrite();
+            _ = self.flushAbortSync();
             return JSValue.js_undefined;
+    }
+
+pub fn flushAbortSync(self: *QuicStream) void {
+            _ = self.kickWrite();
+            if (self.session_ptr) |sp| {
+                _ = &sp;
+                if (sp.endpoint_ptr) |ep| {
+                    _ = &ep;
+                    if (((!ep.closed) and (ep.send_scope_depth == 0))) {
+                        _ = ep.driveEnginesOnce();
+                    }
+                }
+            }
     }
 
 pub fn stopSending(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) JSValue {
@@ -960,7 +973,7 @@ pub fn stopSending(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame
                     st.reset_code = code;
                 }
             }
-            _ = self.kickWrite();
+            _ = self.flushAbortSync();
             return JSValue.js_undefined;
     }
 
@@ -1013,7 +1026,7 @@ pub fn abortForDestroy(self: *QuicStream, global: *JSGlobalObject, frame: *CallF
                     }
                 }
             }
-            _ = self.kickWrite();
+            _ = self.flushAbortSync();
             return JSValue.js_undefined;
     }
 

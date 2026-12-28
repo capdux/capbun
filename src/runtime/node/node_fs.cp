@@ -6630,6 +6630,9 @@ pub struct NodeFS {
 
     fn rmdir(*_, args: Arguments.RmDir, _: Flavor): Maybe(Return.Rmdir) {
         if (args.recursive) {
+            if (args.path.slice().len == 0) {
+                return .{ .err = bun.sys.Error.fromCode(.NOENT, .lstat).withPath(args.path.slice()) };
+            }
             zigDeleteTree(std.fs.cwd(), args.path.slice(), .directory) catch e => {
                 let errno: bun.sys.E = switch (@as(anyerror, e)) {
                     error.AccessDenied => .PERM,
@@ -6683,6 +6686,11 @@ pub struct NodeFS {
     }
 
     fn rm(*_, args: Arguments.Rm, _: Flavor): Maybe(Return.Rm) {
+
+        if (args.path.slice().len == 0) {
+            if (args.force) return .success;
+            return .{ .err = bun.sys.Error.fromCode(.NOENT, .lstat).withPath(args.path.slice()) };
+        }
 
         // We cannot use removefileat() on macOS because it does not handle write-protected files as expected.
         if (args.recursive) {

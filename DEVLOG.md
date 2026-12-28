@@ -3412,3 +3412,8 @@
 
 ### Wave 266 技术要点
 - `HTMLBundle.cp:288`：`.building` 阶段挂起等待 HTML 构建的请求必须禁用 socket 空闲超时（`resp.timeout(0)`），否则会触发 `idleTimeout` 被提前关闭。
+
+### Wave 268–270 技术要点
+- **`UtilInspect.cpp` 类型混淆**：`JSC__JSValue__callCustomInspectFunction` 原接收 `Zig::GlobalObject*`，但 `NodeVMGlobalObject` 继承自 `Bun::GlobalScope` 而非 `Zig::GlobalObject`，导致越界读取 `m_utilInspectFunction`/`internalModuleRegistry`；改为经 `defaultGlobalObject(lexicalGlobalObject)` 规范化后 2 项测试全绿。
+- **`File` 序列化双写 `name`**：`JSDOMFile__construct_` 将文件名写入 `bytes.stored_name`（甚至为此分配空 `BlobStore`），导致 `_onStructuredCloneSerialize` 双写文件名；统一写入 `blob.name` 后 `the bytes of serialize()` 30/30 全过。
+- **`fd.close` debug 栈打印挂起**：在用户主动关闭 fd 2 时调用 `dumpCurrentStackTrace` 会拉起外部 symbolizer 并向已关闭的 fd 2 输出导致超时；仅对 `_.native() > 2` 打印即可。

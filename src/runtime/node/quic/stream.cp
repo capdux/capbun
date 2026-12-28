@@ -784,8 +784,17 @@ pub @c struct QuicStream {
         if (r := _.raw) {
             ffi.us_nq_stream_reset(r, code);
         }
-        _.kickWrite();
+        _.flushAbortSync();
         return JSValue.js_undefined;
+    }
+
+    fn flushAbortSync(*_) {
+        _.kickWrite();
+        if (sp := _.session_ptr) {
+            if (ep := sp.endpoint_ptr) {
+                if (!ep.closed && ep.send_scope_depth == 0) ep.driveEnginesOnce();
+            }
+        }
     }
 
     pub fn stopSending(*_, global: *JSGlobalObject, frame: *CallFrame): JSValue {
@@ -800,7 +809,7 @@ pub @c struct QuicStream {
             st.read_ended = 1;
             if (st.reset_code == 0) st.reset_code = code;
         }
-        _.kickWrite();
+        _.flushAbortSync();
         return JSValue.js_undefined;
     }
 
@@ -840,7 +849,7 @@ pub @c struct QuicStream {
                 sp.scheduleProcess();
             }
         }
-        _.kickWrite();
+        _.flushAbortSync();
         return JSValue.js_undefined;
     }
 

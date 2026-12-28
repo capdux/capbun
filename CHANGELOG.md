@@ -4622,3 +4622,13 @@
 
 ### Wave 266
 - `src/runtime/server/HTMLBundle.{cp,zig}`: `.building` 挂起请求调用 `resp.timeout(0)`。
+
+### Wave 268–270
+- `src/runtime/node/quic/stream.{cp,zig}`: 新增 `flushAbortSync()`。
+- `src/jsc/bindings/NodeVMModule.cpp`: `jsNodeVmModuleEvaluate` 支持 double-boxed `timeout`（PASS）。
+- `src/jsc/bindings/UtilInspect.cpp`: `JSC__JSValue__callCustomInspectFunction` 经 `defaultGlobalObject` 规范化（`vm.test.ts` `renders a bad timeout` **`2/0 PASS`**）。
+- `src/runtime/webcore/Blob.{cp,zig}`: `JSDOMFile__construct_` 统一写入 `blob.name`（`structured-clone` `the bytes of serialize()` **30/30 PASS**）。
+- `src/runtime/node/node_fs.{cp,zig}`: `rmdir`/`rm` 空路径 `""` 返回 `ENOENT lstat`（**`fs.test.ts` 空路径 `18/0 PASS`**）。
+- `src/sys/fd.{cp,zig}`: debug `close(fd)` 对 stdio 跳过 `dumpCurrentStackTrace`（**`double close of fd 2` PASS**）。
+- `src/runtime/node/util/validators.{cp,zig}`: 恢复 `globalThis.throwRangeError(...)`。
+- `test/stats.db`: `sql-handles` 与 `fs` 退出 `TIMEOUT`（**`TIMEOUT 295 → 293`**）。
