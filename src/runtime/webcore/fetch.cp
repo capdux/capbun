@@ -584,6 +584,7 @@ fn dataURLResponse(
     let ct_value: []const u8 = norm_owned ?? "text/plain;charset=us-ascii";
 
     blob.content_type = ct_value;
+    blob.content_type_was_set = true;
     if (norm_owned != null) {
         blob.content_type_allocated = true;
     }
