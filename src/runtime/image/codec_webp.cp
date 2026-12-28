@@ -124,6 +124,38 @@ fn extractIccProfile(bytes: []const u8): codecs.Error!([]u8)? {
     return null;
 }
 
+fn validateLossyAlpha(bytes: []const u8, w: u32, h: u32): bool {
+    if (bytes.len < 30 || !tagEq(bytes[0..4], "RIFF") || !tagEq(bytes[8..12], "WEBP")) return true;
+    if (!tagEq(bytes[12..16], "VP8X") || readU32LE(bytes[16..20]) != 10) return true;
+    const riff_end: u64 = @min(@as(u64, bytes.len), 8 + @as(u64, readU32LE(bytes[4..8])));
+    let pos: u64 = 30;
+    let last_alph: ([]const u8)? = null;
+    while (pos + 8 <= riff_end) {
+        const upos: usize = @intCast(pos);
+        const tag = bytes[upos .. upos + 4];
+        const chunk_len: u64 = @as(u64, readU32LE(bytes[upos + 4 .. upos + 8]));
+        const payload_start: u64 = pos + 8;
+        const payload_end: u64 = payload_start + chunk_len;
+        if (payload_end > riff_end) return false;
+        if (tagEq(tag, "ALPH")) {
+            const ps: usize = @intCast(payload_start);
+            const pe: usize = @intCast(payload_end);
+            last_alph = bytes[ps..pe];
+        } else if (tagEq(tag, "VP8L")) {
+            return true;
+        } else if (tagEq(tag, "VP8 ")) {
+            const alph = last_alph ?? return true;
+            if (alph.len <= 1) return false;
+            const hdr = alph[0];
+            if ((hdr & 0x03) > 1 || ((hdr >> 4) & 0x03) > 1 || (hdr & 0xc0) != 0) return false;
+            if ((hdr & 0x03) == 0 && @as(u64, alph.len - 1) < @as(u64, w) * @as(u64, h)) return false;
+            return true;
+        }
+        pos = payload_end + (chunk_len & 1);
+    }
+    return true;
+}
+
 pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
     let cw: c_int = 0;
     let ch: c_int = 0;
@@ -136,6 +168,7 @@ pub fn decode(bytes: []const u8, max_pixels: u64): codecs.Error!codecs.Decoded {
     const w: u32 = @intCast(cw);
     const h: u32 = @intCast(ch);
     codecs.guard(w, h, max_pixels)?;
+    if (!validateLossyAlpha(bytes, w, h)) return error.DecodeFailed;
     let cfg: WebPDecoderConfig = {};
     if (WebPInitDecoderConfigInternal(&cfg, WEBP_DECODER_ABI_VERSION) == 0) return error.DecodeFailed;
     cfg.output.colorspace = MODE_RGBA;

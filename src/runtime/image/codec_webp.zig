@@ -369,6 +369,56 @@ pub fn extractIccProfile(bytes: []const u8) codecs.Error!?[]u8 {
         return null;
 }
 
+pub fn validateLossyAlpha(bytes: []const u8, w: u32, h: u32) bool {
+        if ((((bytes.len < 30) or (!tagEq(bytes[0..4], "RIFF"))) or (!tagEq(bytes[8..12], "WEBP")))) {
+            return true;
+        }
+        if (((!tagEq(bytes[12..16], "VP8X")) or (readU32LE(bytes[16..20]) != 10))) {
+            return true;
+        }
+        const riff_end: u64 = @min((if (comptime @typeInfo(@TypeOf(bytes.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(bytes.len)) else if (comptime @typeInfo(@TypeOf(bytes.len)) == .pointer and @typeInfo(@TypeOf(bytes.len)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(bytes.len)) else cp_cast_int(u64, bytes.len)), (8 + (if (comptime @typeInfo(@TypeOf(readU32LE(bytes[4..8]))) == .@"enum") cp_cast_int(u64, @intFromEnum(readU32LE(bytes[4..8]))) else if (comptime @typeInfo(@TypeOf(readU32LE(bytes[4..8]))) == .pointer and @typeInfo(@TypeOf(readU32LE(bytes[4..8]))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(readU32LE(bytes[4..8]))) else cp_cast_int(u64, readU32LE(bytes[4..8])))));
+        var pos: u64 = 30;
+        _ = &pos;
+        var last_alph: ?[]const u8 = null;
+        _ = &last_alph;
+        while (((pos + 8) <= riff_end)) {
+            const upos: usize = @intCast(pos);
+            const tag = bytes[upos..(upos + 4)];
+            const chunk_len: u64 = (if (comptime @typeInfo(@TypeOf(readU32LE(bytes[(upos + 4)..(upos + 8)]))) == .@"enum") cp_cast_int(u64, @intFromEnum(readU32LE(bytes[(upos + 4)..(upos + 8)]))) else if (comptime @typeInfo(@TypeOf(readU32LE(bytes[(upos + 4)..(upos + 8)]))) == .pointer and @typeInfo(@TypeOf(readU32LE(bytes[(upos + 4)..(upos + 8)]))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(readU32LE(bytes[(upos + 4)..(upos + 8)]))) else cp_cast_int(u64, readU32LE(bytes[(upos + 4)..(upos + 8)])));
+            const payload_start: u64 = (pos + 8);
+            const payload_end: u64 = (payload_start + chunk_len);
+            if ((payload_end > riff_end)) {
+                return false;
+            }
+            if (tagEq(tag, "ALPH")) {
+                const ps: usize = @intCast(payload_start);
+                const pe: usize = @intCast(payload_end);
+                last_alph = bytes[ps..pe];
+            } else {
+                if (tagEq(tag, "VP8L")) {
+                    return true;
+                } else {
+                    if (tagEq(tag, "VP8 ")) {
+                        const alph = ((last_alph) orelse { return true; });
+                        if ((alph.len <= 1)) {
+                            return false;
+                        }
+                        const hdr = alph[0];
+                        if (((((hdr & 3) > 1) or ((cp_shr(hdr, 4) & 3) > 1)) or ((hdr & 192) != 0))) {
+                            return false;
+                        }
+                        if ((((hdr & 3) == 0) and ((if (comptime @typeInfo(@TypeOf((alph.len - 1))) == .@"enum") cp_cast_int(u64, @intFromEnum((alph.len - 1))) else if (comptime @typeInfo(@TypeOf((alph.len - 1))) == .pointer and @typeInfo(@TypeOf((alph.len - 1))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((alph.len - 1))) else cp_cast_int(u64, (alph.len - 1))) < ((if (comptime @typeInfo(@TypeOf(w)) == .@"enum") cp_cast_int(u64, @intFromEnum(w)) else if (comptime @typeInfo(@TypeOf(w)) == .pointer and @typeInfo(@TypeOf(w)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(w)) else cp_cast_int(u64, w)) * (if (comptime @typeInfo(@TypeOf(h)) == .@"enum") cp_cast_int(u64, @intFromEnum(h)) else if (comptime @typeInfo(@TypeOf(h)) == .pointer and @typeInfo(@TypeOf(h)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(h)) else cp_cast_int(u64, h)))))) {
+                            return false;
+                        }
+                        return true;
+                    }
+                }
+            }
+            pos = (payload_end + (chunk_len & 1));
+        }
+        return true;
+}
+
 pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
         var cw: c_int = 0;
         _ = &cw;
@@ -383,6 +433,9 @@ pub fn decode(bytes: []const u8, max_pixels: u64) codecs.Error!codecs.Decoded {
         const w: u32 = @intCast(cw);
         const h: u32 = @intCast(ch);
         _ = try codecs.guard(w, h, max_pixels);
+        if ((!validateLossyAlpha(bytes, w, h))) {
+            return error.DecodeFailed;
+        }
         var cfg: WebPDecoderConfig = .{};
         _ = &cfg;
         if ((WebPInitDecoderConfigInternal((&cfg), WEBP_DECODER_ABI_VERSION) == 0)) {

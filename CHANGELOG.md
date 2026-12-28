@@ -4451,3 +4451,8 @@
 ### Wave 213
 - `src/test_runner/jest.classes.ts`, `src/test_runner/expect.{cp,zig}`: 新增 `expect.getState()`（`macros-beside-tests` → **PASS 4/0**）。
 - `test/stats.db`: `PASS` → **2,263**，`FAIL` → **118**。
+
+### Wave 214
+- `vendor/libjpeg-turbo/src/jidctint.c`: x64 无 SIMD 构建下 `DEQUANTIZE` 改为 16 位无符号回绕乘法（对齐 SSE2 `pmullw`），`jpeg-rules-progressive` → **PASS 40/0**。
+- `src/runtime/image/codec_webp.{cp,zig}`: 新增 `validateLossyAlpha` 前置校验，规避 `libwebp` `ALPHInit` 误报 `VP8_STATUS_OUT_OF_MEMORY`（`webp-rules` → **67/1**）。
+- `test/stats.db`: `PASS` → **2,264**，`FAIL` → **117**。

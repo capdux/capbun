@@ -3376,3 +3376,7 @@
 
 ### Wave 208 技术要点
 - `http2.ts`：`settings()` 若通过 `this.once("localSettings", ...)` 注册回调，会在用户提前注册的 `session.once("localSettings")`（内含 `process.exit()`）之后执行导致回调丢失；改为 FIFO 队列先调回调再 emit 后，`AsyncLocalStorage-tracking` 78/0 全过。
+
+### Wave 214 技术要点
+- `libjpeg-turbo/src/jidctint.c`：x64 未启用 NASM SIMD 时 `MULTIPLIER=int` 不会 16 位回绕，改用 `(int)(short)((unsigned short)(coef) * (unsigned short)(quantval))` 即可无 UB 对齐 SSE2 `pmullw`。
+- `codec_webp.cp`：在 `WebPDecode` 前校验 `ALPH` 头字节与未压缩长度，避免 `alpha_dec.c:205` 在 `vp8l_dec == NULL` 时将畸形 `ALPH` 报为 `ERR_OUT_OF_MEMORY`。
