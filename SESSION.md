@@ -3893,3 +3893,6 @@
 
 - **[W487]** `build:release` 通过（`1m35s`）。实测验收（`TasksMax=512`）：
   - `test/js/bun/http/bun-serve-html.test.ts`：`86/27` → **`88/25`**（**`+2 PASS`**，累计较 W480 **`+15 PASS`**，**12/12 `cssTarget` 测试全绿**）。
+
+- **[W488]** `build:release` 通过（`1m39s`）。实测验收：
+  - `test/js/bun/test/mock-fn.test.js`：`627/223` → **`641/209`**（**`+14 PASS`**，累计 **`+109 PASS`**）— `isMockFunction` + `jsMockFunctionConstruct` 更新 `instances[instanceIndex]` + `pushImplOnce` 调 `syncMockPrototype` + `reset()` 还原 `Mock.prototype` 原型。

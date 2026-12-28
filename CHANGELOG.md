@@ -4852,3 +4852,7 @@
 
 ### W487 (`bun-serve-html` +2, 12/12 `cssTarget` 全绿)
 - `src/bake/bake.cp` / `.zig` & `src/runtime/server/ServerConfig.cp` / `.zig`：新增 `BuildConfigSubset.css_target`，透传 `serve_css_target` 至 `client`/`server`/`ssr`。
+
+### W488 (`mock-fn.test.js` +14)
+- `src/jsc/bindings/JSMockFunction.cpp`：新增 `JSMock__jsIsMockFunction`；`pushImplOnce` 调 `syncMockPrototype`；`reset()` 无 `initialImplementation` 时将 `Mock.prototype` 重置为 `Object.prototype`；`jsMockFunctionConstruct` 在成功/异常路径回写 `instances[instanceIndex]`。
+- `src/test_runner/jest.cp` / `.zig`：在 `jest` 与 `vi` 上注册 `isMockFunction`。

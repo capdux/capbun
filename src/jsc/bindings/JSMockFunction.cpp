@@ -38,6 +38,7 @@ BUN_DECLARE_HOST_FUNCTION(JSMock__jsResetAllMocks);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsSpyOn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsMockFn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsViFn);
+BUN_DECLARE_HOST_FUNCTION(JSMock__jsIsMockFunction);
 
 #define CHECK_IS_MOCK_FUNCTION(thisValue)                                                              \
     if (!thisObject) [[unlikely]] {                                                                    \
@@ -604,6 +605,15 @@ void JSMockFunction::reset()
 
     if (auto* initial = tryJSDynamicCast<JSMockImplementation*, Unknown>(this->initialImplementation)) {
         pushImpl(this, globalObject(), initial->kind, initial->underlyingValue.get());
+    } else {
+        auto* go = globalObject();
+        auto& vm = this->vm();
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        JSValue mockProto = this->get(go, vm.propertyNames->prototype);
+        if (!scope.exception() && mockProto.isObject()) {
+            (void)mockProto.getObject()->setPrototype(vm, go, go->objectPrototype());
+        }
+        (void)scope.tryClearException();
     }
 }
 
@@ -611,6 +621,8 @@ static void pushImplOnce(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSM
 {
     Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject);
     auto& vm = JSC::getVM(globalObject);
+
+    syncMockPrototype(fn, globalObject, vm, kind, value);
 
     JSMockImplementation* impl = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), kind, value, true);
 
@@ -1143,7 +1155,9 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionConstruct, (JSGlobalObject * lexicalGloba
         fn->contexts.set(vm, fn, contexts);
     }
 
+    unsigned int instanceIndex = 0;
     if (auto* instances = fn->instances.get()) {
+        instanceIndex = instances->length();
         instances->push(globalObject, instance);
         RETURN_IF_EXCEPTION(scope, {});
     } else {
@@ -1220,6 +1234,9 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionConstruct, (JSGlobalObject * lexicalGloba
             }
 
             if (auto* exc = topExceptionScope.exception()) {
+                if (auto* instances = fn->instances.get()) {
+                    instances->putDirectIndex(globalObject, instanceIndex, jsUndefined());
+                }
                 if (auto* returnValuesArray = fn->returnValues.get()) {
                     returnValuesArray->putDirectIndex(globalObject, returnValueIndex, createMockResult(vm, globalObject, "throw"_s, exc->value()));
                     fn->returnValues.set(vm, fn, returnValuesArray);
@@ -1234,6 +1251,9 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionConstruct, (JSGlobalObject * lexicalGloba
             }
 
             JSValue finalValue = returnValue.isObject() ? returnValue : JSValue(instance);
+            if (auto* instances = fn->instances.get()) {
+                instances->putDirectIndex(globalObject, instanceIndex, finalValue);
+            }
             if (auto* returnValuesArray = fn->returnValues.get()) {
                 returnValuesArray->putDirectIndex(globalObject, returnValueIndex, createMockResult(vm, globalObject, "return"_s, finalValue));
                 fn->returnValues.set(vm, fn, returnValuesArray);
@@ -1244,6 +1264,9 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionConstruct, (JSGlobalObject * lexicalGloba
         case JSMockImplementation::Kind::ReturnValue: {
             JSValue returnValue = impl->underlyingValue.get();
             JSValue finalValue = returnValue.isObject() ? returnValue : JSValue(instance);
+            if (auto* instances = fn->instances.get()) {
+                instances->putDirectIndex(globalObject, instanceIndex, finalValue);
+            }
             if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, finalValue))) {
                 return {};
             }
@@ -2129,6 +2152,15 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockFn, (JSC::JSGlobalObject * lexicalGlobalO
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsViFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
 {
     return createMockFn(lexicalGlobalObject, callframe, true);
+}
+
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsIsMockFunction, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    if (callframe->argumentCount() < 1) {
+        return JSValue::encode(jsBoolean(false));
+    }
+    JSValue val = callframe->argument(0);
+    return JSValue::encode(jsBoolean(dynamicDowncast<JSMockFunction>(val) != nullptr));
 }
 
 #undef CHECK_IS_MOCK_FUNCTION
