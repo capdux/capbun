@@ -194,6 +194,14 @@ pub fn call(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfram
     }
 
 pub fn @"(key: RedisKey)"(comptime name: []const u8, comptime command: []const u8, comptime arg0_name: []const u8, comptime client_state_requirement: ClientStateRequirement) type {
+            return keyImpl(name, command, arg0_name, client_state_requirement, false);
+    }
+
+pub fn @"(key: RedisKey, options?: ReplyOptions)"(comptime name: []const u8, comptime command: []const u8, comptime arg0_name: []const u8, comptime client_state_requirement: ClientStateRequirement) type {
+            return keyImpl(name, command, arg0_name, client_state_requirement, true);
+    }
+
+pub fn keyImpl(comptime name: []const u8, comptime command: []const u8, comptime arg0_name: []const u8, comptime client_state_requirement: ClientStateRequirement, comptime allow_reply_options: bool) type {
             return struct {
 
 pub fn call(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
@@ -205,13 +213,32 @@ pub fn call(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfram
             _ = &_key_deinit_guard;
             var ___key_deinit_guard_moved = false; _ = &___key_deinit_guard_moved;
             defer if (!___key_deinit_guard_moved) { ___key_deinit_guard_moved = true; const __T = @TypeOf(_key_deinit_guard); if (@typeInfo(__T) == .optional) { if (_key_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _key_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _key_deinit_guard; _drop_val.__cp_deinit(); } };
-            const promise = (blk_catch_0: { break :blk_catch_0 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = command, .args = .{ .args = (&.{ key }) } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, ("Failed to send " ++ command), e); }); });
+            var return_as_buffer = false;
+            _ = &return_as_buffer;
+            if ((allow_reply_options and (callframe.argumentsCount() > 1))) {
+                const opt_arg = callframe.argument(1);
+                if ((!opt_arg.isUndefinedOrNull())) {
+                    if (try parseReplyOptions(globalObject, opt_arg, false)) |b| {
+                        _ = &b;
+                        return_as_buffer = b;
+                    }
+                }
+            }
+            const promise = (blk_catch_0: { break :blk_catch_0 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = command, .args = .{ .args = (&.{ key }) }, .meta = .{ .return_as_buffer = return_as_buffer } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, ("Failed to send " ++ command), e); }); });
             return promise.toJS();
     }
 };
     }
 
 pub fn @"(key: RedisKey, ...args: RedisKey[])"(comptime name: []const u8, comptime command: []const u8, comptime arg0_name: []const u8, comptime client_state_requirement: ClientStateRequirement) type {
+            return keyArgsImpl(name, command, arg0_name, client_state_requirement, false);
+    }
+
+pub fn @"(key: RedisKey, ...args: RedisKey[], options?: ReplyOptions)"(comptime name: []const u8, comptime command: []const u8, comptime arg0_name: []const u8, comptime client_state_requirement: ClientStateRequirement) type {
+            return keyArgsImpl(name, command, arg0_name, client_state_requirement, true);
+    }
+
+pub fn keyArgsImpl(comptime name: []const u8, comptime command: []const u8, comptime arg0_name: []const u8, comptime client_state_requirement: ClientStateRequirement, comptime allow_reply_options: bool) type {
             return struct {
 
 pub fn call(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
@@ -230,17 +257,26 @@ pub fn call(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfram
             _ = &_args_list_guard;
             var ___args_list_guard_moved = false; _ = &___args_list_guard_moved;
             defer if (!___args_list_guard_moved) { ___args_list_guard_moved = true; const __T = @TypeOf(_args_list_guard); if (@typeInfo(__T) == .optional) { if (_args_list_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _args_list_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _args_list_guard; _drop_val.__cp_deinit(); } };
+            var return_as_buffer = false;
+            _ = &return_as_buffer;
             for (cp_iter_slice(arguments)) |arg| {
                 _ = &arg;
                 if (arg.isUndefinedOrNull()) {
                     continue;
+                }
+                if ((allow_reply_options and (args.items.len > 0))) {
+                    if (try parseReplyOptions(globalObject, arg, true)) |b| {
+                        _ = &b;
+                        return_as_buffer = b;
+                        break;
+                    }
                 }
                 const another = ((try fromJS(globalObject, arg)) orelse {
                 return globalObject.throwInvalidArgumentType(name, "additional arguments", "string or buffer");
 });
                 _ = try args.append(another);
             }
-            const promise = (blk_catch_0: { break :blk_catch_0 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = command, .args = .{ .args = args.items } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, ("Failed to send " ++ command), e); }); });
+            const promise = (blk_catch_0: { break :blk_catch_0 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = command, .args = .{ .args = args.items }, .meta = .{ .return_as_buffer = return_as_buffer } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, ("Failed to send " ++ command), e); }); });
             return promise.toJS();
     }
 };
@@ -304,6 +340,14 @@ pub fn call(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfram
     }
 
 pub fn @"(...strings: string[])"(comptime name: []const u8, comptime command: []const u8, comptime client_state_requirement: ClientStateRequirement) type {
+            return stringsImpl(name, command, client_state_requirement, false);
+    }
+
+pub fn @"(...strings: string[], options?: ReplyOptions)"(comptime name: []const u8, comptime command: []const u8, comptime client_state_requirement: ClientStateRequirement) type {
+            return stringsImpl(name, command, client_state_requirement, true);
+    }
+
+pub fn stringsImpl(comptime name: []const u8, comptime command: []const u8, comptime client_state_requirement: ClientStateRequirement, comptime allow_reply_options: bool) type {
             return struct {
 
 pub fn call(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
@@ -318,14 +362,23 @@ pub fn call(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfram
             _ = &_args_list_guard;
             var ___args_list_guard_moved = false; _ = &___args_list_guard_moved;
             defer if (!___args_list_guard_moved) { ___args_list_guard_moved = true; const __T = @TypeOf(_args_list_guard); if (@typeInfo(__T) == .optional) { if (_args_list_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _args_list_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _args_list_guard; _drop_val.__cp_deinit(); } };
+            var return_as_buffer = false;
+            _ = &return_as_buffer;
             for (cp_iter_slice(callframe.arguments())) |arg| {
                 _ = &arg;
+                if ((allow_reply_options and (!arg.isUndefinedOrNull()))) {
+                    if (try parseReplyOptions(globalObject, arg, true)) |b| {
+                        _ = &b;
+                        return_as_buffer = b;
+                        break;
+                    }
+                }
                 const another = ((try fromJS(globalObject, arg)) orelse {
                 return globalObject.throwInvalidArgumentType(name, "additional arguments", "string or buffer");
 });
                 _ = try args.append(another);
             }
-            const promise = (blk_catch_0: { break :blk_catch_0 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = command, .args = .{ .args = args.items } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, ("Failed to send " ++ command), e); }); });
+            const promise = (blk_catch_0: { break :blk_catch_0 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = command, .args = .{ .args = args.items }, .meta = .{ .return_as_buffer = return_as_buffer } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, ("Failed to send " ++ command), e); }); });
             return promise.toJS();
     }
 };
@@ -376,7 +429,7 @@ const protocol = valkey.protocol;
 var empty_args: [0]JSArgument = undefined;
 pub const hdel = compile.@"(key: RedisKey, ...args: RedisKey[])"("hdel", "HDEL", "key", .not_subscriber).call;
 pub const hrandfield = compile.@"(key: RedisKey, ...args: RedisKey[])"("hrandfield", "HRANDFIELD", "key", .not_subscriber).call;
-pub const hscan = compile.@"(key: RedisKey, ...args: RedisKey[])"("hscan", "HSCAN", "key", .not_subscriber).call;
+pub const hscan = compile.@"(key: RedisKey, ...args: RedisKey[], options?: ReplyOptions)"("hscan", "HSCAN", "key", .not_subscriber).call;
 pub const hgetdel = compile.@"(...strings: string[])"("hgetdel", "HGETDEL", .not_subscriber).call;
 pub const hgetex = compile.@"(...strings: string[])"("hgetex", "HGETEX", .not_subscriber).call;
 pub const hsetex = compile.@"(...strings: string[])"("hsetex", "HSETEX", .not_subscriber).call;
@@ -402,7 +455,7 @@ pub const setrange = compile.@"(key: RedisKey, value: RedisValue, value2: RedisV
 pub const dump = compile.@"(key: RedisKey)"("dump", "DUMP", "key", .not_subscriber).call;
 pub const expireat = compile.@"(key: RedisKey, value: RedisValue)"("expireat", "EXPIREAT", "key", "timestamp", .not_subscriber).call;
 pub const expiretime = compile.@"(key: RedisKey)"("expiretime", "EXPIRETIME", "key", .not_subscriber).call;
-pub const getdel = compile.@"(key: RedisKey)"("getdel", "GETDEL", "key", .not_subscriber).call;
+pub const getdel = compile.@"(key: RedisKey, options?: ReplyOptions)"("getdel", "GETDEL", "key", .not_subscriber).call;
 pub const getex = compile.@"(...strings: string[])"("getex", "GETEX", .not_subscriber).call;
 pub const hgetall = compile.@"(key: RedisKey)"("hgetall", "HGETALL", "key", .not_subscriber).call;
 pub const hkeys = compile.@"(key: RedisKey)"("hkeys", "HKEYS", "key", .not_subscriber).call;
@@ -414,7 +467,7 @@ pub const linsert = compile.@"(...strings: string[])"("linsert", "LINSERT", .not
 pub const llen = compile.@"(key: RedisKey)"("llen", "LLEN", "key", .not_subscriber).call;
 pub const lmove = compile.@"(...strings: string[])"("lmove", "LMOVE", .not_subscriber).call;
 pub const lmpop = compile.@"(...strings: string[])"("lmpop", "LMPOP", .not_subscriber).call;
-pub const lpop = compile.@"(key: RedisKey, ...args: RedisKey[])"("lpop", "LPOP", "key", .not_subscriber).call;
+pub const lpop = compile.@"(key: RedisKey, ...args: RedisKey[], options?: ReplyOptions)"("lpop", "LPOP", "key", .not_subscriber).call;
 pub const lpos = compile.@"(...strings: string[])"("lpos", "LPOS", .not_subscriber).call;
 pub const lrange = compile.@"(key: RedisKey, value: RedisValue, value2: RedisValue)"("lrange", "LRANGE", "key", "start", "stop", .not_subscriber).call;
 pub const lrem = compile.@"(key: RedisKey, value: RedisValue, value2: RedisValue)"("lrem", "LREM", "key", "count", "element", .not_subscriber).call;
@@ -428,7 +481,7 @@ pub const pttl = compile.@"(key: RedisKey)"("pttl", "PTTL", "key", .not_subscrib
 pub const randomkey = compile.@"()"("randomkey", "RANDOMKEY", .not_subscriber).call;
 pub const rpop = compile.@"(key: RedisKey, ...args: RedisKey[])"("rpop", "RPOP", "key", .not_subscriber).call;
 pub const rpoplpush = compile.@"(key: RedisKey, value: RedisValue)"("rpoplpush", "RPOPLPUSH", "source", "destination", .not_subscriber).call;
-pub const scan = compile.@"(...strings: string[])"("scan", "SCAN", .not_subscriber).call;
+pub const scan = compile.@"(...strings: string[], options?: ReplyOptions)"("scan", "SCAN", .not_subscriber).call;
 pub const scard = compile.@"(key: RedisKey)"("scard", "SCARD", "key", .not_subscriber).call;
 pub const sdiff = compile.@"(...strings: string[])"("sdiff", "SDIFF", .not_subscriber).call;
 pub const sdiffstore = compile.@"(...strings: string[])"("sdiffstore", "SDIFFSTORE", .not_subscriber).call;
@@ -436,7 +489,7 @@ pub const sinter = compile.@"(...strings: string[])"("sinter", "SINTER", .not_su
 pub const sintercard = compile.@"(...strings: string[])"("sintercard", "SINTERCARD", .not_subscriber).call;
 pub const sinterstore = compile.@"(...strings: string[])"("sinterstore", "SINTERSTORE", .not_subscriber).call;
 pub const smismember = compile.@"(...strings: string[])"("smismember", "SMISMEMBER", .not_subscriber).call;
-pub const sscan = compile.@"(...strings: string[])"("sscan", "SSCAN", .not_subscriber).call;
+pub const sscan = compile.@"(...strings: string[], options?: ReplyOptions)"("sscan", "SSCAN", .not_subscriber).call;
 pub const strlen = compile.@"(key: RedisKey)"("strlen", "STRLEN", "key", .not_subscriber).call;
 pub const sunion = compile.@"(...strings: string[])"("sunion", "SUNION", .not_subscriber).call;
 pub const sunionstore = compile.@"(...strings: string[])"("sunionstore", "SUNIONSTORE", .not_subscriber).call;
@@ -471,7 +524,7 @@ pub const zscore = compile.@"(key: RedisKey, value: RedisValue)"("zscore", "ZSCO
 pub const zincrby = compile.@"(key: RedisKey, value: RedisValue, value2: RedisValue)"("zincrby", "ZINCRBY", "key", "increment", "member", .not_subscriber).call;
 pub const zmscore = compile.@"(key: RedisKey, value: RedisValue, ...args: RedisValue)"("zmscore", "ZMSCORE", .not_subscriber).call;
 pub const zadd = compile.@"(...strings: string[])"("zadd", "ZADD", .not_subscriber).call;
-pub const zscan = compile.@"(...strings: string[])"("zscan", "ZSCAN", .not_subscriber).call;
+pub const zscan = compile.@"(...strings: string[], options?: ReplyOptions)"("zscan", "ZSCAN", .not_subscriber).call;
 pub const zdiff = compile.@"(...strings: string[])"("zdiff", "ZDIFF", .not_subscriber).call;
 pub const zdiffstore = compile.@"(...strings: string[])"("zdiffstore", "ZDIFFSTORE", .not_subscriber).call;
 pub const zinter = compile.@"(...strings: string[])"("zinter", "ZINTER", .not_subscriber).call;
@@ -484,7 +537,7 @@ pub const bzmpop = compile.@"(...strings: string[])"("bzmpop", "BZMPOP", .not_su
 pub const bzpopmin = compile.@"(...strings: string[])"("bzpopmin", "BZPOPMIN", .not_subscriber).call;
 pub const bzpopmax = compile.@"(...strings: string[])"("bzpopmax", "BZPOPMAX", .not_subscriber).call;
 pub const del = compile.@"(key: RedisKey, ...args: RedisKey[])"("del", "DEL", "key", .not_subscriber).call;
-pub const mget = compile.@"(key: RedisKey, ...args: RedisKey[])"("mget", "MGET", "key", .not_subscriber).call;
+pub const mget = compile.@"(key: RedisKey, ...args: RedisKey[], options?: ReplyOptions)"("mget", "MGET", "key", .not_subscriber).call;
 pub const mset = compile.@"(...strings: string[])"("mset", "MSET", .not_subscriber).call;
 pub const msetnx = compile.@"(...strings: string[])"("msetnx", "MSETNX", .not_subscriber).call;
 pub const script = compile.@"(...strings: string[])"("script", "SCRIPT", .not_subscriber).call;
@@ -501,7 +554,7 @@ pub const zremrangebyscore = compile.@"(key: RedisKey, value: RedisValue, value2
 pub const zrevrank = compile.@"(key: RedisKey, ...args: RedisKey[])"("zrevrank", "ZREVRANK", "key", .not_subscriber).call;
 pub const psubscribe = compile.@"(...strings: string[])"("psubscribe", "PSUBSCRIBE", .dont_care).call;
 pub const punsubscribe = compile.@"(...strings: string[])"("punsubscribe", "PUNSUBSCRIBE", .dont_care).call;
-pub const pubsub = compile.@"(...strings: string[])"("pubsub", "PUBSUB", .dont_care).call;
+pub const pubsub = compile.@"(...strings: string[], options?: ReplyOptions)"("pubsub", "PUBSUB", .dont_care).call;
 pub const copy = compile.@"(...strings: string[])"("copy", "COPY", .not_subscriber).call;
 pub const unlink = compile.@"(key: RedisKey, ...args: RedisKey[])"("unlink", "UNLINK", "key", .not_subscriber).call;
 pub const touch = compile.@"(key: RedisKey, ...args: RedisKey[])"("touch", "TOUCH", "key", .not_subscriber).call;
@@ -513,7 +566,7 @@ pub const @"eval" = compile.@"(...strings: string[])"("eval", "EVAL", .not_subsc
 pub const flushall = compile.@"(...strings: string[])"("flushall", "FLUSHALL", .not_subscriber).call;
 pub const increx = compile.@"(key: RedisKey, value: RedisValue, ...args: RedisValue)"("increx", "INCREX", .not_subscriber).call;
 pub const object = compile.@"(...strings: string[])"("object", "OBJECT", .not_subscriber).call;
-pub const xautoclaim = compile.@"(...strings: string[])"("xautoclaim", "XAUTOCLAIM", .not_subscriber).call;
+pub const xautoclaim = compile.@"(...strings: string[], options?: ReplyOptions)"("xautoclaim", "XAUTOCLAIM", .not_subscriber).call;
 pub const xgroup = compile.@"(...strings: string[])"("xgroup", "XGROUP", .not_subscriber).call;
 const ReplyOptionsKeyCheck = struct {
     unknown_key: ?jsc.ZigString.Slice = null,
@@ -845,14 +898,31 @@ pub fn srandmember(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, c
             return globalObject.throwInvalidArgumentType("srandmember", "key", "string or buffer");
         }
         _ = args.appendAssumeCapacity(key_opt.?);
+        var return_as_buffer = false;
+        _ = &return_as_buffer;
+        var saw_options = false;
+        _ = &saw_options;
         if (((args_view.len > 1) and (!callframe.argument(1).isUndefinedOrNull()))) {
-            const count_opt = try fromJS(globalObject, callframe.argument(1));
-            if ((count_opt == null)) {
-                return globalObject.throwInvalidArgumentType("srandmember", "count", "number or string");
+            const arg1 = callframe.argument(1);
+            if (try parseReplyOptions(globalObject, arg1, true)) |b| {
+                _ = &b;
+                return_as_buffer = b;
+                saw_options = true;
+            } else {
+                const count_opt = try fromJS(globalObject, arg1);
+                if ((count_opt == null)) {
+                    return globalObject.throwInvalidArgumentType("srandmember", "count", "number or string");
+                }
+                _ = args.appendAssumeCapacity(count_opt.?);
             }
-            _ = args.appendAssumeCapacity(count_opt.?);
         }
-        const promise = (blk_catch_10: { break :blk_catch_10 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "SRANDMEMBER", .args = .{ .args = args.items } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send SRANDMEMBER command", e); }); });
+        if ((((!saw_options) and (args_view.len > 2)) and (!callframe.argument(2).isUndefinedOrNull()))) {
+            if (try parseReplyOptions(globalObject, callframe.argument(2), true)) |b| {
+                _ = &b;
+                return_as_buffer = b;
+            }
+        }
+        const promise = (blk_catch_10: { break :blk_catch_10 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "SRANDMEMBER", .args = .{ .args = args.items }, .meta = .{ .return_as_buffer = return_as_buffer } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send SRANDMEMBER command", e); }); });
         return promise.toJS();
 }
 
@@ -891,14 +961,31 @@ pub fn spop(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfram
             return globalObject.throwInvalidArgumentType("spop", "key", "string or buffer");
         }
         _ = args.appendAssumeCapacity(key_opt.?);
+        var return_as_buffer = false;
+        _ = &return_as_buffer;
+        var saw_options = false;
+        _ = &saw_options;
         if (((args_view.len > 1) and (!callframe.argument(1).isUndefinedOrNull()))) {
-            const count_opt = try fromJS(globalObject, callframe.argument(1));
-            if ((count_opt == null)) {
-                return globalObject.throwInvalidArgumentType("spop", "count", "number or string");
+            const arg1 = callframe.argument(1);
+            if (try parseReplyOptions(globalObject, arg1, true)) |b| {
+                _ = &b;
+                return_as_buffer = b;
+                saw_options = true;
+            } else {
+                const count_opt = try fromJS(globalObject, arg1);
+                if ((count_opt == null)) {
+                    return globalObject.throwInvalidArgumentType("spop", "count", "number or string");
+                }
+                _ = args.appendAssumeCapacity(count_opt.?);
             }
-            _ = args.appendAssumeCapacity(count_opt.?);
         }
-        const promise = (blk_catch_12: { break :blk_catch_12 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "SPOP", .args = .{ .args = args.items } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send SPOP command", e); }); });
+        if ((((!saw_options) and (args_view.len > 2)) and (!callframe.argument(2).isUndefinedOrNull()))) {
+            if (try parseReplyOptions(globalObject, callframe.argument(2), true)) |b| {
+                _ = &b;
+                return_as_buffer = b;
+            }
+        }
+        const promise = (blk_catch_12: { break :blk_catch_12 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "SPOP", .args = .{ .args = args.items }, .meta = .{ .return_as_buffer = return_as_buffer } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send SPOP command", e); }); });
         return promise.toJS();
 }
 
@@ -987,6 +1074,8 @@ pub fn hmget(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfra
             return globalObject.throwInvalidArgumentType("hmget", "key", "string or buffer");
         }
         _ = args.appendAssumeCapacity(key_opt.?);
+        var return_as_buffer = false;
+        _ = &return_as_buffer;
         const second_arg = callframe.argument(1);
         if (second_arg.isArray()) {
             const array_len = try second_arg.getLength(globalObject);
@@ -1002,10 +1091,21 @@ pub fn hmget(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfra
                 }
                 _ = try args.append(field_opt.?);
             }
+            if (((args_view.len > 2) and (!callframe.argument(2).isUndefinedOrNull()))) {
+                if (try parseReplyOptions(globalObject, callframe.argument(2), false)) |b| {
+                    _ = &b;
+                    return_as_buffer = b;
+                }
+            }
         } else {
             for (cp_iter_slice(args_view[1..])) |arg| {
                 _ = &arg;
                 if (arg.isUndefinedOrNull()) {
+                    break;
+                }
+                if (try parseReplyOptions(globalObject, arg, true)) |b| {
+                    _ = &b;
+                    return_as_buffer = b;
                     break;
                 }
                 const field_opt = try fromJS(globalObject, arg);
@@ -1015,7 +1115,7 @@ pub fn hmget(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfra
                 _ = try args.append(field_opt.?);
             }
         }
-        const promise = (blk_catch_15: { break :blk_catch_15 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "HMGET", .args = .{ .args = args.items } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send HMGET command", e); }); });
+        const promise = (blk_catch_15: { break :blk_catch_15 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "HMGET", .args = .{ .args = args.items }, .meta = .{ .return_as_buffer = return_as_buffer } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send HMGET command", e); }); });
         return promise.toJS();
 }
 
