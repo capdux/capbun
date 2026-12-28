@@ -226,6 +226,18 @@ pub fn escapeXml(str: string, writer: auto)! {
                 }
                 last = i + 1;
             },
+            0xef => {
+                // UTF-8 U+FFFE (EF BF BE) and U+FFFF (EF BF BF) are noncharacters
+                // excluded from XML 1.0 Char (which stops at U+FFFD). Keep U+FFFD
+                // (EF BF BD) and supplementary U+1FFFE (F0 9F BF BE) intact.
+                if (i + 2 < len && str[i + 1] == 0xbf && (str[i + 2] == 0xbe || str[i + 2] == 0xff)) {
+                    if (i > last) {
+                        writer.writeAll(str[last..i])?;
+                    }
+                    i += 2;
+                    last = i + 1;
+                }
+            },
             else => {},
         }
     }
@@ -963,6 +975,10 @@ pub struct JunitReporter {
         }
 
         let junit_path_buf: bun.PathBuffer = undefined;
+        if (path.len >= junit_path_buf.len) {
+            Output.err(error.JUnitReportFailed, "Failed to write JUnit report to {s}\nNameTooLong", .{path});
+            return;
+        }
 
         @memcpy(junit_path_buf[0..path.len], path);
         junit_path_buf[path.len] = 0;
@@ -1168,8 +1184,9 @@ pub struct CommandLineReporter {
 
                 {
                     const filename = brk: {
-                        if (strings.hasPrefix(file, bun.fs.FileSystem.instance.top_level_dir)) {
-                            break :brk strings.withoutLeadingPathSeparator(file[bun.fs.FileSystem.instance.top_level_dir.len..]);
+                        const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
+                        if (top_level_dir.len > 0 && strings.hasPrefix(file, top_level_dir) && file.len > top_level_dir.len && (top_level_dir[top_level_dir.len - 1] == '/' || top_level_dir[top_level_dir.len - 1] == '\\' || file[top_level_dir.len] == '/' || file[top_level_dir.len] == '\\')) {
+                            break :brk strings.withoutLeadingPathSeparator(file[top_level_dir.len..]);
                         } else {
                             break :brk file;
                         }

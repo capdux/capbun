@@ -3339,3 +3339,8 @@
 ### Wave 227（2026-12-28）：`fetch/headers.test.ts` `149/19` → **`151/17`**（原生 `WebCore__FetchHeaders__toJSON`）
 - 增量编译 `task-3050`（`1.5.0-debug`, `rc=0`, 29s），验收 `task-3054`：
   - **`test/js/web/fetch/headers.test.ts`**: `149/19` → **`151/17`**（`inspecting a Request/Response` 两条均通过，共 2,207 expect calls）。
+
+### Wave 228（2026-12-28）：`test_command.cp` JUnit XML 3 处修复（`junit.test.js` `7/32` → **`9/30`**）
+- 编译 `task-3071`（`1.5.0-debug`, `rc=0`, 1m7s），验收 `task-3075`（`rc=1`, 25.8s）：
+  - **`test/js/junit-reporter/junit.test.js`**: `7/32` → **`9/30`**（`file=` 兄弟目录前缀边界 + outfile 超长写报错 2 条通过，共 160 expect calls）。
+  - `src/cli/test_command.cp` `cpc_brief.py`: PASS（`zig{}=0`, `var=0`, `tuple.@N=0`, `anyopaque=0`, `ratio=1.291` 历史存量）。

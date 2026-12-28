@@ -4496,3 +4496,7 @@
 
 ### Wave 227
 - `src/jsc/bindings/webcore/JSFetchHeaders.cpp`, `src/jsc/ConsoleObject.{cp,zig}`: 新增原生 `WebCore__FetchHeaders__toJSON` 并绕过 JS `value.get("toJSON")`（`fetch/headers.test.ts` → **151/17**）。
+
+### Wave 228
+- `src/cli/test_command.{cp,zig}`: JUnit XML 3 处修复（`escapeXml`、`writeToFile` 路径缓冲边界、`maybePrintJunitLine` 分隔符边界；`junit.test.js` `7/32` → **9/30**）。
+- `test/stats.db`: `junit.test.js` → `FAIL 9/30`。

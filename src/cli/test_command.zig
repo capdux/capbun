@@ -1006,6 +1006,10 @@ pub fn writeToFile(self: *JunitReporter, path: []const u8) !void {
             }
             var junit_path_buf: bun.PathBuffer = undefined;
             _ = &junit_path_buf;
+            if ((path.len >= junit_path_buf.len)) {
+                _ = Output.err(error.JUnitReportFailed, "Failed to write JUnit report to {s}\nNameTooLong", .{ path });
+                return;
+            }
             _ = @memcpy(junit_path_buf[0..path.len], path);
             junit_path_buf[cp_cast_int(usize, path.len)] = 0;
             switch (bun.sys.File.openat(.cwd(), junit_path_buf[0..path.len :0], ((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC), 436)) {
@@ -1209,8 +1213,9 @@ pub fn maybePrintJunitLine(comptime status: bun_test.Execution.Result, buntest: 
                     const display_label = (((if (@typeInfo(@TypeOf(test_entry.base)) == .@"enum" or @typeInfo(@TypeOf(test_entry.base)) == .@"union") @tagName(test_entry.base) else if (@typeInfo(@TypeOf(test_entry.base)) == .pointer and @typeInfo(@TypeOf(test_entry.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(test_entry.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(test_entry.base)).pointer.child) == .@"union")) @tagName(test_entry.base.*) else test_entry.base.name)) orelse (@as([]const u8, "(unnamed)")));
                     {
                         const filename = brk: {
-                        if (strings.hasPrefix(file, bun.fs.FileSystem.instance.top_level_dir)) {
-                            break :brk strings.withoutLeadingPathSeparator(file[bun.fs.FileSystem.instance.top_level_dir.len..]);
+                        const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
+                        if (((((top_level_dir.len > 0) and strings.hasPrefix(file, top_level_dir)) and (file.len > top_level_dir.len)) and ((((top_level_dir[@as(usize, @intCast((top_level_dir.len - 1)))] == 47) or (top_level_dir[@as(usize, @intCast((top_level_dir.len - 1)))] == 92)) or (file[@as(usize, @intCast(top_level_dir.len))] == 47)) or (file[@as(usize, @intCast(top_level_dir.len))] == 92)))) {
+                            break :brk strings.withoutLeadingPathSeparator(file[top_level_dir.len..]);
                         } else {
                             break :brk file;
                         }
@@ -2791,6 +2796,15 @@ if ((i > last)) {
                 _ = try writer.writeAll(str[last..i]);
             }
             last = (i + 1);
+},
+239 => {
+if (((((i + 2) < len) and (str[@as(usize, @intCast((i + 1)))] == 191)) and ((str[@as(usize, @intCast((i + 2)))] == 190) or (str[@as(usize, @intCast((i + 2)))] == 255)))) {
+                if ((i > last)) {
+                    _ = try writer.writeAll(str[last..i]);
+                }
+                i = (i + 2);
+                last = (i + 1);
+            }
 },
 else => {
 
