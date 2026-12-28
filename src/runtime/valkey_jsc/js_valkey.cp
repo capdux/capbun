@@ -1614,6 +1614,14 @@ pub struct JSValkeyClient {
     pub const blmove = fns.blmove;
     pub const blmpop = fns.blmpop;
     pub const brpoplpush = fns.brpoplpush;
+    pub const dbsize = fns.dbsize;
+    pub const redisDebug = fns.debug;
+    pub const @"eval" = fns.@"eval";
+    pub const flushall = fns.flushall;
+    pub const increx = fns.increx;
+    pub const object = fns.object;
+    pub const xautoclaim = fns.xautoclaim;
+    pub const xgroup = fns.xgroup;
 }
 
 /// Referenced by `dispatch.zig` (kind = `.valkey[_tls]`).

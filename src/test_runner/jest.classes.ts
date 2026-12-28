@@ -152,11 +152,11 @@ export default [
         length: 1,
       },
       EXPECTED_COLOR: {
-        fn: "printExpected",
+        fn: "expectedColor",
         length: 1,
       },
       RECEIVED_COLOR: {
-        fn: "printReceived",
+        fn: "receivedColor",
         length: 1,
       },
       matcherHint: {

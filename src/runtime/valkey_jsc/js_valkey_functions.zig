@@ -507,6 +507,14 @@ pub const unlink = compile.@"(key: RedisKey, ...args: RedisKey[])"("unlink", "UN
 pub const touch = compile.@"(key: RedisKey, ...args: RedisKey[])"("touch", "TOUCH", "key", .not_subscriber).call;
 pub const rename = compile.@"(key: RedisKey, value: RedisValue)"("rename", "RENAME", "key", "newkey", .not_subscriber).call;
 pub const renamenx = compile.@"(key: RedisKey, value: RedisValue)"("renamenx", "RENAMENX", "key", "newkey", .not_subscriber).call;
+pub const dbsize = compile.@"()"("dbsize", "DBSIZE", .not_subscriber).call;
+pub const debug = compile.@"(...strings: string[])"("debug", "DEBUG", .not_subscriber).call;
+pub const @"eval" = compile.@"(...strings: string[])"("eval", "EVAL", .not_subscriber).call;
+pub const flushall = compile.@"(...strings: string[])"("flushall", "FLUSHALL", .not_subscriber).call;
+pub const increx = compile.@"(key: RedisKey, value: RedisValue, ...args: RedisValue)"("increx", "INCREX", .not_subscriber).call;
+pub const object = compile.@"(...strings: string[])"("object", "OBJECT", .not_subscriber).call;
+pub const xautoclaim = compile.@"(...strings: string[])"("xautoclaim", "XAUTOCLAIM", .not_subscriber).call;
+pub const xgroup = compile.@"(...strings: string[])"("xgroup", "XGROUP", .not_subscriber).call;
 
 pub fn requireNotSubscriber(client: *JSValkeyClient, function_name: []const u8) bun.JSError!void {
         if (client.isSubscriber()) {

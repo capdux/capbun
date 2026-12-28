@@ -2330,13 +2330,72 @@ pub struct ExpectMatcherUtils {
             }
         }
 
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
-        formatter.val.formatValue(@TypeOf(writer), writer, value, globalThis, false)?;
+        if (value.isAnyError()) {
+            const name_val = value.get(globalThis, "name")?;
+            let name = DerefGuard<bun.String>{ val: bun.String.static("Error") };
+            if (nv := name_val) {
+                if (!nv.isUndefined()) {
+                    name.val = nv.toBunString(globalThis)?;
+                }
+            }
+            const msg_val = value.get(globalThis, "message")?;
+            let msg = DerefGuard<bun.String>{ val: bun.String.empty };
+            if (mv := msg_val) {
+                if (!mv.isUndefined()) {
+                    msg.val = mv.toBunString(globalThis)?;
+                }
+            }
+            if (msg.val.isEmpty()) {
+                writer.print("[{f}]", .{ name.val }) catch return error.OutOfMemory;
+            } else {
+                writer.print("[{f}: {f}]", .{ name.val, msg.val }) catch return error.OutOfMemory;
+            }
+        } else {
+            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+            formatter.val.formatValue(@TypeOf(writer), writer, value, globalThis, false)?;
+        }
 
         if (color_or_null != null) {
             if (Output.enable_ansi_colors_stderr) {
                 writer.writeAll(Output.prettyFmt("<r>", true)) catch return error.OutOfMemory;
             }
+        }
+
+        return bun.String.createUTF8ForJS(globalThis, alloc_writer.written());
+    }
+
+    static fn colorText(globalThis: *JSGlobalObject, callframe: *CallFrame, comptime color: []const u8): bun.JSError!JSValue {
+        const arguments = callframe.arguments();
+        if (arguments.len == 0) {
+            return bun.String.empty.toJS(globalThis);
+        }
+
+        let stack_fallback = std.heap.stackFallback(256, globalThis.allocator());
+        let alloc_writer = std.Io.Writer.Allocating.init(stack_fallback.get());
+        defer alloc_writer.deinit();
+        const writer = &alloc_writer.writer;
+
+        const colors = Output.enable_ansi_colors_stderr;
+        if (colors) {
+            writer.writeAll(Output.prettyFmt(color, true)) catch return error.OutOfMemory;
+        }
+        const content_start = alloc_writer.written().len;
+
+        let i: usize = 0;
+        while (i < arguments.len) : (i += 1) {
+            if (i > 0) {
+                writer.writeAll(" ") catch return error.OutOfMemory;
+            }
+            const s = DerefGuard<bun.String>{ val: arguments[i].toBunString(globalThis)? };
+            writer.print("{f}", .{ s.val }) catch return error.OutOfMemory;
+        }
+
+        if (alloc_writer.written().len == content_start) {
+            return bun.String.empty.toJS(globalThis);
+        }
+
+        if (colors) {
+            writer.writeAll(Output.prettyFmt("<r>", true)) catch return error.OutOfMemory;
         }
 
         return bun.String.createUTF8ForJS(globalThis, alloc_writer.written());
@@ -2366,7 +2425,65 @@ pub struct ExpectMatcherUtils {
         return printValue(globalThis, value, "<red>");
     }
 
+    fn expectedColor(_: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        const self_ref = _;
+        * = self_ref;
+        return colorText(globalThis, callframe, "<green>");
+    }
+
+    fn receivedColor(_: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        const self_ref = _;
+        * = self_ref;
+        return colorText(globalThis, callframe, "<red>");
+    }
+
+    static fn writeHintDim(writer: *std.Io.Writer, dim_open: *bool, colors: bool, text: []const u8): bun.JSError!void {
+        if (colors && !dim_open.*) {
+            writer.writeAll(Output.prettyFmt("<d>", true)) catch return error.OutOfMemory;
+            dim_open.* = true;
+        }
+        writer.writeAll(text) catch return error.OutOfMemory;
+    }
+
+    static fn closeHintDim(writer: *std.Io.Writer, dim_open: *bool, colors: bool): bun.JSError!void {
+        if (colors && dim_open.*) {
+            writer.writeAll(Output.prettyFmt("<r>", true)) catch return error.OutOfMemory;
+            dim_open.* = false;
+        }
+    }
+
+    static fn writeHintColored(
+        globalThis: *JSGlobalObject,
+        writer: *std.Io.Writer,
+        colors: bool,
+        text: bun.String,
+        color_fn: JSValue,
+        comptime option_name: []const u8,
+        comptime default_color: []const u8,
+    ): bun.JSError!void {
+        if (!color_fn.isUndefined()) {
+            if (!color_fn.isCallable()) {
+                return globalThis.throwTypeError("matcherHint: options.{s} must be a function", .{ option_name });
+            }
+            const arg_js = text.toJS(globalThis)?;
+            const args: [1]JSValue = [ arg_js ];
+            const colored = color_fn.call(globalThis, .js_undefined, args[0..1])?;
+            const colored_str = DerefGuard<bun.String>{ val: colored.toBunString(globalThis)? };
+            writer.print("{f}", .{ colored_str.val }) catch return error.OutOfMemory;
+            return;
+        }
+        if (colors) {
+            writer.writeAll(Output.prettyFmt(default_color, true)) catch return error.OutOfMemory;
+        }
+        writer.print("{f}", .{ text }) catch return error.OutOfMemory;
+        if (colors) {
+            writer.writeAll(Output.prettyFmt("<r>", true)) catch return error.OutOfMemory;
+        }
+    }
+
     fn matcherHint(_: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        const self_ref = _;
+        * = self_ref;
         const arguments = callframe.arguments_old(4).slice();
 
         if (arguments.len == 0 || !arguments[0].isString()) {
@@ -2374,53 +2491,125 @@ pub struct ExpectMatcherUtils {
         }
         const matcher_name = DerefGuard<bun.String>{ val: arguments[0].toBunString(globalThis)? };
 
-        const received = if (arguments.len > 1) arguments[1] else bun.String.static("received").toJS(globalThis)?;
-        const expected = if (arguments.len > 2) arguments[2] else bun.String.static("expected").toJS(globalThis)?;
+        let received = DerefGuard<bun.String>{ val: bun.String.static("received") };
+        if (arguments.len > 1 && !arguments[1].isUndefined()) {
+            received.val = arguments[1].toBunString(globalThis)?;
+        }
+
+        let expected = DerefGuard<bun.String>{ val: bun.String.static("expected") };
+        if (arguments.len > 2 && !arguments[2].isUndefined()) {
+            expected.val = arguments[2].toBunString(globalThis)?;
+        }
+
         const options = if (arguments.len > 3) arguments[3] else .js_undefined;
 
+        let comment = DerefGuard<bun.String>{ val: bun.String.empty };
+        let expected_color: JSValue = .js_undefined;
+        let is_direct_expect_call = false;
         let is_not = false;
-        let comment: (*jsc.JSString)? = null; // TODO support
-        let promise: (*jsc.JSString)? = null; // TODO support
-        let second_argument: (*jsc.JSString)? = null; // TODO support
-        // TODO support "chalk" colors (they are actually functions like: (value: string) => string;)
-        //let second_argument_color: string? = null;
-        //let expected_color: string? = null;
-        //let received_color: string? = null;
+        let promise = DerefGuard<bun.String>{ val: bun.String.empty };
+        let received_color: JSValue = .js_undefined;
+        let second_argument = DerefGuard<bun.String>{ val: bun.String.empty };
+        let second_argument_color: JSValue = .js_undefined;
 
         if (!options.isUndefinedOrNull()) {
             if (!options.isObject()) {
                 return globalThis.throw("matcherHint: options must be an object (or undefined)", .{});
             }
+            if (val := options.get(globalThis, "comment")?) {
+                if (!val.isUndefined()) {
+                    comment.val = val.toBunString(globalThis)?;
+                }
+            }
+            if (val := options.get(globalThis, "expectedColor")?) {
+                expected_color = val;
+            }
+            if (val := options.get(globalThis, "isDirectExpectCall")?) {
+                is_direct_expect_call = val.toBoolean();
+            }
             if (val := options.get(globalThis, "isNot")?) {
                 is_not = val.toBoolean();
             }
-            if (val := options.get(globalThis, "comment")?) {
-                comment = val.toJSString(globalThis)?;
-            }
             if (val := options.get(globalThis, "promise")?) {
-                promise = val.toJSString(globalThis)?;
+                if (!val.isUndefined()) {
+                    promise.val = val.toBunString(globalThis)?;
+                }
+            }
+            if (val := options.get(globalThis, "receivedColor")?) {
+                received_color = val;
             }
             if (val := options.get(globalThis, "secondArgument")?) {
-                second_argument = val.toJSString(globalThis)?;
+                if (!val.isUndefined()) {
+                    second_argument.val = val.toBunString(globalThis)?;
+                }
+            }
+            if (val := options.get(globalThis, "secondArgumentColor")?) {
+                second_argument_color = val;
             }
         }
 
-        const diff_formatter = DiffFormatter{
-            received: received,
-            expected: expected,
-            globalThis: globalThis,
-            not: is_not,
-        };
+        let stack_fallback = std.heap.stackFallback(512, globalThis.allocator());
+        let alloc_writer = std.Io.Writer.Allocating.init(stack_fallback.get());
+        defer alloc_writer.deinit();
+        const writer = &alloc_writer.writer;
+
+        const colors = Output.enable_ansi_colors_stderr;
+        let dim_open = false;
+
+        if (!is_direct_expect_call && !received.val.isEmpty()) {
+            writeHintDim(writer, &dim_open, colors, "expect(")?;
+            closeHintDim(writer, &dim_open, colors)?;
+            writeHintColored(globalThis, writer, colors, received.val, received_color, "receivedColor", "<red>")?;
+            writeHintDim(writer, &dim_open, colors, ")")?;
+        } else {
+            writeHintDim(writer, &dim_open, colors, "expect")?;
+        }
+
+        if (!promise.val.isEmpty()) {
+            writeHintDim(writer, &dim_open, colors, ".")?;
+            closeHintDim(writer, &dim_open, colors)?;
+            writer.print("{f}", .{ promise.val }) catch return error.OutOfMemory;
+        }
 
         if (is_not) {
-            const signature = comptime Expect.getSignature("{f}", "<green>expected<r>", true);
-            const fmt = signature ++ "\n\n{f}\n";
-            return JSValue.printStringPretty(globalThis, 2048, fmt, .{ matcher_name.val, diff_formatter })?;
-        } else {
-            const signature = comptime Expect.getSignature("{f}", "<green>expected<r>", false);
-            const fmt = signature ++ "\n\n{f}\n";
-            return JSValue.printStringPretty(globalThis, 2048, fmt, .{ matcher_name.val, diff_formatter })?;
+            writeHintDim(writer, &dim_open, colors, ".")?;
+            closeHintDim(writer, &dim_open, colors)?;
+            writer.writeAll("not") catch return error.OutOfMemory;
         }
+
+        if (matcher_name.val.indexOfAsciiChar('.') != null) {
+            if (colors && !dim_open) {
+                writer.writeAll(Output.prettyFmt("<d>", true)) catch return error.OutOfMemory;
+                dim_open = true;
+            }
+            writer.print("{f}", .{ matcher_name.val }) catch return error.OutOfMemory;
+        } else {
+            writeHintDim(writer, &dim_open, colors, ".")?;
+            closeHintDim(writer, &dim_open, colors)?;
+            writer.print("{f}", .{ matcher_name.val }) catch return error.OutOfMemory;
+        }
+
+        if (expected.val.isEmpty()) {
+            writeHintDim(writer, &dim_open, colors, "()")?;
+        } else {
+            writeHintDim(writer, &dim_open, colors, "(")?;
+            closeHintDim(writer, &dim_open, colors)?;
+            writeHintColored(globalThis, writer, colors, expected.val, expected_color, "expectedColor", "<green>")?;
+            if (!second_argument.val.isEmpty()) {
+                writeHintDim(writer, &dim_open, colors, ", ")?;
+                closeHintDim(writer, &dim_open, colors)?;
+                writeHintColored(globalThis, writer, colors, second_argument.val, second_argument_color, "secondArgumentColor", "<green>")?;
+            }
+            writeHintDim(writer, &dim_open, colors, ")")?;
+        }
+
+        if (!comment.val.isEmpty()) {
+            writeHintDim(writer, &dim_open, colors, " // ")?;
+            writer.print("{f}", .{ comment.val }) catch return error.OutOfMemory;
+        }
+
+        closeHintDim(writer, &dim_open, colors)?;
+        return bun.String.createUTF8ForJS(globalThis, alloc_writer.written());
     }
 
     static fn getType(value: JSValue): []const u8 {

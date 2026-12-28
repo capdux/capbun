@@ -2467,15 +2467,84 @@ pub fn printValue(globalThis: *JSGlobalObject, value: JSValue, comptime color_or
                     if (writer.writeAll(Output.prettyFmt(color, true))) |_| {} else |__ce_31| { _ = &__ce_31; return error.OutOfMemory; }
                 }
             }
-            var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
-            _ = &formatter;
-            var __formatter_moved = false; _ = &__formatter_moved;
-            defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
-            _ = try formatter.val.formatValue(@TypeOf(writer), writer, value, globalThis, false);
+            if (value.isAnyError()) {
+                const name_val = try value.get(globalThis, "name");
+                var name = DerefGuard(bun.String){ .val = bun.String.static("Error") };
+                _ = &name;
+                var __name_moved = false; _ = &__name_moved;
+                defer if (!__name_moved) { __name_moved = true; const __T = @TypeOf(name); if (@typeInfo(__T) == .optional) { if (name) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { name.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = name; _drop_val.__cp_deinit(); } };
+                if (name_val) |nv| {
+                    _ = &nv;
+                    if ((!nv.isUndefined())) {
+                        name.val = try nv.toBunString(globalThis);
+                    }
+                }
+                const msg_val = try value.get(globalThis, "message");
+                var msg = DerefGuard(bun.String){ .val = bun.String.empty };
+                _ = &msg;
+                var __msg_moved = false; _ = &__msg_moved;
+                defer if (!__msg_moved) { __msg_moved = true; const __T = @TypeOf(msg); if (@typeInfo(__T) == .optional) { if (msg) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { msg.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = msg; _drop_val.__cp_deinit(); } };
+                if (msg_val) |mv| {
+                    _ = &mv;
+                    if ((!mv.isUndefined())) {
+                        msg.val = try mv.toBunString(globalThis);
+                    }
+                }
+                if (msg.val.isEmpty()) {
+                    if (writer.print("[{f}]", .{ name.val })) |_| {} else |__ce_32| { _ = &__ce_32; return error.OutOfMemory; }
+                } else {
+                    if (writer.print("[{f}: {f}]", .{ name.val, msg.val })) |_| {} else |__ce_33| { _ = &__ce_33; return error.OutOfMemory; }
+                }
+            } else {
+                var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
+                _ = &formatter;
+                var __formatter_moved = false; _ = &__formatter_moved;
+                defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
+                _ = try formatter.val.formatValue(@TypeOf(writer), writer, value, globalThis, false);
+            }
             if ((color_or_null != null)) {
                 if (Output.enable_ansi_colors_stderr) {
-                    if (writer.writeAll(Output.prettyFmt("<r>", true))) |_| {} else |__ce_32| { _ = &__ce_32; return error.OutOfMemory; }
+                    if (writer.writeAll(Output.prettyFmt("<r>", true))) |_| {} else |__ce_34| { _ = &__ce_34; return error.OutOfMemory; }
                 }
+            }
+            return bun.String.createUTF8ForJS(globalThis, alloc_writer.written());
+    }
+
+pub fn colorText(globalThis: *JSGlobalObject, callframe: *CallFrame, comptime color: []const u8) bun.JSError!JSValue {
+            const arguments = callframe.arguments();
+            if ((arguments.len == 0)) {
+                return bun.String.empty.toJS(globalThis);
+            }
+            var stack_fallback = std.heap.stackFallback(256, globalThis.allocator());
+            _ = &stack_fallback;
+            var alloc_writer = std.Io.Writer.Allocating.init(stack_fallback.get());
+            _ = &alloc_writer;
+            defer {
+            _ = alloc_writer.deinit();
+            }
+            const writer = (&alloc_writer.writer);
+            const colors = Output.enable_ansi_colors_stderr;
+            if (colors) {
+                if (writer.writeAll(Output.prettyFmt(color, true))) |_| {} else |__ce_35| { _ = &__ce_35; return error.OutOfMemory; }
+            }
+            const content_start = alloc_writer.written().len;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < arguments.len)) : (i = (i + 1)) {
+                if ((i > 0)) {
+                    if (writer.writeAll(" ")) |_| {} else |__ce_36| { _ = &__ce_36; return error.OutOfMemory; }
+                }
+                var s = DerefGuard(bun.String){ .val = try arguments[@as(usize, @intCast(i))].toBunString(globalThis) };
+                _ = &s;
+                var __s_moved = false; _ = &__s_moved;
+                defer if (!__s_moved) { __s_moved = true; const __T = @TypeOf(s); if (@typeInfo(__T) == .optional) { if (s) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { s.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = s; _drop_val.__cp_deinit(); } };
+                if (writer.print("{f}", .{ s.val })) |_| {} else |__ce_37| { _ = &__ce_37; return error.OutOfMemory; }
+            }
+            if ((alloc_writer.written().len == content_start)) {
+                return bun.String.empty.toJS(globalThis);
+            }
+            if (colors) {
+                if (writer.writeAll(Output.prettyFmt("<r>", true))) |_| {} else |__ce_38| { _ = &__ce_38; return error.OutOfMemory; }
             }
             return bun.String.createUTF8ForJS(globalThis, alloc_writer.written());
     }
@@ -2504,8 +2573,60 @@ pub fn printReceived(self: *ExpectMatcherUtils, globalThis: *JSGlobalObject, cal
             return ExpectMatcherUtils.printValue(globalThis, value, "<red>");
     }
 
+pub fn expectedColor(self: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
+            const self_ref = self;
+            _ = &self_ref;
+            return ExpectMatcherUtils.colorText(globalThis, callframe, "<green>");
+    }
+
+pub fn receivedColor(self: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
+            const self_ref = self;
+            _ = &self_ref;
+            return ExpectMatcherUtils.colorText(globalThis, callframe, "<red>");
+    }
+
+pub fn writeHintDim(writer: *std.Io.Writer, dim_open: *bool, colors: bool, text: []const u8) bun.JSError!void {
+            if ((colors and (!dim_open.*))) {
+                if (writer.writeAll(Output.prettyFmt("<d>", true))) |_| {} else |__ce_39| { _ = &__ce_39; return error.OutOfMemory; }
+                dim_open.* = true;
+            }
+            if (writer.writeAll(text)) |_| {} else |__ce_40| { _ = &__ce_40; return error.OutOfMemory; }
+    }
+
+pub fn closeHintDim(writer: *std.Io.Writer, dim_open: *bool, colors: bool) bun.JSError!void {
+            if ((colors and dim_open.*)) {
+                if (writer.writeAll(Output.prettyFmt("<r>", true))) |_| {} else |__ce_41| { _ = &__ce_41; return error.OutOfMemory; }
+                dim_open.* = false;
+            }
+    }
+
+pub fn writeHintColored(globalThis: *JSGlobalObject, writer: *std.Io.Writer, colors: bool, text: bun.String, color_fn: JSValue, comptime option_name: []const u8, comptime default_color: []const u8) bun.JSError!void {
+            if ((!color_fn.isUndefined())) {
+                if ((!color_fn.isCallable())) {
+                    return globalThis.throwTypeError("matcherHint: options.{s} must be a function", .{ option_name });
+                }
+                const arg_js = try text.toJS(globalThis);
+                const args: [1]JSValue = [1]JSValue{ arg_js };
+                const colored = try color_fn.call(globalThis, .js_undefined, args[0..1]);
+                var colored_str = DerefGuard(bun.String){ .val = try colored.toBunString(globalThis) };
+                _ = &colored_str;
+                var __colored_str_moved = false; _ = &__colored_str_moved;
+                defer if (!__colored_str_moved) { __colored_str_moved = true; const __T = @TypeOf(colored_str); if (@typeInfo(__T) == .optional) { if (colored_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { colored_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = colored_str; _drop_val.__cp_deinit(); } };
+                if (writer.print("{f}", .{ colored_str.val })) |_| {} else |__ce_42| { _ = &__ce_42; return error.OutOfMemory; }
+                return;
+            }
+            if (colors) {
+                if (writer.writeAll(Output.prettyFmt(default_color, true))) |_| {} else |__ce_43| { _ = &__ce_43; return error.OutOfMemory; }
+            }
+            if (writer.print("{f}", .{ text })) |_| {} else |__ce_44| { _ = &__ce_44; return error.OutOfMemory; }
+            if (colors) {
+                if (writer.writeAll(Output.prettyFmt("<r>", true))) |_| {} else |__ce_45| { _ = &__ce_45; return error.OutOfMemory; }
+            }
+    }
+
 pub fn matcherHint(self: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
-        _ = self;
+            const self_ref = self;
+            _ = &self_ref;
             const arguments = callframe.arguments_old(4).slice();
             if (((arguments.len == 0) or (!arguments[0].isString()))) {
                 return globalThis.throw("matcherHint: the first argument (matcher name) must be a string", .{});
@@ -2514,48 +2635,145 @@ pub fn matcherHint(self: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callf
             _ = &matcher_name;
             var __matcher_name_moved = false; _ = &__matcher_name_moved;
             defer if (!__matcher_name_moved) { __matcher_name_moved = true; const __T = @TypeOf(matcher_name); if (@typeInfo(__T) == .optional) { if (matcher_name) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { matcher_name.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = matcher_name; _drop_val.__cp_deinit(); } };
-            const received = (if ((arguments.len > 1)) arguments[1] else try bun.String.static("received").toJS(globalThis));
-            const expected = (if ((arguments.len > 2)) arguments[2] else try bun.String.static("expected").toJS(globalThis));
+            var received = DerefGuard(bun.String){ .val = bun.String.static("received") };
+            _ = &received;
+            var __received_moved = false; _ = &__received_moved;
+            defer if (!__received_moved) { __received_moved = true; const __T = @TypeOf(received); if (@typeInfo(__T) == .optional) { if (received) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { received.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = received; _drop_val.__cp_deinit(); } };
+            if (((arguments.len > 1) and (!arguments[1].isUndefined()))) {
+                received.val = try arguments[1].toBunString(globalThis);
+            }
+            var expected = DerefGuard(bun.String){ .val = bun.String.static("expected") };
+            _ = &expected;
+            var __expected_moved = false; _ = &__expected_moved;
+            defer if (!__expected_moved) { __expected_moved = true; const __T = @TypeOf(expected); if (@typeInfo(__T) == .optional) { if (expected) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { expected.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = expected; _drop_val.__cp_deinit(); } };
+            if (((arguments.len > 2) and (!arguments[2].isUndefined()))) {
+                expected.val = try arguments[2].toBunString(globalThis);
+            }
             const options = (if ((arguments.len > 3)) arguments[3] else .js_undefined);
+            var comment = DerefGuard(bun.String){ .val = bun.String.empty };
+            _ = &comment;
+            var __comment_moved = false; _ = &__comment_moved;
+            defer if (!__comment_moved) { __comment_moved = true; const __T = @TypeOf(comment); if (@typeInfo(__T) == .optional) { if (comment) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { comment.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = comment; _drop_val.__cp_deinit(); } };
+            var expected_color: JSValue = .js_undefined;
+            _ = &expected_color;
+            var is_direct_expect_call = false;
+            _ = &is_direct_expect_call;
             var is_not = false;
             _ = &is_not;
-            var comment: ?*jsc.JSString = null;
-            _ = &comment;
-            var promise: ?*jsc.JSString = null;
+            var promise = DerefGuard(bun.String){ .val = bun.String.empty };
             _ = &promise;
-            var second_argument: ?*jsc.JSString = null;
+            var __promise_moved = false; _ = &__promise_moved;
+            defer if (!__promise_moved) { __promise_moved = true; const __T = @TypeOf(promise); if (@typeInfo(__T) == .optional) { if (promise) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { promise.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = promise; _drop_val.__cp_deinit(); } };
+            var received_color: JSValue = .js_undefined;
+            _ = &received_color;
+            var second_argument = DerefGuard(bun.String){ .val = bun.String.empty };
             _ = &second_argument;
+            var __second_argument_moved = false; _ = &__second_argument_moved;
+            defer if (!__second_argument_moved) { __second_argument_moved = true; const __T = @TypeOf(second_argument); if (@typeInfo(__T) == .optional) { if (second_argument) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { second_argument.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = second_argument; _drop_val.__cp_deinit(); } };
+            var second_argument_color: JSValue = .js_undefined;
+            _ = &second_argument_color;
             if ((!options.isUndefinedOrNull())) {
                 if ((!options.isObject())) {
                     return globalThis.throw("matcherHint: options must be an object (or undefined)", .{});
+                }
+                if (try options.get(globalThis, "comment")) |val| {
+                    _ = &val;
+                    if ((!val.isUndefined())) {
+                        comment.val = try val.toBunString(globalThis);
+                    }
+                }
+                if (try options.get(globalThis, "expectedColor")) |val| {
+                    _ = &val;
+                    expected_color = val;
+                }
+                if (try options.get(globalThis, "isDirectExpectCall")) |val| {
+                    _ = &val;
+                    is_direct_expect_call = val.toBoolean();
                 }
                 if (try options.get(globalThis, "isNot")) |val| {
                     _ = &val;
                     is_not = val.toBoolean();
                 }
-                if (try options.get(globalThis, "comment")) |val| {
-                    _ = &val;
-                    comment = try val.toJSString(globalThis);
-                }
                 if (try options.get(globalThis, "promise")) |val| {
                     _ = &val;
-                    promise = try val.toJSString(globalThis);
+                    if ((!val.isUndefined())) {
+                        promise.val = try val.toBunString(globalThis);
+                    }
+                }
+                if (try options.get(globalThis, "receivedColor")) |val| {
+                    _ = &val;
+                    received_color = val;
                 }
                 if (try options.get(globalThis, "secondArgument")) |val| {
                     _ = &val;
-                    second_argument = try val.toJSString(globalThis);
+                    if ((!val.isUndefined())) {
+                        second_argument.val = try val.toBunString(globalThis);
+                    }
+                }
+                if (try options.get(globalThis, "secondArgumentColor")) |val| {
+                    _ = &val;
+                    second_argument_color = val;
                 }
             }
-            const diff_formatter = DiffFormatter{ .received = received, .expected = expected, .globalThis = globalThis, .not = is_not };
-            if (is_not) {
-                const signature = (comptime Expect.getSignature("{f}", "<green>expected<r>", true));
-                const fmt = (signature ++ "\n\n{f}\n");
-                return try JSValue.printStringPretty(globalThis, 2048, fmt, .{ matcher_name.val, diff_formatter });
-            } else {
-                const signature = (comptime Expect.getSignature("{f}", "<green>expected<r>", false));
-                const fmt = (signature ++ "\n\n{f}\n");
-                return try JSValue.printStringPretty(globalThis, 2048, fmt, .{ matcher_name.val, diff_formatter });
+            var stack_fallback = std.heap.stackFallback(512, globalThis.allocator());
+            _ = &stack_fallback;
+            var alloc_writer = std.Io.Writer.Allocating.init(stack_fallback.get());
+            _ = &alloc_writer;
+            defer {
+            _ = alloc_writer.deinit();
             }
+            const writer = (&alloc_writer.writer);
+            const colors = Output.enable_ansi_colors_stderr;
+            var dim_open = false;
+            _ = &dim_open;
+            if (((!is_direct_expect_call) and (!received.val.isEmpty()))) {
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, "expect(");
+                _ = try ExpectMatcherUtils.closeHintDim(writer, (&dim_open), colors);
+                _ = try ExpectMatcherUtils.writeHintColored(globalThis, writer, colors, received.val, received_color, "receivedColor", "<red>");
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, ")");
+            } else {
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, "expect");
+            }
+            if ((!promise.val.isEmpty())) {
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, ".");
+                _ = try ExpectMatcherUtils.closeHintDim(writer, (&dim_open), colors);
+                if (writer.print("{f}", .{ promise.val })) |_| {} else |__ce_46| { _ = &__ce_46; return error.OutOfMemory; }
+            }
+            if (is_not) {
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, ".");
+                _ = try ExpectMatcherUtils.closeHintDim(writer, (&dim_open), colors);
+                if (writer.writeAll("not")) |_| {} else |__ce_47| { _ = &__ce_47; return error.OutOfMemory; }
+            }
+            if ((matcher_name.val.indexOfAsciiChar(46) != null)) {
+                if ((colors and (!dim_open))) {
+                    if (writer.writeAll(Output.prettyFmt("<d>", true))) |_| {} else |__ce_48| { _ = &__ce_48; return error.OutOfMemory; }
+                    dim_open = true;
+                }
+                if (writer.print("{f}", .{ matcher_name.val })) |_| {} else |__ce_49| { _ = &__ce_49; return error.OutOfMemory; }
+            } else {
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, ".");
+                _ = try ExpectMatcherUtils.closeHintDim(writer, (&dim_open), colors);
+                if (writer.print("{f}", .{ matcher_name.val })) |_| {} else |__ce_50| { _ = &__ce_50; return error.OutOfMemory; }
+            }
+            if (expected.val.isEmpty()) {
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, "()");
+            } else {
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, "(");
+                _ = try ExpectMatcherUtils.closeHintDim(writer, (&dim_open), colors);
+                _ = try ExpectMatcherUtils.writeHintColored(globalThis, writer, colors, expected.val, expected_color, "expectedColor", "<green>");
+                if ((!second_argument.val.isEmpty())) {
+                    _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, ", ");
+                    _ = try ExpectMatcherUtils.closeHintDim(writer, (&dim_open), colors);
+                    _ = try ExpectMatcherUtils.writeHintColored(globalThis, writer, colors, second_argument.val, second_argument_color, "secondArgumentColor", "<green>");
+                }
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, ")");
+            }
+            if ((!comment.val.isEmpty())) {
+                _ = try ExpectMatcherUtils.writeHintDim(writer, (&dim_open), colors, " // ");
+                if (writer.print("{f}", .{ comment.val })) |_| {} else |__ce_51| { _ = &__ce_51; return error.OutOfMemory; }
+            }
+            _ = try ExpectMatcherUtils.closeHintDim(writer, (&dim_open), colors);
+            return bun.String.createUTF8ForJS(globalThis, alloc_writer.written());
     }
 
 pub fn getType(value: JSValue) []const u8 {
@@ -2614,7 +2832,7 @@ pub fn formatForDiff(globalThis: *JSGlobalObject, value: JSValue, writer: *std.I
                 _ = &utf8;
                 var __utf8_moved = false; _ = &__utf8_moved;
                 defer if (!__utf8_moved) { __utf8_moved = true; const __T = @TypeOf(utf8); if (@typeInfo(__T) == .optional) { if (utf8) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { utf8.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = utf8; _drop_val.__cp_deinit(); } };
-                if (writer.writeAll(utf8.val.slice())) |_| {} else |__ce_33| { _ = &__ce_33; return error.OutOfMemory; }
+                if (writer.writeAll(utf8.val.slice())) |_| {} else |__ce_52| { _ = &__ce_52; return error.OutOfMemory; }
                 return;
             }
             const fmt_options = JestPrettyFormat.FormatOptions{ .enable_colors = false, .add_newline = false, .flush = false, .quote_strings = true };
@@ -2691,7 +2909,7 @@ pub fn diff(self: *ExpectMatcherUtils, globalThis: *JSGlobalObject, callframe: *
             _ = &out_guard;
             var __out_guard_moved = false; _ = &__out_guard_moved;
             defer if (!__out_guard_moved) { __out_guard_moved = true; const __T = @TypeOf(out_guard); if (@typeInfo(__T) == .optional) { if (out_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { out_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = out_guard; _drop_val.__cp_deinit(); } };
-            if (printDiffMain(allocator, false, received_slice, expected_slice, (&out_guard.val.writer), diff_config)) |_| {} else |__ce_34| { _ = &__ce_34; return error.OutOfMemory; }
+            if (printDiffMain(allocator, false, received_slice, expected_slice, (&out_guard.val.writer), diff_config)) |_| {} else |__ce_53| { _ = &__ce_53; return error.OutOfMemory; }
             return bun.String.createUTF8ForJS(globalThis, out_guard.val.written());
     }
 
@@ -2777,7 +2995,7 @@ pub const _AllCallsWithArgsFormatter = struct {
 pub fn format(self: _AllCallsWithArgsFormatter, writer: *std.Io.Writer) std.Io.Writer.Error!void {
             var printed_once = false;
             _ = &printed_once;
-            const calls_count = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_35: { break :blk_catch_35 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); })))));
+            const calls_count = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .@"enum") cp_cast_int(i32, @intFromEnum((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else if (comptime @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) == .pointer and @typeInfo(@TypeOf((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); }))) else cp_cast_int(i32, (blk_catch_54: { break :blk_catch_54 ((self.calls.getLength(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); })))));
             if ((calls_count == 0)) {
                 _ = try writer.writeAll("(no calls)");
                 return;
@@ -2790,7 +3008,7 @@ pub fn format(self: _AllCallsWithArgsFormatter, writer: *std.Io.Writer) std.Io.W
                 }
                 printed_once = true;
                 _ = try writer.print("           {d: >4}: ", .{ (i + 1) });
-                const call_args = (blk_catch_36: { break :blk_catch_36 ((self.calls.getIndex(self.globalThis, i)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); });
+                const call_args = (blk_catch_55: { break :blk_catch_55 ((self.calls.getIndex(self.globalThis, i)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); });
                 _ = try writer.print("{f}", .{ call_args.toFmt(self.formatter) });
             }
     }
@@ -2808,23 +3026,23 @@ pub fn format(self: _AllCallsFormatter, writer: *std.Io.Writer) std.Io.Writer.Er
             _ = &num_returns;
             var num_calls: i32 = 0;
             _ = &num_calls;
-            var iter = (blk_catch_37: { break :blk_catch_37 ((self.returns.arrayIterator(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); });
+            var iter = (blk_catch_56: { break :blk_catch_56 ((self.returns.arrayIterator(self.globalThis)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); });
             _ = &iter;
-            while ((blk_catch_38: { break :blk_catch_38 ((iter.next()) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); })) |item| {
+            while ((blk_catch_57: { break :blk_catch_57 ((iter.next()) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); })) |item| {
                 if (printed_once) {
                     _ = try writer.writeAll("\n");
                 }
                 printed_once = true;
                 num_calls = (num_calls + 1);
                 _ = try writer.print("           {d: >2}: ", .{ num_calls });
-                switch ((blk_catch_39: { break :blk_catch_39 ((mock.jestMockReturnObject_type(self.globalThis, item)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); })) {
+                switch ((blk_catch_58: { break :blk_catch_58 ((mock.jestMockReturnObject_type(self.globalThis, item)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); })) {
 .@"return" => {
-const value = (blk_catch_40: { break :blk_catch_40 ((mock.jestMockReturnObject_value(self.globalThis, item)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); });
+const value = (blk_catch_59: { break :blk_catch_59 ((mock.jestMockReturnObject_value(self.globalThis, item)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); });
                 _ = try writer.print("{f}", .{ value.toFmt(self.formatter) });
                 num_returns = (num_returns + 1);
 },
 .throw => {
-const value = (blk_catch_41: { break :blk_catch_41 ((mock.jestMockReturnObject_value(self.globalThis, item)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); });
+const value = (blk_catch_60: { break :blk_catch_60 ((mock.jestMockReturnObject_value(self.globalThis, item)) catch |e| { _ = &e; return bun.deprecated.jsErrorToWriteError(e); }); });
                 _ = try writer.print("function call threw an error: {f}", .{ value.toFmt(self.formatter) });
 },
 .incomplete => {
