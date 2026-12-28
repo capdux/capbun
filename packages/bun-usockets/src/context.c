@@ -950,8 +950,8 @@ void us_internal_socket_after_open(struct us_socket_t *s, int error) {
                     if (!c->error) c->error = ECONNREFUSED;
                     us_connecting_socket_close(c);
                 }
-            } else if (c->connecting_head == NULL || c->connecting_head->connect_next == NULL) {
-                int opened = start_connections(c, c->connecting_head == NULL ? CONCURRENT_CONNECTIONS : 1);
+            } else if (c->pending_attempts < CONCURRENT_CONNECTIONS) {
+                int opened = start_connections(c, CONCURRENT_CONNECTIONS - c->pending_attempts);
                 if (opened == 0 && c->connecting_head == NULL) {
                     if (!c->error) c->error = ECONNREFUSED;
                     us_connecting_socket_close(c);

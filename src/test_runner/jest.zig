@@ -516,10 +516,64 @@ pub export fn Bun__Jest__createTestModuleObject(globalObject: *JSGlobalObject) c
 }
 
 pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue) void {
+        if (val.isAnyError()) {
+            var name_slice = ZigString.Slice.empty;
+            _ = &name_slice;
+            var _g_name = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_4: {
+            break :blk_u_4 (&name_slice);
+
+}) };
+            _ = &_g_name;
+            var ___g_name_moved = false; _ = &___g_name_moved;
+            defer if (!___g_name_moved) { ___g_name_moved = true; const __T = @TypeOf(_g_name); if (@typeInfo(__T) == .optional) { if (_g_name) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_name.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_name; _drop_val.__cp_deinit(); } };
+            var name_bytes: []const u8 = "Error";
+            _ = &name_bytes;
+            if (((val.get(globalThis, "name")) catch null)) |name_val| {
+                _ = &name_val;
+                if ((!name_val.isUndefinedOrNull())) {
+                    if (((name_val.toSliceOrNull(globalThis)) catch null)) |s| {
+                        _ = &s;
+                        name_slice = s;
+                        if ((name_slice.slice().len > 0)) {
+                            name_bytes = name_slice.slice();
+                        }
+                    }
+                }
+            }
+            var msg_slice = ZigString.Slice.empty;
+            _ = &msg_slice;
+            var _g_msg = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_5: {
+            break :blk_u_5 (&msg_slice);
+
+}) };
+            _ = &_g_msg;
+            var ___g_msg_moved = false; _ = &___g_msg_moved;
+            defer if (!___g_msg_moved) { ___g_msg_moved = true; const __T = @TypeOf(_g_msg); if (@typeInfo(__T) == .optional) { if (_g_msg) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_msg.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_msg; _drop_val.__cp_deinit(); } };
+            var msg_bytes: []const u8 = "";
+            _ = &msg_bytes;
+            if (((val.get(globalThis, "message")) catch null)) |msg_val| {
+                _ = &msg_val;
+                if ((!msg_val.isUndefinedOrNull())) {
+                    if (((msg_val.toSliceOrNull(globalThis)) catch null)) |s| {
+                        _ = &s;
+                        msg_slice = s;
+                        msg_bytes = msg_slice.slice();
+                    }
+                }
+            }
+            _ = bun.handleOom(list.append(91));
+            _ = bun.handleOom(list.appendSlice(name_bytes));
+            if ((msg_bytes.len > 0)) {
+                _ = bun.handleOom(list.appendSlice(": "));
+                _ = bun.handleOom(list.appendSlice(msg_bytes));
+            }
+            _ = bun.handleOom(list.append(93));
+            return;
+        }
         var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true, .single_line = true };
         _ = &formatter;
-        var _g_fmt = DeinitGuard(@TypeOf(formatter)){ .ptr = (blk_u_4: {
-        break :blk_u_4 (&formatter);
+        var _g_fmt = DeinitGuard(@TypeOf(formatter)){ .ptr = (blk_u_6: {
+        break :blk_u_6 (&formatter);
 
 }) };
         _ = &_g_fmt;
@@ -578,8 +632,8 @@ pub fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed
         }
         var owned_slice = try target.toSliceOrNull(globalThis);
         _ = &owned_slice;
-        var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_5: {
-        break :blk_u_5 (&owned_slice);
+        var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_7: {
+        break :blk_u_7 (&owned_slice);
 
 }) };
         _ = &_g_owned;
@@ -589,11 +643,11 @@ pub fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed
 }
 
 pub fn decodeUtf8At(bytes: []const u8, pos: usize) Utf8Step {
-        const seq_len = (blk_catch_6: { break :blk_catch_6 ((std.unicode.utf8ByteSequenceLength(bytes[@as(usize, @intCast(pos))])) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 1; }); });
+        const seq_len = (blk_catch_10: { break :blk_catch_10 ((std.unicode.utf8ByteSequenceLength(bytes[@as(usize, @intCast(pos))])) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 1; }); });
         if (((seq_len == 1) or ((pos + seq_len) > bytes.len))) {
             return Utf8Step{ .cp = bytes[@as(usize, @intCast(pos))], .len = 1 };
         }
-        const cp = (blk_catch_7: { break :blk_catch_7 ((std.unicode.utf8Decode(bytes[pos..(pos + seq_len)])) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 bytes[@as(usize, @intCast(pos))]; }); });
+        const cp = (blk_catch_11: { break :blk_catch_11 ((std.unicode.utf8Decode(bytes[pos..(pos + seq_len)])) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 bytes[@as(usize, @intCast(pos))]; }); });
         return Utf8Step{ .cp = (if (comptime @typeInfo(@TypeOf(cp)) == .@"enum") cp_cast_int(i32, @intFromEnum(cp)) else if (comptime @typeInfo(@TypeOf(cp)) == .pointer and @typeInfo(@TypeOf(cp)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(cp)) else cp_cast_int(i32, cp)), .len = seq_len };
 }
 
@@ -604,8 +658,8 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
         _ = &args_idx;
         var list = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, label.len));
         _ = &list;
-        var _g_list = DeinitGuard(@TypeOf(list)){ .ptr = (blk_u_6: {
-        break :blk_u_6 (&list);
+        var _g_list = DeinitGuard(@TypeOf(list)){ .ptr = (blk_u_8: {
+        break :blk_u_8 (&list);
 
 }) };
         _ = &_g_list;
@@ -647,8 +701,8 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                         if (value.isString()) {
                             var owned_slice = try value.toSliceOrNull(globalThis);
                             _ = &owned_slice;
-                            var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_7: {
-                            break :blk_u_7 (&owned_slice);
+                            var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_9: {
+                            break :blk_u_9 (&owned_slice);
 
 }) };
                             _ = &_g_owned;
@@ -738,8 +792,8 @@ if (current_arg.isSymbol()) {
 'j' => {
 var str = bun.String.empty;
                         _ = &str;
-                        var _g_str = DerefGuard(@TypeOf(str)){ .ptr = (blk_u_8: {
-                        break :blk_u_8 (&str);
+                        var _g_str = DerefGuard(@TypeOf(str)){ .ptr = (blk_u_10: {
+                        break :blk_u_10 (&str);
 
 }) };
                         _ = &_g_str;
@@ -749,10 +803,10 @@ var str = bun.String.empty;
                         _ = &stringify_ok;
                         if (current_arg.jsonStringifyFast(globalThis, (&str))) |_| {} else |e| { _ = &e; stringify_ok = false;
                         const exc = globalThis.takeException(e);
-                        var msg_owned = (blk_catch_9: { break :blk_catch_9 ((exc.toSliceOrNull(globalThis)) catch |__ce_9| { _ = &__ce_9; return globalThis.throwValue(exc); }); });
+                        var msg_owned = (blk_catch_13: { break :blk_catch_13 ((exc.toSliceOrNull(globalThis)) catch |__ce_13| { _ = &__ce_13; return globalThis.throwValue(exc); }); });
                         _ = &msg_owned;
-                        var _g_msg = DeinitGuard(@TypeOf(msg_owned)){ .ptr = (blk_u_9: {
-                        break :blk_u_9 (&msg_owned);
+                        var _g_msg = DeinitGuard(@TypeOf(msg_owned)){ .ptr = (blk_u_11: {
+                        break :blk_u_11 (&msg_owned);
 
 }) };
                         _ = &_g_msg;

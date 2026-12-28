@@ -86,36 +86,42 @@ pub fn HashWrapper(comptime Hasher_: auto): type {
             let input: []const u8 = "";
             let input_slice = ZigString.Slice.empty;
             const _input_slice_guard = DeinitGuard<ZigString.Slice>{ ptr: unsafe { &input_slice } };
-            if (arg := args.nextEat()) {
-                if (blob := arg.@"as"(jsc.WebCore.Blob)) {
-                    // TODO: files
-                    input = blob.sharedView();
-                } else {
-                    switch (arg.jsTypeLoose()) {
-                        .ArrayBuffer,
-                        .Int8Array,
-                        .Uint8Array,
-                        .Uint8ClampedArray,
-                        .Int16Array,
-                        .Uint16Array,
-                        .Int32Array,
-                        .Uint32Array,
-                        .Float16Array,
-                        .Float32Array,
-                        .Float64Array,
-                        .BigInt64Array,
-                        .BigUint64Array,
-                        .DataView => {
-                            let array_buffer = arg.asArrayBuffer(globalThis) ?? {
-                                return globalThis.throwInvalidArguments("ArrayBuffer conversion error", {});
-                            };
-                            input = array_buffer.byteSlice();
-                        },
-                        else => {
-                            input_slice = arg.toSlice(globalThis, bun.default_allocator)?;
-                            input = input_slice.slice();
-                        },
-                    }
+            const arg = args.nextEat() ?? {
+                return globalThis.ERR(.INVALID_ARG_TYPE, "data must be a string, ArrayBuffer, ArrayBufferView or Blob", {}).throw();
+            };
+            if (arg.isUndefinedOrNull()) {
+                return globalThis.ERR(.INVALID_ARG_TYPE, "data must be a string, ArrayBuffer, ArrayBufferView or Blob", {}).throw();
+            }
+            if (blob := arg.@"as"(jsc.WebCore.Blob)) {
+                if (blob.isBunFile() || blob.isS3()) {
+                    return globalThis.ERR(.INVALID_ARG_TYPE, "File blob cannot be used here", {}).throw();
+                }
+                input = blob.sharedView();
+            } else {
+                switch (arg.jsTypeLoose()) {
+                    .ArrayBuffer,
+                    .Int8Array,
+                    .Uint8Array,
+                    .Uint8ClampedArray,
+                    .Int16Array,
+                    .Uint16Array,
+                    .Int32Array,
+                    .Uint32Array,
+                    .Float16Array,
+                    .Float32Array,
+                    .Float64Array,
+                    .BigInt64Array,
+                    .BigUint64Array,
+                    .DataView => {
+                        let array_buffer = arg.asArrayBuffer(globalThis) ?? {
+                            return globalThis.throwInvalidArguments("ArrayBuffer conversion error", {});
+                        };
+                        input = array_buffer.byteSlice();
+                    },
+                    else => {
+                        input_slice = arg.toSlice(globalThis, bun.default_allocator)?;
+                        input = input_slice.slice();
+                    },
                 }
             }
 
@@ -127,9 +133,9 @@ pub fn HashWrapper(comptime Hasher_: auto): type {
                 return jsc.JSValue.jsNumber(Function(input));
             } else {
                 let seed: u64 = 0;
-                if (arg := args.nextEat()) {
-                    if (arg.isNumber() || arg.isBigInt()) {
-                        seed = arg.toUInt64NoTruncate();
+                if (seed_arg := args.nextEat()) {
+                    if (seed_arg.isNumber() || seed_arg.isBigInt()) {
+                        seed = seed_arg.toUInt64NoTruncate();
                     }
                 }
                 if (comptime bun.trait.isNumber(@TypeOf(@field(function_args, "0")))) {

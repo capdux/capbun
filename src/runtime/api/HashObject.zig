@@ -217,26 +217,32 @@ pub fn hash(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSEr
             _ = &_input_slice_guard;
             var ___input_slice_guard_moved = false; _ = &___input_slice_guard_moved;
             defer if (!___input_slice_guard_moved) { ___input_slice_guard_moved = true; const __T = @TypeOf(_input_slice_guard); if (@typeInfo(__T) == .optional) { if (_input_slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _input_slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _input_slice_guard; _drop_val.__cp_deinit(); } };
-            if (args.nextEat()) |arg| {
-                _ = &arg;
-                if (arg.@"as"(jsc.WebCore.Blob)) |blob| {
-                    _ = &blob;
-                    input = blob.sharedView();
-                } else {
-                    switch (arg.jsTypeLoose()) {
+            const arg = ((args.nextEat()) orelse {
+            return globalThis.ERR(.INVALID_ARG_TYPE, "data must be a string, ArrayBuffer, ArrayBufferView or Blob", .{}).throw();
+});
+            if (arg.isUndefinedOrNull()) {
+                return globalThis.ERR(.INVALID_ARG_TYPE, "data must be a string, ArrayBuffer, ArrayBufferView or Blob", .{}).throw();
+            }
+            if (arg.@"as"(jsc.WebCore.Blob)) |blob| {
+                _ = &blob;
+                if ((blob.isBunFile() or blob.isS3())) {
+                    return globalThis.ERR(.INVALID_ARG_TYPE, "File blob cannot be used here", .{}).throw();
+                }
+                input = blob.sharedView();
+            } else {
+                switch (arg.jsTypeLoose()) {
 .ArrayBuffer, .Int8Array, .Uint8Array, .Uint8ClampedArray, .Int16Array, .Uint16Array, .Int32Array, .Uint32Array, .Float16Array, .Float32Array, .Float64Array, .BigInt64Array, .BigUint64Array, .DataView => {
 var array_buffer = ((arg.asArrayBuffer(globalThis)) orelse {
-                    return globalThis.throwInvalidArguments("ArrayBuffer conversion error", .{});
+                return globalThis.throwInvalidArguments("ArrayBuffer conversion error", .{});
 });
-                    _ = &array_buffer;
-                    input = array_buffer.byteSlice();
+                _ = &array_buffer;
+                input = array_buffer.byteSlice();
 },
 else => {
 input_slice = try arg.toSlice(globalThis, bun.default_allocator);
-                    input = input_slice.slice();
+                input = input_slice.slice();
 },
 }
-                }
             }
             const Function = (if (@hasDecl(Hasher, "hashWithSeed")) Hasher.hashWithSeed else Hasher.hash);
             var function_args: std.@"meta".ArgsTuple(@TypeOf(Function)) = undefined;
@@ -246,10 +252,10 @@ input_slice = try arg.toSlice(globalThis, bun.default_allocator);
             } else {
                 var seed: u64 = 0;
                 _ = &seed;
-                if (args.nextEat()) |arg| {
-                    _ = &arg;
-                    if ((arg.isNumber() or arg.isBigInt())) {
-                        seed = arg.toUInt64NoTruncate();
+                if (args.nextEat()) |seed_arg| {
+                    _ = &seed_arg;
+                    if ((seed_arg.isNumber() or seed_arg.isBigInt())) {
+                        seed = seed_arg.toUInt64NoTruncate();
                     }
                 }
                 if (comptime bun.trait.isNumber(@TypeOf(@field(function_args, "0")))) {

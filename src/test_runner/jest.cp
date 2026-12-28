@@ -408,6 +408,38 @@ pub struct on_unhandled_rejection {
 }
 
 fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue) {
+    if (val.isAnyError()) {
+        let name_slice = ZigString.Slice.empty;
+        let _g_name = DeinitGuard<ZigString.Slice>{ ptr: unsafe { &name_slice } };
+        let name_bytes: []const u8 = "Error";
+        if (name_val := val.get(globalThis, "name") catch null) {
+            if (!name_val.isUndefinedOrNull()) {
+                if (s := name_val.toSliceOrNull(globalThis) catch null) {
+                    name_slice = s;
+                    if (name_slice.slice().len > 0) name_bytes = name_slice.slice();
+                }
+            }
+        }
+        let msg_slice = ZigString.Slice.empty;
+        let _g_msg = DeinitGuard<ZigString.Slice>{ ptr: unsafe { &msg_slice } };
+        let msg_bytes: []const u8 = "";
+        if (msg_val := val.get(globalThis, "message") catch null) {
+            if (!msg_val.isUndefinedOrNull()) {
+                if (s := msg_val.toSliceOrNull(globalThis) catch null) {
+                    msg_slice = s;
+                    msg_bytes = msg_slice.slice();
+                }
+            }
+        }
+        bun.handleOom(list.append('['));
+        bun.handleOom(list.appendSlice(name_bytes));
+        if (msg_bytes.len > 0) {
+            bun.handleOom(list.appendSlice(": "));
+            bun.handleOom(list.appendSlice(msg_bytes));
+        }
+        bun.handleOom(list.append(']'));
+        return;
+    }
     let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, single_line: true };
     let _g_fmt = DeinitGuard<@TypeOf(formatter)>{ ptr: unsafe { &formatter } };
     bun.handleOom(list.writer().print("{f}", .{ val.toFmt(&formatter) }));

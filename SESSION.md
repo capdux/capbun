@@ -3224,3 +3224,11 @@
     - `expect-label` (4/0), `spyMatchers` (150/0), `randomUUIDv5` (42/0), `stringWidth` (178/0), `stripANSI` (298/0), `express` (1/0), `grpc-js/test-client` (5/0), `test-deadline` (3/0), `test-pick-first` (22/0), `test-resolver` (20/0), `prompts` (1/0), `issue/26225` (3/0), `issue/42989` (2/0)
   - 新暴露待修汇总：`FAIL +39`、`TIMEOUT +45`、`CRASH +8`（含 `bundler_decorator_metadata`、`bundler_html`、`bundler_minify`、`bundler_plugin`、`esbuild/css`、`bun-patch`、`bunfig-errors`、`prisma`）。
 - `test/stats.db` 汇总：`PASS 2,258`（本会话累计 **`+19`**）、`FAIL 123`、`TIMEOUT 293`、`CRASH 13`、`FROZEN_DEP 37`（从 `153` 暴降 **`-116`**！）、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 199（2026-12-28）：`hash.test.js` 全过 + `dns-interleave` 48/2 + `jest-each` 32/3
+- 合并编译 `task-2378`（`1.5.0-debug`, `rc=0`, 1m8s），验收 `task-2386`：
+  - **`test/js/bun/util/hash.test.js`**: `31/3` → **`PASS 34/0`**（本会话累计 **+20 FULL PASS**！）
+  - **`test/js/bun/dns/dns-interleave.test.ts`**: `47/3` → **`48/2`**（第 5 地址并发 refill 通过；仅剩 2 项 `1000s` > `960s` mod-240 超时回绕）
+  - **`test/js/bun/test/jest-each.test.ts`**: `31/4` → **`32/3`**（`%p`/`%o`/`%O` 单行 `[RangeError: boom]` 通过）
+  - `test/js/web/fetch/fetch.tls.wildcard.test.ts`: 仍 `246/1`（待查 `ClientContext.cp` / `quic.c` 实际握手错误）。
+- `test/stats.db` 汇总：`PASS 2,259`、`FAIL 123`、`TIMEOUT 293`、`CRASH 13`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,639`。

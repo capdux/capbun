@@ -4399,3 +4399,10 @@
 
 ### Wave 198b
 - `test/stats.db`: 完成 `NODE_PATH=/data/dev/bun/test/node_modules` 111 套件干净扫盘；解冻 105 个 `FROZEN_DEP` 套件（**+13 FULL PASS**），`PASS` → **2,258**，`FROZEN_DEP` → **37**（`-116`）。
+
+### Wave 199
+- `src/runtime/api/HashObject.{cp,zig}`: 拒接 missing/`undefined`/`null` 输入及 `blob.isBunFile() || blob.isS3()`，`hash.test.js` → **PASS 34/0**。
+- `src/test_runner/jest.{cp,zig}`: `formatSingleLine` 对 `val.isAnyError()` 按 `[<name>: <message>]` 单行输出，`jest-each` → **32/3**。
+- `packages/bun-usockets/src/{context,socket}.c`: `attempt_delay_ms == 0` 按 `pending_attempts < CONCURRENT_CONNECTIONS` 补齐并发，并向在途 `connecting_head` 传播 `timeout`/`long_timeout`，`dns-interleave` → **48/2**。
+- `src/http/http.{cp,zig}`: `force_http3` 连接目标改为 `_.url.hostname`。
+- `test/stats.db`: `PASS` → **2,259**。

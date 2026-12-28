@@ -1121,7 +1121,7 @@ pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
                 return;
             }
             const ctx = maybe_ctx.?;
-            if ((!ctx.connect(self, getTlsHostname(self, false), self.url.getPortAuto()))) {
+            if ((!ctx.connect(self, self.url.hostname, self.url.getPortAuto()))) {
                 _ = self.fail(error.ConnectionRefused);
             }
             return;

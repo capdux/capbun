@@ -119,6 +119,9 @@ void us_connecting_socket_timeout(struct us_connecting_socket_t *c, unsigned int
     } else {
         c->timeout = 255;
     }
+    for (struct us_socket_t *s = c->connecting_head; s; s = s->connect_next) {
+        s->timeout = c->timeout;
+    }
 }
 
 void us_socket_long_timeout(struct us_socket_t *s, unsigned int minutes) {
@@ -134,6 +137,9 @@ void us_connecting_socket_long_timeout(struct us_connecting_socket_t *c, unsigne
         c->long_timeout = ((unsigned int)c->group->long_timestamp + minutes) % 240;
     } else {
         c->long_timeout = 255;
+    }
+    for (struct us_socket_t *s = c->connecting_head; s; s = s->connect_next) {
+        s->long_timeout = c->long_timeout;
     }
 }
 

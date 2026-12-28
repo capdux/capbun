@@ -3359,3 +3359,7 @@
 - `JSCTestingHelpers.cpp`：预编译 WebKit 头文件已公开 `FunctionExecutable::codeBlockForCall()` 与 `CodeBlock::jitType()`，用 `dynamicDowncast<JSFunction>` 即可纯 C++ 实现 `jitTierOf`，无需重编 WebKit。
 - `HashObject.cp`：新版 `cpc` 对结构体 `pub fn` 绑定接收者，静态工具方法必须用 `static fn`。
 - `bun bd` 铁律：严禁与 `bun-debug` 后台测试扫盘并行运行（`gen JS modules` 会覆写 `build/debug/js` 造成 `GeneratedJS2Native.h` 失配）。
+
+### Wave 199 技术要点
+- `HashObject.cp`：与 `CryptoHasher.cp` 对齐拒接 file/S3 Blob 及 missing/`undefined`/`null` 输入。
+- `bun-usockets/src/socket.c`：`us_connecting_socket_timeout` 同步在途子 socket 生效，但 `short_ticks` 仍 `% 240`（上限 960s），`1000s` 测试需避免 mod-240 回绕。

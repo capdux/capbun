@@ -1740,7 +1740,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     return;
                 }
                 const ctx = maybe_ctx.?;
-                if (!ctx.connect(_, getTlsHostname(_, false), _.url.getPortAuto())) {
+                if (!ctx.connect(_, _.url.hostname, _.url.getPortAuto())) {
                     _.fail(error.ConnectionRefused);
                 }
                 return;
