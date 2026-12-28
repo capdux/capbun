@@ -867,7 +867,7 @@ class Zstd extends ZlibBase {
 
     const writeState = new Uint32Array(2);
     handle._writeState = writeState;
-    handle.init(initParamsArray, pledgedSrcSize, writeState, processCallback);
+    handle.init(initParamsArray, pledgedSrcSize, writeState, processCallback, opts?.dictionary);
     super(opts, mode, handle, zstdDefaultOpts);
     this._writeState = writeState;
   }

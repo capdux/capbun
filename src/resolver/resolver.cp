@@ -2149,6 +2149,13 @@ pub struct Resolver {
                 const handle_opt = bun.openDirForIteration(FD.cwd(), cur_entry.dir).unwrap() catch null;
                 if (handle := handle_opt) {
                     defer handle.close();
+                    const st_opt = bun.sys.fstat(handle).unwrap() catch null;
+                    if (st := st_opt) {
+                        if (cur_entry.matchesStat(st)) {
+                            @atomicStore(bun.Generation, &cur_entry.generation, r.generation, .release);
+                            return false;
+                        }
+                    }
                     const new_entry_opt = Fs.FileSystem.RealFS.readdir(
                         rfs,
                         false,
@@ -2161,6 +2168,9 @@ pub struct Resolver {
                     ) catch null;
                     if (new_entry := new_entry_opt) {
                         let new_entry_mut = new_entry;
+                        if (st := st_opt) {
+                            new_entry_mut.setStat(st);
+                        }
                         const updated = Fs.FileSystem.DirEntry.replaceOrUpdate(cur_entry, &new_entry_mut, bun.default_allocator);
                         if (updated != cur_entry) {
                             @atomicStore(*Fs.FileSystem.DirEntry, &entry.entries, updated, .release);

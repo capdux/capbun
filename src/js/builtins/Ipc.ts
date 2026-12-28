@@ -174,7 +174,7 @@ export function serialize(message, handle, options) {
     const internal_handle = handle._handle;
     if (!options?.keepOpen) {
       internal_handle.onread = () => {};
-      internal_handle.data = null;
+      internal_handle.pause?.();
       handle._handle = null;
       handle.setTimeout(0);
     }

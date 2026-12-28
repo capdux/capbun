@@ -887,6 +887,11 @@ pub const DirEntry = struct {
     dir: []const u8,
     fd: FD = .invalid,
     generation: bun.Generation = 0,
+    has_stat: bool = false,
+    stat_dev: u64 = 0,
+    stat_ino: u64 = 0,
+    stat_mtime_sec: i64 = 0,
+    stat_mtime_nsec: i64 = 0,
     data: EntryMap,
 
 pub fn addEntry(self: *DirEntry, prev_map: ?*EntryMap, entry: *const bun.DirIterator.IteratorResult, allocator: std.mem.Allocator, comptime Iterator: type, iterator: Iterator) !void {
@@ -976,6 +981,23 @@ pub fn deinit(d: *DirEntry, allocator: std.mem.Allocator) void {
             }
     }
 
+pub fn setStat(self: *DirEntry, stat: bun.Stat) void {
+            const mt = stat.mtime();
+            self.has_stat = true;
+            self.stat_dev = @intCast(stat.dev);
+            self.stat_ino = @intCast(stat.ino);
+            self.stat_mtime_sec = @intCast(mt.sec);
+            self.stat_mtime_nsec = @intCast(mt.nsec);
+    }
+
+pub fn matchesStat(self: DirEntry, stat: bun.Stat) bool {
+            if ((!self.has_stat)) {
+                return false;
+            }
+            const mt = stat.mtime();
+            return ((((self.stat_dev == @as(u64, @intCast(stat.dev))) and (self.stat_ino == @as(u64, @intCast(stat.ino)))) and (self.stat_mtime_sec == @as(i64, @intCast(mt.sec)))) and (self.stat_mtime_nsec == @as(i64, @intCast(mt.nsec))));
+    }
+
 pub fn entryEql(a: *Entry, b: *Entry) bool {
             if ((a == b)) {
                 return true;
@@ -1021,6 +1043,13 @@ pub fn replaceOrUpdate(existing: *DirEntry, new_entry: *DirEntry, allocator: std
                     _ = new_entry.data.deinit(allocator);
                     if (((!existing.fd.isValid()) and new_entry.fd.isValid())) {
                         existing.fd = new_entry.fd;
+                    }
+                    if (new_entry.has_stat) {
+                        existing.has_stat = true;
+                        existing.stat_dev = new_entry.stat_dev;
+                        existing.stat_ino = new_entry.stat_ino;
+                        existing.stat_mtime_sec = new_entry.stat_mtime_sec;
+                        existing.stat_mtime_nsec = new_entry.stat_mtime_nsec;
                     }
                     _ = @atomicStore(bun.Generation, (&existing.generation), new_entry.generation, .release);
                     return existing;
@@ -1551,6 +1580,10 @@ pub fn readdir(fs: *RealFS, store_fd: bool, prev_map: ?*DirEntry.EntryMap, _dir:
             _ = &iter;
             var dir = DirEntry.init(_dir, generation);
             _ = &dir;
+            if (((bun.sys.fstat(.fromStdDir(handle)).unwrap()) catch null)) |st| {
+                _ = &st;
+                _ = dir.setStat(st);
+            }
             const allocator = bun.default_allocator;
             var dir_guard = DeinitWithAllocGuard(@TypeOf(dir), @TypeOf(allocator)){ .ptr = (&dir), .allocator = allocator };
             _ = &dir_guard;
@@ -1626,7 +1659,7 @@ pub fn readDirectoryWithIterator(fs: *RealFS, dir_maybe_trail_slash: []const u8,
                     }
                 }
             }
-            var handle = ((maybe_handle) orelse ((blk_catch_11: { break :blk_catch_11 ((RealFS.openDir(fs, dir)) catch |e| { _ = &e; return try RealFS.readDirectoryError(fs, dir, e); }); })));
+            var handle = ((maybe_handle) orelse ((blk_catch_12: { break :blk_catch_12 ((RealFS.openDir(fs, dir)) catch |e| { _ = &e; return try RealFS.readDirectoryError(fs, dir, e); }); })));
             _ = &handle;
             var handle_guard = CloseGuard(@TypeOf(handle)){ .ptr = null };
             _ = &handle_guard;
@@ -1644,7 +1677,7 @@ pub fn readDirectoryWithIterator(fs: *RealFS, dir_maybe_trail_slash: []const u8,
                 }
             }
             const existing_data = (if ((in_place != null)) (&in_place.?.data) else null);
-            var entries = (blk_catch_12: { break :blk_catch_12 ((RealFS.readdir(fs, store_fd, existing_data, dir, generation, handle, Iterator, iterator)) catch |e| { _ = &e; return try RealFS.readDirectoryError(fs, dir, e); }); });
+            var entries = (blk_catch_13: { break :blk_catch_13 ((RealFS.readdir(fs, store_fd, existing_data, dir, generation, handle, Iterator, iterator)) catch |e| { _ = &e; return try RealFS.readDirectoryError(fs, dir, e); }); });
             _ = &entries;
             if (comptime FeatureFlags.enable_entry_cache) {
                 if ((store_fd and (!entries.fd.isValid()))) {
@@ -1691,7 +1724,7 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
             _ = &file_contents;
             if (use_shared_buffer) {
                 _ = shared_buffer.reset();
-                var size = ((size_hint) orelse ((blk_catch_13: { break :blk_catch_13 ((file.getEndPos()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                var size = ((size_hint) orelse ((blk_catch_14: { break :blk_catch_14 ((file.getEndPos()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); })));
                 _ = &size;
                 _ = debug("stat({d}) = {d}", .{ file.handle, size });
@@ -1708,13 +1741,13 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 _ = try shared_buffer.growBy((size + 1));
                 _ = shared_buffer.list.expandToCapacity();
                 while (true) {
-                    const read_count = (blk_catch_14: { break :blk_catch_14 ((file.readAll(shared_buffer.list.items[bytes_read..])) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                    const read_count = (blk_catch_15: { break :blk_catch_15 ((file.readAll(shared_buffer.list.items[bytes_read..])) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                     return e; }); });
                     shared_buffer.list.items = shared_buffer.list.items[0..(read_count + bytes_read)];
                     file_contents = shared_buffer.list.items;
                     _ = debug("read({d}, {d}) = {d}", .{ file.handle, size, read_count });
                     if (comptime stream) {
-                        const new_size = (blk_catch_15: { break :blk_catch_15 ((file.getEndPos()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                        const new_size = (blk_catch_16: { break :blk_catch_16 ((file.getEndPos()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                         return e; }); });
                         bytes_read = (bytes_read + read_count);
                         if ((read_count == 0)) {
@@ -1743,7 +1776,7 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 _ = &initial_buf;
                 const initial_read = (if ((size_hint == null)) brk: {
                 const buf: []u8 = (&initial_buf);
-                const read_count = (blk_catch_16: { break :blk_catch_16 ((file.readAll(buf).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                const read_count = (blk_catch_17: { break :blk_catch_17 ((file.readAll(buf).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); });
                 if (((read_count + 1) < buf.len)) {
                     const allocation = try (blk_u_10: {
@@ -1762,7 +1795,7 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 }
                 break :brk buf[0..read_count];
 } else initial_buf[0..0]);
-                const size = ((size_hint) orelse ((blk_catch_17: { break :blk_catch_17 ((file.getEndPos().unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                const size = ((size_hint) orelse ((blk_catch_18: { break :blk_catch_18 ((file.getEndPos().unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); })));
                 _ = debug("stat({f}) = {d}", .{ file.handle, size });
                 if ((size == 0)) {
@@ -1780,7 +1813,7 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 }
                 _ = @memcpy(buf[0..initial_read.len], initial_read);
                 buf[cp_cast_int(usize, size)] = 0;
-                const read_count = (blk_catch_18: { break :blk_catch_18 ((file.readAll(buf[initial_read.len..]).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                const read_count = (blk_catch_19: { break :blk_catch_19 ((file.readAll(buf[initial_read.len..]).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); });
                 var final_contents: []u8 = buf[0..(read_count + initial_read.len)];
                 _ = &final_contents;
@@ -2138,7 +2171,7 @@ pub fn printLimits() void {
             _ = &i;
             for (cp_iter_slice(LIMITS)) |limit_type| {
                 _ = &limit_type;
-                const limit = (blk_catch_19: { break :blk_catch_19 ((std.posix.getrlimit(limit_type)) catch |__ce_19| { _ = &__ce_19; return; }); });
+                const limit = (blk_catch_20: { break :blk_catch_20 ((std.posix.getrlimit(limit_type)) catch |__ce_20| { _ = &__ce_20; return; }); });
                 if ((i == 0)) {
                     _ = Output.print("  \"stack\": [{d}, {d}],\n", .{ limit.cur, limit.max });
                 } else {

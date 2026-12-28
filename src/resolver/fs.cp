@@ -640,6 +640,11 @@ pub struct _RealFSLimit {
         dir: string,
         fd: FD = .invalid,
         generation: bun.Generation = 0,
+        has_stat: bool = false,
+        stat_dev: u64 = 0,
+        stat_ino: u64 = 0,
+        stat_mtime_sec: i64 = 0,
+        stat_mtime_nsec: i64 = 0,
         data: EntryMap,
 
         //         // pub fn removeEntry(dir: *DirEntry, name: string) !void {
@@ -765,6 +770,24 @@ pub struct _RealFSLimit {
             unsafe { allocator.free(d.dir); }
         }
 
+        fn setStat(*_, stat: bun.Stat) {
+            const mt = stat.mtime();
+            _.has_stat = true;
+            _.stat_dev = @intCast(stat.dev);
+            _.stat_ino = @intCast(stat.ino);
+            _.stat_mtime_sec = @intCast(mt.sec);
+            _.stat_mtime_nsec = @intCast(mt.nsec);
+        }
+
+        fn matchesStat(stat: bun.Stat): bool {
+            if (!_.has_stat) return false;
+            const mt = stat.mtime();
+            return _.stat_dev == @as(u64, @intCast(stat.dev)) &&
+                _.stat_ino == @as(u64, @intCast(stat.ino)) &&
+                _.stat_mtime_sec == @as(i64, @intCast(mt.sec)) &&
+                _.stat_mtime_nsec == @as(i64, @intCast(mt.nsec));
+        }
+
         static fn entryEql(a: *Entry, b: *Entry): bool {
             if (a == b) return true;
             const a_addr = unsafe { @intFromPtr(a) };
@@ -798,6 +821,13 @@ pub struct _RealFSLimit {
                     new_entry.data.deinit(allocator);
                     if (!existing.fd.isValid() && new_entry.fd.isValid()) {
                         existing.fd = new_entry.fd;
+                    }
+                    if (new_entry.has_stat) {
+                        existing.has_stat = true;
+                        existing.stat_dev = new_entry.stat_dev;
+                        existing.stat_ino = new_entry.stat_ino;
+                        existing.stat_mtime_sec = new_entry.stat_mtime_sec;
+                        existing.stat_mtime_nsec = new_entry.stat_mtime_nsec;
                     }
                     @atomicStore(bun.Generation, &existing.generation, new_entry.generation, .release);
                     return existing;
@@ -1475,6 +1505,9 @@ pub struct RealFS {
 
             let iter = bun.iterateDir(.fromStdDir(handle));
             let dir = DirEntry.init(_dir, generation);
+            if (st := bun.sys.fstat(.fromStdDir(handle)).unwrap() catch null) {
+                dir.setStat(st);
+            }
             const allocator = bun.default_allocator;
             let dir_guard = DeinitWithAllocGuard<@TypeOf(dir), @TypeOf(allocator)>{ .ptr = &dir, .allocator = allocator };
 

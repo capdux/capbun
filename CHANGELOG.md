@@ -4743,3 +4743,4 @@
 - **W369–372**: `packages/bun-usockets/src/crypto/openssl.c`, `packages/bun-uws/src/HttpResponse.h`, `src/resolver/fs.{cp,zig}`, `src/runtime/image/Image.{cp,zig}`, `src/runtime/webcore/{Request,Response}.{cp,zig}`, `test/stats.db`.
 - **W373**: `src/install/isolated_install/Installer.{cp,zig}`, `src/jsc/bindings/{NodeVM.cpp,ZigGlobalObject.cpp,ZigGlobalObject.h}`.
 - **W374–375**: `src/js_parser/ast/{maybe,visitExpr}.{cp,zig}`, `src/jsc/ipc.{cp,zig}`, `src/runtime/api/BunObject.{cp,zig}`, `src/runtime/socket/socket.{cp,zig}`, `src/uws_sys/us_socket_t.{cp,zig}`, `test/stats.db`.
+- **W376**: `src/js/builtins/Ipc.ts`, `src/js/node/zlib.ts`, `src/resolver/{fs,resolver}.{cp,zig}`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`, `test/stats.db`.

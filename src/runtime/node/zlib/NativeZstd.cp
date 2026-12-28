@@ -150,6 +150,7 @@ pub struct Context {
     }
 
     pub fn getErrorInfo(*_): Error {
+        defer _.remaining = 0;
         const e = c.ZSTD_getErrorCode(_.remaining);
         if (e == 0) {
             return .ok;

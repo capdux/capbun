@@ -288,6 +288,9 @@ pub fn updateWriteResult(self: *Context, avail_in: *u32, avail_out: *u32) void {
     }
 
 pub fn getErrorInfo(self: *Context) Error {
+            defer {
+            self.remaining = 0;
+            }
             const e = c.ZSTD_getErrorCode(self.remaining);
             if ((e == 0)) {
                 return .ok;
