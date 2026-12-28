@@ -83,8 +83,20 @@ void ScriptExecutionContext::unrefEventLoop()
     Bun__eventLoop__incrementRefConcurrently(WebCore::clientData(vm())->bunVM, -1);
 }
 
+void ScriptExecutionContext::keepEventLoopAliveUntilStopped()
+{
+    if (!m_keepEventLoopAliveUntilStopped) {
+        m_keepEventLoopAliveUntilStopped = true;
+        refEventLoop();
+    }
+}
+
 ScriptExecutionContext::~ScriptExecutionContext()
 {
+    if (m_keepEventLoopAliveUntilStopped) {
+        m_keepEventLoopAliveUntilStopped = false;
+        unrefEventLoop();
+    }
     checkConsistency();
 
 #if ASSERT_ENABLED

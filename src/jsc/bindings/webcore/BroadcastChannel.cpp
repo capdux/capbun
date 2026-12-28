@@ -51,6 +51,10 @@ BroadcastChannel::BroadcastChannel(ScriptExecutionContext& context, const String
 
 BroadcastChannel::~BroadcastChannel()
 {
+    if (m_hasRef && !isClosed()) {
+        if (auto* context = scriptExecutionContext())
+            context->keepEventLoopAliveUntilStopped();
+    }
     close();
 }
 
@@ -131,6 +135,8 @@ bool BroadcastChannel::hasPendingActivity() const
 
 void BroadcastChannel::jsRef(JSGlobalObject* lexicalGlobalObject)
 {
+    if (isClosed())
+        return;
     if (!m_hasRef) {
         m_hasRef = true;
         Bun__eventLoop__incrementRefConcurrently(WebCore::clientData(lexicalGlobalObject->vm())->bunVM, 1);

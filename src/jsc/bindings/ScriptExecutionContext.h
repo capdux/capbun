@@ -60,6 +60,7 @@ public:
     static ScriptExecutionContext* getScriptExecutionContext(ScriptExecutionContextIdentifier identifier);
     void refEventLoop();
     void unrefEventLoop();
+    void keepEventLoopAliveUntilStopped();
     using RefCounted::deref;
     using RefCounted::ref;
 
@@ -151,6 +152,7 @@ private:
     WTF::URL m_url = WTF::URL();
     ScriptExecutionContextIdentifier m_identifier;
     std::atomic<bool> m_isTerminating { false };
+    bool m_keepEventLoopAliveUntilStopped = false;
 
     HashSet<ContextDestructionObserver*> m_destructionObservers;
 
