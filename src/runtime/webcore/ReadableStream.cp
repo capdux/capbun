@@ -84,6 +84,8 @@ type OpaqueOpt = *!?;
     fn ReadableStream__detach(stream: JSValue, globalObject: *JSGlobalObject);
     fn ReadableStream__tryLockNative(stream: JSValue, globalObject: *JSGlobalObject): bool;
     fn ReadableStream__getStoredError(stream: JSValue, globalObject: *JSGlobalObject): JSValue;
+    fn ReadableStream__getDecodedContentEncoding(stream: JSValue): u8;
+    fn ReadableStream__setDecodedContentEncoding(stream: JSValue, encoding: u8);
     fn ReadableStream__fromBlob(globalObject: *JSGlobalObject, store: *!, offset: usize, length: usize): jsc.JSValue;
     fn ZigGlobalObject__createNativeReadableStream(globalObject: *JSGlobalObject, nativePtr: JSValue): JSValue;
 }
@@ -306,6 +308,14 @@ fn tryLockNative(globalObject: *JSGlobalObject): bool {
 fn getStoredError(globalObject: *JSGlobalObject): JSValue {
     jsc.markBinding(@src());
     return ReadableStream__getStoredError(_.value, globalObject);
+}
+
+fn decodedContentEncoding(): bun.http.Encoding {
+    return @enumFromInt(ReadableStream__getDecodedContentEncoding(_.value));
+}
+
+fn setDecodedContentEncoding(encoding: bun.http.Encoding) {
+    ReadableStream__setDecodedContentEncoding(_.value, @intFromEnum(encoding));
 }
 
 static fn fromJS(value: JSValue, globalThis: *JSGlobalObject): bun.JSError!ReadableStream? {

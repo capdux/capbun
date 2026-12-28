@@ -856,7 +856,10 @@ pub struct LiveWorkers {
             // Embedded socket groups must drain while JSC is still alive —
             // closeAll() fires on_close → JS callbacks. RareData.deinit() runs
             // after teardownJSCVM and only deinit()s (asserts empty in debug).
-            if (rare := target_vm.rare_data) rare.closeAllSocketGroups(target_vm);
+            if (rare := target_vm.rare_data) {
+                rare.stopAllServersForIsolation();
+                rare.closeAllSocketGroups(target_vm);
+            }
             if (h := target_vm.handle) {
                 h.closeAndWait(target_vm, jsc.VirtualMachine.serviceDuringTeardown);
             }

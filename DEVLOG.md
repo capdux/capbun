@@ -3392,3 +3392,8 @@
 - **Linux 共享 UDP socket `IP_RECVERR` 陷阱**：`endpoint.cp` 传入空实现 `onRecvError` 会激活 `LIBUS_UDP_LINUX_RECVERR`，使死对端 ICMP 错误污染发往活对端的 `sendmmsg`；传 `null` 禁用并重试一次清除 `sk_err` 后 `a send that fails` 全绿。
 - **`decoded_content_encoding` 传播**：将字段同时挂在 `BlobInternal`、`Blob`、`Body.Value.PendingValue` 并从 `FetchTasklet` / `Response.constructor` 透传后，`headers.test.ts` 168/0 全过；`bun-serve-headers.test.ts` 剩余 5 项还需在 `ReadableStream` 上追踪编码并在 `Response.constructor` 中允许新 body 覆盖/清除旧编码。
 - **`JSSink.onClose` 关机 UAF**：`HTTPServerWritable.abort()` 先清空 `_.signal` 再调 `JSSink.onClose()`，而 `!vm.scriptAllowed()` 早退未清除 `controller->m_sinkPtr`，导致后续 `detach()` 空操作并在 Worker GC 时触发 `controllerDetached()` `use-after-poison`；早退前补 `detachPtr` 后彻底消除 ASAN 报错。
+
+### Wave 257–259 技术要点
+- **Worker 终止 close-delimited RST**：`WebWorker.shutdown()` 调用 `rare.closeAllSocketGroups()` 会直接发 `CLEAN_SHUTDOWN`（FIN）。复用既有 `servers_for_isolation`（仅纳入 `!_.config.is_node_http` 的 `Bun.serve`）并在 `closeAllSocketGroups()` 前调用 `stopAllServersForIsolation()`，零 ABI 改动即可让 `Bun.serve` 发 RST 而 `node:http` 保持 FIN。
+- **`JSReadableStream.m_decodedContentEncoding`**：挂在 `JSReadableStream` 现有 6 字节尾部填充内（0 字节开销、GC 托管零泄漏），并将 `ReadableStream.prototype.tee` 改为复用 `ReadableStream__tee` 的原生函数，零 `BuiltinNames` 改动完成 `bun-serve-headers.test.ts` 57/0 全绿。
+- **`bundler_minify.test.ts` 栈溢出确认**：第 173–204 行 600 层 `if/else` 压测在默认 8 MB 栈的 Debug+ASAN 构建下触发 SIGSEGV；`ulimit -s 65536` 下 `11/0` 全过。

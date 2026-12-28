@@ -335,6 +335,14 @@ pub fn getStoredError(self: ReadableStream, globalObject: *JSGlobalObject) JSVal
         return ReadableStream__getStoredError(self.value, globalObject);
 }
 
+pub fn decodedContentEncoding(self: ReadableStream) bun.http.Encoding {
+        return @enumFromInt(ReadableStream__getDecodedContentEncoding(self.value));
+}
+
+pub fn setDecodedContentEncoding(self: ReadableStream, encoding: bun.http.Encoding) void {
+        _ = ReadableStream__setDecodedContentEncoding(self.value, @intFromEnum(encoding));
+}
+
 pub fn fromJS(value: JSValue, globalThis: *JSGlobalObject) bun.JSError!?ReadableStream {
         _ = jsc.markBinding(@src());
         _ = value.ensureStillAlive();
@@ -735,6 +743,10 @@ extern "c" fn ReadableStream__detach(stream: JSValue, globalObject: *JSGlobalObj
 extern "c" fn ReadableStream__tryLockNative(stream: JSValue, globalObject: *JSGlobalObject) callconv(.c) bool;
 
 extern "c" fn ReadableStream__getStoredError(stream: JSValue, globalObject: *JSGlobalObject) callconv(.c) JSValue;
+
+extern "c" fn ReadableStream__getDecodedContentEncoding(stream: JSValue) callconv(.c) u8;
+
+extern "c" fn ReadableStream__setDecodedContentEncoding(stream: JSValue, encoding: u8) callconv(.c) void;
 
 extern "c" fn ReadableStream__fromBlob(globalObject: *JSGlobalObject, store: *anyopaque, offset: usize, length: usize) callconv(.c) jsc.JSValue;
 

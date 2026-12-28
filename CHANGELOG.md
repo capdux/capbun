@@ -4599,3 +4599,8 @@
 - `packages/bun-uws/src/HttpResponse.h` + `src/runtime/server/RequestContext.{cp,zig}` + `src/runtime/webcore/Sink.{cp,zig}`: `flushHeaders()` 补 `resetTimeout()`，`doRenderStream` 补 `commitHead()`，`JSSink.onClose` 在 `!scriptAllowed()` 时先 `detachPtr`（**`serve-close-delimited-framing.test.ts` `15/1`**）。
 - `packages/bun-usockets/src/quic.{h,c}` + `packages/bun-uws/src/Http3{Context,App}.h` + `src/uws_sys/libuwsockets_h3.cpp` + `src/runtime/server/server.{cp,zig}`: 实现 `uws_h3_app_is_released`/`on_released` 与 `port 0` UDP 优先绑定（`port 0` 与 `idle connection` PASS）。
 - `test/stats.db`: `PASS 2,271`、`FAIL 113`、`TIMEOUT 295`、`CRASH 4`。
+
+### Wave 257–259
+- `src/runtime/server/server.{cp,zig}` + `src/jsc/web_worker.{cp,zig}`: 非 `node:http` 的 `Bun.serve` 在 Worker 终止前走 `stopAllServersForIsolation()`，并保护 H3 优雅 drain 期间的 `poll_ref`（**`serve-close-delimited-framing.test.ts` `16/0 FULL PASS`**，**`serve-http3` `frees the port` `3/0 PASS` & `delivers a response in flight` PASS**）。
+- `src/jsc/bindings/webcore/{JSReadableStream.h,JSReadableStream.cpp,ReadableStream.cpp}` + `src/runtime/webcore/{ReadableStream,Blob,Body,Response}.{cp,zig}`: 新增 0 字节开销 `JSReadableStream.m_decodedContentEncoding` 并贯通 `tee()` / `Blob.getStream()` / `Body.getBlobWithThisValue()` / `Response.constructor`（**`bun-serve-headers.test.ts` `57/0 FULL PASS`**，`headers.test.ts` 回归 `168/0`）。
+- `test/stats.db`: `PASS 2,273`、`FAIL 111`、`TIMEOUT 295`、`CRASH 4`。

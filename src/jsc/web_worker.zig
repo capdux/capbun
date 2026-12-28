@@ -746,6 +746,7 @@ pub fn shutdown(self: *WebWorker) noreturn {
             _ = jsc.API.cron.CronJob.clearAllForVM(target_vm, .teardown);
             if (target_vm.rare_data) |rare| {
                 _ = &rare;
+                _ = rare.stopAllServersForIsolation();
                 _ = rare.closeAllSocketGroups(target_vm);
             }
             if (target_vm.handle) |h| {

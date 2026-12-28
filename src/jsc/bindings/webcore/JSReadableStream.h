@@ -79,6 +79,16 @@ public:
         this->m_disturbed = value;
     }
 
+    uint8_t decodedContentEncoding() const
+    {
+        return this->m_decodedContentEncoding;
+    }
+
+    void setDecodedContentEncoding(uint8_t value)
+    {
+        this->m_decodedContentEncoding = value;
+    }
+
     DECLARE_VISIT_CHILDREN;
 
 protected:
@@ -86,6 +96,7 @@ protected:
     int m_nativeType { 0 };
     bool m_disturbed = false;
     bool m_transferred = false;
+    uint8_t m_decodedContentEncoding { 0 };
 
     JSReadableStream(JSC::Structure*, JSDOMGlobalObject&);
 

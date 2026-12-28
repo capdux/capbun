@@ -556,6 +556,9 @@ pub union(enum) Value {
                 const value = jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, &blob, blob.size)?;
 
                 const stream = (jsc.WebCore.ReadableStream.fromJS(value, globalThis)?).?;
+                if (blob.decoded_content_encoding != .identity) {
+                    stream.setDecodedContentEncoding(blob.decoded_content_encoding);
+                }
                 _.* = {
                     Locked: {
                         readable: jsc.WebCore.ReadableStream.Strong.init(stream, globalThis),
@@ -617,6 +620,12 @@ pub union(enum) Value {
 
                 if (onReadableStreamAvailable := locked.onReadableStreamAvailable) {
                     onReadableStreamAvailable(locked.task.?, globalThis, locked.readable.get(globalThis).?);
+                }
+
+                if (locked.decoded_content_encoding != .identity) {
+                    if (stream := locked.readable.get(globalThis)) {
+                        stream.setDecodedContentEncoding(locked.decoded_content_encoding);
+                    }
                 }
 
                 return locked.readable.get(globalThis).?.value;
@@ -762,6 +771,7 @@ pub union(enum) Value {
             Locked: {
                 readable: jsc.WebCore.ReadableStream.Strong.init(readable, globalThis),
                 global: globalThis,
+                decoded_content_encoding: readable.decodedContentEncoding(),
             },
         };
     }
@@ -1172,6 +1182,12 @@ pub union(enum) Value {
 
         if (onReadableStreamAvailable := locked.onReadableStreamAvailable) {
             onReadableStreamAvailable(locked.task.?, globalThis, locked.readable.get(globalThis).?);
+        }
+
+        if (locked.decoded_content_encoding != .identity) {
+            if (stream := locked.readable.get(globalThis)) {
+                stream.setDecodedContentEncoding(locked.decoded_content_encoding);
+            }
         }
 
         if (teed := locked.readable.tee(globalThis)?) {
@@ -2148,6 +2164,11 @@ static fn Mixin(comptime Type: type): type {
             }
 
             let blob = Blob.new(value.use());
+            if (comptime Type == Response) {
+                if (blob.decoded_content_encoding == .identity) {
+                    blob.decoded_content_encoding = this_obj.decodedContentEncoding();
+                }
+            }
             if (blob.content_type.len == 0) {
                 if (fetch_headers := this_obj.getFetchHeaders()) {
                     if (content_type := fetch_headers.fastGet(.ContentType)) {

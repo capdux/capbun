@@ -3139,11 +3139,13 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
             if (self.listener) |listener| {
                 _ = &listener;
                 self.listener = null;
-                _ = self.unref();
+                if (self.h3Released()) {
+                    _ = self.unref();
+                }
                 if ((!ssl_enabled)) {
                     _ = self.vm.removeListeningSocketForWatchMode(listener.socket(ssl_enabled).fd());
                 }
-                if (self.vm.test_isolation_enabled) {
+                if ((self.vm.test_isolation_enabled or (!self.config.is_node_http))) {
                     if (self.vm.rare_data) |rare| {
                         _ = &rare;
                         _ = rare.removeServerForIsolation(AnyServer.from(self));
@@ -3169,7 +3171,9 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
                 if (((!abrupt) or self.flags.terminated)) {
                     if (comptime has_h3) {
                         if ((self.h3_app != null)) {
-                            _ = self.unref();
+                            if (self.h3Released()) {
+                                _ = self.unref();
+                            }
                             _ = self.notifyInspectorServerStopped();
                             if (abrupt) {
                                 self.flags.terminated = true;
@@ -3251,7 +3255,7 @@ pub fn notifyInspectorServerStopped(self: *@This()) void {
 pub fn deinit(self: *@This()) void {
             _ = httplog("deinit", .{});
             _ = self.unref();
-            if (self.vm.test_isolation_enabled) {
+            if ((self.vm.test_isolation_enabled or (!self.config.is_node_http))) {
                 if (self.vm.rare_data) |rare| {
                     _ = &rare;
                     _ = rare.removeServerForIsolation(AnyServer.from(self));
@@ -3489,7 +3493,7 @@ pub fn onListen(self: *@This(), socket: ?*uws.ListenSocket) void {
             if ((!ssl_enabled)) {
                 _ = self.vm.addListeningSocketForWatchMode(socket.?.socket(ssl_enabled).fd());
             }
-            if (self.vm.test_isolation_enabled) {
+            if ((self.vm.test_isolation_enabled or (!self.config.is_node_http))) {
                 _ = self.vm.rareData().addServerForIsolation(AnyServer.from(self));
             }
     }

@@ -3488,3 +3488,18 @@
 - **Wave 256**（`task-4153`, `task-4169`, `task-4176`）：
   - `packages/bun-usockets/src/quic.{h,c}` + `packages/bun-uws/src/Http3{Context,App}.h` + `src/uws_sys/libuwsockets_h3.cpp` + `src/runtime/server/server.{cp,zig}`：实现 `uws_h3_app_is_released`/`on_released` 并在 `port 0 && http1 && http3` 时先绑 UDP 再绑 TCP → **`port 0` PASS（`1442.74ms`）**、**`idle connection` PASS（`115.23ms`）**（另两项 `frees the port` 退出 `stdout: ""` 待查）。
   - `src/runtime/webcore/Sink.{cp,zig}`：`JSSink.onClose` 在 `!vm.scriptAllowed()` 时先调 `detachPtr` → **`serve-close-delimited-framing.test.ts` 消除 ASAN `use-after-poison` 达 `15/1`**。
+
+### Wave 257–259（2026-12-28）：`serve-close-delimited-framing` **`16/0 FULL PASS`**、`bun-serve-headers` **`57/0 FULL PASS`**、`serve-http3` 5 项全绿、`bundler_minify` 确认 Debug+ASAN 栈溢出
+- **Wave 257**（`task-4219`, `task-4235`）：
+  - `src/runtime/server/server.{cp,zig}` + `src/jsc/web_worker.{cp,zig}`：非 `node:http` 的 `Bun.serve` 也注册 `servers_for_isolation` 并在 `closeAllSocketGroups` 前调用 `stopAllServersForIsolation()`，确保 Worker 终止走 `TemplatedApp::close()` 发 RST；`stopListening` 改为 `if (_.h3Released()) _.unref();` 保留优雅 drain 期间的 `poll_ref`。
+  - **`test/js/bun/http/serve-close-delimited-framing.test.ts` → `16 pass, 0 fail (8.16s)` FULL PASS（`PASS 2,271 → 2,272`，`FAIL 113 → 112`）**。
+  - **`test/js/bun/http/serve-http3.test.ts -t "frees the port"` → `3 pass, 0 fail (7.82s)` FULL PASS**。
+- **Wave 258**（`task-4246`, `task-4252`）：
+  - `src/jsc/bindings/webcore/{JSReadableStream.h,ReadableStream.cpp}` + `src/runtime/webcore/{ReadableStream,Body,Response}.{cp,zig}`：利用 `JSReadableStream` 现有尾部填充新增 0 字节开销 `uint8_t m_decodedContentEncoding { 0 }`，并在 `Response.constructor` 对非 null/undefined 新 body 覆盖/清除旧编码与 `headers.m_decodedContentEncoding`。
+  - **`test/js/bun/http/serve-http3.test.ts -t "delivers a response in flight"` → PASS（`1093.05ms`）**。
+  - `test/js/web/fetch/headers.test.ts` 回归 `168 pass, 1 skip, 0 fail`；`bun-serve-headers.test.ts` `52/5 → 53/4`。
+- **Wave 259**（`task-4284`, `task-4291`）：
+  - `src/jsc/bindings/webcore/JSReadableStream.cpp`：`ReadableStream.prototype.tee` 改为原生函数 `jsReadableStreamProtoFuncTee` 直接复用 `ReadableStream__tee`（传播 `m_decodedContentEncoding`）。
+  - `src/runtime/webcore/Blob.{cp,zig}`（`getStream`）+ `src/runtime/webcore/Body.{cp,zig}`（`getBlobWithThisValue`）：补全 `decoded_content_encoding` 透传。
+  - **`test/js/bun/http/bun-serve-headers.test.ts` → `57 pass, 0 fail (12.45s)` FULL PASS（`PASS 2,272 → 2,273`，`FAIL 112 → 111`）**；`headers.test.ts` 回归 `168 pass, 1 skip, 0 fail`。
+  - `test/bundler/bundler_minify.test.ts -t "does not nest deeply"` 在 `ulimit -s 65536` 下 **`11 pass, 0 fail (11.89s)`**（确认 `RC=139` 为 Debug+ASAN 大栈帧在 600 层 `if/else` 压测下的栈溢出）。

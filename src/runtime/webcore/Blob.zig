@@ -2664,6 +2664,12 @@ pub fn getStream(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame
             recommended_chunk_size = @intCast(@max(0, @as(i52, @truncate(recommended_chunk_size_value.toInt64()))));
         }
         const stream = try webcore.ReadableStream.fromBlobCopyRef(globalThis, self, recommended_chunk_size);
+        if ((self.decoded_content_encoding != .identity)) {
+            if (((webcore.ReadableStream.fromJS(stream, globalThis)) catch null)) |rs| {
+                _ = &rs;
+                _ = rs.setDecodedContentEncoding(self.decoded_content_encoding);
+            }
+        }
         if (self.store) |store| {
             _ = &store;
             switch (store.data) {
@@ -2978,7 +2984,7 @@ pub fn onStructuredCloneSerialize(self: *Blob, globalThis: *JSGlobalObject, ctx:
         _ = &globalThis;
         const Writer = std.Io.GenericWriter(StructuredCloneWriter, StructuredCloneWriter.WriteError, StructuredCloneWriter.write);
         const writer = Writer{ .context = .{ .ctx = ctx, .impl = writeBytes } };
-        if (_onStructuredCloneSerialize(self, Writer, writer)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+        if (_onStructuredCloneSerialize(self, Writer, writer)) |_| {} else |__ce_11| { _ = &__ce_11;  }
 }
 
 pub fn onStructuredCloneTransfer(self: *Blob, globalThis: *JSGlobalObject, ctx: *anyopaque, write: *const fn (*anyopaque, [*]const u8, usize) callconv(.c) void) void {
@@ -2999,7 +3005,7 @@ pub fn onStructuredCloneDeserialize(globalThis: *JSGlobalObject, raw_ptr: *[*]u8
 }));
         _ = &buffer_stream;
         const reader = buffer_stream.reader();
-        const result = (blk_catch_11: { break :blk_catch_11 ((_onStructuredCloneDeserialize(globalThis, @TypeOf(reader), reader)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const result = (blk_catch_12: { break :blk_catch_12 ((_onStructuredCloneDeserialize(globalThis, @TypeOf(reader), reader)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return globalThis.throwOutOfMemory();
         }
         return globalThis.throw("Blob.onStructuredCloneDeserialize failed", .{}); }); });
@@ -3209,7 +3215,7 @@ if (item.as(Blob)) |blob| {
             }
 },
 else => {
-var sliced = (blk_catch_12: { break :blk_catch_12 ((item.toSlice(global, bun.default_allocator)) catch |e| { _ = &e; const end_result = try joiner.done(bun.default_allocator);
+var sliced = (blk_catch_13: { break :blk_catch_13 ((item.toSlice(global, bun.default_allocator)) catch |e| { _ = &e; const end_result = try joiner.done(bun.default_allocator);
             {
                 _ = bun.default_allocator.free(end_result);
             }
@@ -3301,7 +3307,7 @@ pub fn pipeReadableStreamToBlob(self: *Blob, globalThis: *JSGlobalObject, readab
         _ = &store;
         if (self.isS3()) {
             const s3 = (&self.store.?.data.s3);
-            var aws_options = (blk_catch_13: { break :blk_catch_13 ((s3.getCredentialsWithOptions(extra_options, globalThis)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, globalThis.takeException(e)); }); });
+            var aws_options = (blk_catch_14: { break :blk_catch_14 ((s3.getCredentialsWithOptions(extra_options, globalThis)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, globalThis.takeException(e)); }); });
             _ = &aws_options;
             var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
             _ = &_guard_aws;
@@ -3636,7 +3642,7 @@ pub fn encodeFormDataComponent(allocator: std.mem.Allocator, bytes: []const u8, 
         _ = &i;
         var remain = bytes;
         _ = &remain;
-        var out = (blk_catch_14: { break :blk_catch_14 ((std.array_list.Managed(u8).initCapacity(allocator, (bytes.len + 8))) catch |e| { _ = &e; break :blk_catch_14 bun.handleOom(e); }); });
+        var out = (blk_catch_15: { break :blk_catch_15 ((std.array_list.Managed(u8).initCapacity(allocator, (bytes.len + 8))) catch |e| { _ = &e; break :blk_catch_15 bun.handleOom(e); }); });
         _ = &out;
         while (true) {
             _ = bun.handleOom(out.appendSlice(remain[0..i]));
@@ -3760,7 +3766,7 @@ pub fn internBlobMimeType(vm: *VirtualMachine, str: []const u8) ?[]const u8 {
         var rare = vm.rareData();
         _ = &rare;
         if ((rare.mime_types == null)) {
-            rare.mime_types = (blk_catch_15: { break :blk_catch_15 ((bun.http.MimeType.createHashTable(vm.allocator)) catch |e| { _ = &e; break :blk_catch_15 bun.handleOom(e); }); });
+            rare.mime_types = (blk_catch_16: { break :blk_catch_16 ((bun.http.MimeType.createHashTable(vm.allocator)) catch |e| { _ = &e; break :blk_catch_16 bun.handleOom(e); }); });
         }
         if (rare.mime_types.?.get(str)) |entry| {
             _ = &entry;
@@ -3847,7 +3853,7 @@ _ = fd.close();
         }
 },
 .s3 => |*s3| {
-var aws_options = (blk_catch_16: { break :blk_catch_16 ((s3.getCredentialsWithOptions(options.extra_options, ctx)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(ctx, ctx.takeException(e)); }); });
+var aws_options = (blk_catch_17: { break :blk_catch_17 ((s3.getCredentialsWithOptions(options.extra_options, ctx)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(ctx, ctx.takeException(e)); }); });
         _ = &aws_options;
         var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
         _ = &_guard_aws;
@@ -3945,7 +3951,7 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
                         } else {
                             if ((destination_type == .s3)) {
                                 const s3 = (&destination_store.data.s3);
-                                var aws_options = (blk_catch_19: { break :blk_catch_19 ((s3.getCredentialsWithOptions(options.extra_options, ctx)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(ctx, ctx.takeException(e)); }); });
+                                var aws_options = (blk_catch_20: { break :blk_catch_20 ((s3.getCredentialsWithOptions(options.extra_options, ctx)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(ctx, ctx.takeException(e)); }); });
                                 _ = &aws_options;
                                 var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
                                 _ = &_guard_aws;
@@ -4014,7 +4020,7 @@ if ((e.getErrno() == .NOENT)) {
             needs_async.* = true;
             return .zero;
         }
-        return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_20: { break :blk_catch_20 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_20| { _ = &__ce_20; return .zero; }); }));
+        return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_21: { break :blk_catch_21 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_21| { _ = &__ce_21; return .zero; }); }));
 },
 });
 
@@ -4055,9 +4061,9 @@ truncate = false;
                     return .zero;
                 }
                 if (comptime (!needs_open)) {
-                    return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_21: { break :blk_catch_21 ((e.toJS(globalThis)) catch |__ce_21| { _ = &__ce_21; return .zero; }); }));
+                    return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_22: { break :blk_catch_22 ((e.toJS(globalThis)) catch |__ce_22| { _ = &__ce_22; return .zero; }); }));
                 }
-                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_22: { break :blk_catch_22 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_22| { _ = &__ce_22; return .zero; }); }));
+                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_23: { break :blk_catch_23 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_23| { _ = &__ce_23; return .zero; }); }));
 },
 }
             }
@@ -4080,7 +4086,7 @@ if ((!Environment.isWindows)) {
                 return .zero;
             }
         }
-        return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_23: { break :blk_catch_23 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_23| { _ = &__ce_23; return .zero; }); }));
+        return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_24: { break :blk_catch_24 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_24| { _ = &__ce_24; return .zero; }); }));
 },
 });
 
@@ -4114,9 +4120,9 @@ if ((!Environment.isWindows)) {
                 }
             }
             if (comptime (!needs_open)) {
-                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_24: { break :blk_catch_24 ((e.toJS(globalThis)) catch |__ce_24| { _ = &__ce_24; return .zero; }); }));
+                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_25: { break :blk_catch_25 ((e.toJS(globalThis)) catch |__ce_25| { _ = &__ce_25; return .zero; }); }));
             }
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_25: { break :blk_catch_25 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_25| { _ = &__ce_25; return .zero; }); }));
+            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_26: { break :blk_catch_26 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_26| { _ = &__ce_26; return .zero; }); }));
 },
 }
         }
@@ -5097,7 +5103,7 @@ blob.name = name_value_str.dupeRef();
 }
 
 pub export fn JSDOMFile__construct(globalThis: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) ?*Blob {
-        return (blk_catch_26: { break :blk_catch_26 ((JSDOMFile__construct_(globalThis, callframe)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        return (blk_catch_27: { break :blk_catch_27 ((JSDOMFile__construct_(globalThis, callframe)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             if ((globalThis.throwOutOfMemory() == error.JSError)) {
             }
         }

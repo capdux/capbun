@@ -2291,11 +2291,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             }
             if (listener := _.listener) {
                 _.listener = null;
-                _.unref();
+                if (_.h3Released()) _.unref();
 
                 if (!ssl_enabled)
                     _.vm.removeListeningSocketForWatchMode(listener.socket(ssl_enabled).fd());
-                if (_.vm.test_isolation_enabled) {
+                if (_.vm.test_isolation_enabled || !_.config.is_node_http) {
                     if (rare := _.vm.rare_data) {
                         rare.removeServerForIsolation(AnyServer.from(_));
                     }
@@ -2319,7 +2319,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             } else if (!abrupt || _.flags.terminated) {
                 if (comptime has_h3) {
                     if (_.h3_app != null) {
-                        _.unref();
+                        if (_.h3Released()) _.unref();
                         _.notifyInspectorServerStopped();
                         if (abrupt) _.flags.terminated = true;
                     }
@@ -2402,7 +2402,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             _.unref();
 
-            if (_.vm.test_isolation_enabled) {
+            if (_.vm.test_isolation_enabled || !_.config.is_node_http) {
                 if (rare := _.vm.rare_data) {
                     rare.removeServerForIsolation(AnyServer.from(_));
                 }
@@ -2662,7 +2662,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.vm.event_loop_handle = Async.Loop.get();
             if (!ssl_enabled)
                 _.vm.addListeningSocketForWatchMode(socket.?.socket(ssl_enabled).fd());
-            if (_.vm.test_isolation_enabled) {
+            if (_.vm.test_isolation_enabled || !_.config.is_node_http) {
                 _.vm.rareData().addServerForIsolation(AnyServer.from(_));
             }
         }

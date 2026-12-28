@@ -3670,6 +3670,12 @@ pub struct BlobExternalSharedDescriptor {
             recommended_chunk_size,
         )?;
 
+        if (_.decoded_content_encoding != .identity) {
+            if (rs := webcore.ReadableStream.fromJS(stream, globalThis) catch null) {
+                rs.setDecodedContentEncoding(_.decoded_content_encoding);
+            }
+        }
+
         if (store := _.store) {
             switch (store.data) {
                 .file f => switch (f.pathlike) {

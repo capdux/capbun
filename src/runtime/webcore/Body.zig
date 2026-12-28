@@ -625,6 +625,9 @@ var blob = self.use();
             _ = blob.resolveSize();
             const value = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (&blob), blob.size);
             const stream = (try jsc.WebCore.ReadableStream.fromJS(value, globalThis)).?;
+            if ((blob.decoded_content_encoding != .identity)) {
+                _ = stream.setDecodedContentEncoding(blob.decoded_content_encoding);
+            }
             self.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis), .global = globalThis, .size_hint = blob.size, .decoded_content_encoding = blob.decoded_content_encoding } };
             return value;
 },
@@ -676,6 +679,12 @@ var locked = (blk_u_1: {
             if (locked.onReadableStreamAvailable) |onReadableStreamAvailable| {
                 _ = &onReadableStreamAvailable;
                 _ = onReadableStreamAvailable(locked.task.?, globalThis, (locked.readable.get(globalThis)).?);
+            }
+            if ((locked.decoded_content_encoding != .identity)) {
+                if (locked.readable.get(globalThis)) |stream| {
+                    _ = &stream;
+                    _ = stream.setDecodedContentEncoding(locked.decoded_content_encoding);
+                }
             }
             return (if (@typeInfo(@TypeOf((locked.readable.get(globalThis)).?)) == .@"enum") @intFromEnum((locked.readable.get(globalThis)).?) else (locked.readable.get(globalThis)).?.value);
 },
@@ -785,7 +794,7 @@ pub fn fromJS(globalThis: *JSGlobalObject, value: JSValue) bun.JSError!Value {
     }
 
 pub fn fromReadableStreamWithoutLockCheck(readable: jsc.WebCore.ReadableStream, globalThis: *JSGlobalObject) Value {
-            return .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis), .global = globalThis } };
+            return .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis), .global = globalThis, .decoded_content_encoding = readable.decodedContentEncoding() } };
     }
 
 pub fn resolve(self: *Value, new_val: *Value, global: *JSGlobalObject, headers: ?*FetchHeaders) bun.JSTerminated!void {
@@ -1198,6 +1207,12 @@ pub fn tee(self: *Value, globalThis: *jsc.JSGlobalObject, owned_readable: ?*jsc.
             if (locked.onReadableStreamAvailable) |onReadableStreamAvailable| {
                 _ = &onReadableStreamAvailable;
                 _ = onReadableStreamAvailable(locked.task.?, globalThis, (locked.readable.get(globalThis)).?);
+            }
+            if ((locked.decoded_content_encoding != .identity)) {
+                if (locked.readable.get(globalThis)) |stream| {
+                    _ = &stream;
+                    _ = stream.setDecodedContentEncoding(locked.decoded_content_encoding);
+                }
             }
             if (try locked.readable.tee(globalThis)) |teed| {
                 _ = &teed;
@@ -2163,6 +2178,11 @@ pub fn getBlobWithThisValue(this_obj: *Type, globalObject: *jsc.JSGlobalObject, 
             }
             var blob = Blob.new(value.use());
             _ = &blob;
+            if (comptime (Type == Response)) {
+                if ((blob.decoded_content_encoding == .identity)) {
+                    blob.decoded_content_encoding = this_obj.decodedContentEncoding();
+                }
+            }
             if ((blob.content_type.len == 0)) {
                 if (this_obj.getFetchHeaders()) |fetch_headers| {
                     _ = &fetch_headers;

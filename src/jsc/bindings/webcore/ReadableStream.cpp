@@ -361,9 +361,29 @@ extern "C" bool ReadableStream__tee(JSC::EncodedJSValue possibleReadableStream, 
     auto results = convert<IDLSequence<Bun::IDLRawAny, std::array<JSValue, 2>>>(*lexicalGlobalObject, *returnedValue);
     RETURN_IF_EXCEPTION(scope, false);
 
+    if (const uint8_t enc = readableStream->decodedContentEncoding()) {
+        if (auto* b1 = dynamicDowncast<WebCore::JSReadableStream>(results[0]))
+            b1->setDecodedContentEncoding(enc);
+        if (auto* b2 = dynamicDowncast<WebCore::JSReadableStream>(results[1]))
+            b2->setDecodedContentEncoding(enc);
+    }
+
     *possibleReadableStream1 = JSValue::encode(results[0]);
     *possibleReadableStream2 = JSValue::encode(results[1]);
     return true;
+}
+
+extern "C" uint8_t ReadableStream__getDecodedContentEncoding(JSC::EncodedJSValue possibleReadableStream)
+{
+    auto* readableStream = dynamicDowncast<WebCore::JSReadableStream>(JSC::JSValue::decode(possibleReadableStream));
+    return readableStream ? readableStream->decodedContentEncoding() : 0;
+}
+
+extern "C" void ReadableStream__setDecodedContentEncoding(JSC::EncodedJSValue possibleReadableStream, uint8_t encoding)
+{
+    auto* readableStream = dynamicDowncast<WebCore::JSReadableStream>(JSC::JSValue::decode(possibleReadableStream));
+    if (readableStream) [[likely]]
+        readableStream->setDecodedContentEncoding(encoding);
 }
 
 extern "C" void ReadableStream__cancel(JSC::EncodedJSValue possibleReadableStream, Zig::GlobalObject* globalObject)
