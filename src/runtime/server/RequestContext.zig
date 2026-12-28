@@ -4021,7 +4021,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                     var slice = bytes.items[prev_len..];
                     _ = &slice;
                     _ = @memcpy(slice[0..chunk.len], chunk);
-                    (if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value) = .{ .InternalBlob = .{ .bytes = bytes.* } };
+                    body.value = .{ .InternalBlob = .{ .bytes = bytes.* } };
 };
                     self.request_body_buf = std.array_list.Managed(u8).init(self.allocator);
                     if ((old == .Locked)) {
@@ -4037,7 +4037,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                         _ = &_guard_el;
                         var ___guard_el_moved = false; _ = &___guard_el_moved;
                         defer if (!___guard_el_moved) { ___guard_el_moved = true; const __T = @TypeOf(_guard_el); if (@typeInfo(__T) == .optional) { if (_guard_el) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_el.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_el; _drop_val.__cp_deinit(); } };
-                        if (old.resolve((&(if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value)), globalThis, null)) |_| {} else |__ce_32| { _ = &__ce_32;  }
+                        if (old.resolve((&body.value), globalThis, null)) |_| {} else |__ce_32| { _ = &__ce_32;  }
                     }
                     return;
                 }
@@ -4148,7 +4148,7 @@ pub fn onStartBuffering(self: *@This()) void {
                         var new_body: WebCore.Body.Value = .Null;
                         _ = &new_body;
                         if (old.resolve((&new_body), server.globalThis, null)) |_| {} else |__ce_35| { _ = &__ce_35;  }
-                        (if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value) = new_body;
+                        body.value = new_body;
                     }
                 }
             }
@@ -4275,7 +4275,14 @@ pub fn cancelUnreadBody(response: *Response, globalThis: *jsc.JSGlobalObject) vo
             _ = response.detachReadableStream(globalThis);
             _ = stream.cancelWithReason(globalThis, jsc.JSValue.js_undefined);
         }
-        bv.* = .Used;
+        switch (bv.*) {
+.Null, .Empty, .Used, .Error => {
+
+},
+else => {
+bv.* = .Used;
+},
+}
 }
 
 pub fn onDiscardResponseResolve(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {

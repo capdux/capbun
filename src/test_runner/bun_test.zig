@@ -1100,7 +1100,8 @@ pub fn runTestCallback(this_strong: BunTestPtr, globalThis: *jsc.JSGlobalObject,
             _ = buntest.updateMinTimeout(globalThis, timeout);
             const result: jsc.JSValue = (blk_catch_4: { break :blk_catch_4 ((vm.eventLoop().runCallbackWithResultAndForcefullyDrainMicrotasks(cfg_callback, globalThis, .js_undefined, (if ((done_arg != .zero)) (&.{ done_arg }) else &.{}))) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 blk: {
             _ = globalThis.clearTerminationException();
-            _ = buntest.onUncaughtException(globalThis, globalThis.tryTakeException(), false, cfg_data);
+            const exc_cell = JSGlobalObject__tryTakeExceptionCell(globalThis);
+            _ = buntest.onUncaughtException(globalThis, (if ((exc_cell != .zero)) exc_cell else null), false, cfg_data);
             _ = group.log("callTestCallback -> error", .{});
             break :blk .zero;
 }; }); });
@@ -1568,6 +1569,8 @@ const group = debug.group;
 pub const Signature = JsFnsSignature;
 pub const BunTestPtr = bun.ptr.shared.WithOptions(*BunTest, .{ .allow_weak = true, .Allocator = bun.DefaultAllocator });
 pub const ResultQueue = bun.LinearFifo(BunTestRefDataValue, .Dynamic);
+
+extern "c" fn JSGlobalObject__tryTakeExceptionCell(globalObject: *jsc.JSGlobalObject) callconv(.c) jsc.JSValue;
 
 pub fn cloneActiveStrong() ?BunTestPtr {
         if (bun.jsc.Jest.Jest.runner) |runner| {

@@ -3358,7 +3358,10 @@ fn cancelUnreadBody(response: *Response, globalThis: *jsc.JSGlobalObject) {
         response.detachReadableStream(globalThis);
         stream.cancelWithReason(globalThis, jsc.JSValue.js_undefined);
     }
-    bv.* = .Used;
+    switch (bv.*) {
+        .Null, .Empty, .Used, .Error => {},
+        else => bv.* = .Used,
+    }
 }
 fn onDiscardResponseResolve(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments_old(1);

@@ -12,6 +12,8 @@ const jsc = bun.jsc;
 const Strong = jsc.Strong.Deprecated;
 const group = debug.group;
 
+extern fn JSGlobalObject__tryTakeExceptionCell(globalObject: *jsc.JSGlobalObject): jsc.JSValue;
+
 pub struct DeinitGuard<T> {
     ptr: *T!,
     ~init() { unsafe { _.ptr.deinit(); } }
@@ -846,7 +848,8 @@ pub struct BunTest {
         buntest.updateMinTimeout(globalThis, timeout);
         const result: jsc.JSValue = vm.eventLoop().runCallbackWithResultAndForcefullyDrainMicrotasks(cfg_callback, globalThis, .js_undefined, if (done_arg != .zero) &.{ done_arg } else []) catch blk: {
             globalThis.clearTerminationException();
-            buntest.onUncaughtException(globalThis, globalThis.tryTakeException(), false, cfg_data);
+            const exc_cell = JSGlobalObject__tryTakeExceptionCell(globalThis);
+            buntest.onUncaughtException(globalThis, if (exc_cell != .zero) exc_cell else null, false, cfg_data);
             group.log("callTestCallback -> error", .{});
             break :blk .zero;
         };

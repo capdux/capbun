@@ -3579,3 +3579,4 @@
 - **W466**: Added `JSC__JSPromise__adoptThenable` (reads `.then` once, rejects on getter throw, calls `then(resolve, reject)`) and wired it into `processPromise` (+6 PASS on `expect.test.js`).
 - **W467**: Added missing `interceptors.decompress` stub in `src/js/thirdparty/undici.js` fixing jsdom 31 (`6/0 FULL PASS`).
 - **W468**: Split `EventLoop.autoTickImpl(run_immediates: bool)` so `waitForPromise` re-checks `promise.status() == .pending` after `tickImmediateTasks` before blocking in `tickWithTimeout` (`setImmediate.test.js` `4/0 FULL PASS`).
+- **W469**: Guarded `RequestContext.cancelUnreadBody` against marking `.Null`/`.Empty` bodies as `.Used` (+4 PASS), and added `JSGlobalObject__tryTakeExceptionCell` so `bun_test.runTestCallback` preserves `JSC::Exception*` stack frames on thrown strings (`bun_test.test.ts` diff -26/+3 -> -10/+1).

@@ -6839,6 +6839,18 @@ extern "C" JSC::EncodedJSValue JSGlobalObject__tryTakeException(JSC::JSGlobalObj
     return {};
 }
 
+extern "C" JSC::EncodedJSValue JSGlobalObject__tryTakeExceptionCell(JSC::JSGlobalObject* globalObject)
+{
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(globalObject->vm());
+
+    if (auto exception = scope.exception()) {
+        (void)scope.tryClearException();
+        return JSC::JSValue::encode(exception);
+    }
+
+    return {};
+}
+
 CPP_DECL bool JSC__GetterSetter__isGetterNull(JSC::GetterSetter* gettersetter)
 {
     return gettersetter->isGetterNull();

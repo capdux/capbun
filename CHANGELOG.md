@@ -4812,3 +4812,4 @@
 - **W466**: `src/jsc/bindings/bindings.cpp`, `src/test_runner/expect.{cp,zig}`, `test/stats.db` (`expect` 454/23 -> 460/17).
 - **W467**: `src/js/thirdparty/undici.js`, `src/jsc/event_loop.{cp,zig}`, `test/stats.db` (`jsdom.test.ts` 3/3 -> 6/0 FULL PASS; `PASS 2,320 -> 2,321`, `FAIL 276 -> 275`).
 - **W468**: `src/jsc/event_loop.{cp,zig}`, `test/stats.db` (`setImmediate.test.js` 3/1 -> 4/0 FULL PASS; `PASS 2,321 -> 2,322`, `FAIL 275 -> 274`).
+- **W469**: `src/runtime/server/RequestContext.{cp,zig}`, `src/jsc/bindings/bindings.cpp`, `src/test_runner/bun_test.{cp,zig}`, `test/stats.db` (`serve-reused-response` 14/6 -> 18/2; `bun_test` diff -26/+3 -> -10/+1).
