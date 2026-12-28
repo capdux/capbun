@@ -425,6 +425,132 @@ else => {
 }
     }
 
+pub fn exprHasSuper(expr: Expr) bool {
+            return (switch (expr.data) {
+.e_super => true,
+.e_binary => |e| (exprHasSuper(e.left) or exprHasSuper(e.right)),
+.e_call => |e| blk: {
+            if (exprHasSuper(e.target)) {
+                break :blk true;
+            }
+            for (cp_iter_slice(e.args.slice())) |arg| {
+                _ = &arg;
+                if (exprHasSuper(arg)) {
+                    break :blk true;
+                }
+            }
+            break :blk false;
+},
+.e_new => |e| blk: {
+            if (exprHasSuper(e.target)) {
+                break :blk true;
+            }
+            for (cp_iter_slice(e.args.slice())) |arg| {
+                _ = &arg;
+                if (exprHasSuper(arg)) {
+                    break :blk true;
+                }
+            }
+            break :blk false;
+},
+.e_index => |e| (exprHasSuper(e.target) or exprHasSuper(e.index)),
+.e_dot => |e| exprHasSuper(e.target),
+.e_spread => |e| exprHasSuper((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)),
+.e_unary => |e| exprHasSuper((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)),
+.e_if => |e| ((exprHasSuper(e.test_) or exprHasSuper(e.yes)) or exprHasSuper(e.no)),
+.e_array => |e| blk: {
+            for (cp_iter_slice(e.items.slice())) |item| {
+                _ = &item;
+                if (exprHasSuper(item)) {
+                    break :blk true;
+                }
+            }
+            break :blk false;
+},
+.e_object => |e| blk: {
+            for (cp_iter_slice(e.properties.slice())) |prop| {
+                _ = &prop;
+                if ((((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) != null) and exprHasSuper((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?))) {
+                    break :blk true;
+                }
+                if (((prop.initializer != null) and exprHasSuper(prop.initializer.?))) {
+                    break :blk true;
+                }
+            }
+            break :blk false;
+},
+.e_template => |e| blk: {
+            if (((e.tag != null) and exprHasSuper(e.tag.?))) {
+                break :blk true;
+            }
+            for (cp_iter_slice(e.parts)) |part| {
+                _ = &part;
+                if (exprHasSuper((if (@typeInfo(@TypeOf(part)) == .@"enum") @intFromEnum(part) else part.value))) {
+                    break :blk true;
+                }
+            }
+            break :blk false;
+},
+.e_arrow => |e| stmtsHaveSuper(e.body.stmts),
+.e_function => false,
+.e_class => false,
+else => false,
+});
+    }
+
+pub fn stmtHasSuper(st: Stmt) bool {
+            return (switch (st.data) {
+.s_expr => |d| exprHasSuper((if (@typeInfo(@TypeOf(d)) == .@"enum") @intFromEnum(d) else d.value)),
+.s_local => |d| blk: {
+            for (cp_iter_slice(d.decls.slice())) |decl| {
+                _ = &decl;
+                if ((((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value) != null) and exprHasSuper((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value).?))) {
+                    break :blk true;
+                }
+            }
+            break :blk false;
+},
+.s_return => |d| (((if (@typeInfo(@TypeOf(d)) == .@"enum") @intFromEnum(d) else d.value) != null) and exprHasSuper((if (@typeInfo(@TypeOf(d)) == .@"enum") @intFromEnum(d) else d.value).?)),
+.s_throw => |d| exprHasSuper((if (@typeInfo(@TypeOf(d)) == .@"enum") @intFromEnum(d) else d.value)),
+.s_if => |d| ((exprHasSuper(d.test_) or stmtHasSuper(d.yes)) or ((d.no != null) and stmtHasSuper(d.no.?))),
+.s_block => |d| stmtsHaveSuper(d.stmts),
+.s_for => |d| (((((d.init != null) and stmtHasSuper(d.init.?)) or ((d.test_ != null) and exprHasSuper(d.test_.?))) or ((d.update != null) and exprHasSuper(d.update.?))) or stmtHasSuper(d.body)),
+.s_for_in => |d| ((stmtHasSuper(d.init) or exprHasSuper((if (@typeInfo(@TypeOf(d)) == .@"enum") @intFromEnum(d) else d.value))) or stmtHasSuper(d.body)),
+.s_for_of => |d| ((stmtHasSuper(d.init) or exprHasSuper((if (@typeInfo(@TypeOf(d)) == .@"enum") @intFromEnum(d) else d.value))) or stmtHasSuper(d.body)),
+.s_while => |d| (exprHasSuper(d.test_) or stmtHasSuper(d.body)),
+.s_do_while => |d| (exprHasSuper(d.test_) or stmtHasSuper(d.body)),
+.s_switch => |d| blk: {
+            if (exprHasSuper(d.test_)) {
+                break :blk true;
+            }
+            for (cp_iter_slice(d.cases)) |c| {
+                _ = &c;
+                if ((((if (@typeInfo(@TypeOf(c)) == .@"enum") @intFromEnum(c) else c.value) != null) and exprHasSuper((if (@typeInfo(@TypeOf(c)) == .@"enum") @intFromEnum(c) else c.value).?))) {
+                    break :blk true;
+                }
+                if (stmtsHaveSuper(c.body)) {
+                    break :blk true;
+                }
+            }
+            break :blk false;
+},
+.s_try => |d| ((stmtsHaveSuper(d.body) or ((d.catch_ != null) and stmtsHaveSuper(d.catch_.?.body))) or ((d.finally != null) and stmtsHaveSuper(d.finally.?.stmts))),
+.s_label => |d| stmtHasSuper(d.stmt),
+.s_with => |d| (exprHasSuper((if (@typeInfo(@TypeOf(d)) == .@"enum") @intFromEnum(d) else d.value)) or stmtHasSuper(d.body)),
+else => false,
+});
+    }
+
+pub fn stmtsHaveSuper(stmts: []const Stmt) bool {
+            for (cp_iter_slice(stmts)) |st| {
+                _ = &st;
+                if (stmtHasSuper(st)) {
+                    return true;
+                }
+            }
+            return false;
+    }
+
 pub fn rewriteStmts(p: *P, stmts: []Stmt, kind: RewriteKind) void {
             for (cp_mut_slice(&stmts)) |*cur_stmt| {
                 _ = &cur_stmt;
@@ -669,8 +795,8 @@ if ((e.op == .bin_assign)) {
 {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_10 = e.items.len;
-                while (idx < __end_10) : (idx += 1) {
+                const __end_18 = e.items.len;
+                while (idx < __end_18) : (idx += 1) {
                     _ = rewritePrivateDestructuringTarget(p, (&e.items.slice()[@as(usize, @intCast(idx))]), writes, map);
                 }
             }
@@ -865,8 +991,8 @@ if ((e.target.data == .e_index)) {
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_13 = e.args.len;
-                while (idx < __end_13) : (idx += 1) {
+                const __end_21 = e.args.len;
+                while (idx < __end_21) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.args.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -936,8 +1062,8 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_14 = e.args.len;
-                while (idx < __end_14) : (idx += 1) {
+                const __end_22 = e.args.len;
+                while (idx < __end_22) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.args.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -946,8 +1072,8 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
 {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_15 = e.items.len;
-                while (idx < __end_15) : (idx += 1) {
+                const __end_23 = e.items.len;
+                while (idx < __end_23) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.items.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -1704,32 +1830,32 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_28 = static_non_field_elements.items.len;
-                    while (idx < __end_28) : (idx += 1) {
+                    const __end_36 = static_non_field_elements.items.len;
+                    while (idx < __end_36) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_29 = instance_non_field_elements.items.len;
-                    while (idx < __end_29) : (idx += 1) {
+                    const __end_37 = instance_non_field_elements.items.len;
+                    while (idx < __end_37) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_30 = static_field_decorate.items.len;
-                    while (idx < __end_30) : (idx += 1) {
+                    const __end_38 = static_field_decorate.items.len;
+                    while (idx < __end_38) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_31 = instance_field_decorate.items.len;
-                    while (idx < __end_31) : (idx += 1) {
+                    const __end_39 = instance_field_decorate.items.len;
+                    while (idx < __end_39) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
@@ -1790,6 +1916,10 @@ else => 5,
 .block => {
 const sb = extracted_static_blocks.items[@as(usize, @intCast(elem.index))];
                     const stmts_slice = sb.stmts.slice();
+                    if (stmtsHaveSuper(stmts_slice)) {
+                        _ = (new_properties.append(.{ .kind = .class_static_block, .flags = Flags.Property.init(.{ .is_static = true }), .class_static_block = sb })) catch unreachable;
+                        continue;
+                    }
                     _ = rewriteStmts(p, stmts_slice, .{ .replace_this = .{ .sym_ref = class_name_ref, .loc = class_name_loc } });
                     const all_exprs = blk: {
                     for (cp_iter_slice(stmts_slice)) |sb_stmt| {
@@ -1821,24 +1951,38 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                     s_field_idx = (s_field_idx + 1);
                     break :brk idx;
 });
+                    const init_has_super = (if (entry.prop.initializer) |init_val| exprHasSuper(init_val) else false);
+                    const target_cls_expr = (if (init_has_super) p.newExpr(E.This, loc) else useRef(p, class_name_ref, class_name_loc));
                     const run_args_count: usize = (if ((entry.prop.initializer != null)) @as(usize, 4) else 3);
                     const run_args = bun.handleOom(p.allocator.alloc(Expr, run_args_count));
                     run_args[cp_cast_int(usize, 0)] = useRef(p, init_ref, loc);
                     run_args[cp_cast_int(usize, 1)] = p.newExpr(E.Number{ .value = initFlag(field_idx) }, loc);
-                    run_args[cp_cast_int(usize, 2)] = useRef(p, class_name_ref, class_name_loc);
+                    run_args[cp_cast_int(usize, 2)] = target_cls_expr;
                     if (entry.prop.initializer) |init_val| {
                         _ = &init_val;
                         run_args[cp_cast_int(usize, 3)] = init_val;
                     }
                     const run_init_call = p.callRuntime(loc, "__runInitializers", run_args);
-                    if ((entry.is_accessor or entry.is_private)) {
-                        const wm_ref_expr = (if ((entry.is_accessor and (!entry.is_private))) (if (@typeInfo(@TypeOf(entry.prop)) == .@"enum") @intFromEnum(entry.prop) else entry.prop.value).? else entry.prop.key.?);
-                        _ = (suffix_exprs.append(callRt(p, loc, "__privateAdd", (&.{ useRef(p, class_name_ref, class_name_loc), wm_ref_expr, run_init_call })))) catch unreachable;
+                    const assign_or_add = (if ((entry.is_accessor or entry.is_private)) brk: {
+                    const wm_ref_expr = (if ((entry.is_accessor and (!entry.is_private))) (if (@typeInfo(@TypeOf(entry.prop)) == .@"enum") @intFromEnum(entry.prop) else entry.prop.value).? else entry.prop.key.?);
+                    break :brk callRt(p, loc, "__privateAdd", (&.{ target_cls_expr, wm_ref_expr, run_init_call }));
+} else brk: {
+                    const assign_target = memberTarget(p, target_cls_expr, entry.prop);
+                    break :brk Expr.assign(assign_target, run_init_call);
+});
+                    const extra_init_call = callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = extraInitFlag(field_idx) }, loc), target_cls_expr }));
+                    if (init_has_super) {
+                        var block_stmts = bun.handleOom(p.allocator.alloc(Stmt, 2));
+                        _ = &block_stmts;
+                        block_stmts[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = assign_or_add }, loc);
+                        block_stmts[cp_cast_int(usize, 1)] = p.s(S.SExpr{ .value = extra_init_call }, loc);
+                        const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
+                        sb.* = .{ .loc = loc, .stmts = bun.BabyList(Stmt).fromOwnedSlice(block_stmts) };
+                        _ = (new_properties.append(.{ .kind = .class_static_block, .flags = Flags.Property.init(.{ .is_static = true }), .class_static_block = sb })) catch unreachable;
                     } else {
-                        const assign_target = memberTarget(p, useRef(p, class_name_ref, class_name_loc), entry.prop);
-                        _ = (suffix_exprs.append(Expr.assign(assign_target, run_init_call))) catch unreachable;
+                        _ = (suffix_exprs.append(assign_or_add)) catch unreachable;
+                        _ = (suffix_exprs.append(extra_init_call)) catch unreachable;
                     }
-                    _ = (suffix_exprs.append(callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = extraInitFlag(field_idx) }, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable;
 },
 }
                 }

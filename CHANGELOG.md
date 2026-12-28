@@ -4919,3 +4919,4 @@
 - [W513] `src/test_runner/expect.cp`: pass `custom_label` into `executeCustomMatcher`, treat `StringObject` as `"object"` in `ExpectMatcherUtils.getType` (`expect-extend.test.js` 122/0 FULL PASS). `src/runtime/valkey_jsc/js_valkey_functions.cp`: add `parseReplyOptions` for `{ buffer?: boolean }` on `jsSend`, `get`, `set`.
 - [W514] `src/js_parser/ast/lowerDecorators.cp`: keep extracted private methods/getters/setters inside class body via `capturePrivateMethodWithSuper` so `super` retains `[[HomeObject]]`.
 - [W515] `src/runtime/valkey_jsc/js_valkey_functions.cp`: wire `parseReplyOptions` into `srandmember`, `spop`, `hmget`, `hscan`, `getdel`, `lpop`, `scan`, `sscan`, `zscan`, `mget`, `pubsub`, `xautoclaim`.
+- [W516] `src/js_parser/ast/lowerDecorators.cp`: add `exprHasSuper`/`stmtHasSuper`/`stmtsHaveSuper` and keep static blocks/static field initializers referencing `super` inside the class body as `static { ... }` blocks.

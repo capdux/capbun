@@ -270,6 +270,101 @@ pub fn LowerDecorators(
             }
         }
 
+        static fn exprHasSuper(expr: Expr): bool {
+            return switch (expr.data) {
+                .e_super => true,
+                .e_binary => |e| exprHasSuper(e.left) || exprHasSuper(e.right),
+                .e_call => |e| blk: {
+                    if (exprHasSuper(e.target)) break :blk true;
+                    for (arg of e.args.slice()) {
+                        if (exprHasSuper(arg)) break :blk true;
+                    }
+                    break :blk false;
+                },
+                .e_new => |e| blk: {
+                    if (exprHasSuper(e.target)) break :blk true;
+                    for (arg of e.args.slice()) {
+                        if (exprHasSuper(arg)) break :blk true;
+                    }
+                    break :blk false;
+                },
+                .e_index => |e| exprHasSuper(e.target) || exprHasSuper(e.index),
+                .e_dot => |e| exprHasSuper(e.target),
+                .e_spread => |e| exprHasSuper(e.value),
+                .e_unary => |e| exprHasSuper(e.value),
+                .e_if => |e| exprHasSuper(e.test_) || exprHasSuper(e.yes) || exprHasSuper(e.no),
+                .e_array => |e| blk: {
+                    for (item of e.items.slice()) {
+                        if (exprHasSuper(item)) break :blk true;
+                    }
+                    break :blk false;
+                },
+                .e_object => |e| blk: {
+                    for (prop of e.properties.slice()) {
+                        if (prop.value != null && exprHasSuper(prop.value.?)) break :blk true;
+                        if (prop.initializer != null && exprHasSuper(prop.initializer.?)) break :blk true;
+                    }
+                    break :blk false;
+                },
+                .e_template => |e| blk: {
+                    if (e.tag != null && exprHasSuper(e.tag.?)) break :blk true;
+                    for (part of e.parts) {
+                        if (exprHasSuper(part.value)) break :blk true;
+                    }
+                    break :blk false;
+                },
+                .e_arrow => |e| stmtsHaveSuper(e.body.stmts),
+                .e_function => false,
+                .e_class => false,
+                else => false,
+            };
+        }
+
+        static fn stmtHasSuper(st: Stmt): bool {
+            return switch (st.data) {
+                .s_expr => |d| exprHasSuper(d.value),
+                .s_local => |d| blk: {
+                    for (decl of d.decls.slice()) {
+                        if (decl.value != null && exprHasSuper(decl.value.?)) break :blk true;
+                    }
+                    break :blk false;
+                },
+                .s_return => |d| d.value != null && exprHasSuper(d.value.?),
+                .s_throw => |d| exprHasSuper(d.value),
+                .s_if => |d| exprHasSuper(d.test_) || stmtHasSuper(d.yes) || (d.no != null && stmtHasSuper(d.no.?)),
+                .s_block => |d| stmtsHaveSuper(d.stmts),
+                .s_for => |d| (d.init != null && stmtHasSuper(d.init.?)) ||
+                    (d.test_ != null && exprHasSuper(d.test_.?)) ||
+                    (d.update != null && exprHasSuper(d.update.?)) ||
+                    stmtHasSuper(d.body),
+                .s_for_in => |d| stmtHasSuper(d.init) || exprHasSuper(d.value) || stmtHasSuper(d.body),
+                .s_for_of => |d| stmtHasSuper(d.init) || exprHasSuper(d.value) || stmtHasSuper(d.body),
+                .s_while => |d| exprHasSuper(d.test_) || stmtHasSuper(d.body),
+                .s_do_while => |d| exprHasSuper(d.test_) || stmtHasSuper(d.body),
+                .s_switch => |d| blk: {
+                    if (exprHasSuper(d.test_)) break :blk true;
+                    for (c of d.cases) {
+                        if (c.value != null && exprHasSuper(c.value.?)) break :blk true;
+                        if (stmtsHaveSuper(c.body)) break :blk true;
+                    }
+                    break :blk false;
+                },
+                .s_try => |d| stmtsHaveSuper(d.body) ||
+                    (d.catch_ != null && stmtsHaveSuper(d.catch_.?.body)) ||
+                    (d.finally != null && stmtsHaveSuper(d.finally.?.stmts)),
+                .s_label => |d| stmtHasSuper(d.stmt),
+                .s_with => |d| exprHasSuper(d.value) || stmtHasSuper(d.body),
+                else => false,
+            };
+        }
+
+        static fn stmtsHaveSuper(stmts: []const Stmt): bool {
+            for (st of stmts) {
+                if (stmtHasSuper(st)) return true;
+            }
+            return false;
+        }
+
         static fn rewriteStmts(p: *P, stmts: []Stmt, kind: RewriteKind) {
             for (*cur_stmt of stmts) {
                 switch (cur_stmt.data) {
@@ -1518,6 +1613,14 @@ pub fn LowerDecorators(
                         .block => {
                             const sb = extracted_static_blocks.items[elem.index];
                             const stmts_slice = sb.stmts.slice();
+                            if (stmtsHaveSuper(stmts_slice)) {
+                                new_properties.append({
+                                    kind: .class_static_block,
+                                    flags: Flags.Property.init({ is_static: true }),
+                                    class_static_block: sb,
+                                }) catch unreachable;
+                                continue;
+                            }
                             rewriteStmts(p, stmts_slice, { replace_this: { sym_ref: class_name_ref, loc: class_name_loc } });
 
                             // Check if all statements are simple expressions
@@ -1556,35 +1659,56 @@ pub fn LowerDecorators(
                                 break :brk idx;
                             };
 
+                            const init_has_super = if (init_val := entry.prop.initializer) exprHasSuper(init_val) else false;
+                            const target_cls_expr = if (init_has_super)
+                                p.newExpr(E.This{}, loc)
+                            else
+                                useRef(p, class_name_ref, class_name_loc);
+
                             const run_args_count: usize = if (entry.prop.initializer != null) 4 else 3;
                             const run_args = bun.handleOom(p.allocator.alloc(Expr, run_args_count));
                             run_args[0] = useRef(p, init_ref, loc);
                             run_args[1] = p.newExpr(E.Number{ value: initFlag(field_idx) }, loc);
-                            run_args[2] = useRef(p, class_name_ref, class_name_loc);
+                            run_args[2] = target_cls_expr;
                             if (init_val := entry.prop.initializer) run_args[3] = init_val;
                             const run_init_call = p.callRuntime(loc, "__runInitializers", run_args);
 
-                            if (entry.is_accessor || entry.is_private) {
+                            const assign_or_add = if (entry.is_accessor || entry.is_private) brk: {
                                 const wm_ref_expr = if (entry.is_accessor && !entry.is_private)
                                     entry.prop.value.?
                                 else
                                     entry.prop.key.?;
-                                suffix_exprs.append(callRt(p, loc, "__privateAdd", &[
-                                    useRef(p, class_name_ref, class_name_loc),
+                                break :brk callRt(p, loc, "__privateAdd", &[
+                                    target_cls_expr,
                                     wm_ref_expr,
                                     run_init_call,
-                                ])) catch unreachable;
-                            } else {
-                                const assign_target = memberTarget(p, useRef(p, class_name_ref, class_name_loc), entry.prop);
-                                suffix_exprs.append(Expr.assign(assign_target, run_init_call)) catch unreachable;
-                            }
+                                ]);
+                            } else brk: {
+                                const assign_target = memberTarget(p, target_cls_expr, entry.prop);
+                                break :brk Expr.assign(assign_target, run_init_call);
+                            };
 
-                            // Extra initializer
-                            suffix_exprs.append(callRt(p, loc, "__runInitializers", &[
+                            const extra_init_call = callRt(p, loc, "__runInitializers", &[
                                 useRef(p, init_ref, loc),
                                 p.newExpr(E.Number{ value: extraInitFlag(field_idx) }, loc),
-                                useRef(p, class_name_ref, class_name_loc),
-                            ])) catch unreachable;
+                                target_cls_expr,
+                            ]);
+
+                            if (init_has_super) {
+                                let block_stmts = bun.handleOom(p.allocator.alloc(Stmt, 2));
+                                block_stmts[0] = p.s(S.SExpr{ value: assign_or_add }, loc);
+                                block_stmts[1] = p.s(S.SExpr{ value: extra_init_call }, loc);
+                                const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
+                                sb.* = { loc: loc, stmts: bun.BabyList(Stmt).fromOwnedSlice(block_stmts) };
+                                new_properties.append({
+                                    kind: .class_static_block,
+                                    flags: Flags.Property.init({ is_static: true }),
+                                    class_static_block: sb,
+                                }) catch unreachable;
+                            } else {
+                                suffix_exprs.append(assign_or_add) catch unreachable;
+                                suffix_exprs.append(extra_init_call) catch unreachable;
+                            }
                         },
                     }
                 }
