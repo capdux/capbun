@@ -652,12 +652,37 @@ pub static fn fromJS(
         }
     }
 
-    if (env.isProduction()) {
+    if (strings.eqlComptime(env.get("NODE_ENV") ?? "", "production") || strings.eqlComptime(env.get("BUN_ENV") ?? "", "production")) {
         args.development = .production;
     }
 
     if (arguments.vm.transpiler.options.production) {
         args.development = .production;
+    }
+
+    if (is_dev_mode && args.development != .production) {
+        if (proc_val := global.toJSValue().getIfPropertyExists(global, "process") catch null) {
+            if (proc_val.isObject()) {
+                if (env_val := proc_val.getIfPropertyExists(global, "env") catch null) {
+                    if (env_val.isObject()) {
+                        inline for (key of .{ "NODE_ENV", "BUN_ENV" }) {
+                            if (v := env_val.getIfPropertyExists(global, key) catch null) {
+                                if (v.isString()) {
+                                    if (s_val := v.toSlice(global, bun.default_allocator) catch null) {
+                                        let s = s_val;
+                                        defer s.deinit();
+                                        if (strings.eqlComptime(s.slice(), "production")) {
+                                            args.development = .production;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     args.address.tcp.port = brk: {

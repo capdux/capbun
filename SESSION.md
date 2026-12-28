@@ -3864,3 +3864,7 @@
 - **W478 (2026-12-29)**:
   - `src/runtime/server/ServerConfig.cp:713,1039`: 删除覆盖 `NODE_UNIQUE_ID` 的 `args.reuse_port = args.development == .production` 并对齐 `app` 错误消息；`src/runtime/server/server.cp:1765`: `reload` 变更 `development` 时输出警告。
   - 实测 **`test/js/bun/http/bun-serve-args.test.ts` `97/10 → 101/6`（`+4 PASS`，W477–W478 累计 `+12 PASS`！）**。
+
+- **W479 (2026-12-29)**:
+  - `src/runtime/server/ServerConfig.cp:655-678`: 独立检查启动期 `NODE_ENV`/`BUN_ENV == "production"` 并在 `is_dev_mode` 下读取实时 JS `process.env.NODE_ENV`/`BUN_ENV` → **`test/js/bun/http/bun-serve-args.test.ts` `101/6 → 106/1`（`+5 PASS`，W477–W479 累计 `+17 PASS`，全部 `development options` 100% 全绿，仅剩 `unix option does not leak the string`！）**。
+  - `src/js_parser/ast/parse.cp:1094`: `with { ... }` 不再受 `!has_newline_before` 限制（`import-attributes.test.ts` `19/58`，3 条 re-export 语法错误已越过）。

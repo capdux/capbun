@@ -725,11 +725,42 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
             }
         }
         }
-        if (env.isProduction()) {
+        if ((strings.eqlComptime(((env.get("NODE_ENV")) orelse (@as([]const u8, ""))), "production") or strings.eqlComptime(((env.get("BUN_ENV")) orelse (@as([]const u8, ""))), "production"))) {
             args.development = .production;
         }
         if (arguments.vm.transpiler.options.production) {
             args.development = .production;
+        }
+        if ((is_dev_mode and (args.development != .production))) {
+            if (((global.toJSValue().getIfPropertyExists(global, "process")) catch null)) |proc_val| {
+                _ = &proc_val;
+                if (proc_val.isObject()) {
+                    if (((proc_val.getIfPropertyExists(global, "env")) catch null)) |env_val| {
+                        _ = &env_val;
+                        if (env_val.isObject()) {
+                            inline for (.{ "NODE_ENV", "BUN_ENV" }) |key| {
+                                if (((env_val.getIfPropertyExists(global, key)) catch null)) |v| {
+                                    _ = &v;
+                                    if (v.isString()) {
+                                        if (((v.toSlice(global, bun.default_allocator)) catch null)) |s_val| {
+                                            _ = &s_val;
+                                            var s = s_val;
+                                            _ = &s;
+                                            defer {
+                                            _ = s.deinit();
+                                            }
+                                            if (strings.eqlComptime(s.slice(), "production")) {
+                                                args.development = .production;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         args.address.tcp.port = brk: {
         const PORT_ENV: struct { []const u8, []const u8, []const u8 } = .{ "BUN_PORT", "PORT", "NODE_PORT" };

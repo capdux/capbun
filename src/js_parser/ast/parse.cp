@@ -1091,13 +1091,13 @@ pub fn Parse(
                 p.lexer.expect(.t_string_literal)?;
             }
 
-            if (!p.lexer.has_newline_before && (
+            if (p.lexer.token == .t_with || (!p.lexer.has_newline_before &&
                 // Import Assertions are deprecated.
                 // Import Attributes are the new way to do this.
                 // But some code may still use "assert"
                 // We support both and treat them identically.
                 // Once Prettier & TypeScript support import attributes, we will add runtime support
-                p.lexer.isContextualKeyword("assert") || p.lexer.token == .t_with))
+                p.lexer.isContextualKeyword("assert")))
             {
                 p.lexer.next()?;
                 p.lexer.expect(.t_open_brace)?;

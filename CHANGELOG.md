@@ -4822,3 +4822,4 @@
 - **W476**: `src/runtime/server/HTMLBundle.{cp,zig}`, `src/runtime/server/RequestContext.{cp,zig}`, `src/http/http.{cp,zig}`, `test/stats.db` (`bun-serve-html-build-holds-server` 4/4 -> 6/2, `fetch-keepalive` 99/8 -> 100/7).
 - **W477**: `src/runtime/server/ServerConfig.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 89/18 -> 97/10, `+8 PASS`).
 - **W478**: `src/runtime/server/ServerConfig.{cp,zig}`, `src/runtime/server/server.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 97/10 -> 101/6, `+12 PASS` across W477–W478).
+- **W479**: `src/runtime/server/ServerConfig.{cp,zig}`, `src/js_parser/ast/parse.{cp,zig}`, `test/stats.db` (`bun-serve-args.test.ts` 101/6 -> 106/1, `+17 PASS` across W477–W479).

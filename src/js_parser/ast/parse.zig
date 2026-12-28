@@ -926,7 +926,7 @@ pub fn parsePath(p: *P) !ParsedPath {
             } else {
                 _ = try p.lexer.expect(.t_string_literal);
             }
-            if (((!p.lexer.has_newline_before) and (p.lexer.isContextualKeyword("assert") or (p.lexer.token == .t_with)))) {
+            if (((p.lexer.token == .t_with) or ((!p.lexer.has_newline_before) and p.lexer.isContextualKeyword("assert")))) {
                 _ = try p.lexer.next();
                 _ = try p.lexer.expect(.t_open_brace);
                 var has_seen_embed_true = false;
