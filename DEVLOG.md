@@ -3499,3 +3499,4 @@
 - **Wave 351+352**: `querystring.ts` 静态查表改用普通数组、`crypto.ts`/`worker_threads.ts` 延迟读取 `Blob`/`URL`、`v8.ts` `SharedArrayBuffer` 描述符加 `?.get ?? null`；`NodeHTTPResponse.cp` 保护两处 `raw_response.?.@"resume"()`；`HttpResponse.h` 在 `upgrade()` 遇到 `is_shut_down` 且未关闭时 `uncorkWithoutSending()+close()`。
 - **Wave 353**: 移除 `TextDecoderPrivateName` 提前构造，`ReadableStreamInternals.ts`/`TextDecoderStream.ts` 改用懒 `@natives.TextDecoder`；`zlib.ts`/`iter/transform.ts` 6 处顶层 `Uint32Array` 改为懒初始化。
 - **Wave 354**: `perf_hooks.ts` 移除假 `PerformanceResourceTiming` 桩，在原生 `performance` 上按需定义 `nodeTiming`/`eventLoopUtilization`/`timerify` 并直接导出原生 `performance`。
+- **Wave 355–357**: `ConsoleObject.cp` `.toJSON` 分支恢复 `catch`+`clearException()` 对齐 `_.zig`；`perf_hooks.ts` 用 `Object.setPrototypeOf` 替代 `$toClass(PerformanceNodeTiming, ...)` 以保留类体内的 `toJSON()` 方法。

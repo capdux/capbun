@@ -3453,12 +3453,15 @@ pub struct Formatter {
             },
             .toJSON => {
                 if (func := value.get(_.globalThis, "toJSON")?) {
-                    const result = func.call(_.globalThis, value, [])?;
-                    const _qk_g = RestoreQuoteKeysGuard{ fmt: _, prev: _.quote_keys };
-                    _.quote_keys = true;
-                    const tag = ConsoleObject.Formatter.Tag.get(result, _.globalThis)?;
-                    _.format(tag, Writer, writer_, result, _.globalThis, enable_ansi_colors)?;
-                    return;
+                    const result_opt: jsc.JSValue? = func.call(_.globalThis, value, []) catch null;
+                    if (result := result_opt) {
+                        const _qk_g = RestoreQuoteKeysGuard{ fmt: _, prev: _.quote_keys };
+                        _.quote_keys = true;
+                        const tag = ConsoleObject.Formatter.Tag.get(result, _.globalThis)?;
+                        _.format(tag, Writer, writer_, result, _.globalThis, enable_ansi_colors)?;
+                        return;
+                    }
+                    _.globalThis.clearException();
                 }
 
                 writer.writeAll("{}");

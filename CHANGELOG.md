@@ -4732,3 +4732,4 @@
 - **Wave 351+352 (`globals` + `upgrade` safety)**: `src/js/node/{querystring,crypto,worker_threads,v8}.ts`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `packages/bun-uws/src/HttpResponse.h`.
 - **Wave 353 (`globals.test.js` `23/1`)**: `src/js/node/zlib.ts`, `src/js/internal/streams/iter/transform.ts`, `src/js/builtins/{BunBuiltinNames.h,ReadableStreamInternals.ts,TextDecoderStream.ts}`, `src/jsc/bindings/ZigGlobalObject.cpp`, `test/stats.db`.
 - **Wave 354 (`perf_hooks` native exports)**: `src/js/node/perf_hooks.ts`, `test/stats.db` (`globals.test.js` `every module loads` `PASS`, `perf_hooks.test.ts` `19/7`).
+- **Wave 355–357 (`globals.test.js` `24/0 FULL PASS`)**: `src/jsc/ConsoleObject.{cp,zig}`, `src/js/node/perf_hooks.ts`, `test/stats.db` (`PASS 2,282 → 2,283`, `FAIL 116 → 115`).
