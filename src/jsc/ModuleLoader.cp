@@ -1067,6 +1067,35 @@ pub fn transpileSourceCode(
 
 const always_sync_modules = [ "reflect-metadata" ];
 
+fn appendJSONQuoted(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, s: []const u8)! {
+    out.append(allocator, '"')?;
+    let i: usize = 0;
+    while (i < s.len) : (i += 1) {
+        const c = s[i];
+        if (c == '"') {
+            out.appendSlice(allocator, "\\\"")?;
+        } else if (c == '\\') {
+            out.appendSlice(allocator, "\\\\")?;
+        } else if (c == '\n') {
+            out.appendSlice(allocator, "\\n")?;
+        } else if (c == '\r') {
+            out.appendSlice(allocator, "\\r")?;
+        } else if (c == '\t') {
+            out.appendSlice(allocator, "\\t")?;
+        } else if (c == 0xE2 && i + 2 < s.len && s[i + 1] == 0x80 && (s[i + 2] == 0xA8 || s[i + 2] == 0xA9)) {
+            out.appendSlice(allocator, if (s[i + 2] == 0xA8) "\\u2028" else "\\u2029")?;
+            i += 2;
+        } else if (c < 0x20) {
+            const hex = "0123456789abcdef";
+            const esc: [6]u8 = [ '\\', 'u', '0', '0', hex[c >> 4], hex[c & 0x0F] ];
+            out.appendSlice(allocator, esc[0..])?;
+        } else {
+            out.append(allocator, c)?;
+        }
+    }
+    out.append(allocator, '"')?;
+}
+
 @export @c fn Bun__transpileFile(
     jsc_vm: *VirtualMachine,
     globalObject: *JSGlobalObject,
@@ -1131,7 +1160,7 @@ const always_sync_modules = [ "reflect-metadata" ];
         }
     }
 
-    const module_type: options.ModuleType = brk: {
+    let module_type: options.ModuleType = brk: {
         const ext = lr.path.name.ext;
         // regular expression /.[cm][jt]s$/
         if (ext.len == ".cjs".len) {
@@ -1177,6 +1206,7 @@ const always_sync_modules = [ "reflect-metadata" ];
         if (comptime bun.FeatureFlags.concurrent_transpiler) {
             const concurrent_loader = lr.loader ?? .file;
             if (blob_to_deinit == null &&
+                lr.suffix == null &&
                 allow_promise &&
                 (jsc_vm.has_loaded || jsc_vm.is_in_preload) &&
                 concurrent_loader.isJavaScriptLike() &&
@@ -1272,6 +1302,48 @@ const always_sync_modules = [ "reflect-metadata" ];
             break :loader .tsx;
         }
     };
+
+    let suffix_buf: ([]u8)? = null;
+    defer {
+        if (b := suffix_buf) {
+            bun.default_allocator.free(b);
+        }
+    }
+    if (suffix := lr.suffix) {
+        let out = bun.handleOom(std.ArrayListUnmanaged(u8).initCapacity(bun.default_allocator, 256));
+        let built = false;
+        switch (suffix) {
+            .worker ctor => {
+                bun.handleOom(out.appendSlice(bun.default_allocator, "export default function WorkerWrapper(options) {\n  return new "));
+                bun.handleOom(out.appendSlice(bun.default_allocator, ctor));
+                bun.handleOom(out.appendSlice(bun.default_allocator, "("));
+                bun.handleOom(appendJSONQuoted(&out, bun.default_allocator, lr.path.text));
+                bun.handleOom(out.appendSlice(bun.default_allocator, ", options?.name !== undefined ? { type: \"module\", name: options.name } : { type: \"module\" });\n}\n"));
+                built = true;
+            },
+            .init => {
+                bun.handleOom(out.appendSlice(bun.default_allocator, "export default async function init(imports) {\n  const { instance } = await WebAssembly.instantiate(await Bun.file("));
+                bun.handleOom(appendJSONQuoted(&out, bun.default_allocator, lr.path.text));
+                bun.handleOom(out.appendSlice(bun.default_allocator, ").arrayBuffer(), imports);\n  return instance;\n}\n"));
+                built = true;
+            },
+            else => {},
+        }
+        if (built) {
+            const buf = bun.handleOom(out.toOwnedSlice(bun.default_allocator));
+            suffix_buf = buf;
+            const spec_path = Fs.Path.init(lr.specifier);
+            virtual_source_to_use = logger.Source{
+                path: spec_path,
+                contents: buf,
+            };
+            lr.virtual_source = &virtual_source_to_use.?;
+            lr.path = spec_path;
+            module_type = .esm;
+        } else {
+            out.deinit(bun.default_allocator);
+        }
+    }
 
     if (comptime Environment.allow_assert)
         debug("transpile({s}, {s}, sync)", .{ lr.specifier, @tagName(synchronous_loader) });

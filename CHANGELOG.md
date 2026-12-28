@@ -4859,3 +4859,7 @@
 
 ### W489 (`bundler_naming.test.ts` **`FULL PASS`**)
 - `src/js_parser/ast/parseStmt.cp` / `.zig`：支持 ES Source Phase Imports `import source <id> from "<path>"`（`bundler_naming.test.ts` `39/2 → 41/0`）。
+
+### W491 (`import-attributes` +15, `bun-serve-html` +4)
+- `src/bundler/options.cp` / `.zig` & `src/jsc/ModuleLoader.cp` / `.zig`：`LoaderResult.suffix` 接入 `.worker`/`.init` 虚拟 JS 包装器（`import-attributes.test.ts` `42/35 → 57/20`）。
+- `src/bundler_jsc/JSBundleCompletionTask.cp` / `.zig`：同步 `transpiler.options.production = config.force_node_env == .production`（`bun-serve-html.test.ts` `88/25 → 92/21`）。

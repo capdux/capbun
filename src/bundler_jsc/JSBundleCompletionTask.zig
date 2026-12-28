@@ -182,6 +182,7 @@ pub fn configureBundler(self: *JSBundleCompletionTask, transpiler: *Transpiler, 
             transpiler.options.bundler_feature_flags = (&config.features);
             if ((config.force_node_env != .unspecified)) {
                 transpiler.options.force_node_env = config.force_node_env;
+                transpiler.options.production = (config.force_node_env == .production);
             }
             transpiler.options.entry_points = config.entry_points.keys();
             transpiler.options.jsx = options.JSX.Pragma{ .factory = (if ((config.jsx.factory.len > 0)) try options.JSX.Pragma.memberListToComponentsIfDifferent(alloc, &.{}, config.jsx.factory) else options.JSX.Pragma.Defaults.Factory), .fragment = (if ((config.jsx.fragment.len > 0)) try options.JSX.Pragma.memberListToComponentsIfDifferent(alloc, &.{}, config.jsx.fragment) else options.JSX.Pragma.Defaults.Fragment), .runtime = config.jsx.runtime, .development = config.jsx.development, .package_name = (if ((config.jsx.import_source.len > 0)) config.jsx.import_source else "react"), .classic_import_source = (if ((config.jsx.import_source.len > 0)) config.jsx.import_source else "react"), .side_effects = config.jsx.side_effects, .parse = true, .import_source = .{ .development = (if ((config.jsx.import_source.len > 0)) try std.fmt.allocPrint(alloc, "{s}/jsx-dev-runtime", .{ config.jsx.import_source }) else "react/jsx-dev-runtime"), .production = (if ((config.jsx.import_source.len > 0)) try std.fmt.allocPrint(alloc, "{s}/jsx-runtime", .{ config.jsx.import_source }) else "react/jsx-runtime") } };
@@ -448,7 +449,7 @@ pub fn onComplete(self: *JSBundleCompletionTask) bun.JSTerminated!void {
             const promise = self.promise.swap();
             if ((self.result == .value)) {
                 if ((self.config.compile != null)) {
-                    var compile_result = self.doCompilation((&(if (@typeInfo(@TypeOf(self.result)) == .@"enum") @intFromEnum(self.result) else self.result.value).output_files));
+                    var compile_result = self.doCompilation((&self.result.value.output_files));
                     _ = &compile_result;
                     var _compile_result_guard = DeinitGuard(@TypeOf(compile_result)){ .ptr = (blk_u_6: {
                     break :blk_u_6 (&compile_result);

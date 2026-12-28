@@ -973,6 +973,7 @@ pub const LoaderResult = struct {
     is_main: bool,
     specifier: []const u8,
     package_json: ?*const PackageJSON,
+    suffix: ?ImportSuffix = null,
 };
 
 pub const ESMConditions = struct {
@@ -2347,6 +2348,8 @@ else => Loader.fromMimeType(mime),
 });
             }
         }
+        var matched_suffix: ?ImportSuffix = null;
+        _ = &matched_suffix;
         if (type_attribute_str) |attr_str| {
             _ = &attr_str;
             if (bun.options.Loader.fromString(attr_str)) |attr_loader| {
@@ -2357,8 +2360,9 @@ else => Loader.fromMimeType(mime),
             if (ImportSuffix.find(query, loader)) |suffix| {
                 _ = &suffix;
                 switch (suffix) {
-.raw, .url => {
+.raw, .url, .worker, .init => {
 loader = suffix.loader();
+                matched_suffix = suffix;
 },
 else => {
 
@@ -2382,7 +2386,7 @@ else => {
                 package_json = ((dir_info.package_json) orelse (dir_info.enclosing_package_json));
             }
         }
-        return .{ .loader = loader, .virtual_source = virtual_source, .path = path, .is_main = is_main, .specifier = specifier, .package_json = package_json };
+        return .{ .loader = loader, .virtual_source = virtual_source, .path = path, .is_main = is_main, .specifier = specifier, .package_json = package_json, .suffix = matched_suffix };
 }
 
 pub fn definesFromTransformOptions(allocator: std.mem.Allocator, log: *logger.Log, maybe_input_define: ?api.StringMap, target: Target, env_loader: ?*DotEnv.Loader, framework_env: ?*const Env, NODE_ENV: ?[]const u8, drop: []const []const u8, omit_unused_global_calls: bool) !*defines.Define {

@@ -196,6 +196,7 @@ pub struct JSBundleCompletionTask {
         transpiler.options.bundler_feature_flags = &config.features;
         if (config.force_node_env != .unspecified) {
             transpiler.options.force_node_env = config.force_node_env;
+            transpiler.options.production = config.force_node_env == .production;
         }
 
         transpiler.options.entry_points = config.entry_points.keys();

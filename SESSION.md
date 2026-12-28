@@ -3899,3 +3899,7 @@
 
 - **[W489]** `build:release` 通过（`1m41s`）。实测验收：
   - `test/bundler/bundler_naming.test.ts`：`39/2` → **`41/0 FULL PASS`**（**`+2 PASS`**，3 todo，0 fail）— `src/js_parser/ast/parseStmt.cp:1053` 支持 `import source asset from "./a.wasm"`（区分 `import source from "path"` 默认绑定）。全仓 `PASS` **`2,326`**，`FAIL` **`270`**。
+
+- **[W491]** `build:release` 通过（`1m50s`）。实测验收：
+  - `test/js/bun/import-attributes/import-attributes.test.ts`：`42/35` → **`57/20`**（**`+15 PASS`**，累计 **`+38 PASS`**）— `options.cp` 传递 `suffix` + `ModuleLoader.cp` 生成 `.worker`/`.sharedworker`/`.init` 虚拟 JS 包装器与 `appendJSONQuoted`。
+  - `test/js/bun/http/bun-serve-html.test.ts`：`88/25` → **`92/21`**（**`+4 PASS`**，累计 **`+19 PASS`**）— `JSBundleCompletionTask.cp:198` 同步 `production = force_node_env == .production`。

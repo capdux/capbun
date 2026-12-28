@@ -88,6 +88,34 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -959,6 +987,48 @@ pub export fn Bun__fetchBuiltinModule(jsc_vm: *VirtualMachine, globalObject: *JS
         }
 }
 
+pub fn appendJSONQuoted(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, s: []const u8) !void {
+        _ = try out.append(allocator, 34);
+        var i: usize = 0;
+        _ = &i;
+        while ((i < s.len)) : (i = (i + 1)) {
+            const c = s[@as(usize, @intCast(i))];
+            if ((c == 34)) {
+                _ = try out.appendSlice(allocator, "\\\"");
+            } else {
+                if ((c == 92)) {
+                    _ = try out.appendSlice(allocator, "\\\\");
+                } else {
+                    if ((c == 10)) {
+                        _ = try out.appendSlice(allocator, "\\n");
+                    } else {
+                        if ((c == 13)) {
+                            _ = try out.appendSlice(allocator, "\\r");
+                        } else {
+                            if ((c == 9)) {
+                                _ = try out.appendSlice(allocator, "\\t");
+                            } else {
+                                if (((((c == 226) and ((i + 2) < s.len)) and (s[@as(usize, @intCast((i + 1)))] == 128)) and ((s[@as(usize, @intCast((i + 2)))] == 168) or (s[@as(usize, @intCast((i + 2)))] == 169)))) {
+                                    _ = try out.appendSlice(allocator, (if ((s[@as(usize, @intCast((i + 2)))] == 168)) "\\u2028" else "\\u2029"));
+                                    i = (i + 2);
+                                } else {
+                                    if ((c < 32)) {
+                                        const hex: []const u8 = "0123456789abcdef";
+                                        const esc: [6]u8 = [6]u8{ 92, 117, 48, 48, hex[@as(usize, @intCast(cp_shr(c, 4)))], hex[@as(usize, @intCast((c & 15)))] };
+                                        _ = try out.appendSlice(allocator, esc[0..]);
+                                    } else {
+                                        _ = try out.append(allocator, c);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ = try out.append(allocator, 34);
+}
+
 pub export fn Bun__transpileFile(jsc_vm: *VirtualMachine, globalObject: *JSGlobalObject, specifier_ptr: *bun.String, referrer: *bun.String, type_attribute: ?*const bun.String, ret: *jsc.ErrorableResolvedSource, allow_promise: bool, is_commonjs_require: bool, _force_loader_type: bun.schema.api.Loader) callconv(.c) ?*anyopaque {
         _ = jsc.markBinding(@src());
         const force_loader_type: bun.options.Loader.Optional = .fromAPI(_force_loader_type);
@@ -1023,7 +1093,7 @@ ret.* = jsc.ErrorableResolvedSource.ok(ResolvedSource{ .allocator = null, .sourc
                 }
             }
         }
-        const module_type: options.ModuleType = brk: {
+        var module_type: options.ModuleType = brk: {
         const ext = (if (@typeInfo(@TypeOf(lr.path)) == .@"enum" or @typeInfo(@TypeOf(lr.path)) == .@"union") @tagName(lr.path) else if (@typeInfo(@TypeOf(lr.path)) == .pointer and @typeInfo(@TypeOf(lr.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(lr.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(lr.path)).pointer.child) == .@"union")) @tagName(lr.path.*) else lr.path.name).ext;
         if ((ext.len == ".cjs".len)) {
             if (strings.eqlComptimeIgnoreLen(ext, ".cjs")) {
@@ -1052,6 +1122,7 @@ ret.* = jsc.ErrorableResolvedSource.ok(ResolvedSource{ .allocator = null, .sourc
         }
         break :brk .unknown;
 };
+        _ = &module_type;
         var pkg_name: ?[]const u8 = null;
         _ = &pkg_name;
         if (lr.package_json) |pkg| {
@@ -1063,7 +1134,7 @@ ret.* = jsc.ErrorableResolvedSource.ok(ResolvedSource{ .allocator = null, .sourc
         _ = transpile_async: {
         if (comptime bun.FeatureFlags.concurrent_transpiler) {
             const concurrent_loader = ((lr.loader) orelse (.file));
-            if ((((((((blob_to_deinit == null) and allow_promise) and (jsc_vm.has_loaded or jsc_vm.is_in_preload)) and concurrent_loader.isJavaScriptLike()) and (!lr.is_main)) and (jsc_vm.plugin_runner == null)) and jsc_vm.transpiler_store.enabled)) {
+            if (((((((((blob_to_deinit == null) and (lr.suffix == null)) and allow_promise) and (jsc_vm.has_loaded or jsc_vm.is_in_preload)) and concurrent_loader.isJavaScriptLike()) and (!lr.is_main)) and (jsc_vm.plugin_runner == null)) and jsc_vm.transpiler_store.enabled)) {
                 if (pkg_name) |pkg_name_| {
                     _ = &pkg_name_;
                     inline for (always_sync_modules) |always_sync_specifier| {
@@ -1104,6 +1175,53 @@ ret.* = jsc.ErrorableResolvedSource.ok(ResolvedSource{ .allocator = null, .sourc
             break :loader .tsx;
         }
 }));
+        var suffix_buf: ?[]u8 = null;
+        _ = &suffix_buf;
+        defer {
+        {
+            if (suffix_buf) |b| {
+                _ = &b;
+                _ = bun.default_allocator.free(b);
+            }
+        }
+        }
+        if (lr.suffix) |suffix| {
+            _ = &suffix;
+            var out = bun.handleOom(std.ArrayListUnmanaged(u8).initCapacity(bun.default_allocator, 256));
+            _ = &out;
+            var built = false;
+            _ = &built;
+            switch (suffix) {
+.worker => |ctor| {
+_ = bun.handleOom(out.appendSlice(bun.default_allocator, "export default function WorkerWrapper(options) {\n  return new "));
+            _ = bun.handleOom(out.appendSlice(bun.default_allocator, ctor));
+            _ = bun.handleOom(out.appendSlice(bun.default_allocator, "("));
+            _ = bun.handleOom(appendJSONQuoted((&out), bun.default_allocator, lr.path.text));
+            _ = bun.handleOom(out.appendSlice(bun.default_allocator, ", options?.name !== undefined ? { type: \"module\", name: options.name } : { type: \"module\" });\n}\n"));
+            built = true;
+},
+.init => {
+_ = bun.handleOom(out.appendSlice(bun.default_allocator, "export default async function init(imports) {\n  const { instance } = await WebAssembly.instantiate(await Bun.file("));
+            _ = bun.handleOom(appendJSONQuoted((&out), bun.default_allocator, lr.path.text));
+            _ = bun.handleOom(out.appendSlice(bun.default_allocator, ").arrayBuffer(), imports);\n  return instance;\n}\n"));
+            built = true;
+},
+else => {
+
+},
+}
+            if (built) {
+                const buf = bun.handleOom(out.toOwnedSlice(bun.default_allocator));
+                suffix_buf = buf;
+                const spec_path = Fs.Path.init(lr.specifier);
+                virtual_source_to_use = logger.Source{ .path = spec_path, .contents = buf };
+                lr.virtual_source = (&virtual_source_to_use.?);
+                lr.path = spec_path;
+                module_type = .esm;
+            } else {
+                _ = out.deinit(bun.default_allocator);
+            }
+        }
         if (comptime Environment.allow_assert) {
             _ = debug("transpile({s}, {s}, sync)", .{ lr.specifier, @tagName(synchronous_loader) });
         }

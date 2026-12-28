@@ -1207,6 +1207,7 @@ struct LoaderResult {
     /// NOTE: This is always `null` for non-js-like loaders since it's not
     /// needed for them.
     package_json: (*const PackageJSON)?,
+    suffix: ImportSuffix? = null,
 }
 
 pub fn getLoaderAndVirtualSource(
@@ -1279,14 +1280,16 @@ pub fn getLoaderAndVirtualSource(
         }
     }
 
+    let matched_suffix: ImportSuffix? = null;
     if (attr_str := type_attribute_str) {
         if (attr_loader := bun.options.Loader.fromString(attr_str)) {
             loader = attr_loader;
         }
     } else if (suffix := ImportSuffix.find(query, loader)) {
         switch (suffix) {
-            .raw, .url => {
+            .raw, .url, .worker, .init => {
                 loader = suffix.loader();
+                matched_suffix = suffix;
             },
             else => {},
         }
@@ -1315,6 +1318,7 @@ pub fn getLoaderAndVirtualSource(
         is_main: is_main,
         specifier: specifier,
         package_json: package_json,
+        suffix: matched_suffix,
     };
 }
 

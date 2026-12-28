@@ -3610,3 +3610,5 @@
 - **W488**：`mock-fn.test.js` `627/223 → 641/209`（`+14 PASS`，累计 `+109 PASS`）。已启动 **W489** 构建（`parseStmt.cp` 支持 `import source asset from "./a.wasm"`）。
 
 - **W489**：新增 **1 个 `FULL PASS` 套组**（`test/bundler/bundler_naming.test.ts` `41/0`，`PASS` 升至 **`2,326`**）。已启动 **W490** 构建（`JSMockFunction.cpp` `Cluster #4` `defineOwnProperty` + `undici.js:226`）。
+
+- **W491**：双套组批量验收净增 **`+19 PASS`**（本会话累计 **`+174 PASS`** + **`1` 新 `FULL PASS`**）。**W490** 回退 `JSMockFunction.cpp` 全局 `defineOwnProperty` 避免 `-7` 回归，待子智能体给出 `node:vm` 零回归精确补丁后重推。
