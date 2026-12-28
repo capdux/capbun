@@ -175,6 +175,7 @@ pub fn __cp_deinit(self: *@This()) void {
 
 pub const StatWatcherScheduler = struct {
     current_interval: std.atomic.Value(i32) = .{ .raw = 0 },
+    appended_min_interval: std.atomic.Value(i32) = .{ .raw = 0 },
     work_pool_in_flight: std.atomic.Value(bool) = .{ .raw = false },
     task: jsc.WorkPoolTask = .{ .callback = (&workPoolCallback) },
     main_thread: std.Thread.Id,
@@ -198,6 +199,16 @@ pub fn append(self: *StatWatcherScheduler, watcher: *StatWatcher) void {
             _ = bun.assert((watcher.next == null));
             _ = watcher.ref();
             _ = self.watchers.push(watcher);
+            var prev = self.appended_min_interval.load(.monotonic);
+            _ = &prev;
+            while (((watcher.interval > 0) and ((prev == 0) or (watcher.interval < prev)))) {
+                if (self.appended_min_interval.cmpxchgWeak(prev, watcher.interval, .acq_rel, .monotonic)) |actual| {
+                    _ = &actual;
+                    prev = actual;
+                } else {
+                    break;
+                }
+            }
             _ = log("push watcher {x}", .{ (blk_u_0: {
             break :blk_u_0 @intFromPtr(watcher);
 
@@ -282,6 +293,7 @@ pub fn workPoolCallback(task: *jsc.WorkPoolTask) void {
             _ = scheduler.work_pool_in_flight.store(false, .release);
             }
             const now = ((std.time.Instant.now()) catch unreachable);
+            _ = scheduler.appended_min_interval.store(0, .release);
             var batch = scheduler.watchers.popBatch();
             _ = &batch;
             _ = log("pop batch of {d} watchers", .{ batch.count });
@@ -314,8 +326,14 @@ pub fn workPoolCallback(task: *jsc.WorkPoolTask) void {
 
 }) });
             }
+            const appended_min = scheduler.appended_min_interval.swap(0, .acq_rel);
+            if ((appended_min > 0)) {
+                contain_watchers = true;
+                min_interval = @min(min_interval, appended_min);
+            }
             if (contain_watchers) {
-                _ = scheduler.setInterval(@min(min_interval, @as(i32, @intCast(closest_next_check))));
+                const closest_ms = @max((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(i32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(1)) else cp_cast_int(i32, 1)), @as(i32, @intCast(@min((closest_next_check / 1000000), @as(u64, @intCast(std.math.maxInt(i32)))))));
+                _ = scheduler.setInterval(@min(min_interval, closest_ms));
             } else {
                 _ = scheduler.setInterval(0);
             }

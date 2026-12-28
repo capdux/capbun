@@ -56,6 +56,7 @@ const statx_fields: []const bun.sys.StatxField = &.{ .@"type", .mode, .nlink, .u
 /// This is a singleton struct that contains the timer used to schedule re-stat calls.
 pub struct StatWatcherScheduler {
     current_interval: std.atomic.Value(i32) = .{ .raw = 0 },
+    appended_min_interval: std.atomic.Value(i32) = .{ .raw = 0 },
     work_pool_in_flight: std.atomic.Value(bool) = .{ .raw = false },
     task: jsc.WorkPoolTask = .{ .callback = &workPoolCallback },
     main_thread: std.Thread.Id,
@@ -95,6 +96,12 @@ pub struct StatWatcherScheduler {
 
         watcher.ref();
         _.watchers.push(watcher);
+        let prev = _.appended_min_interval.load(.monotonic);
+        while (watcher.interval > 0 && (prev == 0 || watcher.interval < prev)) {
+            if (actual := _.appended_min_interval.cmpxchgWeak(prev, watcher.interval, .acq_rel, .monotonic)) {
+                prev = actual;
+            } else break;
+        }
         log("push watcher {x}", .{ unsafe { @intFromPtr(watcher) } });
         const current = _.getInterval();
         if (current == 0 || current > watcher.interval) {
@@ -183,6 +190,7 @@ pub struct StatWatcherScheduler {
         // Instant.now will not fail on our target platforms.
         const now = std.time.Instant.now() catch unreachable;
 
+        scheduler.appended_min_interval.store(0, .release);
         let batch = scheduler.watchers.popBatch();
         log("pop batch of {d} watchers", .{ batch.count });
         let iter = batch.iterator();
@@ -210,9 +218,14 @@ pub struct StatWatcherScheduler {
             log("reinsert watcher {x}", .{ unsafe { @intFromPtr(watcher) } });
         }
 
+        const appended_min = scheduler.appended_min_interval.swap(0, .acq_rel);
+        if (appended_min > 0) {
+            contain_watchers = true;
+            min_interval = @min(min_interval, appended_min);
+        }
         if (contain_watchers) {
-            // choose the smallest interval or the closest time to the next check
-            scheduler.setInterval(@min(min_interval, @as(i32, @intCast(closest_next_check))));
+            const closest_ms = @max(@as(i32, 1), @as(i32, @intCast(@min(closest_next_check / 1_000_000, @as(u64, @intCast(std.math.maxInt(i32)))))));
+            scheduler.setInterval(@min(min_interval, closest_ms));
         } else {
             // we do not have watchers, we can stop the timer
             scheduler.setInterval(0);

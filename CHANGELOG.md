@@ -4709,3 +4709,4 @@
 - **Wave 317–318 (2026-12-28)**: `src/runtime/webcore/ByteBlobLoader.{cp,zig}`, `src/js/node/net.ts`, `src/http/http.{cp,zig}`.
 - **Wave 319–321 (2026-12-28)**: `src/http/http.{cp,zig}`, `src/bun_core/Global.{cp,zig}`, `src/cli/Arguments.{cp,zig}`, `src/install/PackageManager/CommandLineArguments.{cp,zig}`, `src/js/node/tls.ts`.
 - **Wave 322 (2026-12-28)**: `src/cli/bunfig.{cp,zig}`, `test/stats.db`.
+- **Wave 323–325 (2026-12-28)**: `src/runtime/node/node_fs_stat_watcher.{cp,zig}`, `src/js/node/_http_server.ts`, `src/runtime/webcore/Blob.{cp,zig}`, `src/jsc/bindings/webcore/JSBroadcastChannel.cpp`, `test/stats.db`.

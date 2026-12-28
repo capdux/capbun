@@ -1,4 +1,6 @@
 // Hardcoded module "node:_http_server"
+const setTimeout = globalThis.setTimeout;
+const clearTimeout = globalThis.clearTimeout;
 const EventEmitter: typeof import("node:events").EventEmitter = require("node:events");
 const { Duplex, Stream } = require("node:stream");
 const net = require("node:net");
