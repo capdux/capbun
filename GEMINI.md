@@ -449,3 +449,13 @@
     - **(c) Ninja 编译期零冲突流水线**：严格「分类批修 → 单次 `bun bd` → 批量验收」；`bun bd` 编译期间（~1m06s）不修改参与构建的源码，改为并行派发 **2 路只读分析子智能体** 预定位下一波根因，实现零空闲接力。
     - **(d) 先验 diff 与快速回退**：`test_cases` 若被文件级 `error_sig` 覆盖，先跑 `-t "<name>"` 拿到真实断言 diff 再改码（避免误激活死代码或误判）；验收发现退步（如 Wave 183 `evalMode`、Wave 195 `body-ce`）立即精确 `git checkout -- <files>` 回退保基线。
     - **(e) `stats.db` 与 `1.4.5` 交叉优先序**：收敛冻结项时优先筛查 `1.4.5=PASS` 但 `1.5.0=FROZEN_*` 的高胜率子集（`FROZEN_DEP` 122、`FROZEN_UNIMPLEMENTED` 80、`FROZEN_ENV` 7、`FROZEN_WEBKIT` 3），避免在 1.5.0 全新未实现特性上空转。
+
+22. **2026-12-28 3 小时复盘固化（Wave 196–234 提效与避坑）**：
+    - **(a) 严禁 `bun bd` 与 `bun-debug` 测试并发**：两者并发会触发 `GeneratedJS2Native.h` 与重新生成的 `build/debug/js` 版本错配，导致整批测试假失败重跑。
+    - **(b) `CRASH` 真实首帧定位优于静态盲猜**：静态阅读易误判（如 `esbuild/css` 实为 `TIMEOUT`、`socket.zig:1228` 为 error return trace 首帧而非 panic 点）；优先用 `systemd-run` 抓 `panic(` / `Unexpected tag` 首帧（或 `-t` 隔离单条子用例 + `BUN_DEBUG_QUIET_LOGS=0`），再派只读子智能体精修。
+    - **(c) 跨语言高频陷阱（C++ / JSC / HTTP3 / uWS）**：
+      1. `JSString::value(globalObject)` 在新版 WebKit 返回 `GCOwnedDataScope`；用 `auto` 接收会跨调用持有 scope 触发 `!m_topGCOwnedDataScope`，必须显式写 `WTF::String`。
+      2. WebKit 2025+ 头文件使用 `dynamicDowncast<T>(...)` 与 `JSC::jsString(vm, String("..."_s))`；`bun.String.static(...)` 需 `[:0]const u8`。
+      3. `Http3Context.h` / `Http3App.h` 路由方法名必须统一大写（与 `HttpRouter.h` 一致）；`HttpContext.h` 对未结束 HTTP/1.0 `closeDelimited` 超时/对端 EOF 需用 `LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET`。
+      4. `vendor/` 目录被 `.gitignore` 忽略，本地补丁（如 `libjpeg-turbo`/`libwebp`）需显式登记在 `DEVLOG.md` 并从 `git add` 排除。
+    - **(d) 无现成实现的模块及时止损归类**：如 `highwayStringsForTesting`（缺 21 个 SIMD 内核）、`proxyInternals`（缺 `proxy_testing.{cp,zig}`）、`Bun.serve({ http2: true })` 与 `restart-after-crash`（ASan 拦截主动 SEGV），直接归类 `FROZEN_UNIMPLEMENTED`/`FROZEN_ENV`，把火力集中在真实 bug（如本轮 **+31 PASS、`CRASH 13→5`**）。

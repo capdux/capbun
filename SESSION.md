@@ -3388,3 +3388,9 @@
   - **`test/js/third_party/grpc-js/test-tonic.test.ts`**: `FAIL 0/1` → **`PASS 1/0`**（`flow control should work in both directions`, 45.80s）。
   - `src/js/builtins/CommonJS.ts`: `?? out` 导致 `require-esm-while-loading` `20/1 → 19/2`，已立即回退。
 - `test/stats.db` 汇总：**`PASS 2,270`**、`FAIL 112`、`TIMEOUT 296`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 235（2026-12-28）：`CONNECT` 响应关闭连接（**`0/4` → `3/1`**）+ H3 `stop()` 释放 UDP 端口
+- 编译 `task-3460`（`1.5.0-debug`, `rc=0`, 1m17s），验收 `task-3472`：
+  - `packages/bun-uws/src/HttpContext.h:328`: 对 `!socketData && isConnectRequest` 置位 `HTTP_CONNECTION_CLOSE`；`bun-server.test.ts` `closes the connection after the response to a CONNECT request` **`0/4` → `3/1`**（仅剩 `head split across reads`）。
+  - `src/runtime/server/server.{cp,zig}`: `deinitIfWeCan()` 在 `pending_requests == 0 && h3_closing` 时关闭 `h3_listener`；`serve-http3.test.ts` `frees the port` 已不再报 `Failed to listen on UDP port`（`idle` 用例 PASS，其余两条因 `first` 响应在途被关转为 `second,second` vs `first,second`）。
+- 14:02 3 小时效率复盘已合并精炼写入 `GEMINI.md` 第 22 条。

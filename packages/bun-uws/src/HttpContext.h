@@ -325,7 +325,10 @@ private:
 
 
                 /* Mark this response as connectionClose if ancient or connection: close */
-                if (httpRequest->isAncient() || httpRequest->hasConnectionClose(httpContextData->flags.isNodeHTTPServer) || httpResponseData->sawConnectionClose) {
+                if (httpRequest->isAncient()
+                    || httpRequest->hasConnectionClose(httpContextData->flags.isNodeHTTPServer)
+                    || httpResponseData->sawConnectionClose
+                    || (!httpResponseData->socketData && httpResponseData->isConnectRequest)) {
                     httpResponseData->state |= HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE;
                 }
 

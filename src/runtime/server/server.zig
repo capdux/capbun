@@ -2997,6 +2997,17 @@ pub fn deinitIfWeCan(self: *@This()) void {
                 _ = httplog("deinitIfWeCan. requests={d}, listener={s}, websockets={s}, has_handled_all_closed_promise={}, all_closed_promise={s}, has_js_deinited={}", .{ self.pending_requests, (if ((self.listener == null)) "null" else "some"), (if (self.hasActiveWebSockets()) "active" else "no"), self.flags.has_handled_all_closed_promise, (if (self.all_closed_promise.strong.has()) "has" else "no"), (self.js_value == .finalized) });
             }
             const vm = self.globalThis.bunVM();
+            if (((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets()))) {
+                if (comptime has_h3) {
+                    if (self.flags.h3_closing) {
+                        if (self.h3_listener) |h3l| {
+                            _ = &h3l;
+                            self.h3_listener = null;
+                            _ = h3l.close();
+                        }
+                    }
+                }
+            }
             if (((((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets())) and (!self.flags.has_handled_all_closed_promise)) and self.all_closed_promise.strong.has())) {
                 _ = httplog("schedule other promise", .{});
                 self.flags.has_handled_all_closed_promise = true;

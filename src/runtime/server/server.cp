@@ -2142,6 +2142,21 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             if (_.pending_requests == 0 &&
                 _.active_connection_count == 0 &&
                 !_.hasListener() &&
+                !_.hasActiveWebSockets())
+            {
+                if (comptime has_h3) {
+                    if (_.flags.h3_closing) {
+                        if (h3l := _.h3_listener) {
+                            _.h3_listener = null;
+                            h3l.close();
+                        }
+                    }
+                }
+            }
+
+            if (_.pending_requests == 0 &&
+                _.active_connection_count == 0 &&
+                !_.hasListener() &&
                 !_.hasActiveWebSockets() &&
                 !_.flags.has_handled_all_closed_promise &&
                 _.all_closed_promise.strong.has())

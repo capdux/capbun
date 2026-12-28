@@ -4527,3 +4527,8 @@
 ### Wave 234
 - `src/runtime/api/bun/h2_frame_parser.{cp,zig}`: `Stream.flushQueue` 补齐 `client.noteEngineSendConsumed(_.id, payload_size)`（**`grpc-js/test-tonic.test.ts` PASS 1/0**）。
 - `test/stats.db`: **`PASS` `2,269` → `2,270`**、`FAIL` `113` → `112`。
+
+### Wave 235
+- `packages/bun-uws/src/HttpContext.h`: 非 Node HTTP 的 `CONNECT` 请求置位 `HTTP_CONNECTION_CLOSE`（`bun-server.test.ts` CONNECT `0/4` → **3/1**）。
+- `src/runtime/server/server.{cp,zig}`: `deinitIfWeCan()` 在 `h3_closing` 且无在途请求时关闭 `h3_listener`（消除 `Failed to listen on UDP port`）。
+- `GEMINI.md`: 合并 14:02 3 小时效率复盘第 22 条。
