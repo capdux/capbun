@@ -25,6 +25,52 @@ enum CreateJsRequest { yes, no, bake }
 const httplog = Output.scoped(.Server, .visible);
 const ctxLog = Output.scoped(.RequestContext, .visible);
 
+struct GaiErrorInfo {
+    code: [:0]const u8,
+    errno: c_int,
+}
+
+fn lookupGaiError(host_z: [*:0]const u8, socktype: c_int): GaiErrorInfo? {
+    if (comptime !Environment.isLinux) return null;
+    let hints = std.mem.zeroes(std.c.addrinfo);
+    hints.flags = .{ .PASSIVE = true };
+    hints.family = std.posix.AF.UNSPEC;
+    hints.socktype = socktype;
+    let res: (*std.c.addrinfo)? = null;
+    const gai = std.c.getaddrinfo(host_z, null, &hints, &res);
+    const raw = @intFromEnum(gai);
+    if (raw == 0) {
+        if (info := res) std.c.freeaddrinfo(info);
+        return null;
+    }
+    return switch (raw) {
+        @intFromEnum(std.c.EAI.NONAME) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+        @intFromEnum(std.c.EAI.NODATA) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3007 },
+        @intFromEnum(std.c.EAI.AGAIN) => GaiErrorInfo{ code: "EAI_AGAIN", errno: -3001 },
+        @intFromEnum(std.c.EAI.FAIL) => GaiErrorInfo{ code: "EAI_FAIL", errno: -3004 },
+        @intFromEnum(std.c.EAI.MEMORY) => GaiErrorInfo{ code: "EAI_MEMORY", errno: -3006 },
+        @intFromEnum(std.c.EAI.FAMILY) => GaiErrorInfo{ code: "EAI_FAMILY", errno: -3005 },
+        @intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ code: "EAI_ADDRFAMILY", errno: -3000 },
+        @intFromEnum(std.c.EAI.OVERFLOW) => GaiErrorInfo{ code: "EAI_OVERFLOW", errno: -3009 },
+        @intFromEnum(std.c.EAI.SOCKTYPE) => GaiErrorInfo{ code: "EAI_SOCKTYPE", errno: -3011 },
+        @intFromEnum(std.c.EAI.BADFLAGS) => GaiErrorInfo{ code: "EAI_BADFLAGS", errno: -3002 },
+        @intFromEnum(std.c.EAI.SERVICE) => GaiErrorInfo{ code: "EAI_SERVICE", errno: -3010 },
+        @intFromEnum(std.c.EAI.SYSTEM) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+        else => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+    };
+}
+
+fn makeGetaddrinfoError(globalThis: *jsc.JSGlobalObject, hostname: []const u8, info: GaiErrorInfo): jsc.JSValue {
+    const sys_err = jsc.SystemError{
+        .errno = info.errno,
+        .code = bun.String.static(info.code),
+        .message = bun.handleOom(bun.String.createFormat("getaddrinfo {s} {s}", .{ info.code, hostname })),
+        .syscall = bun.String.static("getaddrinfo"),
+        .hostname = bun.String.cloneUTF8(hostname),
+    };
+    return sys_err.toErrorInstance(globalThis);
+}
+
 pub struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
@@ -2474,6 +2520,14 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                     error_instance = sys_err.toJS(globalThis) catch return;
                                     break :error_set;
                                 }
+                                if (code == bun.sys.E.SUCCESS) {
+                                    if (h := tcp.hostname) {
+                                        if (info := lookupGaiError(h, std.posix.SOCK.STREAM)) {
+                                            error_instance = makeGetaddrinfoError(globalThis, host_str, info);
+                                            break :error_set;
+                                        }
+                                    }
+                                }
                             }
                             let addr_msg: []const u8 = "Failed to start server";
                             if (s := std.fmt.bufPrint(&output_buf, "Failed to start server. Is port {d} in use?", .{tcp.port}) catch null) {
@@ -3940,6 +3994,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                             const sys_err = bun.sys.Error.fromCode(code, .bind);
                                             if (err_val := sys_err.toJS(globalThis) catch null) {
                                                 switch (globalThis.throwValue(err_val)) { else => {} }
+                                            }
+                                        } else if (@intFromEnum(code) <= 12) {
+                                            if (h := host) {
+                                                if (info := lookupGaiError(h, std.posix.SOCK.DGRAM)) {
+                                                    const err_val = makeGetaddrinfoError(globalThis, std.mem.span(h), info);
+                                                    switch (globalThis.throwValue(err_val)) { else => {} }
+                                                }
                                             }
                                         }
                                     }

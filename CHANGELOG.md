@@ -4460,3 +4460,8 @@
 ### Wave 215
 - `vendor/libwebp/src/dec/vp8l_dec.c`（gitignored，记于 `DEVLOG.md`）: `DecodeAlphaData` 推进 `pos` 前补充 `if (VP8LIsEndOfStream(br)) goto End;`（`webp-rules` → **PASS 68/0**）。
 - `test/stats.db`: `webp-rules` → **PASS 68/0**，`jpeg-rules-many` → **19/5**；`PASS` → **2,265**，`FAIL` → **116**。
+
+### Wave 216
+- `src/runtime/image/codec_jpeg.{cp,zig}`: 新增 `TJPARAM_SCANLIMIT = 13` 并设置 `tj3Set(h, TJPARAM_SCANLIMIT, 100)`（`jpeg-rules-many` → **PASS 24/0**）。
+- `src/runtime/server/server.{cp,zig}`, `src/runtime/socket/{Listener,udp_socket}.{cp,zig}`: 新增 `GaiErrorInfo`（`code: [:0]const u8`）与 `getaddrinfo` `SystemError` 映射。
+- `test/stats.db`: `PASS` → **2,266**，`FAIL` → **115**。

@@ -3297,3 +3297,9 @@
   - **`test/js/bun/image/webp-golden/webp-rules.test.ts`**: `64/4` → `65/3` → `67/1` → **`PASS 68/0`（342 expect calls, 14.49s）**（本会话累计 **+26 FULL PASS**！）
   - `test/js/bun/image/jpeg-golden/jpeg-rules-many.test.ts`: 顺带 **`17/7` → `19/5`**。
 - `test/stats.db` 汇总：`PASS 2,265`、`FAIL 116`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。
+
+### Wave 216（2026-12-28）：`jpeg-rules-many.test.ts` 全过 **`24/0`**（`PASS` → **2,266**）
+- 编译 `task-2800`（`1.5.0-debug`, `rc=0`, 1m8s），验收 `task-2804`：
+  - **`test/js/bun/image/jpeg-golden/jpeg-rules-many.test.ts`**: `17/7` → `19/5` → **`PASS 24/0`（13.3s）**（本会话累计 **+27 FULL PASS**！）
+  - `test/js/bun/http/serve-epoll-add-fail.test.ts`: `6/2`（待查 `fetch() epoll_ctl` 与剩余 `getaddrinfo` 断言）。
+- `test/stats.db` 汇总：`PASS 2,266`、`FAIL 115`、`TIMEOUT 295`、`CRASH 10`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 465`、`FROZEN_WEBKIT 1,639`。

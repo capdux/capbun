@@ -92,6 +92,11 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const GaiErrorInfo = struct {
+    code: [:0]const u8,
+    errno: c_int,
+};
+
 pub const ListenerType = union(enum) {
     uws: *uws.ListenSocket,
     namedPipe: *WindowsNamedPipeListeningContext,
@@ -820,6 +825,43 @@ pub fn dupeZManaged(bytes: []const u8) [:0]const u8 {
         return bun.handleOom(list.toOwnedSliceSentinel(0));
 }
 
+pub fn lookupGaiError(host_z: [*:0]const u8) ?GaiErrorInfo {
+        if (comptime (!Environment.isLinux)) {
+            return null;
+        }
+        var hints = std.mem.zeroes(std.c.addrinfo);
+        _ = &hints;
+        hints.flags = .{ .PASSIVE = true };
+        hints.family = std.posix.AF.UNSPEC;
+        hints.socktype = std.posix.SOCK.STREAM;
+        var res: ?*std.c.addrinfo = null;
+        _ = &res;
+        const gai = std.c.getaddrinfo(host_z, null, (&hints), (&res));
+        const raw = @intFromEnum(gai);
+        if ((raw == 0)) {
+            if (res) |info| {
+                _ = &info;
+                _ = std.c.freeaddrinfo(info);
+            }
+            return null;
+        }
+        return (switch (raw) {
+@intFromEnum(std.c.EAI.NONAME) => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+@intFromEnum(std.c.EAI.NODATA) => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3007 },
+@intFromEnum(std.c.EAI.AGAIN) => GaiErrorInfo{ .code = "EAI_AGAIN", .errno = -3001 },
+@intFromEnum(std.c.EAI.FAIL) => GaiErrorInfo{ .code = "EAI_FAIL", .errno = -3004 },
+@intFromEnum(std.c.EAI.MEMORY) => GaiErrorInfo{ .code = "EAI_MEMORY", .errno = -3006 },
+@intFromEnum(std.c.EAI.FAMILY) => GaiErrorInfo{ .code = "EAI_FAMILY", .errno = -3005 },
+@intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ .code = "EAI_ADDRFAMILY", .errno = -3000 },
+@intFromEnum(std.c.EAI.OVERFLOW) => GaiErrorInfo{ .code = "EAI_OVERFLOW", .errno = -3009 },
+@intFromEnum(std.c.EAI.SOCKTYPE) => GaiErrorInfo{ .code = "EAI_SOCKTYPE", .errno = -3011 },
+@intFromEnum(std.c.EAI.BADFLAGS) => GaiErrorInfo{ .code = "EAI_BADFLAGS", .errno = -3002 },
+@intFromEnum(std.c.EAI.SERVICE) => GaiErrorInfo{ .code = "EAI_SERVICE", .errno = -3010 },
+@intFromEnum(std.c.EAI.SYSTEM) => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+else => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+});
+}
+
 pub fn applyEcdhCurveFromTLSOpt(globalObject: *jsc.JSGlobalObject, opts: JSValue, ctx: *BoringSSL.SSL_CTX) bun.JSError!bool {
         const tls_js = ((try opts.getTruthy(globalObject, "tls")) orelse { return true; });
         if ((!tls_js.isObject())) {
@@ -1027,6 +1069,27 @@ if ((!std.posix.S.ISSOCK(@intCast(st.mode)))) {
 },
 }
         if ((maybe_ls == null)) {
+            if (comptime Environment.isLinux) {
+                if (((errno == 0) or ((errno > 0) and (errno <= 12)))) {
+                    switch (connection) {
+.host => |h| {
+const hostz = dupeZManaged(h.host);
+                    var _guard_hostz = FreeGuard(@TypeOf(hostz)){ .allocator = bun.default_allocator, .slice = hostz };
+                    _ = &_guard_hostz;
+                    var ___guard_hostz_moved = false; _ = &___guard_hostz_moved;
+                    defer if (!___guard_hostz_moved) { ___guard_hostz_moved = true; const __T = @TypeOf(_guard_hostz); if (@typeInfo(__T) == .optional) { if (_guard_hostz) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_hostz.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_hostz; _drop_val.__cp_deinit(); } };
+                    if (lookupGaiError(hostz.ptr)) |info| {
+                        _ = &info;
+                        const sys_err = jsc.SystemError{ .errno = info.errno, .code = bun.String.static(info.code), .message = bun.handleOom(bun.String.createFormat("getaddrinfo {s} {s}", .{ info.code, h.host })), .syscall = bun.String.static("getaddrinfo"), .hostname = bun.String.cloneUTF8(h.host) };
+                        return globalObject.throwValue(sys_err.toErrorInstance(globalObject));
+                    }
+},
+else => {
+
+},
+}
+                }
+            }
             const err = globalObject.createErrorInstance("Failed to listen at {s}", .{ hostname });
             _ = log("Failed to listen {d}", .{ errno });
             if ((errno != 0)) {

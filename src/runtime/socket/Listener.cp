@@ -39,6 +39,41 @@ fn dupeZManaged(bytes: []const u8): [:0]const u8 {
     return bun.handleOom(list.toOwnedSliceSentinel(0));
 }
 
+struct GaiErrorInfo {
+    code: [:0]const u8,
+    errno: c_int,
+}
+
+fn lookupGaiError(host_z: [*:0]const u8): GaiErrorInfo? {
+    if (comptime !Environment.isLinux) return null;
+    let hints = std.mem.zeroes(std.c.addrinfo);
+    hints.flags = .{ .PASSIVE = true };
+    hints.family = std.posix.AF.UNSPEC;
+    hints.socktype = std.posix.SOCK.STREAM;
+    let res: (*std.c.addrinfo)? = null;
+    const gai = std.c.getaddrinfo(host_z, null, &hints, &res);
+    const raw = @intFromEnum(gai);
+    if (raw == 0) {
+        if (info := res) std.c.freeaddrinfo(info);
+        return null;
+    }
+    return switch (raw) {
+        @intFromEnum(std.c.EAI.NONAME) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+        @intFromEnum(std.c.EAI.NODATA) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3007 },
+        @intFromEnum(std.c.EAI.AGAIN) => GaiErrorInfo{ code: "EAI_AGAIN", errno: -3001 },
+        @intFromEnum(std.c.EAI.FAIL) => GaiErrorInfo{ code: "EAI_FAIL", errno: -3004 },
+        @intFromEnum(std.c.EAI.MEMORY) => GaiErrorInfo{ code: "EAI_MEMORY", errno: -3006 },
+        @intFromEnum(std.c.EAI.FAMILY) => GaiErrorInfo{ code: "EAI_FAMILY", errno: -3005 },
+        @intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ code: "EAI_ADDRFAMILY", errno: -3000 },
+        @intFromEnum(std.c.EAI.OVERFLOW) => GaiErrorInfo{ code: "EAI_OVERFLOW", errno: -3009 },
+        @intFromEnum(std.c.EAI.SOCKTYPE) => GaiErrorInfo{ code: "EAI_SOCKTYPE", errno: -3011 },
+        @intFromEnum(std.c.EAI.BADFLAGS) => GaiErrorInfo{ code: "EAI_BADFLAGS", errno: -3002 },
+        @intFromEnum(std.c.EAI.SERVICE) => GaiErrorInfo{ code: "EAI_SERVICE", errno: -3010 },
+        @intFromEnum(std.c.EAI.SYSTEM) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+        else => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+    };
+}
+
 pub union(enum) ListenerType { uws: *uws.ListenSocket, namedPipe: *WindowsNamedPipeListeningContext, none: void }
 pub struct DeinitGuard<T> { ptr: *T!, ~init() { _.ptr.deinit(); } }
 pub struct ErrDeinitGuard<T> { ptr: *T!, armed: bool = true, ~init() { if (_.armed) _.ptr.deinit(); } }
@@ -554,6 +589,27 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
         },
     }
     if (maybe_ls == null) {
+        if (comptime Environment.isLinux) {
+            if (errno == 0 || (errno > 0 && errno <= 12)) {
+                switch (connection) {
+                    .host => |h| {
+                        const hostz = dupeZManaged(h.host);
+                        const _guard_hostz = FreeGuard<@TypeOf(hostz)>{ allocator: bun.default_allocator, slice: hostz };
+                        if (info := lookupGaiError(hostz.ptr)) {
+                            const sys_err = jsc.SystemError{
+                                .errno = info.errno,
+                                .code = bun.String.static(info.code),
+                                .message = bun.handleOom(bun.String.createFormat("getaddrinfo {s} {s}", .{ info.code, h.host })),
+                                .syscall = bun.String.static("getaddrinfo"),
+                                .hostname = bun.String.cloneUTF8(h.host),
+                            };
+                            return globalObject.throwValue(sys_err.toErrorInstance(globalObject));
+                        }
+                    },
+                    else => {},
+                }
+            }
+        }
         const err = globalObject.createErrorInstance("Failed to listen at {s}", .{hostname});
         log("Failed to listen {d}", .{errno});
         if (errno != 0) {

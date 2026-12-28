@@ -100,15 +100,54 @@ fn parsePort(globalThis: *JSGlobalObject, value: JSValue, comptime min_port: u16
     return @intFromFloat(num);
 }
 
-fn throwGetaddrinfoNotFound(globalThis: *JSGlobalObject, hostname: []const u8): JSValue ! bun.JSError {
+struct GaiErrorInfo {
+    code: [:0]const u8,
+    errno: c_int,
+}
+
+fn lookupGaiError(host_z: [*:0]const u8): GaiErrorInfo? {
+    if (comptime !bun.Environment.isLinux) return null;
+    let hints = std.mem.zeroes(std.c.addrinfo);
+    hints.flags = .{ .PASSIVE = true };
+    hints.family = std.posix.AF.UNSPEC;
+    hints.socktype = std.posix.SOCK.DGRAM;
+    let res: (*std.c.addrinfo)? = null;
+    const gai = std.c.getaddrinfo(host_z, null, &hints, &res);
+    const raw = @intFromEnum(gai);
+    if (raw == 0) {
+        if (info := res) std.c.freeaddrinfo(info);
+        return null;
+    }
+    return switch (raw) {
+        @intFromEnum(std.c.EAI.NONAME) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+        @intFromEnum(std.c.EAI.NODATA) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3007 },
+        @intFromEnum(std.c.EAI.AGAIN) => GaiErrorInfo{ code: "EAI_AGAIN", errno: -3001 },
+        @intFromEnum(std.c.EAI.FAIL) => GaiErrorInfo{ code: "EAI_FAIL", errno: -3004 },
+        @intFromEnum(std.c.EAI.MEMORY) => GaiErrorInfo{ code: "EAI_MEMORY", errno: -3006 },
+        @intFromEnum(std.c.EAI.FAMILY) => GaiErrorInfo{ code: "EAI_FAMILY", errno: -3005 },
+        @intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ code: "EAI_ADDRFAMILY", errno: -3000 },
+        @intFromEnum(std.c.EAI.OVERFLOW) => GaiErrorInfo{ code: "EAI_OVERFLOW", errno: -3009 },
+        @intFromEnum(std.c.EAI.SOCKTYPE) => GaiErrorInfo{ code: "EAI_SOCKTYPE", errno: -3011 },
+        @intFromEnum(std.c.EAI.BADFLAGS) => GaiErrorInfo{ code: "EAI_BADFLAGS", errno: -3002 },
+        @intFromEnum(std.c.EAI.SERVICE) => GaiErrorInfo{ code: "EAI_SERVICE", errno: -3010 },
+        @intFromEnum(std.c.EAI.SYSTEM) => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+        else => GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 },
+    };
+}
+
+fn throwGetaddrinfoError(globalThis: *JSGlobalObject, hostname: []const u8, info: GaiErrorInfo): JSValue ! bun.JSError {
     const sys_err = jsc.SystemError{
-        .errno = @intFromEnum(bun.c_ares.Error.ENOTFOUND),
-        .code = bun.String.static("ENOTFOUND"),
-        .message = bun.handleOom(bun.String.createFormat("getaddrinfo ENOTFOUND {s}", .{hostname})),
+        .errno = info.errno,
+        .code = bun.String.static(info.code),
+        .message = bun.handleOom(bun.String.createFormat("getaddrinfo {s} {s}", .{ info.code, hostname })),
         .syscall = bun.String.static("getaddrinfo"),
         .hostname = bun.String.cloneUTF8(hostname),
     };
     return globalThis.throwValue(sys_err.toErrorInstance(globalThis));
+}
+
+fn throwGetaddrinfoNotFound(globalThis: *JSGlobalObject, hostname: []const u8): JSValue ! bun.JSError {
+    return throwGetaddrinfoError(globalThis, hostname, GaiErrorInfo{ code: "ENOTFOUND", errno: -3008 });
 }
 
 extern fn ntohs(nshort: u16): u16;
@@ -501,6 +540,13 @@ export class UDPSocket {
                 this_ptr.socket = sock;
             } else {
                 this_ptr.closed = true;
+                if (comptime bun.Environment.isLinux) {
+                    if (err_code == 0 || (err_code > 0 && err_code <= 12)) {
+                        if (info := lookupGaiError(hostname_z)) {
+                            return throwGetaddrinfoError(globalThis, hostname_slice.slice(), info);
+                        }
+                    }
+                }
                 if (err_code != 0) {
                     const code = @tagName(bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code))).?);
                     const sys_err = jsc.SystemError{

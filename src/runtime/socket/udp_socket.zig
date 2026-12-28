@@ -197,6 +197,11 @@ pub fn __cp_deinit(self: *AddrInfoGuard) void {
     }
 };
 
+pub const GaiErrorInfo = struct {
+    code: [:0]const u8,
+    errno: c_int,
+};
+
 pub const UDPSocketHandlerEntry = struct {
     name: []const u8,
     gc_field: []const u8,
@@ -432,6 +437,14 @@ pub fn udpSocket(globalThis: *JSGlobalObject, options: JSValue) bun.JSError!JSVa
                     this_ptr.socket = sock;
                 } else {
                     this_ptr.closed = true;
+                    if (comptime bun.Environment.isLinux) {
+                        if (((err_code == 0) or ((err_code > 0) and (err_code <= 12)))) {
+                            if (lookupGaiError(hostname_z)) |info| {
+                                _ = &info;
+                                return throwGetaddrinfoError(globalThis, hostname_slice.slice(), info);
+                            }
+                        }
+                    }
                     if ((err_code != 0)) {
                         const code = @tagName(if (comptime @typeInfo(@TypeOf((bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code)))).?)) == .pointer) (bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code)))).?.* else (bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code)))).?);
                         const sys_err = jsc.SystemError{ .errno = err_code, .code = bun.String.static(code), .message = bun.handleOom(bun.String.createFormat("bind {s} {f}", .{ code, this_ptr.config.hostname })), .syscall = bun.String.static("bind") };
@@ -1188,9 +1201,50 @@ pub fn parsePort(globalThis: *JSGlobalObject, value: JSValue, comptime min_port:
         return @intFromFloat(num);
 }
 
-pub fn throwGetaddrinfoNotFound(globalThis: *JSGlobalObject, hostname: []const u8) bun.JSError!JSValue {
-        const sys_err = jsc.SystemError{ .errno = @intFromEnum(bun.c_ares.Error.ENOTFOUND), .code = bun.String.static("ENOTFOUND"), .message = bun.handleOom(bun.String.createFormat("getaddrinfo ENOTFOUND {s}", .{ hostname })), .syscall = bun.String.static("getaddrinfo"), .hostname = bun.String.cloneUTF8(hostname) };
+pub fn lookupGaiError(host_z: [*:0]const u8) ?GaiErrorInfo {
+        if (comptime (!bun.Environment.isLinux)) {
+            return null;
+        }
+        var hints = std.mem.zeroes(std.c.addrinfo);
+        _ = &hints;
+        hints.flags = .{ .PASSIVE = true };
+        hints.family = std.posix.AF.UNSPEC;
+        hints.socktype = std.posix.SOCK.DGRAM;
+        var res: ?*std.c.addrinfo = null;
+        _ = &res;
+        const gai = std.c.getaddrinfo(host_z, null, (&hints), (&res));
+        const raw = @intFromEnum(gai);
+        if ((raw == 0)) {
+            if (res) |info| {
+                _ = &info;
+                _ = std.c.freeaddrinfo(info);
+            }
+            return null;
+        }
+        return (switch (raw) {
+@intFromEnum(std.c.EAI.NONAME) => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+@intFromEnum(std.c.EAI.NODATA) => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3007 },
+@intFromEnum(std.c.EAI.AGAIN) => GaiErrorInfo{ .code = "EAI_AGAIN", .errno = -3001 },
+@intFromEnum(std.c.EAI.FAIL) => GaiErrorInfo{ .code = "EAI_FAIL", .errno = -3004 },
+@intFromEnum(std.c.EAI.MEMORY) => GaiErrorInfo{ .code = "EAI_MEMORY", .errno = -3006 },
+@intFromEnum(std.c.EAI.FAMILY) => GaiErrorInfo{ .code = "EAI_FAMILY", .errno = -3005 },
+@intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ .code = "EAI_ADDRFAMILY", .errno = -3000 },
+@intFromEnum(std.c.EAI.OVERFLOW) => GaiErrorInfo{ .code = "EAI_OVERFLOW", .errno = -3009 },
+@intFromEnum(std.c.EAI.SOCKTYPE) => GaiErrorInfo{ .code = "EAI_SOCKTYPE", .errno = -3011 },
+@intFromEnum(std.c.EAI.BADFLAGS) => GaiErrorInfo{ .code = "EAI_BADFLAGS", .errno = -3002 },
+@intFromEnum(std.c.EAI.SERVICE) => GaiErrorInfo{ .code = "EAI_SERVICE", .errno = -3010 },
+@intFromEnum(std.c.EAI.SYSTEM) => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+else => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
+});
+}
+
+pub fn throwGetaddrinfoError(globalThis: *JSGlobalObject, hostname: []const u8, info: GaiErrorInfo) bun.JSError!JSValue {
+        const sys_err = jsc.SystemError{ .errno = info.errno, .code = bun.String.static(info.code), .message = bun.handleOom(bun.String.createFormat("getaddrinfo {s} {s}", .{ info.code, hostname })), .syscall = bun.String.static("getaddrinfo"), .hostname = bun.String.cloneUTF8(hostname) };
         return globalThis.throwValue(sys_err.toErrorInstance(globalThis));
+}
+
+pub fn throwGetaddrinfoNotFound(globalThis: *JSGlobalObject, hostname: []const u8) bun.JSError!JSValue {
+        return throwGetaddrinfoError(globalThis, hostname, GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 });
 }
 
 extern "c" fn ntohs(nshort: u16) callconv(.c) u16;

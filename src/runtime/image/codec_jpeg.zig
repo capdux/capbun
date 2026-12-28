@@ -101,6 +101,7 @@ pub const TJPARAM_JPEGWIDTH = 5;
 pub const TJPARAM_JPEGHEIGHT = 6;
 pub const TJPARAM_COLORSPACE = 8;
 const TJPARAM_PROGRESSIVE = 12;
+const TJPARAM_SCANLIMIT = 13;
 const TJPARAM_LOSSLESS = 15;
 const TJPARAM_MAXPIXELS = 24;
 pub const TJERR_WARNING: c_int = 0;
@@ -156,6 +157,7 @@ pub fn decode(bytes: []const u8, max_pixels: u64, hint: codecs.DecodeHint) codec
         defer if (!__h_guard_moved) { __h_guard_moved = true; const __T = @TypeOf(h_guard); if (@typeInfo(__T) == .optional) { if (h_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { h_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = h_guard; _drop_val.__cp_deinit(); } };
         const h = h_guard.h;
         _ = tj3Set(h, TJPARAM_SAVEMARKERS, 2);
+        _ = tj3Set(h, TJPARAM_SCANLIMIT, 100);
         if (((tj3DecompressHeader(h, bytes.ptr, bytes.len) != 0) and (tj3GetErrorCode(h) != TJERR_WARNING))) {
             return error.DecodeFailed;
         }

@@ -42,6 +42,7 @@ pub const TJPARAM_JPEGWIDTH = 5;
 pub const TJPARAM_JPEGHEIGHT = 6;
 pub const TJPARAM_COLORSPACE = 8;
 const TJPARAM_PROGRESSIVE = 12;
+const TJPARAM_SCANLIMIT = 13;
 const TJPARAM_LOSSLESS = 15;
 const TJPARAM_MAXPIXELS = 24;
 pub const TJERR_WARNING: c_int = 0;
@@ -78,6 +79,7 @@ pub fn decode(bytes: []const u8, max_pixels: u64, hint: codecs.DecodeHint): code
     // the profile out after header parse. Must be set PRE-header — the
     // marker buffer is discarded if we set this after.
     * = tj3Set(h, TJPARAM_SAVEMARKERS, 2);
+    * = tj3Set(h, TJPARAM_SCANLIMIT, 100);
     if (tj3DecompressHeader(h, bytes.ptr, bytes.len) != 0 && tj3GetErrorCode(h) != TJERR_WARNING) return error.DecodeFailed;
     const rw = tj3Get(h, TJPARAM_JPEGWIDTH);
     const rh = tj3Get(h, TJPARAM_JPEGHEIGHT);
