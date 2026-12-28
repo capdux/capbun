@@ -303,6 +303,10 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 if (ctx.bundler_options.aot_symbols) {
                     opts.reports = (opts.reports | aot_engine.REPORT_SYMBOLS);
                 }
+                const explain_trim = (if (ctx.bundler_options.explain) |ev| strings.eqlComptime(ev, "trim") else false);
+                if (explain_trim) {
+                    opts.reports = (opts.reports | aot_engine.REPORT_USES);
+                }
                 if (ctx.bundler_options.aot_references) |refs| {
                     _ = &refs;
                     var word_buf: [64]u8 = undefined;
@@ -492,6 +496,15 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         _ = &check_val;
                         _ = Output.prettyln("Built with developer options: --aot-check={s}", .{ check_val });
                         _ = Output.flush();
+                    }
+                }
+                if (((explain_trim and (err_bytes.len == 0)) and (img_len > 0))) {
+                    if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
+                        const builtins_bytes = res.builtinsUsedBytes();
+                        const features_bytes = res.featuresUsedBytes();
+                        const unseen_bytes = res.unseenCodeBytes();
+                        const locales_bytes = res.localesUsedBytes();
+                        _ = Output.prettyErrorln("aot explain=trim sections: builtins={d}B features={d}B unseen={d}B locales={d}B", .{ builtins_bytes.len, features_bytes.len, unseen_bytes.len, locales_bytes.len });
                     }
                 }
                 _ = res.__cp_deinit();

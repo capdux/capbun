@@ -47,27 +47,30 @@ fn alignUp(value: usize, alignment: usize): usize {
     return value + (alignment - rem);
 }
 
+const PAYLOAD_HEADER_SIZE: usize = @sizeOf(u64);
+
 /// Serialize a 64 KiB-aligned standalone payload containing:
-///   [AOT image bytes] [zero pad to 64 KiB] [AotProgramRecord (16B)] [StandaloneOffsets] [trailer]
+///   [pad to align image past 8B len prefix] [AOT image bytes] [zero pad to 64 KiB] [AotProgramRecord (16B)] [StandaloneOffsets] [trailer]
 pub fn buildPayload(allocator: std.mem.Allocator, image: []const u8): ([]u8)! {
-    const padded_image_len = alignUp(image.len, AOT_IMAGE_ALIGN);
+    const image_offset = AOT_IMAGE_ALIGN - PAYLOAD_HEADER_SIZE;
+    const padded_len = alignUp(image_offset + image.len, AOT_IMAGE_ALIGN);
     const record_size = @sizeOf(AotProgramRecord);
     const offsets_size = @sizeOf(StandaloneOffsets);
-    const byte_count = padded_image_len + record_size;
+    const byte_count = padded_len + record_size;
     const total_len = byte_count + offsets_size + TRAILER.len;
 
     const buf = allocator.alloc(u8, total_len)?;
     @memset(buf, 0);
-    @memcpy(buf[0..image.len], image);
+    @memcpy(buf[image_offset .. image_offset + image.len], image);
 
     const rec = AotProgramRecord{
-        image_offset: 0,
+        image_offset: @intCast(image_offset),
         image_length: @intCast(image.len),
         entry_point_count: 0,
         flags: 0,
     };
     const rec_bytes = std.mem.asBytes(&rec);
-    @memcpy(buf[padded_image_len .. padded_image_len + record_size], rec_bytes);
+    @memcpy(buf[padded_len .. padded_len + record_size], rec_bytes);
 
     const offsets = StandaloneOffsets{
         byte_count: byte_count,

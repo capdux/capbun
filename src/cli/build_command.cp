@@ -159,6 +159,13 @@ pub struct BuildCommand {
             if (ctx.bundler_options.aot_symbols) {
                 opts.reports |= aot_engine.REPORT_SYMBOLS;
             }
+            const explain_trim = if (ev := ctx.bundler_options.explain)
+                strings.eqlComptime(ev, "trim")
+            else
+                false;
+            if (explain_trim) {
+                opts.reports |= aot_engine.REPORT_USES;
+            }
             if (refs := ctx.bundler_options.aot_references) {
                 let word_buf: [64]u8 = undefined;
                 const w = std.fmt.bufPrint(&word_buf, "references={s}", .{refs}) catch "";
@@ -333,6 +340,18 @@ pub struct BuildCommand {
                 if (check_val := ctx.bundler_options.aot_check) {
                     Output.prettyln("Built with developer options: --aot-check={s}", .{check_val});
                     Output.flush();
+                }
+            }
+            if (explain_trim && err_bytes.len == 0 && img_len > 0) {
+                if (bun.getenvZ("BUN_DEBUG_AOT") != null) {
+                    const builtins_bytes = res.builtinsUsedBytes();
+                    const features_bytes = res.featuresUsedBytes();
+                    const unseen_bytes = res.unseenCodeBytes();
+                    const locales_bytes = res.localesUsedBytes();
+                    Output.prettyErrorln(
+                        "aot explain=trim sections: builtins={d}B features={d}B unseen={d}B locales={d}B",
+                        .{ builtins_bytes.len, features_bytes.len, unseen_bytes.len, locales_bytes.len },
+                    );
                 }
             }
             res.~init();

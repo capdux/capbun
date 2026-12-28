@@ -93,6 +93,7 @@ const Syscall = bun.sys;
 const StandaloneOffsets = bun.standalone_module_graph_mod.StandaloneOffsets;
 pub const AOT_IMAGE_ALIGN: usize = (64 * 1024);
 const TRAILER = "\n---- Bun! ----\n";
+const PAYLOAD_HEADER_SIZE: usize = @sizeOf(u64);
 
 extern "c" fn Bun__AOT__useImage(image: AotFfiSlice, file_or_null: ?*const AotImageFile, identity: *const u8) callconv(.c) u32;
 
@@ -107,17 +108,18 @@ pub fn alignUp(value: usize, alignment: usize) usize {
 }
 
 pub fn buildPayload(allocator: std.mem.Allocator, image: []const u8) ![]u8 {
-        const padded_image_len = alignUp(image.len, AOT_IMAGE_ALIGN);
+        const image_offset = (AOT_IMAGE_ALIGN - PAYLOAD_HEADER_SIZE);
+        const padded_len = alignUp((image_offset + image.len), AOT_IMAGE_ALIGN);
         const record_size = @sizeOf(AotProgramRecord);
         const offsets_size = @sizeOf(StandaloneOffsets);
-        const byte_count = (padded_image_len + record_size);
+        const byte_count = (padded_len + record_size);
         const total_len = ((byte_count + offsets_size) + TRAILER.len);
         const buf = try allocator.alloc(u8, total_len);
         _ = @memset(buf, 0);
-        _ = @memcpy(buf[0..image.len], image);
-        const rec = AotProgramRecord{ .image_offset = 0, .image_length = @intCast(image.len), .entry_point_count = 0, .flags = 0 };
+        _ = @memcpy(buf[image_offset..(image_offset + image.len)], image);
+        const rec = AotProgramRecord{ .image_offset = @intCast(image_offset), .image_length = @intCast(image.len), .entry_point_count = 0, .flags = 0 };
         const rec_bytes = std.mem.asBytes((&rec));
-        _ = @memcpy(buf[padded_image_len..(padded_image_len + record_size)], rec_bytes);
+        _ = @memcpy(buf[padded_len..(padded_len + record_size)], rec_bytes);
         const offsets = StandaloneOffsets{ .byte_count = byte_count, .modules_ptr = .{}, .entry_point_id = 0, .compile_exec_argv_ptr = .{}, .flags = .{ .has_compiled_program = true } };
         const off_bytes = std.mem.asBytes((&offsets));
         _ = @memcpy(buf[byte_count..(byte_count + offsets_size)], off_bytes);
