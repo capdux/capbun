@@ -443,7 +443,7 @@ pub fn onConnectError(ptr: AnyPtr, socket: SocketHandler(ssl), _: c_int) void {
 pub fn onEnd(ptr: AnyPtr, socket: SocketHandler(ssl)) void {
                 const tagged = HTTPContext(ssl).getTagged(ptr);
                 _ = HTTPContext(ssl).markTaggedSocketAsDead(socket, tagged);
-                _ = socket.close(.failure);
+                _ = socket.close(.normal);
                 if (tagged.get(bun.http)) |client| {
                     _ = &client;
                     _ = client.onClose((comptime ssl), socket);

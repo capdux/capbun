@@ -391,7 +391,7 @@ pub struct _Handler<const ssl: bool> {
     ) {
         const tagged = HTTPContext(ssl).getTagged(ptr);
         HTTPContext(ssl).markTaggedSocketAsDead(socket, tagged);
-        socket.close(.failure);
+        socket.close(.normal);
 
         if (client := tagged.get(bun.http)) {
             client.onClose(comptime ssl, socket);

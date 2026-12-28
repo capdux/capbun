@@ -4815,3 +4815,4 @@
 - **W469**: `src/runtime/server/RequestContext.{cp,zig}`, `src/jsc/bindings/bindings.cpp`, `src/test_runner/bun_test.{cp,zig}`, `test/stats.db` (`serve-reused-response` 14/6 -> 18/2; `bun_test` diff -26/+3 -> -10/+1).
 - **W470**: `src/js/builtins/ProcessObjectInternals.ts`, `src/runtime/server/RequestContext.{cp,zig}`, `test/stats.db` (`bun_test` diff -10/+1 -> -2/+0; `serve-reused-response` HEAD 5000ms -> 37ms).
 - **W471**: `src/test_runner/bun_test.{cp,zig}`, `test/stats.db` (`bun_test.test.ts` 6/1 -> 7/0 FULL PASS; `PASS 2,322 -> 2,323`, `FAIL 274 -> 273`).
+- **W472**: `src/http/HTTPContext.{cp,zig}`, `test/stats.db` (`serve-reused-response.test.ts` 18/2 -> 20/0 FULL PASS; `PASS 2,323 -> 2,324`, `FAIL 273 -> 272`).

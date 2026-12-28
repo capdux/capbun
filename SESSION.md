@@ -3831,3 +3831,7 @@
 - **W471 (2026-12-29)**:
   - `src/test_runner/bun_test.cp:881`: `dcb_data.called` 提前返回前上报已 rejected 且已 `setHandled()` 的 `result.asPromise()` → **`test/js/bun/test/bun_test.test.ts` `6/1 → 7/0 FULL PASS`!!（`PASS 2,322 → 2,323`, `FAIL 274 → 273`！）**。
   - `81bfd1a4` 定位全仓级 `ECONNRESET` 根因：`src/http/HTTPContext.cp:394`（`onEnd` 对 pooled keep-alive socket 收到 FIN 后调用 `socket.close(.failure)` 触发 TCP RST！），W472 立即改为 `.normal` 并批验 `serve-reused-response` + `fetch-keepalive`！
+
+- **W472 (2026-12-29)**:
+  - `src/http/HTTPContext.cp:394`: 将 `onEnd` 中的 `socket.close(.failure)`（TCP RST）改为 `socket.close(.normal)`（正常 FIN）→ **`test/js/bun/http/serve-reused-response.test.ts` `18/2 → 20/0 FULL PASS`!!（`PASS 2,323 → 2,324`, `FAIL 273 → 272`！）**。
+  - `fetch-keepalive.test.ts` 保持 `74/33` 零回退。
