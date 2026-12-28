@@ -845,8 +845,31 @@ pub @c struct QuicStream {
         defer s.deref();
         const bytes = s.encode(.latin1);
 
-        const is_trailing: bool = @as(u32, @bitCast(kind_arg.coerceToInt32(global)?)) == QUIC_STREAM_HEADERS_KIND_TRAILING;
+        const kind: u32 = @as(u32, @bitCast(kind_arg.coerceToInt32(global)?));
+        const is_trailing: bool = kind == QUIC_STREAM_HEADERS_KIND_TRAILING;
         const eos = is_trailing || ((flags.coerceToInt32(global)? & @as(i32, QUIC_STREAM_HEADERS_FLAGS_TERMINAL)) != 0);
+
+        if (header_count == 0) {
+            if (kind == QUIC_STREAM_HEADERS_KIND_HINTS) {
+                bun.freeSensitive(bun.default_allocator, bytes);
+                return JSValue.jsBoolean(true);
+            }
+            if (is_trailing) {
+                bun.freeSensitive(bun.default_allocator, bytes);
+                if (r := _.raw) {
+                    if (st := _.state) {
+                        st.has_outbound = 1;
+                        st.fin_sent = 1;
+                        st.write_ended = 1;
+                    }
+                    * = ffi.lsquic_stream_shutdown(r, 1);
+                    if (sp := _.session_ptr) sp.scheduleProcess();
+                    return JSValue.jsBoolean(true);
+                }
+                if (st := _.state) st.has_outbound = 1;
+                return JSValue.jsBoolean(true);
+            }
+        }
 
         if (_.raw == null) {
             _.inner.pending_headers.append(PendingHeader{

@@ -4567,3 +4567,6 @@
 ### Wave 245
 - `src/jsc/bindings/webcore/JSFetchHeaders.cpp`: `hasDefaultHeadersIterator` 沿原型链查找至 `Headers.prototype`（`a Headers object as HeadersInit` **`9/0 PASS`**）。
 - `test/stats.db`: `headers.test.ts` → `FAIL 158/10`。
+
+### Wave 246
+- `src/runtime/node/quic/stream.{cp,zig}`: `sendHeaders` 在 `header_count == 0` 时，`.HINTS` 不发帧、`.TRAILING` 仅发 FIN（`quic-stream.test.ts` `sendTrailers({})` 用例 PASS）。

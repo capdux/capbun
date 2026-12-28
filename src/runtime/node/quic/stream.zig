@@ -1015,8 +1015,38 @@ pub fn sendHeaders(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame
             _ = s.deref();
             }
             const bytes = s.encode(.latin1);
-            const is_trailing: bool = (@as(u32, @bitCast(try kind_arg.coerceToInt32(global))) == QUIC_STREAM_HEADERS_KIND_TRAILING);
+            const kind: u32 = @as(u32, @bitCast(try kind_arg.coerceToInt32(global)));
+            const is_trailing: bool = (kind == QUIC_STREAM_HEADERS_KIND_TRAILING);
             const eos = (is_trailing or ((try flags.coerceToInt32(global) & (if (comptime @typeInfo(@TypeOf(QUIC_STREAM_HEADERS_FLAGS_TERMINAL)) == .@"enum") cp_cast_int(i32, @intFromEnum(QUIC_STREAM_HEADERS_FLAGS_TERMINAL)) else if (comptime @typeInfo(@TypeOf(QUIC_STREAM_HEADERS_FLAGS_TERMINAL)) == .pointer and @typeInfo(@TypeOf(QUIC_STREAM_HEADERS_FLAGS_TERMINAL)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(QUIC_STREAM_HEADERS_FLAGS_TERMINAL)) else cp_cast_int(i32, QUIC_STREAM_HEADERS_FLAGS_TERMINAL))) != 0));
+            if ((header_count == 0)) {
+                if ((kind == QUIC_STREAM_HEADERS_KIND_HINTS)) {
+                    _ = bun.freeSensitive(bun.default_allocator, bytes);
+                    return JSValue.jsBoolean(true);
+                }
+                if (is_trailing) {
+                    _ = bun.freeSensitive(bun.default_allocator, bytes);
+                    if (self.raw) |r| {
+                        _ = &r;
+                        if (self.state) |st| {
+                            _ = &st;
+                            st.has_outbound = 1;
+                            st.fin_sent = 1;
+                            st.write_ended = 1;
+                        }
+                        _ = ffi.lsquic_stream_shutdown(r, 1);
+                        if (self.session_ptr) |sp| {
+                            _ = &sp;
+                            _ = sp.scheduleProcess();
+                        }
+                        return JSValue.jsBoolean(true);
+                    }
+                    if (self.state) |st| {
+                        _ = &st;
+                        st.has_outbound = 1;
+                    }
+                    return JSValue.jsBoolean(true);
+                }
+            }
             if ((self.raw == null)) {
                 if (self.inner.pending_headers.append(PendingHeader{ .bytes = bytes, .count = header_count, .eos = eos })) |_| {} else |__ce_4| { _ = &__ce_4; _ = bun.outOfMemory(); }
                 if (self.state) |st| {

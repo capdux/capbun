@@ -3439,3 +3439,8 @@
 - 编译 `task-3782`（`1.5.0-debug`, `rc=0`, 1m8s）：
   - `src/jsc/bindings/webcore/JSFetchHeaders.cpp`: `hasDefaultHeadersIterator` 改为沿原型链检查至 `Headers.prototype`。
   - `headers.test.ts` `a Headers object as HeadersInit`: **`9 pass, 0 fail`**（含 `subclass with the built-in iterator`；全量 **`158/10`**）。
+
+### Wave 246（2026-12-28）：`node/quic/stream.cp` 空 header block 早退处理（`sendTrailers({})` / `sendInformationalHeaders({})` PASS）
+- 编译 `task-3803`（`1.5.0-debug`, `rc=0`, 1m5s），验收 `task-3812`：
+  - `src/runtime/node/quic/stream.{cp,zig}`: `sendHeaders` 在 `header_count == 0` 时，`.HINTS` 不发帧，`.TRAILING` 仅调 `lsquic_stream_shutdown(r, 1)` 发 FIN（`cpc_brief.py` PASS，0 `zig{}`/0 `var`/0 `tuple.@N`/0 `anyopaque`）。
+  - `quic-stream.test.ts` `sendTrailers({}) only sends the FIN, and sendInformationalHeaders({}) sends nothing`: **`PASS`**（228.09ms）。
