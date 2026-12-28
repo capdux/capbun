@@ -82,6 +82,15 @@ pub fn jsSend(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfr
     if (!args_array.isObject() || !args_array.isArray()) {
         return globalObject.throw("Arguments must be an array", .{});
     }
+    let return_as_buffer = false;
+    if (callframe.argumentsCount() > 2) {
+        const opt_arg = callframe.argument(2);
+        if (!opt_arg.isUndefinedOrNull()) {
+            if (b := parseReplyOptions(globalObject, opt_arg, false)?) {
+                return_as_buffer = b;
+            }
+        }
+    }
     let iter = args_array.arrayIterator(globalObject)?;
     let args = std.array_list.Managed(JSArgument).initCapacity(bun.default_allocator, iter.len)?;
     const _args_ptr = unsafe { &args };
@@ -100,7 +109,7 @@ pub fn jsSend(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfr
     let cmd: Command = Command{
         command: cmd_str.slice(),
         args: .{ .args = args.items },
-        meta: .{},
+        meta: .{ .return_as_buffer = return_as_buffer },
     };
     cmd.meta = cmd.meta.check(&cmd);
     // Send command with slices directly
@@ -124,6 +133,16 @@ pub fn get(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe
     const key = key_opt.?;
     const _key_deinit_guard = DeinitGuard<@TypeOf(key)>{ val: key };
 
+    let return_as_buffer = false;
+    if (callframe.argumentsCount() > 1) {
+        const opt_arg = callframe.argument(1);
+        if (!opt_arg.isUndefinedOrNull()) {
+            if (b := parseReplyOptions(globalObject, opt_arg, false)?) {
+                return_as_buffer = b;
+            }
+        }
+    }
+
     // Send GET command
     const promise = valkeySend(client, 
         globalObject,
@@ -131,6 +150,7 @@ pub fn get(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe
         &Command{
             command: "GET",
             args: .{ .args = &.{key} },
+            meta: .{ .return_as_buffer = return_as_buffer },
         },
     ) catch e => {
         return protocol.valkeyErrorToJS(globalObject, "Failed to send GET command", e);
@@ -182,10 +202,22 @@ pub fn set(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe
     }
     args.appendAssumeCapacity(value_opt.?);
 
+    let return_as_buffer = false;
+    let saw_nullish = false;
     if (args_view.len > 2) {
         for (arg of args_view[2..]) {
             if (arg.isUndefinedOrNull()) {
+                saw_nullish = true;
+                continue;
+            }
+            if (b := parseReplyOptions(globalObject, arg, true)?) {
+                return_as_buffer = b;
                 break;
+            }
+            if (saw_nullish) {
+                const arg_str = arg.toBunString(globalObject)?;
+                const _arg_str_guard = DerefGuard<@TypeOf(arg_str)>{ val: arg_str };
+                return globalObject.throw("set() cannot send {f} after a null or undefined", .{arg_str});
             }
             const arg_opt = fromJS(globalObject, arg)?;
             if (arg_opt == null) {
@@ -202,6 +234,7 @@ pub fn set(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe
         &Command{
             command: "SET",
             args: .{ .args = args.items },
+            meta: .{ .return_as_buffer = return_as_buffer },
         },
     ) catch e => {
         return protocol.valkeyErrorToJS(globalObject, "Failed to send SET command", e);
@@ -1658,6 +1691,82 @@ struct compile {
             }
         };
     }
+}
+
+const ReplyOptionsKeyCheck = struct {
+    unknown_key: (jsc.ZigString.Slice)? = null,
+
+    @callconv("c")
+    static fn callback(
+        _: *jsc.JSGlobalObject,
+        ctx_raw: *!?,
+        key: *jsc.ZigString,
+        _: JSValue,
+        _: bool,
+        _: bool,
+    ) {
+        const ctx: *ReplyOptionsKeyCheck = unsafe { @ptrCast(@alignCast(ctx_raw.?)) };
+        if (ctx.unknown_key != null) return;
+        const key_slice = key.toSlice(bun.default_allocator);
+        if (!std.mem.eql(u8, key_slice.slice(), "buffer")) {
+            ctx.unknown_key = key_slice;
+        } else {
+            key_slice.deinit();
+        }
+    }
+};
+
+fn isPlainReplyOptionsCandidate(globalObject: *jsc.JSGlobalObject, value: JSValue): bool {
+    if (!value.isObject() || value.isArray() || value.isStringObjectLike()) {
+        return false;
+    }
+    if (value.asArrayBuffer(globalObject) != null) {
+        return false;
+    }
+    if (value.as(jsc.WebCore.Blob) != null) {
+        return false;
+    }
+    return true;
+}
+
+fn parseReplyOptions(
+    globalObject: *jsc.JSGlobalObject,
+    value: JSValue,
+    require_buffer_key: bool,
+): bun.JSError!(bool?) {
+    if (!isPlainReplyOptionsCandidate(globalObject, value)) {
+        return null;
+    }
+
+    const buf_prop = value.get(globalObject, "buffer")?;
+    if (require_buffer_key && buf_prop == null) {
+        return null;
+    }
+
+    if (require_buffer_key) {
+        let check = ReplyOptionsKeyCheck{};
+        value.forEachProperty(globalObject, unsafe { &check }, ReplyOptionsKeyCheck.callback)?;
+        if (unknown := check.unknown_key) {
+            const _unknown_guard = DeinitGuard<@TypeOf(unknown)>{ val: unknown };
+            return globalObject.throw("Unknown option \"{s}\": only \"buffer\" is supported here", .{unknown.slice()});
+        }
+    }
+
+    if (buf_val := buf_prop) {
+        if (buf_val.isUndefined()) {
+            return false;
+        }
+        if (b := buf_val.getBoolean()) {
+            return b;
+        }
+        if (buf_val.isNull()) {
+            return globalObject.ERR(.INVALID_ARG_TYPE, "\"options.buffer\" property must be of type boolean", .{}).throw();
+        }
+        const got_type = bun.String.init(buf_val.jsTypeString(globalObject).getZigString(globalObject));
+        return globalObject.ERR(.INVALID_ARG_TYPE, "\"options.buffer\" property must be of type boolean, got {f}", .{got_type}).throw();
+    }
+
+    return false;
 }
 
 fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue): !(JSArgument?) {

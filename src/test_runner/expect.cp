@@ -1374,7 +1374,7 @@ pub struct Expect {
     /// Execute the custom matcher for the given args (the left value + the args passed to the matcher call).
     /// This function is called both for symmetric and asymmetric matching.
     /// If silent=false, throws an exception in JS if the matcher result didn't result in a pass (or if the matcher result is invalid).
-    static fn executeCustomMatcher(globalThis: *JSGlobalObject, matcher_name: bun.String, matcher_fn: JSValue, args: []const JSValue, flags: Expect.Flags, silent: bool): bun.JSError!bool {
+    static fn executeCustomMatcher(globalThis: *JSGlobalObject, matcher_name: bun.String, matcher_fn: JSValue, args: []const JSValue, flags: Expect.Flags, silent: bool, custom_label: bun.String): bun.JSError!bool {
         // prepare the this object
         const matcher_context = globalThis.bunVM().allocator.create(ExpectMatcherContext)?;
         matcher_context.flags = flags;
@@ -1457,6 +1457,9 @@ pub struct Expect {
             }
         }
 
+        if (!custom_label.isEmpty()) {
+            return globalThis.throw("{f}\n\n{f}", .{ custom_label, message_text.val });
+        }
         return globalThis.throw("{f}", .{ message_text.val });
     }
 
@@ -1516,7 +1519,7 @@ pub struct Expect {
         matcher_args.appendAssumeCapacity(value);
         for (arg of args) matcher_args.appendAssumeCapacity(arg);
 
-        * = executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, flags, false)?;
+        * = executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, flags, false, expect.custom_label)?;
 
         return thisValue;
     }
@@ -2166,7 +2169,7 @@ pub struct ExpectCustomAsymmetricMatcher {
             matcher_args.appendAssumeCapacity(captured_args.getIndex(globalThis, @truncate(i))?);
         }
 
-        return Expect.executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, _.flags, true);
+        return Expect.executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, _.flags, true, bun.String.empty);
     }
 
     /// Function called by c++ function "matchAsymmetricMatcher" to execute the custom matcher against the provided leftValue
@@ -2678,7 +2681,10 @@ pub struct ExpectMatcherUtils {
         if (value.isBoolean()) return "boolean";
         if (value.isCallable()) return "function";
         if (value.isNumber()) return "number";
-        if (value.isString()) return "string";
+        if (value.isString()) {
+            if (value.isCell() && value.jsType() == .StringObject) return "object";
+            return "string";
+        }
         if (value.isBigInt()) return "bigint";
         if (value.isSymbol()) return "symbol";
         if (value.isRegExp()) return "regexp";

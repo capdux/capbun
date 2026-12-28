@@ -1474,7 +1474,7 @@ inline else => |colors| globalThis.createErrorInstance(Output.prettyFmt(fmt, col
             return globalThis.throwValue(e);
     }
 
-pub fn executeCustomMatcher(globalThis: *JSGlobalObject, matcher_name: bun.String, matcher_fn: JSValue, args: []const JSValue, flags: Expect.Flags, silent: bool) bun.JSError!bool {
+pub fn executeCustomMatcher(globalThis: *JSGlobalObject, matcher_name: bun.String, matcher_fn: JSValue, args: []const JSValue, flags: Expect.Flags, silent: bool, custom_label: bun.String) bun.JSError!bool {
             const matcher_context = try globalThis.bunVM().allocator.create(ExpectMatcherContext);
             matcher_context.flags = flags;
             const matcher_context_jsvalue = matcher_context.toJS(globalThis);
@@ -1561,6 +1561,9 @@ _ = jsc.VirtualMachine.get().runErrorHandler(result, null);
                     }
                 }
             }
+            if ((!custom_label.isEmpty())) {
+                return globalThis.throw("{f}\n\n{f}", .{ custom_label, message_text.val });
+            }
             return globalThis.throw("{f}", .{ message_text.val });
     }
 
@@ -1609,7 +1612,7 @@ pub fn applyCustomMatcher(globalThis: *JSGlobalObject, callFrame: *CallFrame) bu
                 _ = &arg;
                 _ = matcher_args.appendAssumeCapacity(arg);
             }
-            _ = try executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, flags, false);
+            _ = try executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, flags, false, expect.custom_label);
             return thisValue;
     }
 
@@ -2279,7 +2282,7 @@ pub fn executeImpl(self: *ExpectCustomAsymmetricMatcher, thisValue: JSValue, glo
             while ((i < args_count)) : (i = (i + 1)) {
                 _ = matcher_args.appendAssumeCapacity(try captured_args.getIndex(globalThis, @truncate(i)));
             }
-            return Expect.executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, self.flags, true);
+            return Expect.executeCustomMatcher(globalThis, matcher_name, matcher_fn, matcher_args.items, self.flags, true, bun.String.empty);
     }
 
 pub fn execute(self: *ExpectCustomAsymmetricMatcher, thisValue: JSValue, globalThis: *JSGlobalObject, received: JSValue) callconv(.c) bool {
@@ -2863,6 +2866,9 @@ pub fn getType(value: JSValue) []const u8 {
                 return "number";
             }
             if (value.isString()) {
+                if ((value.isCell() and (value.jsType() == .StringObject))) {
+                    return "object";
+                }
                 return "string";
             }
             if (value.isBigInt()) {

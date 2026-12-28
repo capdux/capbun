@@ -515,6 +515,25 @@ pub const increx = compile.@"(key: RedisKey, value: RedisValue, ...args: RedisVa
 pub const object = compile.@"(...strings: string[])"("object", "OBJECT", .not_subscriber).call;
 pub const xautoclaim = compile.@"(...strings: string[])"("xautoclaim", "XAUTOCLAIM", .not_subscriber).call;
 pub const xgroup = compile.@"(...strings: string[])"("xgroup", "XGROUP", .not_subscriber).call;
+const ReplyOptionsKeyCheck = struct {
+    unknown_key: ?jsc.ZigString.Slice = null,
+
+pub fn callback(_: *jsc.JSGlobalObject, ctx_raw: ?*anyopaque, key: *jsc.ZigString, _: JSValue, _: bool, _: bool) callconv(.c) void {
+            const ctx: *ReplyOptionsKeyCheck = (blk_u_0: {
+            break :blk_u_0 @ptrCast(@alignCast(ctx_raw.?));
+
+});
+            if ((ctx.unknown_key != null)) {
+                return;
+            }
+            const key_slice = key.toSlice(bun.default_allocator);
+            if ((!std.mem.eql(u8, key_slice.slice(), "buffer"))) {
+                ctx.unknown_key = key_slice;
+            } else {
+                _ = key_slice.deinit();
+            }
+    }
+};
 
 pub fn requireNotSubscriber(client: *JSValkeyClient, function_name: []const u8) bun.JSError!void {
         if (client.isSubscriber()) {
@@ -537,6 +556,17 @@ pub fn jsSend(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfr
         const args_array = callframe.argument(1);
         if (((!args_array.isObject()) or (!args_array.isArray()))) {
             return globalObject.throw("Arguments must be an array", .{});
+        }
+        var return_as_buffer = false;
+        _ = &return_as_buffer;
+        if ((callframe.argumentsCount() > 2)) {
+            const opt_arg = callframe.argument(2);
+            if ((!opt_arg.isUndefinedOrNull())) {
+                if (try parseReplyOptions(globalObject, opt_arg, false)) |b| {
+                    _ = &b;
+                    return_as_buffer = b;
+                }
+            }
         }
         var iter = try args_array.arrayIterator(globalObject);
         _ = &iter;
@@ -562,7 +592,7 @@ pub fn jsSend(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfr
         _ = &_cmd_str_deinit_guard;
         var ___cmd_str_deinit_guard_moved = false; _ = &___cmd_str_deinit_guard_moved;
         defer if (!___cmd_str_deinit_guard_moved) { ___cmd_str_deinit_guard_moved = true; const __T = @TypeOf(_cmd_str_deinit_guard); if (@typeInfo(__T) == .optional) { if (_cmd_str_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _cmd_str_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _cmd_str_deinit_guard; _drop_val.__cp_deinit(); } };
-        var cmd: Command = Command{ .command = cmd_str.slice(), .args = .{ .args = args.items }, .meta = .{} };
+        var cmd: Command = Command{ .command = cmd_str.slice(), .args = .{ .args = args.items }, .meta = .{ .return_as_buffer = return_as_buffer } };
         _ = &cmd;
         cmd.meta = cmd.meta.check((&cmd));
         const promise = (blk_catch_0: { break :blk_catch_0 ((valkeySend(client, globalObject, callframe.this(), (&cmd))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send command", e); }); });
@@ -580,7 +610,18 @@ pub fn get(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe
         _ = &_key_deinit_guard;
         var ___key_deinit_guard_moved = false; _ = &___key_deinit_guard_moved;
         defer if (!___key_deinit_guard_moved) { ___key_deinit_guard_moved = true; const __T = @TypeOf(_key_deinit_guard); if (@typeInfo(__T) == .optional) { if (_key_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _key_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _key_deinit_guard; _drop_val.__cp_deinit(); } };
-        const promise = (blk_catch_1: { break :blk_catch_1 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "GET", .args = .{ .args = (&.{ key }) } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send GET command", e); }); });
+        var return_as_buffer = false;
+        _ = &return_as_buffer;
+        if ((callframe.argumentsCount() > 1)) {
+            const opt_arg = callframe.argument(1);
+            if ((!opt_arg.isUndefinedOrNull())) {
+                if (try parseReplyOptions(globalObject, opt_arg, false)) |b| {
+                    _ = &b;
+                    return_as_buffer = b;
+                }
+            }
+        }
+        const promise = (blk_catch_1: { break :blk_catch_1 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "GET", .args = .{ .args = (&.{ key }) }, .meta = .{ .return_as_buffer = return_as_buffer } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send GET command", e); }); });
         return promise.toJS();
 }
 
@@ -624,11 +665,29 @@ pub fn set(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe
             return globalObject.throwInvalidArgumentType("set", "value", "string or buffer or number");
         }
         _ = args.appendAssumeCapacity(value_opt.?);
+        var return_as_buffer = false;
+        _ = &return_as_buffer;
+        var saw_nullish = false;
+        _ = &saw_nullish;
         if ((args_view.len > 2)) {
             for (cp_iter_slice(args_view[2..])) |arg| {
                 _ = &arg;
                 if (arg.isUndefinedOrNull()) {
+                    saw_nullish = true;
+                    continue;
+                }
+                if (try parseReplyOptions(globalObject, arg, true)) |b| {
+                    _ = &b;
+                    return_as_buffer = b;
                     break;
+                }
+                if (saw_nullish) {
+                    const arg_str = try arg.toBunString(globalObject);
+                    var _arg_str_guard = DerefGuard(@TypeOf(arg_str)){ .val = arg_str };
+                    _ = &_arg_str_guard;
+                    var ___arg_str_guard_moved = false; _ = &___arg_str_guard_moved;
+                    defer if (!___arg_str_guard_moved) { ___arg_str_guard_moved = true; const __T = @TypeOf(_arg_str_guard); if (@typeInfo(__T) == .optional) { if (_arg_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _arg_str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _arg_str_guard; _drop_val.__cp_deinit(); } };
+                    return globalObject.throw("set() cannot send {f} after a null or undefined", .{ arg_str });
                 }
                 const arg_opt = try fromJS(globalObject, arg);
                 if ((arg_opt == null)) {
@@ -637,7 +696,7 @@ pub fn set(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe
                 _ = args.appendAssumeCapacity(arg_opt.?);
             }
         }
-        const promise = (blk_catch_3: { break :blk_catch_3 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "SET", .args = .{ .args = args.items } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send SET command", e); }); });
+        const promise = (blk_catch_3: { break :blk_catch_3 ((valkeySend(client, globalObject, callframe.this(), (&Command{ .command = "SET", .args = .{ .args = args.items }, .meta = .{ .return_as_buffer = return_as_buffer } }))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send SET command", e); }); });
         return promise.toJS();
 }
 
@@ -1434,6 +1493,61 @@ pub fn duplicate(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, _: 
             return try new_client.doConnect(globalObject, new_client_js);
         }
         return jsc.JSPromise.resolvedPromiseValue(globalObject, new_client_js);
+}
+
+pub fn isPlainReplyOptionsCandidate(globalObject: *jsc.JSGlobalObject, value: JSValue) bool {
+        if ((((!value.isObject()) or value.isArray()) or value.isStringObjectLike())) {
+            return false;
+        }
+        if ((value.asArrayBuffer(globalObject) != null)) {
+            return false;
+        }
+        if ((value.as(jsc.WebCore.Blob) != null)) {
+            return false;
+        }
+        return true;
+}
+
+pub fn parseReplyOptions(globalObject: *jsc.JSGlobalObject, value: JSValue, require_buffer_key: bool) bun.JSError!?bool {
+        if ((!isPlainReplyOptionsCandidate(globalObject, value))) {
+            return null;
+        }
+        const buf_prop = try value.get(globalObject, "buffer");
+        if ((require_buffer_key and (buf_prop == null))) {
+            return null;
+        }
+        if (require_buffer_key) {
+            var check = ReplyOptionsKeyCheck{  };
+            _ = &check;
+            _ = try value.forEachProperty(globalObject, (blk_u_18: {
+            break :blk_u_18 (&check);
+
+}), ReplyOptionsKeyCheck.callback);
+            if (check.unknown_key) |unknown| {
+                _ = &unknown;
+                var _unknown_guard = DeinitGuard(@TypeOf(unknown)){ .val = unknown };
+                _ = &_unknown_guard;
+                var ___unknown_guard_moved = false; _ = &___unknown_guard_moved;
+                defer if (!___unknown_guard_moved) { ___unknown_guard_moved = true; const __T = @TypeOf(_unknown_guard); if (@typeInfo(__T) == .optional) { if (_unknown_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _unknown_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _unknown_guard; _drop_val.__cp_deinit(); } };
+                return globalObject.throw("Unknown option \"{s}\": only \"buffer\" is supported here", .{ unknown.slice() });
+            }
+        }
+        if (buf_prop) |buf_val| {
+            _ = &buf_val;
+            if (buf_val.isUndefined()) {
+                return false;
+            }
+            if (buf_val.getBoolean()) |b| {
+                _ = &b;
+                return b;
+            }
+            if (buf_val.isNull()) {
+                return globalObject.ERR(.INVALID_ARG_TYPE, "\"options.buffer\" property must be of type boolean", .{}).throw();
+            }
+            const got_type = bun.String.init(buf_val.jsTypeString(globalObject).getZigString(globalObject));
+            return globalObject.ERR(.INVALID_ARG_TYPE, "\"options.buffer\" property must be of type boolean, got {f}", .{ got_type }).throw();
+        }
+        return false;
 }
 
 pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue) !?JSArgument {
