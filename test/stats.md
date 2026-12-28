@@ -1,13 +1,13 @@
-# CapBun v1.5.0 测试统计（2026-12-29 05:47 AEDT）
+# CapBun v1.5.0 测试统计（2026-12-29 06:00 AEDT）
 
 总计套件：**4833**（来源：`test/stats.db` `version='1.5.0'`）
 
 | 状态 | 数量 | 占比 |
 |---|---|---|
-| `PASS` | 2318 | 48.0% |
+| `PASS` | 2319 | 48.0% |
 | `FROZEN_WEBKIT` | 1626 | 33.6% |
 | `FROZEN_UNIMPLEMENTED` | 467 | 9.7% |
-| `FAIL` | 278 | 5.8% |
+| `FAIL` | 277 | 5.7% |
 | `TIMEOUT` | 98 | 2.0% |
 | `FROZEN_DEP` | 37 | 0.8% |
 | `FROZEN_ENV` | 7 | 0.1% |
@@ -35,7 +35,7 @@
 | `test/aot/runner-suites/` | 0 | 0 | 0 | 0 | 35 | 35 |
 | `test/internal/builtins-table/` | 1 | 0 | 0 | 0 | 32 | 33 |
 | `test/cli/lint/` | 14 | 0 | 0 | 0 | 18 | 32 |
-| `test/bake/` | 11 | 4 | 11 | 0 | 1 | 27 |
+| `test/bake/` | 12 | 3 | 11 | 0 | 1 | 27 |
 | `test/cli/test/` | 17 | 2 | 3 | 0 | 3 | 25 |
 | `test/js/first_party/` | 13 | 10 | 1 | 0 | 0 | 24 |
 | `test/cli/` | 7 | 1 | 0 | 0 | 15 | 23 |

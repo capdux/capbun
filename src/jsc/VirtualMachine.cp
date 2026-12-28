@@ -3480,6 +3480,7 @@ pub fn printErrorlikeObject(
         if (members_past_cap) {
             * = _.printErrorFromMaybePrivateData(
                 value,
+                exception,
                 exception_list,
                 formatter,
                 Writer,
@@ -3527,6 +3528,7 @@ pub fn printErrorlikeObject(
 
     was_internal = _.printErrorFromMaybePrivateData(
         value,
+        exception,
         exception_list,
         formatter,
         Writer,
@@ -3539,6 +3541,7 @@ pub fn printErrorlikeObject(
 fn printErrorFromMaybePrivateData(
     *_: *VirtualMachine,
     value: JSValue,
+    exception: (*Exception)?,
     exception_list: (*ExceptionList)?,
     formatter: *ConsoleObject.Formatter,
     comptime Writer: type,
@@ -3595,6 +3598,7 @@ fn printErrorFromMaybePrivateData(
         writer,
         allow_ansi_color,
         allow_side_effects,
+        exception,
     ) catch e => {
         if (e == error.JSError) {
             _.global.clearException();
@@ -4105,6 +4109,7 @@ pub fn printExternallyRemappedZigException(
         writer,
         allow_ansi_color,
         allow_side_effects,
+        null,
     )?;
 }
 
@@ -4131,6 +4136,7 @@ fn printErrorInstance(
     writer: Writer,
     comptime allow_ansi_color: bool,
     comptime allow_side_effects: bool,
+    jsc_exception: (*Exception)?,
 )! {
     let exception_holder: ZigException.Holder = if (mode == .js) ZigException.Holder.init() else undefined;
     let exception = if (mode == .js) exception_holder.zigException() else error_instance;
@@ -4168,9 +4174,10 @@ fn printErrorInstance(
     }
 
     if (mode == .js) {
+        const zig_exc_val = if (je := jsc_exception) JSValue.fromCell(je) else error_instance;
         client.remapZigException(
             exception,
-            error_instance,
+            zig_exc_val,
             exception_list,
             &exception_holder.need_to_clear_parser_arena_on_deinit,
             &source_code_slice,
@@ -4571,7 +4578,7 @@ fn printErrorInstance(
             if (formatter.depth > formatter.max_depth) {
                 writer.writeAll(comptime Output.prettyFmt("<r><cyan>[Error ...]<r>", allow_ansi_color))?;
             } else {
-                client.printErrorInstance(.js, e, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects)?;
+                client.printErrorInstance(.js, e, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects, null)?;
             }
         }
         * = formatter.map.remove(e);

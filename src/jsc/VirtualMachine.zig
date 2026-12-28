@@ -3444,7 +3444,7 @@ pub fn printErrorlikeObject(self: *VirtualMachine, value: JSValue, exception: ?*
             _ = &errors;
             const members_past_cap = ((formatter.depth +| 1) > formatter.max_depth);
             if (members_past_cap) {
-                _ = self.printErrorFromMaybePrivateData(value, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects);
+                _ = self.printErrorFromMaybePrivateData(value, exception, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects);
             }
             const prev_depth = formatter.depth;
             formatter.depth = (formatter.depth +| 1);
@@ -3484,10 +3484,10 @@ pub fn printErrorlikeObject(self: *VirtualMachine, value: JSValue, exception: ?*
         _ = &_trace_guard;
         var ___trace_guard_moved = false; _ = &___trace_guard_moved;
         defer if (!___trace_guard_moved) { ___trace_guard_moved = true; const __T = @TypeOf(_trace_guard); if (@typeInfo(__T) == .optional) { if (_trace_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _trace_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _trace_guard; _drop_val.__cp_deinit(); } };
-        was_internal = self.printErrorFromMaybePrivateData(value, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects);
+        was_internal = self.printErrorFromMaybePrivateData(value, exception, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects);
 }
 
-pub fn printErrorFromMaybePrivateData(self: *VirtualMachine, value: JSValue, exception_list: ?*ExceptionList, formatter: *ConsoleObject.Formatter, comptime Writer: type, writer: *std.Io.Writer, comptime allow_ansi_color: bool, comptime allow_side_effects: bool) bool {
+pub fn printErrorFromMaybePrivateData(self: *VirtualMachine, value: JSValue, exception: ?*Exception, exception_list: ?*ExceptionList, formatter: *ConsoleObject.Formatter, comptime Writer: type, writer: *std.Io.Writer, comptime allow_ansi_color: bool, comptime allow_side_effects: bool) bool {
         if ((value.jsType() == .DOMWrapper)) {
             if (value.@"as"(bun.api.BuildMessage)) |build_error| {
                 _ = &build_error;
@@ -3531,7 +3531,7 @@ pub fn printErrorFromMaybePrivateData(self: *VirtualMachine, value: JSValue, exc
                 }
             }
         }
-        if (self.printErrorInstance(.js, value, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects)) |_| {} else |e| { _ = &e; if ((e == error.JSError)) {
+        if (self.printErrorInstance(.js, value, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects, exception)) |_| {} else |e| { _ = &e; if ((e == error.JSError)) {
             _ = self.global.clearException();
         } else {
             if (comptime Environment.isDebug) {
@@ -3949,7 +3949,7 @@ pub fn printExternallyRemappedZigException(client: *VirtualMachine, zig_exceptio
         _ = &_fmt_guard;
         var ___fmt_guard_moved = false; _ = &___fmt_guard_moved;
         defer if (!___fmt_guard_moved) { ___fmt_guard_moved = true; const __T = @TypeOf(_fmt_guard); if (@typeInfo(__T) == .optional) { if (_fmt_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fmt_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fmt_guard; _drop_val.__cp_deinit(); } };
-        _ = try client.printErrorInstance(.zig_exception, zig_exception, null, ((formatter) orelse ((&default_formatter))), Writer, writer, allow_ansi_color, allow_side_effects);
+        _ = try client.printErrorInstance(.zig_exception, zig_exception, null, ((formatter) orelse ((&default_formatter))), Writer, writer, allow_ansi_color, allow_side_effects, null);
 }
 
 pub fn clampUTF8(text: []const u8, max_len: usize) []const u8 {
@@ -3966,7 +3966,7 @@ pub fn clampUTF8(text: []const u8, max_len: usize) []const u8 {
 pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode, error_instance: switch (mode) {
         .js => JSValue,
         .zig_exception => *ZigException,
-    }, exception_list: ?*ExceptionList, formatter: *ConsoleObject.Formatter, comptime Writer: type, writer: Writer, comptime allow_ansi_color: bool, comptime allow_side_effects: bool) !void {
+    }, exception_list: ?*ExceptionList, formatter: *ConsoleObject.Formatter, comptime Writer: type, writer: Writer, comptime allow_ansi_color: bool, comptime allow_side_effects: bool, jsc_exception: ?*Exception) !void {
         var exception_holder: ZigException.Holder = (if ((mode == .js)) ZigException.Holder.init() else undefined);
         _ = &exception_holder;
         var exception = (if ((mode == .js)) exception_holder.zigException() else error_instance);
@@ -4007,7 +4007,8 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
         }
         }
         if ((mode == .js)) {
-            _ = client.remapZigException(exception, error_instance, exception_list, (&exception_holder.need_to_clear_parser_arena_on_deinit), (&source_code_slice), (formatter.error_display_level != .warn));
+            const zig_exc_val = (if (jsc_exception) |je| JSValue.fromCell(je) else error_instance);
+            _ = client.remapZigException(exception, zig_exc_val, exception_list, (&exception_holder.need_to_clear_parser_arena_on_deinit), (&source_code_slice), (formatter.error_display_level != .warn));
         }
         const prev_had_errors = client.had_errors;
         client.had_errors = true;
@@ -4333,7 +4334,7 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
                 if ((formatter.depth > formatter.max_depth)) {
                     _ = try writer.writeAll((comptime Output.prettyFmt("<r><cyan>[Error ...]<r>", allow_ansi_color)));
                 } else {
-                    _ = try client.printErrorInstance(.js, e, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects);
+                    _ = try client.printErrorInstance(.js, e, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects, null);
                 }
             }
             _ = formatter.map.remove(e);
