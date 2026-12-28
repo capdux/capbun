@@ -333,7 +333,7 @@ return globalThis.throw("Expected array length 3 or 4", &.{});
         input = try args[0].toSlice(globalThis, bun.default_allocator);
         var parser_input: css.ParserInput = css.ParserInput.new(allocator, input.slice());
         _ = &parser_input;
-        var parser: css.Parser = css.Parser.new((&parser_input), null, .{}, null);
+        var parser: css.Parser = css.Parser.new((&parser_input), null, .{ .clip_colors = true }, null);
         _ = &parser;
         break :brk css.CssColor.parse((&parser));
 };
@@ -366,6 +366,9 @@ inline else => |*val| val.into(.SRGB),
 .rgba => |*rgba_val| rgba_val.into(.SRGB),
 .lab => |lab_ptr| (switch (lab_ptr.*) {
 inline else => |entry| entry.into(.SRGB),
+}),
+.predefined => |pre_ptr| (switch (pre_ptr.*) {
+inline else => |*entry| entry.into(.SRGB),
 }),
 else => break :formatted,
 });
@@ -463,6 +466,9 @@ inline else => |*val| val.into(.HSL),
 .lab => |lab_ptr| (switch (lab_ptr.*) {
 inline else => |entry| entry.into(.HSL),
 }),
+.predefined => |pre_ptr| (switch (pre_ptr.*) {
+inline else => |*entry| entry.into(.HSL),
+}),
 else => break :formatted,
 });
 
@@ -481,6 +487,9 @@ inline else => |*val| val.into(.LAB),
 inline else => |entry| entry.into(.LAB),
 }),
 .rgba => |*rgba_val| rgba_val.into(.LAB),
+.predefined => |pre_ptr| (switch (pre_ptr.*) {
+inline else => |*entry| entry.into(.LAB),
+}),
 else => break :formatted,
 });
 

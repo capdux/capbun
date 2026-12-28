@@ -1465,7 +1465,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
             {
                 var has_any_private = false;
                 _ = &has_any_private;
-                var has_any_decorated = false;
+                var has_any_decorated = (class_decorators.len > 0);
                 _ = &has_any_decorated;
                 for (cp_iter_slice(cls.properties)) |cprop| {
                     _ = &cprop;
@@ -1478,6 +1478,9 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                             lower_all_private = true;
                             break;
                         }
+                    }
+                    if ((cprop.kind == .auto_accessor)) {
+                        has_any_decorated = true;
                     }
                     if (((cprop.key != null) and (cprop.key.?.data == .e_private_identifier))) {
                         has_any_private = true;

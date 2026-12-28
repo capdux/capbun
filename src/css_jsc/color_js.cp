@@ -255,7 +255,7 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
         input = args[0].toSlice(globalThis, bun.default_allocator)?;
 
         let parser_input: css.ParserInput = css.ParserInput.new(allocator, input.slice());
-        let parser: css.Parser = css.Parser.new(&parser_input, null, {}, null);
+        let parser: css.Parser = css.Parser.new(&parser_input, null, { clip_colors: true }, null);
         break :brk css.CssColor.parse(&parser);
     };
 
@@ -296,6 +296,9 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
                                     .rgba => |*rgba_val| rgba_val.into(.SRGB),
                                     .lab => |lab_ptr| switch (lab_ptr.*) {
                                         inline else => |entry| entry.into(.SRGB),
+                                    },
+                                    .predefined => |pre_ptr| switch (pre_ptr.*) {
+                                        inline else => |*entry| entry.into(.SRGB),
                                     },
                                     else => break :formatted,
                                 }
@@ -389,6 +392,9 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
                                     .lab => |lab_ptr| switch (lab_ptr.*) {
                                         inline else => |entry| entry.into(.HSL),
                                     },
+                                    .predefined => |pre_ptr| switch (pre_ptr.*) {
+                                        inline else => |*entry| entry.into(.HSL),
+                                    },
                                     else => break :formatted,
                                 }
                             };
@@ -407,6 +413,9 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
                                         inline else => |entry| entry.into(.LAB),
                                     },
                                     .rgba => |*rgba_val| rgba_val.into(.LAB),
+                                    .predefined => |pre_ptr| switch (pre_ptr.*) {
+                                        inline else => |*entry| entry.into(.LAB),
+                                    },
                                     else => break :formatted,
                                 }
                             };

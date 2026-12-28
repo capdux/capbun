@@ -3651,3 +3651,4 @@
 - [W516] Cleared all remaining `SyntaxError: super is not valid in this context.` errors in the `es-decorators.test.ts` matrix fixture (`line 7287 -> 8028`, total +1,996 lines since line 6032). Next error is `Cannot reference undeclared private names: "#name"` at line 8028.
 - [W517] W517 cleared `"#name"` at line 8028 of `es-decorators.test.ts`, lifted `valkey/reliability/error-handling.test.ts` to 203/72 (+52 since W508), and lifted `expect.test.js` to 470/7 (98.5%).
 - [W518] Cleared `"#x"` and `"#a"` in `es-decorators.test.ts` matrix fixture line 8028. Only `"#m"` remains before executing the full matrix.
+- [W519] `color.test.ts` jumped 1077/77 -> 1108/46 (+31 PASS, exact prediction) with a 10-line change in `color_js.cp`. `es-decorators.test.ts` cleared `"#m"` at line 8028 (only `"#p"` at line 8034 remains).

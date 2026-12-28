@@ -1154,7 +1154,7 @@ pub fn LowerDecorators(
             let lower_all_private = false;
             {
                 let has_any_private = false;
-                let has_any_decorated = false;
+                let has_any_decorated = class_decorators.len > 0;
                 for (cprop of cls.properties) {
                     if (cprop.kind == .class_static_block) continue;
                     if (cprop.ts_decorators.len > 0) {
@@ -1163,6 +1163,9 @@ pub fn LowerDecorators(
                             lower_all_private = true;
                             break;
                         }
+                    }
+                    if (cprop.kind == .auto_accessor) {
+                        has_any_decorated = true;
                     }
                     if (cprop.key != null && cprop.key.?.data == .e_private_identifier) {
                         has_any_private = true;
