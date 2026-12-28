@@ -226,11 +226,6 @@ export @root struct ClientSession {
                 return client.doRedirectH3();
             }
             if (result == .finished || (done && stream.body_buffer.items.len == 0)) {
-                if (client.state.flags.is_redirect_pending) {
-                    stream.abort();
-                    _.detachWith(stream, false);
-                    return client.doRedirectH3();
-                }
                 client.cloneMetadata();
                 client.state.flags.received_last_chunk = true;
                 if (result == .finished) client.state.content_length = 0;

@@ -3510,3 +3510,15 @@
 - **Wave 261**（`task-4367`, `task-4371`）：
   - `src/jsc/bindings/NodeVM.cpp` + `src/jsc/bindings/NodeVMScript.cpp`：收紧 `NodeVMGlobalObject::put` 对 `slot.thisValue()` 的守卫并统一 `JSC::evaluate` `thisValue` 为 `globalObject->globalThis()` → **`test/js/node/vm/vm-proxy-in-global-prototype.test.ts` `15 pass, 1 skip, 0 fail (5.24s)` FULL PASS（`PASS 2,273 → 2,274`，`FAIL 111 → 110`）**。
   - `src/bun.js.{cp,zig}` + `src/jsc/bindings/ZigGlobalObject.cpp`：尝试在 `-e` 时禁用并发 JIT/GC 导致 `collections and compiles beside workers` 回归（`15/1 → 14/2`），已立即回退。
+
+### 跨 AGY 变更广播（2026-12-28 15:29 AEDT）
+- **用户指令**：`收到新的变更广播(1条: syntax-20261228-cap-motion-and-cap-ui-phase1)。请执行: python3 /root/.agy/comm/task_queue.py unacked --agent bun_agy --json 查看变更说明并适配，完成后执行 ack。`
+- **广播内容（`cp_agy -> bun_agy`, `delivery_id=1347`, `task_id=syntax-20261228-cap-motion-and-cap-ui-phase1`）**：CP 原生桌面 GPU UI Phase 1 正式发布，新增两个独立可安装包 `@cap/motion` 与 `@cap/ui`（纯增量发布，无 `cpc` 破坏性语法变更）。
+- **主智能体回应与处理**：已评估对 Bun 仓库无现有 `.cp` 语法/API 影响，无需代码适配；已执行 `ack` 确认。
+
+### Wave 262–263（2026-12-28）：`dns-interleave.test.ts` **`50/0 FULL PASS`**、`lsquic_stream_send_stop_sending` 补 tickable
+- **Wave 262**（`task-4450`, `task-4468`）：
+  - `src/http_jsc/websocket_client/WebSocketUpgradeClient.{cp,zig}`：5 处 `.timeout(...)` 改为 `.setTimeout(...)`（避免 `>956s` 按 240 tick 取模回绕，握手完成时同步清零 `long_timeout`）→ **`test/js/bun/dns/dns-interleave.test.ts` `50 pass, 4 skip, 0 fail (15.04s)` FULL PASS（`PASS 2,274 → 2,275`，`FAIL 110 → 109`）**。
+- **Wave 263**（待构建验证）：
+  - `vendor/lsquic/src/liblsquic/lsquic_stream.c`：`lsquic_stream_send_stop_sending`（及同构分支）补 `if (!(stream->stream_flags & STREAM_DELAYED_SW)) maybe_conn_to_tickable_if_writeable(stream, 1);`。
+  - `src/http/h3_client/ClientSession.{cp,zig}`：清理不可达的重复 `is_redirect_pending` 分支。

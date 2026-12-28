@@ -823,7 +823,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                     }
                     bun.analytics.Features.WebSocket += 1;
 
-                    client.tcp.timeout(getHandshakeTimeout());
+                    client.tcp.setTimeout(getHandshakeTimeout());
                     client.state = .reading;
                     client.ref();
                     return client;
@@ -869,7 +869,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                     }
                 }
 
-                out.tcp.timeout(getHandshakeTimeout());
+                out.tcp.setTimeout(getHandshakeTimeout());
                 out.state = .reading;
                 out.ref();
                 return out;
@@ -1049,7 +1049,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
         pub fn handleOpen(*_, socket: Socket) {
             log("onOpen", .{});
             _.tcp = socket;
-            socket.timeout(getHandshakeTimeout());
+            socket.setTimeout(getHandshakeTimeout());
 
             bun.assert(_.input_body_buf.len > 0);
             bun.assert(_.to_send.len == 0);
@@ -1715,7 +1715,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                     jsc.markBinding(@src());
                     if (!_.tcp.isClosed() && _.outgoing_websocket != null) {
                         * = _.tcp.resumeStream();
-                        _.tcp.timeout(0);
+                        _.tcp.setTimeout(0);
                         log("onDidConnect (tunnel mode)", .{});
 
                         const _guard_deref = DerefGuard<HTTPClient>{ ptr: _ };
@@ -1738,7 +1738,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             jsc.markBinding(@src());
             if (!_.tcp.isClosed() && _.outgoing_websocket != null) {
                 * = _.tcp.resumeStream();
-                _.tcp.timeout(0);
+                _.tcp.setTimeout(0);
                 log("onDidConnect", .{});
 
                 const _guard_deref1 = DerefGuard<HTTPClient>{ ptr: _ };

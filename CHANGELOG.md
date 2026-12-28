@@ -4609,3 +4609,8 @@
 - `src/js_parser/ast/P.{cp,zig}` + `src/js_parser/ast/visitExpr.{cp,zig}`: 修复 `classCanBeRemovedIfUnused` 对 computed key 的 `ToPropertyKey` 副作用误删，并支持顶层 `optional_chain == .start` 匹配 `define`（`void class` 与 `UndefinedDefineEndsOptionalChain` 双变体全过）。
 - `src/jsc/bindings/NodeVM.cpp` + `src/jsc/bindings/NodeVMScript.cpp`: 收紧 `NodeVMGlobalObject::put` `slot.thisValue()` 守卫并统一 `JSC::evaluate` `thisValue` 为 `globalObject->globalThis()`（**`vm-proxy-in-global-prototype.test.ts` `15/0 FULL PASS`**）。
 - `test/stats.db`: `PASS 2,274`、`FAIL 110`、`TIMEOUT 295`、`CRASH 4`。
+
+### Wave 262–263
+- `src/http_jsc/websocket_client/WebSocketUpgradeClient.{cp,zig}`: 5 处 `.timeout(...)` → `.setTimeout(...)`（**`dns-interleave.test.ts` `50/0 FULL PASS`**）。
+- `vendor/lsquic/src/liblsquic/lsquic_stream.c` + `src/http/h3_client/ClientSession.{cp,zig}`: `lsquic_stream_send_stop_sending` 补 `maybe_conn_to_tickable_if_writeable(stream, 1)`，清理重复重定向分支。
+- `test/stats.db`: `PASS 2,275`、`FAIL 109`、`TIMEOUT 295`、`CRASH 4`。

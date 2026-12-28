@@ -944,7 +944,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                         return null;
                     }
                     bun.analytics.Features.WebSocket = (bun.analytics.Features.WebSocket + 1);
-                    _ = client.tcp.timeout(getHandshakeTimeout());
+                    _ = client.tcp.setTimeout(getHandshakeTimeout());
                     client.state = .reading;
                     _ = client.ref();
                     return client;
@@ -983,7 +983,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                         out.hostname = (blk_catch_10: { break :blk_catch_10 ((bun.default_allocator.dupeZ(u8, sni_host)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 ""; }); });
                     }
                 }
-                _ = out.tcp.timeout(getHandshakeTimeout());
+                _ = out.tcp.setTimeout(getHandshakeTimeout());
                 out.state = .reading;
                 _ = out.ref();
                 return out;
@@ -1177,7 +1177,7 @@ pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: 
 pub fn handleOpen(self: *@This(), socket: Socket) void {
             _ = log("onOpen", .{});
             self.tcp = socket;
-            _ = socket.timeout(getHandshakeTimeout());
+            _ = socket.setTimeout(getHandshakeTimeout());
             _ = bun.assert((self.input_body_buf.len > 0));
             _ = bun.assert((self.to_send.len == 0));
             if (comptime ssl) {
@@ -1855,7 +1855,7 @@ pub fn completeHandshake(self: *@This(), overflow: []u8, deflate_result: TopDefl
                     _ = jsc.markBinding(@src());
                     if (((!self.tcp.isClosed()) and (self.outgoing_websocket != null))) {
                         _ = self.tcp.resumeStream();
-                        _ = self.tcp.timeout(0);
+                        _ = self.tcp.setTimeout(0);
                         _ = log("onDidConnect (tunnel mode)", .{});
                         var _guard_deref = DerefGuard(HTTPClient){ .ptr = self };
                         _ = &_guard_deref;
@@ -1885,7 +1885,7 @@ pub fn completeHandshake(self: *@This(), overflow: []u8, deflate_result: TopDefl
             _ = jsc.markBinding(@src());
             if (((!self.tcp.isClosed()) and (self.outgoing_websocket != null))) {
                 _ = self.tcp.resumeStream();
-                _ = self.tcp.timeout(0);
+                _ = self.tcp.setTimeout(0);
                 _ = log("onDidConnect", .{});
                 var _guard_deref1 = DerefGuard(HTTPClient){ .ptr = self };
                 _ = &_guard_deref1;

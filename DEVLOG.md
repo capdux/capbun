@@ -3401,3 +3401,7 @@
 ### Wave 260–261 技术要点
 - **`DONT_CONTEXTIFY` Proxy receiver**：`NodeVMGlobalObject::put` 需将非对象或原始 `NodeVMGlobalObject` 的 `slot.thisValue()` 统一规范化为 `thisObject->globalThis()`，且 `NodeVMScript.cpp` 的 `JSC::evaluate` 需传入 `globalObject->globalThis()`，确保 Proxy `[[Set]]` trap 收到 `JSGlobalProxy`。
 - **回退记录**：`bun -e` 传入 `evalMode = true` 并禁用 `useConcurrentJIT`/`useConcurrentGC` 会影响依赖 `-e` 的 worker 并发池用例，已即时回退。
+
+### Wave 262–263 技术要点
+- **WebSocket 握手长超时**：`WebSocketUpgradeClient.cp` 原调 `tcp.timeout()` 绕过了 `setTimeout()` 的 `>240s` `long_timeout` 晋升逻辑，导致 `BUN_CONFIG_WS_HANDSHAKE_TIMEOUT=1000` 按 240 tick 取模回绕；统一切换为 `setTimeout()` 后 `dns-interleave.test.ts` 50/0 全绿。
+- **`vendor/lsquic` 改动（gitignored）**：`lsquic_stream.c:4539`（`lsquic_stream_send_stop_sending` 及同构函数）补 `maybe_conn_to_tickable_if_writeable(stream, 1)` 以便空闲连接及时发出 `STOP_SENDING`。
