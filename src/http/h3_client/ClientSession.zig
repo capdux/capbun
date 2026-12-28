@@ -313,11 +313,13 @@ pub fn deliver(self: *ClientSession, stream: *Stream, done: bool) void {
             var result = (blk_catch_1: { break :blk_catch_1 ((ClientSession.applyHeaders(stream, client)) catch |e| { _ = &e; return self.fail(stream, e); }); });
             _ = &result;
             if (client.state.flags.is_redirect_pending) {
+                _ = stream.abort();
                 _ = self.detachWith(stream, true);
                 return client.doRedirectH3();
             }
             if (((result == .finished) or (done and (stream.body_buffer.items.len == 0)))) {
                 if (client.state.flags.is_redirect_pending) {
+                    _ = stream.abort();
                     _ = self.detachWith(stream, true);
                     return client.doRedirectH3();
                 }

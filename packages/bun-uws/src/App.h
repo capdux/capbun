@@ -23,6 +23,8 @@
 #include <charconv>
 #include <string_view>
 
+extern "C" int us_internal_poll_type(struct us_poll_t *p);
+
 namespace uWS {
     /* Safari 15.0 - 15.3 has a completely broken compression implementation (client_no_context_takeover not
      * properly implemented) - so we fully disable compression for this browser :-(
@@ -382,7 +384,31 @@ public:
     TemplatedApp &&close() {
         /* close_all() walks head_listen_sockets first, so listeners are closed
          * here without us holding raw pointers to them across loop ticks. */
-        us_socket_group_close_all(httpContext->getSocketGroup());
+        if (auto *group = httpContext->getSocketGroup()) {
+            while (group->head_listen_sockets) {
+                us_listen_socket_close(group->head_listen_sockets);
+            }
+            if (!group->iterator) {
+                group->iterator = group->head_sockets;
+                while (group->iterator) {
+                    struct us_socket_t *s = group->iterator;
+                    group->iterator = s->next;
+                    if (!(::us_internal_poll_type(&s->p) & POLL_TYPE_SEMI_SOCKET)) {
+                        auto *data = (HttpResponseData<SSL> *) ((AsyncSocket<SSL> *) s)->getAsyncSocketData();
+                        bool isOpenCloseDelimited =
+                            (data->fromAncientRequest || data->closeDelimited)
+                            && (data->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
+                            && !(data->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER)
+                            && !data->noBodyStatus;
+                        if (isOpenCloseDelimited) {
+                            us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET, nullptr);
+                        }
+                    }
+                }
+                group->iterator = nullptr;
+            }
+            us_socket_group_close_all(group);
+        }
         for (us_socket_group_t *g : webSocketGroups) {
             if (g->iterator) continue;
             g->iterator = g->head_sockets;

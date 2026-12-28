@@ -3415,3 +3415,11 @@
 - 编译 `task-3582`（`1.5.0-debug`, `rc=0`, 1m8s）：
   - `src/http/h3_client/ClientContext.{cp,zig}` + `src/http/http.{cp,zig}`: 放行 `cfg.crl != null` 进入 `createSSLContext(&err_code)`，失败时按 HTTP/1.1 映射 `.invalid_crl => InvalidCRL` / 其他 => `FailedToOpenSocket`。
   - `fetch-http3-client.test.ts` `reports options that can't be loaded as HTTP/1.1 does`: **`PASS 1/0`**（79.55ms）。
+
+### Wave 240+241（2026-12-28）：`quic-stream` H3 headers **`9/0`** + `bun-server` **`99/1`** + `stop(true)` RST
+- 编译 `task-3637`（`1.5.0-debug`, `rc=0`, 1m16s），验收 `task-3641`：
+  - `src/js/internal/quic/quic.ts`: `wantsHeaders` 纳入 `oninfo`/`ontrailers` 并移除 `case "initial"` 无条件 `assert(inner.onheaders)`；**`quic-stream.test.ts` `HTTP/3 header callbacks without onheaders` `9 pass, 0 fail`**（7.37s）。
+  - `src/runtime/webcore/Request.{cp,zig}` + `src/runtime/server/server.{cp,zig}`: 新增 `setCustomMethod` 并保留 `server.fetch(url, { method })` 自定义方法；**`bun-server.test.ts` `server.fetch should work with a URL object` PASS 1/0**（全量 **`99/1`**）。
+  - `packages/bun-uws/src/App.h`: `TemplatedApp::close()` 在 `us_socket_group_close_all` 前对 `isOpenCloseDelimited` 发 TCP RST；`serve-close-delimited-framing.test.ts` `by stop(true)` 2 条 `body "part"` 转 PASS（3 组全部 `body "part"` 已全绿）。
+  - `src/http/h3_client/ClientSession.{cp,zig}`: 3xx redirect 补调 `stream.abort()`（`a redirect stops the download` 仍收 `-1n`，待下轮跟进）。
+- `test/stats.db` 汇总：`PASS 2,270`、`FAIL 113`、`TIMEOUT 295`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。

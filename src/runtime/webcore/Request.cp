@@ -501,6 +501,11 @@ pub fn customMethod(): bun.String {
     return _.#custom_method;
 }
 
+pub fn setCustomMethod(*_, value: bun.String) {
+    _.#custom_method.deref();
+    _.#custom_method = value;
+}
+
 pub fn getMethod(
     *_,
     globalThis: *jsc.JSGlobalObject,

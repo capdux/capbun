@@ -1796,7 +1796,7 @@ class QuicStream {
     const inner = this.#inner;
     if (fn === undefined) {
       inner.onheaders = undefined;
-      inner.state.wantsHeaders = false;
+      inner.state.wantsHeaders = Boolean(inner.oninfo || inner.ontrailers);
     } else {
       validateFunction(fn, "onheaders");
       assertHeadersSupported(inner.session);
@@ -1816,10 +1816,12 @@ class QuicStream {
     const inner = this.#inner;
     if (fn === undefined) {
       inner.oninfo = undefined;
+      inner.state.wantsHeaders = Boolean(inner.onheaders || inner.ontrailers);
     } else {
       validateFunction(fn, "oninfo");
       assertHeadersSupported(inner.session);
       inner.oninfo = FunctionPrototypeBind(fn, this);
+      inner.state.wantsHeaders = true;
     }
   }
 
@@ -1834,10 +1836,12 @@ class QuicStream {
     const inner = this.#inner;
     if (fn === undefined) {
       inner.ontrailers = undefined;
+      inner.state.wantsHeaders = Boolean(inner.onheaders || inner.oninfo);
     } else {
       validateFunction(fn, "ontrailers");
       assertHeadersSupported(inner.session);
       inner.ontrailers = FunctionPrototypeBind(fn, this);
+      inner.state.wantsHeaders = true;
     }
   }
 
@@ -2517,7 +2521,6 @@ class QuicStream {
 
     switch (kindName) {
       case "initial":
-        assert(inner.onheaders, "Unexpected stream headers event");
         inner.headers ??= block;
         if (onStreamHeadersChannel.hasSubscribers) {
           onStreamHeadersChannel.publish({
@@ -2527,7 +2530,9 @@ class QuicStream {
             headers: block,
           });
         }
-        safeCallbackInvoke(inner.onheaders, this, block);
+        if (inner.onheaders) {
+          safeCallbackInvoke(inner.onheaders, this, block);
+        }
         break;
       case "trailing":
         if (onStreamTrailersChannel.hasSubscribers) {

@@ -4547,3 +4547,10 @@
 
 ### Wave 239
 - `src/http/h3_client/ClientContext.{cp,zig}`, `src/http/http.{cp,zig}`: 放行 `cfg.crl` 触发校验并按 HTTP/1.1 映射 `InvalidCRL` / `FailedToOpenSocket`（`fetch-http3-client.test.ts` `reports options that can't be loaded` PASS）。
+
+### Wave 240+241
+- `src/js/internal/quic/quic.ts`: `wantsHeaders` 纳入 `oninfo`/`ontrailers` 并移除 `case "initial"` 无条件 `assert(inner.onheaders)`（`quic-stream.test.ts` `HTTP/3 header callbacks without onheaders` **`9/0 PASS`**）。
+- `src/runtime/webcore/Request.{cp,zig}`, `src/runtime/server/server.{cp,zig}`: 新增 `setCustomMethod` 并保留 `server.fetch()` 自定义 HTTP 方法（`bun-server.test.ts` → **`99/1`**）。
+- `packages/bun-uws/src/App.h`: `TemplatedApp::close()` 对 `isOpenCloseDelimited` 发 TCP RST（`by stop(true)` 2 条 `body "part"` 转 PASS）。
+- `src/http/h3_client/ClientSession.{cp,zig}`: 3xx redirect 分支补调 `stream.abort()`。
+- `test/stats.db`: `bun-server.test.ts` → `FAIL 99/1`。

@@ -1820,6 +1820,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 const _guard_owned_url_buf = FreeGuard<@TypeOf(owned_url_buf)>{ alloc: _.allocator, slice: owned_url_buf };
                 url = URL.parse(owned_url_buf);
 
+                let custom_method: bun.String = bun.String.empty;
+                defer {
+                    if (!custom_method.isEmpty()) {
+                        custom_method.deref();
+                    }
+                }
+
                 if (arguments.len >= 2 && arguments[1].isObject()) {
                     let opts = arguments[1];
                     if (method_ := opts.fastGet(ctx, .method)?) {
@@ -1830,7 +1837,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                             const err = ctx.toTypeError(.INVALID_ARG_VALUE, "'{s}' HTTP method is unsupported.", .{method_bytes});
                             return JSPromise.rejectedPromise(ctx, err).toJS();
                         }
-                        method = HTTP.Method.which(method_bytes) ?? method;
+                        if (m := HTTP.Method.which(method_bytes)) {
+                            method = m;
+                        } else if (method_bytes.len > 0) {
+                            custom_method = bun.String.cloneUTF8(method_bytes);
+                        }
                     }
 
                     if (headers_ := opts.fastGet(ctx, .headers)?) {
@@ -1858,6 +1869,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     bun.handleOom(_.vm.initRequestBodyValue(body)),
                     method,
                 );
+                if (!custom_method.isEmpty()) {
+                    existing_request.setCustomMethod(custom_method);
+                    custom_method = bun.String.empty;
+                }
             } else if (request_ := first_arg.as(Request)) {
                 request_.cloneInto(
                     &existing_request,

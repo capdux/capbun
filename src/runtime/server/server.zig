@@ -2660,6 +2660,15 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
                 var ___guard_owned_url_buf_moved = false; _ = &___guard_owned_url_buf_moved;
                 defer if (!___guard_owned_url_buf_moved) { ___guard_owned_url_buf_moved = true; const __T = @TypeOf(_guard_owned_url_buf); if (@typeInfo(__T) == .optional) { if (_guard_owned_url_buf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_owned_url_buf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_owned_url_buf; _drop_val.__cp_deinit(); } };
                 url = URL.parse(owned_url_buf);
+                var custom_method: bun.String = bun.String.empty;
+                _ = &custom_method;
+                defer {
+                {
+                    if ((!custom_method.isEmpty())) {
+                        _ = custom_method.deref();
+                    }
+                }
+                }
                 if (((arguments.len >= 2) and arguments[1].isObject())) {
                     var opts = arguments[1];
                     _ = &opts;
@@ -2679,7 +2688,14 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
                             const err = ctx.toTypeError(.INVALID_ARG_VALUE, "'{s}' HTTP method is unsupported.", .{ method_bytes });
                             return JSPromise.rejectedPromise(ctx, err).toJS();
                         }
-                        method = ((HTTP.Method.which(method_bytes)) orelse (method));
+                        if (HTTP.Method.which(method_bytes)) |m| {
+                            _ = &m;
+                            method = m;
+                        } else {
+                            if ((method_bytes.len > 0)) {
+                                custom_method = bun.String.cloneUTF8(method_bytes);
+                            }
+                        }
                     }
                     if (try opts.fastGet(ctx, .headers)) |headers_| {
                         _ = &headers_;
@@ -2703,6 +2719,10 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
                     }
                 }
                 existing_request = Request.init2(bun.String.cloneUTF8(url.href), headers, bun.handleOom(self.vm.initRequestBodyValue(body)), method);
+                if ((!custom_method.isEmpty())) {
+                    _ = existing_request.setCustomMethod(custom_method);
+                    custom_method = bun.String.empty;
+                }
             } else {
                 if (first_arg.as(Request)) |request_| {
                     _ = &request_;
