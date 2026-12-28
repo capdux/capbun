@@ -3493,3 +3493,4 @@
 - **Wave 343**: `InternalState.cp` 在 `encoding == .deflate && !was_cut_short` 时传入 `read_done = false` 允许未设 `BFINAL` 的 raw deflate 块完成输出；`PostgresSQLConnection.cp` 提升 `tcp_sock = result catch ...` 对齐 `_.zig`。
 - **Wave 344**: `src/runtime/webcore/fetch.cp` `normalizeDataURLMimeType` 将 `seen_names` 改为 `StringHashMapUnmanaged(void)`，消除 100,000 参数下 `~5B` 次线性比较超时。
 - **Wave 345**: `src/http/http.cp` 在 `handleResponseBodyChunkedEncodingFrom{MultiplePackets,SinglePacket}` 检查 `phr_decode_chunked` 返回值 `pret > 0`（排除重复 `0\r\n\r\n`）并置 `allow_keepalive = false`；`resumeReceive` 无进展且 `!_.state.isDone()` 时 `break` 恢复 socket 读取。
+- **Wave 346**: `resolver.cp` 新增 `refreshDirEntries` 在不丢弃 `DirInfo`（保留已解析 `package.json`）前提下就地刷新目录项；`VirtualMachine.cp` `_resolve` 对裸包 specifier 调用 `bustDirCacheOfNewFileOfPackage` 并仍失效 `source_to_use` 以重读 `tsconfig.json`/`package.json`。

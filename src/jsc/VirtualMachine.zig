@@ -2449,8 +2449,11 @@ if ((!retry_on_not_found)) {
             }
             retry_on_not_found = false;
             const specifier_cache_resolver_buf = (&specifier_cache_resolver_bufs.get().buf);
+            const is_abs = std.fs.path.isAbsolute(normalized_specifier);
+            const is_rel = (bun.strings.startsWith(normalized_specifier, "./") or bun.strings.startsWith(normalized_specifier, "../"));
+            const is_bare = ((!is_abs) and (!is_rel));
             const buster_name = name: {
-            if (std.fs.path.isAbsolute(normalized_specifier)) {
+            if (is_abs) {
                 if (std.fs.path.dirname(normalized_specifier)) |dir| {
                     _ = &dir;
                     if ((dir.len > specifier_cache_resolver_buf.len)) {
@@ -2459,14 +2462,27 @@ if ((!retry_on_not_found)) {
                     break :name bun.strings.normalizeSlashesOnly(specifier_cache_resolver_buf, dir, std.fs.path.sep);
                 }
             }
-            if ((((source_to_use.len + normalized_specifier.len) + 4) >= specifier_cache_resolver_buf.len)) {
+            const extra_len: usize = (if (is_bare) ("node_modules".len + 5) else 4);
+            if ((((source_to_use.len + normalized_specifier.len) + extra_len) >= specifier_cache_resolver_buf.len)) {
                 return error.ModuleNotFound;
+            }
+            if (is_bare) {
+                var parts: [4][]const u8 = [4][]const u8{ source_to_use, "node_modules", normalized_specifier, bun.pathLiteral("..") };
+                _ = &parts;
+                break :name bun.path.joinAbsStringBufZ(jsc_vm.transpiler.fs.top_level_dir, specifier_cache_resolver_buf, (&parts), .auto);
             }
             var parts: [3][]const u8 = [3][]const u8{ source_to_use, normalized_specifier, bun.pathLiteral("..") };
             _ = &parts;
             break :name bun.path.joinAbsStringBufZ(jsc_vm.transpiler.fs.top_level_dir, specifier_cache_resolver_buf, (&parts), .auto);
 };
-            if (jsc_vm.transpiler.resolver.bustDirCache(bun.strings.withoutTrailingSlashWindowsPath(buster_name))) {
+            const buster_key = bun.strings.withoutTrailingSlashWindowsPath(buster_name);
+            const did_bust = (if (is_bare) brk: {
+            const src_key = bun.strings.withoutTrailingSlashWindowsPath(source_to_use);
+            const pkg_busted = jsc_vm.transpiler.resolver.bustDirCacheOfNewFileOfPackage(src_key, buster_key);
+            const src_busted = jsc_vm.transpiler.resolver.bustDirCache(src_key);
+            break :brk (pkg_busted or src_busted);
+} else jsc_vm.transpiler.resolver.bustDirCache(buster_key));
+            if (did_bust) {
                 continue;
             }
             return error.ModuleNotFound;

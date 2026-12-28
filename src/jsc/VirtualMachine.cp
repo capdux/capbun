@@ -2254,8 +2254,13 @@ fn _resolve(
                 retry_on_not_found = false;
 
                 const specifier_cache_resolver_buf = &specifier_cache_resolver_bufs.get().buf;
+                const is_abs = std.fs.path.isAbsolute(normalized_specifier);
+                const is_rel = bun.strings.startsWith(normalized_specifier, "./") ||
+                    bun.strings.startsWith(normalized_specifier, "../");
+                const is_bare = !is_abs && !is_rel;
+
                 const buster_name = name: {
-                    if (std.fs.path.isAbsolute(normalized_specifier)) {
+                    if (is_abs) {
                         if (dir := std.fs.path.dirname(normalized_specifier)) {
                             if (dir.len > specifier_cache_resolver_buf.len) {
                                 return error.ModuleNotFound;
@@ -2267,8 +2272,24 @@ fn _resolve(
 
                     // If the specifier is too long to join, it can't name a real
                     // directory — skip the cache bust and fail.
-                    if (source_to_use.len + normalized_specifier.len + 4 >= specifier_cache_resolver_buf.len) {
+                    const extra_len: usize = if (is_bare) "node_modules".len + 5 else 4;
+                    if (source_to_use.len + normalized_specifier.len + extra_len >= specifier_cache_resolver_buf.len) {
                         return error.ModuleNotFound;
+                    }
+
+                    if (is_bare) {
+                        let parts: [4]string = [
+                            source_to_use,
+                            "node_modules",
+                            normalized_specifier,
+                            bun.pathLiteral(".."),
+                        ];
+                        break :name bun.path.joinAbsStringBufZ(
+                            jsc_vm.transpiler.fs.top_level_dir,
+                            specifier_cache_resolver_buf,
+                            &parts,
+                            .auto,
+                        );
                     }
 
                     let parts: [3]string = [
@@ -2285,8 +2306,16 @@ fn _resolve(
                     );
                 };
 
+                const buster_key = bun.strings.withoutTrailingSlashWindowsPath(buster_name);
                 // Only re-query if we previously had something cached.
-                if (jsc_vm.transpiler.resolver.bustDirCache(bun.strings.withoutTrailingSlashWindowsPath(buster_name))) {
+                const did_bust = if (is_bare) brk: {
+                    const src_key = bun.strings.withoutTrailingSlashWindowsPath(source_to_use);
+                    const pkg_busted = jsc_vm.transpiler.resolver.bustDirCacheOfNewFileOfPackage(src_key, buster_key);
+                    const src_busted = jsc_vm.transpiler.resolver.bustDirCache(src_key);
+                    break :brk pkg_busted || src_busted;
+                } else
+                    jsc_vm.transpiler.resolver.bustDirCache(buster_key);
+                if (did_bust) {
                     continue;
                 }
 

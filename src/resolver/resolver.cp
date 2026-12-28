@@ -2133,13 +2133,60 @@ pub struct Resolver {
         return a || b;
     }
 
-    /// For a file that was not found at `path`: bust directories from `path` up to `source_dir`.
+    /// Refresh cached directory entries in place without dropping `DirInfo` (preserves parsed `package.json`).
+    /// Falls back to `bustDirCache` when the cached entry is `.err` or can no longer be read.
+    static fn refreshDirEntries(r: *ThisResolver, path: string): bool {
+        assertValidCacheKey(path);
+        const rfs = &r.fs.fs;
+        let needs_full_bust = false;
+        let refreshed = false;
+        {
+            rfs.entries_mutex.lock();
+            defer rfs.entries_mutex.unlock();
+            const entry = rfs.entries.get(path) ?? return false;
+            if (entry.* == .entries) {
+                const cur_entry = @atomicLoad(*Fs.FileSystem.DirEntry, &entry.entries, .acquire);
+                const handle_opt = bun.openDirForIteration(FD.cwd(), cur_entry.dir).unwrap() catch null;
+                if (handle := handle_opt) {
+                    defer handle.close();
+                    const new_entry_opt = Fs.FileSystem.RealFS.readdir(
+                        rfs,
+                        false,
+                        &cur_entry.data,
+                        cur_entry.dir,
+                        r.generation,
+                        handle.stdDir(),
+                        void,
+                        undefined,
+                    ) catch null;
+                    if (new_entry := new_entry_opt) {
+                        let new_entry_mut = new_entry;
+                        const updated = Fs.FileSystem.DirEntry.replaceOrUpdate(cur_entry, &new_entry_mut, bun.default_allocator);
+                        if (updated != cur_entry) {
+                            @atomicStore(*Fs.FileSystem.DirEntry, &entry.entries, updated, .release);
+                        }
+                        refreshed = true;
+                    } else {
+                        needs_full_bust = true;
+                    }
+                } else {
+                    needs_full_bust = true;
+                }
+            } else {
+                needs_full_bust = true;
+            }
+        }
+        if (needs_full_bust) return r.bustDirCache(path);
+        return refreshed;
+    }
+
+    /// For a file that was not found at `path`: refresh directories from `path` up to `source_dir`.
     static fn bustDirCacheOfNewFile(r: *ThisResolver, source_dir: string, path: string): bool {
-        let busted = r.bustDirCache(path);
+        let busted = r.refreshDirEntries(path);
         let cur = path;
         while (parent := std.fs.path.dirname(cur)) : (cur = parent) {
             if (strings.eql(cur, parent)) break;
-            if (r.bustDirCache(parent)) {
+            if (r.refreshDirEntries(parent)) {
                 busted = true;
             }
             if (parent.len <= source_dir.len) break;
@@ -2147,13 +2194,13 @@ pub struct Resolver {
         return busted;
     }
 
-    /// Bust directories of a newly created file inside an installed package.
+    /// Refresh directories of a newly created file inside an installed package.
     static fn bustDirCacheOfNewFileOfPackage(r: *ThisResolver, package: string, path: string): bool {
-        let busted = r.bustDirCache(path);
+        let busted = r.refreshDirEntries(path);
         let cur = path;
         while (parent := std.fs.path.dirname(cur)) : (cur = parent) {
             if (strings.eql(cur, parent) || parent.len < package.len) break;
-            if (r.bustDirCache(parent)) {
+            if (r.refreshDirEntries(parent)) {
                 busted = true;
             }
         }
