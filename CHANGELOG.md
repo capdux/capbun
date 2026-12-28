@@ -4588,3 +4588,14 @@
 ### Wave 251
 - `src/runtime/node/quic/session.{cp,zig}`: `parseCloseOptions` 支持 `"application"` 字符串（`quic-endpoint` `closing a session with error code 0` **`5/0 PASS`**）。
 - `src/runtime/node/quic/endpoint.{cp,zig}`: `packetsOut` 仅在 `EAGAIN`/`EMSGSIZE`/`NOBUFS` 时 break，避免单目标错误阻塞整个 endpoint。
+
+### Wave 252–256
+- `src/runtime/node/quic/endpoint.{cp,zig}`: 默认 `cc_algo=1`、默认启用 `us_nq_settings_set_datagrams(raw, 1)`、`onRecvError` 传 `null`、`packetsOut` 失败重试一次（`keeps its window` PASS，`a send that fails` **`4/0 PASS`**）。
+- `packages/bun-usockets/src/node_quic_shim.c` + `vendor/lsquic/src/liblsquic/{lsquic_stream,lsquic_qenc_hdl}.c`: `QWH_ENOBUF`/`LQES_NOBUF_ENC` 置 `errno = EAGAIN`，调用前清零 `errno`。
+- `src/sql_jsc/postgres/PostgresSQLConnection.{cp,zig}`: 移除 `disconnect()` 多余的 `else if` 分支。
+- `src/napi/napi.{cp,zig}`: `ThreadSafeFunction` 新增 `in_flight_tasks` 与 `deinit_started` + `tryDestroyAndUnlock()`/`releaseTaskRef()`。
+- `src/install/PackageManager/patchPackage.{cp,zig}` + `src/install/patch_install.{cp,zig}`: 修复两处跨分配器释放并恢复 `Wyhash11`（`bun-patch.test.ts` 退出 `CRASH` → `FAIL 62/179`）。
+- `src/runtime/webcore/{Blob,Body,Response}.{cp,zig}` + `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`: 传播 `decoded_content_encoding`（**`headers.test.ts` `168/0 FULL PASS`**）。
+- `packages/bun-uws/src/HttpResponse.h` + `src/runtime/server/RequestContext.{cp,zig}` + `src/runtime/webcore/Sink.{cp,zig}`: `flushHeaders()` 补 `resetTimeout()`，`doRenderStream` 补 `commitHead()`，`JSSink.onClose` 在 `!scriptAllowed()` 时先 `detachPtr`（**`serve-close-delimited-framing.test.ts` `15/1`**）。
+- `packages/bun-usockets/src/quic.{h,c}` + `packages/bun-uws/src/Http3{Context,App}.h` + `src/uws_sys/libuwsockets_h3.cpp` + `src/runtime/server/server.{cp,zig}`: 实现 `uws_h3_app_is_released`/`on_released` 与 `port 0` UDP 优先绑定（`port 0` 与 `idle connection` PASS）。
+- `test/stats.db`: `PASS 2,271`、`FAIL 113`、`TIMEOUT 295`、`CRASH 4`。

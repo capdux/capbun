@@ -1,6 +1,7 @@
 #include "internal/internal.h"
 #include "lsquic.h"
 #include "lsxpack_header.h"
+#include <errno.h>
 #include <openssl/ssl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -342,6 +343,7 @@ int us_nq_stream_send_headers(lsquic_stream_t *s, const char *buf, size_t len,
     }
     if (count != expected) return -1;
     lsquic_http_headers_t list = { count, hdrs };
+    errno = 0;
     return lsquic_stream_send_headers(s, &list, eos);
 }
 

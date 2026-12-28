@@ -1062,7 +1062,7 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                     const managed_bytes = self.scheduled_response_buffer.list.toManaged(default_allocator);
                     var old = body.*;
                     _ = &old;
-                    const body_value = Body.Value{ .InternalBlob = .{ .bytes = managed_bytes } };
+                    const body_value = Body.Value{ .InternalBlob = .{ .bytes = managed_bytes, .decoded_content_encoding = (if (self.metadata) |m| m.decoded_content_encoding else .identity) } };
                     body.* = body_value;
                     _ = log("onBodyReceived body_value length={}", .{ body_value.InternalBlob.bytes.items.len });
                     self.scheduled_response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
@@ -1566,12 +1566,12 @@ pub fn toBodyValue(self: *FetchTasklet) Body.Value {
                 return .{ .Error = self.onReject() };
             }
             if (self.is_waiting_body) {
-                const response = Body.Value{ .Locked = .{ .size_hint = self.getSizeHint(), .task = self, .global = self.global_this, .onStartStreaming = FetchTasklet.onStartStreamingHTTPResponseBodyCallback, .onStartBuffering = FetchTasklet.onStartBufferingCallback, .onReadableStreamAvailable = FetchTasklet.onReadableStreamAvailable, .onStreamCancelled = FetchTasklet.onStreamCancelledCallback } };
+                const response = Body.Value{ .Locked = .{ .size_hint = self.getSizeHint(), .decoded_content_encoding = (if (self.metadata) |m| m.decoded_content_encoding else .identity), .task = self, .global = self.global_this, .onStartStreaming = FetchTasklet.onStartStreamingHTTPResponseBodyCallback, .onStartBuffering = FetchTasklet.onStartBufferingCallback, .onReadableStreamAvailable = FetchTasklet.onReadableStreamAvailable, .onStreamCancelled = FetchTasklet.onStreamCancelledCallback } };
                 return response;
             }
             const managed_bytes = self.scheduled_response_buffer.list.toManaged(default_allocator);
             self.scheduled_response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
-            const response = Body.Value{ .InternalBlob = .{ .bytes = managed_bytes } };
+            const response = Body.Value{ .InternalBlob = .{ .bytes = managed_bytes, .decoded_content_encoding = (if (self.metadata) |m| m.decoded_content_encoding else .identity) } };
             return response;
     }
 

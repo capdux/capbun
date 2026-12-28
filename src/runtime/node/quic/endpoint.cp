@@ -572,7 +572,7 @@ pub @c struct QuicEndpoint {
             onData,
             onDrain,
             onClose,
-            onRecvError,
+            null,
             host_cstr,
             cfg.port,
             0,
@@ -1375,6 +1375,8 @@ fn applyEngineSettings(
     const raw = settings.raw();
     ffi.us_nq_settings_set_idle_timeout(raw, @intCast(DEFAULT_MAX_IDLE_TIMEOUT_SECS));
     ffi.us_nq_settings_set_silent_close(raw, 0);
+    ffi.us_nq_settings_set_cc_algo(raw, 1);
+    ffi.us_nq_settings_set_datagrams(raw, 1);
     if (is_server && origin_blob.len > 0) {
         settings.setOriginBlob(origin_blob);
     }
@@ -1430,7 +1432,7 @@ fn applyEngineSettings(
             if (cc.isString()) {
                 let s = cc.toBunString(global)?;
                 defer s.deref();
-                const algo: c_uint = if (s.eqlComptime("cubic") || s.eqlComptime("reno")) 1 else if (s.eqlComptime("bbr")) 2 else 0;
+                const algo: c_uint = if (s.eqlComptime("bbr")) 2 else 1;
                 ffi.us_nq_settings_set_cc_algo(raw, algo);
             }
         }
@@ -1708,7 +1710,7 @@ fn packetsOut(owner: *!?, specs: *const ffi.lsquic_out_spec, n: c_uint) callconv
         const lens_arr: [1]usize = [total];
         const addrs_arr: [1]uws.udp.ConstRawPtr = [ unsafe { @ptrCast(@constCast(dest_sa)) } ];
         const send_fn = uws.udp.Socket.send;
-        const rv = send_fn(out_sock, &payloads_arr, &lens_arr, &addrs_arr);
+        let rv = send_fn(out_sock, &payloads_arr, &lens_arr, &addrs_arr);
         if (rv < 1) {
             const err = bun.sys.getErrno(rv);
             if (err == .AGAIN || err == .MSGSIZE) break;
@@ -1718,8 +1720,20 @@ fn packetsOut(owner: *!?, specs: *const ffi.lsquic_out_spec, n: c_uint) callconv
                 }
                 break;
             }
-            sent += 1;
-            continue;
+            // Retry once: a failing sendmmsg clears a pending ICMP sk_err.
+            rv = send_fn(out_sock, &payloads_arr, &lens_arr, &addrs_arr);
+            if (rv < 1) {
+                const err2 = bun.sys.getErrno(rv);
+                if (err2 == .AGAIN || err2 == .MSGSIZE) break;
+                if (err2 == .NOBUFS) {
+                    if (comptime bun.Environment.isPosix) {
+                        std.c._errno().* = @intFromEnum(bun.sys.E.AGAIN);
+                    }
+                    break;
+                }
+                sent += 1;
+                continue;
+            }
         }
         ep.addStat(IDX_STATS_PACKETS_SENT, 1);
         ep.addStat(IDX_STATS_BYTES_SENT, total);

@@ -133,6 +133,7 @@ pub struct PendingValue {
     onReadableStreamAvailable: OnReadableStreamAvailableFn? = null,
     onStreamCancelled: OnStreamCancelledFn? = null,
     size_hint: Blob.SizeType = 0,
+    decoded_content_encoding: bun.http.Encoding = .identity,
 
     deinit: bool = false,
     action: Action = .none,
@@ -560,6 +561,7 @@ pub union(enum) Value {
                         readable: jsc.WebCore.ReadableStream.Strong.init(stream, globalThis),
                         global: globalThis,
                         size_hint: blob.size,
+                        decoded_content_encoding: blob.decoded_content_encoding,
                     },
                 };
                 return value;
@@ -880,7 +882,7 @@ pub union(enum) Value {
                 return new_blob;
             },
             .InternalBlob => {
-                const new_blob = Blob.init(
+                let new_blob = Blob.init(
                     _.InternalBlob.toOwnedSlice(),
                     // we will never resize it from here
                     // we have to use the default allocator
@@ -888,6 +890,7 @@ pub union(enum) Value {
                     bun.default_allocator,
                     jsc.VirtualMachine.get().global,
                 );
+                new_blob.decoded_content_encoding = _.InternalBlob.decoded_content_encoding;
 
                 _.* = .Used;
                 return new_blob;
@@ -1108,6 +1111,7 @@ pub union(enum) Value {
                         readable: jsc.WebCore.ReadableStream.Strong.init(new_readable[1], globalThis),
                         global: globalThis,
                         size_hint: locked.size_hint,
+                        decoded_content_encoding: locked.decoded_content_encoding,
                     },
                 };
             }
@@ -1123,6 +1127,7 @@ pub union(enum) Value {
                     readable: jsc.WebCore.ReadableStream.Strong.init(readable, globalThis),
                     global: globalThis,
                     size_hint: locked.size_hint,
+                    decoded_content_encoding: locked.decoded_content_encoding,
                 },
             };
         }
@@ -1174,6 +1179,7 @@ pub union(enum) Value {
                 Locked: {
                     readable: jsc.WebCore.ReadableStream.Strong.init(teed, globalThis),
                     global: globalThis,
+                    decoded_content_encoding: locked.decoded_content_encoding,
                 },
             };
         }
@@ -1218,7 +1224,9 @@ pub union(enum) Value {
         }
         if (_.* == .InternalBlob) {
             let internal_blob = _.InternalBlob;
-            _.* = { Blob: Blob.init(internal_blob.toOwnedSlice(), internal_blob.bytes.allocator, globalThis) };
+            let b = Blob.init(internal_blob.toOwnedSlice(), internal_blob.bytes.allocator, globalThis);
+            b.decoded_content_encoding = internal_blob.decoded_content_encoding;
+            _.* = { Blob: b };
         }
         if (_.* == .Blob) {
             if (!isBlobSeekableForDupe(&_.Blob)) {

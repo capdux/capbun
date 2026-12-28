@@ -1349,6 +1349,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 response_stream.sink.ctx = null;
                                 req_ctx.renderMetadata();
                             }
+                            if (r_head := req_ctx.resp) {
+                                anyResponse(r_head).commitHead();
+                            }
                             if (weak_resp := req_ctx.response_weakref.get()) {
                                 const bodyValue = weak_resp.getBodyValue();
                                 bodyValue.* = .{

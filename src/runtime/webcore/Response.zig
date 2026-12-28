@@ -1171,6 +1171,19 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, j
         _ = &resp_guard;
         var __resp_guard_moved = false; _ = &__resp_guard_moved;
         defer if (!__resp_guard_moved) { __resp_guard_moved = true; const __T = @TypeOf(resp_guard); if (@typeInfo(__T) == .optional) { if (resp_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { resp_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = resp_guard; _drop_val.__cp_deinit(); } };
+        if ((response.@"#init".decoded_content_encoding == .identity)) {
+            if (((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) == .Blob)) {
+                response.@"#init".decoded_content_encoding = (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.decoded_content_encoding;
+            } else {
+                if (((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) == .InternalBlob)) {
+                    response.@"#init".decoded_content_encoding = (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).InternalBlob.decoded_content_encoding;
+                } else {
+                    if (((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) == .Locked)) {
+                        response.@"#init".decoded_content_encoding = (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Locked.decoded_content_encoding;
+                    }
+                }
+            }
+        }
         if ((((((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) == .Blob) and (response.@"#init".headers != null)) and ((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type.len > 0)) and (!response.@"#init".headers.?.fastHas(.ContentType)))) {
             const raw_ct = (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type;
             const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);

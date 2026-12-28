@@ -350,7 +350,7 @@ pub struct PatchTask {
         };
         const resolution_label = resolution_pair[0];
         const resolution_tag = resolution_pair[1];
-        const _res_label_guard = FreeGuard<u8>{ alloc: _.manager.allocator, slice: resolution_label };
+        const _res_label_guard = FreeGuard<u8>{ alloc: bun.default_allocator, slice: resolution_label };
 
         // 3. copy the unpatched files into temp dir
         let pkg_install: PackageInstall = {
@@ -547,7 +547,7 @@ pub struct PatchTask {
         };
         const _fd_guard = CloseGuard<@TypeOf(fd)>{ handle: fd };
 
-        let hasher = std.crypto.hash.sha2.Sha256.init(.{});
+        let hasher = bun.Wyhash11.init(0);
 
         // what's a good number for this? page size i guess
         const STACK_SIZE = 16384;
@@ -576,9 +576,7 @@ pub struct PatchTask {
             read += slice.len;
         }
 
-        let digest: [32]u8 = undefined;
-        hasher.final(&digest);
-        return std.mem.readInt(u64, digest[0..8], .little);
+        return hasher.final();
     }
 
     fn notify(*_) {

@@ -3470,3 +3470,21 @@
 - 编译 `task-3919`（`1.5.0-debug`, `rc=0`, 1m4s），验收 `task-3923`：
   - `src/runtime/node/quic/session.{cp,zig}`: `parseCloseOptions` 支持 `"application"` 字符串；**`a nonzero application code still rejects the peer's closed` PASS（`300.51ms`，该组 `5/0 FULL PASS`）**。
   - `src/runtime/node/quic/endpoint.{cp,zig}`: `packetsOut` 仅在 `EAGAIN`/`EMSGSIZE`/`NOBUFS` 时 break，单目标不可达错误按 UDP 尽力而为丢弃（`a send that fails` 3 条现均完成 `roundTrip(live)` 且 ~236ms，仅 `received` 为 `[]`）。
+
+### Wave 252–256（2026-12-28）：`headers.test.ts` **`168/0 FULL PASS`**、`bun-patch` 退出 `CRASH`、`quic-endpoint` `a send that fails` **`4/0 FULL PASS`**、`serve-close-delimited-framing` **`15/1`**、`serve-http3` `port 0` **PASS**
+- **Wave 252**（`task-3954`, `task-3990`）：
+  - `src/runtime/node/quic/endpoint.{cp,zig}`：默认 `cc_algo = 1`（Cubic）并默认启用 `us_nq_settings_set_datagrams(raw, 1)` → **`keeps its window` PASS（`3234.81ms`）**。
+  - `vendor/lsquic/src/liblsquic/lsquic_stream.c` + `packages/bun-usockets/src/node_quic_shim.c`：`QWH_ENOBUF` 置 `errno = EAGAIN`，调用前清零 `errno`（补 `#include <errno.h>`）。
+  - `src/sql_jsc/postgres/PostgresSQLConnection.{cp,zig}`：移除 `disconnect()` 多余的 `else if` 分支（消除 `deinit()` 误调 `consumeOnCloseCallback()`；仍于 `uws_sys/socket.zig:1228:21` 触发 `unreachable`）。
+- **Wave 253**（`task-4036`, `task-4053`）：
+  - `src/napi/napi.{cp,zig}`：`ThreadSafeFunction` 新增 `in_flight_tasks` 与 `deinit_started` + `tryDestroyAndUnlock()`/`releaseTaskRef()`（4 门禁 `OK`, `ratio: 1.196`）；`prisma.test.ts` 实为 `WTF::StackBounds::checkConsistency()` 断言。
+  - `src/install/PackageManager/patchPackage.{cp,zig}` + `src/install/patch_install.{cp,zig}`：修复两处跨分配器释放并恢复 `PatchTask.calcHash` 为 `Wyhash11` → **`bun-patch.test.ts` 退出 `CRASH`（`62/179`），`CRASH` `5 → 4`**。
+- **Wave 254**（`task-4058`）：
+  - `src/runtime/node/quic/endpoint.{cp,zig}`：`onRecvError` 传 `null` 关闭 `IP_RECVERR`，`packetsOut` 失败重试一次清除 `sk_err` → **`a send that fails for one destination` `4/0 FULL PASS`**。
+- **Wave 255**（`task-4106`, `task-4132`）：
+  - `src/runtime/webcore/{Blob,Body,Response}.{cp,zig}` + `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`：跨 `BlobInternal`/`Blob`/`PendingValue`/`FetchTasklet`/`Response.constructor` 传播 `decoded_content_encoding` → **`test/js/web/fetch/headers.test.ts` `168 pass, 1 skip, 0 fail`（`PASS 2,270 → 2,271`，`FAIL 114 → 113`）**。
+  - `vendor/lsquic/src/liblsquic/lsquic_qenc_hdl.c`：`LQES_NOBUF_ENC` 返回 `QWH_ENOBUF`（`st-3000` `+566 → +410`）。
+  - `packages/bun-uws/src/HttpResponse.h` + `src/runtime/server/RequestContext.{cp,zig}`：`flushHeaders()` 补 `resetTimeout()`，`doRenderStream` `.pending =>` 补 `commitHead()`。
+- **Wave 256**（`task-4153`, `task-4169`, `task-4176`）：
+  - `packages/bun-usockets/src/quic.{h,c}` + `packages/bun-uws/src/Http3{Context,App}.h` + `src/uws_sys/libuwsockets_h3.cpp` + `src/runtime/server/server.{cp,zig}`：实现 `uws_h3_app_is_released`/`on_released` 并在 `port 0 && http1 && http3` 时先绑 UDP 再绑 TCP → **`port 0` PASS（`1442.74ms`）**、**`idle connection` PASS（`115.23ms`）**（另两项 `frees the port` 退出 `stdout: ""` 待查）。
+  - `src/runtime/webcore/Sink.{cp,zig}`：`JSSink.onClose` 在 `!vm.scriptAllowed()` 时先调 `detachPtr` → **`serve-close-delimited-framing.test.ts` 消除 ASAN `use-after-poison` 达 `15/1`**。

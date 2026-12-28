@@ -513,7 +513,7 @@ pub fn ensureBound(self: *QuicEndpoint, global: *JSGlobalObject, this_value: JSV
             break :blk_u_13 @as([*:0]const u8, @ptrCast(@alignCast(cfg.host.ptr)));
 
 });
-            const sock_opt = uws.udp.Socket.create(uws.Loop.get(), onData, onDrain, onClose, onRecvError, host_cstr, cfg.port, 0, (blk_u_14: {
+            const sock_opt = uws.udp.Socket.create(uws.Loop.get(), onData, onDrain, onClose, null, host_cstr, cfg.port, 0, (blk_u_14: {
             break :blk_u_14 (&err);
 
 }), (blk_u_15: {
@@ -1709,6 +1709,8 @@ pub fn applyEngineSettings(global: *JSGlobalObject, settings: *ffi.Settings, opt
         const raw = settings.raw();
         _ = ffi.us_nq_settings_set_idle_timeout(raw, @intCast(DEFAULT_MAX_IDLE_TIMEOUT_SECS));
         _ = ffi.us_nq_settings_set_silent_close(raw, 0);
+        _ = ffi.us_nq_settings_set_cc_algo(raw, 1);
+        _ = ffi.us_nq_settings_set_datagrams(raw, 1);
         if ((is_server and (origin_blob.len > 0))) {
             _ = settings.setOriginBlob(origin_blob);
         }
@@ -1783,7 +1785,7 @@ pub fn applyEngineSettings(global: *JSGlobalObject, settings: *ffi.Settings, opt
                     defer {
                     _ = s.deref();
                     }
-                    const algo: c_uint = (if ((s.eqlComptime("cubic") or s.eqlComptime("reno"))) 1 else (if (s.eqlComptime("bbr")) 2 else 0));
+                    const algo: c_uint = (if (s.eqlComptime("bbr")) 2 else 1);
                     _ = ffi.us_nq_settings_set_cc_algo(raw, algo);
                 }
             }
@@ -2178,7 +2180,8 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
 
 }) };
             const send_fn = uws.udp.Socket.send;
-            const rv = send_fn(out_sock, (&payloads_arr), (&lens_arr), (&addrs_arr));
+            var rv = send_fn(out_sock, (&payloads_arr), (&lens_arr), (&addrs_arr));
+            _ = &rv;
             if ((rv < 1)) {
                 const err = bun.sys.getErrno(rv);
                 if (((err == .AGAIN) or (err == .MSGSIZE))) {
@@ -2190,8 +2193,21 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
                     }
                     break;
                 }
-                sent = (sent + 1);
-                continue;
+                rv = send_fn(out_sock, (&payloads_arr), (&lens_arr), (&addrs_arr));
+                if ((rv < 1)) {
+                    const err2 = bun.sys.getErrno(rv);
+                    if (((err2 == .AGAIN) or (err2 == .MSGSIZE))) {
+                        break;
+                    }
+                    if ((err2 == .NOBUFS)) {
+                        if (comptime bun.Environment.isPosix) {
+                            (std.c._errno()).* = @intFromEnum(bun.sys.E.AGAIN);
+                        }
+                        break;
+                    }
+                    sent = (sent + 1);
+                    continue;
+                }
             }
             _ = ep.addStat(IDX_STATS_PACKETS_SENT, 1);
             _ = ep.addStat(IDX_STATS_BYTES_SENT, total);

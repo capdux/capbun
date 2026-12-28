@@ -314,7 +314,10 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
         pub static fn onClose(ptr: JSValue, reason: JSValue) {
             jsc.markBinding(@src());
             const vm = jsc.VirtualMachine.get();
-            if (!vm.scriptAllowed()) return;
+            if (!vm.scriptAllowed()) {
+                detachPtr(vm.global, ptr) catch {};
+                return;
+            }
             const globalThis = vm.global;
             return jsc.fromJSHostCallGeneric(globalThis, @src(), onCloseExtern, .{ ptr, reason }) catch return;
         }

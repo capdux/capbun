@@ -54,6 +54,9 @@ us_quic_socket_context_t *us_create_quic_socket_context(
  * timer keep running so in-flight streams drain. */
 void us_quic_socket_context_shutdown(us_quic_socket_context_t *ctx);
 void us_quic_socket_context_free(us_quic_socket_context_t *ctx);
+int us_quic_socket_context_is_released(us_quic_socket_context_t *ctx);
+void us_quic_socket_context_on_released(us_quic_socket_context_t *ctx,
+    void (*on_released)(void *), void *user_data);
 
 /* Register an additional SSL_CTX for the given SNI hostname (exact or `*.`). */
 int us_quic_socket_context_add_server_name(us_quic_socket_context_t *ctx,

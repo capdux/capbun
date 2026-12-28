@@ -641,6 +641,7 @@ public:
             Super::write("\r\n", 2);
             httpResponseData->state |= HttpResponseData<SSL>::HTTP_WRITE_CALLED;
         }
+        this->resetTimeout();
         if (flushImmediately) {
             /* Uncork the socket to send data to the client immediately */
             this->uncork();

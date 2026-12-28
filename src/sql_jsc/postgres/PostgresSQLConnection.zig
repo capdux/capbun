@@ -1846,10 +1846,6 @@ pub fn disconnect(self: *PostgresSQLConnection) void {
         if ((self.status == .connected)) {
             self.status = .disconnected;
             _ = self.refAndClose(null);
-        } else {
-            if (((self.status != .disconnected) and (self.status != .failed))) {
-                _ = self.fail("Connection closed", error.ConnectionClosed);
-            }
         }
 }
 

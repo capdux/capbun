@@ -62,6 +62,10 @@ struct H3App {
     }
     /* GOAWAY + drain. The engine itself is torn down in the destructor. */
     void close() { http3Context->shutdown(); }
+    bool isReleased() { return http3Context->isReleased(); }
+    void onReleased(void (*cb)(void *), void *userData) {
+        http3Context->onReleased(cb, userData);
+    }
     bool addServerNameWithOptions(const char *hostname, SocketContextOptions options) {
         us_bun_socket_context_options_t raw;
         memcpy(&raw, &options, sizeof(raw));

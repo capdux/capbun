@@ -239,6 +239,7 @@ pub const PendingValue = struct {
     onReadableStreamAvailable: ?OnReadableStreamAvailableFn = null,
     onStreamCancelled: ?OnStreamCancelledFn = null,
     size_hint: Blob.SizeType = 0,
+    decoded_content_encoding: bun.http.Encoding = .identity,
     deinit: bool = false,
     action: Action = .none,
     is_being_cloned: bool = false,
@@ -624,7 +625,7 @@ var blob = self.use();
             _ = blob.resolveSize();
             const value = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (&blob), blob.size);
             const stream = (try jsc.WebCore.ReadableStream.fromJS(value, globalThis)).?;
-            self.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis), .global = globalThis, .size_hint = blob.size } };
+            self.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis), .global = globalThis, .size_hint = blob.size, .decoded_content_encoding = blob.decoded_content_encoding } };
             return value;
 },
 .Locked => {
@@ -920,7 +921,9 @@ const new_blob = self.Blob;
             return new_blob;
 },
 .InternalBlob => {
-const new_blob = Blob.init(self.InternalBlob.toOwnedSlice(), bun.default_allocator, jsc.VirtualMachine.get().global);
+var new_blob = Blob.init(self.InternalBlob.toOwnedSlice(), bun.default_allocator, jsc.VirtualMachine.get().global);
+            _ = &new_blob;
+            new_blob.decoded_content_encoding = self.InternalBlob.decoded_content_encoding;
             self.* = .Used;
             return new_blob;
 },
@@ -1149,7 +1152,7 @@ pub fn tee(self: *Value, globalThis: *jsc.JSGlobalObject, owned_readable: ?*jsc.
                 if (try readable.tee(globalThis)) |new_readable| {
                     _ = &new_readable;
                     self.Locked.readable = jsc.WebCore.ReadableStream.Strong.init(new_readable[0], globalThis);
-                    return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(new_readable[1], globalThis), .global = globalThis, .size_hint = locked.size_hint } };
+                    return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(new_readable[1], globalThis), .global = globalThis, .size_hint = locked.size_hint, .decoded_content_encoding = locked.decoded_content_encoding } };
                 }
             }
             if (locked.readable.isDisturbed(globalThis)) {
@@ -1163,7 +1166,7 @@ pub fn tee(self: *Value, globalThis: *jsc.JSGlobalObject, owned_readable: ?*jsc.
             }
             if (try locked.readable.tee(globalThis)) |readable| {
                 _ = &readable;
-                return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis), .global = globalThis, .size_hint = locked.size_hint } };
+                return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis), .global = globalThis, .size_hint = locked.size_hint, .decoded_content_encoding = locked.decoded_content_encoding } };
             }
             if ((((locked.promise != null) or (locked.action != .none)) or locked.readable.has())) {
                 return Value.Used;
@@ -1198,7 +1201,7 @@ pub fn tee(self: *Value, globalThis: *jsc.JSGlobalObject, owned_readable: ?*jsc.
             }
             if (try locked.readable.tee(globalThis)) |teed| {
                 _ = &teed;
-                return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(teed, globalThis), .global = globalThis } };
+                return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(teed, globalThis), .global = globalThis, .decoded_content_encoding = locked.decoded_content_encoding } };
             }
             return Value{ .Used = undefined };
     }
@@ -1259,7 +1262,10 @@ pub fn cloneWithReadableStream(self: *Value, globalThis: *jsc.JSGlobalObject, re
             if ((self.* == .InternalBlob)) {
                 var internal_blob = self.InternalBlob;
                 _ = &internal_blob;
-                self.* = .{ .Blob = Blob.init(internal_blob.toOwnedSlice(), internal_blob.bytes.allocator, globalThis) };
+                var b = Blob.init(internal_blob.toOwnedSlice(), internal_blob.bytes.allocator, globalThis);
+                _ = &b;
+                b.decoded_content_encoding = internal_blob.decoded_content_encoding;
+                self.* = .{ .Blob = b };
             }
             if ((self.* == .Blob)) {
                 if ((!Value.isBlobSeekableForDupe((&self.Blob)))) {

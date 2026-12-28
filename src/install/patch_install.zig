@@ -421,7 +421,7 @@ _ = try log.addSysError(self.manager.allocator, e, "failed to read patchfile", .
 };
             const resolution_label = resolution_pair[0];
             const resolution_tag = resolution_pair[1];
-            var _res_label_guard = FreeGuard(u8){ .alloc = self.manager.allocator, .slice = resolution_label };
+            var _res_label_guard = FreeGuard(u8){ .alloc = bun.default_allocator, .slice = resolution_label };
             _ = &_res_label_guard;
             var ___res_label_guard_moved = false; _ = &___res_label_guard_moved;
             defer if (!___res_label_guard_moved) { ___res_label_guard_moved = true; const __T = @TypeOf(_res_label_guard); if (@typeInfo(__T) == .optional) { if (_res_label_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _res_label_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _res_label_guard; _drop_val.__cp_deinit(); } };
@@ -541,7 +541,7 @@ _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "fail
             _ = &_fd_guard;
             var ___fd_guard_moved = false; _ = &___fd_guard_moved;
             defer if (!___fd_guard_moved) { ___fd_guard_moved = true; const __T = @TypeOf(_fd_guard); if (@typeInfo(__T) == .optional) { if (_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fd_guard; _drop_val.__cp_deinit(); } };
-            var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+            var hasher = bun.Wyhash11.init(0);
             _ = &hasher;
             const STACK_SIZE: i32 = 16384;
             _ = &STACK_SIZE;
@@ -563,10 +563,7 @@ _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "fail
                 _ = hasher.update(slice);
                 read = (read + slice.len);
             }
-            var digest: [32]u8 = undefined;
-            _ = &digest;
-            _ = hasher.final((&digest));
-            return std.mem.readInt(u64, digest[0..8], .little);
+            return hasher.final();
     }
 
 pub fn notify(self: *PatchTask) void {

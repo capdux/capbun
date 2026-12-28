@@ -1033,6 +1033,16 @@ pub enum ResponseType: u8 {
         });
         let resp_guard = OptDestroyGuard<Response>{ ptr: unsafe { @ptrCast(response) } };
 
+        if (response.#init.decoded_content_encoding == .identity) {
+            if (response.#body.value == .Blob) {
+                response.#init.decoded_content_encoding = response.#body.value.Blob.decoded_content_encoding;
+            } else if (response.#body.value == .InternalBlob) {
+                response.#init.decoded_content_encoding = response.#body.value.InternalBlob.decoded_content_encoding;
+            } else if (response.#body.value == .Locked) {
+                response.#init.decoded_content_encoding = response.#body.value.Locked.decoded_content_encoding;
+            }
+        }
+
         if (response.#body.value == .Blob &&
             response.#init.headers != null &&
             response.#body.value.Blob.content_type.len > 0 &&

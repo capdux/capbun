@@ -3035,12 +3035,27 @@ pub fn hasListener(self: @This()) bool {
             return false;
     }
 
+pub fn h3Released(self: *@This()) bool {
+            if (comptime (!has_h3)) {
+                return true;
+            }
+            const h3a = ((self.h3_app) orelse { return true; });
+            return h3a.isReleased();
+    }
+
+pub fn onH3Released(self: *@This()) void {
+            if (comptime (!has_h3)) {
+                _ = unreachable;
+            }
+            _ = self.deinitIfWeCan();
+    }
+
 pub fn getAllClosedPromise(self: *@This(), globalThis: *jsc.JSGlobalObject) jsc.JSValue {
             const prom = (&self.all_closed_promise);
             if (prom.strong.has()) {
                 return prom.value();
             }
-            if (((((!self.hasListener()) and (self.pending_requests == 0)) and (self.active_connection_count == 0)) and (!self.hasActiveWebSockets()))) {
+            if ((((((!self.hasListener()) and (self.pending_requests == 0)) and (self.active_connection_count == 0)) and (!self.hasActiveWebSockets())) and self.h3Released())) {
                 return jsc.JSPromise.resolvedPromise(globalThis, .js_undefined).toJS();
             }
             prom.* = jsc.JSPromise.Strong.init(globalThis);
@@ -3052,7 +3067,7 @@ pub fn deinitIfWeCan(self: *@This()) void {
                 _ = httplog("deinitIfWeCan. requests={d}, listener={s}, websockets={s}, has_handled_all_closed_promise={}, all_closed_promise={s}, has_js_deinited={}", .{ self.pending_requests, (if ((self.listener == null)) "null" else "some"), (if (self.hasActiveWebSockets()) "active" else "no"), self.flags.has_handled_all_closed_promise, (if (self.all_closed_promise.strong.has()) "has" else "no"), (self.js_value == .finalized) });
             }
             const vm = self.globalThis.bunVM();
-            if (((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets()))) {
+            if ((((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets())) and self.h3Released())) {
                 if (comptime has_h3) {
                     if (self.flags.h3_closing) {
                         if (self.h3_listener) |h3l| {
@@ -3063,12 +3078,12 @@ pub fn deinitIfWeCan(self: *@This()) void {
                     }
                 }
             }
-            if (((((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets())) and (!self.flags.has_handled_all_closed_promise)) and self.all_closed_promise.strong.has())) {
+            if ((((((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets())) and self.h3Released()) and (!self.flags.has_handled_all_closed_promise)) and self.all_closed_promise.strong.has())) {
                 _ = httplog("schedule other promise", .{});
                 self.flags.has_handled_all_closed_promise = true;
                 _ = ServerAllConnectionsClosedTask.schedule(.{ .globalObject = self.globalThis, .promise = .{ .strong = .create(self.all_closed_promise.value(), self.globalThis) }, .tracker = jsc.Debugger.AsyncTaskTracker.init(vm) }, vm);
             }
-            if (((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets()))) {
+            if ((((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets())) and self.h3Released())) {
                 if (self.js_value.isNotEmpty()) {
                     _ = self.js_value.downgrade();
                 }
@@ -3106,12 +3121,17 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
                             self.flags.h3_closing = true;
                             if (self.h3_app) |h3a| {
                                 _ = &h3a;
+                                _ = h3a.onReleased(self, onH3Released);
                                 _ = h3a.close();
                             }
                         }
                     } else {
                         self.h3_listener = null;
                         self.flags.h3_closing = true;
+                        if (self.h3_app) |h3a| {
+                            _ = &h3a;
+                            _ = h3a.onReleased(self, onH3Released);
+                        }
                         _ = h3l.close();
                     }
                 }
@@ -3451,6 +3471,13 @@ else => {
 
 },
 }
+    }
+
+pub fn onListenOptional(self: *@This(), socket: ?*uws.ListenSocket) void {
+            if ((socket == null)) {
+                return;
+            }
+            _ = self.onListen(socket);
     }
 
 pub fn onListen(self: *@This(), socket: ?*uws.ListenSocket) void {
@@ -4767,69 +4794,123 @@ var host: ?[*:0]const u8 = null;
                     host = tcp.hostname;
                 }
             }
-            if (self.config.http1) {
-                _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_51: {
-                break :blk_u_51 @constCast(host);
+            if (comptime has_h3) {
+                if ((((tcp.port == 0) and self.config.http1) and (self.h3_app != null))) {
+                    const h3_app = self.h3_app.?;
+                    var attempt: usize = 0;
+                    _ = &attempt;
+                    while ((attempt < 16)) : (attempt = (attempt + 1)) {
+                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = 0, .host = (blk_u_51: {
+                        break :blk_u_51 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
-            }
-            if (comptime has_h3) {
-                if (self.h3_app) |h3_app| {
-                    _ = &h3_app;
-                    var h3_port: u16 = tcp.port;
-                    _ = &h3_port;
-                    if ((self.listener != null)) {
-                        const local_port = self.listener.?.getLocalPort();
-                        if ((local_port >= 0)) {
-                            h3_port = @intCast(local_port);
+                        if ((self.h3_listener == null)) {
+                            break;
+                        }
+                        const h3l = self.h3_listener.?;
+                        const local_port = h3l.getLocalPort();
+                        const h3_port: u16 = (if ((local_port >= 0)) @intCast(local_port) else 0);
+                        _ = self.app.?.listenWithConfig(self, onListenOptional, .{ .port = h3_port, .host = (blk_u_52: {
+                        break :blk_u_52 @constCast(host);
+
+}), .options = self.config.getUsocketsOptions() });
+                        if ((self.listener != null)) {
+                            break;
+                        }
+                        const code = Sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
+                        self.h3_listener = null;
+                        if ((self.h3_alt_svc.len > 0)) {
+                            _ = bun.default_allocator.free(self.h3_alt_svc);
+                            self.h3_alt_svc = "";
+                        }
+                        _ = h3l.close();
+                        if ((code != bun.sys.E.ADDRINUSE)) {
+                            break;
                         }
                     }
-                    _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = h3_port, .host = (blk_u_52: {
-                    break :blk_u_52 @constCast(host);
-
-}), .options = self.config.getUsocketsOptions() });
-                    if ((self.h3_listener == null)) {
+                    if (((self.listener == null) and (self.h3_listener == null))) {
                         if ((!globalThis.hasException())) {
-                            if (comptime Environment.isLinux) {
-                                const code = Sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
-                                if ((code == bun.sys.E.NOSPC)) {
-                                    const sys_err = bun.sys.Error.fromCode(code, .bind);
-                                    if (((sys_err.toJS(globalThis)) catch null)) |err_val| {
-                                        _ = &err_val;
-                                        switch (globalThis.throwValue(err_val)) {
-else => {
-
-},
-}
-                                    }
-                                } else {
-                                    if ((@intFromEnum(code) <= 12)) {
-                                        if (host) |h| {
-                                            _ = &h;
-                                            if (lookupGaiError(h, std.posix.SOCK.DGRAM)) |info| {
-                                                _ = &info;
-                                                const err_val = makeGetaddrinfoError(globalThis, std.mem.span(h), info);
-                                                switch (globalThis.throwValue(err_val)) {
-else => {
-
-},
-}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if ((!globalThis.hasException())) {
-                                switch (globalThis.throw("Failed to listen on UDP port {d} for HTTP/3", .{ h3_port })) {
-else => {
-
-},
-}
-                            }
+                            _ = self.onListenFailed();
                         }
                         _ = self.stopListening(true);
                         _ = self.deinit();
                         return .zero;
+                    }
+                } else {
+                    if (self.config.http1) {
+                        _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_53: {
+                        break :blk_u_53 @constCast(host);
+
+}), .options = self.config.getUsocketsOptions() });
+                    }
+                }
+            } else {
+                if (self.config.http1) {
+                    _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_54: {
+                    break :blk_u_54 @constCast(host);
+
+}), .options = self.config.getUsocketsOptions() });
+                }
+            }
+            if (comptime has_h3) {
+                if (self.h3_app) |h3_app| {
+                    _ = &h3_app;
+                    if ((self.h3_listener == null)) {
+                        var h3_port: u16 = tcp.port;
+                        _ = &h3_port;
+                        if ((self.listener != null)) {
+                            const local_port = self.listener.?.getLocalPort();
+                            if ((local_port >= 0)) {
+                                h3_port = @intCast(local_port);
+                            }
+                        }
+                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = h3_port, .host = (blk_u_55: {
+                        break :blk_u_55 @constCast(host);
+
+}), .options = self.config.getUsocketsOptions() });
+                        if ((self.h3_listener == null)) {
+                            if ((!globalThis.hasException())) {
+                                if (comptime Environment.isLinux) {
+                                    const code = Sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
+                                    if ((code == bun.sys.E.NOSPC)) {
+                                        const sys_err = bun.sys.Error.fromCode(code, .bind);
+                                        if (((sys_err.toJS(globalThis)) catch null)) |err_val| {
+                                            _ = &err_val;
+                                            switch (globalThis.throwValue(err_val)) {
+else => {
+
+},
+}
+                                        }
+                                    } else {
+                                        if ((@intFromEnum(code) <= 12)) {
+                                            if (host) |h| {
+                                                _ = &h;
+                                                if (lookupGaiError(h, std.posix.SOCK.DGRAM)) |info| {
+                                                    _ = &info;
+                                                    const err_val = makeGetaddrinfoError(globalThis, std.mem.span(h), info);
+                                                    switch (globalThis.throwValue(err_val)) {
+else => {
+
+},
+}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if ((!globalThis.hasException())) {
+                                    switch (globalThis.throw("Failed to listen on UDP port {d} for HTTP/3", .{ h3_port })) {
+else => {
+
+},
+}
+                                }
+                            }
+                            _ = self.stopListening(true);
+                            _ = self.deinit();
+                            return .zero;
+                        }
                     }
                     if ((!self.config.http1)) {
                         self.vm.event_loop_handle = Async.Loop.get();
@@ -4919,8 +5000,8 @@ pub fn onTlsClientErrorCallback(self: *@This(), socket: *uws.Socket, code: []con
 
 pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque) callconv(.c) void {
             const ud = ((user_data) orelse { return; });
-            const srv: *ThisServer = (blk_u_53: {
-            break :blk_u_53 @ptrCast(@alignCast(ud));
+            const srv: *ThisServer = (blk_u_56: {
+            break :blk_u_56 @ptrCast(@alignCast(ud));
 
 });
             if ((opened == -1)) {
@@ -4941,8 +5022,8 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
             if (srv.on_connection.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_51: { break :blk_catch_51 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_54: {
-                break :blk_u_54 @ptrCast(res);
+                const node_socket = (blk_catch_51: { break :blk_catch_51 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_57: {
+                break :blk_u_57 @ptrCast(res);
 
 }), srv.globalThis })) catch |__ce_51| { _ = &__ce_51; return; }); });
                 if (node_socket.isUndefinedOrNull()) {

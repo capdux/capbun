@@ -1550,6 +1550,7 @@ pub enum BlobClosingState: u8 {
 pub struct BlobInternal {
     bytes: std.array_list.Managed(u8),
     was_string: bool = false,
+    decoded_content_encoding: bun.http.Encoding = .identity,
 
     fn memoryCost(): usize {
         return _.bytes.capacity;
@@ -1707,7 +1708,8 @@ pub union(enum) BlobAny {
             _.* = BlobAny{ Blob: Blob{} };
             return b;
         }
-        const b = Blob.init(_.InternalBlob.slice(), _.InternalBlob.bytes.allocator, global);
+        let b = Blob.init(_.InternalBlob.slice(), _.InternalBlob.bytes.allocator, global);
+        b.decoded_content_encoding = _.InternalBlob.decoded_content_encoding;
         _.* = BlobAny{ Blob: Blob{} };
         return b;
     }
@@ -2244,6 +2246,7 @@ pub struct BlobExternalSharedDescriptor {
     content_type_was_set: bool = false,
     charset: strings.AsciiStatus = .unknown,
     is_jsdom_file: bool = false,
+    decoded_content_encoding: bun.http.Encoding = .identity,
     ref_count: ptr.RawRefCount(u32, .single_threaded) = .init(0),
     globalThis: *JSGlobalObject = undefined,
     last_modified: f64 = 0.0,
@@ -2696,6 +2699,7 @@ pub struct BlobExternalSharedDescriptor {
             content_type_was_set: _.content_type_was_set,
             charset: _.charset,
             is_jsdom_file: _.is_jsdom_file,
+            decoded_content_encoding: _.decoded_content_encoding,
             ref_count: .init(0),
             globalThis: _.globalThis,
             last_modified: _.last_modified,
@@ -2721,6 +2725,7 @@ pub struct BlobExternalSharedDescriptor {
             content_type_was_set: if (preserve_type) _.content_type_was_set else false,
             charset: _.charset,
             is_jsdom_file: _.is_jsdom_file,
+            decoded_content_encoding: _.decoded_content_encoding,
             ref_count: .init(0),
             globalThis: _.globalThis,
             last_modified: _.last_modified,

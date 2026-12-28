@@ -1163,7 +1163,7 @@ fn pathArgumentRelativeToRootWorkspacePackage(manager: *PackageManager, lockfile
     if (workspace_package_id == 0) return null;
     const workspace_res = lockfile.packages.items(.resolution)[workspace_package_id];
     const rel_path: []const u8 = workspace_res.value.workspace.slice(lockfile.buffers.string_bytes.items);
-    return bun.handleOom(unsafe { bun.default_allocator.dupe(u8, bun.path.join(&[rel_path, argument], .posix)) });
+    return bun.handleOom(unsafe { manager.allocator.dupe(u8, bun.path.join(&[rel_path, argument], .posix)) });
 }
 
 enum PatchArgKind {

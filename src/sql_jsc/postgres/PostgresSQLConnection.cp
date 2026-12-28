@@ -1649,8 +1649,6 @@ pub enum ChannelBinding: u8 {
         if (_.status == .connected) {
             _.status = .disconnected;
             _.refAndClose(null);
-        } else if (_.status != .disconnected && _.status != .failed) {
-            _.fail("Connection closed", error.ConnectionClosed);
         }
     }
 

@@ -1230,7 +1230,7 @@ pub fn pathArgumentRelativeToRootWorkspacePackage(manager: *PackageManager, lock
         const workspace_res = lockfile.packages.items(.resolution)[@as(usize, @intCast(workspace_package_id))];
         const rel_path: []const u8 = (if (@typeInfo(@TypeOf(workspace_res)) == .@"enum") @intFromEnum(workspace_res) else workspace_res.value).workspace.slice(lockfile.buffers.string_bytes.items);
         return bun.handleOom((blk_u_18: {
-        break :blk_u_18 bun.default_allocator.dupe(u8, bun.path.join((&.{ rel_path, argument }), .posix));
+        break :blk_u_18 manager.allocator.dupe(u8, bun.path.join((&.{ rel_path, argument }), .posix));
 
 }));
 }

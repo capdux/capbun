@@ -3386,3 +3386,9 @@
 
 ### Wave 222–223 技术要点
 - `NodeVMSourceTextModule.cpp`：`createModuleRecord` 必须在创建 `ModuleAnalyzer` 前切换到 `nodeVmGlobalObject`，否则后续 `instantiate()` 在 `nodeVmGlobalObject` 链接时触发 `JSLexicalEnvironment` downcast 断言。
+
+### Wave 252–256 技术要点
+- **本地 `vendor/` 改动（gitignored）**：`vendor/lsquic/src/liblsquic/lsquic_stream.c:4202`（`QWH_ENOBUF` 设 `errno = EAGAIN`）、`vendor/lsquic/src/liblsquic/lsquic_qenc_hdl.c:481`（`LQES_NOBUF_ENC` 返回 `QWH_ENOBUF`）。
+- **Linux 共享 UDP socket `IP_RECVERR` 陷阱**：`endpoint.cp` 传入空实现 `onRecvError` 会激活 `LIBUS_UDP_LINUX_RECVERR`，使死对端 ICMP 错误污染发往活对端的 `sendmmsg`；传 `null` 禁用并重试一次清除 `sk_err` 后 `a send that fails` 全绿。
+- **`decoded_content_encoding` 传播**：将字段同时挂在 `BlobInternal`、`Blob`、`Body.Value.PendingValue` 并从 `FetchTasklet` / `Response.constructor` 透传后，`headers.test.ts` 168/0 全过；`bun-serve-headers.test.ts` 剩余 5 项还需在 `ReadableStream` 上追踪编码并在 `Response.constructor` 中允许新 body 覆盖/清除旧编码。
+- **`JSSink.onClose` 关机 UAF**：`HTTPServerWritable.abort()` 先清空 `_.signal` 再调 `JSSink.onClose()`，而 `!vm.scriptAllowed()` 早退未清除 `controller->m_sinkPtr`，导致后续 `detach()` 空操作并在 Worker GC 时触发 `controllerDetached()` `use-after-poison`；早退前补 `detachPtr` 后彻底消除 ASAN 报错。

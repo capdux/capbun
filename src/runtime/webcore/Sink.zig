@@ -385,10 +385,11 @@ pub fn onClose(ptr: JSValue, reason: JSValue) void {
             _ = jsc.markBinding(@src());
             const vm = jsc.VirtualMachine.get();
             if ((!vm.scriptAllowed())) {
+                if (detachPtr(vm.global, ptr)) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 return;
             }
             const globalThis = vm.global;
-            return (blk_catch_0: { break :blk_catch_0 ((jsc.fromJSHostCallGeneric(globalThis, @src(), onCloseExtern, .{ ptr, reason })) catch |__ce_0| { _ = &__ce_0; return; }); });
+            return (blk_catch_1: { break :blk_catch_1 ((jsc.fromJSHostCallGeneric(globalThis, @src(), onCloseExtern, .{ ptr, reason })) catch |__ce_1| { _ = &__ce_1; return; }); });
     }
 
 pub fn onReady(ptr: JSValue, amount: JSValue, offset: JSValue) void {
@@ -464,7 +465,7 @@ pub fn detach(self: *@This(), globalThis: *JSGlobalObject) void {
             }
             _ = self.sink.signal.clear();
             const value = @as(JSValue, @enumFromInt(@as(jsc.JSValue.backing_int, @bitCast(@intFromPtr(ptr)))));
-            if (detachPtr(globalThis, value)) |_| {} else |__ce_1| { _ = &__ce_1;  }
+            if (detachPtr(globalThis, value)) |_| {} else |__ce_2| { _ = &__ce_2;  }
     }
 
 pub fn fromJS(value: JSValue) ?*ThisSink {
@@ -603,18 +604,18 @@ pub fn close(globalThis: *JSGlobalObject, sink_ptr: ?*anyopaque, reason: JSValue
             if (comptime @hasDecl(SinkType, "getPendingError")) {
                 if (inst.sink.getPendingError()) |e| {
                     _ = &e;
-                    return (blk_catch_2: { break :blk_catch_2 ((globalThis.vm().throwError(globalThis, e)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 .zero; }); });
+                    return (blk_catch_3: { break :blk_catch_3 ((globalThis.vm().throwError(globalThis, e)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 .zero; }); });
                 }
             }
             if (reason.toBoolean()) {
                 if (comptime @hasDecl(SinkType, "closeWithError")) {
-                    return (blk_catch_3: { break :blk_catch_3 ((inst.sink.closeWithError().toJS(globalThis)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 .zero; }); });
+                    return (blk_catch_4: { break :blk_catch_4 ((inst.sink.closeWithError().toJS(globalThis)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 .zero; }); });
                 }
             }
             if (comptime @hasDecl(SinkType, "close")) {
-                return (blk_catch_4: { break :blk_catch_4 ((inst.sink.close().toJS(globalThis)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 .zero; }); });
+                return (blk_catch_5: { break :blk_catch_5 ((inst.sink.close().toJS(globalThis)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 .zero; }); });
             }
-            return (blk_catch_5: { break :blk_catch_5 ((inst.sink.end(null).toJS(globalThis)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 .zero; }); });
+            return (blk_catch_6: { break :blk_catch_6 ((inst.sink.end(null).toJS(globalThis)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 .zero; }); });
     }
 
 pub fn flush(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
@@ -713,7 +714,7 @@ pub fn endWithSink(ptr: *anyopaque, globalThis: *JSGlobalObject) callconv(jsc.co
                     return globalThis.throwValue(e);
                 }
             }
-            return (blk_catch_6: { break :blk_catch_6 ((inst.sink.endFromJS(globalThis).toJS(globalThis)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 .zero; }); });
+            return (blk_catch_7: { break :blk_catch_7 ((inst.sink.endFromJS(globalThis).toJS(globalThis)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 .zero; }); });
     }
 
 pub fn updateRef(ptr: *anyopaque, value: bool) callconv(.c) void {

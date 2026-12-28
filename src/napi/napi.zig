@@ -713,6 +713,8 @@ pub const ThreadSafeFunction = struct {
     closing: std.atomic.Value(ClosingState) = std.atomic.Value(ClosingState).init(.not_closing),
     aborted: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     finalized: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+    deinit_started: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+    in_flight_tasks: std.atomic.Value(usize) = std.atomic.Value(usize).init(0),
 
 pub fn napiThreadsafeFunctionLiveCount(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
             _ = &global;
@@ -720,7 +722,28 @@ pub fn napiThreadsafeFunctionLiveCount(global: *jsc.JSGlobalObject, callframe: *
             return jsc.JSValue.jsNumber(tsfn_live_count.load(.seq_cst));
     }
 
+pub fn tryDestroyAndUnlock(self: *ThreadSafeFunction) void {
+            if (((self.finalized.load(.seq_cst) and (self.thread_count.load(.seq_cst) == 0)) and (self.in_flight_tasks.load(.seq_cst) == 0))) {
+                _ = self.lock.unlock();
+                _ = self.queue.deinit();
+                _ = tsfn_live_count.fetchSub(1, .seq_cst);
+                _ = bun.destroy(self);
+            } else {
+                _ = self.lock.unlock();
+            }
+    }
+
+pub fn releaseTaskRef(self: *ThreadSafeFunction) void {
+            if ((self.in_flight_tasks.fetchSub(1, .seq_cst) == 1)) {
+                _ = self.lock.lock();
+                _ = self.tryDestroyAndUnlock();
+            }
+    }
+
 pub fn onDispatch(self: *ThreadSafeFunction) void {
+            defer {
+            _ = self.releaseTaskRef();
+            }
             if ((self.closing.load(.seq_cst) == .closed)) {
                 _ = self.deinit();
                 return;
@@ -750,6 +773,7 @@ pub fn runDeinitAsCleanupHook(ptr: ?*anyopaque) void {
 
 });
             _ = tsfn.deinit();
+            _ = tsfn.releaseTaskRef();
     }
 
 pub fn runDispatchAsCleanupHook(ptr: ?*anyopaque) void {
@@ -769,8 +793,10 @@ if ((!self.has_queued_finalizer)) {
                 _ = self.poll_ref.disable();
                 const vm = self.env.get().toJS().bunVM();
                 if (vm.isShuttingDown()) {
+                    _ = self.in_flight_tasks.fetchAdd(1, .seq_cst);
                     _ = vm.rareData().pushCleanupHook(vm.global, self, runDeinitAsCleanupHook);
                 } else {
+                    _ = self.in_flight_tasks.fetchAdd(1, .seq_cst);
                     _ = self.event_loop.enqueueTask(jsc.Task.init(self));
                 }
             }
@@ -930,8 +956,10 @@ pub fn scheduleDispatch(self: *ThreadSafeFunction) void {
 .idle => {
 const vm_pair = self.env.get().toJS().tryBunVM();
             if (((vm_pair[1] == .main) and vm_pair[0].isShuttingDown())) {
+                _ = self.dispatch_state.store(.idle, .seq_cst);
                 return;
             } else {
+                _ = self.in_flight_tasks.fetchAdd(1, .seq_cst);
                 _ = self.event_loop.enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(self));
             }
 },
@@ -976,7 +1004,7 @@ pub fn tsfnEnvCleanupHook(arg: ?*anyopaque) callconv(.c) void {
     }
 
 pub fn deinit(self: *ThreadSafeFunction) void {
-            if (self.finalized.load(.seq_cst)) {
+            if (self.deinit_started.swap(true, .seq_cst)) {
                 return;
             }
             _ = self.unref();
@@ -996,14 +1024,7 @@ pub fn deinit(self: *ThreadSafeFunction) void {
             _ = self.callback.deinit();
             _ = self.lock.lock();
             _ = self.finalized.store(true, .seq_cst);
-            if ((self.thread_count.load(.seq_cst) == 0)) {
-                _ = self.lock.unlock();
-                _ = self.queue.deinit();
-                _ = tsfn_live_count.fetchSub(1, .seq_cst);
-                _ = bun.destroy(self);
-            } else {
-                _ = self.lock.unlock();
-            }
+            _ = self.tryDestroyAndUnlock();
     }
 
 pub fn ref(self: *ThreadSafeFunction) void {
@@ -1046,7 +1067,7 @@ pub fn release(self: *ThreadSafeFunction, mode: napi_threadsafe_function_release
             }
             const prev_remaining = self.thread_count.fetchSub(1, .seq_cst);
             if (self.finalized.load(.seq_cst)) {
-                if ((prev_remaining == 1)) {
+                if (((prev_remaining == 1) and (self.in_flight_tasks.load(.seq_cst) == 0))) {
                     if ((!already_locked)) {
                         _ = self.lock.unlock();
                     }

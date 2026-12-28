@@ -1890,6 +1890,10 @@ _ = streamLog("promise still Pending", .{});
                         response_stream.sink.ctx = null;
                         _ = req_ctx.renderMetadata();
                     }
+                    if (req_ctx.resp) |r_head| {
+                        _ = &r_head;
+                        _ = anyResponse(r_head).commitHead();
+                    }
                     if (req_ctx.response_weakref.get()) |weak_resp| {
                         _ = &weak_resp;
                         const bodyValue = weak_resp.getBodyValue();

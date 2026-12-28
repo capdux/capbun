@@ -97,6 +97,8 @@ struct us_quic_socket_context_s {
     void (*on_stream_data)(us_quic_stream_t *, const char *, unsigned int, int);
     void (*on_stream_writable)(us_quic_stream_t *);
     void (*on_stream_close)(us_quic_stream_t *);
+    void (*on_released)(void *);
+    void *on_released_data;
 
     char read_buf[US_QUIC_READ_BUF];
     /* ext follows */
@@ -655,6 +657,13 @@ static void us_quic_on_conn_closed(lsquic_conn_t *conn) {
     if (ctx->closing && ctx->conn_count == 0) {
         while (ctx->listeners) us_udp_socket_close(ctx->listeners->udp);
     }
+    if (ctx->conn_count == 0 && ctx->on_released) {
+        void (*cb)(void *) = ctx->on_released;
+        void *ud = ctx->on_released_data;
+        ctx->on_released = NULL;
+        ctx->on_released_data = NULL;
+        cb(ud);
+    }
 }
 
 static void us_quic_on_hsk_done(lsquic_conn_t *conn, enum lsquic_hsk_status st) {
@@ -930,7 +939,25 @@ void us_quic_socket_context_shutdown(us_quic_socket_context_t *ctx) {
     /* Nothing to drain — release the UDP fd now so the loop can exit. */
     if (ctx->conn_count == 0) {
         while (ctx->listeners) us_udp_socket_close(ctx->listeners->udp);
+        if (ctx->on_released) {
+            void (*cb)(void *) = ctx->on_released;
+            void *ud = ctx->on_released_data;
+            ctx->on_released = NULL;
+            ctx->on_released_data = NULL;
+            cb(ud);
+        }
     }
+}
+
+int us_quic_socket_context_is_released(us_quic_socket_context_t *ctx) {
+    return !ctx || ctx->conn_count == 0;
+}
+
+void us_quic_socket_context_on_released(us_quic_socket_context_t *ctx,
+    void (*on_released)(void *), void *user_data) {
+    if (!ctx) return;
+    ctx->on_released = on_released;
+    ctx->on_released_data = user_data;
 }
 
 void us_quic_socket_context_free(us_quic_socket_context_t *ctx) {

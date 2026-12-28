@@ -712,6 +712,7 @@ export class FetchTasklet {
                 const body_value = Body.Value{
                     .InternalBlob = .{
                         .bytes = managed_bytes,
+                        .decoded_content_encoding = if (m := _.metadata) m.decoded_content_encoding else .identity,
                     },
                 };
                 body.* = body_value;
@@ -1232,6 +1233,7 @@ export class FetchTasklet {
             const response = Body.Value{
                 .Locked = .{
                     .size_hint = _.getSizeHint(),
+                    .decoded_content_encoding = if (m := _.metadata) m.decoded_content_encoding else .identity,
                     .task = _,
                     .global = _.global_this,
                     .onStartStreaming = FetchTasklet.onStartStreamingHTTPResponseBodyCallback,
@@ -1253,6 +1255,7 @@ export class FetchTasklet {
         const response = Body.Value{
             .InternalBlob = .{
                 .bytes = managed_bytes,
+                .decoded_content_encoding = if (m := _.metadata) m.decoded_content_encoding else .identity,
             },
         };
         return response;

@@ -1782,6 +1782,8 @@ pub struct ThreadSafeFunction {
     closing: std.atomic.Value(ClosingState) = std.atomic.Value(ClosingState).init(.not_closing),
     aborted: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     finalized: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+    deinit_started: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+    in_flight_tasks: std.atomic.Value(usize) = std.atomic.Value(usize).init(0),
 
     static fn napiThreadsafeFunctionLiveCount(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         * = global;
@@ -1798,7 +1800,26 @@ pub struct ThreadSafeFunction {
     // This has two states:
     // 1. We need to run potentially multiple tasks.
     // 2. We need to finalize the ThreadSafeFunction.
+    fn tryDestroyAndUnlock(*_) {
+        if (_.finalized.load(.seq_cst) && _.thread_count.load(.seq_cst) == 0 && _.in_flight_tasks.load(.seq_cst) == 0) {
+            _.lock.unlock();
+            _.queue.deinit();
+            * = tsfn_live_count.fetchSub(1, .seq_cst);
+            bun.destroy(_);
+        } else {
+            _.lock.unlock();
+        }
+    }
+
+    fn releaseTaskRef(*_) {
+        if (_.in_flight_tasks.fetchSub(1, .seq_cst) == 1) {
+            _.lock.lock();
+            _.tryDestroyAndUnlock();
+        }
+    }
+
     fn onDispatch(*_) {
+        defer _.releaseTaskRef();
         if (_.closing.load(.seq_cst) == .closed) {
             // Finalize the ThreadSafeFunction.
             _.deinit();
@@ -1835,6 +1856,7 @@ pub struct ThreadSafeFunction {
     static fn runDeinitAsCleanupHook(ptr: *!?) {
         const tsfn: *ThreadSafeFunction = unsafe { @ptrCast(@alignCast(ptr.?)) };
         tsfn.deinit();
+        tsfn.releaseTaskRef();
     }
 
     static fn runDispatchAsCleanupHook(ptr: *!?) {
@@ -1852,8 +1874,10 @@ pub struct ThreadSafeFunction {
                     _.poll_ref.disable();
                     const vm = _.env.get().toJS().bunVM();
                     if (vm.isShuttingDown()) {
+                        * = _.in_flight_tasks.fetchAdd(1, .seq_cst);
                         vm.rareData().pushCleanupHook(vm.global, _, runDeinitAsCleanupHook);
                     } else {
+                        * = _.in_flight_tasks.fetchAdd(1, .seq_cst);
                         _.event_loop.enqueueTask(jsc.Task.init(_));
                     }
                 }
@@ -2006,8 +2030,10 @@ pub struct ThreadSafeFunction {
             .idle => {
                 const vm_pair = _.env.get().toJS().tryBunVM();
                 if (vm_pair[1] == .main && vm_pair[0].isShuttingDown()) {
+                    _.dispatch_state.store(.idle, .seq_cst);
                     return;
                 } else {
+                    * = _.in_flight_tasks.fetchAdd(1, .seq_cst);
                     _.event_loop.enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(_));
                 }
             },
@@ -2049,7 +2075,7 @@ pub struct ThreadSafeFunction {
     }
 
     fn deinit(*_) {
-        if (_.finalized.load(.seq_cst)) return;
+        if (_.deinit_started.swap(true, .seq_cst)) return;
         _.unref();
         if (_.registered_cleanup_hook) {
             _.registered_cleanup_hook = false;
@@ -2072,14 +2098,7 @@ pub struct ThreadSafeFunction {
 
         _.lock.lock();
         _.finalized.store(true, .seq_cst);
-        if (_.thread_count.load(.seq_cst) == 0) {
-            _.lock.unlock();
-            _.queue.deinit();
-            * = tsfn_live_count.fetchSub(1, .seq_cst);
-            bun.destroy(_);
-        } else {
-            _.lock.unlock();
-        }
+        _.tryDestroyAndUnlock();
     }
 
     fn ref(*_) {
@@ -2115,7 +2134,7 @@ pub struct ThreadSafeFunction {
         const prev_remaining = _.thread_count.fetchSub(1, .seq_cst);
 
         if (_.finalized.load(.seq_cst)) {
-            if (prev_remaining == 1) {
+            if (prev_remaining == 1 && _.in_flight_tasks.load(.seq_cst) == 0) {
                 if (!already_locked) _.lock.unlock();
                 _.queue.deinit();
                 * = tsfn_live_count.fetchSub(1, .seq_cst);
