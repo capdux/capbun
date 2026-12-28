@@ -1770,7 +1770,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             // TODO: set Host header
             // TODO: set User-Agent header
             // TODO: unify with fetch() implementation.
-            if (first_arg.isString()) {
+            if (first_arg.isString() || jsc.DOMURL.cast(first_arg) != null) {
                 let url_zig_str = arguments[0].toSlice(ctx, bun.default_allocator)?;
                 const _guard_url_zig_str = DeinitGuard<@TypeOf(url_zig_str)>{ ptr: unsafe { &url_zig_str } };
                 const temp_url_str = url_zig_str.slice();

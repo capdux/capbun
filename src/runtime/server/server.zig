@@ -2602,7 +2602,7 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
             _ = &body;
             var existing_request: WebCore.Request = undefined;
             _ = &existing_request;
-            if (first_arg.isString()) {
+            if ((first_arg.isString() or (jsc.DOMURL.cast(first_arg) != null))) {
                 var url_zig_str = try arguments[0].toSlice(ctx, bun.default_allocator);
                 _ = &url_zig_str;
                 var _guard_url_zig_str = DeinitGuard(@TypeOf(url_zig_str)){ .ptr = (blk_u_27: {

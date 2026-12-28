@@ -1283,7 +1283,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (!req_ctx.flags.has_written_status) {
                 req_ctx.renderMetadata();
             }
-            App.Response.onWritable(resp, req_ctx, onWritableResponseStream);
             const assignment_result: JSValue = ResponseStream.JSSink.assignToStream(
                 globalThis,
                 stream.value,

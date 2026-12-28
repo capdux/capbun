@@ -1816,7 +1816,6 @@ pub fn doRenderStream(pair: *StreamPair) void {
             if ((!req_ctx.flags.has_written_status)) {
                 _ = req_ctx.renderMetadata();
             }
-            _ = App.Response.onWritable(resp, req_ctx, onWritableResponseStream);
             const assignment_result: JSValue = ResponseStream.JSSink.assignToStream(globalThis, (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value), response_stream, (blk_u_5: {
             break :blk_u_5 @as(**anyopaque, @alignCast(@ptrCast((&sink_signal.ptr))));
 
