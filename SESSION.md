@@ -3944,3 +3944,8 @@
 - **[W502]** `build:release` 通过（`39s` 增量 C++ 重链）。实测验收：
   - `test/js/bun/test/mock-fn.test.js`：`746/108` → **`766/88`**（**`+20 PASS`**，0 回归，**跌破 90 项失败！**，`40,880` expect() calls，累计 **`+234 PASS`**）— `JSMockFunction.cpp`（`clearSpy() -> bool` + `JSMock__resetSpies` 逐个捕获/保留重试/重抛 + `Proxy` `getOwnPropertyDescriptor` + `reset()` 重入保护）。
   - **W481–W502（22 波）累计净增 `+314` 子测试 PASS + `1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。
+
+- **[W503]** `build:release` 通过（`1m42s`）。实测验收：
+  - `test/js/node/crypto/crypto.test.ts`：`410/57` → **`444/23`**（**`+34 PASS`**）— `src/jsc/bindings/ncrypto.cpp` `getDigestByName` ASCII 小写归一化与全量别名映射。
+  - `test/js/bun/test/mock-fn.test.js`：`766/88` → **`771/83`**（**`+5 PASS`**，**90.3% 通过率**，`40,934` expect() calls，累计 **`+239 PASS`**）— `JSMockFunction.cpp` `*AllMocks()` 返回 `thisValue` + `mockImplReturnThisWrapper` `.toThis()`。
+  - **W481–W503（23 波）累计净增 `+353` 子测试 PASS + `1` 新 `FULL PASS` 套组**（`PASS` **`2,326`**，`FAIL` **`270`**）。

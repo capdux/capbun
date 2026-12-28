@@ -1464,9 +1464,9 @@ void JSMockFunctionPrototype::finishCreation(JSC::VM& vm, JSC::JSGlobalObject* g
     this->putDirect(vm, vm.propertyNames->disposeSymbol, restoreFn, static_cast<unsigned>(JSC::PropertyAttribute::Function | JSC::PropertyAttribute::DontEnum));
 }
 
-JSC_DEFINE_HOST_FUNCTION(mockImplReturnThisWrapper, (JSC::JSGlobalObject*, JSC::CallFrame* callframe))
+JSC_DEFINE_HOST_FUNCTION(mockImplReturnThisWrapper, (JSC::JSGlobalObject* globalObject, JSC::CallFrame* callframe))
 {
-    return JSValue::encode(callframe->thisValue());
+    return JSValue::encode(callframe->thisValue().toThis(globalObject, ECMAMode::strict()));
 }
 
 JSC_DEFINE_HOST_FUNCTION(mockImplReturnValueWrapper, (JSC::JSGlobalObject*, JSC::CallFrame* callframe))
@@ -2162,20 +2162,20 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsSetSystemTime, (JSC::JSGlobalObject * globalO
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsRestoreAllMocks, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
     JSMock__resetSpies(uncheckedDowncast<Zig::GlobalObject>(globalObject));
-    return JSValue::encode(jsUndefined());
+    return JSValue::encode(callframe->thisValue());
 }
 
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsClearAllMocks, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
     JSMock__clearAllMocks(uncheckedDowncast<Zig::GlobalObject>(globalObject));
-    return JSValue::encode(jsUndefined());
+    return JSValue::encode(callframe->thisValue());
 }
 
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsResetAllMocks, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
 {
     auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
     if (!globalObject->mockModule.activeMocks) {
-        return JSValue::encode(jsUndefined());
+        return JSValue::encode(callframe->thisValue());
     }
     auto spiesValue = globalObject->mockModule.activeMocks.get();
     ActiveSpySet* activeSpies = uncheckedDowncast<ActiveSpySet>(spiesValue);
@@ -2190,7 +2190,7 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsResetAllMocks, (JSC::JSGlobalObject * lexical
         auto* spyObject = uncheckedDowncast<JSMockFunction>(spy);
         spyObject->reset();
     }
-    return JSValue::encode(jsUndefined());
+    return JSValue::encode(callframe->thisValue());
 }
 
 static WTF::String formatSpyPropertyName(const JSC::PropertyName& propertyKey, const WTF::String& prefix = emptyString())

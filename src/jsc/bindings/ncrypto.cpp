@@ -2230,7 +2230,46 @@ const EVP_MD* getDigestByName(const WTF::StringView name)
 
     auto nameUtf8 = tryMakeUTF8CString(name);
     if (!nameUtf8) return nullptr;
-    return EVP_get_digestbyname(nameUtf8->legacyCStringPointer());
+    const char* raw = nameUtf8->legacyCStringPointer();
+    size_t rawLen = strlen(raw);
+    if (rawLen == 0 || rawLen > 256) return nullptr;
+    char lower[257];
+    for (size_t i = 0; i < rawLen; ++i) {
+        unsigned char c = static_cast<unsigned char>(raw[i]);
+        lower[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : static_cast<char>(c);
+    }
+    lower[rawLen] = '\0';
+    std::string_view lv(lower, rawLen);
+
+    if (lv == "sha256" || lv == "rsa-sha256" || lv == "sha2-256" || lv == "sha-256" || lv == "sha256withrsaencryption") {
+        return EVP_sha256();
+    }
+    if (lv == "sha1" || lv == "rsa-sha1" || lv == "rsa-sha1-2" || lv == "ssl3-sha1" || lv == "sha1withrsaencryption" || lv == "sha-1") {
+        return EVP_sha1();
+    }
+    if (lv == "md5" || lv == "rsa-md5" || lv == "ssl3-md5" || lv == "md5withrsaencryption") {
+        return EVP_md5();
+    }
+    if (lv == "ripemd160" || lv == "ripemd" || lv == "ripemd-160" || lv == "rmd160" || lv == "rsa-ripemd160" || lv == "ripemd160withrsa") {
+        return EVP_ripemd160();
+    }
+    if (lv == "sha512-256" || lv == "sha2-512/256" || lv == "rsa-sha512/256" || lv == "sha512-256withrsaencryption" || lv == "sha-512_256" || lv == "sha-512256") {
+        return EVP_sha512_256();
+    }
+    if (lv == "sha512-224" || lv == "sha-512_224" || lv == "sha-512224") {
+        return EVP_sha512_224();
+    }
+    if (lv == "sha3-256" || lv == "rsa-sha3-256" || lv == "id-rsassa-pkcs1-v1_5-with-sha3-256") {
+        return EVP_sha3_256();
+    }
+    if (lv == "md5-sha1") {
+        return EVP_md5_sha1();
+    }
+    if (lv == "blake2b512" || lv == "blake2b-512") {
+        return EVP_blake2b512();
+    }
+
+    return EVP_get_digestbyname(lower);
 }
 
 const EVP_CIPHER* getCipherByName(const WTF::StringView name)
