@@ -1741,6 +1741,15 @@ pub fn parseCloseOptions(self: *QuicSession, global: *JSGlobalObject, options: J
                     _ = &t;
                     if (t.isNumber()) {
                         app = (t.asNumber() == 1.0);
+                    } else {
+                        if (t.isString()) {
+                            var s = try t.toBunString(global);
+                            _ = &s;
+                            defer {
+                            _ = s.deref();
+                            }
+                            app = s.eqlComptime("application");
+                        }
                     }
                 }
                 if (try options.get(global, "code")) |c| {

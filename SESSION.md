@@ -3465,3 +3465,8 @@
 - 编译 `task-3898`（`1.5.0-debug`, `rc=0`, 1m4s）：
   - `src/runtime/node/quic/stream.{cp,zig}`: `bindRaw` 遇 `EAGAIN` 不再误触发 `H3_INTERNAL_ERROR` reset 清空 `outbound_data`，改为保留待发队头并在 `drainOutbound` 重试。
   - `quic-stream.test.ts` `3000-byte value`: `Received` 差异行数 `+542` → `+143`（仍待进一步排查剩余 `QWH_ENOBUF`）。
+
+### Wave 251（2026-12-28）：`quic-endpoint` `closing a session with error code 0` **`5/0 FULL PASS`** + `packetsOut` 单目标错误容错
+- 编译 `task-3919`（`1.5.0-debug`, `rc=0`, 1m4s），验收 `task-3923`：
+  - `src/runtime/node/quic/session.{cp,zig}`: `parseCloseOptions` 支持 `"application"` 字符串；**`a nonzero application code still rejects the peer's closed` PASS（`300.51ms`，该组 `5/0 FULL PASS`）**。
+  - `src/runtime/node/quic/endpoint.{cp,zig}`: `packetsOut` 仅在 `EAGAIN`/`EMSGSIZE`/`NOBUFS` 时 break，单目标不可达错误按 UDP 尽力而为丢弃（`a send that fails` 3 条现均完成 `roundTrip(live)` 且 ~236ms，仅 `received` 为 `[]`）。

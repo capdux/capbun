@@ -1532,7 +1532,13 @@ pub @c struct QuicSession {
         let reason: []u8 = "";
         if (options.isObject()) {
             if (t := options.get(global, "type")?) {
-                if (t.isNumber()) app = t.asNumber() == 1.0;
+                if (t.isNumber()) {
+                    app = t.asNumber() == 1.0;
+                } else if (t.isString()) {
+                    let s = t.toBunString(global)?;
+                    defer s.deref();
+                    app = s.eqlComptime("application");
+                }
             }
             if (c := options.get(global, "code")?) {
                 if (c.isNumber()) {

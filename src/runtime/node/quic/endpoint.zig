@@ -2180,7 +2180,18 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
             const send_fn = uws.udp.Socket.send;
             const rv = send_fn(out_sock, (&payloads_arr), (&lens_arr), (&addrs_arr));
             if ((rv < 1)) {
-                break;
+                const err = bun.sys.getErrno(rv);
+                if (((err == .AGAIN) or (err == .MSGSIZE))) {
+                    break;
+                }
+                if ((err == .NOBUFS)) {
+                    if (comptime bun.Environment.isPosix) {
+                        (std.c._errno()).* = @intFromEnum(bun.sys.E.AGAIN);
+                    }
+                    break;
+                }
+                sent = (sent + 1);
+                continue;
             }
             _ = ep.addStat(IDX_STATS_PACKETS_SENT, 1);
             _ = ep.addStat(IDX_STATS_BYTES_SENT, total);

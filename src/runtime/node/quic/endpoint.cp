@@ -1709,7 +1709,18 @@ fn packetsOut(owner: *!?, specs: *const ffi.lsquic_out_spec, n: c_uint) callconv
         const addrs_arr: [1]uws.udp.ConstRawPtr = [ unsafe { @ptrCast(@constCast(dest_sa)) } ];
         const send_fn = uws.udp.Socket.send;
         const rv = send_fn(out_sock, &payloads_arr, &lens_arr, &addrs_arr);
-        if (rv < 1) break;
+        if (rv < 1) {
+            const err = bun.sys.getErrno(rv);
+            if (err == .AGAIN || err == .MSGSIZE) break;
+            if (err == .NOBUFS) {
+                if (comptime bun.Environment.isPosix) {
+                    std.c._errno().* = @intFromEnum(bun.sys.E.AGAIN);
+                }
+                break;
+            }
+            sent += 1;
+            continue;
+        }
         ep.addStat(IDX_STATS_PACKETS_SENT, 1);
         ep.addStat(IDX_STATS_BYTES_SENT, total);
         sent += 1;

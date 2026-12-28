@@ -4584,3 +4584,7 @@
 
 ### Wave 250
 - `src/runtime/node/quic/stream.{cp,zig}`: `bindRaw` 遇 `EAGAIN` 保留队列重试而不误 reset（`3000-byte value` 差异 `+542` → `+143`）。
+
+### Wave 251
+- `src/runtime/node/quic/session.{cp,zig}`: `parseCloseOptions` 支持 `"application"` 字符串（`quic-endpoint` `closing a session with error code 0` **`5/0 PASS`**）。
+- `src/runtime/node/quic/endpoint.{cp,zig}`: `packetsOut` 仅在 `EAGAIN`/`EMSGSIZE`/`NOBUFS` 时 break，避免单目标错误阻塞整个 endpoint。
