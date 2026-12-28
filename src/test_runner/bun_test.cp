@@ -879,6 +879,11 @@ pub struct BunTest {
                 dcb_data.in_sync_call = false;
                 if (result != .zero) {
                     if (dcb_data.called) {
+                        if (promise := result.asPromise()) {
+                            if (promise.status() == .rejected) {
+                                buntest.onUncaughtException(globalThis, promise.result(globalThis.vm()), true, cfg_data);
+                            }
+                        }
                         // done callback already called or the callback errored; finish immediately
                         return cfg_data;
                     } else {

@@ -3827,3 +3827,7 @@
 - **W470 (2026-12-29)**:
   - `src/js/builtins/ProcessObjectInternals.ts:355,374`: 启用已存在的 `callNextTickCallbackFn(callback, args)` 保留 `nextTick` 抛出字符串的 `JSC::Exception*` 堆栈 → **`bun_test.test.ts` 快照 diff `-10/+1 → -2/+0`（`throw "uh oh"` 代码框全绿，仅剩 2 行 `error: promise error`！）**。
   - `src/runtime/server/RequestContext.cp:951`: `finalizeWithoutDeinit` 守卫 `.Locked`（无 pending lock 才置 `.Used`）→ **`serve-reused-response.test.ts` `HEAD` 从 `5000ms` 超时降至 `37.59ms`**（`GET`/`HEAD` 均仅剩 stderr `ECONNRESET`）。
+
+- **W471 (2026-12-29)**:
+  - `src/test_runner/bun_test.cp:881`: `dcb_data.called` 提前返回前上报已 rejected 且已 `setHandled()` 的 `result.asPromise()` → **`test/js/bun/test/bun_test.test.ts` `6/1 → 7/0 FULL PASS`!!（`PASS 2,322 → 2,323`, `FAIL 274 → 273`！）**。
+  - `81bfd1a4` 定位全仓级 `ECONNRESET` 根因：`src/http/HTTPContext.cp:394`（`onEnd` 对 pooled keep-alive socket 收到 FIN 后调用 `socket.close(.failure)` 触发 TCP RST！），W472 立即改为 `.normal` 并批验 `serve-reused-response` + `fetch-keepalive`！

@@ -1129,6 +1129,12 @@ pub fn runTestCallback(this_strong: BunTestPtr, globalThis: *jsc.JSGlobalObject,
                     dcb_data.in_sync_call = false;
                     if ((result != .zero)) {
                         if (dcb_data.called) {
+                            if (result.asPromise()) |promise| {
+                                _ = &promise;
+                                if ((promise.status() == .rejected)) {
+                                    _ = buntest.onUncaughtException(globalThis, promise.result(globalThis.vm()), true, cfg_data);
+                                }
+                            }
                             return cfg_data;
                         } else {
                             dcb_ref = dcb_data.ref;
