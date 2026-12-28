@@ -384,11 +384,24 @@ fn Myers(comptime T: type): type {
 
                 let cuts: [4]Point = [start_pt, start_pt, start_pt, start_pt];
                 let n: usize = 1;
-                if (f_inside) {
+                if (f_inside && r_inside) {
+                    if (f.x <= r.x && f.y <= r.y) {
+                        cuts[n] = f;
+                        n += 1;
+                        if (!f.eq(r)) {
+                            cuts[n] = r;
+                            n += 1;
+                        }
+                    } else {
+                        const f_prog = (f.x - alo) + (f.y - blo);
+                        const r_prog = (ahi - r.x) + (bhi - r.y);
+                        cuts[n] = if (r_prog > f_prog) r else f;
+                        n += 1;
+                    }
+                } else if (f_inside) {
                     cuts[n] = f;
                     n += 1;
-                }
-                if (r_inside && (n == 1 || (f.x <= r.x && f.y <= r.y && !f.eq(r)))) {
+                } else if (r_inside) {
                     cuts[n] = r;
                     n += 1;
                 }

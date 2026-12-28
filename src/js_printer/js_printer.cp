@@ -5119,7 +5119,10 @@ fn NewPrinter(
 
                     p.stmt_start = p.writer.written;
                     const result_unused = ExprFlag.ExprResultIsUnused;
+                    const wrap_dir = s.value.data == .e_string && s.value.data.e_string.eqlComptime("use strict");
+                    if (wrap_dir) p.print("(");
                     p.printExpr(s.value, .lowest, result_unused());
+                    if (wrap_dir) p.print(")");
                     p.printSemicolonAfterStatement();
                 },
                 else => {

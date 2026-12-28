@@ -5114,7 +5114,14 @@ if (((!p.options.minify_whitespace) and (p.options.indent.count > 0))) {
             }
             p.stmt_start = p.writer.written;
             const result_unused = ExprFlag.ExprResultIsUnused;
+            const wrap_dir = (((if (@typeInfo(@TypeOf(s)) == .@"enum") @intFromEnum(s) else s.value).data == .e_string) and (if (@typeInfo(@TypeOf(s)) == .@"enum") @intFromEnum(s) else s.value).data.e_string.eqlComptime("use strict"));
+            if (wrap_dir) {
+                _ = p.print("(");
+            }
             _ = p.printExpr((if (@typeInfo(@TypeOf(s)) == .@"enum") @intFromEnum(s) else s.value), .lowest, result_unused());
+            if (wrap_dir) {
+                _ = p.print(")");
+            }
             _ = p.printSemicolonAfterStatement();
 },
 else => {

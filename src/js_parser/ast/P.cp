@@ -6945,7 +6945,8 @@ pub fn NewParser_(
                 const preserve_strict_mode = p.module_scope.strict_mode == .explicit_strict_mode &&
                     !(parts.items.len > 0 &&
                         parts.items[0].stmts.len > 0 &&
-                        parts.items[0].stmts[0].data == .s_directive);
+                        parts.items[0].stmts[0].data == .s_directive &&
+                        strings.eqlComptime(parts.items[0].stmts[0].data.s_directive.value, "use strict"));
 
                 total_stmts_count += @as(usize, i32(@intFromBool(preserve_strict_mode)));
 

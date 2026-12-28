@@ -4713,3 +4713,4 @@
 - **Wave 326–327 (2026-12-28)**: `src/jsc/JSGlobalObject.{cp,zig}`, `src/runtime/node/node_fs_stat_watcher.{cp,zig}`, `src/runtime/webcore/fetch.{cp,zig}`.
 - **Wave 328 (2026-12-28)**: `src/runtime/webcore/fetch.{cp,zig}`.
 - **Wave 329 (2026-12-28)**: `src/test_runner/pretty_format.{cp,zig}`.
+- **Wave 330–331 (2026-12-28)**: `src/js_parser/ast/P.{cp,zig}`, `src/js_printer/js_printer.{cp,zig}`, `src/test_runner/diff/text_diff.{cp,zig}`.
