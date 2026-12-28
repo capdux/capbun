@@ -475,6 +475,10 @@ pub fn onUnhandledRejection(jsc_vm: *VirtualMachine, globalObject: *JSGlobalObje
                     _ = &entry;
                     if (current_state_data.sequence(buntest)) |sequence| {
                         _ = &sequence;
+                        if ((sequence.entryMode() == .failing)) {
+                            _ = buntest.onUncaughtException(globalObject, rejection, true, .start);
+                            return;
+                        }
                         if ((entry != sequence.test_entry)) {
                             current_state_data = .start;
                         }

@@ -390,6 +390,10 @@ pub struct on_unhandled_rejection {
             let current_state_data = buntest.getCurrentStateData();
             if (entry := current_state_data.entry(buntest)) {
                 if (sequence := current_state_data.sequence(buntest)) {
+                    if (sequence.entryMode() == .failing) {
+                        buntest.onUncaughtException(globalObject, rejection, true, .start);
+                        return;
+                    }
                     if (entry != sequence.test_entry) {
                         current_state_data = .start;
                     }
