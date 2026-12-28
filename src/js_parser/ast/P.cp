@@ -4552,7 +4552,8 @@ pub fn NewParser_(
         // This one is never called in places that haven't already checked if DCE is enabled.
         static fn classCanBeRemovedIfUnused(p: *P, cls: *G.Class): bool {
             if (cls.extends != null) {
-                if (!p.exprCanBeRemovedIfUnusedWithoutDCECheck(&cls.extends.?)) {
+                // `class extends x {}` checks IsConstructor(x) and reads x.prototype
+                if (cls.extends.?.data != .e_null) {
                     return false;
                 }
             }

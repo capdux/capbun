@@ -3493,7 +3493,7 @@ pub fn isSimpleParameterList(args: []G.Arg, has_rest_arg: bool) bool {
 
 pub fn classCanBeRemovedIfUnused(p: *P, cls: *G.Class) bool {
             if ((cls.extends != null)) {
-                if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&cls.extends.?)))) {
+                if ((cls.extends.?.data != .e_null)) {
                     return false;
                 }
             }

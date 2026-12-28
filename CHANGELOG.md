@@ -4500,3 +4500,9 @@
 ### Wave 228
 - `src/cli/test_command.{cp,zig}`: JUnit XML 3 处修复（`escapeXml`、`writeToFile` 路径缓冲边界、`maybePrintJunitLine` 分隔符边界；`junit.test.js` `7/32` → **9/30**）。
 - `test/stats.db`: `junit.test.js` → `FAIL 9/30`。
+
+### Wave 229
+- `src/jsc/bindings/ZigGlobalObject.cpp`: 5 处 `auto moduleKey/moduleName = ...->value(globalObject)` 改为显式 `WTF::String`，消除 `!m_topGCOwnedDataScope` 断言崩溃（`macro-test.test.ts` → **FAIL 45/44**）。
+- `src/js_parser/ast/parseTypescript.{cp,zig}`: `ts_namespace.arg_ref = arg_ref` 后回填 `property_accesses` 的空 `namespace_ref`（`bundler_decorator_metadata.test.ts` → **FAIL 5/13**）。
+- `src/js_parser/ast/P.{cp,zig}`: `classCanBeRemovedIfUnused` 对非 `null` `extends` 返回 `false`（`bundler_minify.test.ts:142` PASS）。
+- `test/stats.db`: **`CRASH` `7` → `5`**。

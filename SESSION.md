@@ -3344,3 +3344,14 @@
 - 编译 `task-3071`（`1.5.0-debug`, `rc=0`, 1m7s），验收 `task-3075`（`rc=1`, 25.8s）：
   - **`test/js/junit-reporter/junit.test.js`**: `7/32` → **`9/30`**（`file=` 兄弟目录前缀边界 + outfile 超长写报错 2 条通过，共 160 expect calls）。
   - `src/cli/test_command.cp` `cpc_brief.py`: PASS（`zig{}=0`, `var=0`, `tuple.@N=0`, `anyopaque=0`, `ratio=1.291` 历史存量）。
+
+### 跨 AGY 广播对齐（2026-12-28 13:31）
+- 收到 `cp_agy` 变更广播 **`syntax-20261228-blood-top7-cli-stdlib`**（delivery_id=1335）：CP 已吸收 Blood (MIT) Top 7 资产并发布新版 `cpc/cap` release（`cpc/cap map` / `show`、`cap test -m --affected`、`cap:conc`、`cap:test` 属性测试、`cpc check --caps/--deny-ffi/--deny-unsafe`、`scripts/ratchet_check.py` / `skill_drift_check.py`、`cap:verify` & `cap:bench`）。均为向后兼容增量能力，无需改动现有 `.cp` 源码；已执行 `ack`。
+
+### Wave 229（2026-12-28）：消除 2 个 `CRASH`（**`CRASH` `7` → `5`**！）+ `bundler_minify` `class extends b` 修复
+- 编译 `task-3229`（`1.5.0-debug`, `rc=0`, 1m8s），验收 `task-3245`：
+  - **`test/bundler/transpiler/macro-test.test.ts`**: `CRASH_ASSERT` (`!m_topGCOwnedDataScope`) → **`FAIL 45/44`（0 CRASH）**（`ZigGlobalObject.cpp` 5 处 `auto` → `WTF::String`）。
+  - **`test/bundler/bundler_decorator_metadata.test.ts`**: `CRASH` (`rc=-4 ExportOfMergedNamespace`) → **`FAIL 5/13`（0 CRASH）**（`parseTypescript.cp` 回填 `property_accesses` `namespace_alias.namespace_ref`）。
+  - **`test/bundler/bundler_minify.test.ts`**: `-t "still tests whether a class extends"` **`PASS 1/0`**（`P.cp` `classCanBeRemovedIfUnused`）。
+  - `src/js/internal/streams/duplex.ts`: 因未配套保护 `_http_server.ts:2827` 导致 `node-http-request-end-reads-its-socket` 超时，已回退。
+- `test/stats.db` 汇总：`PASS 2,267`、`FAIL 115`、`TIMEOUT 296`、`CRASH 5`、`FROZEN_DEP 37`、`FROZEN_ENV 7`、`FROZEN_UNIMPLEMENTED 467`、`FROZEN_WEBKIT 1,639`。

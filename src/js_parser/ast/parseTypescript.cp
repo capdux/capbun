@@ -327,6 +327,14 @@ pub fn ParseTypescript(
                     arg_ref = p.newSymbol(.hoisted, name_text) catch unreachable;
                 }
                 ts_namespace.arg_ref = arg_ref;
+                for (prop_ref of ts_namespace.property_accesses.values()) {
+                    const idx: usize = @intCast(prop_ref.inner_index);
+                    if (p.symbols.items[idx].namespace_alias != null) {
+                        if (p.symbols.items[idx].namespace_alias.?.namespace_ref.isNull()) {
+                            p.symbols.items[idx].namespace_alias.?.namespace_ref = arg_ref;
+                        }
+                    }
+                }
             }
             p.popScope();
 
