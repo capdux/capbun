@@ -3903,3 +3903,7 @@
 - **[W491]** `build:release` 通过（`1m50s`）。实测验收：
   - `test/js/bun/import-attributes/import-attributes.test.ts`：`42/35` → **`57/20`**（**`+15 PASS`**，累计 **`+38 PASS`**）— `options.cp` 传递 `suffix` + `ModuleLoader.cp` 生成 `.worker`/`.sharedworker`/`.init` 虚拟 JS 包装器与 `appendJSONQuoted`。
   - `test/js/bun/http/bun-serve-html.test.ts`：`88/25` → **`92/21`**（**`+4 PASS`**，累计 **`+19 PASS`**）— `JSBundleCompletionTask.cp:198` 同步 `production = force_node_env == .production`。
+
+- **[W492]** `build:release` 通过（`39s` 增量 C++ 重链）。实测验收：
+  - `test/js/bun/toml/toml.test.ts`：`66/44` → **`73/37`**（**`+7 PASS`**）— `src/runtime/api/TOMLObject.cp` 接入 `Temporal.*` 序列化。
+  - `test/js/bun/test/mock-fn.test.js`：`641/209` → **`651/199`**（**`+10 PASS`**，**0 回归**，累计 **`+119 PASS`**）— `JSMockFunction.cpp` 仅对 `NodeVMGlobalObject` 解包 `sandbox` 及对 `ProxyObjectType` 走 `defineOwnProperty`。

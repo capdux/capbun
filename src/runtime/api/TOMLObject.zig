@@ -128,6 +128,21 @@ pub const Layout = enum {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const TemporalKind = enum {
+    instant,
+    plain_date_time,
+    plain_date,
+    plain_time,
+    zoned_date_time,
+    plain_year_month,
+    plain_month_day,
+    duration,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
         ptr: *T,
@@ -172,15 +187,87 @@ pub const Path = struct {
     key: *const bun.String,
 };
 
+pub const TemporalCtors = struct {
+    loaded: bool = false,
+    present: bool = false,
+    instant: JSValue = .js_undefined,
+    plain_date_time: JSValue = .js_undefined,
+    plain_date: JSValue = .js_undefined,
+    plain_time: JSValue = .js_undefined,
+    zoned_date_time: JSValue = .js_undefined,
+    plain_year_month: JSValue = .js_undefined,
+    plain_month_day: JSValue = .js_undefined,
+    duration: JSValue = .js_undefined,
+
+pub fn load(global: *jsc.JSGlobalObject) StringifyError!TemporalCtors {
+            var out = TemporalCtors{ .loaded = true };
+            _ = &out;
+            const ns_opt = try JSValue.get(global.toJSValue(), global, "Temporal");
+            if (ns_opt) |ns| {
+                _ = &ns;
+                if (ns.isObject()) {
+                    out.present = true;
+                    out.instant = ((try JSValue.get(ns, global, "Instant")) orelse (.js_undefined));
+                    out.plain_date_time = ((try JSValue.get(ns, global, "PlainDateTime")) orelse (.js_undefined));
+                    out.plain_date = ((try JSValue.get(ns, global, "PlainDate")) orelse (.js_undefined));
+                    out.plain_time = ((try JSValue.get(ns, global, "PlainTime")) orelse (.js_undefined));
+                    out.zoned_date_time = ((try JSValue.get(ns, global, "ZonedDateTime")) orelse (.js_undefined));
+                    out.plain_year_month = ((try JSValue.get(ns, global, "PlainYearMonth")) orelse (.js_undefined));
+                    out.plain_month_day = ((try JSValue.get(ns, global, "PlainMonthDay")) orelse (.js_undefined));
+                    out.duration = ((try JSValue.get(ns, global, "Duration")) orelse (.js_undefined));
+                }
+            }
+            return out;
+    }
+
+pub fn detect(self: *TemporalCtors, global: *jsc.JSGlobalObject, value: JSValue) StringifyError!?TemporalKind {
+            if ((((!value.isObject()) or value.isArray()) or value.isDate())) {
+                return null;
+            }
+            if ((!self.loaded)) {
+                self.* = try TemporalCtors.load(global);
+            }
+            if ((!self.present)) {
+                return null;
+            }
+            if ((self.instant.isObject() and value.isInstanceOf(global, self.instant))) {
+                return .instant;
+            }
+            if ((self.plain_date_time.isObject() and value.isInstanceOf(global, self.plain_date_time))) {
+                return .plain_date_time;
+            }
+            if ((self.plain_date.isObject() and value.isInstanceOf(global, self.plain_date))) {
+                return .plain_date;
+            }
+            if ((self.plain_time.isObject() and value.isInstanceOf(global, self.plain_time))) {
+                return .plain_time;
+            }
+            if ((self.zoned_date_time.isObject() and value.isInstanceOf(global, self.zoned_date_time))) {
+                return .zoned_date_time;
+            }
+            if ((self.plain_year_month.isObject() and value.isInstanceOf(global, self.plain_year_month))) {
+                return .plain_year_month;
+            }
+            if ((self.plain_month_day.isObject() and value.isInstanceOf(global, self.plain_month_day))) {
+                return .plain_month_day;
+            }
+            if ((self.duration.isObject() and value.isInstanceOf(global, self.duration))) {
+                return .duration;
+            }
+            return null;
+    }
+};
+
 pub const Stringifier = struct {
     stack_check: bun.StackCheck,
     builder: wtf.StringBuilder.StringBuilder,
     visiting: std.AutoHashMap(JSValue, void),
     allocator: std.mem.Allocator,
     wrote: bool,
+    temporal: TemporalCtors,
 
 pub fn init() Stringifier {
-            return .{ .stack_check = .init(), .builder = .init(), .visiting = std.AutoHashMap(JSValue, void).init(bun.default_allocator), .allocator = bun.default_allocator, .wrote = false };
+            return .{ .stack_check = .init(), .builder = .init(), .visiting = std.AutoHashMap(JSValue, void).init(bun.default_allocator), .allocator = bun.default_allocator, .wrote = false, .temporal = TemporalCtors{  } };
     }
 
 pub fn deinit(self: *Stringifier) void {
@@ -204,7 +291,6 @@ pub fn markVisiting(self: *Stringifier, global: *jsc.JSGlobalObject, value: JSVa
     }
 
 pub fn layoutOf(self: *Stringifier, global: *jsc.JSGlobalObject, value: JSValue) StringifyError!Layout {
-        _ = self;
             if (((value.isUndefined() or value.isSymbol()) or value.isFunction())) {
                 return .skip;
             }
@@ -216,13 +302,13 @@ pub fn layoutOf(self: *Stringifier, global: *jsc.JSGlobalObject, value: JSValue)
                 }
                 while (try iter.next()) |item_raw| {
                     const item = try item_raw.unwrapBoxedPrimitive(global);
-                    if (((((!item.isObject()) or item.isArray()) or item.isDate()) or item.isFunction())) {
+                    if ((((((!item.isObject()) or item.isArray()) or item.isDate()) or item.isFunction()) or (try self.temporal.detect(global, item) != null))) {
                         return .keyval;
                     }
                 }
                 return .array_of_tables;
             }
-            if ((value.isObject() and (!value.isDate()))) {
+            if (((value.isObject() and (!value.isDate())) and (try self.temporal.detect(global, value) == null))) {
                 return .table;
             }
             return .keyval;
@@ -299,7 +385,7 @@ header_pending = false;
                     _ = &items;
                     while (try items.next()) |item_raw| {
                         const item = try item_raw.unwrapBoxedPrimitive(global);
-                        if (((((!item.isObject()) or item.isArray()) or item.isDate()) or item.isFunction())) {
+                        if ((((((!item.isObject()) or item.isArray()) or item.isDate()) or item.isFunction()) or (try self.temporal.detect(global, item) != null))) {
                             return self.errChanged(global);
                         }
                         _ = try self.markVisiting(global, item);
@@ -345,6 +431,10 @@ pub fn stringifyInlineValue(self: *Stringifier, global: *jsc.JSGlobalObject, val
             }
             if (value.isDate()) {
                 return self.appendDatetime(global, value);
+            }
+            if (try self.temporal.detect(global, value)) |tk| {
+                _ = &tk;
+                return self.appendTemporal(global, value, tk);
             }
             if (value.isArray()) {
                 _ = try self.markVisiting(global, value);
@@ -551,6 +641,172 @@ pub fn appendDatetime(self: *Stringifier, global: *jsc.JSGlobalObject, value: JS
             _ = self.builder.append(.lchar, 90);
     }
 
+pub fn appendTemporal(self: *Stringifier, global: *jsc.JSGlobalObject, value: JSValue, kind: TemporalKind) StringifyError!void {
+            switch (kind) {
+.plain_time => {
+var s = try self.callTemporalString(global, value, null);
+            _ = &s;
+            defer {
+            _ = s.deref();
+            }
+            _ = self.builder.append(.@"string", s);
+},
+.plain_date => {
+if ((!try self.temporalYearInRange(global, value))) {
+                return global.throw("TOML.stringify cannot serialize a Temporal.PlainDate outside years 0000-9999", .{});
+            }
+            const opts = JSValue.createEmptyObject(global, 1);
+            const never_str = bun.String.static("never");
+            _ = opts.put(global, ZigString.static("calendarName"), try never_str.toJS(global));
+            var s = try self.callTemporalString(global, value, opts);
+            _ = &s;
+            defer {
+            _ = s.deref();
+            }
+            _ = self.builder.append(.@"string", s);
+},
+.plain_date_time => {
+if ((!try self.temporalYearInRange(global, value))) {
+                return global.throw("TOML.stringify cannot serialize a Temporal.PlainDateTime outside years 0000-9999", .{});
+            }
+            const opts = JSValue.createEmptyObject(global, 1);
+            const never_str = bun.String.static("never");
+            _ = opts.put(global, ZigString.static("calendarName"), try never_str.toJS(global));
+            var s = try self.callTemporalString(global, value, opts);
+            _ = &s;
+            defer {
+            _ = s.deref();
+            }
+            _ = self.builder.append(.@"string", s);
+},
+.instant => {
+_ = try self.appendTemporalInstant(global, value);
+},
+.zoned_date_time => {
+const offset_opt = try JSValue.get(value, global, "offsetNanoseconds");
+            var sub_minute = false;
+            _ = &sub_minute;
+            if (offset_opt) |off_val| {
+                _ = &off_val;
+                const off_num = off_val.asNumber();
+                sub_minute = (@mod(off_num, 60000000000.0) != 0.0);
+            }
+            if (((!sub_minute) and try self.temporalYearInRange(global, value))) {
+                const opts = JSValue.createEmptyObject(global, 2);
+                const never_str = bun.String.static("never");
+                const never_js = try never_str.toJS(global);
+                _ = opts.put(global, ZigString.static("calendarName"), never_js);
+                _ = opts.put(global, ZigString.static("timeZoneName"), never_js);
+                var s = try self.callTemporalString(global, value, opts);
+                _ = &s;
+                defer {
+                _ = s.deref();
+                }
+                _ = self.builder.append(.@"string", s);
+            } else {
+                const to_instant_opt = try JSValue.get(value, global, "toInstant");
+                const to_instant = ((to_instant_opt) orelse { return global.throw("TOML.stringify cannot serialize Temporal.ZonedDateTime", .{}); });
+                var empty_args: [0]JSValue = undefined;
+                _ = &empty_args;
+                const inst = try JSValue.call(to_instant, global, value, empty_args[0..0]);
+                _ = try self.appendTemporalInstant(global, inst);
+            }
+},
+.plain_year_month => {
+return global.throw("TOML.stringify cannot serialize Temporal.PlainYearMonth (it has no TOML representation)", .{});
+},
+.plain_month_day => {
+return global.throw("TOML.stringify cannot serialize Temporal.PlainMonthDay (it has no TOML representation)", .{});
+},
+.duration => {
+return global.throw("TOML.stringify cannot serialize Temporal.Duration (it has no TOML representation)", .{});
+},
+}
+    }
+
+pub fn temporalYearInRange(self: *Stringifier, global: *jsc.JSGlobalObject, value: JSValue) StringifyError!bool {
+        _ = self;
+            const year_opt = try JSValue.get(value, global, "year");
+            if (year_opt) |yv| {
+                _ = &yv;
+                const y = yv.asNumber();
+                return ((y >= 0.0) and (y <= 9999.0));
+            }
+            return false;
+    }
+
+pub fn callTemporalString(self: *Stringifier, global: *jsc.JSGlobalObject, value: JSValue, opts: ?JSValue) StringifyError!bun.String {
+        _ = self;
+            const fn_opt = try JSValue.get(value, global, "toString");
+            const to_str_fn = ((fn_opt) orelse { return global.throw("TOML.stringify cannot serialize Temporal value without toString", .{}); });
+            var result: JSValue = .js_undefined;
+            _ = &result;
+            if (opts) |o| {
+                _ = &o;
+                const args: [1]JSValue = [1]JSValue{ o };
+                result = try JSValue.call(to_str_fn, global, value, args[0..1]);
+            } else {
+                var empty_args: [0]JSValue = undefined;
+                _ = &empty_args;
+                result = try JSValue.call(to_str_fn, global, value, empty_args[0..0]);
+            }
+            return try result.toBunString(global);
+    }
+
+pub fn appendTemporalInstant(self: *Stringifier, global: *jsc.JSGlobalObject, value: JSValue) StringifyError!void {
+            var s = try self.callTemporalString(global, value, null);
+            _ = &s;
+            defer {
+            _ = s.deref();
+            }
+            var utf8 = s.toUTF8(bun.default_allocator);
+            _ = &utf8;
+            defer {
+            _ = utf8.deinit();
+            }
+            const iso = utf8.slice();
+            if ((iso.len == 0)) {
+                return global.throw("TOML.stringify cannot serialize a Temporal.Instant outside years 0000-9999", .{});
+            }
+            if (std.ascii.isDigit(iso[0])) {
+                _ = self.builder.append(.latin1, iso);
+                return;
+            }
+            const is_neg = std.mem.startsWith(u8, iso, "-000001-12-31T");
+            const is_pos = std.mem.startsWith(u8, iso, "+010000-01-01T");
+            if (((((!is_neg) and (!is_pos)) or (iso.len < 22)) or (iso[@as(usize, @intCast((iso.len - 1)))] != 90))) {
+                return global.throw("TOML.stringify cannot serialize a Temporal.Instant outside years 0000-9999", .{});
+            }
+            const hh = (((if (comptime @typeInfo(@TypeOf((iso[14] - 48))) == .@"enum") cp_cast_int(u32, @intFromEnum((iso[14] - 48))) else if (comptime @typeInfo(@TypeOf((iso[14] - 48))) == .pointer and @typeInfo(@TypeOf((iso[14] - 48))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((iso[14] - 48))) else cp_cast_int(u32, (iso[14] - 48))) * 10) + (if (comptime @typeInfo(@TypeOf((iso[15] - 48))) == .@"enum") cp_cast_int(u32, @intFromEnum((iso[15] - 48))) else if (comptime @typeInfo(@TypeOf((iso[15] - 48))) == .pointer and @typeInfo(@TypeOf((iso[15] - 48))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((iso[15] - 48))) else cp_cast_int(u32, (iso[15] - 48))));
+            const mm = (((if (comptime @typeInfo(@TypeOf((iso[17] - 48))) == .@"enum") cp_cast_int(u32, @intFromEnum((iso[17] - 48))) else if (comptime @typeInfo(@TypeOf((iso[17] - 48))) == .pointer and @typeInfo(@TypeOf((iso[17] - 48))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((iso[17] - 48))) else cp_cast_int(u32, (iso[17] - 48))) * 10) + (if (comptime @typeInfo(@TypeOf((iso[18] - 48))) == .@"enum") cp_cast_int(u32, @intFromEnum((iso[18] - 48))) else if (comptime @typeInfo(@TypeOf((iso[18] - 48))) == .pointer and @typeInfo(@TypeOf((iso[18] - 48))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((iso[18] - 48))) else cp_cast_int(u32, (iso[18] - 48))));
+            const utc_min: u32 = ((hh * 60) + mm);
+            const min_off: u32 = (if (is_neg) (1440 - utc_min) else (utc_min + 1));
+            if ((min_off > 1439)) {
+                return global.throw("TOML.stringify cannot serialize a Temporal.Instant outside years 0000-9999", .{});
+            }
+            const off: u32 = @min((((min_off + 59) / 60) * 60), 1439);
+            const local_min: u32 = (if (is_neg) ((utc_min + off) - 1440) else ((utc_min + 1440) - off));
+            const lh = (local_min / 60);
+            const lm = (local_min % 60);
+            const oh = (off / 60);
+            const om = (off % 60);
+            _ = self.builder.append(.latin1, (if (is_neg) "0000-01-01T" else "9999-12-31T"));
+            _ = self.appendTwoDigits(lh);
+            _ = self.builder.append(.lchar, 58);
+            _ = self.appendTwoDigits(lm);
+            _ = self.builder.append(.lchar, 58);
+            _ = self.builder.append(.latin1, iso[20..(iso.len - 1)]);
+            _ = self.builder.append(.lchar, (if (is_neg) 43 else 45));
+            _ = self.appendTwoDigits(oh);
+            _ = self.builder.append(.lchar, 58);
+            _ = self.appendTwoDigits(om);
+    }
+
+pub fn appendTwoDigits(self: *Stringifier, n: u32) void {
+            _ = self.builder.append(.lchar, @as(u8, @truncate((48 + (n / 10)))));
+            _ = self.builder.append(.lchar, @as(u8, @truncate((48 + (n % 10)))));
+    }
+
 pub fn errNullValue(self: *Stringifier, global: *jsc.JSGlobalObject, key: *const bun.String) StringifyError {
         _ = self;
             return global.throw("TOML cannot represent null (key '{f}'); remove the key or use a sentinel value", .{ key.* });
@@ -624,11 +880,21 @@ pub fn stringify(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSE
             return global.throw("TOML.stringify does not support the replacer argument", .{});
         }
         const unwrapped = try value.unwrapBoxedPrimitive(global);
-        if ((((!unwrapped.isObject()) or unwrapped.isArray()) or unwrapped.isDate())) {
+        var temporal_ctors = TemporalCtors{  };
+        _ = &temporal_ctors;
+        const is_temporal_root = ((blk_catch_0: { break :blk_catch_0 ((temporal_ctors.detect(global, unwrapped)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            return error.OutOfMemory;
+        }
+        if ((e == error.JSTerminated)) {
+            return error.JSTerminated;
+        }
+        return error.JSError; }); }) != null);
+        if (((((!unwrapped.isObject()) or unwrapped.isArray()) or unwrapped.isDate()) or is_temporal_root)) {
             return global.throw("TOML.stringify expects an object at the top level (a TOML document is a table)", .{});
         }
         var stringifier: Stringifier = .init();
         _ = &stringifier;
+        stringifier.temporal = temporal_ctors;
         var stringifier_guard = DeinitGuard(Stringifier){ .ptr = (&stringifier) };
         _ = &stringifier_guard;
         var __stringifier_guard_moved = false; _ = &__stringifier_guard_moved;
@@ -725,7 +991,7 @@ pub fn parse(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSE
         }
         const source = (&logger.Source.initPathString("input.toml", input_bytes));
         const log_ptr: *logger.Log = (&log);
-        const parse_result = (blk_catch_1: { break :blk_catch_1 ((TOML.parse(source, log_ptr, allocator, false)) catch |e| { _ = &e; if ((e == error.StackOverflow)) {
+        const parse_result = (blk_catch_2: { break :blk_catch_2 ((TOML.parse(source, log_ptr, allocator, false)) catch |e| { _ = &e; if ((e == error.StackOverflow)) {
             return globalThis.throwStackOverflow();
         }
         var first_msg: ?*const logger.Msg = (if ((log.msgs.items.len > 0)) (blk_u_4: {

@@ -4863,3 +4863,7 @@
 ### W491 (`import-attributes` +15, `bun-serve-html` +4)
 - `src/bundler/options.cp` / `.zig` & `src/jsc/ModuleLoader.cp` / `.zig`：`LoaderResult.suffix` 接入 `.worker`/`.init` 虚拟 JS 包装器（`import-attributes.test.ts` `42/35 → 57/20`）。
 - `src/bundler_jsc/JSBundleCompletionTask.cp` / `.zig`：同步 `transpiler.options.production = config.force_node_env == .production`（`bun-serve-html.test.ts` `88/25 → 92/21`）。
+
+### W492 (`toml` +7, `mock-fn` +10)
+- `src/runtime/api/TOMLObject.cp` / `.zig`：新增 `TemporalKind`、`TemporalCtors` 与 `appendTemporal` / `appendTemporalInstant`（`toml.test.ts` `66/44 → 73/37`）。
+- `src/jsc/bindings/JSMockFunction.cpp`：`JSMock__jsSpyOn` 解包 `NodeVMGlobalObject` 至 `sandbox`，仅对 `ProxyObjectType` 使用 `defineOwnProperty`（`mock-fn.test.js` `641/209 → 651/199`）。

@@ -3612,3 +3612,5 @@
 - **W489**：新增 **1 个 `FULL PASS` 套组**（`test/bundler/bundler_naming.test.ts` `41/0`，`PASS` 升至 **`2,326`**）。已启动 **W490** 构建（`JSMockFunction.cpp` `Cluster #4` `defineOwnProperty` + `undici.js:226`）。
 
 - **W491**：双套组批量验收净增 **`+19 PASS`**（本会话累计 **`+174 PASS`** + **`1` 新 `FULL PASS`**）。**W490** 回退 `JSMockFunction.cpp` 全局 `defineOwnProperty` 避免 `-7` 回归，待子智能体给出 `node:vm` 零回归精确补丁后重推。
+
+- **W492**：双套组零回归再下 **`+17 PASS`**（本会话累计 **`+191 PASS`** + **`1` 新 `FULL PASS`**）。`expect.cp` 不可变 flags 与 `toBe.cp` Promise 返回值补丁已就绪，即将并入 **W493**。
