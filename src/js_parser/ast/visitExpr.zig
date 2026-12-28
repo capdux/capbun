@@ -508,7 +508,7 @@ pub fn e_index(p: *P, expr: Expr, expr_in: ExprIn) Expr {
                 }
                 return p.visitExprInOut(dot, expr_in);
             }
-            const target_visited = p.visitExprInOut(e_.target, ExprIn{ .has_chain_parent = (e_.optional_chain == .continuation), .is_property_access_target = (!is_delete_target) });
+            const target_visited = p.visitExprInOut(e_.target, ExprIn{ .has_chain_parent = (e_.optional_chain == .continuation), .is_property_access_target = (!is_delete_target), .property_access_for_method_call_maybe_should_replace_with_undefined = expr_in.property_access_for_method_call_maybe_should_replace_with_undefined });
             e_.target = target_visited;
             switch (e_.index.data) {
 .e_private_identifier => |_private| {

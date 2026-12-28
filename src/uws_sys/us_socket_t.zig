@@ -314,6 +314,10 @@ pub fn remotePort(self: *us_socket_t) i32 {
             return us_socket_remote_port(self);
     }
 
+pub fn detachWithoutClosing(self: *us_socket_t) *us_socket_t {
+            return us_socket_detach(self);
+    }
+
 pub fn setTimeout(self: *us_socket_t, seconds: u32) void {
             _ = us_socket_timeout(self, seconds);
     }
@@ -524,6 +528,8 @@ extern "c" fn us_socket_kind(s: *us_socket_t) callconv(.c) u8;
 extern "c" fn us_socket_set_kind(s: *us_socket_t, kind: u8) callconv(.c) void;
 
 extern "c" fn us_socket_set_ssl_raw_tap(s: *us_socket_t, enabled: i32) callconv(.c) void;
+
+extern "c" fn us_socket_detach(s: *us_socket_t) callconv(.c) *us_socket_t;
 
 extern "c" fn us_socket_set_ssl_defer_handshake_write(s: *us_socket_t, enabled: i32) callconv(.c) void;
 

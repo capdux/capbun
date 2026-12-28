@@ -1001,7 +1001,7 @@ pub fn onAckNack(self: *SendQueue, global: *JSGlobalObject, ack_nack: AckNack) v
                 if ((!h.keep_open)) {
                     if (bun.jsc.API.TCPSocket.fromJS(h.js)) |tcp_socket| {
                         _ = &tcp_socket;
-                        _ = tcp_socket.teardownForReconnect(global.bunVM());
+                        _ = tcp_socket.detachAndCloseForIPC(global.bunVM());
                     }
                 }
             }

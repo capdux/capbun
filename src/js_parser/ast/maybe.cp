@@ -549,7 +549,9 @@ pub fn AstMaybe(
                         }
                         if (bun.strings.eqlComptime(name, "accept")) {
                             if (!enabled) {
-                                p.method_call_must_be_replaced_with_undefined = true;
+                                if (identifier_opts.is_call_target) {
+                                    p.method_call_must_be_replaced_with_undefined = true;
+                                }
                                 return Expr{ data: .e_undefined, loc: loc };
                             }
                             return Expr{ data: Expr.Data{
@@ -573,7 +575,9 @@ pub fn AstMaybe(
                                     name_loc: name_loc,
                                 }, loc);
                             } else {
-                                p.method_call_must_be_replaced_with_undefined = true;
+                                if (identifier_opts.is_call_target) {
+                                    p.method_call_must_be_replaced_with_undefined = true;
+                                }
                                 return Expr{ data: .e_undefined, loc: loc };
                             }
                         } else {

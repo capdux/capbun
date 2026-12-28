@@ -432,7 +432,9 @@ const enabled = p.options.features.hot_module_reloading;
                 }
                 if (bun.strings.eqlComptime(name, "accept")) {
                     if ((!enabled)) {
-                        p.method_call_must_be_replaced_with_undefined = true;
+                        if (identifier_opts.is_call_target) {
+                            p.method_call_must_be_replaced_with_undefined = true;
+                        }
                         return Expr{ .data = .e_undefined, .loc = loc };
                     }
                     return Expr{ .data = Expr.Data{ .e_special = .hot_accept }, .loc = loc };
@@ -442,7 +444,9 @@ const enabled = p.options.features.hot_module_reloading;
                     if (enabled) {
                         return Expr.init(E.Dot, .{ .target = Expr.initIdentifier(p.hmr_api_ref, target.loc), .name = name, .name_loc = name_loc }, loc);
                     } else {
-                        p.method_call_must_be_replaced_with_undefined = true;
+                        if (identifier_opts.is_call_target) {
+                            p.method_call_must_be_replaced_with_undefined = true;
+                        }
                         return Expr{ .data = .e_undefined, .loc = loc };
                     }
                 } else {

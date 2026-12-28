@@ -63,6 +63,7 @@ pub struct WriteCheckResult {
     fn us_socket_kind(s: *us_socket_t): u8;
     fn us_socket_set_kind(s: *us_socket_t, kind: u8);
     fn us_socket_set_ssl_raw_tap(s: *us_socket_t, enabled: i32);
+    fn us_socket_detach(s: *us_socket_t): *us_socket_t;
     fn us_socket_set_ssl_defer_handshake_write(s: *us_socket_t, enabled: i32);
     fn us_socket_is_tls(s: *us_socket_t): i32;
     fn us_socket_write(s: *us_socket_t, data: [*]const u8!, length: i32): i32;
@@ -345,6 +346,10 @@ export @opaque class us_socket_t {
 
     pub fn remotePort(*_): i32 {
         return us_socket_remote_port(_);
+    }
+
+    pub fn detachWithoutClosing(*_): *us_socket_t {
+        return us_socket_detach(_);
     }
 
     pub fn setTimeout(*_, seconds: u32) {

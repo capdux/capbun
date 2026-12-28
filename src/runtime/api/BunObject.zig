@@ -1914,7 +1914,7 @@ pub fn resolveSync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame)
 
 pub fn resolve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         const arguments = callframe.arguments_old(3);
-        const value = (blk_catch_36: { break :blk_catch_36 ((doResolve(globalObject, arguments.slice())) catch |e| { _ = &e; const err_val = globalObject.takeError(e);
+        const value = (blk_catch_36: { break :blk_catch_36 ((doResolve(globalObject, arguments.slice())) catch |e| { _ = &e; const err_val = globalObject.takeException(e);
         return jsc.JSPromise.rejectedPromise(globalObject, err_val).asValue(globalObject); }); });
         return jsc.JSPromise.resolvedPromiseValue(globalObject, value);
 }

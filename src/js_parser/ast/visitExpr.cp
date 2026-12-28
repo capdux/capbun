@@ -587,6 +587,7 @@ fn VisitExprVisitors(
             const target_visited = p.visitExprInOut(e_.target, ExprIn{
                 has_chain_parent: e_.optional_chain == .continuation,
                 is_property_access_target: !is_delete_target,
+                property_access_for_method_call_maybe_should_replace_with_undefined: expr_in.property_access_for_method_call_maybe_should_replace_with_undefined,
             });
             e_.target = target_visited;
 

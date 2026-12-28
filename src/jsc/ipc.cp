@@ -878,7 +878,7 @@ pub const SendQueueOwner = IPCSendQueueOwner;
         if (h := item.handle) {
             if (!h.keep_open) {
                 if (tcp_socket := bun.jsc.API.TCPSocket.fromJS(h.js)) {
-                    tcp_socket.teardownForReconnect(global.bunVM());
+                    tcp_socket.detachAndCloseForIPC(global.bunVM());
                 }
             }
         }

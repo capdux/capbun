@@ -1069,7 +1069,7 @@ pub fn resolveSync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame)
 pub fn resolve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments_old(3);
     const value = doResolve(globalObject, arguments.slice()) catch e => {
-        const err_val = globalObject.takeError(e);
+        const err_val = globalObject.takeException(e);
         return jsc.JSPromise.rejectedPromise(globalObject, err_val).asValue(globalObject);
     };
     return jsc.JSPromise.resolvedPromiseValue(globalObject, value);

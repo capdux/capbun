@@ -753,6 +753,43 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.flags.hostname_mismatch = false;
             _.flags.peer_ended = false;
         }
+        pub fn detachAndCloseForIPC(*_, vm: *jsc.VirtualMachine) {
+            if (!_.socket.isDetached()) {
+                _.closeBoundFd();
+                const OptThisPtr = @FieldType(struct { p: (*This)? }, "p");
+                let raw_fd: bun.FD = .invalid;
+                switch (_.socket.socket) {
+                    .connected(s) => {
+                        s.ext(OptThisPtr).* = null;
+                        raw_fd = _.socket.fd();
+                        * = s.detachWithoutClosing();
+                    },
+                    .connecting(c) => c.ext(OptThisPtr).* = null,
+                    else => {},
+                }
+                _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                _.socket.detach();
+                _.detachNativeCallback();
+                if (raw_fd.isValid()) raw_fd.close();
+                _.poll_ref.unref(vm);
+                _.deref();
+            }
+            if (raw := _.twin) {
+                _.twin = null;
+                raw.poll_ref_owner = null;
+                raw.deref();
+            }
+            _.flags.is_active = false;
+            _.flags.finalizing = false;
+            _.flags.authorized = false;
+            _.flags.handshake_complete = false;
+            _.flags.empty_packet_pending = false;
+            _.flags.end_after_flush = false;
+            _.flags.is_paused = false;
+            _.flags.rejected = false;
+            _.flags.hostname_mismatch = false;
+            _.flags.peer_ended = false;
+        }
         pub fn markInactive(*_) {
             if (_.flags.is_active) {
                 if (!_.socket.isClosed()) {
