@@ -92,6 +92,9 @@ const NsPropInliner = struct {
             },
             .s_label l => _.visitStmt(&l.stmt),
             .s_local l => {
+                if (_.tryRewriteAwaitImportDestructuring(stmt, l)) {
+                    return;
+                }
                 const decls = l.decls.slice();
                 let i: usize = 0;
                 while (i < decls.len) : (i += 1) {
@@ -229,6 +232,65 @@ const NsPropInliner = struct {
         }
     }
 
+    fn tryRewriteAwaitImportDestructuring(*_, stmt: *js_ast.Stmt, l: *js_ast.S.Local): bool {
+        if (l.kind != .k_const || l.decls.len != 1) return false;
+        const decl = l.decls.slice()[0];
+        if (decl.binding.data != .b_object || decl.value == null) return false;
+        const init_val = decl.value.?;
+        if (init_val.data != .e_await) return false;
+        const inner = init_val.data.e_await.value;
+        if (inner.data != .e_import) return false;
+        const imp = inner.data.e_import;
+        if (imp.isImportRecordNull()) return false;
+        const records = _.client.graph.ast.items(.import_records)[_.source_id];
+        if (imp.import_record_index >= records.len) return false;
+        const rec = records.at(imp.import_record_index);
+        if (rec.kind != .dynamic || !rec.source_index.isValid()) return false;
+        const target_id = rec.source_index.get();
+        if (target_id >= _.resolved_exports.len) return false;
+        const target_exports_kind = _.client.graph.ast.items(.exports_kind)[target_id];
+        const target_flags = _.client.graph.meta.items(.flags)[target_id];
+        const target_export_stars = _.client.graph.ast.items(.export_star_import_records)[target_id];
+        if (target_exports_kind != .esm || target_flags.wrap == .cjs || target_export_stars.len != 0) return false;
+
+        const props = decl.binding.data.b_object.properties;
+        if (props.len == 0) return false;
+        for (prop of props) {
+            if (prop.flags.contains(.is_spread) || prop.flags.contains(.is_computed) || prop.default_value != null) return false;
+            if (prop.key.data != .e_string || prop.key.data.e_string.is_utf16) return false;
+            if (prop.value.data != .b_identifier) return false;
+            const local_ref = prop.value.data.b_identifier.ref;
+            if (sym := _.client.graph.symbols.get(local_ref)) {
+                if (sym.has_been_assigned_to) return false;
+            }
+            if (_.resolved_exports[target_id].get(prop.key.data.e_string.data) == null) return false;
+        }
+
+        const allocator = _.client.allocator();
+        for (prop of props) {
+            const prop_name = prop.key.data.e_string.data;
+            const local_ref = prop.value.data.b_identifier.ref;
+            const exp = _.resolved_exports[target_id].get(prop_name).?;
+            let final_source = exp.data.source_index;
+            let final_ref = exp.data.import_ref;
+            if (imp_data := _.imports_to_bind[final_source.get()].get(final_ref)) {
+                final_source = imp_data.data.source_index;
+                final_ref = imp_data.data.import_ref;
+            }
+            * = _.client.graph.symbols.merge(local_ref, final_ref);
+            if (target_id < _.client.graph.meta.len) {
+                const use_gop = _.symbol_uses.getOrPut(allocator, final_ref) catch unreachable;
+                if (use_gop.found_existing) {
+                    use_gop.value_ptr.count_estimate += 1;
+                } else {
+                    use_gop.value_ptr.* = .{ count_estimate: 1 };
+                }
+            }
+        }
+        stmt.data = .{ .s_expr = js_ast.Stmt.Data.Store.append(js_ast.S.SExpr, .{ .value = init_val }) };
+        return true;
+    }
+
     fn tryInlineProp(*_, expr: *js_ast.Expr, ns_ref: Ref, ns_target: NsInlineTarget, prop_name: string, loc: Logger.Loc) {
         if (exp := _.resolved_exports[ns_target.target_id].get(prop_name)) {
             let final_source = exp.data.source_index;
@@ -359,11 +421,6 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext): bun.OOM!void {
                 }) catch unreachable;
             }
         }
-        if (ns_targets.count() == 0) continue;
-
-        inlined_items.clearRetainingCapacity();
-        changed_ns_refs.clearRetainingCapacity();
-        un_inlined_ns_uses.clearRetainingCapacity();
         let parts = parts_list[id].slice();
         let inliner = NsPropInliner{
             client: client,
@@ -377,6 +434,9 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext): bun.OOM!void {
             un_inlined_ns_uses: &un_inlined_ns_uses,
         };
 
+        inlined_items.clearRetainingCapacity();
+        changed_ns_refs.clearRetainingCapacity();
+        un_inlined_ns_uses.clearRetainingCapacity();
         let p_idx: u32 = 1;
         while (p_idx < parts.len) : (p_idx += 1) {
             inliner.part_index = p_idx;

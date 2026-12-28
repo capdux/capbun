@@ -3355,7 +3355,7 @@ const wrap = level.gte(.prefix);
             _ = p.addSourceMapping(expr.loc);
             _ = p.print("await");
             _ = p.printSpace();
-            _ = p.printExpr((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value), Level.sub(.prefix, 1), ExprFlag.Set.initEmpty());
+            _ = p.printExpr((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value), Level.sub(.prefix, 1), (if (flags.contains(.expr_result_is_unused)) ExprFlag.Set.initOne(.expr_result_is_unused) else ExprFlag.Set.initEmpty()));
             if (wrap) {
                 _ = p.print(")");
             }

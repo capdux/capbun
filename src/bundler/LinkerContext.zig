@@ -1545,6 +1545,24 @@ pub fn valueIsImportNamespace(self: LinkerContext, source_index: Index.Int, valu
 .e_require_string => |req| {
 return (req.unwrapped_id != std.math.maxInt(u32));
 },
+.e_await => |aw| {
+if (((if (@typeInfo(@TypeOf(aw)) == .@"enum") @intFromEnum(aw) else aw.value).data != .e_import)) {
+                return false;
+            }
+            const imp = (if (@typeInfo(@TypeOf(aw)) == .@"enum") @intFromEnum(aw) else aw.value).data.e_import;
+            if (imp.isImportRecordNull()) {
+                return false;
+            }
+            const records = self.graph.ast.items(.import_records)[@as(usize, @intCast(source_index))];
+            if ((imp.import_record_index >= records.len)) {
+                return false;
+            }
+            const rec = records.at(imp.import_record_index);
+            if ((!rec.source_index.isValid())) {
+                return false;
+            }
+            return self.graph.ast.items(.flags)[@as(usize, @intCast(rec.source_index.get()))].has_esm_namespace;
+},
 else => {
 return false;
 },

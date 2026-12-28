@@ -494,3 +494,9 @@
       4. `ConsoleObject.cp` 将热递归分支（`writePropertyKey`/`enterCircular`/`printObjectClose`）拆为 `noinline` 可将 Debug+ASAN 512 层 `Bun.inspect` 压入栈安全线（`25/0 FULL PASS`）。
     - **(d) Glob / Symlink / 假 `FAIL` 止损**：`GlobWalker.cp` 对 symlink 目录在 `transitionToDirIterState` 做 `DirId` 环检测（勿将普通目录入 `ancestors`）；`matcher.cp` `{` 分支禁复制 `brace_state` 回溯副本；`error-code-mirror.test.ts`（引 `ErrorCode.rs`）、4 个 `bun:internal-for-testing` 缺后端套件、`v8-heap-snapshot` `StreamPipeToOperation` 与 `fs/cp.test.ts` `Stats.isFile` 猴子补丁属架构差异，直接标记跳过不空转。
 
+26. **2026-12-29 02:18 3 小时复盘固化（Wave 399–417 提效与 `release` 加速突破）**：
+    - **(a) 成批提速核心突破——`build/release/bun`（122 MB）替代 `1.38 GB` ASan `bun-debug`**：实测单套件快 **10×–21×**（`cyclic-imports-async-bundler` `5.75s→0.56s`、`bundler_promiseall_deadcode` `7.39s→0.35s`）；`BunAOTRuntime.cpp` 需显式 `#include <JavaScriptCore/InitializeThreading.h>`（Debug 靠 PCH 隐含）；`build/release/bun` 对 `test/aot/` 完全兼容（无 `isDebug`/`isASAN` 差异）。全量扫 **`TIMEOUT (281)`** 一次回收 **`185/281`（`6` 个 `FULL PASS` 含 `559` 用例、`179` 精确 `FAIL`/`CRASH`、`TIMEOUT 281→96`）**。
+    - **(b) `stats.db` 驱动零重复探测**：候选 `test/aot/` 必须直接从 `test/stats.db WHERE status='FROZEN_WEBKIT'` 筛选，且批扫每项必加 `timeout <N>`，避免重复跑已 `PASS` 套件或被单测挂死拖慢。
+    - **(c) AOT & 信号处理经验**：(1) `embed.cp` 启动 `Bun__AOT__useImage` 必须传入真实 ELF build-id（`readSelfIdentity()`），与 `build_command.cp` `readCarrierIdentity()` 严格对称；(2) `BUNAOTRT` `image_form` 位于 offset `26`；(3) `JSEventEmitterPrototype` 含 `IsImmutablePrototypeExoticObject`，需 C++ `setPrototypeDirect`（`jsFunctionMakeProcessInheritFrom`）而非 JS `Object.setPrototypeOf`；(4) `runner.cp` `--test-worker` 等待循环须包裹 `wait_loop.ref()`/`unref()` 防 POSIX 空转。
+    - **(d) 真实瓶颈止损**：`test/cli/check/`（262 套件）中 266 个为普通 `bun check`、`compile_check.cp` 的 47 个 `Bun__Check__*` 宿主回调尚未实现；`BUN_AOT_PIPELINE=1` Stage 1–3 当前接空桩。后续优先用 `build/release/bun` 成批收割 `FAIL` 聚类与 47 个新暴露 1-fail 套件。
+

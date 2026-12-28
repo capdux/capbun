@@ -1834,9 +1834,29 @@ fn discoverVisitDFS(
     };
 }
 
+struct StrDedupKey {
+    bytes: []const u8,
+    name_class: u32,
+    builtin_name: u32,
+}
+
+struct StrDedupCtx {
+    fn hash(_: StrDedupCtx, k: StrDedupKey): u64 {
+        let h = std.hash.Wyhash.init(0);
+        h.update(k.bytes);
+        h.update(std.mem.asBytes(&k.name_class));
+        h.update(std.mem.asBytes(&k.builtin_name));
+        return h.final();
+    }
+
+    fn eql(_: StrDedupCtx, a: StrDedupKey, b: StrDedupKey): bool {
+        return a.name_class == b.name_class && a.builtin_name == b.builtin_name && std.mem.eql(u8, a.bytes, b.bytes);
+    }
+}
+
 pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEndOutput): ProgramBytes! {
     const mod_count = output.program.modules.items.len;
-    let string_map = std.StringHashMap(u32).init(allocator);
+    let string_map = std.HashMap(StrDedupKey, u32, StrDedupCtx, std.hash_map.default_max_load_percentage).init(allocator);
     defer string_map.deinit();
     let pk_map = std.AutoHashMap(u64, u32).init(allocator);
     defer pk_map.deinit();
@@ -1881,7 +1901,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             const s_off = @as(usize, se.offset);
             const s_bytes_len = @as(usize, se.len);
             const s_slice = lowered.bytes.items[s_off .. s_off + s_bytes_len];
-            if (existing := string_map.get(s_slice)) {
+            const sk = StrDedupKey{ bytes: s_slice, name_class: se.name_class, builtin_name: se.builtin_name };
+            if (existing := string_map.get(sk)) {
                 s_remap[si] = existing;
             } else {
                 const new_sid = @as(u32, @intCast(dedup_strings.items.len));
@@ -1889,7 +1910,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 dedup_bytes.appendSlice(s_slice)?;
                 const srec: [4]u32 = [ new_off, se.len, se.name_class, se.builtin_name ];
                 dedup_strings.append(srec)?;
-                string_map.put(s_slice, new_sid)?;
+                string_map.put(sk, new_sid)?;
                 s_remap[si] = new_sid;
             }
         }
@@ -1922,7 +1943,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     const bytes_total = dedup_bytes.items.len;
     const str_count = dedup_strings.items.len;
     const pk_count = dedup_pks.items.len;
-    const entry_count: u64 = @as(u64, @intCast(mod_count));
+    const entry_count: u64 = @as(u64, @intCast(if (output.entry_points.items.len > 0) output.entry_points.items.len else mod_count));
 
     let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
     totals[@intFromEnum(emit_layout.ProgramList.Bytes)] = @as(u64, @intCast(bytes_total));
@@ -2043,10 +2064,25 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         code_base += @as(u32, @intCast(lowered.code.items.len));
     }
 
-    let ei: usize = 0;
-    while (ei < mod_count) : (ei += 1) {
-        const entry_rec = wire_records.EntryRecord.init(@as(u32, @intCast(ei)), 0, 0);
-        sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1)?;
+    if (output.entry_points.items.len > 0) {
+        for (ep of output.entry_points.items) {
+            let target_mi: u32 = 0;
+            let emi: usize = 0;
+            while (emi < mod_count) : (emi += 1) {
+                if (std.mem.eql(u8, output.program.modules.items[emi].path.items, ep.source_path.items)) {
+                    target_mi = @as(u32, @intCast(emi));
+                    break;
+                }
+            }
+            const entry_rec = wire_records.EntryRecord.init(target_mi, 0, 0);
+            sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1)?;
+        }
+    } else {
+        let ei: usize = 0;
+        while (ei < mod_count) : (ei += 1) {
+            const entry_rec = wire_records.EntryRecord.init(@as(u32, @intCast(ei)), 0, 0);
+            sections.pushRecords(.Entries, entry_rec.words[0..wire_records.ENTRY_WORDS], 1)?;
+        }
     }
 
     let out = ProgramBytes.init(allocator);

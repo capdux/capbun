@@ -203,7 +203,10 @@ _ = self.visitExpr((&i.test_), false);
 _ = self.visitStmt((&l.stmt));
 },
 .s_local => |l| {
-const decls = l.decls.slice();
+if (self.tryRewriteAwaitImportDestructuring(stmt, l)) {
+                return;
+            }
+            const decls = l.decls.slice();
             var i: usize = 0;
             _ = &i;
             while ((i < decls.len)) : (i = (i + 1)) {
@@ -393,6 +396,99 @@ else => {
 }
     }
 
+pub fn tryRewriteAwaitImportDestructuring(self: *@This(), stmt: *js_ast.Stmt, l: *js_ast.S.Local) bool {
+            if (((l.kind != .k_const) or (l.decls.len != 1))) {
+                return false;
+            }
+            const decl = l.decls.slice()[0];
+            if (((decl.binding.data != .b_object) or ((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value) == null))) {
+                return false;
+            }
+            const init_val = (if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value).?;
+            if ((init_val.data != .e_await)) {
+                return false;
+            }
+            const inner = (if (@typeInfo(@TypeOf(init_val.data.e_await)) == .@"enum") @intFromEnum(init_val.data.e_await) else init_val.data.e_await.value);
+            if ((inner.data != .e_import)) {
+                return false;
+            }
+            const imp = inner.data.e_import;
+            if (imp.isImportRecordNull()) {
+                return false;
+            }
+            const records = self.client.graph.ast.items(.import_records)[@as(usize, @intCast(self.source_id))];
+            if ((imp.import_record_index >= records.len)) {
+                return false;
+            }
+            const rec = records.at(imp.import_record_index);
+            if (((rec.kind != .dynamic) or (!rec.source_index.isValid()))) {
+                return false;
+            }
+            const target_id = rec.source_index.get();
+            if ((target_id >= self.resolved_exports.len)) {
+                return false;
+            }
+            const target_exports_kind = self.client.graph.ast.items(.exports_kind)[@as(usize, @intCast(target_id))];
+            const target_flags = self.client.graph.meta.items(.flags)[@as(usize, @intCast(target_id))];
+            const target_export_stars = self.client.graph.ast.items(.export_star_import_records)[@as(usize, @intCast(target_id))];
+            if ((((target_exports_kind != .esm) or (target_flags.wrap == .cjs)) or (target_export_stars.len != 0))) {
+                return false;
+            }
+            const props = decl.binding.data.b_object.properties;
+            if ((props.len == 0)) {
+                return false;
+            }
+            for (cp_iter_slice(props)) |prop| {
+                _ = &prop;
+                if (((prop.flags.contains(.is_spread) or prop.flags.contains(.is_computed)) or (prop.default_value != null))) {
+                    return false;
+                }
+                if (((prop.key.data != .e_string) or prop.key.data.e_string.is_utf16)) {
+                    return false;
+                }
+                if (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).data != .b_identifier)) {
+                    return false;
+                }
+                const local_ref = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).data.b_identifier.ref;
+                if (self.client.graph.symbols.get(local_ref)) |sym| {
+                    _ = &sym;
+                    if (sym.has_been_assigned_to) {
+                        return false;
+                    }
+                }
+                if ((self.resolved_exports[@as(usize, @intCast(target_id))].get(prop.key.data.e_string.data) == null)) {
+                    return false;
+                }
+            }
+            const allocator = self.client.allocator();
+            for (cp_iter_slice(props)) |prop| {
+                _ = &prop;
+                const prop_name = prop.key.data.e_string.data;
+                const local_ref = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).data.b_identifier.ref;
+                const exp = (self.resolved_exports[@as(usize, @intCast(target_id))].get(prop_name)).?;
+                var final_source = exp.data.source_index;
+                _ = &final_source;
+                var final_ref = exp.data.import_ref;
+                _ = &final_ref;
+                if (self.imports_to_bind[@as(usize, @intCast(final_source.get()))].get(final_ref)) |imp_data| {
+                    _ = &imp_data;
+                    final_source = imp_data.data.source_index;
+                    final_ref = imp_data.data.import_ref;
+                }
+                _ = self.client.graph.symbols.merge(local_ref, final_ref);
+                if ((target_id < self.client.graph.meta.len)) {
+                    const use_gop = ((self.symbol_uses.getOrPut(allocator, final_ref)) catch unreachable);
+                    if (use_gop.found_existing) {
+                        use_gop.value_ptr.count_estimate = (use_gop.value_ptr.count_estimate + 1);
+                    } else {
+                        use_gop.value_ptr.* = .{ .count_estimate = 1 };
+                    }
+                }
+            }
+            stmt.data = .{ .s_expr = js_ast.Stmt.Data.Store.append(js_ast.S.SExpr, .{ .value = init_val }) };
+            return true;
+    }
+
 pub fn tryInlineProp(self: *@This(), expr: *js_ast.Expr, ns_ref: Ref, ns_target: NsInlineTarget, prop_name: []const u8, loc: Logger.Loc) void {
             if (self.resolved_exports[@as(usize, @intCast(ns_target.target_id))].get(prop_name)) |exp| {
                 _ = &exp;
@@ -532,16 +628,13 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext) bun.OOM!void {
                     _ = (ns_targets.put(itb_keys[@as(usize, @intCast(i))], .{ .target_id = target_id, .re_exports = imp.re_exports.slice() })) catch unreachable;
                 }
             }
-            if ((ns_targets.count() == 0)) {
-                continue;
-            }
-            _ = inlined_items.clearRetainingCapacity();
-            _ = changed_ns_refs.clearRetainingCapacity();
-            _ = un_inlined_ns_uses.clearRetainingCapacity();
             var parts = parts_list[@as(usize, @intCast(id))].slice();
             _ = &parts;
             var inliner = NsPropInliner{ .client = client, .source_id = id, .ns_targets = (&ns_targets), .resolved_exports = resolved_exports, .imports_to_bind = imports_to_bind, .named_imports = named_imports, .inlined_items = (&inlined_items), .changed_ns_refs = (&changed_ns_refs), .un_inlined_ns_uses = (&un_inlined_ns_uses) };
             _ = &inliner;
+            _ = inlined_items.clearRetainingCapacity();
+            _ = changed_ns_refs.clearRetainingCapacity();
+            _ = un_inlined_ns_uses.clearRetainingCapacity();
             var p_idx: u32 = 1;
             _ = &p_idx;
             while ((p_idx < parts.len)) : (p_idx = (p_idx + 1)) {

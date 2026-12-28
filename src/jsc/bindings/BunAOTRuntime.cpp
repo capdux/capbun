@@ -11,6 +11,7 @@
 #include <JavaScriptCore/AOTOrderRecorder.h>
 #include <JavaScriptCore/AOTRealmStartup.h>
 #include <JavaScriptCore/AOTRuntimeDescription.h>
+#include <JavaScriptCore/InitializeThreading.h>
 #include <JavaScriptCore/JSGlobalObject.h>
 #include <JavaScriptCore/MarkedBlockCage.h>
 #include <JavaScriptCore/Options.h>

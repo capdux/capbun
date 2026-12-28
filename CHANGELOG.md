@@ -4762,3 +4762,4 @@
 - **W412**: `src/exe_format/identity.{cp,zig}`, `src/cli/build_command.{cp,zig}`, `test/stats.db`.
 - **W413**: `src/cli/test/parallel/runner.{cp,zig}`, `test/stats.db`.
 - **W414**: `src/jsc/bindings/ZigGlobalObject.cpp`, `test/stats.db`.
+- **W415–417**: `src/aot/compile.{cp,zig}`, `src/bundler/LinkerContext.{cp,zig}`, `src/bundler/linker_context/inlineNamespacePropertyAccesses.{cp,zig}`, `src/js_printer/js_printer.{cp,zig}`, `src/jsc/bindings/BunAOTRuntime.cpp`, `GEMINI.md`, `test/stats.db`.

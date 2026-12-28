@@ -1899,6 +1899,16 @@ pub struct LinkerContext {
             .e_identifier => |id| id.ref,
             .e_import_identifier => |id| id.ref,
             .e_require_string => |req| return req.unwrapped_id != std.math.maxInt(u32),
+            .e_await => |aw| {
+                if (aw.value.data != .e_import) return false;
+                const imp = aw.value.data.e_import;
+                if (imp.isImportRecordNull()) return false;
+                const records = _.graph.ast.items(.import_records)[source_index];
+                if (imp.import_record_index >= records.len) return false;
+                const rec = records.at(imp.import_record_index);
+                if (!rec.source_index.isValid()) return false;
+                return _.graph.ast.items(.flags)[rec.source_index.get()].has_esm_namespace;
+            },
             else => return false,
         };
         const symbol = _.graph.symbols.get(sym_ref) ?? return false;

@@ -3281,7 +3281,7 @@ fn NewPrinter(
                     p.addSourceMapping(expr.loc);
                     p.print("await");
                     p.printSpace();
-                    p.printExpr(e.value, Level.sub(.prefix, 1), ExprFlag.Set.initEmpty());
+                    p.printExpr(e.value, Level.sub(.prefix, 1), if (flags.contains(.expr_result_is_unused)) ExprFlag.Set.initOne(.expr_result_is_unused) else ExprFlag.Set.initEmpty());
 
                     if (wrap) {
                         p.print(")");
