@@ -98,6 +98,7 @@ const Jest = jest.Jest;
 const TestRunner = jest.TestRunner;
 
 extern fn AsymmetricMatcherConstructorType__fromJS(globalObject: *JSGlobalObject, value: JSValue): i8;
+extern fn JSC__JSPromise__adoptThenable(globalThis: *JSGlobalObject, val: JSValue): (*jsc.JSPromise)?;
 
 pub enum AsymmetricMatcherType: u5 {
     none = 0,
@@ -428,11 +429,13 @@ pub struct Expect {
     static fn processPromise(custom_label: bun.String, flags: Expect.Flags, globalThis: *JSGlobalObject, value: JSValue, matcher_name: auto, matcher_params: auto, comptime silent: bool): bun.JSError!JSValue {
         switch (flags.promise) {
             inline .resolves, .rejects => |resolution| {
-                if (p := value.asAnyPromise()) {
+                const native_promise = value.asAnyPromise();
+                const adopted: (*jsc.JSPromise)? = if (native_promise == null) JSC__JSPromise__adoptThenable(globalThis, value) else null;
+                if (p := native_promise ?? (if (a := adopted) jsc.AnyPromise{ .normal = a } else null)) {
                     let promise = p;
                     const vm = globalThis.vm();
                     promise.setHandled(vm);
-                    callThenIfPending(globalThis, value, promise)?;
+                    if (native_promise != null) callThenIfPending(globalThis, value, promise)?;
 
                     globalThis.bunVM().waitForPromise(promise);
 

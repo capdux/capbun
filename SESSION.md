@@ -3808,3 +3808,7 @@
 
 - **W465 (2026-12-29)**:
   - `src/jsc/bindings/bindings.cpp:1888`: `Bun__deepMatch` 显式沿原型链查找真实 `__proto__` 自有/继承属性（避开 `Object.prototype.__proto__`），`expect.test.js:4027-4031` 与 `4041-4043` 全绿，总计保持 `454/23` 零回退（剩余 4032 `objectContaining` 与 4044 `Proxy`）。
+
+- **W466 (2026-12-29)**:
+  - `src/jsc/bindings/bindings.cpp`（新增 `JSC__JSPromise__adoptThenable` + `isMatchingObjectContaining` `__proto__`）+ `src/test_runner/expect.cp:428`（`processPromise` 接入 thenable 采纳）→ **`expect.test.js` `454/23 → 460/17`（`+6 PASS`，6/7 thenable 全绿！W459–W466 累计 `+30 PASS`！）**。
+  - 已完成 `191/191` 个 `rc=1` `FAIL` 套件聚类（`task-12990`），并定位 W467 两个 `FULL PASS` 候选：`src/js/thirdparty/undici.js`（`decompress: () => {},`）与 `src/jsc/event_loop.cp`（`autoTick` 结算后重检 `promise.status()`）。

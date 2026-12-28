@@ -4809,3 +4809,4 @@
 - **W463**: `src/test_runner/expect/toBeInteger.{cp,zig}`, `src/test_runner/expect.{cp,zig}`, `test/stats.db` (`expect` 447/30 -> 451/26).
 - **W464**: `src/jsc/bindings/bindings.cpp`, `test/stats.db` (`expect` 451/26 -> 454/23).
 - **W465**: `src/jsc/bindings/bindings.cpp` (`Bun__deepMatch` `__proto__` lookup, lines 4027-4031 & 4041-4043 passing, `expect` 454/23).
+- **W466**: `src/jsc/bindings/bindings.cpp`, `src/test_runner/expect.{cp,zig}`, `test/stats.db` (`expect` 454/23 -> 460/17).

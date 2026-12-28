@@ -548,13 +548,17 @@ pub fn callThenIfPending(globalThis: *JSGlobalObject, promise_value: JSValue, pr
 pub fn processPromise(custom_label: bun.String, flags: Expect.Flags, globalThis: *JSGlobalObject, value: JSValue, matcher_name: anytype, matcher_params: anytype, comptime silent: bool) bun.JSError!JSValue {
             switch (flags.promise) {
 inline .resolves, .rejects => |resolution| {
-if (value.asAnyPromise()) |p| {
+const native_promise = value.asAnyPromise();
+            const adopted: ?*jsc.JSPromise = (if ((native_promise == null)) JSC__JSPromise__adoptThenable(globalThis, value) else null);
+            if (((native_promise) orelse ((if (adopted) |a| jsc.AnyPromise{ .normal = a } else null)))) |p| {
                 _ = &p;
                 var promise = p;
                 _ = &promise;
                 const vm = globalThis.vm();
                 _ = promise.setHandled(vm);
-                _ = try callThenIfPending(globalThis, value, promise);
+                if ((native_promise != null)) {
+                    _ = try callThenIfPending(globalThis, value, promise);
+                }
                 _ = globalThis.bunVM().waitForPromise(promise);
                 const newValue = promise.result(vm);
                 switch (promise.status()) {
@@ -2702,6 +2706,8 @@ const Jest = jest.Jest;
 const TestRunner = jest.TestRunner;
 
 extern "c" fn AsymmetricMatcherConstructorType__fromJS(globalObject: *JSGlobalObject, value: JSValue) callconv(.c) i8;
+
+extern "c" fn JSC__JSPromise__adoptThenable(globalThis: *JSGlobalObject, val: JSValue) callconv(.c) ?*jsc.JSPromise;
 
 pub fn getMatcherFlags(comptime T: type, value: JSValue) Expect.Flags {
         if (T.flagsGetCached(value)) |flagsValue| {

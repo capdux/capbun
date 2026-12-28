@@ -3576,3 +3576,4 @@
 - **W463**: Fixed `toBeInteger` for `-0`/large finite doubles, fixed `getValueAsToThrow` for `.resolves` non-error values, added `Expect.matched` flag so `.not` resets on next `.not` read instead of `postMatch`, and snapshotted `flags` + `defer postMatch` in `applyCustomMatcher`.
 - **W464**: Turned `Bun__deepMatch` cycle sets into an active recursion stack (fixing sibling shared-object reuse), compared two custom `asymmetricMatch` objects as plain objects in `Bun__deepEquals`, and fell back to `.name` in `JSC__JSValue__getNameProperty`.
 - **W465**: Special-cased `underscoreProto` in `Bun__deepMatch` to walk `getOwnPropertySlot` stopping at `Object.prototype`, fixing false prototype matching on `toMatchObject`.
+- **W466**: Added `JSC__JSPromise__adoptThenable` (reads `.then` once, rejects on getter throw, calls `then(resolve, reject)`) and wired it into `processPromise` (+6 PASS on `expect.test.js`).

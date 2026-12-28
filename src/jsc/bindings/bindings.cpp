@@ -1897,7 +1897,7 @@ bool Bun__deepMatch(
                 bool found = cur->getOwnPropertySlot(cur, globalObject, property, slot);
                 RETURN_IF_EXCEPTION(throwScope, false);
                 if (found) {
-                    if (cur == globalObject->objectPrototype()) break;
+                    if (cur == globalObject->objectPrototype() && !isMatchingObjectContaining) break;
                     prop = slot.getValue(globalObject, property);
                     RETURN_IF_EXCEPTION(throwScope, false);
                     break;
@@ -4114,6 +4114,38 @@ JSC::JSPromise* JSC__JSPromise__rejectedPromise(JSC::JSGlobalObject* arg0, JSC::
 void JSC__JSPromise__resolveOnNextTick(JSC::JSPromise* promise, JSC::JSGlobalObject* lexicalGlobalObject, JSC::EncodedJSValue encoedValue)
 {
     return JSC__JSPromise__resolve(promise, lexicalGlobalObject, encoedValue);
+}
+
+// Adopt a non-Promise thenable per ES spec: read `.then` once, reject on getter throw,
+// return null if not an object or `.then` is not callable, otherwise invoke `then(resolve, reject)`.
+JSC::JSPromise* JSC__JSPromise__adoptThenable(JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue encodedValue)
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSValue val = JSValue::decode(encodedValue);
+    if (!val.isObject())
+        return nullptr;
+    JSValue then = val.get(globalObject, vm.propertyNames->then);
+    if (scope.exception()) {
+        JSValue ex = scope.exception()->value();
+        (void)scope.tryClearException();
+        return JSC::JSPromise::rejectedPromise(globalObject, ex);
+    }
+    if (!then.isCallable())
+        return nullptr;
+    auto* p = JSC::JSPromise::create(vm, globalObject->promiseStructure());
+    auto [res, rej] = p->createResolvingFunctions(vm, globalObject);
+    auto cd = JSC::getCallData(then);
+    MarkedArgumentBuffer args;
+    args.append(res);
+    args.append(rej);
+    JSC::call(globalObject, then, cd, val, args);
+    if (scope.exception()) {
+        JSValue ex = scope.exception()->value();
+        (void)scope.tryClearException();
+        p->reject(vm, ex);
+    }
+    return p;
 }
 
 bool JSC__JSValue__isAnyError(JSC::EncodedJSValue JSValue0)
