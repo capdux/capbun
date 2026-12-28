@@ -2830,7 +2830,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     tunnel_poolable = t.write_buffer.isEmpty() && wrapper_ok;
                 }
 
-                if (_.state.request_stage == .done && _.isKeepAlivePossible() && !socket.isClosedOrHasError() && tunnel_poolable) {
+                if (_.state.request_stage == .done && _.isKeepAlivePossible() && !socket.isClosed() && !socket.isShutdown() && tunnel_poolable) {
                     log("release socket", .{});
                     const tunnel = _.proxy_tunnel;
                     _.proxy_tunnel = null;

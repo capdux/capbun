@@ -3884,3 +3884,6 @@
 
 - **[W484]** `build:release` 通过（`1m39s`）。实测验收（`TasksMax=512` 避免并发文件监视线程触发 `EAGAIN`）：
   - `test/js/bun/http/bun-serve-html.test.ts`：`81/32` → **`86/27`**（**`+5 PASS`**，累计较 W480 **`+13 PASS`**）— `defines.cp:522` Step 3/4 交换（显式 `define` 优先于 `env = "inline"`）、`generateCompileResultForCssChunk.cp` & `prepareCssAstsForChunk.cp`（`c.dev_server != null` 使用 `.browser`）、`bake.cp:653`（设置 `force_node_env` 与默认 `NODE_ENV`/`BUN_ENV`）。
+
+- **[W485]** `build:release` 通过（`1m40s`）。实测验收：
+  - `test/js/web/fetch/fetch-keepalive.test.ts`：`100/7` → **`102/5`**（**`+2 PASS`**，全部 `http:`/`https:` socket-calls 测试全绿；剩余 5 项中 3 项为未实现 `ServeHttp2`）。

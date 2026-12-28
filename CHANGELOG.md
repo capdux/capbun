@@ -4841,3 +4841,7 @@
 - `src/bundler/defines.cp` / `.zig`：`Define.init` 中将 `string_defines`（环境）置于 `_user_defines`（显式配置）之前，避免 `env = "inline"` 覆盖 `define`。
 - `src/bundler/linker_context/generateCompileResultForCssChunk.cp` / `.zig` & `prepareCssAstsForChunk.cp` / `.zig`：`c.dev_server != null` 时 CSS targets 使用 `.browser`。
 - `src/bake/bake.cp` / `.zig`：`initTranspilerWithOptions` 设置 `force_node_env` 并在 `mode == .development` 注入默认 `NODE_ENV`/`BUN_ENV`。
+
+### W485 (`fetch-keepalive.test.ts` +2)
+- `src/http/HTTPContext.cp` / `.zig`：`releaseSocketWithPool` 移除 `socket.flush()`，消除 `TCP_CORK`。
+- `src/http/http.cp` / `.zig`：park 前 `!socket.isClosedOrHasError()` 改为 `!socket.isClosed() && !socket.isShutdown()`，消除重复 `SO_ERROR` 检查。

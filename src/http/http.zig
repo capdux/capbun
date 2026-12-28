@@ -2096,7 +2096,7 @@ pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: b
                 }
                 tunnel_poolable = (t.write_buffer.isEmpty() and wrapper_ok);
             }
-            if (((((self.state.request_stage == .done) and self.isKeepAlivePossible()) and (!socket.isClosedOrHasError())) and tunnel_poolable)) {
+            if ((((((self.state.request_stage == .done) and self.isKeepAlivePossible()) and (!socket.isClosed())) and (!socket.isShutdown())) and tunnel_poolable)) {
                 _ = log("release socket", .{});
                 const tunnel = self.proxy_tunnel;
                 self.proxy_tunnel = null;

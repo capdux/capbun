@@ -1190,7 +1190,6 @@ export class HTTPContext<const ssl: bool> {
                 if (ctx := socket.ext(AnyPtrPtr)) {
                     ctx.* = bun.cast(AnyPtrPtr, ActiveSocket.init(pending).ptr());
                 }
-                socket.flush();
                 @This().armIdleTimeout(socket, pool.idle_timeout_seconds);
 
                 _.park_seq +%= 1;

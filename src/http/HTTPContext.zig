@@ -1225,7 +1225,6 @@ pub fn releaseSocketWithPool(self: *@This(), socket: HTTPSocket, did_have_handsh
                             _ = &ctx;
                             ctx.* = bun.cast(AnyPtrPtr, ActiveSocket.init(pending).ptr());
                         }
-                        _ = socket.flush();
                         _ = @This().armIdleTimeout(socket, pool.idle_timeout_seconds);
                         self.park_seq = (self.park_seq +% 1);
                         pending.http_socket = socket;

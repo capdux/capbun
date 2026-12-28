@@ -3600,3 +3600,5 @@
 - **W483**：一次性合入 `expect.test.js` 5 处精准修复，`460/17 → 464/13`（`+4 PASS`）。已并入 **W484** 构建队列（`defines.cp` Step 3/4 交换 + CSS linker `dev_server` 目标修正 + `bake.cp` `force_node_env`）。
 
 - **W484**：`bun-serve-html.test.ts` 提升至 `86/27`（`+5 PASS`）。同时确认并发运行 `bun-serve-html.test.ts` 时需 `-p TasksMax=512`（`TasksMax=256` 会触发 file watcher `EAGAIN` 假性 abort）。已启动 **W485** 构建（`HTTPContext.cp` 去 `socket.flush()` + `http.cp` 去重复 `SO_ERROR`）。
+
+- **W485**：`fetch-keepalive.test.ts` `100/7 → 102/5`（`+2 PASS`）。已启动 **W486** 构建（`JSMockFunction.cpp` + `jest.cp`：`mockThrow`/`mockThrowOnce` + `vi` `initialImplementation` 保留，直指 `mock-fn.test.js` **+87 PASS**）。
