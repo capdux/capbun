@@ -343,7 +343,7 @@ void JSValueToStringSafe(JSC::JSGlobalObject* globalObject, WTF::StringBuilder& 
     }
     }
 
-    auto bstring = Bun__inspect(globalObject, arg);
+    auto bstring = Bun__inspect(defaultGlobalObject(globalObject), arg);
     auto&& str = bstring.transferToWTFString();
     builder.append(str);
 }

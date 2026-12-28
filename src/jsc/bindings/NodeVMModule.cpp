@@ -123,10 +123,13 @@ JSValue NodeVMModule::evaluate(JSGlobalObject* globalObject, uint32_t timeout, b
     }
 
     if (timeout != 0) {
-        vm.watchdog()->setTimeLimit(WTF::Seconds::fromMilliseconds(*oldLimit));
+        if (auto* dog = vm.watchdog()) {
+            const auto restored = WTF::Seconds::fromMilliseconds(*oldLimit);
+            dog->setTimeLimit(restored);
+        }
     }
 
-    if (vm.hasPendingTerminationException()) {
+    if (vm.hasTerminationRequest() || vm.hasPendingTerminationException()) {
         vm.drainMicrotasksForGlobalObject(nodeVmGlobalObject);
         DECLARE_TOP_EXCEPTION_SCOPE(vm).clearException();
         vm.clearHasTerminationRequest();

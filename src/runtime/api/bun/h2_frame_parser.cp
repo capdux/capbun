@@ -1394,7 +1394,7 @@ pub struct H2FrameParser {
     queuedDataSize: u64 = 0, // this is in bytes
     maxOutstandingPings: u64 = 10,
     outStandingPings: u64 = 0,
-    maxSendHeaderBlockLength: u32 = 0,
+    maxSendHeaderBlockLength: u32 = 65536,
     lastStreamID: u32 = 0,
     isServer: bool = false,
     prefaceReceivedLen: u8 = 0,

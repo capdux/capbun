@@ -1127,7 +1127,10 @@ std::optional<bool> specialObjectsDequal(JSC::JSGlobalObject* globalObject, Mark
             JSValue proto2 = set2->getPrototype(globalObject);
             RETURN_IF_EXCEPTION(scope, {});
             if (proto1 != proto2) {
-                return false;
+                auto* g1 = set1->globalObject();
+                auto* g2 = set2->globalObject();
+                if (!(proto1 == g1->jsSetPrototype() && proto2 == g2->jsSetPrototype()))
+                    return false;
             }
         }
 
@@ -2024,7 +2027,7 @@ WebCore::FetchHeaders* WebCore__FetchHeaders__createFromJS(JSC::JSGlobalObject* 
 
 JSC::EncodedJSValue WebCore__FetchHeaders__toJS(WebCore::FetchHeaders* headers, JSC::JSGlobalObject* lexicalGlobalObject)
 {
-    Zig::GlobalObject* globalObject = static_cast<Zig::GlobalObject*>(lexicalGlobalObject);
+    Zig::GlobalObject* globalObject = defaultGlobalObject(lexicalGlobalObject);
     ASSERT_NO_PENDING_EXCEPTION(globalObject);
 
     bool needsMemoryCost = headers->hasOneRef();

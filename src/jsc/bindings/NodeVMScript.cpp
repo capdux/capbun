@@ -333,11 +333,14 @@ static bool checkForTermination(JSC::VM& vm, JSC::JSGlobalObject* globalObject, 
     return false;
 }
 
+static thread_local WTF::MonotonicTime g_outerVmDeadline = WTF::MonotonicTime::infinity();
+
 void setupWatchdog(VM& vm, double timeout, double* oldTimeout, double* newTimeout)
 {
     JSC::JSLockHolder locker(vm);
     JSC::Watchdog& dog = vm.ensureWatchdog();
-    dog.enteredVM();
+    if (!dog.isActive())
+        dog.enteredVM();
 
     Seconds oldLimit = dog.getTimeLimit();
 
@@ -345,10 +348,14 @@ void setupWatchdog(VM& vm, double timeout, double* oldTimeout, double* newTimeou
         *oldTimeout = oldLimit.milliseconds();
     }
 
-    if (oldLimit.isInfinity() || timeout < oldLimit.milliseconds()) {
+    const auto now = WTF::MonotonicTime::now();
+    const auto candidate = now + WTF::Seconds::fromMilliseconds(timeout);
+    if (oldLimit.isInfinity() || !g_outerVmDeadline.isFinite() || candidate < g_outerVmDeadline) {
         dog.setTimeLimit(WTF::Seconds::fromMilliseconds(timeout));
+        g_outerVmDeadline = candidate;
     } else {
-        timeout = oldLimit.milliseconds();
+        const auto remaining = g_outerVmDeadline - now;
+        timeout = remaining > 0_s ? remaining.milliseconds() : 0.0;
     }
 
     if (newTimeout) {
@@ -360,13 +367,19 @@ namespace {
 struct WatchdogScope {
     JSC::VM& vm;
     bool active { false };
+    bool enteredByUs { false };
     double oldLimit { 0 };
+    WTF::MonotonicTime oldDeadline { WTF::MonotonicTime::infinity() };
     std::optional<double> newLimit;
 
     explicit WatchdogScope(JSC::VM& vm, std::optional<double> timeout)
         : vm(vm)
     {
         if (timeout) {
+            JSC::JSLockHolder locker(vm);
+            JSC::Watchdog& dog = vm.ensureWatchdog();
+            enteredByUs = !dog.isActive();
+            oldDeadline = g_outerVmDeadline;
             double newLimitVal = 0;
             setupWatchdog(vm, *timeout, &oldLimit, &newLimitVal);
             newLimit = newLimitVal;
@@ -378,9 +391,18 @@ struct WatchdogScope {
     {
         if (active) {
             active = false;
+            g_outerVmDeadline = oldDeadline;
             if (auto* dog = vm.watchdog()) {
-                auto restoredLimit = WTF::Seconds::fromMilliseconds(oldLimit);
-                dog->setTimeLimit(restoredLimit);
+                if (!oldDeadline.isFinite()) {
+                    dog->setTimeLimit(JSC::Watchdog::noTimeLimit);
+                } else {
+                    const auto remaining = oldDeadline - WTF::MonotonicTime::now();
+                    if (remaining <= 0_s) {
+                        vm.notifyNeedTermination();
+                    } else {
+                        dog->setTimeLimit(remaining);
+                    }
+                }
             }
         }
     }

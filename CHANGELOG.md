@@ -4693,3 +4693,9 @@
 ### Wave 298
 - `src/jsc/bindings/sqlite/NodeSqlite.cpp`: 全部 20 处 `WTF::makeUTF8CString` 替换为 `WTF::tryMakeUTF8CString`（失败抛 `OutOfMemoryError`）。
 - `test/stats.db`: `node-sqlite.test.ts` **`153/2 → 154/1`（仅余未实现 `Bun.ModuleGraph`）**。
+
+### Wave 299–300
+- `src/runtime/api/bun/h2_frame_parser.{cp,zig}`: `maxSendHeaderBlockLength` 默认 `0 → 65536`。
+- `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`: `WatchdogScope` 绝对 deadline 与 `hasTerminationRequest()`。
+- `src/jsc/bindings/ErrorCode.cpp`: `Bun__inspect` 规范化 `defaultGlobalObject`。
+- `src/jsc/bindings/bindings.cpp`: `FetchHeaders__toJS` 规范化 `defaultGlobalObject`、`JSSetType` 跨 realm `jsSetPrototype()` 判等（`vm.test.ts` **`14/0`, +8 PASS**）。

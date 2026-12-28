@@ -3645,3 +3645,11 @@
 ### Wave 298（2026-12-28）：`node-sqlite.test.ts` 达 **`154 pass, 5 skip, 1 fail (25.13s)`**（距 `TIMEOUT 124/4` 净增 **+30 PASS**）
 - `src/jsc/bindings/sqlite/NodeSqlite.cpp`：新增 `tryMakeUTF8OrThrow` 并将全部 **20 处** `WTF::makeUTF8CString` 替换为可失败的 `WTF::tryMakeUTF8CString`（失败抛 `RangeError: Out of memory`，并妥善清理 `udf`/`agg`/`pSession`/`dest` 防泄漏；`jsValueToSqliteResult` 内置 `DECLARE_THROW_SCOPE` 兼容 `TopExceptionScope`）→ **`a string too long to convert to UTF-8 throws instead of aborting` `5s TIMEOUT → PASS`**。
 - `test/stats.db`：`node-sqlite.test.ts` 更新为 **`154 pass, 5 skip, 1 fail (25.13s)`**（0 crash，0 assertion，仅剩未实现的 `Bun.ModuleGraph`）。
+
+### Wave 299–300（2026-12-28）：**Wave 300 纪念里程碑！** `vm.test.ts` **`14/0` 全绿（+8 PASS）**、`http2` 默认 `maxSendHeaderBlockLength = 65536`
+- `src/runtime/api/bun/h2_frame_parser.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.195`）：`maxSendHeaderBlockLength` 默认值由 `0` 改为 `65536`（`headers cannot be bigger` 6/6 已返回 `ERR_HTTP2_STREAM_ERROR`，仅差 `COMPRESSION_ERROR` vs `REFUSED_STREAM`）。
+- `src/jsc/bindings/NodeVMScript.cpp` + `src/jsc/bindings/NodeVMModule.cpp`：`WatchdogScope` 增加 `enteredByUs` 守卫、`thread_local WTF::MonotonicTime` 绝对 deadline（移除触发断言的 `exitedVM()`），补齐 `vm.hasTerminationRequest()` 检查 → **`SourceTextModule#evaluate()` double-boxed timeout `PASS (990.53ms)`**。
+- `src/jsc/bindings/ErrorCode.cpp`（346 行）：`Bun__inspect(defaultGlobalObject(globalObject), arg)`。
+- `src/jsc/bindings/bindings.cpp`：
+  - `WebCore__FetchHeaders__toJS`（2027 行）改用 `defaultGlobalObject(lexicalGlobalObject)` 防御越界强转；
+  - `JSSetType`（1132 行）跨 realm 判等放行默认 `jsSetPrototype()` → **`vm/Script > runInContext()/runInNewContext() > can return a complex value` 4/4 全过、`renders a bad displayErrors holding a Response/Request/Response.json` 3/3 全过（`14 pass, 0 fail`）**。

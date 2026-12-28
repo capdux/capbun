@@ -3464,3 +3464,8 @@
 
 ### Wave 298 技术要点
 - **`node-sqlite` 超长 UTF-8 防中止**：`WTF::makeUTF8CString` 对 `\u00e9.repeat(2**30)` 触发断言中止；统一替换为基于 `std::expected` 的 `WTF::tryMakeUTF8CString` 并在 `jsValueToSqliteResult` 内声明独立 `DECLARE_THROW_SCOPE`（因 `NodeSqliteUDF`/`NodeSqliteAggregate` 持有的是 `TopExceptionScope`）。
+
+### Wave 299–300 技术要点
+- **`vm` `displayErrors` 3×5s 超时**：`ErrorCode.cpp:346` 将 VM context `JSGlobalObject*` 未经 `defaultGlobalObject()` 直接传入 `Bun__inspect`，格式化 `Response`/`Request` 时触发 `WebCore__FetchHeaders__toJS` 的未检查 `static_cast<Zig::GlobalObject*>` 越界读取；两处均改为 `defaultGlobalObject(...)` 后 3/3 全绿。
+- **`vm` `toStrictEqual(new Set(...))` 跨 realm**：`bindings.cpp:1132` `JSSetType` 对不同 realm 的默认 `Set.prototype` 直接返回 `false`；通过 `g1->jsSetPrototype()` / `g2->jsSetPrototype()` 判等既保留子类严格性又修复跨 realm `Set` 判等（4/4 全绿）。
+- **`http2` `maxSendHeaderBlockLength`**：默认值为 `0`（禁用）；改为 `65536` 后 6/6 已从超时/未拦截转为 `ERR_HTTP2_STREAM_ERROR`，下一步只需将校验挪到 `encodeHeaderIntoList` 之前以避免返回 `NGHTTP2_COMPRESSION_ERROR`。
