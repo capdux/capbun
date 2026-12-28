@@ -333,6 +333,45 @@ pub const SideEffectsData = struct {
     is_side_effects_array_in_json: bool = false,
 };
 
+pub const ProbedDirs = struct {
+    bytes: [4096]u8 = undefined,
+    offsets: [32]u32 = undefined,
+    lens: [32]u16 = undefined,
+    buf_len: usize = 0,
+    count: usize = 0,
+
+pub fn at(self: *const ProbedDirs, i: usize) []const u8 {
+            const off = (if (comptime @typeInfo(@TypeOf(self.offsets[@as(usize, @intCast(i))])) == .@"enum") cp_cast_int(usize, @intFromEnum(self.offsets[@as(usize, @intCast(i))])) else if (comptime @typeInfo(@TypeOf(self.offsets[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(self.offsets[@as(usize, @intCast(i))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.offsets[@as(usize, @intCast(i))])) else cp_cast_int(usize, self.offsets[@as(usize, @intCast(i))]));
+            const len = (if (comptime @typeInfo(@TypeOf(self.lens[@as(usize, @intCast(i))])) == .@"enum") cp_cast_int(usize, @intFromEnum(self.lens[@as(usize, @intCast(i))])) else if (comptime @typeInfo(@TypeOf(self.lens[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(self.lens[@as(usize, @intCast(i))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.lens[@as(usize, @intCast(i))])) else cp_cast_int(usize, self.lens[@as(usize, @intCast(i))]));
+            return self.bytes[off..(off + len)];
+    }
+
+pub fn record(self: *ProbedDirs, raw: []const u8) void {
+            if ((self.count >= 32)) {
+                return;
+            }
+            const path = strings.withoutTrailingSlashWindowsPath(raw);
+            if ((((path.len == 0) or (path.len > std.math.maxInt(u16))) or (!std.fs.path.isAbsolute(path)))) {
+                return;
+            }
+            var i: usize = 0;
+            _ = &i;
+            while ((i < self.count)) : (i = (i + 1)) {
+                if (strings.eql(self.at(i), path)) {
+                    return;
+                }
+            }
+            if (((self.buf_len + path.len) > self.bytes.len)) {
+                return;
+            }
+            _ = bun.copy(u8, self.bytes[self.buf_len..(self.buf_len + path.len)], path);
+            self.offsets[cp_cast_int(usize, self.count)] = @intCast(self.buf_len);
+            self.lens[cp_cast_int(usize, self.count)] = @intCast(path.len);
+            self.buf_len = (self.buf_len + path.len);
+            self.count = (self.count + 1);
+    }
+};
+
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
         ptr: *T,
@@ -948,6 +987,7 @@ pub const Resolver = struct {
     custom_dir_paths: ?[]const bun.String = null,
     last_esm_failure_reason: []const u8 = "",
     last_esm_failure_note: []const u8 = "",
+    probed_dirs: ?*ProbedDirs = null,
     tracing_start: i128 = (if (FeatureFlags.tracing) 0 else undefined),
 
 pub fn getPackageManager(self: *Resolver) *PackageManager {
@@ -3318,6 +3358,10 @@ pub fn dirInfoCachedMaybeLog(r: *ThisResolver, raw_input_path: []const u8, compt
             }
             const path_without_trailing_slash = strings.withoutTrailingSlashWindowsPath(input_path);
             _ = ThisResolver.assertValidCacheKey(path_without_trailing_slash);
+            if (r.probed_dirs) |pd| {
+                _ = &pd;
+                _ = pd.record(path_without_trailing_slash);
+            }
             const top_result = try r.dir_cache.getOrPut(path_without_trailing_slash);
             if ((top_result.status != .unknown)) {
                 return r.dir_cache.atIndex(top_result.index);
@@ -4086,6 +4130,10 @@ pub fn loadAsFile(r: *ThisResolver, path: []const u8, extension_order: []const [
             var ___guard_debug_indent_moved = false; _ = &___guard_debug_indent_moved;
             defer if (!___guard_debug_indent_moved) { ___guard_debug_indent_moved = true; const __T = @TypeOf(_guard_debug_indent); if (@typeInfo(__T) == .optional) { if (_guard_debug_indent) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_debug_indent.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_debug_indent; _drop_val.__cp_deinit(); } };
             const dir_path = bun.strings.withoutTrailingSlashWindowsPath(Dirname.dirname(path));
+            if (r.probed_dirs) |pd| {
+                _ = &pd;
+                _ = pd.record(dir_path);
+            }
             const dir_entry: *Fs.FileSystem.RealFS.EntriesOption = (blk_catch_93: { break :blk_catch_93 ((rfs.readDirectory(dir_path, null, r.generation, r.store_fd)) catch |__ce_93| { _ = &__ce_93; return null; }); });
             if ((std.meta.activeTag(dir_entry.*) == .err)) {
                 switch (dir_entry.err.original_err) {

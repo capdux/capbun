@@ -2478,7 +2478,7 @@ if ((!retry_on_not_found)) {
             break :name bun.path.joinAbsStringBufZ(jsc_vm.transpiler.fs.top_level_dir, specifier_cache_resolver_buf, (&parts), .auto);
 };
             const buster_key = bun.strings.withoutTrailingSlashWindowsPath(buster_name);
-            const did_bust = (if (is_bare) brk: {
+            var did_bust = (if (is_bare) brk: {
             const src_key = bun.strings.withoutTrailingSlashWindowsPath(source_to_use);
             var pkg_busted = false;
             _ = &pkg_busted;
@@ -2508,6 +2508,25 @@ if ((!retry_on_not_found)) {
             const src_busted = jsc_vm.transpiler.resolver.bustDirCache(src_key);
             break :brk (pkg_busted or src_busted);
 } else jsc_vm.transpiler.resolver.bustDirCacheOfNewFile(bun.strings.withoutTrailingSlashWindowsPath(source_to_use), buster_key));
+            _ = &did_bust;
+            {
+                var probed = Resolver.ProbedDirs{ .buf_len = 0, .count = 0 };
+                _ = &probed;
+                const r = (&jsc_vm.transpiler.resolver);
+                r.probed_dirs = (&probed);
+                defer {
+                r.probed_dirs = null;
+                }
+                _ = r.resolveWithoutSymlinks(bun.strings.withoutTrailingSlashWindowsPath(source_to_use), normalized_specifier, (if (is_esm) .stmt else .require), .disable);
+                r.probed_dirs = null;
+                var pi: usize = 0;
+                _ = &pi;
+                while ((pi < probed.count)) : (pi = (pi + 1)) {
+                    if (r.refreshDirEntries(probed.at(pi))) {
+                        did_bust = true;
+                    }
+                }
+            }
             if (did_bust) {
                 continue;
             }

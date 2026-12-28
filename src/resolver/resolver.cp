@@ -37,6 +37,36 @@ pub struct SideEffectsData {
     is_side_effects_array_in_json: bool = false,
 }
 
+pub struct ProbedDirs {
+    bytes: [4096]u8 = undefined,
+    offsets: [32]u32 = undefined,
+    lens: [32]u16 = undefined,
+    buf_len: usize = 0,
+    count: usize = 0,
+
+    pub fn at(i: usize): string {
+        const off = @as(usize, _.offsets[i]);
+        const len = @as(usize, _.lens[i]);
+        return _.bytes[off .. off + len];
+    }
+
+    pub fn record(*_, raw: string) {
+        if (_.count >= 32) return;
+        const path = strings.withoutTrailingSlashWindowsPath(raw);
+        if (path.len == 0 || path.len > std.math.maxInt(u16) || !std.fs.path.isAbsolute(path)) return;
+        let i: usize = 0;
+        while (i < _.count) : (i += 1) {
+            if (strings.eql(_.at(i), path)) return;
+        }
+        if (_.buf_len + path.len > _.bytes.len) return;
+        bun.copy(u8, _.bytes[_.buf_len .. _.buf_len + path.len], path);
+        _.offsets[_.count] = @intCast(_.buf_len);
+        _.lens[_.count] = @intCast(path.len);
+        _.buf_len += path.len;
+        _.count += 1;
+    }
+}
+
 struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
@@ -750,6 +780,7 @@ pub struct Resolver {
 
     last_esm_failure_reason: string = "",
     last_esm_failure_note: string = "",
+    probed_dirs: (*ProbedDirs)? = null,
 
     fn getPackageManager(*_): *PackageManager {
         return _.tryGetPackageManager("") catch e => {
@@ -3727,6 +3758,9 @@ pub struct Resolver {
 
         const path_without_trailing_slash = strings.withoutTrailingSlashWindowsPath(input_path);
         ThisResolver.assertValidCacheKey(path_without_trailing_slash);
+        if (pd := r.probed_dirs) {
+            pd.record(path_without_trailing_slash);
+        }
         const top_result = r.dir_cache.getOrPut(path_without_trailing_slash)?;
         if (top_result.status != .unknown) {
             return r.dir_cache.atIndex(top_result.index);
@@ -4737,6 +4771,9 @@ pub struct Resolver {
         const _guard_debug_indent = DebugIndentGuard<ThisResolver>{ r: r };
 
         const dir_path = bun.strings.withoutTrailingSlashWindowsPath(Dirname.dirname(path));
+        if (pd := r.probed_dirs) {
+            pd.record(dir_path);
+        }
 
         const dir_entry: *Fs.FileSystem.RealFS.EntriesOption = rfs.readDirectory(
             dir_path,

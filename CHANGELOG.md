@@ -4788,3 +4788,4 @@
 - **W440**: `src/resolver/fs.{cp,zig}`, `src/js/node/_http_server.ts`
 - **W441**: `src/jsc/VirtualMachine.{cp,zig}`, `src/runtime/image/Image.{cp,zig}`
 - **W442**: `src/resolver/resolver.{cp,zig}`, `src/runtime/timer/Timer.{cp,zig}`
+- **W443**: `src/resolver/resolver.{cp,zig}`, `src/jsc/VirtualMachine.{cp,zig}`

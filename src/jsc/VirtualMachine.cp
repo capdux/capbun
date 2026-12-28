@@ -2308,7 +2308,7 @@ fn _resolve(
 
                 const buster_key = bun.strings.withoutTrailingSlashWindowsPath(buster_name);
                 // Only re-query if we previously had something cached.
-                const did_bust = if (is_bare) brk: {
+                let did_bust = if (is_bare) brk: {
                     const src_key = bun.strings.withoutTrailingSlashWindowsPath(source_to_use);
                     let pkg_busted = false;
                     let cur_dir = src_key;
@@ -2343,6 +2343,27 @@ fn _resolve(
                     break :brk pkg_busted || src_busted;
                 } else
                     jsc_vm.transpiler.resolver.bustDirCacheOfNewFile(bun.strings.withoutTrailingSlashWindowsPath(source_to_use), buster_key);
+
+                // Refresh the actual directories probed by the resolver (covers ./sub, #imports, exports, main subdirs).
+                {
+                    let probed = Resolver.ProbedDirs{ buf_len: 0, count: 0 };
+                    const r = &jsc_vm.transpiler.resolver;
+                    r.probed_dirs = &probed;
+                    defer r.probed_dirs = null;
+                    * = r.resolveWithoutSymlinks(
+                        bun.strings.withoutTrailingSlashWindowsPath(source_to_use),
+                        normalized_specifier,
+                        if (is_esm) .stmt else .require,
+                        .disable,
+                    );
+                    r.probed_dirs = null;
+                    let pi: usize = 0;
+                    while (pi < probed.count) : (pi += 1) {
+                        if (r.refreshDirEntries(probed.at(pi))) {
+                            did_bust = true;
+                        }
+                    }
+                }
                 if (did_bust) {
                     continue;
                 }
