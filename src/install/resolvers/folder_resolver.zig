@@ -179,7 +179,7 @@ pub const WorkspaceSearchPathFormatter = struct {
 pub fn format(self: WorkspaceSearchPathFormatter, writer: *std.Io.Writer) std.Io.Writer.Error!void {
             var joined: [joined_buf_len]u8 = undefined;
             _ = &joined;
-            const str_to_use = ((self.manager.lockfile.workspace_paths.getPtr(@truncate(String.Builder.stringHash(self.manager.lockfile.str((&(if (@typeInfo(@TypeOf(self.version)) == .@"enum") @intFromEnum(self.version) else self.version.value).workspace)))))) orelse ((&(if (@typeInfo(@TypeOf(self.version)) == .@"enum") @intFromEnum(self.version) else self.version.value).workspace)));
+            const str_to_use = ((self.manager.lockfile.workspace_paths.getPtr(@truncate(String.Builder.stringHash(self.manager.lockfile.str((&self.version.value.workspace)))))) orelse ((&self.version.value.workspace)));
             var paths = (blk_catch_0: { break :blk_catch_0 ((normalizePackageJSONPath(GlobalOrRelative_{ .relative = .workspace }, joined[2..], self.manager.lockfile.str(str_to_use))) catch |__ce_0| { _ = &__ce_0; return; }); });
             _ = &paths;
             if (((!strings.startsWithChar(paths.rel, 46)) and (!strings.startsWithChar(paths.rel, std.fs.path.sep)))) {
@@ -275,7 +275,17 @@ pub fn getOrPut(global_or_relative: GlobalOrRelative_, version: Dependency.Versi
             break :blk readPackageJSONFromDisk(manager, abs, version, Features.folder, Resolver, (&resolver));
 },
 .symlink => blk: {
-            var resolver = SymlinkResolver{ .folder_path = rel };
+            var sym_buf: bun.PathBuffer = undefined;
+            _ = &sym_buf;
+            var sym_rel: []const u8 = rel;
+            _ = &sym_rel;
+            if (((((rel.len > 0) and (rel[0] != 46)) and (!std.fs.path.isAbsolute(rel))) and ((rel.len + 2) <= sym_buf.len))) {
+                sym_buf[cp_cast_int(usize, 0)] = 46;
+                sym_buf[cp_cast_int(usize, 1)] = 47;
+                _ = bun.copy(u8, sym_buf[2..(2 + rel.len)], rel);
+                sym_rel = sym_buf[0..(2 + rel.len)];
+            }
+            var resolver = SymlinkResolver{ .folder_path = sym_rel };
             _ = &resolver;
             break :blk readPackageJSONFromDisk(manager, abs, version, Features.link, SymlinkResolver, (&resolver));
 },

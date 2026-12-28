@@ -391,7 +391,15 @@ pub union(FolderResolutionTag) FolderResolution {
                     break :blk readPackageJSONFromDisk(manager, abs, version, Features.folder, Resolver, &resolver);
                 },
                 .symlink => blk: {
-                    let resolver = SymlinkResolver{ folder_path: rel };
+                    let sym_buf: bun.PathBuffer = undefined;
+                    let sym_rel: []const u8 = rel;
+                    if (rel.len > 0 && rel[0] != '.' && !std.fs.path.isAbsolute(rel) && rel.len + 2 <= sym_buf.len) {
+                        sym_buf[0] = '.';
+                        sym_buf[1] = '/';
+                        bun.copy(u8, sym_buf[2 .. 2 + rel.len], rel);
+                        sym_rel = sym_buf[0 .. 2 + rel.len];
+                    }
+                    let resolver = SymlinkResolver{ folder_path: sym_rel };
                     break :blk readPackageJSONFromDisk(manager, abs, version, Features.link, SymlinkResolver, &resolver);
                 },
                 .workspace => blk: {

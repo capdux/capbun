@@ -773,6 +773,12 @@ if ((ctx.log.errors > 0)) {
             _ = manager.drainDependencyList();
         }
         if (((manager.pendingTaskCount() > 0) or (manager.peer_dependencies.readableLength() > 0))) {
+            errdefer {
+            {
+                if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                _ = manager.log.reset();
+            }
+            }
             if ((root.dependencies.len > 0)) {
                 _ = manager.getCacheDirectory();
                 _ = manager.getTemporaryDirectory();
@@ -853,7 +859,7 @@ else => false,
 });
                 if (is_subcommand_to_run_scanner) {
                     const force_scan_all = (((load_result != .ok) or (load_result.ok.migrated != .none)) or (!had_node_modules));
-                    if ((blk_catch_3: { break :blk_catch_3 ((security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd, force_scan_all)) catch |e| { _ = &e; if ((e == error.SecurityScannerInWorkspace)) {
+                    if ((blk_catch_4: { break :blk_catch_4 ((security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd, force_scan_all)) catch |e| { _ = &e; if ((e == error.SecurityScannerInWorkspace)) {
                         _ = Output.errGeneric("security scanner cannot be a dependency of a workspace package. It must be a direct dependency of the root package.", .{});
                     } else {
                         if ((e == error.SecurityScannerRetryFailed)) {
@@ -882,7 +888,7 @@ else => false,
                             }
                         }
                     }
-                    break :blk_catch_3 Global.exit(1); }); })) |results| {
+                    break :blk_catch_4 Global.exit(1); }); })) |results| {
                         _ = &results;
                         var results_mut = results;
                         _ = &results_mut;
@@ -974,7 +980,7 @@ else => false,
                     break :frozen_lockfile;
                 }
             } else {
-                if ((!(blk_catch_6: { break :blk_catch_6 ((manager.lockfile.hasMetaHashChanged((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), packages_len_before_install)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 false; }); }))) {
+                if ((!(blk_catch_7: { break :blk_catch_7 ((manager.lockfile.hasMetaHashChanged((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), packages_len_before_install)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 false; }); }))) {
                     break :frozen_lockfile;
                 }
             }

@@ -664,6 +664,10 @@ pub fn installWithManager(
     }
 
     if (manager.pendingTaskCount() > 0 || manager.peer_dependencies.readableLength() > 0) {
+        errdefer {
+            manager.log.print(Output.errorWriter()) catch {};
+            manager.log.reset();
+        }
         if (root.dependencies.len > 0) {
             * = manager.getCacheDirectory();
             * = manager.getTemporaryDirectory();
