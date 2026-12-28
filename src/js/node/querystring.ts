@@ -83,7 +83,7 @@ var require_src = __commonJS((exports, module) => {
   for (let i = 0; i < 256; ++i)
     hexTable[i] = "%" + StringPrototypeToUpperCase.$call((i < 16 ? "0" : "") + NumberPrototypeToString.$call(i, 16));
   // prettier-ignore
-  const isHexTable = new Int8Array([
+  const isHexTable = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0 - 15
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 16 - 31
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 32 - 47
@@ -100,7 +100,7 @@ var require_src = __commonJS((exports, module) => {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // ... 256
-  ]);
+  ];
   const QueryString = (module.exports = {
     unescapeBuffer,
     // `unescape()` is a JS global, so we need to use a different local name
@@ -117,7 +117,7 @@ var require_src = __commonJS((exports, module) => {
   });
 
   // prettier-ignore
-  const unhexTable = new Int8Array([
+  const unhexTable = [
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, // 0 - 15
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, // 16 - 31
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, // 32 - 47
@@ -134,7 +134,7 @@ var require_src = __commonJS((exports, module) => {
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,  // ... 255
-  ]);
+  ];
   /**
    * A safe fast alternative to decodeURIComponent
    * @param {string} s
@@ -203,7 +203,7 @@ var require_src = __commonJS((exports, module) => {
   // alpha (uppercase)
   // alpha (lowercase)
   // prettier-ignore
-  const noEscape = new Int8Array([
+  const noEscape = [
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0 - 15
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 16 - 31
   0, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, // 32 - 47
@@ -212,7 +212,7 @@ var require_src = __commonJS((exports, module) => {
   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, // 80 - 95
   0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, // 96 - 111
   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0,  // 112 - 127
-]);
+];
 
   /**
    * QueryString.escape() replaces encodeURIComponent()

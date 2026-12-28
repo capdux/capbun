@@ -313,6 +313,10 @@ public:
             WebSocketContext<SSL, true, UserData> *webSocketContext) {
 
         if (us_socket_is_closed((us_socket_t *) this) || us_socket_is_shut_down((us_socket_t *) this)) {
+            if (!us_socket_is_closed((us_socket_t *) this)) {
+                Super::uncorkWithoutSending();
+                Super::close();
+            }
             return nullptr;
         }
 
@@ -388,6 +392,10 @@ public:
         endUpgradeHandshake();
 
         if (us_socket_is_closed((us_socket_t *) this) || us_socket_is_shut_down((us_socket_t *) this)) {
+            if (!us_socket_is_closed((us_socket_t *) this)) {
+                Super::uncorkWithoutSending();
+                Super::close();
+            }
             return nullptr;
         }
 

@@ -32,7 +32,7 @@ const getDataViewByteLength = Object.getOwnPropertyDescriptor(DataViewProto, "by
 const getArrayBufferByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength")!.get!;
 const getSharedArrayBufferByteLength =
   typeof SharedArrayBuffer !== "undefined"
-    ? Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, "byteLength")!.get!
+    ? (Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, "byteLength")?.get ?? null)
     : null;
 const ObjectSetPrototypeOf = Object.setPrototypeOf;
 const ObjectGetPrototypeOf = Object.getPrototypeOf;

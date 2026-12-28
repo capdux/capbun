@@ -6,7 +6,6 @@ const Writable = require("internal/streams/writable");
 const { CryptoHasher } = Bun;
 const StringPrototypeToLowerCase = String.prototype.toLowerCase;
 const StringPrototypeValueOf = String.prototype.valueOf;
-const BlobClass = globalThis.Blob;
 let shakeOutputLengthWarned = false;
 
 function maybeWarnShakeOutputLength(algorithm, hasOutputLength) {
@@ -188,7 +187,7 @@ crypto_exports.hash = function hash(algorithm, input, outputEncoding) {
   if (typeof input !== "string" && !isArrayBufferView(input) && !isAnyArrayBuffer(input)) {
     if (input instanceof String) {
       normalizedInput = StringPrototypeValueOf.$call(input);
-    } else if (!(BlobClass && input instanceof BlobClass)) {
+    } else if (!(Blob && input instanceof Blob)) {
       throw $ERR_INVALID_ARG_TYPE("input", "string or an instance of Buffer, TypedArray, or DataView", input);
     }
   }

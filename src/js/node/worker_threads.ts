@@ -6,9 +6,6 @@ type WebWorker = InstanceType<typeof globalThis.Worker>;
 const EventEmitter = require("node:events");
 const Readable = require("internal/streams/readable");
 const { throwNotImplemented, warnNotImplementedOnce } = require("internal/shared");
-const NativeURL = URL;
-const createObjectURL = NativeURL.createObjectURL.bind(NativeURL);
-const revokeObjectURL = NativeURL.revokeObjectURL.bind(NativeURL);
 
 type WebWorkerConstructor = new (
   ...args: [...ConstructorParameters<typeof globalThis.Worker>, nodeWorker: Worker]
@@ -242,9 +239,9 @@ class Worker extends EventEmitter {
       // TODO: consider doing this step in native code and letting the Blob be cleaned up by the
       // C++ Worker object's destructor
       const blob = new Blob([filename], { type: "" });
-      this.#urlToRevoke = filename = createObjectURL(blob);
+      this.#urlToRevoke = filename = URL.createObjectURL(blob);
     } else {
-      if (!(filename instanceof NativeURL) && typeof filename === "string") {
+      if (!(filename instanceof URL) && typeof filename === "string") {
         const isValid =
           filename.startsWith("file:") ||
           filename.startsWith("/") ||
@@ -271,7 +268,7 @@ class Worker extends EventEmitter {
       this.#worker = new WebWorker(filename, options as Bun.WorkerOptions, this);
     } catch (e) {
       if (this.#urlToRevoke) {
-        revokeObjectURL(this.#urlToRevoke);
+        URL.revokeObjectURL(this.#urlToRevoke);
       }
       throw e;
     }
@@ -299,7 +296,7 @@ class Worker extends EventEmitter {
     if (this.#urlToRevoke) {
       if (!urlRevokeRegistry) {
         urlRevokeRegistry = new FinalizationRegistry<string>(url => {
-          revokeObjectURL(url);
+          URL.revokeObjectURL(url);
         });
       }
       urlRevokeRegistry.register(this.#worker, this.#urlToRevoke);
