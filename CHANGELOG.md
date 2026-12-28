@@ -4758,3 +4758,4 @@
 - **W407**: `src/options_types/Context.{cp,zig}`, `src/cli/{Arguments,build_command}.{cp,zig}`, `src/jsc/bindings/BunAOTCompatStubs.cpp`, `test/bundler/compile-trim-features.ts`.
 - **W408**: `src/cli/{build_command,cli}.{cp,zig}`, `src/crash_handler/stopped_builds.{cp,zig}`, `src/standalone_graph/compiled_program.{cp,zig}`, `test/stats.db`.
 - **W409**: `src/cli/build_command.{cp,zig}`, `src/crash_handler/stopped_builds.{cp,zig}`, `src/exe_format/identity.{cp,zig}`, `test/stats.db`.
+- **W410–411**: `src/jsc/bindings/BunProcess.{h,cpp}`, `src/js/node/events.ts`, `src/aot/embed.{cp,zig}`, `test/stats.db`.

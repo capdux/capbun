@@ -90,6 +90,8 @@ Object.defineProperty(EventEmitterPrototype.setMaxListeners, "name", { value: "s
 EventEmitterPrototype.constructor = EventEmitter;
 EventEmitterPrototype._eventsCount = 0;
 
+$newCppFunction("BunProcess.cpp", "jsFunctionMakeProcessInheritFrom", 2)(EventEmitterPrototype, typeof process === "object" ? process : undefined);
+
 EventEmitterPrototype.getMaxListeners = function getMaxListeners() {
   return _getMaxListeners(this);
 };

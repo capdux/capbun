@@ -81,6 +81,12 @@ fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const exe_identity = @import("../exe_format/identity.zig");
+pub const exe_file = @import("../standalone_graph/executable_file.zig");
+pub const SelfIdentityCtx = struct {
+    id: [16]u8 = std.mem.zeroes([16]u8),
+};
+
 pub const AotProgramRecord = extern struct {
     image_offset: u32,
     image_length: u32,
@@ -123,6 +129,32 @@ const StandaloneOffsets = bun.standalone_module_graph_mod.StandaloneOffsets;
 pub const AOT_IMAGE_ALIGN: usize = (64 * 1024);
 const TRAILER = "\n---- Bun! ----\n";
 const PAYLOAD_HEADER_SIZE: usize = @sizeOf(u64);
+
+pub fn readSelfIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool {
+        const c: *SelfIdentityCtx = (blk_u_0: {
+        break :blk_u_0 @ptrCast(@alignCast(ctx_ptr));
+
+});
+        const id = (blk_catch_0: { break :blk_catch_0 ((exe_identity.findFileIdentity(reader)) catch |__ce_0| { _ = &__ce_0; return false; }); });
+        {
+            c.id = id;
+        }
+        return true;
+}
+
+pub fn readSelfIdentity() [16]u8 {
+        const path = (blk_catch_1: { break :blk_catch_1 ((bun.selfExePath()) catch |__ce_1| { _ = &__ce_1; return std.mem.zeroes([16]u8); }); });
+        var ic = SelfIdentityCtx{  };
+        _ = &ic;
+        const ok = (blk_catch_2: { break :blk_catch_2 ((exe_file.withExecutableImage(path, (blk_u_1: {
+        break :blk_u_1 @ptrCast((&ic));
+
+}), readSelfIdentityCb)) catch |__ce_2| { _ = &__ce_2; return std.mem.zeroes([16]u8); }); });
+        if ((!ok)) {
+            return std.mem.zeroes([16]u8);
+        }
+        return ic.id;
+}
 
 extern "c" fn Bun__AOT__useImage(image: AotFfiSlice, file_or_null: ?*const AotImageFile, identity: *const u8) callconv(.c) u32;
 
@@ -175,7 +207,7 @@ pub fn embedIntoExecutable(allocator: std.mem.Allocator, image: []const u8, raw_
             return false;
         }
         const outfile = resolveOutfile(raw_outfile, entry_path);
-        const payload = (blk_catch_0: { break :blk_catch_0 ((buildPayload(allocator, image)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to build AOT payload: {s}", .{ @errorName(e) });
+        const payload = (blk_catch_3: { break :blk_catch_3 ((buildPayload(allocator, image)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to build AOT payload: {s}", .{ @errorName(e) });
         return false; }); });
         defer {
         _ = allocator.free(payload);
@@ -193,7 +225,7 @@ pub fn embedIntoExecutable(allocator: std.mem.Allocator, image: []const u8, raw_
             }
         }
         if ((carrier_exe.len == 0)) {
-            carrier_exe = (blk_catch_1: { break :blk_catch_1 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
+            carrier_exe = (blk_catch_4: { break :blk_catch_4 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
             return false; }); });
         }
         var fd = bun.StandaloneModuleGraph.inject(payload, carrier_exe, windows_options, target);
@@ -211,16 +243,16 @@ pub fn embedIntoExecutable(allocator: std.mem.Allocator, image: []const u8, raw_
         }
         var tmp_buf: bun.PathBuffer = undefined;
         _ = &tmp_buf;
-        const temp_location = (blk_catch_2: { break :blk_catch_2 ((bun.getFdPath(fd, (&tmp_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to get temp file path: {s}", .{ @errorName(e) });
+        const temp_location = (blk_catch_5: { break :blk_catch_5 ((bun.getFdPath(fd, (&tmp_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to get temp file path: {s}", .{ @errorName(e) });
         return false; }); });
-        const temp_posix = (blk_catch_3: { break :blk_catch_3 ((std.posix.toPosixPath(temp_location)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> temp path too long: {s}", .{ @errorName(e) });
+        const temp_posix = (blk_catch_6: { break :blk_catch_6 ((std.posix.toPosixPath(temp_location)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> temp path too long: {s}", .{ @errorName(e) });
         return false; }); });
         const dir_name = std.fs.path.dirname(outfile);
-        const dest_dir = (if (dir_name) |d| (blk_catch_4: { break :blk_catch_4 ((std.fs.cwd().makeOpenPath(d, .{})) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to open output directory {s}: {s}", .{ d, @errorName(e) });
+        const dest_dir = (if (dir_name) |d| (blk_catch_7: { break :blk_catch_7 ((std.fs.cwd().makeOpenPath(d, .{})) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to open output directory {s}: {s}", .{ d, @errorName(e) });
         _ = Syscall.unlink((&temp_posix));
         return false; }); }) else std.fs.cwd());
         const outfile_base = std.fs.path.basename(outfile);
-        const outfile_posix = (blk_catch_5: { break :blk_catch_5 ((std.posix.toPosixPath(outfile_base)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> outfile name too long: {s}", .{ @errorName(e) });
+        const outfile_posix = (blk_catch_8: { break :blk_catch_8 ((std.posix.toPosixPath(outfile_base)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> outfile name too long: {s}", .{ @errorName(e) });
         _ = Syscall.unlink((&temp_posix));
         return false; }); });
         if (Syscall.moveFileZWithHandle(fd, bun.FD.cwd(), bun.sliceTo((&temp_posix), 0), bun.FD.fromStdDir(dest_dir), bun.sliceTo((&outfile_posix), 0))) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write AOT executable {s}: {s}", .{ outfile, @errorName(e) });
@@ -261,11 +293,11 @@ pub fn mapImageInMemfd(image: []const u8) ?MappedAotImage {
         if (comptime (!Environment.isLinux)) {
             return null;
         }
-        const fd = (blk_catch_7: { break :blk_catch_7 ((std.posix.memfd_createZ("bun-aot-image", 0)) catch |__ce_7| { _ = &__ce_7; return null; }); });
+        const fd = (blk_catch_10: { break :blk_catch_10 ((std.posix.memfd_createZ("bun-aot-image", 0)) catch |__ce_10| { _ = &__ce_10; return null; }); });
         var written: usize = 0;
         _ = &written;
         while ((written < image.len)) {
-            const n = (blk_catch_8: { break :blk_catch_8 ((std.posix.write(fd, image[written..image.len])) catch |__ce_8| { _ = &__ce_8; _ = std.posix.close(fd);
+            const n = (blk_catch_11: { break :blk_catch_11 ((std.posix.write(fd, image[written..image.len])) catch |__ce_11| { _ = &__ce_11; _ = std.posix.close(fd);
             return null; }); });
             if ((n == 0)) {
                 _ = std.posix.close(fd);
@@ -275,19 +307,19 @@ pub fn mapImageInMemfd(image: []const u8) ?MappedAotImage {
         }
         const reserve_len = (image.len + AOT_IMAGE_ALIGN);
         const anon_flags = std.posix.MAP{ .TYPE = .PRIVATE, .ANONYMOUS = true };
-        const reserved = (blk_catch_9: { break :blk_catch_9 ((std.posix.mmap(null, reserve_len, std.posix.PROT.NONE, anon_flags, -1, 0)) catch |__ce_9| { _ = &__ce_9; _ = std.posix.close(fd);
+        const reserved = (blk_catch_12: { break :blk_catch_12 ((std.posix.mmap(null, reserve_len, std.posix.PROT.NONE, anon_flags, -1, 0)) catch |__ce_12| { _ = &__ce_12; _ = std.posix.close(fd);
         return null; }); });
-        const base_addr = (blk_u_0: {
-        break :blk_u_0 @intFromPtr(reserved.ptr);
+        const base_addr = (blk_u_2: {
+        break :blk_u_2 @intFromPtr(reserved.ptr);
 
 });
         const aligned_addr = alignUp(base_addr, AOT_IMAGE_ALIGN);
-        const target_ptr: [*]align(std.heap.page_size_min) u8 = (blk_u_1: {
-        break :blk_u_1 @ptrFromInt(aligned_addr);
+        const target_ptr: [*]align(std.heap.page_size_min) u8 = (blk_u_3: {
+        break :blk_u_3 @ptrFromInt(aligned_addr);
 
 });
         const fixed_flags = std.posix.MAP{ .TYPE = .PRIVATE, .FIXED = true };
-        const mapped = (blk_catch_10: { break :blk_catch_10 ((std.posix.mmap(target_ptr, image.len, (std.posix.PROT.READ | std.posix.PROT.WRITE), fixed_flags, fd, 0)) catch |__ce_10| { _ = &__ce_10; _ = std.posix.munmap(reserved);
+        const mapped = (blk_catch_13: { break :blk_catch_13 ((std.posix.mmap(target_ptr, image.len, (std.posix.PROT.READ | std.posix.PROT.WRITE), fixed_flags, fd, 0)) catch |__ce_13| { _ = &__ce_13; _ = std.posix.munmap(reserved);
         _ = std.posix.close(fd);
         return null; }); });
         return MappedAotImage{ .bytes = mapped, .fd = fd };
@@ -310,25 +342,23 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
             image = mapped.bytes;
             memfd_opt = mapped.fd;
             file_arg = AotImageFile{ .descriptor = @intCast(mapped.fd), .offset = 0 };
-            file_ptr = (blk_u_2: {
-            break :blk_u_2 (&file_arg);
+            file_ptr = (blk_u_4: {
+            break :blk_u_4 (&file_arg);
 
 });
         } else {
-            if ((((blk_u_3: {
-            break :blk_u_3 @intFromPtr(image.ptr);
+            if ((((blk_u_5: {
+            break :blk_u_5 @intFromPtr(image.ptr);
 
 }) & (AOT_IMAGE_ALIGN - 1)) != 0)) {
-                const aligned = (blk_catch_11: { break :blk_catch_11 ((bun.default_allocator.alignedAlloc(u8, std.mem.Alignment.fromByteUnits(AOT_IMAGE_ALIGN), img_len)) catch |__ce_11| { _ = &__ce_11; return false; }); });
+                const aligned = (blk_catch_14: { break :blk_catch_14 ((bun.default_allocator.alignedAlloc(u8, std.mem.Alignment.fromByteUnits(AOT_IMAGE_ALIGN), img_len)) catch |__ce_14| { _ = &__ce_14; return false; }); });
                 _ = @memcpy(aligned, image);
                 image = aligned;
             }
         }
-        var identity: [16]u8 = undefined;
-        _ = &identity;
-        _ = @memset((&identity), 0);
-        const verdict = (blk_u_4: {
-        break :blk_u_4 Bun__AOT__useImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }, file_ptr, (&identity[0]));
+        const identity = readSelfIdentity();
+        const verdict = (blk_u_6: {
+        break :blk_u_6 Bun__AOT__useImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }, file_ptr, (&identity[0]));
 
 });
         if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
@@ -373,8 +403,8 @@ else => "unknown error",
 }
 
 pub fn evaluateEntryModule(global: *bun.jsc.JSGlobalObject, module_index: u32) bool {
-        return (blk_u_5: {
-        break :blk_u_5 Bun__AOT__evaluateEntryModule(global, module_index);
+        return (blk_u_7: {
+        break :blk_u_7 Bun__AOT__evaluateEntryModule(global, module_index);
 
 });
 }

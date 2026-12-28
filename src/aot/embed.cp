@@ -1,4 +1,25 @@
 import bun from "bun";
+import exe_identity from "../exe_format/identity.cp";
+import exe_file from "../standalone_graph/executable_file.cp";
+
+struct SelfIdentityCtx {
+    id: [16]u8 = std.mem.zeroes([16]u8),
+}
+
+fn readSelfIdentityCb(ctx_ptr: *!?, reader: *exe_file.ImageReader): bool {
+    const c: *SelfIdentityCtx! = unsafe { @ptrCast(@alignCast(ctx_ptr)) };
+    const id = exe_identity.findFileIdentity(reader) catch return false;
+    unsafe { c.id = id; }
+    return true;
+}
+
+fn readSelfIdentity(): [16]u8 {
+    const path = bun.selfExePath() catch return std.mem.zeroes([16]u8);
+    let ic = SelfIdentityCtx{};
+    const ok = exe_file.withExecutableImage(path, unsafe { @ptrCast(&ic) }, readSelfIdentityCb) catch return std.mem.zeroes([16]u8);
+    if (!ok) return std.mem.zeroes([16]u8);
+    return ic.id;
+}
 const Output = bun.Output;
 const Environment = bun.Environment;
 const Syscall = bun.sys;
@@ -286,8 +307,7 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8): bool {
         @memcpy(aligned, image);
         image = aligned;
     }
-    let identity: [16]u8 = undefined;
-    @memset(&identity, 0);
+    const identity = readSelfIdentity();
     const verdict = unsafe {
         Bun__AOT__useImage(
             AotFfiSlice{ ptr: image.ptr, len: image.len },

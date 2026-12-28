@@ -131,5 +131,6 @@ public:
 bool isSignalName(WTF::String input);
 JSC_DECLARE_HOST_FUNCTION(Process_functionDlopen);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionIsStandardStream);
+JSC_DECLARE_HOST_FUNCTION(jsFunctionMakeProcessInheritFrom);
 
 } // namespace Bun

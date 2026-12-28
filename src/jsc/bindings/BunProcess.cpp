@@ -5305,6 +5305,36 @@ void Process::finishCreation(JSC::VM& vm)
     }
 }
 
+JSC_DEFINE_HOST_FUNCTION(jsFunctionMakeProcessInheritFrom, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSObject* proto = callFrame->argument(0).getObject();
+    if (!proto)
+        return JSValue::encode(jsUndefined());
+
+    Process* process = getProcessObject(globalObject, callFrame->argument(1));
+    if (!process)
+        return JSValue::encode(jsUndefined());
+
+    JSObject* nativeProto = process->getPrototypeDirect().getObject();
+    if (!nativeProto || nativeProto == globalObject->objectPrototype())
+        return JSValue::encode(jsUndefined());
+
+    JSValue current = nativeProto;
+    while (current.isObject()) {
+        JSValue next = current.getObject()->getPrototype(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (next == proto)
+            return JSValue::encode(jsUndefined());
+        current = next;
+    }
+
+    nativeProto->setPrototypeDirect(vm, proto);
+    return JSValue::encode(jsUndefined());
+}
+
 JSC_DEFINE_HOST_FUNCTION(jsFunctionIsStandardStream, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(globalObject);
