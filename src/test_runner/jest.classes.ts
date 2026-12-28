@@ -203,6 +203,10 @@ export default [
         fn: "stringMatching",
         length: 1,
       },
+      toSatisfy: {
+        fn: "toSatisfy",
+        length: 1,
+      },
       not: {
         getter: "getNot",
         this: true,
@@ -264,6 +268,10 @@ export default [
       },
       stringMatching: {
         fn: "stringMatching",
+        length: 1,
+      },
+      toSatisfy: {
+        fn: "toSatisfyStatic",
         length: 1,
       },
       addSnapshotSerializer: {
@@ -704,8 +712,12 @@ export default [
         fn: "fnOneArgumentReturnsVoid",
         length: 1,
       },
-      toBeCallableWith: {
+      toBeNullable: {
         fn: "fnOneArgumentReturnsVoid",
+        length: 1,
+      },
+      toBeCallableWith: {
+        fn: "fnOneArgumentReturnsExpectTypeOf",
         length: 1,
       },
       toBeConstructibleWith: {
@@ -713,23 +725,23 @@ export default [
         length: 1,
       },
       extract: {
-        fn: "fnOneArgumentReturnsVoid",
+        fn: "fnOneArgumentReturnsExpectTypeOf",
         length: 1,
       },
       exclude: {
-        fn: "fnOneArgumentReturnsVoid",
+        fn: "fnOneArgumentReturnsExpectTypeOf",
         length: 1,
       },
       pick: {
-        fn: "fnOneArgumentReturnsVoid",
+        fn: "fnOneArgumentReturnsExpectTypeOf",
         length: 1,
       },
       omit: {
-        fn: "fnOneArgumentReturnsVoid",
+        fn: "fnOneArgumentReturnsExpectTypeOf",
         length: 1,
       },
       parameter: {
-        fn: "fnOneArgumentReturnsVoid",
+        fn: "fnOneArgumentReturnsExpectTypeOf",
         length: 1,
       },
       parameters: {
@@ -776,7 +788,7 @@ export default [
         length: 1,
       },
       toHaveProperty: {
-        fn: "fnOneArgumentReturnsVoid",
+        fn: "fnOneArgumentReturnsExpectTypeOf",
         length: 1,
       },
 

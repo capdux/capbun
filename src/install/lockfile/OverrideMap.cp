@@ -180,6 +180,17 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
                 continue;
             }
 
+            const at_search_start: usize = if (k[0] == '@') 1 else 0;
+            if (at_rel := strings.indexOfChar(k[at_search_start..], '@')) {
+                const at_idx = at_search_start + at_rel;
+                const name = k[0..at_idx];
+                const range = k[at_idx + 1 ..];
+                if (range.len == 0 || range[range.len - 1] == ':') {
+                    log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ range, name })?;
+                    continue;
+                }
+            }
+
             const name_hash = String.Builder.stringHash(k);
 
             const value = value: {

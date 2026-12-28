@@ -4381,3 +4381,8 @@
 ### Wave 195
 - `src/css/values/calc.{cp,zig}`: `deepClone`（`.sum` 分支）改用双栈迭代，彻底消除 `css.test.ts` `SIGSEGV`（`CRASH 86/31` → **`2,210/316, 0 CRASH`**）。
 - `test/stats.db`: 同步 `css.test.ts` (`FAIL 2,210/316`)，`CRASH` → **5**。
+
+### Wave 196
+- `src/install/lockfile/OverrideMap.{cp,zig}`: 拆分 `name@range` 并对非法 range（如 `"github:"`）输出 warning。
+- `src/test_runner/jest.classes.ts`, `src/test_runner/expect.{cp,zig}`: 补齐 `Expect.toSatisfyStatic` / `ExpectStatic.toSatisfy` / `ExpectTypeOf.toBeNullable` 及 7 个链式方法。
+- `test/stats.db`: 解冻并全过 4 个套件（`hosted-git-info/boundary-conditions`, `jest-extended`, `expect-type`, `fs.watch.close-exit`）；`PASS` → **2,243**，`FROZEN_UNIMPLEMENTED` → **464**，`FROZEN_ENV` → **6**。

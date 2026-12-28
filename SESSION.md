@@ -3191,3 +3191,16 @@
 - 单次合并编译（`1.5.0-debug`，1m6s）：
   - **`test/js/bun/css/css.test.ts`**: `CRASH 86/31 (rc=-11 SIGSEGV)` → **`FAIL 2,210/316 (43.5s, 0 CRASH)`**（全仓 `CRASH` 降至 **5**！）。
   - `test/js/bun/http/bun-serve-headers.test.ts`: body-ce 改动使 `52/5` 退回 `44/13`（因 `HTMLRewriter`/`tee()`/`new Response` 尚缺全链路 body 传递），已立即回退 `Body`/`FetchTasklet`/`Response`/`RequestContext` 保留 `52/5` 基线。
+
+### Wave 196（2026-12-28）：解冻 `FROZEN_UNIMPLEMENTED` 3 套件全过 + `FROZEN_ENV` 2 套件解冻
+- `task-2177` 编译 `1.5.0-debug`（1m5s, `rc=0`）：
+  - `src/install/lockfile/OverrideMap.{cp,zig}`（ratio `1.058`, 4 门禁全过）
+  - `src/test_runner/jest.classes.ts` + `src/test_runner/expect.{cp,zig}`（ratio `1.14`, 4 门禁全过）
+- 串行验收 3/3 **FULL PASS**：
+  - `test/cli/install/hosted-git-info/boundary-conditions.test.ts`: `FROZEN_UNIMPLEMENTED 5/6` → **`PASS 6/0`**
+  - `test/js/bun/test/jest-extended.test.js`: `FROZEN_UNIMPLEMENTED 58/61` → **`PASS 61/0`**
+  - `test/js/bun/test/expect-type.test.ts`: `FROZEN_UNIMPLEMENTED 1/3` → **`PASS 3/0`**
+- `FROZEN_ENV` 解冻（`sysctl -w fs.inotify.max_user_instances=1024` + `TMPDIR=/tmp`）：
+  - `test/js/node/watch/fs.watch.close-exit.test.ts`: `FROZEN_ENV` → **`PASS 1/0`（40 expect calls）**
+  - `test/cli/run/run-autoinstall-abs-path.test.ts`: `FROZEN_ENV` → `FAIL 0/1`
+- `test/stats.db` 汇总：`PASS 2,243`（`+4`）、`FAIL 80`、`TIMEOUT 247`、`CRASH 5`、`FROZEN_DEP 148`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 464`、`FROZEN_WEBKIT 1,640`。

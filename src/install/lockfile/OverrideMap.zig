@@ -219,6 +219,17 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Missing overridden package name", .{});
                 continue;
             }
+            const at_search_start: usize = (if ((k[0] == 64)) @as(usize, 1) else 0);
+            if (strings.indexOfChar(k[at_search_start..], 64)) |at_rel| {
+                _ = &at_rel;
+                const at_idx = (at_search_start + at_rel);
+                const name = k[0..at_idx];
+                const range = k[(at_idx + 1)..];
+                if (((range.len == 0) or (range[@as(usize, @intCast((range.len - 1)))] == 58))) {
+                    _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ range, name });
+                    continue;
+                }
+            }
             const name_hash = String.Builder.stringHash(k);
             const value = value: {
             const value_expr = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;

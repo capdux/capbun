@@ -3349,3 +3349,8 @@
 ### Wave 184 技术要点
 - `Watcher.cp:299-310`：将 `_.platform.stop()` 移至 `switch (_.watchLoop())` 之后无条件执行（三平台均幂等），彻底消除 dev server 停止时 `inotify`/`eventfd` 泄漏。
 - `WatcherAtomics.cp:158-184`：覆盖 `pending_event` 前将旧事件的 `files`/`dirs`/`extra_files` 合并到新事件中，消除连续 3 次文件修改丢弃中间变更的竞态。
+
+### Wave 196 技术要点
+- `OverrideMap.cp`：解析 override key 中的 `name@range` 并校验非法 protocol/range，补齐 `hosted-git-info` 边界警告。
+- `jest.classes.ts` + `expect.cp`：绑定 `toSatisfy`（static + proto）、`createSatisfy` 非对称匹配器及 `ExpectTypeOf.toBeNullable` 等类型链式方法。
+- `FROZEN_ENV`：宿主机 `fs.inotify.max_user_instances` 默认 128（已占 99），提至 1024 后 `fs.watch.close-exit.test.ts` 直接全过。

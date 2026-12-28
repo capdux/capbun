@@ -1237,6 +1237,10 @@ pub struct Expect {
         return ExpectStringMatching.call(globalThis, callFrame);
     }
 
+    static fn toSatisfyStatic(globalThis: *JSGlobalObject, callFrame: *CallFrame): bun.JSError!JSValue {
+        return ExpectCustomAsymmetricMatcher.createSatisfy(globalThis, callFrame, {});
+    }
+
     static fn arrayContaining(globalThis: *JSGlobalObject, callFrame: *CallFrame): bun.JSError!JSValue {
         return ExpectArrayContaining.call(globalThis, callFrame);
     }
@@ -1650,6 +1654,10 @@ pub struct ExpectStatic {
     fn stringMatching(*_, globalThis: *JSGlobalObject, callFrame: *CallFrame): bun.JSError!JSValue {
         return _.createAsymmetricMatcherWithFlags(ExpectStringMatching, globalThis, callFrame);
     }
+
+    fn toSatisfy(*_, globalThis: *JSGlobalObject, callFrame: *CallFrame): bun.JSError!JSValue {
+        return ExpectCustomAsymmetricMatcher.createSatisfy(globalThis, callFrame, _.flags);
+    }
 }
 
 pub struct ExpectAnything {
@@ -1923,10 +1931,41 @@ pub struct ExpectCustomAsymmetricMatcher {
     pub const fromJSDirect = js.fromJSDirect;
 
     flags: Expect.Flags = {},
+    is_satisfy: bool = false,
 
     @callconv("c")
     fn finalize(*_) {
         VirtualMachine.get().allocator.destroy(_);
+    }
+
+    static fn createSatisfy(globalThis: *JSGlobalObject, callFrame: *CallFrame, flags: Expect.Flags): bun.JSError!JSValue {
+        const args = callFrame.arguments();
+        if (args.len == 0 || !args[0].isCallable()) {
+            return globalThis.throwPretty("<d>expect.<r>toSatisfy<d>(<r>predicate<d>)<r>\n\nExpected a function\n", .{});
+        }
+
+        const predicate = args[0];
+        predicate.ensureStillAlive();
+
+        const instance = globalThis.bunVM().allocator.create(ExpectCustomAsymmetricMatcher)?;
+        instance.* = { flags: flags, is_satisfy: true };
+
+        const instance_jsvalue = instance.toJS(globalThis);
+        instance_jsvalue.ensureStillAlive();
+
+        js.matcherFnSetCached(instance_jsvalue, globalThis, predicate);
+
+        const array = JSValue.createEmptyArray(globalThis, args.len)?;
+        let i_arg: usize = 0;
+        for (arg of args) {
+            array.putIndex(globalThis, @truncate(i_arg), arg)?;
+            i_arg += 1;
+        }
+        js.capturedArgsSetCached(instance_jsvalue, globalThis, array);
+        array.ensureStillAlive();
+
+        globalThis.bunVM().autoGarbageCollect();
+        return instance_jsvalue;
     }
 
     /// Implements the static call of the custom matcher (`expect.myCustomMatcher(<args>)`),
@@ -1972,6 +2011,22 @@ pub struct ExpectCustomAsymmetricMatcher {
     }
 
     fn executeImpl(*_, thisValue: JSValue, globalThis: *JSGlobalObject, received: JSValue): bun.JSError!bool {
+        if (_.is_satisfy) {
+            const predicate_opt = js.matcherFnGetCached(thisValue);
+            if (predicate_opt == null) {
+                return globalThis.throw("Internal consistency error: the ExpectCustomAsymmetricMatcher(matcherFn) was garbage collected but it should not have been!", .{});
+            }
+            const predicate: JSValue = predicate_opt.?;
+            predicate.ensureStillAlive();
+            if (!predicate.isCallable()) {
+                return globalThis.throw("Expected a function", .{});
+            }
+            const recv_args: [1]JSValue = [ received ];
+            const result = predicate.call(globalThis, .js_undefined, recv_args[0..1])?;
+            let pass = result.toBoolean();
+            if (_.flags.not) pass = !pass;
+            return pass;
+        }
         // retrieve the user-provided matcher implementation function (the function passed to expect.extend({ ... }))
         const matcher_fn_opt = js.matcherFnGetCached(thisValue);
         if (matcher_fn_opt == null) {
@@ -2034,6 +2089,37 @@ pub struct ExpectCustomAsymmetricMatcher {
 
     /// Calls a custom implementation (if provided) to stringify this asymmetric matcher, and returns true if it was provided and it succeed
     fn customPrint(*_, thisValue: JSValue, globalThis: *JSGlobalObject, writer: auto, comptime dontThrow: bool): !bool {
+        if (_.is_satisfy) {
+            const captured_args_opt = js.capturedArgsGetCached(thisValue);
+            if (captured_args_opt == null) return false;
+            const captured_args: JSValue = captured_args_opt.?;
+            const args_len = captured_args.getLength(globalThis) catch e => return maybeClear(dontThrow, globalThis, e);
+            if (_.flags.not) {
+                writer.writeAll("not.") catch {};
+            }
+            writer.writeAll("toSatisfy<") catch {};
+            let i: usize = 0;
+            while (i < args_len) : (i += 1) {
+                if (i > 0) writer.writeAll(", ") catch {};
+                const arg = captured_args.getIndex(globalThis, @truncate(i)) catch e => return maybeClear(dontThrow, globalThis, e);
+                if (arg.isCallable()) {
+                    const fn_name = arg.getName(globalThis) catch e => return maybeClear(dontThrow, globalThis, e);
+                    if (fn_name.length() == 0) {
+                        writer.writeAll("[Function anonymous]") catch {};
+                    } else {
+                        writer.print("[Function {f}]", .{ fn_name }) catch {};
+                    }
+                } else if (arg.isString()) {
+                    const s = DerefGuard<bun.String>{ val: arg.toBunString(globalThis) catch e => return maybeClear(dontThrow, globalThis, e) };
+                    writer.print("\"{f}\"", .{ s.val }) catch {};
+                } else {
+                    const s = DerefGuard<bun.String>{ val: arg.toBunString(globalThis) catch e => return maybeClear(dontThrow, globalThis, e) };
+                    writer.print("{f}", .{ s.val }) catch {};
+                }
+            }
+            writer.writeAll(">") catch {};
+            return true;
+        }
         const self_ref = _;
         * = self_ref;
         const matcher_fn_opt = js.matcherFnGetCached(thisValue);
