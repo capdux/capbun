@@ -32,7 +32,6 @@ using namespace JSC;
     macro(ReadableStreamDefaultController) \
     macro(ReadableStreamDefaultReader) \
     macro(SQL) \
-    macro(TextDecoder) \
     macro(TextDecoderDecode) \
     macro(TextEncoderStreamEncoder) \
     macro(TransformStream) \

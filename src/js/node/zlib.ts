@@ -784,7 +784,7 @@ function createConvenienceMethod(ctor, sync, methodName, isZstd) {
 
 const kMaxBrotliParam = 9;
 
-const brotliInitParamsArray = new Uint32Array(kMaxBrotliParam + 1);
+let brotliInitParamsArray: Uint32Array | undefined;
 
 const brotliDefaultOpts = {
   flush: BROTLI_OPERATION_PROCESS,
@@ -794,11 +794,12 @@ const brotliDefaultOpts = {
 function Brotli(opts, mode) {
   $assert(mode === BROTLI_DECODE || mode === BROTLI_ENCODE);
 
-  TypedArrayPrototypeFill.$call(brotliInitParamsArray, -1);
+  const initParamsArray = (brotliInitParamsArray ??= new Uint32Array(kMaxBrotliParam + 1));
+  TypedArrayPrototypeFill.$call(initParamsArray, -1);
   if (opts?.params) {
     ArrayPrototypeForEach.$call(ObjectKeys(opts.params), origKey => {
       const key = +origKey;
-      if (NumberIsNaN(key) || key < 0 || key > kMaxBrotliParam || (brotliInitParamsArray[key] | 0) !== -1) {
+      if (NumberIsNaN(key) || key < 0 || key > kMaxBrotliParam || (initParamsArray[key] | 0) !== -1) {
         throw $ERR_BROTLI_INVALID_PARAM(origKey);
       }
 
@@ -806,7 +807,7 @@ function Brotli(opts, mode) {
       if (typeof value !== "number" && typeof value !== "boolean") {
         throw $ERR_INVALID_ARG_TYPE("options.params[key]", "number", opts.params[origKey]);
       }
-      brotliInitParamsArray[key] = value;
+      initParamsArray[key] = value;
     });
   }
 
@@ -814,7 +815,7 @@ function Brotli(opts, mode) {
 
   this._writeState = new Uint32Array(2);
   handle._writeState = this._writeState;
-  if (!handle.init(brotliInitParamsArray, this._writeState, processCallback, opts?.dictionary)) {
+  if (!handle.init(initParamsArray, this._writeState, processCallback, opts?.dictionary)) {
     throw $ERR_ZLIB_INITIALIZATION_FAILED();
   }
 
@@ -874,21 +875,21 @@ class Zstd extends ZlibBase {
 
 const kMaxZstdCParam = MathMax(...ObjectKeys(constants).map(key => (key.startsWith("ZSTD_c_") ? constants[key] : 0)));
 
-const zstdInitCParamsArray = new Uint32Array(kMaxZstdCParam + 1);
+let zstdInitCParamsArray: Uint32Array | undefined;
 
 class ZstdCompress extends Zstd {
   constructor(opts) {
-    super(opts, ZSTD_COMPRESS, zstdInitCParamsArray, kMaxZstdCParam);
+    super(opts, ZSTD_COMPRESS, (zstdInitCParamsArray ??= new Uint32Array(kMaxZstdCParam + 1)), kMaxZstdCParam);
   }
 }
 
 const kMaxZstdDParam = MathMax(...ObjectKeys(constants).map(key => (key.startsWith("ZSTD_d_") ? constants[key] : 0)));
 
-const zstdInitDParamsArray = new Uint32Array(kMaxZstdDParam + 1);
+let zstdInitDParamsArray: Uint32Array | undefined;
 
 class ZstdDecompress extends Zstd {
   constructor(opts) {
-    super(opts, ZSTD_DECOMPRESS, zstdInitDParamsArray, kMaxZstdDParam);
+    super(opts, ZSTD_DECOMPRESS, (zstdInitDParamsArray ??= new Uint32Array(kMaxZstdDParam + 1)), kMaxZstdDParam);
   }
 }
 

@@ -120,13 +120,13 @@ function validateParams(params, maxParam, makeError) {
 const kMaxBrotliParam = Math.max(
   ...Object.entries(constants).map(({ 0: key, 1: value }) => (key.startsWith("BROTLI_PARAM_") ? value : 0)),
 );
-const brotliInitParamsArray = new Uint32Array(kMaxBrotliParam + 1);
+let brotliInitParamsArray: Uint32Array | undefined;
 
 const kMaxZstdCParam = Math.max(...Object.keys(constants).map(key => (key.startsWith("ZSTD_c_") ? constants[key] : 0)));
-const zstdInitCParamsArray = new Uint32Array(kMaxZstdCParam + 1);
+let zstdInitCParamsArray: Uint32Array | undefined;
 
 const kMaxZstdDParam = Math.max(...Object.keys(constants).map(key => (key.startsWith("ZSTD_d_") ? constants[key] : 0)));
-const zstdInitDParamsArray = new Uint32Array(kMaxZstdDParam + 1);
+let zstdInitDParamsArray: Uint32Array | undefined;
 
 // ---------------------------------------------------------------------------
 // Handle creation - bare native handles, no Transform/EventEmitter overhead.
@@ -188,15 +188,16 @@ function createBrotliHandle(mode, options, processCallback, onError) {
   const handle = new NativeBrotli(mode);
   const writeState = new Uint32Array(2);
 
-  brotliInitParamsArray.fill(-1);
+  const paramsArray = (brotliInitParamsArray ??= new Uint32Array(kMaxBrotliParam + 1));
+  paramsArray.fill(-1);
   // Streaming-appropriate defaults: quality 6 (not 11) and lgwin 20 (1MB,
   // not 4MB). Quality 11 is intended for offline/build-time compression
   // and allocates ~400MB of internal state. Quality 6 is ~10x faster with
   // only ~10-15% worse compression ratio - the standard for dynamic HTTP
   // content-encoding (nginx, Caddy, Cloudflare all use 4-6).
   if (mode === BROTLI_ENCODE) {
-    brotliInitParamsArray[constants.BROTLI_PARAM_QUALITY] = 6;
-    brotliInitParamsArray[constants.BROTLI_PARAM_LGWIN] = 20;
+    paramsArray[constants.BROTLI_PARAM_QUALITY] = 6;
+    paramsArray[constants.BROTLI_PARAM_LGWIN] = 20;
   }
   const params = options.params;
   if (params) {
@@ -204,12 +205,12 @@ function createBrotliHandle(mode, options, processCallback, onError) {
     const keys = Object.keys(params);
     for (let i = 0; i < keys.length; i++) {
       const key = +keys[i];
-      brotliInitParamsArray[key] = params[keys[i]];
+      paramsArray[key] = params[keys[i]];
     }
   }
 
   handle.onerror = onError;
-  if (!handle.init(brotliInitParamsArray, writeState, processCallback, dictionary)) {
+  if (!handle.init(paramsArray, writeState, processCallback, dictionary)) {
     throw $ERR_ZLIB_INITIALIZATION_FAILED();
   }
 
@@ -242,7 +243,9 @@ function createZstdHandle(mode, options, processCallback, onError) {
   const handle = new NativeZstd(mode);
   const writeState = new Uint32Array(2);
 
-  const initArray = isCompress ? zstdInitCParamsArray : zstdInitDParamsArray;
+  const initArray = isCompress
+    ? (zstdInitCParamsArray ??= new Uint32Array(kMaxZstdCParam + 1))
+    : (zstdInitDParamsArray ??= new Uint32Array(kMaxZstdDParam + 1));
   initArray.fill(-1);
   const params = options.params;
   if (params) {

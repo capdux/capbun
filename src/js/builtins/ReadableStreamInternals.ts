@@ -2994,7 +2994,7 @@ export function readableStreamIntoText(stream: ReadableStream) {
 export function readableStreamTextStream(stream: ReadableStream) {
   let reader: ReadableStreamDefaultReader | undefined = stream.getReader();
   stream.$disturbed = true;
-  const decoder = new $TextDecoder("utf-8", { fatal: false, ignoreBOM: false });
+  const decoder = new TextDecoder("utf-8", { fatal: false, ignoreBOM: false });
   return new ReadableStream({
     async pull(controller) {
       while (true) {
