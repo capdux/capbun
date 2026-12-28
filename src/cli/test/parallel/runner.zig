@@ -208,12 +208,19 @@ pub fn begin(self: *WorkerLoop) void {
             _ = worker_frame.begin(.ready);
             _ = self.cmds.send(worker_frame.finish());
             while (true) {
-                while (((self.cmds.pending_idx == null) and (!self.cmds.done))) {
-                    _ = self.vm.eventLoop().tick();
-                    if (((self.cmds.pending_idx != null) or self.cmds.done)) {
-                        break;
+                if (((self.cmds.pending_idx == null) and (!self.cmds.done))) {
+                    const wait_loop = self.vm.uwsLoop();
+                    _ = wait_loop.ref();
+                    defer {
+                    _ = wait_loop.unref();
                     }
-                    _ = self.vm.eventLoop().autoTick();
+                    while (((self.cmds.pending_idx == null) and (!self.cmds.done))) {
+                        _ = self.vm.eventLoop().tick();
+                        if (((self.cmds.pending_idx != null) or self.cmds.done)) {
+                            break;
+                        }
+                        _ = self.vm.eventLoop().autoTick();
+                    }
                 }
                 const idx = ((self.cmds.pending_idx) orelse break);
                 self.cmds.pending_idx = null;

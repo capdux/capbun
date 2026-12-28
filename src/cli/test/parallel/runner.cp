@@ -128,10 +128,15 @@ pub struct WorkerLoop {
         _.cmds.send(worker_frame.finish());
 
         while (true) {
-            while (_.cmds.pending_idx == null && !_.cmds.done) {
-                _.vm.eventLoop().tick();
-                if (_.cmds.pending_idx != null || _.cmds.done) break;
-                _.vm.eventLoop().autoTick();
+            if (_.cmds.pending_idx == null && !_.cmds.done) {
+                const wait_loop = _.vm.uwsLoop();
+                wait_loop.ref();
+                defer wait_loop.unref();
+                while (_.cmds.pending_idx == null && !_.cmds.done) {
+                    _.vm.eventLoop().tick();
+                    if (_.cmds.pending_idx != null || _.cmds.done) break;
+                    _.vm.eventLoop().autoTick();
+                }
             }
             const idx = _.cmds.pending_idx ?? break;
             _.cmds.pending_idx = null;
