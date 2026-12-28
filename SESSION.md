@@ -3896,3 +3896,6 @@
 
 - **[W488]** `build:release` 通过（`1m39s`）。实测验收：
   - `test/js/bun/test/mock-fn.test.js`：`627/223` → **`641/209`**（**`+14 PASS`**，累计 **`+109 PASS`**）— `isMockFunction` + `jsMockFunctionConstruct` 更新 `instances[instanceIndex]` + `pushImplOnce` 调 `syncMockPrototype` + `reset()` 还原 `Mock.prototype` 原型。
+
+- **[W489]** `build:release` 通过（`1m41s`）。实测验收：
+  - `test/bundler/bundler_naming.test.ts`：`39/2` → **`41/0 FULL PASS`**（**`+2 PASS`**，3 todo，0 fail）— `src/js_parser/ast/parseStmt.cp:1053` 支持 `import source asset from "./a.wasm"`（区分 `import source from "path"` 默认绑定）。全仓 `PASS` **`2,326`**，`FAIL` **`270`**。

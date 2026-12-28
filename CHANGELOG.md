@@ -4856,3 +4856,6 @@
 ### W488 (`mock-fn.test.js` +14)
 - `src/jsc/bindings/JSMockFunction.cpp`：新增 `JSMock__jsIsMockFunction`；`pushImplOnce` 调 `syncMockPrototype`；`reset()` 无 `initialImplementation` 时将 `Mock.prototype` 重置为 `Object.prototype`；`jsMockFunctionConstruct` 在成功/异常路径回写 `instances[instanceIndex]`。
 - `src/test_runner/jest.cp` / `.zig`：在 `jest` 与 `vi` 上注册 `isMockFunction`。
+
+### W489 (`bundler_naming.test.ts` **`FULL PASS`**)
+- `src/js_parser/ast/parseStmt.cp` / `.zig`：支持 ES Source Phase Imports `import source <id> from "<path>"`（`bundler_naming.test.ts` `39/2 → 41/0`）。

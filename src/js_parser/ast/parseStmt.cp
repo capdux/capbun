@@ -1050,6 +1050,39 @@ pub fn ParseStmt(
                         return p.processImportStatement(stmt, path, loc, was_originally_bare_import)?;
                     }
 
+                    if (strings.eqlComptime(default_name, "source") && p.lexer.token == .t_identifier && !opts.is_export && opts.is_module_scope) {
+                        let leave_from = false;
+                        if (strings.eqlComptime(p.lexer.identifier, "from")) {
+                            const old_lexer = p.lexer;
+                            p.lexer.is_log_disabled = true;
+                            defer p.lexer.restore(&old_lexer);
+                            let next_ok = true;
+                            p.lexer.next() catch {
+                                next_ok = false;
+                            };
+                            if (next_ok) {
+                                leave_from = p.lexer.token == .t_string_literal || p.lexer.token == .t_no_substitution_template_literal;
+                            }
+                        }
+                        if (!leave_from) {
+                            const source_name = p.lexer.identifier;
+                            const source_loc = p.lexer.loc();
+                            p.lexer.next()?;
+                            stmt = S.Import{
+                                namespace_ref: Ref.None,
+                                import_record_index: std.math.maxInt(u32),
+                                default_name: LocRef{
+                                    loc: source_loc,
+                                    @"ref": p.storeNameInRef(source_name)?,
+                                },
+                            };
+                            p.lexer.expectContextualKeyword("from")?;
+                            const path = p.parsePath()?;
+                            p.lexer.expectOrInsertSemicolon()?;
+                            return p.processImportStatement(stmt, path, loc, was_originally_bare_import)?;
+                        }
+                    }
+
                     stmt = S.Import{ namespace_ref: Ref.None, import_record_index: std.math.maxInt(u32), default_name: LocRef{
                         loc: default_loc,
                         @"ref": p.storeNameInRef(default_name)?,

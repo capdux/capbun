@@ -3608,3 +3608,5 @@
 - **W487**：`bun-serve-html.test.ts` 12/12 `bunfig [serve.static] cssTarget` 全绿（`88/25`）。已启动 **W488** 构建（`jest.cp` + `JSMockFunction.cpp`：`isMockFunction` + `Cluster #5` `instanceIndex`/`pushImplOnce`/`reset()` 原型修复）。
 
 - **W488**：`mock-fn.test.js` `627/223 → 641/209`（`+14 PASS`，累计 `+109 PASS`）。已启动 **W489** 构建（`parseStmt.cp` 支持 `import source asset from "./a.wasm"`）。
+
+- **W489**：新增 **1 个 `FULL PASS` 套组**（`test/bundler/bundler_naming.test.ts` `41/0`，`PASS` 升至 **`2,326`**）。已启动 **W490** 构建（`JSMockFunction.cpp` `Cluster #4` `defineOwnProperty` + `undici.js:226`）。
