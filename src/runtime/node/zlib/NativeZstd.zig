@@ -483,7 +483,7 @@ else => unreachable,
             if ((Context.c.ZSTD_isError(dict_res) > 0)) {
                 _ = self.stream.close();
                 self.closed = true;
-                return globalThis.ERR(.ZLIB_INITIALIZATION_FAILED, "Failed to load dictionary", .{}).throw();
+                return globalThis.ERR(.ZLIB_INITIALIZATION_FAILED, "Failed to load zstd dictionary", .{}).throw();
             }
         }
         return jsc.JSValue.@"true";

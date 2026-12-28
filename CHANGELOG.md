@@ -4745,3 +4745,4 @@
 - **W374–375**: `src/js_parser/ast/{maybe,visitExpr}.{cp,zig}`, `src/jsc/ipc.{cp,zig}`, `src/runtime/api/BunObject.{cp,zig}`, `src/runtime/socket/socket.{cp,zig}`, `src/uws_sys/us_socket_t.{cp,zig}`, `test/stats.db`.
 - **W376**: `src/js/builtins/Ipc.ts`, `src/js/node/zlib.ts`, `src/resolver/{fs,resolver}.{cp,zig}`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`, `test/stats.db`.
 - **W377–378**: `src/brotli_sys/brotli_c.{cp,zig}`, `src/js/builtins/{DecompressionStream,Ipc}.ts`, `src/js/internal/http.ts`, `src/js/node/_http_server.ts`, `src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`, `src/jsc/ipc.{cp,zig}`, `src/runtime/node/zlib/NativeBrotli.{cp,zig}`.
+- **W379**: `src/js/node/net.ts`, `src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`, `src/runtime/node/zlib/NativeZstd.{cp,zig}`, `test/stats.db`.

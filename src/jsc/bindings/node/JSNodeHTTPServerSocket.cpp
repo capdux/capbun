@@ -623,11 +623,13 @@ extern "C" NEVER_INLINE void Bun__NodeHTTPServerSocket__shutdown(us_socket_t* so
 extern "C" NEVER_INLINE void Bun__NodeHTTPServerSocket__setReadsPaused(us_socket_t* socket, bool ssl, bool paused)
 {
     auto* serverSocket = ssl ? Bun::getNodeHTTPServerSocket<true>(socket) : Bun::getNodeHTTPServerSocket<false>(socket);
-    if (!serverSocket) return;
+    if (!serverSocket || !socket || us_socket_is_closed(socket)) return;
     if (paused) {
+        us_socket_pause(socket);
         us_socket_timeout(socket, 0);
+    } else {
+        us_socket_resume(socket);
     }
-    (void)ssl;
 }
 
 extern "C" int Bun__NodeHTTPServerSocket__getFd(JSC::JSGlobalObject*, JSC::EncodedJSValue value)
