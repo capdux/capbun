@@ -3431,3 +3431,9 @@
 - **`node:sqlite` ASAN heap-use-after-free**：`BusyScope` 先 sweep 再自增 `m_busyDepth` 导致 `sqlite3_finalize` 内触发的 JS authorizer `close()` 未走 `m_deferredClose`，在 `fts5DisconnectMethod` 提前释放 zombie `db`；先自增 `m_busyDepth` 并两阶段 `std::exchange(record->stmt, nullptr)` 后彻底消除，同时 `~JSDatabaseSync()` 关闭前清 authorizer 避免 GC sweep 调 JS 断言。
 - **`Bun.inspect` `depth=Infinity` 512 层**：即使 `ulimit -s 65536` 下也在 `400 < n <= 512` 触发 `StackCheck`，说明 `printAs` Debug+ASAN 单帧过大且受 `StackCheck` 硬编码阈值制约。
 - **`http2-wrapper.test.ts`**：依赖 Node.js 内部 hack `(new tls.TLSSocket(new PassThrough()))._handle._parentWrap.constructor`，Bun 中 `_handle` 为原生 `TLSSocketPrototype`（`_parentWrap` 为 `undefined`）。
+
+### Wave 277–281 技术要点
+- **`sendfile` fallback 双 `\r\n` 陷阱**：`uws_res_prepare_for_sendfile` 已写出 `\r\n` 却未置位 `HTTP_WRITE_CALLED`，降级到 `BufferedReader` 时 `HttpResponse::write`/`internalEnd` 会重复写 `\r\n`；补齐标志位后 5/5 fallback 全绿。
+- **Linux `EPOLL_CTL_DEL` 竞态**：`FileResponseStream.onAborted` 必须在触发 JS `on_abort`（用户可能 `closeSync(fd)`）前调用 `_.reader.pause()` 摘除 epoll 注册。
+- **`HEAD` `doRenderHeadResponse` 所有权转移**：转发 `.Blob` 至 `doSendfile` 必须清零源 `blob.* = .{}`，否则错误出口 `detach()` 与 `JSResponse::~JSResponse()` 发生 double-deref (`ASAN use-after-poison`)。
+- **`bun-serve-file` 进度**：220 测试从 `186/30` 推进至 `206/10`（+20 PASS）；剩余 10 项中 `error() throws/rejects` 系 `runErrorHandlerWithStatusCode` 将 `404` 透传给错误处理器自身异常路径，下波修正。

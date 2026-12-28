@@ -739,27 +739,6 @@ pub fn cloneValue(self: *Response, globalThis: *JSGlobalObject) bun.JSError!Resp
             if ((readable.isDisturbed(globalThis) or isLockedFn(readable, globalThis))) {
                 return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", .{}).throw();
             }
-            if ((self.@"#init".headers == null)) {
-                var content_type: []const u8 = "";
-                _ = &content_type;
-                if ((readable.ptr == .File)) {
-                    if ((readable.ptr.File.lazy == .blob)) {
-                        const store = readable.ptr.File.lazy.blob;
-                        if ((store.data == .file)) {
-                            content_type = (if (@typeInfo(@TypeOf(store.data.file.mime_type)) == .@"enum") @intFromEnum(store.data.file.mime_type) else store.data.file.mime_type.value);
-                        }
-                    }
-                } else {
-                    if ((readable.ptr == .Blob)) {
-                        const raw_ct = readable.ptr.Blob.content_type;
-                        content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
-                    }
-                }
-                if ((content_type.len > 0)) {
-                    self.@"#init".headers = FetchHeaders.createEmpty();
-                    _ = try self.@"#init".headers.?.put(.ContentType, content_type, globalThis);
-                }
-            }
         }
         var body: Body = undefined;
         _ = &body;
@@ -1185,21 +1164,6 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, j
             const raw_ct = (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type;
             const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
             _ = try response.@"#init".headers.?.put(.ContentType, content_type, globalThis);
-        }
-        if ((response.@"#init".headers == null)) {
-            if (response.getBodyReadableStream(globalThis)) |readable| {
-                _ = &readable;
-                if (((readable.ptr == .File) and (readable.ptr.File.lazy == .blob))) {
-                    const store = readable.ptr.File.lazy.blob;
-                    if ((store.data == .file)) {
-                        const content_type = (if (@typeInfo(@TypeOf(store.data.file.mime_type)) == .@"enum") @intFromEnum(store.data.file.mime_type) else store.data.file.mime_type.value);
-                        if ((content_type.len > 0)) {
-                            response.@"#init".headers = FetchHeaders.createEmpty();
-                            _ = try response.@"#init".headers.?.put(.ContentType, content_type, globalThis);
-                        }
-                    }
-                }
-            }
         }
         _ = response.calculateEstimatedByteSize();
         _ = response.checkBodyStreamRef(globalThis);

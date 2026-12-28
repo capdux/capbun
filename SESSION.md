@@ -3576,3 +3576,16 @@
 - **Wave 276**：
   - `src/jsc/ConsoleObject.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.143`）：10 处递归热路径 RAII Guard 替换为原生 `defer`（移除 2 处 `unsafe`；`bun-inspect.test.ts` `512` 层在 `ulimit -s 65536` 下仍 `FAIL`，系 `StackCheck` 上限 + Debug+ASAN `printAs` 单帧大小所致，`400` 层已 `OK`）。
   - 实测定位 `sql-options.test.ts -t "a unix socket"` 崩溃：`panic: reached unreachable code` @ `src/uws_sys/socket.zig:1228:21`（`RC=132`）。
+
+### Wave 277–281（2026-12-28）：`bun-serve-file.test.ts` 从 `186/30` 狂飙至 `206/10`（+20 PASS）
+- `src/uws_sys/libuwsockets.cpp`：`uws_res_prepare_for_sendfile` 写出 `\r\n` 后置位 `HTTP_WRITE_CALLED`。
+- `src/runtime/server/FileResponseStream.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.178`）：
+  - `sendfile` 返回 `.INVAL`/`.NOSYS`/`.OPNOTSUPP`/`.PERM` 时降级 `BufferedReader`（5/5 fallback 全过）；
+  - `onSendfile`/`endSendfile`/`onReadChunk`/`finish` 在短体 EOF 时强制 `close_connection = true`（5/5 断连全过）；
+  - `startReader` 对 `.file` 统一走 `startFileOffset`/`pread`（`reads a Bun.file(fd) body at its offset` `PASS`）；
+  - `onAborted` 在 `on_abort` 前增加 `if (_.mode == .reader) _.reader.pause();`（`an abort listener can close the fd` `PASS`）。
+- `src/runtime/server/FileRoute.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.095`）：`205/307/308` 响应头修正（3/3 全过），保留 `content-length`/`transfer-encoding` 过滤。
+- `src/runtime/webcore/Blob.{cp,zig}`（4 门禁 `PASS`, `ratio: 0.95`）：`resolveSize`/`getSize`/`getSizeForBindings` 对 `.file && _.size == Blob.max_size` 不覆写哨兵（`grew/shrank` 全过）。
+- `src/runtime/webcore/Response.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.144`）：移除 `cloneValue`/`constructor` 提前物化 `#init.headers`。
+- `src/runtime/server/RequestContext.{cp,zig}`（`PASS`，零违例）：`HEAD` FIFO 走 `endWithoutBody`、fd-backed 切片同步 `_.blob.Blob.size`、`needs_content_range` 移至 clamp 后、`doRenderHeadResponse` `.Blob` 转移所有权至 `doSendfile`（消除 ASAN `use-after-poison`）、`doSendfile` 错误出口清理 `_.blob` 并映射 `404`/`403`（`renderProductionError`/`finishRunningErrorHandler` 同步支持 `403`）。
+- `test/stats.db`：`bun-serve-file.test.ts` 更新为 `206 pass, 1 skip, 3 todo, 10 fail (38.23s)`。

@@ -1429,6 +1429,19 @@ pub fn getContentType(self: *Blob) ?ZigString.Slice {
 pub fn getSizeForBindings(self: *Blob) usize {
         if ((self.size == Blob.max_size)) {
             _ = self.resolveSize();
+            if (self.store) |store| {
+                _ = &store;
+                if ((store.data == .file)) {
+                    if ((!((store.data.file.seekable) orelse (false)))) {
+                        return std.math.maxInt(u64);
+                    }
+                    if ((store.data.file.max_size != Blob.max_size)) {
+                        const store_size = store.data.file.max_size;
+                        const available = (store_size - @min(store_size, self.offset));
+                        return @as(usize, @intCast(available));
+                    }
+                }
+            }
         }
         if ((((self.store != null) and (self.store.?.data == .file)) and (!((self.store.?.data.file.seekable) orelse (false))))) {
             return std.math.maxInt(u64);
@@ -1556,6 +1569,9 @@ pub fn resolveSize(self: *Blob) void {
                 if ((store.data == .file)) {
                     if (((store.data.file.seekable == null) or (self.size == Blob.max_size))) {
                         _ = Blob.resolveFileStat(store);
+                    }
+                    if ((self.size == Blob.max_size)) {
+                        return;
                     }
                     if (((store.data.file.seekable != null) and (store.data.file.max_size != Blob.max_size))) {
                         const store_size = store.data.file.max_size;
@@ -2496,6 +2512,19 @@ pub fn getSize(self: *Blob, _: *JSGlobalObject) JSValue {
                 return JSValue.jsNumber(std.math.nan(f64));
             }
             _ = self.resolveSize();
+            if (self.store) |store| {
+                _ = &store;
+                if ((store.data == .file)) {
+                    if (((store.data.file.seekable != null) and (store.data.file.max_size != Blob.max_size))) {
+                        const store_size = store.data.file.max_size;
+                        const available = (store_size - @min(store_size, self.offset));
+                        return JSValue.jsNumber(available);
+                    }
+                    if ((((store.data.file.seekable) orelse (false)) and (store.data.file.max_size == Blob.max_size))) {
+                        return JSValue.jsNumber(0);
+                    }
+                }
+            }
             if (((self.size == Blob.max_size) and (self.store != null))) {
                 return .jsNumber(std.math.inf(f64));
             } else {

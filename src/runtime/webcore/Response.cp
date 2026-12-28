@@ -670,24 +670,6 @@ pub enum ResponseType: u8 {
             if (readable.isDisturbed(globalThis) || isLockedFn(readable, globalThis)) {
                 return globalThis.ERR(.BODY_ALREADY_USED, "Body is disturbed or locked", {}).throw();
             }
-            if (_.#init.headers == null) {
-                let content_type: []const u8 = "";
-                if (readable.ptr == .File) {
-                    if (readable.ptr.File.lazy == .blob) {
-                        const store = readable.ptr.File.lazy.blob;
-                        if (store.data == .file) {
-                            content_type = store.data.file.mime_type.value;
-                        }
-                    }
-                } else if (readable.ptr == .Blob) {
-                    const raw_ct = readable.ptr.Blob.content_type;
-                    content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
-                }
-                if (content_type.len > 0) {
-                    _.#init.headers = FetchHeaders.createEmpty();
-                    _.#init.headers.?.put(.ContentType, content_type, globalThis)?;
-                }
-            }
         }
         let body: Body = undefined;
         let cloned_from_stream = false;
@@ -1058,21 +1040,6 @@ pub enum ResponseType: u8 {
             const raw_ct = response.#body.value.Blob.content_type;
             const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
             response.#init.headers.?.put(.ContentType, content_type, globalThis)?;
-        }
-
-        if (response.#init.headers == null) {
-            if (readable := response.getBodyReadableStream(globalThis)) {
-                if (readable.ptr == .File && readable.ptr.File.lazy == .blob) {
-                    const store = readable.ptr.File.lazy.blob;
-                    if (store.data == .file) {
-                        const content_type = store.data.file.mime_type.value;
-                        if (content_type.len > 0) {
-                            response.#init.headers = FetchHeaders.createEmpty();
-                            response.#init.headers.?.put(.ContentType, content_type, globalThis)?;
-                        }
-                    }
-                }
-            }
         }
 
         response.calculateEstimatedByteSize();

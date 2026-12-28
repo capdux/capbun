@@ -407,7 +407,11 @@ const stat_size: u64 = @intCast(@max(stat.size, 0));
             _ = resp.endWithoutBody(self.shouldClose(resp));
             return;
         }
-        if (((HTTPStatusText.isNullBody(status_code) or (status_code == 307)) or (status_code == 308))) {
+        if (HTTPStatusText.isNullBody(status_code)) {
+            if (((status_code == 205) and (!self.has_content_length_header))) {
+                _ = resp.writeHeaderInt("content-length", 0);
+                _ = resp.markWroteContentLengthHeader();
+            }
             _ = resp.endWithoutBody(self.shouldClose(resp));
             return;
         }
@@ -526,7 +530,7 @@ pub fn writeRouteHeaders(headers: *const Headers, server: ?AnyServer, resp: AnyR
             _ = &name;
             const value = values[@as(usize, @intCast(idx))];
             const key = name.slice(buf);
-            if ((!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding"))) {
+            if (((!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length")) and (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding")))) {
                 _ = resp.writeHeader(key, value.slice(buf));
             }
             idx = (idx + 1);

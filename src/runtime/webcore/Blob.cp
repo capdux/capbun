@@ -2518,6 +2518,18 @@ pub struct BlobExternalSharedDescriptor {
     fn getSizeForBindings(*_): usize {
         if (_.size == Blob.max_size) {
             _.resolveSize();
+            if (store := _.store) {
+                if (store.data == .file) {
+                    if (!(store.data.file.seekable ?? false)) {
+                        return std.math.maxInt(u64);
+                    }
+                    if (store.data.file.max_size != Blob.max_size) {
+                        const store_size = store.data.file.max_size;
+                        const available = store_size - @min(store_size, _.offset);
+                        return @as(usize, @intCast(available));
+                    }
+                }
+            }
         }
 
         if (_.store != null && _.store.?.data == .file &&
@@ -2637,6 +2649,10 @@ pub struct BlobExternalSharedDescriptor {
             } else if (store.data == .file) {
                 if (store.data.file.seekable == null || _.size == Blob.max_size) {
                     resolveFileStat(store);
+                }
+
+                if (_.size == Blob.max_size) {
+                    return;
                 }
 
                 if (store.data.file.seekable != null && store.data.file.max_size != Blob.max_size) {
@@ -3508,6 +3524,18 @@ pub struct BlobExternalSharedDescriptor {
                 return JSValue.jsNumber(std.math.nan(f64));
             }
             _.resolveSize();
+            if (store := _.store) {
+                if (store.data == .file) {
+                    if (store.data.file.seekable != null && store.data.file.max_size != Blob.max_size) {
+                        const store_size = store.data.file.max_size;
+                        const available = store_size - @min(store_size, _.offset);
+                        return JSValue.jsNumber(available);
+                    }
+                    if ((store.data.file.seekable ?? false) && store.data.file.max_size == Blob.max_size) {
+                        return JSValue.jsNumber(0);
+                    }
+                }
+            }
             if (_.size == Blob.max_size && _.store != null) {
                 return .jsNumber(std.math.inf(f64));
             } else if (_.size == 0 && _.store != null) {

@@ -1014,20 +1014,32 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             else switch (bun.sys.open(file.pathlike.path.sliceZ(&file_buf), bun.O.RDONLY | bun.O.NONBLOCK | bun.O.CLOEXEC, 0)) {
                 .result => |_fd| _fd,
                 .err => |err| {
-                    const js_err = err.withPath(file.pathlike.path.slice()).toJS(globalThis) catch {
-                        return _.renderProductionError(500);
-                    };
-                    return _.runErrorHandler(js_err);
+                    const status: u16 = if (!_.flags.has_called_error_handler) switch (err.getErrno()) {
+                        .NOENT, .NOTDIR, .ISDIR => @as(u16, 404),
+                        .ACCES, .PERM => @as(u16, 403),
+                        else => @as(u16, 500),
+                    } else @as(u16, 500);
+                    const js_err_opt = err.withPath(file.pathlike.path.slice()).toJS(globalThis) catch null;
+                    _.blob.detach();
+                    _.blob = .{ .Blob = .{} };
+                    if (js_err := js_err_opt) return _.runErrorHandlerWithStatusCode(js_err, status);
+                    return _.renderProductionError(status);
                 },
             };
             const stat: bun.Stat = switch (bun.sys.fstat(fd)) {
                 .result => |s| s,
                 .err => |err| {
                     if (auto_close) fd.close();
-                    const js_err = err.withPathLike(file.pathlike).toJS(globalThis) catch {
-                        return _.renderProductionError(500);
-                    };
-                    return _.runErrorHandler(js_err);
+                    const status: u16 = if (!_.flags.has_called_error_handler) switch (err.getErrno()) {
+                        .NOENT, .NOTDIR, .ISDIR => @as(u16, 404),
+                        .ACCES, .PERM => @as(u16, 403),
+                        else => @as(u16, 500),
+                    } else @as(u16, 500);
+                    const js_err_opt = err.withPathLike(file.pathlike).toJS(globalThis) catch null;
+                    _.blob.detach();
+                    _.blob = .{ .Blob = .{} };
+                    if (js_err := js_err_opt) return _.runErrorHandlerWithStatusCode(js_err, status);
+                    return _.renderProductionError(status);
                 },
             };
             const is_regular = bun.isRegularFile(stat.mode);
@@ -1042,7 +1054,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         .syscall = .read,
                     }).withPathLike(file.pathlike).toSystemError();
                     sys.message = bun.String.static("Cannot stream a directory as a response body");
-                    return _.runErrorHandler(sys.toErrorInstance(globalThis));
+                    const js_err = sys.toErrorInstance(globalThis);
+                    _.blob.detach();
+                    _.blob = .{ .Blob = .{} };
+                    const status: u16 = if (!_.flags.has_called_error_handler) @as(u16, 404) else @as(u16, 500);
+                    return _.runErrorHandlerWithStatusCode(js_err, status);
                 }
                 break :brk .{ .file, false };
             };
@@ -1056,12 +1072,14 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 .remain = _.blob.Blob.offset + original_size,
                 .offset = _.blob.Blob.offset,
             };
-            if (is_regular && auto_close) {
-                _.flags.needs_content_range = (_.sendfile.remain -| _.sendfile.offset) != stat_size;
-            }
             if (is_regular) {
                 _.sendfile.offset = @min(_.sendfile.offset, stat_size);
                 _.sendfile.remain = @min(@max(_.sendfile.remain, _.sendfile.offset), stat_size) -| _.sendfile.offset;
+                if (auto_close) {
+                    _.flags.needs_content_range = _.sendfile.remain != stat_size;
+                } else {
+                    _.blob.Blob.size = _.sendfile.remain;
+                }
             }
             const user_handles_range = if (r := _.response_weakref.get()) r.statusCode() != 200 || (if (h := r.getInitHeaders()) h.fastHas(.ContentRange) else false)
             else
@@ -1132,7 +1150,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 const close = resp.shouldCloseConnection();
                 _.detachResponse();
                 _.endRequestStreamingAndDrain();
-                resp.end("", close);
+                resp.endWithoutBody(close);
                 _.deref();
                 return;
             }
@@ -1659,6 +1677,14 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                 },
                 .Blob => |*blob| {
+                    if (blob.needsToReadFile()) {
+                        if (!req_ctx.flags.has_sendfile_ctx) {
+                            const taken = blob.*;
+                            blob.* = .{};
+                            req_ctx.doSendfile(taken);
+                        }
+                        return;
+                    }
                     req_ctx.renderMetadata();
                     blob.resolveSize();
                     if (blob.size == Blob.max_size) {
@@ -2461,8 +2487,19 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     404 => {
                         if (!_.flags.has_written_status) {
                             resp.writeStatus("404 Not Found");
+                            resp.writeHeaderInt("content-length", 0);
                             _.flags.has_written_status = true;
                         }
+                        resp.writeMark();
+                        _.endWithoutBody(_.shouldCloseConnection());
+                    },
+                    403 => {
+                        if (!_.flags.has_written_status) {
+                            resp.writeStatus("403 Forbidden");
+                            resp.writeHeaderInt("content-length", 0);
+                            _.flags.has_written_status = true;
+                        }
+                        resp.writeMark();
                         _.endWithoutBody(_.shouldCloseConnection());
                     },
                     else => {
@@ -2501,25 +2538,30 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             let vm: *jsc.VirtualMachine = _.server.?.vm;
             const globalThis = _.server.?.globalThis;
             if (comptime debug_mode) {
-                let err_arena = std.heap.ArenaAllocator.init(_.allocator);
-                const _guard_arena = DeinitGuard<@TypeOf(&err_arena)>{ val: &err_arena };
-                const err_alloc = err_arena.allocator();
-                let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(err_alloc);
-                const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
-                const prev_exception_list = vm.onUnhandledRejectionExceptionList;
-                vm.onUnhandledRejectionExceptionList = &exception_list;
-                reportUnhandledError(vm, globalThis, value);
-                vm.onUnhandledRejectionExceptionList = prev_exception_list;
-                _.renderDefaultError(
-                    err_alloc,
-                    vm.log,
-                    error.ExceptionOcurred,
-                    exception_list.items,
-                    "<r><red>{s}<r> - <b>{f}<r> failed",
-                    .{ @as(string, @tagName(_.method)), _.ensurePathname() },
-                );
+                if (status == 404 || status == 403) {
+                    reportUnhandledError(vm, globalThis, value);
+                    _.renderProductionError(status);
+                } else {
+                    let err_arena = std.heap.ArenaAllocator.init(_.allocator);
+                    const _guard_arena = DeinitGuard<@TypeOf(&err_arena)>{ val: &err_arena };
+                    const err_alloc = err_arena.allocator();
+                    let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(err_alloc);
+                    const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
+                    const prev_exception_list = vm.onUnhandledRejectionExceptionList;
+                    vm.onUnhandledRejectionExceptionList = &exception_list;
+                    reportUnhandledError(vm, globalThis, value);
+                    vm.onUnhandledRejectionExceptionList = prev_exception_list;
+                    _.renderDefaultError(
+                        err_alloc,
+                        vm.log,
+                        error.ExceptionOcurred,
+                        exception_list.items,
+                        "<r><red>{s}<r> - <b>{f}<r> failed",
+                        .{ @as(string, @tagName(_.method)), _.ensurePathname() },
+                    );
+                }
             } else {
-                if (status != 404) {
+                if (status != 404 && status != 403) {
                     reportUnhandledError(vm, globalThis, value);
                 }
                 _.renderProductionError(status);

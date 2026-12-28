@@ -56,7 +56,9 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
     for (name of names) {
         const value = values[idx];
         const key = name.slice(buf);
-        if (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding")) {
+        if (!bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "content-length") &&
+            !bun.strings.eqlCaseInsensitiveASCIIICheckLength(key, "transfer-encoding"))
+        {
             resp.writeHeader(key, value.slice(buf));
         }
         idx += 1;
@@ -331,7 +333,11 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
             resp.endWithoutBody(_.shouldClose(resp));
             return;
         }
-        if (HTTPStatusText.isNullBody(status_code) || status_code == 307 || status_code == 308) {
+        if (HTTPStatusText.isNullBody(status_code)) {
+            if (status_code == 205 && !_.has_content_length_header) {
+                resp.writeHeaderInt("content-length", 0);
+                resp.markWroteContentLengthHeader();
+            }
             resp.endWithoutBody(_.shouldClose(resp));
             return;
         }

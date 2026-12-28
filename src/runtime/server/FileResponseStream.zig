@@ -240,13 +240,14 @@ mode: Mode,
 reader: bun.io.BufferedReader = bun.io.BufferedReader.init(FileResponseStream),
 max_size: ?usize = null,
 total_readed: usize = 0,
+pollable: bool = false,
 eof_task: ?jsc.AnyTask = null,
 sendfile: Sendfile = .{},
 state: State = .{},
 
 pub fn start(opts: StartOptions) void {
         const use_sendfile = canSendfile(opts.resp, opts.file_type, opts.length);
-        var stream = bun.new(FileResponseStream, .{ .ref_count = .init(), .resp = opts.resp, .vm = opts.vm, .fd = opts.fd, .auto_close = opts.auto_close, .idle_timeout = opts.idle_timeout, .close_connection = opts.close_connection, .ctx = opts.ctx, .on_complete = opts.on_complete, .on_abort = opts.on_abort, .on_error = opts.on_error, .slot = opts.slot, .mode = (if (use_sendfile) .sendfile else .reader) });
+        var stream = bun.new(FileResponseStream, .{ .ref_count = .init(), .resp = opts.resp, .vm = opts.vm, .fd = opts.fd, .auto_close = opts.auto_close, .idle_timeout = opts.idle_timeout, .close_connection = opts.close_connection, .ctx = opts.ctx, .on_complete = opts.on_complete, .on_abort = opts.on_abort, .on_error = opts.on_error, .slot = opts.slot, .mode = (if (use_sendfile) .sendfile else .reader), .pollable = opts.pollable });
         _ = &stream;
         if (opts.slot) |s| {
             _ = &s;
@@ -261,38 +262,43 @@ pub fn start(opts: StartOptions) void {
             _ = stream.onSendfile();
             return;
         }
-        stream.max_size = (if (opts.length) |l| @intCast(l) else null);
-        stream.reader.flags.close_handle = false;
-        stream.reader.flags.pollable = opts.pollable;
-        stream.reader.flags.nonblocking = (opts.file_type != .file);
+        _ = stream.startReader(opts.offset, opts.length, opts.file_type);
+}
+
+pub fn startReader(self: *FileResponseStream, offset: u64, length: ?u64, file_type: bun.io.FileType) void {
+        self.max_size = (if (length) |l| @intCast(l) else null);
+        self.total_readed = 0;
+        self.reader.flags.close_handle = false;
+        self.reader.flags.pollable = self.pollable;
+        self.reader.flags.nonblocking = (file_type != .file);
         if (comptime bun.Environment.isPosix) {
-            if ((opts.file_type == .socket)) {
-                stream.reader.flags.socket = true;
+            if ((file_type == .socket)) {
+                self.reader.flags.socket = true;
             }
         }
-        _ = stream.reader.setParent(stream);
-        _ = stream.ref();
-        var _stream_guard = DerefGuard(*FileResponseStream){ .val = stream };
+        _ = self.reader.setParent(self);
+        _ = self.ref();
+        var _stream_guard = DerefGuard(*FileResponseStream){ .val = self };
         _ = &_stream_guard;
         var ___stream_guard_moved = false; _ = &___stream_guard_moved;
         defer if (!___stream_guard_moved) { ___stream_guard_moved = true; const __T = @TypeOf(_stream_guard); if (@typeInfo(__T) == .optional) { if (_stream_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _stream_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _stream_guard; _drop_val.__cp_deinit(); } };
-        switch ((if ((opts.offset > 0)) stream.reader.startFileOffset(stream.fd, opts.pollable, opts.offset) else stream.reader.start(stream.fd, opts.pollable))) {
+        switch ((if ((file_type == .file)) self.reader.startFileOffset(self.fd, self.pollable, offset) else self.reader.start(self.fd, self.pollable))) {
 .err => |e| {
-_ = stream.failWith(e);
+_ = self.failWith(e);
         return;
 },
 .result => {
 
 },
 }
-        _ = stream.reader.updateRef(true);
+        _ = self.reader.updateRef(true);
         if (comptime bun.Environment.isPosix) {
-            if (stream.reader.handle.getPoll()) |poll| {
+            if (self.reader.handle.getPoll()) |poll| {
                 _ = &poll;
-                if (stream.reader.flags.nonblocking) {
+                if (self.reader.flags.nonblocking) {
                     _ = poll.flags.insert(.nonblocking);
                 }
-                switch (opts.file_type) {
+                switch (file_type) {
 .socket => {
 _ = poll.flags.insert(.socket);
 },
@@ -305,8 +311,15 @@ _ = poll.flags.insert(.fifo);
 }
             }
         }
-        _ = stream.holdReadRef();
-        _ = stream.reader.read();
+        _ = self.holdReadRef();
+        _ = self.reader.read();
+}
+
+pub fn fallbackToReader(self: *FileResponseStream) bool {
+        _ = log("fallbackToReader offset={d} remain={d}", .{ self.sendfile.offset, self.sendfile.remain });
+        self.mode = .reader;
+        _ = self.startReader(self.sendfile.offset, self.sendfile.remain, .file);
+        return true;
 }
 
 pub fn canSendfile(resp: AnyResponse, file_type: bun.io.FileType, length: ?u64) bool {
@@ -354,9 +367,10 @@ pub fn onReadChunk(self: *FileResponseStream, chunk_: []const u8, state_: bun.io
         }
         _ = self.resp.timeout(self.idle_timeout);
         if ((state == .eof)) {
+            const short = (if ((self.max_size != null)) (self.total_readed < self.max_size.?) else false);
             self.state.response_done = true;
             _ = self.detachResp();
-            _ = self.resp.end(chunk, (self.resp.shouldCloseConnection() or self.close_connection));
+            _ = self.resp.end(chunk, ((short or self.resp.shouldCloseConnection()) or self.close_connection));
             _ = self.on_complete(self.ctx, self.resp);
             return false;
         }
@@ -459,7 +473,7 @@ pub fn onSendfile(self: *FileResponseStream) bool {
                 switch (errno) {
 .SUCCESS => {
 if (((self.sendfile.remain == 0) or (sent == 0))) {
-                    _ = self.endSendfile();
+                    _ = self.endSendfile(((sent == 0) and (self.sendfile.remain > 0)));
                     return false;
                 }
                 return self.armSendfileWritable();
@@ -469,6 +483,9 @@ _ = continue;
 },
 .AGAIN => {
 return self.armSendfileWritable();
+},
+.INVAL, .NOSYS, .OPNOTSUPP, .PERM => {
+return self.fallbackToReader();
 },
 else => {
 _ = self.failWith(.{ .errno = @intFromEnum(errno), .syscall = .sendfile, .fd = self.fd });
@@ -488,7 +505,7 @@ _ = self.failWith(.{ .errno = @intFromEnum(errno), .syscall = .sendfile, .fd = s
                     switch (errno) {
 .SUCCESS => {
 if (((self.sendfile.remain == 0) or (sent == 0))) {
-                        _ = self.endSendfile();
+                        _ = self.endSendfile(((sent == 0) and (self.sendfile.remain > 0)));
                         return false;
                     }
                     return self.armSendfileWritable();
@@ -500,8 +517,11 @@ _ = continue;
 return self.armSendfileWritable();
 },
 .PIPE, .NOTCONN => {
-_ = self.endSendfile();
+_ = self.endSendfile(false);
                     return false;
+},
+.INVAL, .NOSYS, .OPNOTSUPP => {
+return self.fallbackToReader();
 },
 else => {
 _ = self.failWith(.{ .errno = @intFromEnum(errno), .syscall = .sendfile, .fd = self.fd });
@@ -525,14 +545,14 @@ pub fn armSendfileWritable(self: *FileResponseStream) bool {
         return true;
 }
 
-pub fn endSendfile(self: *FileResponseStream) void {
-        _ = log("endSendfile", .{});
+pub fn endSendfile(self: *FileResponseStream, force_close: bool) void {
+        _ = log("endSendfile force_close={}", .{ force_close });
         if (self.state.response_done) {
             return;
         }
         self.state.response_done = true;
         _ = self.detachResp();
-        _ = self.resp.endSendFile(self.sendfile.offset, (self.resp.shouldCloseConnection() or self.close_connection));
+        _ = self.resp.endSendFile(self.sendfile.offset, ((force_close or self.resp.shouldCloseConnection()) or self.close_connection));
         _ = self.on_complete(self.ctx, self.resp);
         _ = self.finish();
 }
@@ -542,6 +562,9 @@ pub fn onAborted(self: *FileResponseStream, _: AnyResponse) void {
         if ((!self.state.response_done)) {
             self.state.response_done = true;
             _ = self.detachResp();
+            if ((self.mode == .reader)) {
+                _ = self.reader.pause();
+            }
             _ = (((self.on_abort) orelse (self.on_complete)))(self.ctx, self.resp);
         }
         _ = self.abortWithoutCallbacks();
@@ -597,9 +620,10 @@ pub fn finish(self: *FileResponseStream) void {
         }
         self.state.finished = true;
         if ((!self.state.response_done)) {
+            const short = (if ((self.max_size != null)) (self.total_readed < self.max_size.?) else false);
             self.state.response_done = true;
             _ = self.detachResp();
-            _ = self.resp.end("", (self.resp.shouldCloseConnection() or self.close_connection));
+            _ = self.resp.end("", ((short or self.resp.shouldCloseConnection()) or self.close_connection));
             _ = self.on_complete(self.ctx, self.resp);
         }
         _ = self.deref();

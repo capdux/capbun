@@ -4651,3 +4651,12 @@
 - `src/runtime/server/RequestContext.{cp,zig}`: 自动 `Content-Disposition` 补 `inline; ` 前缀与 RFC 9110 `qdtext` 校验。
 - `src/jsc/ConsoleObject.{cp,zig}`: 递归热路径轻量 RAII Guard 改回原生 `defer`。
 - `test/stats.db`: `node-sqlite.test.ts` 退出 `TIMEOUT`（`147/8/5`，**`TIMEOUT 292 → 291`**）。
+
+### Wave 277–281
+- `src/uws_sys/libuwsockets.cpp`: `uws_res_prepare_for_sendfile` 置位 `HTTP_WRITE_CALLED`。
+- `src/runtime/server/FileResponseStream.{cp,zig}`: `sendfile` fallback、短体 EOF 断连、`.file` 统一 `pread`、`onAborted` 先 `pause()`。
+- `src/runtime/server/FileRoute.{cp,zig}`: 修正 `205/307/308` `Content-Length` 与 body。
+- `src/runtime/webcore/Blob.{cp,zig}`: 保留 `.file` `Blob.max_size` 哨兵。
+- `src/runtime/webcore/Response.{cp,zig}`: 移除提前物化 `#init.headers`。
+- `src/runtime/server/RequestContext.{cp,zig}`: `HEAD` FIFO、fd 切片 `size`、clamp 后 `needs_content_range`、`doRenderHeadResponse` 所有权转移、`doSendfile` 清理 `_.blob` 与 `404/403` 映射。
+- `test/stats.db`: `bun-serve-file.test.ts` **`186/30 → 206/10` (+20 PASS)**。
