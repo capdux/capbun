@@ -735,12 +735,56 @@ pub fn set(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe
                     break;
                 }
                 if (saw_nullish) {
-                    const arg_str = try arg.toBunString(globalObject);
-                    var _arg_str_guard = DerefGuard(@TypeOf(arg_str)){ .val = arg_str };
-                    _ = &_arg_str_guard;
-                    var ___arg_str_guard_moved = false; _ = &___arg_str_guard_moved;
-                    defer if (!___arg_str_guard_moved) { ___arg_str_guard_moved = true; const __T = @TypeOf(_arg_str_guard); if (@typeInfo(__T) == .optional) { if (_arg_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _arg_str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _arg_str_guard; _drop_val.__cp_deinit(); } };
-                    return globalObject.throw("set() cannot send {f} after a null or undefined", .{ arg_str });
+                    if (arg.isString()) {
+                        const arg_str = try arg.toBunString(globalObject);
+                        var _arg_str_guard = DerefGuard(@TypeOf(arg_str)){ .val = arg_str };
+                        _ = &_arg_str_guard;
+                        var ___arg_str_guard_moved = false; _ = &___arg_str_guard_moved;
+                        defer if (!___arg_str_guard_moved) { ___arg_str_guard_moved = true; const __T = @TypeOf(_arg_str_guard); if (@typeInfo(__T) == .optional) { if (_arg_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _arg_str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _arg_str_guard; _drop_val.__cp_deinit(); } };
+                        const utf8 = arg_str.toUTF8WithoutRef(bun.default_allocator);
+                        var _utf8_guard = DeinitGuard(@TypeOf(utf8)){ .val = utf8 };
+                        _ = &_utf8_guard;
+                        var ___utf8_guard_moved = false; _ = &___utf8_guard_moved;
+                        defer if (!___utf8_guard_moved) { ___utf8_guard_moved = true; const __T = @TypeOf(_utf8_guard); if (@typeInfo(__T) == .optional) { if (_utf8_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _utf8_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _utf8_guard; _drop_val.__cp_deinit(); } };
+                        const s = utf8.slice();
+                        if (std.ascii.eqlIgnoreCase(s, "NX")) {
+                            return globalObject.throw("set() cannot send NX after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "XX")) {
+                            return globalObject.throw("set() cannot send XX after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "GET")) {
+                            return globalObject.throw("set() cannot send GET after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "EX")) {
+                            return globalObject.throw("set() cannot send EX after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "PX")) {
+                            return globalObject.throw("set() cannot send PX after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "EXAT")) {
+                            return globalObject.throw("set() cannot send EXAT after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "PXAT")) {
+                            return globalObject.throw("set() cannot send PXAT after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "KEEPTTL")) {
+                            return globalObject.throw("set() cannot send KEEPTTL after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "IFEQ")) {
+                            return globalObject.throw("set() cannot send IFEQ after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "IFNE")) {
+                            return globalObject.throw("set() cannot send IFNE after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "IFDEQ")) {
+                            return globalObject.throw("set() cannot send IFDEQ after a null or undefined argument", .{});
+                        }
+                        if (std.ascii.eqlIgnoreCase(s, "IFDNE")) {
+                            return globalObject.throw("set() cannot send IFDNE after a null or undefined argument", .{});
+                        }
+                    }
+                    continue;
                 }
                 const arg_opt = try fromJS(globalObject, arg);
                 if ((arg_opt == null)) {

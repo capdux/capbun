@@ -5,18 +5,18 @@ pub fn toHaveProperty(client: *Expect, globalThis: *JSGlobalObject, callFrame: *
     const _arguments = callFrame.arguments_old(2);
     const arguments: []const JSValue = unsafe { _arguments.ptr[0.._arguments.len] };
 
+    client.incrementExpectCallCounter();
+
+    const value: JSValue = client.getValue(globalThis, thisValue, "toHaveProperty", "<green>path<r><d>, <r><green>value<r>")?;
+
     if (arguments.len < 1) {
         return globalThis.throwInvalidArguments("toHaveProperty() requires at least 1 argument", .{});
     }
-
-    client.incrementExpectCallCounter();
 
     const expected_property_path = arguments[0];
     expected_property_path.ensureStillAlive();
     const expected_property: JSValue? = if (arguments.len > 1) arguments[1] else null;
     if (ev := expected_property) ev.ensureStillAlive();
-
-    const value: JSValue = client.getValue(globalThis, thisValue, "toHaveProperty", "<green>path<r><d>, <r><green>value<r>")?;
 
     if (!expected_property_path.isString() && !(expected_property_path.isIterable(globalThis)?)) {
         return globalThis.throw("Expected path must be a string or an array", .{});

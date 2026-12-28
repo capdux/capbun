@@ -215,9 +215,26 @@ pub fn set(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe
                 break;
             }
             if (saw_nullish) {
-                const arg_str = arg.toBunString(globalObject)?;
-                const _arg_str_guard = DerefGuard<@TypeOf(arg_str)>{ val: arg_str };
-                return globalObject.throw("set() cannot send {f} after a null or undefined", .{arg_str});
+                if (arg.isString()) {
+                    const arg_str = arg.toBunString(globalObject)?;
+                    const _arg_str_guard = DerefGuard<@TypeOf(arg_str)>{ val: arg_str };
+                    const utf8 = arg_str.toUTF8WithoutRef(bun.default_allocator);
+                    const _utf8_guard = DeinitGuard<@TypeOf(utf8)>{ val: utf8 };
+                    const s = utf8.slice();
+                    if (std.ascii.eqlIgnoreCase(s, "NX")) return globalObject.throw("set() cannot send NX after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "XX")) return globalObject.throw("set() cannot send XX after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "GET")) return globalObject.throw("set() cannot send GET after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "EX")) return globalObject.throw("set() cannot send EX after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "PX")) return globalObject.throw("set() cannot send PX after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "EXAT")) return globalObject.throw("set() cannot send EXAT after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "PXAT")) return globalObject.throw("set() cannot send PXAT after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "KEEPTTL")) return globalObject.throw("set() cannot send KEEPTTL after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "IFEQ")) return globalObject.throw("set() cannot send IFEQ after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "IFNE")) return globalObject.throw("set() cannot send IFNE after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "IFDEQ")) return globalObject.throw("set() cannot send IFDEQ after a null or undefined argument", .{});
+                    if (std.ascii.eqlIgnoreCase(s, "IFDNE")) return globalObject.throw("set() cannot send IFDNE after a null or undefined argument", .{});
+                }
+                continue;
             }
             const arg_opt = fromJS(globalObject, arg)?;
             if (arg_opt == null) {

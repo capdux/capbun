@@ -1806,9 +1806,28 @@ else => 5,
                     if (((if (@typeInfo(@TypeOf((nprop.*))) == .@"enum") @intFromEnum((nprop.*)) else (nprop.*).value) != null)) {
                         _ = rewritePrivateAccessesInExpr(p, (&(nprop.*).value.?), (&private_lowered_map));
                     }
+                    if (((nprop.*).initializer != null)) {
+                        _ = rewritePrivateAccessesInExpr(p, (&(nprop.*).initializer.?), (&private_lowered_map));
+                    }
                     if ((nprop.*).class_static_block) |sb| {
                         _ = &sb;
                         _ = rewritePrivateAccessesInStmts(p, sb.stmts.slice(), (&private_lowered_map));
+                    }
+                }
+                _ = rewritePrivateAccessesInStmts(p, constructor_inject_stmts.items, (&private_lowered_map));
+                for (static_private_add_blocks.items) |*spb| {
+                    _ = &spb;
+                    if ((spb.*).class_static_block) |sb| {
+                        _ = &sb;
+                        _ = rewritePrivateAccessesInStmts(p, sb.stmts.slice(), (&private_lowered_map));
+                    }
+                }
+                {
+                    var idx: usize = 0;
+                    _ = &idx;
+                    const __end_34 = suffix_exprs.items.len;
+                    while (idx < __end_34) : (idx += 1) {
+                        _ = rewritePrivateAccessesInExpr(p, (&suffix_exprs.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 for (instance_init_entries.items) |*entry| {
@@ -1830,32 +1849,32 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_36 = static_non_field_elements.items.len;
-                    while (idx < __end_36) : (idx += 1) {
+                    const __end_38 = static_non_field_elements.items.len;
+                    while (idx < __end_38) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_37 = instance_non_field_elements.items.len;
-                    while (idx < __end_37) : (idx += 1) {
+                    const __end_39 = instance_non_field_elements.items.len;
+                    while (idx < __end_39) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_38 = static_field_decorate.items.len;
-                    while (idx < __end_38) : (idx += 1) {
+                    const __end_40 = static_field_decorate.items.len;
+                    while (idx < __end_40) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_39 = instance_field_decorate.items.len;
-                    while (idx < __end_39) : (idx += 1) {
+                    const __end_41 = instance_field_decorate.items.len;
+                    while (idx < __end_41) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }

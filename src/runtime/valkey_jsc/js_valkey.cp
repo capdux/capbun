@@ -74,6 +74,32 @@ fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8): ([]u8)! {
     return buf.toOwnedSlice()?;
 }
 
+fn decodeUrlCredential(allocator: std.mem.Allocator, input: []const u8): !(([]u8)?) {
+    let buf = allocator.alloc(u8, input.len)?;
+    let out_len: usize = 0;
+    let i: usize = 0;
+    while (i < input.len) {
+        if (input[i] == '%' && i + 2 < input.len) {
+            const hi = std.fmt.charToDigit(input[i + 1], 16) catch null;
+            const lo = std.fmt.charToDigit(input[i + 2], 16) catch null;
+            if (hi != null && lo != null) {
+                buf[out_len] = (hi.? << 4) | lo.?;
+                out_len += 1;
+                i += 3;
+                continue;
+            }
+        }
+        buf[out_len] = input[i];
+        out_len += 1;
+        i += 1;
+    }
+    if (!std.unicode.utf8ValidateSlice(buf[0..out_len])) {
+        allocator.free(buf);
+        return null;
+    }
+    return allocator.realloc(buf, out_len)?;
+}
+
 pub struct DestroyGuard<T> {
     val: T,
     ~init() {
@@ -582,15 +608,37 @@ pub struct JSValkeyClient {
 
         let _cs_guard = FreeSliceGuard{ ptr: &connection_strings, alloc: this_allocator, active: true };
 
-        if (username_utf8.slice().len > 0 || password_utf8.slice().len > 0 || hostname_slice.len > 0) {
+        const username_raw = username_utf8.slice();
+        let username_owned: ([]u8)? = null;
+        defer if (u := username_owned) { this_allocator.free(u); }
+        const username_slice: []const u8 = if (std.mem.indexOfScalar(u8, username_raw, '%') != null) brk: {
+            const decoded = decodeUrlCredential(this_allocator, username_raw)? ?? {
+                return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{"username"}).throw();
+            };
+            username_owned = decoded;
+            break :brk decoded;
+        } else username_raw;
+
+        const password_raw = password_utf8.slice();
+        let password_owned: ([]u8)? = null;
+        defer if (p := password_owned) { this_allocator.free(p); }
+        const password_slice: []const u8 = if (std.mem.indexOfScalar(u8, password_raw, '%') != null) brk: {
+            const decoded = decodeUrlCredential(this_allocator, password_raw)? ?? {
+                return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{"password"}).throw();
+            };
+            password_owned = decoded;
+            break :brk decoded;
+        } else password_raw;
+
+        if (username_slice.len > 0 || password_slice.len > 0 || hostname_slice.len > 0) {
             let b = bun.StringBuilder{};
-            b.count(username_utf8.slice());
-            b.count(password_utf8.slice());
+            b.count(username_slice);
+            b.count(password_slice);
             b.count(hostname_slice);
             b.allocate(this_allocator)?;
             const _b_guard = DeinitWithAllocGuard<*bun.StringBuilder>{ val: &b, alloc: this_allocator };
-            username = b.append(username_utf8.slice());
-            password = b.append(password_utf8.slice());
+            username = b.append(username_slice);
+            password = b.append(password_slice);
             hostname = b.append(hostname_slice);
             b.moveToSlice(&connection_strings);
         }

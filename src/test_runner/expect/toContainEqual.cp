@@ -34,13 +34,9 @@ pub fn toContainEqual(
     const arguments_ = callFrame.arguments_old(1);
     const arguments = arguments_.slice();
 
-    if (arguments.len < 1) {
-        return globalThis.throwInvalidArguments("toContainEqual() takes 1 argument", .{});
-    }
-
     client.incrementExpectCallCounter();
 
-    const expected = arguments[0];
+    const expected: JSValue = if (arguments.len >= 1) arguments[0] else JSValue.js_undefined;
     expected.ensureStillAlive();
     const value: JSValue = client.getValue(globalThis, thisValue, "toContainEqual", "<green>expected<r>")?;
 

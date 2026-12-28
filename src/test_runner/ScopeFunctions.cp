@@ -498,7 +498,6 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
         const _group_guard = GroupEndGuard{};
 
         const condition = callFrame.argumentsAsArray(1)[0];
-        if (callFrame.arguments().len == 0) return globalThis.throw("Expected condition to be a boolean", .{});
         const cond = condition.toBoolean();
         if (cond != invert) {
             return _.genericExtend(globalThis, conditional_cfg, name, fn_name);

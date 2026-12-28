@@ -8,13 +8,9 @@ pub fn toContainValue(
     const arguments_ = callFrame.arguments_old(1);
     const arguments = arguments_.slice();
 
-    if (arguments.len < 1) {
-        return globalObject.throwInvalidArguments("toContainValue() takes 1 argument", {});
-    }
-
     _.incrementExpectCallCounter();
 
-    const expected = arguments[0];
+    const expected: JSValue = if (arguments.len >= 1) arguments[0] else JSValue.js_undefined;
     expected.ensureStillAlive();
     const value: JSValue = _.getValue(globalObject, thisValue, "toContainValue", "<green>expected<r>")?;
 

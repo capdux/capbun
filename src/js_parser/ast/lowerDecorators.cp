@@ -1532,9 +1532,16 @@ pub fn LowerDecorators(
             if (private_lowered_map.count() > 0) {
                 for (*nprop of new_properties.items) {
                     if (nprop.value != null) rewritePrivateAccessesInExpr(p, &nprop.value.?, &private_lowered_map);
+                    if (nprop.initializer != null) rewritePrivateAccessesInExpr(p, &nprop.initializer.?, &private_lowered_map);
                     if (sb := nprop.class_static_block)
                         rewritePrivateAccessesInStmts(p, sb.stmts.slice(), &private_lowered_map);
                 }
+                rewritePrivateAccessesInStmts(p, constructor_inject_stmts.items, &private_lowered_map);
+                for (*spb of static_private_add_blocks.items) {
+                    if (sb := spb.class_static_block)
+                        rewritePrivateAccessesInStmts(p, sb.stmts.slice(), &private_lowered_map);
+                }
+                for (idx of 0..suffix_exprs.items.len) rewritePrivateAccessesInExpr(p, &suffix_exprs.items[idx], &private_lowered_map);
                 for (*entry of instance_init_entries.items) {
                     if (entry.prop.initializer != null) rewritePrivateAccessesInExpr(p, &entry.prop.initializer.?, &private_lowered_map);
                 }

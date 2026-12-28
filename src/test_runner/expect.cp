@@ -2303,11 +2303,12 @@ pub struct ExpectMatcherContext {
 
     fn equals(_: *ExpectMatcherContext, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
         let arguments = callframe.arguments_old(3);
-        if (arguments.len < 2) {
-            return globalThis.throw("expect.extends matcher: this.util.equals expects at least 2 arguments", .{});
+        if (arguments.len < 1) {
+            return globalThis.throw("expect.extends matcher: this.util.equals expects at least 1 argument", .{});
         }
         const args = arguments.slice();
-        return JSValue.jsBoolean(args[0].jestDeepEquals(args[1], globalThis)?);
+        const rhs: JSValue = if (args.len >= 2) args[1] else JSValue.js_undefined;
+        return JSValue.jsBoolean(args[0].jestDeepEquals(rhs, globalThis)?);
     }
 }
 

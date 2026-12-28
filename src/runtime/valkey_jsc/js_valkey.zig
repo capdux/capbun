@@ -86,6 +86,34 @@ fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const
 fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const Command = @import("./ValkeyCommand.zig");
@@ -645,19 +673,51 @@ else => brk: {
             _ = &_cs_guard;
             var ___cs_guard_moved = false; _ = &___cs_guard_moved;
             defer if (!___cs_guard_moved) { ___cs_guard_moved = true; const __T = @TypeOf(_cs_guard); if (@typeInfo(__T) == .optional) { if (_cs_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _cs_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _cs_guard; _drop_val.__cp_deinit(); } };
-            if ((((username_utf8.slice().len > 0) or (password_utf8.slice().len > 0)) or (hostname_slice.len > 0))) {
+            const username_raw = username_utf8.slice();
+            var username_owned: ?[]u8 = null;
+            _ = &username_owned;
+            defer {
+            if (username_owned) |u| {
+                _ = &u;
+                _ = this_allocator.free(u);
+            }
+            }
+            const username_slice: []const u8 = (if ((std.mem.indexOfScalar(u8, username_raw, 37) != null)) brk: {
+            const decoded = ((try decodeUrlCredential(this_allocator, username_raw)) orelse {
+            return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{ "username" }).throw();
+});
+            username_owned = decoded;
+            break :brk decoded;
+} else username_raw);
+            const password_raw = password_utf8.slice();
+            var password_owned: ?[]u8 = null;
+            _ = &password_owned;
+            defer {
+            if (password_owned) |p| {
+                _ = &p;
+                _ = this_allocator.free(p);
+            }
+            }
+            const password_slice: []const u8 = (if ((std.mem.indexOfScalar(u8, password_raw, 37) != null)) brk: {
+            const decoded = ((try decodeUrlCredential(this_allocator, password_raw)) orelse {
+            return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{ "password" }).throw();
+});
+            password_owned = decoded;
+            break :brk decoded;
+} else password_raw);
+            if ((((username_slice.len > 0) or (password_slice.len > 0)) or (hostname_slice.len > 0))) {
                 var b = bun.StringBuilder{  };
                 _ = &b;
-                _ = b.count(username_utf8.slice());
-                _ = b.count(password_utf8.slice());
+                _ = b.count(username_slice);
+                _ = b.count(password_slice);
                 _ = b.count(hostname_slice);
                 _ = try b.allocate(this_allocator);
                 var _b_guard = DeinitWithAllocGuard(*bun.StringBuilder){ .val = (&b), .alloc = this_allocator };
                 _ = &_b_guard;
                 var ___b_guard_moved = false; _ = &___b_guard_moved;
                 defer if (!___b_guard_moved) { ___b_guard_moved = true; const __T = @TypeOf(_b_guard); if (@typeInfo(__T) == .optional) { if (_b_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _b_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _b_guard; _drop_val.__cp_deinit(); } };
-                username = b.append(username_utf8.slice());
-                password = b.append(password_utf8.slice());
+                username = b.append(username_slice);
+                password = b.append(password_slice);
                 hostname = b.append(hostname_slice);
                 _ = b.moveToSlice((&connection_strings));
             }
@@ -1554,6 +1614,35 @@ pub fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8) ![]u8 {
         _ = &buf;
         _ = try buf.appendSlice(src);
         return try buf.toOwnedSlice();
+}
+
+pub fn decodeUrlCredential(allocator: std.mem.Allocator, input: []const u8) !?[]u8 {
+        var buf = try allocator.alloc(u8, input.len);
+        _ = &buf;
+        var out_len: usize = 0;
+        _ = &out_len;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < input.len)) {
+            if (((input[@as(usize, @intCast(i))] == 37) and ((i + 2) < input.len))) {
+                const hi = ((std.fmt.charToDigit(input[@as(usize, @intCast((i + 1)))], 16)) catch null);
+                const lo = ((std.fmt.charToDigit(input[@as(usize, @intCast((i + 2)))], 16)) catch null);
+                if (((hi != null) and (lo != null))) {
+                    buf[cp_cast_int(usize, out_len)] = (cp_shl(hi.?, 4) | lo.?);
+                    out_len = (out_len + 1);
+                    i = (i + 3);
+                    continue;
+                }
+            }
+            buf[cp_cast_int(usize, out_len)] = input[@as(usize, @intCast(i))];
+            out_len = (out_len + 1);
+            i = (i + 1);
+        }
+        if ((!std.unicode.utf8ValidateSlice(buf[0..out_len]))) {
+            _ = allocator.free(buf);
+            return null;
+        }
+        return try allocator.realloc(buf, out_len);
 }
 
 pub fn SocketHandler(comptime ssl: bool) type {

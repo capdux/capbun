@@ -1079,7 +1079,29 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
             }
             JSValue prop1 = o1->get(globalObject, propertyName1);
             RETURN_IF_EXCEPTION(scope, false);
-            if (!prop1 || !prop1.isUndefined()) {
+            if (!prop1) {
+                return false;
+            }
+            if (!prop1.isUndefined()) {
+                if constexpr (enableAsymmetricMatchers) {
+                    PropertySlot ownSlot(o2, PropertySlot::InternalMethodType::GetOwnProperty);
+                    bool hasOwn = o2->methodTable()->getOwnPropertySlot(o2, globalObject, propertyName1, ownSlot);
+                    RETURN_IF_EXCEPTION(scope, false);
+                    if (!hasOwn) {
+                        JSValue inherited = o2->getIfPropertyExists(globalObject, propertyName1);
+                        RETURN_IF_EXCEPTION(scope, false);
+                        if (!inherited.isEmpty()) {
+                            switch (matchAsymmetricMatcher(globalObject, prop1, inherited, scope)) {
+                            case AsymmetricMatcherResult::PASS:
+                                continue;
+                            case AsymmetricMatcherResult::FAIL:
+                            case AsymmetricMatcherResult::NOT_MATCHER:
+                                break;
+                            }
+                            RETURN_IF_EXCEPTION(scope, false);
+                        }
+                    }
+                }
                 return false;
             }
             continue;
