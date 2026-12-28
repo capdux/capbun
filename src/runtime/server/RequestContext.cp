@@ -170,6 +170,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         defer_deinit_until_callback_completes: (*bool)? = null,
         additional_on_abort: AdditionalOnAbortCallback? = null,
         promise_cell: jsc.JSValue = jsc.JSValue.zero,
+        error_promise_value: jsc.JSValue = jsc.JSValue.zero,
+        error_promise_status: u16 = 500,
         fn setSignalAborted(*_, reason: bun.jsc.CommonAbortReason) {
             if (signal := _.signal) {
                 if (server := _.server) {
@@ -296,6 +298,34 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctx.renderMissing();
         }
         static fn handleResolve(ctx: *RequestContext, value: jsc.JSValue) {
+            if (ctx.flags.is_error_promise_pending) {
+                ctx.flags.is_error_promise_pending = false;
+                const saved_val = ctx.error_promise_value;
+                const saved_status = ctx.error_promise_status;
+                ctx.error_promise_value = jsc.JSValue.zero;
+                defer if (saved_val != .zero) saved_val.unprotect();
+                if (ctx.isAbortedOrEnded() || ctx.didUpgradeWebSocket()) {
+                    if (server := ctx.server) discardResponseBody(server.globalThis, value);
+                    return;
+                }
+                if (value.isEmptyOrUndefinedOrNull() || !value.isCell()) {
+                    ctx.finishRunningErrorHandler(saved_val, saved_status);
+                    return;
+                }
+                const response_opt = value.as(jsc.WebCore.Response);
+                if (response_opt == null || !HTTPStatusText.isSendable(response_opt.?.statusCode())) {
+                    ctx.finishRunningErrorHandler(saved_val, saved_status);
+                    return;
+                }
+                const response = response_opt.?;
+                ctx.response_jsvalue = value;
+                if (!ctx.flags.response_protected) {
+                    ctx.flags.response_protected = true;
+                    value.protect();
+                }
+                ctx.render(response);
+                return;
+            }
             if (ctx.isAbortedOrEnded() || ctx.didUpgradeWebSocket()) {
                 if (server := ctx.server) {
                     discardResponseBody(server.globalThis, value);
@@ -423,6 +453,16 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             return JSValue.js_undefined;
         }
         static fn handleReject(ctx: *RequestContext, value: jsc.JSValue) {
+            if (ctx.flags.is_error_promise_pending) {
+                ctx.flags.is_error_promise_pending = false;
+                const saved_val = ctx.error_promise_value;
+                ctx.error_promise_value = jsc.JSValue.zero;
+                if (saved_val != .zero) saved_val.unprotect();
+                if (ctx.flags.aborted || ctx.server == null || ctx.server.?.flags.terminated) return;
+                if (ctx.resp == null && !ctx.didUpgradeWebSocket()) return;
+                ctx.finishRunningErrorHandler(value, 500);
+                return;
+            }
             if (ctx.flags.aborted || ctx.server == null || ctx.server.?.flags.terminated) {
                 return;
             }
@@ -897,6 +937,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     _.flags.response_protected = false;
                 }
                 _.response_jsvalue = jsc.JSValue.zero;
+            }
+            if (_.error_promise_value != .zero) {
+                _.error_promise_value.unprotect();
+                _.error_promise_value = jsc.JSValue.zero;
             }
             if (response := _.response_weakref.get()) {
                 if (stream := response.getBodyReadableStream(globalThis)) {
@@ -1685,6 +1729,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         }
                         return;
                     }
+                    const head_blob = blob.*;
+                    if (head_store := head_blob.store) head_store.ref();
+                    req_ctx.blob.detach();
+                    req_ctx.blob = .{ .Blob = head_blob };
                     req_ctx.renderMetadata();
                     blob.resolveSize();
                     if (blob.size == Blob.max_size) {
@@ -2007,11 +2055,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     }
                 }
             } else {
-                if (server := req.server) {
-                    if (!err.isEmptyOrUndefinedOrNull()) {
-                        jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, err);
-                    }
-                }
+                // Production mode: stream errors close the connection without dumping to stderr.
             }
             req.forceClose();
         }
@@ -2144,7 +2188,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                                 const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
                                                 server.vm.runErrorHandler(js_err, &exception_list);
                                             } else {
-                                                jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
                                             }
                                         }
                                     }
@@ -2194,9 +2237,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 _.blob.detach();
                                 if (_.response_buf_owned.items.len > 0) {
                                     resp.runCorkedWithType(&_.*, drainResponseBufferAndMetadata);
-                                } else {
-                                    resp.runCorkedWithType(&_.*, renderMetadata);
                                 }
+                                // Defer renderMetadata() until onPipe sees the first chunk or EOF
+                                // so an upstream error before byte 0 can invoke runErrorHandler().
                                 return;
                             },
                         }
@@ -2302,8 +2345,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 }
                             }
                             server.vm.runErrorHandler(js_err, null);
-                        } else {
-                            jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
                         }
                     }
                     if (js_res[1] == .Strong) {
@@ -2379,8 +2420,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(_.allocator);
                             const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
                             server.vm.runErrorHandler(js_err, &exception_list);
-                        } else {
-                            jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
                         }
                     }
                     if (js_res[1] == .Strong) {
@@ -2539,7 +2578,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             const globalThis = _.server.?.globalThis;
             if (comptime debug_mode) {
                 if (status == 404 || status == 403) {
-                    reportUnhandledError(vm, globalThis, value);
+                    jsc.VirtualMachine.defaultOnUnhandledRejection(vm, globalThis, value);
                     _.renderProductionError(status);
                 } else {
                     let err_arena = std.heap.ArenaAllocator.init(_.allocator);
@@ -2598,7 +2637,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     }
                     if (!result.isEmptyOrUndefinedOrNull()) {
                         if (err := result.toError()) {
-                            _.finishRunningErrorHandler(err, status);
+                            _.finishRunningErrorHandler(err, 500);
                             return;
                         } else if (promise := result.asAnyPromise()) {
                             if (_.didUpgradeWebSocket()) {
@@ -2645,6 +2684,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             switch (p.unwrap(vm.global.vm(), .mark_handled)) {
                 .pending => {
                     ctx.flags.is_error_promise_pending = true;
+                    ctx.error_promise_value = value;
+                    ctx.error_promise_status = status;
+                    if (value != .zero) value.protect();
                     const cell = ctx.createPromiseCell(ctx.server.?.globalThis);
                     promise_js.thenWithValue(
                         ctx.server.?.globalThis,
@@ -2685,7 +2727,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     return;
                 },
                 .rejected => |err| {
-                    ctx.finishRunningErrorHandler(err, status);
+                    ctx.finishRunningErrorHandler(err, 500);
                     return;
                 },
             }
@@ -2748,7 +2790,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 if (alt := _.server.?.h3AltSvc()) resp.writeHeader("alt-svc", alt);
             }
             if (!has_content_disposition && content_type.category.autosetFilename()) {
-                if (filename := _.blob.getFileName()) {
+                let name_utf8: jsc.ZigString.Slice = .empty;
+                defer name_utf8.deinit();
+                const filename_opt: ([]const u8)? = if (fn_s := _.blob.getFileName()) fn_s else if (_.blob == .Blob && !_.blob.Blob.name.isEmpty()) brk_fn: {
+                    name_utf8 = _.blob.Blob.name.toUTF8(bun.default_allocator);
+                    break :brk_fn name_utf8.slice();
+                } else null;
+                if (filename := filename_opt) {
                     const basename = std.fs.path.basename(filename);
                     if (basename.len > 0) {
                         const truncated = basename[0..@min(basename.len, 1024 - 32)];

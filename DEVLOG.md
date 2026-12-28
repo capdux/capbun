@@ -3437,3 +3437,10 @@
 - **Linux `EPOLL_CTL_DEL` 竞态**：`FileResponseStream.onAborted` 必须在触发 JS `on_abort`（用户可能 `closeSync(fd)`）前调用 `_.reader.pause()` 摘除 epoll 注册。
 - **`HEAD` `doRenderHeadResponse` 所有权转移**：转发 `.Blob` 至 `doSendfile` 必须清零源 `blob.* = .{}`，否则错误出口 `detach()` 与 `JSResponse::~JSResponse()` 发生 double-deref (`ASAN use-after-poison`)。
 - **`bun-serve-file` 进度**：220 测试从 `186/30` 推进至 `206/10`（+20 PASS）；剩余 10 项中 `error() throws/rejects` 系 `runErrorHandlerWithStatusCode` 将 `404` 透传给错误处理器自身异常路径，下波修正。
+
+### Wave 282–285 技术要点
+- **`doRenderWithBody` `.Bytes` 提前写头**：首字节前调用 `renderMetadata()` 置 `has_written_status = true` 会使 `onPipe` 报错时跳过 `runErrorHandler` 直接 `forceClose()`（`ECONNRESET`）；交由 `onPipe` 在首 chunk 或 EOF 写头后正确返回 `500`。
+- **`onUnhandledRejectionBeforeClose` 退出码污染**：`development: true` 404/403 调用 `reportUnhandledError` 会触发 `run.any_unhandled = true` 导致 `exitCode = 1`；改用 `defaultOnUnhandledRejection` 保留 stderr 日志且保持 `exitCode = 0`。
+- **`node:sqlite` row-shape 缓存**：`bumpResetGeneration()` 每次调用自增导致误重建 `Structure`；按 `m_rowColumnNames` 复验后 3/3 全部复用且 rename 仍正确失效。
+- **`bun-serve-file` 剩余 1 项**：`cancel() in the handler's catch fulfills` 涉及 Bun 私有 `lazyLoadFailed` 标记与 `pipeThrough` 语义，避免盲改破坏 WPT `ReadableStream`。
+- **`node-sqlite` 剩余 2 项**：未实现 `Bun.ModuleGraph` 与 17 处 `WTF::makeUTF8CString` → `tryMakeUTF8CString`（返回 `std::expected`）。

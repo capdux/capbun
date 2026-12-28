@@ -1820,11 +1820,6 @@ pub fn getBody(this_obj: *Type, globalThis: *jsc.JSGlobalObject) bun.JSError!JSV
                     }
                 }
             }
-            if (@hasDecl(Type, "getOrCreateHeaders")) {
-                if (((body.* == .Blob) and (body.Blob.content_type.len > 0))) {
-                    _ = try this_obj.getOrCreateHeaders(globalThis);
-                }
-            }
             const stream_val = try body.toReadableStream(globalThis);
             if (@hasDecl(Type, "checkBodyStreamRef")) {
                 _ = this_obj.checkBodyStreamRef(globalThis);

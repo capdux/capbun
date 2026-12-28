@@ -441,6 +441,7 @@ private:
     RefPtr<NodeSqliteStmtRecord> m_record;
     JSC::WriteBarrier<JSC::Structure> m_rowStructure;
     WTF::Vector<int8_t> m_columnOffsets;
+    WTF::Vector<WTF::String> m_rowColumnNames;
     // sqlite3_stmt native heap footprint reported to JSC's GC so
     // preparing many statements applies memory pressure. Sampled once
     // at creation via SQLITE_STMTSTATUS_MEMUSED (mirrors bun:sqlite's

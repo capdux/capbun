@@ -193,9 +193,6 @@ pub fn writeRouteHeaders(headers: *const Headers, server: AnyServer?, resp: AnyR
                 resp.writeHeader("last-modified", last_modified);
             }
         }
-        if (_.has_content_length_header) {
-            resp.markWroteContentLengthHeader();
-        }
     }
 
     static fn writeStatusCode(status_code: u16, resp: AnyResponse) {

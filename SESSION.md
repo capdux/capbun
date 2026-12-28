@@ -3589,3 +3589,21 @@
 - `src/runtime/webcore/Response.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.144`）：移除 `cloneValue`/`constructor` 提前物化 `#init.headers`。
 - `src/runtime/server/RequestContext.{cp,zig}`（`PASS`，零违例）：`HEAD` FIFO 走 `endWithoutBody`、fd-backed 切片同步 `_.blob.Blob.size`、`needs_content_range` 移至 clamp 后、`doRenderHeadResponse` `.Blob` 转移所有权至 `doSendfile`（消除 ASAN `use-after-poison`）、`doSendfile` 错误出口清理 `_.blob` 并映射 `404`/`403`（`renderProductionError`/`finishRunningErrorHandler` 同步支持 `403`）。
 - `test/stats.db`：`bun-serve-file.test.ts` 更新为 `206 pass, 1 skip, 3 todo, 10 fail (38.23s)`。
+
+### Wave 282–285（2026-12-28）：`bun-serve-file` 达 `215/1`（+29 PASS）、`node-sqlite` 达 `153/2`（+29 PASS）
+- `src/runtime/server/RequestContext.{cp,zig}`（`PASS`，零违例）：
+  - `doRenderHeadResponse` 同步内存 `.Blob` 至 `req_ctx.blob`（修 `HEAD` `Content-Type`）；
+  - `error()` throws/rejects 统一传 `500`；
+  - 自动 `Content-Disposition` 回退读取 `_.blob.Blob.name`（不破坏 `structured-clone`）；
+  - 保存/清理 `error_promise_value`/`error_promise_status` 并在 `handleResolve`/`handleReject` 分流（`deferred` error promise 全过）；
+  - 移除 `comptime !debug_mode` 下 4 处 `defaultOnUnhandledRejection`（`maxRequestBodySize` `stderr === ""`）；
+  - `development: true` 404/403 改为 `jsc.VirtualMachine.defaultOnUnhandledRejection`（不置 `exit_code = 1`）；
+  - `doRenderWithBody` `.Bytes` 分支移除首字节前提前 `renderMetadata()`（`maxRequestBodySize` 返回 `500`）。
+- `src/runtime/webcore/Body.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.199`）：移除 `getBody` 中多余 `getOrCreateHeaders`（切片 `206` 保持不降级）。
+- `src/runtime/server/FileRoute.{cp,zig}`（4 门禁 `PASS`, `ratio: 1.087`）：移除多余 `markWroteContentLengthHeader()`（`drops Transfer-Encoding and Content-Length` `PASS`）。
+- `src/jsc/modules/NodeSqliteModule.h`：补导出 `Database`/`Statement` 别名。
+- `src/jsc/bindings/sqlite/NodeSqlite.{h,cpp}`：
+  - `~JSDatabaseSync()` 若有 `m_authorizer` 安装纯 C 静态 deny 回调（回滚未完成写入）；
+  - `Bun__closeAllNodeSqliteDatabasesForTermination()` 退出前清除 authorizer；
+  - `JSStatementSync::ensureRowStructure()` 缓存 `m_rowColumnNames`（3/3 `row-shape structure caching` 全过）。
+- `test/stats.db`：`bun-serve-file.test.ts` → **`215 pass, 1 skip, 3 todo, 1 fail (38.65s)`**；`node-sqlite.test.ts` → **`153 pass, 5 skip, 2 fail (28.11s)`**。

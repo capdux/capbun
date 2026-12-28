@@ -890,6 +890,11 @@ static void unregisterOpenDatabase(JSDatabaseSync* db)
     openDatabases().remove(db);
 }
 
+static int nodeSqliteDenyAuthorizer(void*, int, const char*, const char*, const char*, const char*)
+{
+    return SQLITE_DENY;
+}
+
 JSDatabaseSync::~JSDatabaseSync()
 {
     // Reachable with a BusyScope still on the stack only when process.exit()
@@ -897,8 +902,10 @@ JSDatabaseSync::~JSDatabaseSync()
     // exit; closing the connection mid-sqlite3_step is a use-after-free.
     if (!isBusy()) {
         // Never invoke JS authorizer callbacks during GC sweep (mutatorState != Running).
+        // If an authorizer was set, deny writes so an unfinished FTS5/shadow write
+        // rolls back instead of committing during finalize.
         if (m_db)
-            sqlite3_set_authorizer(m_db, nullptr, nullptr);
+            sqlite3_set_authorizer(m_db, m_authorizer ? nodeSqliteDenyAuthorizer : nullptr, nullptr);
         closeInternal();
         return;
     }
@@ -989,8 +996,10 @@ extern "C" void Bun__closeAllNodeSqliteDatabasesForTermination(JSC::JSGlobalObje
         // the same use-after-free a busy close() refuses. Leave it alone.
         if (db->isBusy())
             continue;
-        if (sqlite3* handle = db->connection())
+        if (sqlite3* handle = db->connection()) {
+            sqlite3_set_authorizer(handle, nullptr, nullptr);
             Bun__sqliteCheckpointForTermination(handle);
+        }
         // closeInternal() re-takes openDatabasesLock to unregister, so the
         // snapshot lock above must already be dropped; it also nulls m_db,
         // making a later GC destructor a no-op rather than a double close.
@@ -2545,6 +2554,7 @@ void JSStatementSync::invalidateRowStructure()
 {
     m_rowStructure.clear();
     m_columnOffsets.clear();
+    m_rowColumnNames.clear();
     m_rowColumnCount = -1;
 }
 
@@ -2553,17 +2563,10 @@ void JSStatementSync::invalidateRowStructure()
 // the column set is too wide for JSFinalObject's inline capacity —
 // callers fall back to the generic rowToObject() in that case.
 //
-// The cache is keyed on m_resetGeneration rather than just the
-// column count. sqlite3_prepare_v2 transparently re-prepares on
-// SQLITE_SCHEMA, so after `ALTER TABLE … RENAME COLUMN` the same
-// statement can return the *same* column count with *different*
-// names — a count-only key would serve a stale {oldName: value}
-// structure forever (bun:sqlite defends the same technique with a
-// per-db write-version; keying on reset-generation gives the same
-// correctness for the simpler cost of rebuilding once per
-// run/get/all/iterate rather than once per schema change). Within
-// a single .all() / .iterate() the generation is constant, so the
-// hot loop still hits the cache for every row after the first.
+// The cache is keyed on m_resetGeneration and validated against
+// m_rowColumnNames when the generation advances so re-prepares that
+// preserve the shape reuse the existing Structure while column renames
+// rebuild it.
 Structure* JSStatementSync::ensureRowStructure(JSGlobalObject* globalObject)
 {
     auto& vm = getVM(globalObject);
@@ -2571,6 +2574,20 @@ Structure* JSStatementSync::ensureRowStructure(JSGlobalObject* globalObject)
     int count = sqlite3_column_count(stmt);
     if (m_rowResetGeneration == m_resetGeneration && m_rowColumnCount == count && m_rowStructure) {
         return m_rowStructure.get();
+    }
+    if (m_rowStructure && m_rowColumnCount == count && m_rowColumnNames.size() == static_cast<size_t>(count)) {
+        bool sameNames = true;
+        for (int i = 0; i < count; ++i) {
+            const char* name = sqlite3_column_name(stmt, i);
+            if (!name || name[0] == '\0' || m_rowColumnNames[i] != sqliteText(name)) {
+                sameNames = false;
+                break;
+            }
+        }
+        if (sameNames) {
+            m_rowResetGeneration = m_resetGeneration;
+            return m_rowStructure.get();
+        }
     }
     invalidateRowStructure();
     m_rowColumnCount = count;
@@ -2588,23 +2605,28 @@ Structure* JSStatementSync::ensureRowStructure(JSGlobalObject* globalObject)
     // columns in order, so the later putDirectOffset overwrites the
     // earlier one just as the generic rowToObject()'s putDirect would.
     m_columnOffsets.reserveCapacity(static_cast<size_t>(count));
+    m_rowColumnNames.reserveCapacity(static_cast<size_t>(count));
     WTF::Vector<Identifier, JSFinalObject::maxInlineCapacity> names;
     for (int i = 0; i < count; ++i) {
         const char* name = sqlite3_column_name(stmt, i);
         if (!name || name[0] == '\0') {
             // Pathological — give up on the fast path for this stmt.
             m_columnOffsets.clear();
+            m_rowColumnNames.clear();
             return nullptr;
         }
-        auto id = Identifier::fromString(vm, sqliteText(name));
+        auto colName = sqliteText(name);
+        auto id = Identifier::fromString(vm, colName);
         // Structure::addPropertyTransition asserts !parseIndex() —
         // a column aliased to "0", "1", … must go through indexed
         // storage instead. Bail to the generic path, which handles
         // it via putDirectMayBeIndex().
         if (parseIndex(id)) {
             m_columnOffsets.clear();
+            m_rowColumnNames.clear();
             return nullptr;
         }
+        m_rowColumnNames.append(WTF::move(colName));
         int8_t off = -1;
         for (size_t j = 0; j < names.size(); ++j) {
             if (names[j] == id) {

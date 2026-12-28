@@ -234,9 +234,6 @@ pub fn writeHeaders(self: *FileRoute, resp: AnyResponse) void {
                 _ = resp.writeHeader("last-modified", last_modified);
             }
         }
-        if (self.has_content_length_header) {
-            _ = resp.markWroteContentLengthHeader();
-        }
 }
 
 pub fn writeStatusCode(status_code: u16, resp: AnyResponse) void {

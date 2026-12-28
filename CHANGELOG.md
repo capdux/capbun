@@ -4660,3 +4660,10 @@
 - `src/runtime/webcore/Response.{cp,zig}`: 移除提前物化 `#init.headers`。
 - `src/runtime/server/RequestContext.{cp,zig}`: `HEAD` FIFO、fd 切片 `size`、clamp 后 `needs_content_range`、`doRenderHeadResponse` 所有权转移、`doSendfile` 清理 `_.blob` 与 `404/403` 映射。
 - `test/stats.db`: `bun-serve-file.test.ts` **`186/30 → 206/10` (+20 PASS)**。
+
+### Wave 282–285
+- `src/runtime/server/RequestContext.{cp,zig}`: `HEAD` `.Blob` 同步、`error()` 500、自动 `Content-Disposition` 回退、`error_promise` 分流、移除 4 处 `defaultOnUnhandledRejection`、dev 404/403 不置 `exit_code=1`、`.Bytes` 延迟 `renderMetadata`。
+- `src/runtime/webcore/Body.{cp,zig}`: 移除 `getBody` 多余 `getOrCreateHeaders`。
+- `src/runtime/server/FileRoute.{cp,zig}`: 移除多余 `markWroteContentLengthHeader()`。
+- `src/jsc/modules/NodeSqliteModule.h` + `src/jsc/bindings/sqlite/NodeSqlite.{h,cpp}`: `Database`/`Statement` 别名、authorizer 回滚/退出清理、`m_rowColumnNames` 缓存。
+- `test/stats.db`: `bun-serve-file.test.ts` **`206/10 → 215/1`**；`node-sqlite.test.ts` **`147/8 → 153/2`**。

@@ -1800,11 +1800,6 @@ static fn Mixin(comptime Type: type): type {
                     }
                 }
             }
-            if (@hasDecl(Type, "getOrCreateHeaders")) {
-                if (body.* == .Blob && body.Blob.content_type.len > 0) {
-                    * = this_obj.getOrCreateHeaders(globalThis)?;
-                }
-            }
             const stream_val = body.toReadableStream(globalThis)?;
             if (@hasDecl(Type, "checkBodyStreamRef")) {
                 this_obj.checkBodyStreamRef(globalThis);

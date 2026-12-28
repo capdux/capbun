@@ -477,6 +477,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
     defer_deinit_until_callback_completes: ?*bool = null,
     additional_on_abort: ?AdditionalOnAbortCallback = null,
     promise_cell: jsc.JSValue = jsc.JSValue.zero,
+    error_promise_value: jsc.JSValue = jsc.JSValue.zero,
+    error_promise_status: u16 = 500,
 
 pub fn setSignalAborted(self: *@This(), reason: bun.jsc.CommonAbortReason) void {
             if (self.signal) |signal| {
@@ -660,6 +662,41 @@ pub fn renderMissingInvalidResponse(ctx: *RequestContext, value: jsc.JSValue) vo
     }
 
 pub fn handleResolve(ctx: *RequestContext, value: jsc.JSValue) void {
+            if (ctx.flags.is_error_promise_pending) {
+                ctx.flags.is_error_promise_pending = false;
+                const saved_val = ctx.error_promise_value;
+                const saved_status = ctx.error_promise_status;
+                ctx.error_promise_value = jsc.JSValue.zero;
+                defer {
+                if ((saved_val != .zero)) {
+                    _ = saved_val.unprotect();
+                }
+                }
+                if ((ctx.isAbortedOrEnded() or ctx.didUpgradeWebSocket())) {
+                    if (ctx.server) |server| {
+                        _ = &server;
+                        _ = discardResponseBody(server.globalThis, value);
+                    }
+                    return;
+                }
+                if ((value.isEmptyOrUndefinedOrNull() or (!value.isCell()))) {
+                    _ = ctx.finishRunningErrorHandler(saved_val, saved_status);
+                    return;
+                }
+                const response_opt = value.as(jsc.WebCore.Response);
+                if (((response_opt == null) or (!HTTPStatusText.isSendable(response_opt.?.statusCode())))) {
+                    _ = ctx.finishRunningErrorHandler(saved_val, saved_status);
+                    return;
+                }
+                const response = response_opt.?;
+                ctx.response_jsvalue = value;
+                if ((!ctx.flags.response_protected)) {
+                    ctx.flags.response_protected = true;
+                    _ = value.protect();
+                }
+                _ = ctx.render(response);
+                return;
+            }
             if ((ctx.isAbortedOrEnded() or ctx.didUpgradeWebSocket())) {
                 if (ctx.server) |server| {
                     _ = &server;
@@ -800,6 +837,22 @@ pub fn onReject(_: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!j
     }
 
 pub fn handleReject(ctx: *RequestContext, value: jsc.JSValue) void {
+            if (ctx.flags.is_error_promise_pending) {
+                ctx.flags.is_error_promise_pending = false;
+                const saved_val = ctx.error_promise_value;
+                ctx.error_promise_value = jsc.JSValue.zero;
+                if ((saved_val != .zero)) {
+                    _ = saved_val.unprotect();
+                }
+                if (((ctx.flags.aborted or (ctx.server == null)) or ctx.server.?.flags.terminated)) {
+                    return;
+                }
+                if (((ctx.resp == null) and (!ctx.didUpgradeWebSocket()))) {
+                    return;
+                }
+                _ = ctx.finishRunningErrorHandler(value, 500);
+                return;
+            }
             if (((ctx.flags.aborted or (ctx.server == null)) or ctx.server.?.flags.terminated)) {
                 return;
             }
@@ -1370,6 +1423,10 @@ pub fn finalizeWithoutDeinit(self: *@This()) void {
                     self.flags.response_protected = false;
                 }
                 self.response_jsvalue = jsc.JSValue.zero;
+            }
+            if ((self.error_promise_value != .zero)) {
+                _ = self.error_promise_value.unprotect();
+                self.error_promise_value = jsc.JSValue.zero;
             }
             if (self.response_weakref.get()) |response| {
                 _ = &response;
@@ -2294,6 +2351,13 @@ if (blob.needsToReadFile()) {
                 }
                 return;
             }
+            const head_blob = blob.*;
+            if (head_blob.store) |head_store| {
+                _ = &head_store;
+                _ = head_store.ref();
+            }
+            _ = req_ctx.blob.detach();
+            req_ctx.blob = .{ .Blob = head_blob };
             _ = req_ctx.renderMetadata();
             _ = blob.resolveSize();
             if ((blob.size == Blob.max_size)) {
@@ -2660,12 +2724,6 @@ pub fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: J
                     }
                 }
             } else {
-                if (req.server) |server| {
-                    _ = &server;
-                    if ((!err.isEmptyOrUndefinedOrNull())) {
-                        _ = jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, err);
-                    }
-                }
             }
             _ = req.forceClose();
     }
@@ -2806,7 +2864,6 @@ if ((self.resp == null)) {
                                 defer if (!___guard_ex_moved) { ___guard_ex_moved = true; const __T = @TypeOf(_guard_ex); if (@typeInfo(__T) == .optional) { if (_guard_ex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ex; _drop_val.__cp_deinit(); } };
                                 _ = server.vm.runErrorHandler(js_err, (&exception_list));
                             } else {
-                                _ = jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
                             }
                         }
                     }
@@ -2863,8 +2920,6 @@ if ((self.resp == null)) {
                 _ = self.blob.detach();
                 if ((self.response_buf_owned.items.len > 0)) {
                     _ = resp.runCorkedWithType((&self.*), drainResponseBufferAndMetadata);
-                } else {
-                    _ = resp.runCorkedWithType((&self.*), renderMetadata);
                 }
                 return;
 },
@@ -2994,8 +3049,6 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
                                 }
                             }
                             _ = server.vm.runErrorHandler(js_err, null);
-                        } else {
-                            _ = jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
                         }
                     }
                     if ((js_res[1] == .Strong)) {
@@ -3090,8 +3143,6 @@ pub fn onWritablePipe(self: *@This(), _: u64, resp: *App.Response) bool {
                             var ___guard_ex_moved = false; _ = &___guard_ex_moved;
                             defer if (!___guard_ex_moved) { ___guard_ex_moved = true; const __T = @TypeOf(_guard_ex); if (@typeInfo(__T) == .optional) { if (_guard_ex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ex; _drop_val.__cp_deinit(); } };
                             _ = server.vm.runErrorHandler(js_err, (&exception_list));
-                        } else {
-                            _ = jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
                         }
                     }
                     if ((js_res[1] == .Strong)) {
@@ -3283,7 +3334,7 @@ pub fn finishRunningErrorHandler(self: *@This(), value: jsc.JSValue, status: u16
             const globalThis = self.server.?.globalThis;
             if (comptime debug_mode) {
                 if (((status == 404) or (status == 403))) {
-                    _ = reportUnhandledError(vm, globalThis, value);
+                    _ = jsc.VirtualMachine.defaultOnUnhandledRejection(vm, globalThis, value);
                     _ = self.renderProductionError(status);
                 } else {
                     var err_arena = std.heap.ArenaAllocator.init(self.allocator);
@@ -3345,7 +3396,7 @@ pub fn runErrorHandlerWithStatusCodeDontCheckResponded(self: *@This(), value: js
                     if ((!result.isEmptyOrUndefinedOrNull())) {
                         if (result.toError()) |err| {
                             _ = &err;
-                            _ = self.finishRunningErrorHandler(err, status);
+                            _ = self.finishRunningErrorHandler(err, 500);
                             return;
                         } else {
                             if (result.asAnyPromise()) |promise| {
@@ -3395,6 +3446,11 @@ pub fn processOnErrorPromise(ctx: *RequestContext, promise_js: jsc.JSValue, prom
             switch (p.unwrap(vm.global.vm(), .mark_handled)) {
 .pending => {
 ctx.flags.is_error_promise_pending = true;
+            ctx.error_promise_value = value;
+            ctx.error_promise_status = status;
+            if ((value != .zero)) {
+                _ = value.protect();
+            }
             const cell = ctx.createPromiseCell(ctx.server.?.globalThis);
             if (promise_js.thenWithValue(ctx.server.?.globalThis, cell, RequestContext.onResolve, RequestContext.onReject)) |_| {} else |__ce_20| { _ = &__ce_20;  }
 },
@@ -3434,7 +3490,7 @@ else => {
             return;
 },
 .rejected => |err| {
-_ = ctx.finishRunningErrorHandler(err, status);
+_ = ctx.finishRunningErrorHandler(err, 500);
             return;
 },
 }
@@ -3516,7 +3572,16 @@ pub fn renderMetadata(self: *@This()) void {
                 }
             }
             if (((!has_content_disposition) and content_type.category.autosetFilename())) {
-                if (self.blob.getFileName()) |filename| {
+                var name_utf8: jsc.ZigString.Slice = .empty;
+                _ = &name_utf8;
+                defer {
+                _ = name_utf8.deinit();
+                }
+                const filename_opt: ?[]const u8 = (if (self.blob.getFileName()) |fn_s| fn_s else (if (((self.blob == .Blob) and (!(if (@typeInfo(@TypeOf(self.blob.Blob)) == .@"enum" or @typeInfo(@TypeOf(self.blob.Blob)) == .@"union") @tagName(self.blob.Blob) else if (@typeInfo(@TypeOf(self.blob.Blob)) == .pointer and @typeInfo(@TypeOf(self.blob.Blob)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.blob.Blob)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.blob.Blob)).pointer.child) == .@"union")) @tagName(self.blob.Blob.*) else self.blob.Blob.name).isEmpty()))) brk_fn: {
+                name_utf8 = (if (@typeInfo(@TypeOf(self.blob.Blob)) == .@"enum" or @typeInfo(@TypeOf(self.blob.Blob)) == .@"union") @tagName(self.blob.Blob) else if (@typeInfo(@TypeOf(self.blob.Blob)) == .pointer and @typeInfo(@TypeOf(self.blob.Blob)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.blob.Blob)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.blob.Blob)).pointer.child) == .@"union")) @tagName(self.blob.Blob.*) else self.blob.Blob.name).toUTF8(bun.default_allocator);
+                break :brk_fn name_utf8.slice();
+} else null));
+                if (filename_opt) |filename| {
                     _ = &filename;
                     const basename = std.fs.path.basename(filename);
                     if ((basename.len > 0)) {
