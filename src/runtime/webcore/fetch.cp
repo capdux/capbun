@@ -1310,7 +1310,7 @@ fn fetchImpl(
 
                             if (headers_value := proxy_arg.get(globalThis, "headers")?) {
                                 if (!headers_value.isUndefinedOrNull()) {
-                                    if (fetch_hdrs := headers_value.as(FetchHeaders)) {
+                                    if (fetch_hdrs := FetchHeaders.castAsInit(globalThis, headers_value)?) {
                                         proxy_headers.val = Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{})?;
                                     } else if (fetch_hdrs := FetchHeaders.createFromJS(globalThis, headers_value)?) {
                                         const _fh_guard = DerefGuard<*FetchHeaders>{ val: fetch_hdrs };
@@ -1481,7 +1481,7 @@ fn fetchImpl(
         if (h_val := opts.fastGet(globalThis, .headers)?) {
             if (!h_val.isUndefined()) {
                 headers_resolved = true;
-                if (fh := h_val.as(FetchHeaders)) {
+                if (fh := FetchHeaders.castAsInit(globalThis, h_val)?) {
                     if (!fh.isEmpty()) {
                         fetch_headers = fh;
                     }
@@ -1502,7 +1502,7 @@ fn fetchImpl(
         } else if (req_init := request_init_object) {
             if (h_val := req_init.fastGet(globalThis, .headers)?) {
                 if (!h_val.isUndefined()) {
-                    if (fh := h_val.as(FetchHeaders)) {
+                    if (fh := FetchHeaders.castAsInit(globalThis, h_val)?) {
                         if (!fh.isEmpty()) {
                             fetch_headers = fh;
                         }

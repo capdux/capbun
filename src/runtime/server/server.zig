@@ -1946,7 +1946,7 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
                         if (headers_value.isEmptyOrUndefinedOrNull()) {
                             break :getter;
                         }
-                        var fetch_headers_to_use: *WebCore.FetchHeaders = ((headers_value.as(WebCore.FetchHeaders)) orelse (((brk: {
+                        var fetch_headers_to_use: *WebCore.FetchHeaders = ((try WebCore.FetchHeaders.castAsInit(globalThis, headers_value)) orelse (((brk: {
                         if (headers_value.isObject()) {
                             if (try WebCore.FetchHeaders.createFromJS(globalThis, headers_value)) |fetch_headers| {
                                 _ = &fetch_headers;
@@ -2180,7 +2180,7 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
                         break :getter;
                     }
                     fetch_headers_to_use = brk: {
-                    if (headers_value.as(WebCore.FetchHeaders)) |existing| {
+                    if (try WebCore.FetchHeaders.castAsInit(globalThis, headers_value)) |existing| {
                         _ = &existing;
                         if (existing.isEmpty()) {
                             break :brk null;
@@ -2699,7 +2699,7 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
                     }
                     if (try opts.fastGet(ctx, .headers)) |headers_| {
                         _ = &headers_;
-                        if (headers_.as(WebCore.FetchHeaders)) |headers__| {
+                        if (try WebCore.FetchHeaders.castAsInit(self.globalThis, headers_)) |headers__| {
                             _ = &headers__;
                             headers = try headers__.cloneThis(ctx);
                         } else {

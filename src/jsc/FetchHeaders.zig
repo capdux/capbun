@@ -289,6 +289,10 @@ pub fn cast_(value: JSValue, vm: *VM) ?*FetchHeaders {
             return WebCore__FetchHeaders__cast_(value, vm);
     }
 
+pub fn castAsInit(global: *JSGlobalObject, value: JSValue) bun.JSError!?*FetchHeaders {
+            return bun.jsc.fromJSHostCallGeneric(global, @src(), WebCore__FetchHeaders__castAsInit, .{ global, value });
+    }
+
 pub fn cast(value: JSValue) ?*FetchHeaders {
             return cast_(value, jsc.VirtualMachine.get().global.vm());
     }
@@ -330,6 +334,8 @@ const StringPointer = api.StringPointer;
 extern "c" fn WebCore__FetchHeaders__append(arg0: *FetchHeaders, arg1: *const ZigString, arg2: *const ZigString, arg3: *JSGlobalObject) callconv(.c) void;
 
 extern "c" fn WebCore__FetchHeaders__cast_(JSValue0: JSValue, arg1: *VM) callconv(.c) ?*FetchHeaders;
+
+extern "c" fn WebCore__FetchHeaders__castAsInit(arg0: *JSGlobalObject, arg1: JSValue) callconv(.c) ?*FetchHeaders;
 
 extern "c" fn WebCore__FetchHeaders__clone(arg0: *FetchHeaders, arg1: *JSGlobalObject) callconv(.c) JSValue;
 

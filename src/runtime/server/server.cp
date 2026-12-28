@@ -1134,7 +1134,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                 break :getter;
                             }
 
-                            let fetch_headers_to_use: *WebCore.FetchHeaders = headers_value.as(WebCore.FetchHeaders) ?? brk: {
+                            let fetch_headers_to_use: *WebCore.FetchHeaders = (WebCore.FetchHeaders.castAsInit(globalThis, headers_value)?) ?? brk: {
                                 if (headers_value.isObject()) {
                                     if (fetch_headers := WebCore.FetchHeaders.createFromJS(globalThis, headers_value)?) {
                                         _guard_fetch_headers_to_deref.ptr = fetch_headers;
@@ -1354,7 +1354,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                         }
 
                         fetch_headers_to_use = brk: {
-                            if (existing := headers_value.as(WebCore.FetchHeaders)) {
+                            if (existing := WebCore.FetchHeaders.castAsInit(globalThis, headers_value)?) {
                                 if (existing.isEmpty()) {
                                     break :brk null;
                                 }
@@ -1845,7 +1845,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     }
 
                     if (headers_ := opts.fastGet(ctx, .headers)?) {
-                        if (headers__ := headers_.as(WebCore.FetchHeaders)) {
+                        if (headers__ := WebCore.FetchHeaders.castAsInit(globalThis, headers_)?) {
                             headers = headers__.cloneThis(ctx)?;
                         } else if (headers__ := WebCore.FetchHeaders.createFromJS(ctx, headers_)?) {
                             headers = headers__;

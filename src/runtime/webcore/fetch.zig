@@ -1764,7 +1764,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                                 if (try proxy_arg.get(globalThis, "headers")) |headers_value| {
                                     _ = &headers_value;
                                     if ((!headers_value.isUndefinedOrNull())) {
-                                        if (headers_value.as(FetchHeaders)) |fetch_hdrs| {
+                                        if (try FetchHeaders.castAsInit(globalThis, headers_value)) |fetch_hdrs| {
                                             _ = &fetch_hdrs;
                                             proxy_headers.val = try Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{});
                                         } else {
@@ -1995,7 +1995,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 _ = &h_val;
                 if ((!h_val.isUndefined())) {
                     headers_resolved = true;
-                    if (h_val.as(FetchHeaders)) |fh| {
+                    if (try FetchHeaders.castAsInit(globalThis, h_val)) |fh| {
                         _ = &fh;
                         if ((!fh.isEmpty())) {
                             fetch_headers = fh;
@@ -2027,7 +2027,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                     if (try req_init.fastGet(globalThis, .headers)) |h_val| {
                         _ = &h_val;
                         if ((!h_val.isUndefined())) {
-                            if (h_val.as(FetchHeaders)) |fh| {
+                            if (try FetchHeaders.castAsInit(globalThis, h_val)) |fh| {
                                 _ = &fh;
                                 if ((!fh.isEmpty())) {
                                     fetch_headers = fh;

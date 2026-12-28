@@ -123,6 +123,78 @@ size_t JSFetchHeaders::estimatedSize(JSC::JSCell* cell, JSC::VM& vm)
     return Base::estimatedSize(cell, vm) + wrapped.memoryCost();
 }
 
+static bool hasDefaultHeadersIterator(JSC::JSGlobalObject* lexicalGlobalObject, JSDOMGlobalObject* headersGlobalObject, JSFetchHeaders* existingJsFetchHeaders, JSC::ThrowScope& throwScope)
+{
+    JSC::VM& vm = JSC::getVM(lexicalGlobalObject);
+    JSObject* proto = JSFetchHeaders::prototype(vm, *headersGlobalObject);
+    JSC::PropertySlot instanceSlot(existingJsFetchHeaders, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+    bool hasOwnIterator = existingJsFetchHeaders->getOwnPropertySlot(existingJsFetchHeaders, lexicalGlobalObject, vm.propertyNames->iteratorSymbol, instanceSlot);
+    RETURN_IF_EXCEPTION(throwScope, false);
+    if (hasOwnIterator || existingJsFetchHeaders->getPrototypeDirect() != proto)
+        return false;
+    JSC::PropertySlot protoSlot(proto, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+    if (proto->getOwnPropertySlot(proto, lexicalGlobalObject, vm.propertyNames->iteratorSymbol, protoSlot) && protoSlot.isValue()) {
+        JSValue protoIterator = protoSlot.getValue(lexicalGlobalObject, vm.propertyNames->iteratorSymbol);
+        JSC::PropertySlot entriesSlot(proto, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+        if (proto->getOwnPropertySlot(proto, lexicalGlobalObject, vm.propertyNames->builtinNames().entriesPublicName(), entriesSlot) && entriesSlot.isValue()) {
+            bool isDefault = protoIterator == entriesSlot.getValue(lexicalGlobalObject, vm.propertyNames->builtinNames().entriesPublicName());
+            RETURN_IF_EXCEPTION(throwScope, false);
+            return isDefault;
+        }
+    }
+    RETURN_IF_EXCEPTION(throwScope, false);
+    return false;
+}
+
+extern "C" void Bun__FetchHeaders__throwInvalidInit(JSC::JSGlobalObject* lexicalGlobalObject, const char* argName, JSC::EncodedJSValue encodedValue)
+{
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    auto throwScope = DECLARE_THROW_SCOPE(vm);
+    JSC::JSValue value = JSC::JSValue::decode(encodedValue);
+    WTF::StringBuilder msg;
+    msg.append("The \""_s);
+    msg.append(WTF::StringView::fromLatin1(argName));
+    msg.append("\" argument must be an instance of Headers, Array, or Object. Received "_s);
+    if (value.isNull()) {
+        msg.append("null"_s);
+    } else if (value.isBoolean()) {
+        msg.append(value.asBoolean() ? "type boolean (true)"_s : "type boolean (false)"_s);
+    } else if (value.isNumber()) {
+        msg.append("type number ("_s);
+        msg.append(value.toWTFString(lexicalGlobalObject));
+        RETURN_IF_EXCEPTION(throwScope, );
+        msg.append(')');
+    } else if (value.isString()) {
+        msg.append("type string ('"_s);
+        msg.append(value.toWTFString(lexicalGlobalObject));
+        RETURN_IF_EXCEPTION(throwScope, );
+        msg.append("')"_s);
+    } else if (value.isBigInt()) {
+        msg.append("type bigint ("_s);
+        msg.append(value.toWTFString(lexicalGlobalObject));
+        RETURN_IF_EXCEPTION(throwScope, );
+        msg.append("n)"_s);
+    } else if (value.isSymbol()) {
+        msg.append("type symbol"_s);
+    } else {
+        msg.append("undefined"_s);
+    }
+    Bun::throwError(lexicalGlobalObject, throwScope, Bun::ErrorCode::ERR_INVALID_ARG_TYPE, msg.toString());
+}
+
+extern "C" WebCore::FetchHeaders* WebCore__FetchHeaders__castAsInit(JSC::JSGlobalObject* lexicalGlobalObject, JSC::EncodedJSValue encodedValue)
+{
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    auto throwScope = DECLARE_THROW_SCOPE(vm);
+    JSC::JSValue value = JSC::JSValue::decode(encodedValue);
+    auto* existing = dynamicDowncast<JSFetchHeaders>(value);
+    if (!existing)
+        return nullptr;
+    bool isDefault = hasDefaultHeadersIterator(lexicalGlobalObject, static_cast<JSDOMGlobalObject*>(lexicalGlobalObject), existing, throwScope);
+    RETURN_IF_EXCEPTION(throwScope, nullptr);
+    return isDefault ? &existing->wrapped() : nullptr;
+}
+
 template<> JSC::EncodedJSValue JSC_HOST_CALL_ATTRIBUTES JSFetchHeadersDOMConstructor::construct(JSGlobalObject* lexicalGlobalObject, CallFrame* callFrame)
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
@@ -134,23 +206,13 @@ template<> JSC::EncodedJSValue JSC_HOST_CALL_ATTRIBUTES JSFetchHeadersDOMConstru
     auto init = std::optional<Converter<IDLUnion<IDLSequence<IDLSequence<IDLDOMString>>, IDLRecord<IDLDOMString, IDLDOMString>>>::ReturnType>();
 
     if (argument0.value() && !argument0.value().isUndefined()) {
+        if (!argument0.value().isObject()) {
+            Bun__FetchHeaders__throwInvalidInit(lexicalGlobalObject, "init", JSC::JSValue::encode(argument0.value()));
+            return {};
+        }
         if (auto* existingJsFetchHeaders = dynamicDowncast<JSFetchHeaders>(argument0.value())) {
-            JSObject* proto = JSFetchHeaders::prototype(vm, *castedThis->globalObject());
-            JSC::PropertySlot instanceSlot(existingJsFetchHeaders, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-            bool hasOwnIterator = existingJsFetchHeaders->getOwnPropertySlot(existingJsFetchHeaders, lexicalGlobalObject, vm.propertyNames->iteratorSymbol, instanceSlot);
+            bool hasDefaultIterator = hasDefaultHeadersIterator(lexicalGlobalObject, castedThis->globalObject(), existingJsFetchHeaders, throwScope);
             RETURN_IF_EXCEPTION(throwScope, {});
-            bool hasDefaultIterator = false;
-            if (!hasOwnIterator && existingJsFetchHeaders->getPrototypeDirect() == proto) {
-                JSC::PropertySlot protoSlot(proto, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-                if (proto->getOwnPropertySlot(proto, lexicalGlobalObject, vm.propertyNames->iteratorSymbol, protoSlot) && protoSlot.isValue()) {
-                    JSValue protoIterator = protoSlot.getValue(lexicalGlobalObject, vm.propertyNames->iteratorSymbol);
-                    JSC::PropertySlot entriesSlot(proto, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-                    if (proto->getOwnPropertySlot(proto, lexicalGlobalObject, vm.propertyNames->builtinNames().entriesPublicName(), entriesSlot) && entriesSlot.isValue()) {
-                        hasDefaultIterator = protoIterator == entriesSlot.getValue(lexicalGlobalObject, vm.propertyNames->builtinNames().entriesPublicName());
-                    }
-                }
-                RETURN_IF_EXCEPTION(throwScope, {});
-            }
             if (hasDefaultIterator) {
                 JSC::Structure* subclassStructure = getSubclassStructureIfNeeded<FetchHeaders>(lexicalGlobalObject, callFrame);
                 RETURN_IF_EXCEPTION(throwScope, {});

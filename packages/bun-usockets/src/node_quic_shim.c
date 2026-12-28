@@ -233,10 +233,28 @@ static struct lsxpack_header *nq_hsi_prepare_decode(void *hset,
     lsxpack_header_prepare_decode(&h->xhdr, h->decode_buf, 0, h->decode_cap);
     return &h->xhdr;
 }
+static int nq_has_crlf(const char *s, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        if (s[i] == '\r' || s[i] == '\n') return 1;
+    }
+    return 0;
+}
 static int nq_hsi_process_header(void *hset, struct lsxpack_header *hdr) {
     struct nq_hset *h = hset;
     if (!hdr)
         return 0;
+    const char *name = lsxpack_header_get_name(hdr);
+    const char *val = lsxpack_header_get_value(hdr);
+    /* RFC 9114 4.1.2 makes such a field invalid. */
+    if ((hdr->name_len && memchr(name, 0, hdr->name_len))
+            || (hdr->val_len && memchr(val, 0, hdr->val_len)))
+        return -1;
+    if ((hdr->name_len && nq_has_crlf(name, hdr->name_len))
+            || (hdr->val_len && nq_has_crlf(val, hdr->val_len))) {
+        if (hdr->name_len && name[0] == ':')
+            return -1;
+        return 0;
+    }
     /* Dropped per Node's DefaultApplication semantics. */
     if (h->max_pairs && h->n_pairs >= h->max_pairs)
         return 0;
@@ -245,12 +263,6 @@ static int nq_hsi_process_header(void *hset, struct lsxpack_header *hdr) {
         return 0;
     h->n_pairs++;
     h->total_bytes += (size_t) hdr->name_len + hdr->val_len;
-    const char *name = lsxpack_header_get_name(hdr);
-    const char *val = lsxpack_header_get_value(hdr);
-    /* RFC 9114 4.1.2 makes such a field invalid. */
-    if ((hdr->name_len && memchr(name, 0, hdr->name_len))
-            || (hdr->val_len && memchr(val, 0, hdr->val_len)))
-        return -1;
     size_t need = h->pairs_len + (size_t) hdr->name_len + 1
                 + (size_t) hdr->val_len + 1;
     if (need > h->pairs_cap) {

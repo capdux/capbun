@@ -1017,7 +1017,7 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                 if (globalThis.hasException()) return error.JSError;
                 if (headers_val := value.fastGet(globalThis, .headers)?) {
                     fields.insert(.headers);
-                    if (orig := headers_val.as(FetchHeaders)) {
+                    if (orig := FetchHeaders.castAsInit(globalThis, headers_val)?) {
                         if (!orig.isEmpty()) {
                             req.#headers = orig.cloneThis(globalThis)?;
                         }

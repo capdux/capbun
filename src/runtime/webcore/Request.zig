@@ -1003,7 +1003,7 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
                     if (try value.fastGet(globalThis, .headers)) |headers_val| {
                         _ = &headers_val;
                         _ = fields.insert(.headers);
-                        if (headers_val.as(FetchHeaders)) |orig| {
+                        if (try FetchHeaders.castAsInit(globalThis, headers_val)) |orig| {
                             _ = &orig;
                             if ((!orig.isEmpty())) {
                                 req.@"#headers" = try orig.cloneThis(globalThis);

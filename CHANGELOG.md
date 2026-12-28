@@ -4558,3 +4558,8 @@
 ### Wave 242
 - `src/http/h3_client/ClientSession.{cp,zig}`: 3xx redirect `stream.abort()` 后改调 `_.detachWith(stream, false)` 避免抹掉 `SMQF_SEND_STOP_SENDING`。
 - `packages/bun-usockets/src/quic.c`: `us_quic_stream_shutdown_read`/`close`/`reset` 补 `s->ctx->pending_write_bytes++`。
+
+### Wave 243+244
+- `src/jsc/bindings/webcore/JSFetchHeaders.cpp`, `src/jsc/bindings/bindings.cpp`, `src/jsc/FetchHeaders.{cp,zig}`, `src/runtime/webcore/{Response,Request,fetch}.{cp,zig}`, `src/runtime/server/server.{cp,zig}`: 统一 `castAsInit` 与 `ERR_INVALID_ARG_TYPE` 报错文案（**`headers.test.ts` `151/17` → `157/11`**）。
+- `packages/bun-usockets/src/node_quic_shim.c`: `nq_hsi_process_header` 新增 `nq_has_crlf` 校验（**`quic-stream.test.ts` CR/LF `0/7` → `6/1`**）。
+- `test/stats.db`: `headers.test.ts` → `FAIL 157/11`。

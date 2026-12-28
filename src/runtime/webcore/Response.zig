@@ -230,7 +230,7 @@ pub fn initWithDefaultStatus(globalThis: *JSGlobalObject, response_init: jsc.JSV
             }
             if (try response_init.fastGet(globalThis, .headers)) |headers| {
                 _ = &headers;
-                if (headers.as(FetchHeaders)) |orig| {
+                if (try FetchHeaders.castAsInit(globalThis, headers)) |orig| {
                     _ = &orig;
                     if ((!orig.isEmpty())) {
                         result.headers = try orig.cloneThis(globalThis);

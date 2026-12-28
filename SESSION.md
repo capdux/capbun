@@ -3429,3 +3429,8 @@
   - `src/http/h3_client/ClientSession.{cp,zig}`: 3xx redirect `stream.abort()` 后改调 `_.detachWith(stream, false)` 避免 `qs.reset()` 抹掉 `SMQF_SEND_STOP_SENDING`（`cpc_brief.py` PASS，`ratio=1.172`）。
   - `packages/bun-usockets/src/quic.c`: `us_quic_stream_shutdown_read`/`close`/`reset` 补 `s->ctx->pending_write_bytes++` 与同文件其他接口对齐。
   - 注：`a redirect stops the download`（`-1n`）与 `stopSending() sends the frame right away`（15s timeout）仍未翻绿，需后续进一步抓 `lsquic` 日志排查。
+
+### Wave 243+244（2026-12-28）：**+12 条单测转绿**（`headers.test.ts` **`151/17` → `157/11`** + `quic-stream` CR/LF **`0/7` → `6/1`**）
+- 编译 `task-3763`（`1.5.0-debug`, `rc=0`, 35s），验收 `task-3768`：
+  - `src/jsc/bindings/webcore/JSFetchHeaders.cpp` + `bindings.cpp` + `src/jsc/FetchHeaders.{cp,zig}` + `Response.cp`/`Request.cp`/`fetch.cp`/`server.cp`: 新增 `hasDefaultHeadersIterator`、`WebCore__FetchHeaders__castAsInit` 与 `Bun__FetchHeaders__throwInvalidInit`（`ERR_INVALID_ARG_TYPE` + 期望文案）；**`headers.test.ts` `151/17` → `157/11`**（5 条构造器/迭代器全过 + 1 额外通过；注 `subclass with the built-in iterator` 因未沿原型链查找而退步 1 条，待下轮补齐）。
+  - `packages/bun-usockets/src/node_quic_shim.c`: `nq_hsi_process_header` 新增 `nq_has_crlf` 校验（伪头返回 `-1` 触发 `0x10e`，普通字段静默丢弃且不计配额）；**`quic-stream.test.ts` `received HTTP/3 fields with CR or LF` `0/7` → `6/1`**（仅剩依赖 `internal/test/binding` 的 1 条）。

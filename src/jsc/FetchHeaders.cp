@@ -114,6 +114,7 @@ pub enum _HTTPHeaderName: u8 {
 @c {
     fn WebCore__FetchHeaders__append(arg0: *FetchHeaders, arg1: *const ZigString, arg2: *const ZigString, arg3: *JSGlobalObject);
     fn WebCore__FetchHeaders__cast_(JSValue0: JSValue, arg1: *VM): (*FetchHeaders)?;
+    fn WebCore__FetchHeaders__castAsInit(arg0: *JSGlobalObject, arg1: JSValue): (*FetchHeaders)?;
     fn WebCore__FetchHeaders__clone(arg0: *FetchHeaders, arg1: *JSGlobalObject): JSValue;
     fn WebCore__FetchHeaders__cloneThis(arg0: *FetchHeaders, arg1: *JSGlobalObject): *FetchHeaders;
     fn WebCore__FetchHeaders__copyTo(arg0: *FetchHeaders, arg1: [*]StringPointer, arg2: [*]StringPointer, arg3: [*]u8);
@@ -418,6 +419,10 @@ pub enum _HTTPHeaderName: u8 {
 
     static fn cast_(value: JSValue, vm: *VM): (*FetchHeaders)? {
         return WebCore__FetchHeaders__cast_(value, vm);
+    }
+
+    static fn castAsInit(global: *JSGlobalObject, value: JSValue): bun.JSError!(*FetchHeaders)? {
+        return bun.jsc.fromJSHostCallGeneric(global, @src(), WebCore__FetchHeaders__castAsInit, [ global, value ]);
     }
 
     static fn cast(value: JSValue): (*FetchHeaders)? {

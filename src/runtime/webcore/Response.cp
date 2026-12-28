@@ -109,7 +109,7 @@ pub struct Init {
         if (globalThis.hasException()) return error.JSError;
 
         if (headers := response_init.fastGet(globalThis, .headers)?) {
-            if (orig := headers.as(FetchHeaders)) {
+            if (orig := FetchHeaders.castAsInit(globalThis, headers)?) {
                 if (!orig.isEmpty()) {
                     result.headers = orig.cloneThis(globalThis)?;
                 }
