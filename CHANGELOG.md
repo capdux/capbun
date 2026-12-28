@@ -4712,3 +4712,4 @@
 - **Wave 323–325 (2026-12-28)**: `src/runtime/node/node_fs_stat_watcher.{cp,zig}`, `src/js/node/_http_server.ts`, `src/runtime/webcore/Blob.{cp,zig}`, `src/jsc/bindings/webcore/JSBroadcastChannel.cpp`, `test/stats.db`.
 - **Wave 326–327 (2026-12-28)**: `src/jsc/JSGlobalObject.{cp,zig}`, `src/runtime/node/node_fs_stat_watcher.{cp,zig}`, `src/runtime/webcore/fetch.{cp,zig}`.
 - **Wave 328 (2026-12-28)**: `src/runtime/webcore/fetch.{cp,zig}`.
+- **Wave 329 (2026-12-28)**: `src/test_runner/pretty_format.{cp,zig}`.

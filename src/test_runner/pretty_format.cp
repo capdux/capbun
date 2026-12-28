@@ -610,9 +610,10 @@ pub enum _PrettyTag {
             if (js_type.isObject() && js_type != .ProxyObject) {
                 if (typeof_symbol := value.getOwnTruthy(globalThis, "$$typeof")?) {
                     let reactElement = ZigString.init("react.element");
+                    let react_element_transitional = ZigString.init("react.transitional.element");
                     let react_fragment = ZigString.init("react.fragment");
 
-                    if ((typeof_symbol.isSameValue(.symbolFor(globalThis, &reactElement), globalThis) catch false) || (typeof_symbol.isSameValue(.symbolFor(globalThis, &react_fragment), globalThis) catch false)) {
+                    if ((typeof_symbol.isSameValue(.symbolFor(globalThis, &reactElement), globalThis) catch false) || (typeof_symbol.isSameValue(.symbolFor(globalThis, &react_element_transitional), globalThis) catch false) || (typeof_symbol.isSameValue(.symbolFor(globalThis, &react_fragment), globalThis) catch false)) {
                         return _PrettyTagResult{ tag: .JSX, cell: js_type };
                     }
                 }
@@ -1462,6 +1463,7 @@ pub struct PrettyFormatter {
                         }
                         return error.JSError;
                     };
+                    return;
                 } else if (request := value.@"as"(jsc.WebCore.Request)) {
                     request.writeFormat(value, Formatter, _, writer_, enable_ansi_colors) catch e => {
                         _.failed = true;
@@ -1479,6 +1481,7 @@ pub struct PrettyFormatter {
                         }
                         return error.JSError;
                     };
+                    return;
                 } else if (blob := value.@"as"(jsc.WebCore.Blob)) {
                     blob.writeFormat(Formatter, _, writer_, enable_ansi_colors) catch e => {
                         _.failed = true;
