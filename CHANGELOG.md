@@ -4778,3 +4778,4 @@
 - **W430**: `src/jsc/bindings/BunProcess.cpp`, `src/shell/states/Cmd.{cp,zig}`, `test/stats.db`.
 - **W431**: `src/jsc/bindings/webcore/BroadcastChannel.cpp`, `src/jsc/bindings/ScriptExecutionContext.{h,cpp}`, `test/stats.db`.
 - **W432**: `src/jsc/bindings/webcore/SerializedScriptValue.cpp`, `src/runtime/webcore/ByteStream.{cp,zig}`, `test/stats.db`.
+- **W433**: `src/runtime/webcore/ByteStream.{cp,zig}`, `src/js/builtins/ReadableStreamInternals.ts`, `test/stats.db`, `test/stats.md`.

@@ -250,8 +250,34 @@ pub struct TestingAPIs {
 
         if (_.pending.state == .pending) {
             assert(_.buffer.items.len == 0);
-            const to_copy = _.pending_buffer[0..@min(chunk.len, _.pending_buffer.len)];
             const pending_buffer_len = _.pending_buffer.len;
+
+            if (chunk.len > pending_buffer_len && pending_buffer_len <= 16384) {
+                const to_send = @min(chunk.len, @as(usize, 262144));
+                const owned = handleOom(unsafe { default_allocator.dupe(u8, chunk[0..to_send]) });
+                _.pending_buffer = empty_u8_slice[0..0];
+
+                const is_really_done = _.has_received_last_chunk && chunk.len <= to_send;
+                if (is_really_done) {
+                    _.done = true;
+                    _.pending.result = .{ .owned_and_done = ByteList.fromOwnedSlice(owned) };
+                } else {
+                    _.pending.result = .{ .owned = ByteList.fromOwnedSlice(owned) };
+                }
+
+                const remaining = chunk[to_send..];
+                if (remaining.len > 0) {
+                    _.append(stream, to_send, chunk, allocator) catch @panic("Out of memory while copying request body");
+                } else {
+                    _.signalDrained();
+                }
+
+                log("ByteStream.onData pending.run() (grown chunk)", .{});
+                _.pending.run();
+                return;
+            }
+
+            const to_copy = _.pending_buffer[0..@min(chunk.len, pending_buffer_len)];
             assert(to_copy.ptr != chunk.ptr);
             @memcpy(to_copy, chunk[0..to_copy.len]);
             _.pending_buffer = empty_u8_slice[0..0];

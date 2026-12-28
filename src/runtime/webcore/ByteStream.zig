@@ -329,8 +329,32 @@ pub fn onData(self: *ByteStream, stream: streams.Result, allocator: std.mem.Allo
         }
         if ((self.pending.state == .pending)) {
             _ = assert((self.buffer.items.len == 0));
-            const to_copy = self.pending_buffer[0..@min(chunk.len, self.pending_buffer.len)];
             const pending_buffer_len = self.pending_buffer.len;
+            if (((chunk.len > pending_buffer_len) and (pending_buffer_len <= 16384))) {
+                const to_send = @min(chunk.len, (if (comptime @typeInfo(@TypeOf(262144)) == .@"enum") cp_cast_int(usize, @intFromEnum(262144)) else if (comptime @typeInfo(@TypeOf(262144)) == .pointer and @typeInfo(@TypeOf(262144)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(262144)) else cp_cast_int(usize, 262144)));
+                const owned = handleOom((blk_u_2: {
+                break :blk_u_2 default_allocator.dupe(u8, chunk[0..to_send]);
+
+}));
+                self.pending_buffer = empty_u8_slice[0..0];
+                const is_really_done = (self.has_received_last_chunk and (chunk.len <= to_send));
+                if (is_really_done) {
+                    self.done = true;
+                    self.pending.result = .{ .owned_and_done = ByteList.fromOwnedSlice(owned) };
+                } else {
+                    self.pending.result = .{ .owned = ByteList.fromOwnedSlice(owned) };
+                }
+                const remaining = chunk[to_send..];
+                if ((remaining.len > 0)) {
+                    if (self.append(stream, to_send, chunk, allocator)) |_| {} else |__ce_0| { _ = &__ce_0; @panic("Out of memory while copying request body"); }
+                } else {
+                    _ = self.signalDrained();
+                }
+                _ = log("ByteStream.onData pending.run() (grown chunk)", .{});
+                _ = self.pending.run();
+                return;
+            }
+            const to_copy = self.pending_buffer[0..@min(chunk.len, pending_buffer_len)];
             _ = assert((to_copy.ptr != chunk.ptr));
             _ = @memcpy(to_copy, chunk[0..to_copy.len]);
             self.pending_buffer = empty_u8_slice[0..0];
@@ -351,7 +375,7 @@ pub fn onData(self: *ByteStream, stream: streams.Result, allocator: std.mem.Allo
             }
             const remaining = chunk[to_copy.len..];
             if (((remaining.len > 0) and (chunk.len > 0))) {
-                if (self.append(stream, to_copy.len, chunk, allocator)) |_| {} else |__ce_0| { _ = &__ce_0; @panic("Out of memory while copying request body"); }
+                if (self.append(stream, to_copy.len, chunk, allocator)) |_| {} else |__ce_1| { _ = &__ce_1; @panic("Out of memory while copying request body"); }
             } else {
                 _ = self.signalDrained();
             }
@@ -379,7 +403,7 @@ pub fn onData(self: *ByteStream, stream: streams.Result, allocator: std.mem.Allo
             return;
         }
         _ = log("ByteStream.onData no action just append", .{});
-        if (self.append(stream, 0, chunk, allocator)) |_| {} else |__ce_1| { _ = &__ce_1; @panic("Out of memory while copying request body"); }
+        if (self.append(stream, 0, chunk, allocator)) |_| {} else |__ce_2| { _ = &__ce_2; @panic("Out of memory while copying request body"); }
 }
 
 pub fn append(self: *ByteStream, stream: streams.Result, offset: usize, base_address: []const u8, allocator: std.mem.Allocator) !void {
@@ -418,8 +442,8 @@ _ = try self.buffer.appendSlice(chunk);
 },
 .owned_and_done, .owned => {
 _ = try self.buffer.appendSlice(chunk);
-        _ = allocator.free((blk_u_2: {
-        break :blk_u_2 @constCast(base_address);
+        _ = allocator.free((blk_u_3: {
+        break :blk_u_3 @constCast(base_address);
 
 }));
 },
@@ -514,7 +538,7 @@ pub fn onCancel(self: *ByteStream) void {
         if (self.buffer_action) |*action| {
             _ = &action;
             const global = self.parent().globalThis;
-            if ((action.*).reject(global, .{ .AbortReason = .UserAbort })) |_| {} else |__ce_2| { _ = &__ce_2;  }
+            if ((action.*).reject(global, .{ .AbortReason = .UserAbort })) |_| {} else |__ce_3| { _ = &__ce_3;  }
             self.buffer_action = null;
         }
 }

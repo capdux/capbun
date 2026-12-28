@@ -2676,11 +2676,12 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
   //
   // And those pendingPullIntos were often never actually drained.
   class NativeReadableStreamSource {
-    constructor(handle, autoAllocateChunkSize, drainValue) {
+    constructor(handle, autoAllocateChunkSize, drainValue, idleChunkSize = autoAllocateChunkSize) {
       $putByIdDirectPrivate(this, "stream", handle);
       this.pull = this.#pull.bind(this);
       this.cancel = this.#cancel.bind(this);
       this.autoAllocateChunkSize = autoAllocateChunkSize;
+      this.#idleChunkSize = idleChunkSize;
 
       if (drainValue !== undefined) {
         this.start = controller => {
@@ -2702,6 +2703,19 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
     }
 
     #hasResized = false;
+    #hasPulled = false;
+    #idleChunkSize = 0;
+    #pendingDrain?: Uint8Array;
+    #pendingDrainClosed = false;
+
+    #afterFirstPull(byteLength) {
+      if (!this.#hasPulled) {
+        this.#hasPulled = true;
+        if (!this.#hasResized && byteLength < this.autoAllocateChunkSize && this.autoAllocateChunkSize > 65536 && this.#idleChunkSize < this.autoAllocateChunkSize) {
+          this.autoAllocateChunkSize = 65536;
+        }
+      }
+    }
 
     #adjustHighWaterMark(result) {
       const autoAllocateChunkSize = this.autoAllocateChunkSize;
@@ -2743,6 +2757,8 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
       var controller = this.#controller?.deref?.();
       this.#controller = undefined;
       this.$data = undefined;
+      this.#pendingDrain = undefined;
+      this.#pendingDrainClosed = false;
 
       $putByIdDirectPrivate(this, "stream", undefined);
       if (controller) {
@@ -2837,20 +2853,42 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
       const closer = this.#closer;
       closer[0] = false;
 
-      if (this.$data) {
-        let drainResult = handle.drain();
+      let drained = this.#pendingDrain;
+      let drainedClosed = this.#pendingDrainClosed;
+      if (drained === undefined) {
+        const drainResult = handle.drain();
         if (drainResult) {
-          this.$data = this.#onNativeReadableStreamResult(drainResult, this.$data, closer[0], controller);
-          return;
+          drained = drainResult;
+          drainedClosed = closer[0];
         }
       }
+      if (drained !== undefined) {
+        const limit = this.autoAllocateChunkSize;
+        if (drained.byteLength > limit) {
+          const slice = drained.subarray(0, limit);
+          this.#pendingDrain = drained.subarray(limit);
+          this.#pendingDrainClosed = drainedClosed;
+          this.#adjustHighWaterMark(limit);
+          this.#afterFirstPull(limit);
+          controller.enqueue(slice);
+          return;
+        }
+        this.#pendingDrain = undefined;
+        this.#pendingDrainClosed = false;
+        this.#adjustHighWaterMark(drained.byteLength);
+        this.#afterFirstPull(drained.byteLength);
+        this.$data = this.#handleArrayBufferViewResult(drained, this.$data, drainedClosed, controller);
+        return;
+      }
 
-      const view = this.#getInternalBuffer(this.autoAllocateChunkSize);
+      const view = this.#getInternalBuffer(this.#hasPulled ? this.autoAllocateChunkSize : this.#idleChunkSize);
       const result = handle.pull(view, closer);
       if ($isPromise(result)) {
         return result.$then(
           result => {
             this.$data = this.#onNativeReadableStreamResult(result, view, closer[0], controller);
+            if (typeof result === "number") this.#afterFirstPull(result);
+            else if ($isTypedArrayView(result)) this.#afterFirstPull(result.byteLength);
             if (this.#closed) {
               this.$data = undefined;
             }
@@ -2866,6 +2904,8 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
       }
 
       this.$data = this.#onNativeReadableStreamResult(result, view, closer[0], controller);
+      if (typeof result === "number") this.#afterFirstPull(result);
+      else if ($isTypedArrayView(result)) this.#afterFirstPull(result.byteLength);
       if (this.#closed) {
         this.$data = undefined;
       }
@@ -2874,6 +2914,8 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
     #cancel(reason) {
       var handle = $getByIdDirectPrivate(this, "stream");
       this.$data = undefined;
+      this.#pendingDrain = undefined;
+      this.#pendingDrainClosed = false;
       if (handle) {
         handle.updateRef(false);
         handle.cancel(reason);
@@ -2938,7 +2980,7 @@ export function lazyLoadStream(stream, autoAllocateChunkSize) {
     };
   }
 
-  return new Prototype(handle, Math.max(chunkSize, autoAllocateChunkSize), drainValue);
+  return new Prototype(handle, Math.max(chunkSize, autoAllocateChunkSize), drainValue, Math.min(chunkSize, autoAllocateChunkSize));
 }
 
 export function readableStreamIntoArray(stream) {
