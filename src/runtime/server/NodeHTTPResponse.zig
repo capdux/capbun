@@ -399,9 +399,6 @@ pub fn resumeSocket(client: *NodeHTTPResponse) void {
         if ((((((((client.is_queued and (client.body_read_state != .pending)) or client.flags.socket_closed) or (client.isDone() and (client.body_read_state != .pending))) or client.flags.upgraded) or client.flags.paused_by_write_backpressure) or (client.raw_response == null)) or client.raw_response.?.isConnectRequest())) {
             return;
         }
-        if ((((client.flags.socket_closed or client.isDone()) or client.flags.upgraded) or (client.raw_response == null))) {
-            return;
-        }
         _ = client.raw_response.?.@"resume"();
 }
 

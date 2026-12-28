@@ -1100,10 +1100,15 @@ pub struct String {
     pub const @"undefined": String = String{ data: "undefined" };
 
     fn clone(allocator: std.mem.Allocator): String! {
+        if (!_.isUTF8()) {
+            let res = String.init(allocator.dupe(u16, _.slice16())?);
+            res.prefer_template = _.prefer_template;
+            return res;
+        }
         return String{
             data: allocator.dupe(u8, _.data)?,
             prefer_template: _.prefer_template,
-            is_utf16: !_.isUTF8(),
+            is_utf16: false,
         };
     }
 

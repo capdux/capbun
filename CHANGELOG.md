@@ -4738,3 +4738,4 @@
 - **Wave 362 (`httpAllowHalfOpen` wiring)**: `src/js/node/_http_server.ts`, `src/runtime/server/server.{cp,zig}`, `src/uws_sys/{App.{cp,zig},libuwsockets.cpp}`, `packages/bun-uws/src/{App.h,HttpContextData.h,HttpContext.h}`.
 - **Wave 363 (`spawn` `watch()` error `lazy = false` + `waiter.unref`)**: `src/runtime/api/bun/{js_bun_spawn_bindings,process}.{cp,zig}`.
 - **W364**: `packages/bun-uws/src/HttpContext.h`, `src/cli/multi_run.{cp,zig}`, `src/js/internal/sql/{mysql,options,postgres}.ts`, `src/js/node/child_process.ts`, `src/jsc/bindings/webcore/JSDOMURL.cpp`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `src/runtime/webcore/Request.{cp,zig}`, `src/sql_jsc/postgres/PostgresSQLConnection.{cp,zig}`, `test/stats.db`.
+- **W365**: `src/cli/build_command.{cp,zig}`, `src/js_parser/ast/E.{cp,zig}`, `src/jsc/ConsoleObject.{cp,zig}`, `src/runtime/server/NodeHTTPResponse.{cp,zig}`, `test/stats.db`.

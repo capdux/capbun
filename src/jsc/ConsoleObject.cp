@@ -2773,7 +2773,12 @@ pub struct Formatter {
                     writer.print("{f}", [ result.fmtString(_.globalThis)]);
                 } else if (result == _.custom_formatted_object.@"this") {
                     const was_in_map = if (_.map_node != null) _.map.remove(value) else false;
-                    const _reinsert_g = MapReinsertGuard{ formatter: _, value: value, was_in_map: was_in_map };
+                    defer {
+                        if (was_in_map) {
+                            const empty_void: void = undefined;
+                            * = _.map.put(value, empty_void) catch {};
+                        }
+                    }
                     const fallback = ConsoleObject.Formatter.Tag.getAdvanced(result, _.globalThis, {
                         disable_inspect_custom: true,
                     })?;
@@ -2797,7 +2802,12 @@ pub struct Formatter {
                 // Temporarily remove from the visited map to allow printErrorlikeObject to process it
                 // The circular reference check is already done in printAs, so we know it's safe
                 const was_in_map = if (_.map_node != null) _.map.remove(value) else false;
-                const _reinsert_g = MapReinsertGuard{ formatter: _, value: value, was_in_map: was_in_map };
+                defer {
+                    if (was_in_map) {
+                        const empty_void: void = undefined;
+                        * = _.map.put(value, empty_void) catch {};
+                    }
+                }
 
                 VirtualMachine.get().printErrorlikeObject(
                     value,
@@ -3888,21 +3898,7 @@ pub struct Formatter {
                 };
 
                 if (_.depth > _.max_depth) {
-                    if (_.single_line) {
-                    } else if (_.always_newline_scope || _.goodTimeForANewLine()) {
-                        writer.writeAll("\n");
-                        _.writeIndent(Writer, writer_) catch {};
-                        _.resetLine();
-                    }
-
-                    let display_name = value.getName(_.globalThis)?;
-                    if (display_name.isEmpty()) {
-                        display_name = String.static("Object");
-                    }
-                    writer.print(comptime Output.prettyFmt("<r><cyan>[{f} ...]<r>", enable_ansi_colors), { 
-                        display_name,
-                    });
-                    return;
+                    return _.printObjectOverDepth(Writer, writer_, value, enable_ansi_colors)?;
                 } else if (_.ordered_properties) {
                     value.forEachPropertyOrdered(_.globalThis, &iter, Iterator.forEach)?;
                 } else if (_.call_own_getters) {
@@ -3914,24 +3910,7 @@ pub struct Formatter {
                 if (_.failed) return;
 
                 if (iter.i == 0) {
-                    if (value.isClass(_.globalThis)) {
-                        if (remove_before_recurse) {
-                            * = _.map.remove(value);
-                            remove_before_recurse = false;
-                        }
-                        _.printAs(.Class, Writer, writer_, value, jsType, enable_ansi_colors)?;
-                    } else if (value.isCallable()) {
-                        if (remove_before_recurse) {
-                            * = _.map.remove(value);
-                            remove_before_recurse = false;
-                        }
-                        _.printAs(.Function, Writer, writer_, value, jsType, enable_ansi_colors)?;
-                    } else {
-                        if (name_str := getObjectName(_.globalThis, value)?) {
-                            writer.print("{f} ", [ name_str]);
-                        }
-                        writer.writeAll("{}");
-                    }
+                    _.printObjectEmpty(Writer, writer_, value, jsType, enable_ansi_colors, &remove_before_recurse)?;
                 } else {
                     _.depth -= 1;
 
@@ -4078,6 +4057,67 @@ pub struct Formatter {
         const _rem_g = RestoreRemainingValuesGuard{ fmt: _ };
         const tag = Tag.get(value, globalThis)?;
         _.format(tag, Writer, writer, value, globalThis, enable_ansi_colors)?;
+    }
+
+    noinline fn printObjectOverDepth(
+        *_,
+        comptime Writer: type,
+        writer_: Writer,
+        value: JSValue,
+        comptime enable_ansi_colors: bool,
+    ): bun.JSError!void {
+        const Wrapped = WrappedWriter(Writer);
+        let writer = Wrapped{ ctx: writer_, estimated_line_length: &_.estimated_line_length };
+        defer {
+            if (writer.failed) _.failed = true;
+        }
+        if (_.single_line) {
+        } else if (_.always_newline_scope || _.goodTimeForANewLine()) {
+            writer.writeAll("\n");
+            _.writeIndent(Writer, writer_) catch {};
+            _.resetLine();
+        }
+        let display_name = value.getName(_.globalThis)?;
+        if (display_name.isEmpty()) {
+            display_name = String.static("Object");
+        }
+        writer.print(comptime Output.prettyFmt("<r><cyan>[{f} ...]<r>", enable_ansi_colors), {
+            display_name,
+        });
+    }
+
+    noinline fn printObjectEmpty(
+        *_,
+        comptime Writer: type,
+        writer_: Writer,
+        value: JSValue,
+        jsType: JSValue.JSType,
+        comptime enable_ansi_colors: bool,
+        remove_before_recurse: *bool,
+    ): bun.JSError!void {
+        const Wrapped = WrappedWriter(Writer);
+        let writer = Wrapped{ ctx: writer_, estimated_line_length: &_.estimated_line_length };
+        defer {
+            if (writer.failed) _.failed = true;
+        }
+        if (value.isClass(_.globalThis)) {
+            if (remove_before_recurse.*) {
+                * = _.map.remove(value);
+                remove_before_recurse.* = false;
+            }
+            _.printAs(.Class, Writer, writer_, value, jsType, enable_ansi_colors)?;
+        } else if (value.isCallable()) {
+            if (remove_before_recurse.*) {
+                * = _.map.remove(value);
+                remove_before_recurse.* = false;
+            }
+            _.printAs(.Function, Writer, writer_, value, jsType, enable_ansi_colors)?;
+        } else {
+            if (name_str := getObjectName(_.globalThis, value)?) {
+                writer.print("{f} ", [ name_str ]);
+            }
+            writer.writeAll("{}");
+        }
     }
 
     fn format(*_, result: Tag.Result, comptime Writer: type, writer: Writer, value: JSValue, globalThis: *JSGlobalObject, comptime enable_ansi_colors: bool): bun.JSError!void {

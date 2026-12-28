@@ -534,7 +534,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             }
             break :brk2 ((resolve_path.getIfExistsLongestCommonPath(this_transpiler.options.entry_points)) orelse (@as([]const u8, ".")));
 };
-            var dir = bun.FD.fromStdDir((blk_catch_6: { break :blk_catch_6 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> opening root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
+            var dir = bun.FD.fromStdDir((blk_catch_6: { break :blk_catch_6 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; const err_name = (if ((e == error.FileNotFound)) "ENOENT" else (if ((e == error.NotDir)) "ENOTDIR" else (if ((e == error.AccessDenied)) "EACCES" else @errorName(e))));
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> could not open the root directory {f}: {s}", .{ bun.fmt.quote(path), err_name });
             break :blk_catch_6 Global.exit(1); }); }));
             _ = &dir;
             var _dir_guard = CloseGuard(@TypeOf(dir)){ .val = dir };

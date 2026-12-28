@@ -175,7 +175,6 @@ static fn resumeSocket(client: *NodeHTTPResponse) {
     if ((client.is_queued && client.body_read_state != .pending) || client.flags.socket_closed || (client.isDone() && client.body_read_state != .pending) || client.flags.upgraded || client.flags.paused_by_write_backpressure || client.raw_response == null || client.raw_response.?.isConnectRequest()) {
         return;
     }
-    if (client.flags.socket_closed || client.isDone() || client.flags.upgraded || client.raw_response == null) return;
     client.raw_response.?.@"resume"();
 }
 static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_protocol: ZigString, sec_websocket_extensions: ZigString): bool {

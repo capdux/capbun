@@ -409,7 +409,8 @@ pub struct BuildCommand {
             };
 
             let dir = bun.FD.fromStdDir(bun.openDirForPath(&(std.posix.toPosixPath(path)?)) catch e => {
-                Output.prettyErrorln("<r><red>{s}<r> opening root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
+                const err_name = if (e == error.FileNotFound) "ENOENT" else if (e == error.NotDir) "ENOTDIR" else if (e == error.AccessDenied) "EACCES" else @errorName(e);
+                Output.prettyErrorln("<r><red>error<r><d>:<r> could not open the root directory {f}: {s}", .{ bun.fmt.quote(path), err_name });
                 Global.exit(1);
             });
             const _dir_guard = CloseGuard<@TypeOf(dir)>{ val: dir };

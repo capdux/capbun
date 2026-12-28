@@ -957,7 +957,13 @@ pub inline fn order(self: String, other: *const String) std.math.Order {
     }
 
 pub fn clone(self: *const String, allocator: std.mem.Allocator) !String {
-            return String{ .data = try allocator.dupe(u8, self.data), .prefer_template = self.prefer_template, .is_utf16 = (!self.isUTF8()) };
+            if ((!self.isUTF8())) {
+                var res = String.init(try allocator.dupe(u16, self.slice16()));
+                _ = &res;
+                res.prefer_template = self.prefer_template;
+                return res;
+            }
+            return String{ .data = try allocator.dupe(u8, self.data), .prefer_template = self.prefer_template, .is_utf16 = false };
     }
 
 pub fn cloneSliceIfNecessary(self: *const String, allocator: std.mem.Allocator) ![]const u8 {

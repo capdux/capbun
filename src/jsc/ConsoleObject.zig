@@ -1830,10 +1830,14 @@ const result = try bun.jsc.fromJSHostCall(self.globalThis, @src(), JSC__JSValue_
             } else {
                 if ((result == self.custom_formatted_object.@"this")) {
                     const was_in_map = (if ((self.map_node != null)) self.map.remove(value) else false);
-                    var _reinsert_g = MapReinsertGuard{ .formatter = self, .value = value, .was_in_map = was_in_map };
-                    _ = &_reinsert_g;
-                    var ___reinsert_g_moved = false; _ = &___reinsert_g_moved;
-                    defer if (!___reinsert_g_moved) { ___reinsert_g_moved = true; const __T = @TypeOf(_reinsert_g); if (@typeInfo(__T) == .optional) { if (_reinsert_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _reinsert_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _reinsert_g; _drop_val.__cp_deinit(); } };
+                    defer {
+                    {
+                        if (was_in_map) {
+                            const empty_void: void = undefined;
+                            if (self.map.put(value, empty_void)) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                        }
+                    }
+                    }
                     const fallback = try ConsoleObject.Formatter.Tag.getAdvanced(result, self.globalThis, .{ .disable_inspect_custom = true });
                     _ = try self.format(fallback, Writer, writer_, result, self.globalThis, enable_ansi_colors);
                 } else {
@@ -1853,10 +1857,14 @@ const description = value.getDescription(self.globalThis);
 },
 .Error => {
 const was_in_map = (if ((self.map_node != null)) self.map.remove(value) else false);
-            var _reinsert_g = MapReinsertGuard{ .formatter = self, .value = value, .was_in_map = was_in_map };
-            _ = &_reinsert_g;
-            var ___reinsert_g_moved = false; _ = &___reinsert_g_moved;
-            defer if (!___reinsert_g_moved) { ___reinsert_g_moved = true; const __T = @TypeOf(_reinsert_g); if (@typeInfo(__T) == .optional) { if (_reinsert_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _reinsert_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _reinsert_g; _drop_val.__cp_deinit(); } };
+            defer {
+            {
+                if (was_in_map) {
+                    const empty_void: void = undefined;
+                    if (self.map.put(value, empty_void)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                }
+            }
+            }
             _ = VirtualMachine.get().printErrorlikeObject(value, null, null, self, Writer, writer_, enable_ansi_colors, false);
 },
 .Class => {
@@ -2125,7 +2133,7 @@ const len = try value.getLength(self.globalThis);
             if (((!self.single_line) and ((self.ordered_properties or was_good_time) or self.goodTimeForANewLine()))) {
                 _ = self.resetLine();
                 _ = writer.writeAll("\n");
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_21| { _ = &__ce_21;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_23| { _ = &__ce_23;  }
                 _ = writer.writeAll("]");
                 _ = self.resetLine();
                 _ = self.addForNewLine(1);
@@ -2137,32 +2145,32 @@ const len = try value.getLength(self.globalThis);
 .Private => {
 if (value.@"as"(jsc.WebCore.Response)) |response| {
                 _ = &response;
-                if (response.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_22| { _ = &__ce_22;  }
+                if (response.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_24| { _ = &__ce_24;  }
                 return;
             } else {
                 if (value.@"as"(jsc.WebCore.Request)) |request| {
                     _ = &request;
-                    if (request.writeFormat(value, ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_23| { _ = &__ce_23;  }
+                    if (request.writeFormat(value, ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_25| { _ = &__ce_25;  }
                     return;
                 } else {
                     if (value.@"as"(jsc.API.BuildArtifact)) |build| {
                         _ = &build;
-                        if (build.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_24| { _ = &__ce_24;  }
+                        if (build.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_26| { _ = &__ce_26;  }
                         return;
                     } else {
                         if (value.@"as"(jsc.WebCore.Blob)) |blob| {
                             _ = &blob;
-                            if (blob.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_25| { _ = &__ce_25;  }
+                            if (blob.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_27| { _ = &__ce_27;  }
                             return;
                         } else {
                             if (value.@"as"(jsc.WebCore.S3Client)) |s3client| {
                                 _ = &s3client;
-                                if (s3client.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_26| { _ = &__ce_26;  }
+                                if (s3client.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_28| { _ = &__ce_28;  }
                                 return;
                             } else {
                                 if (value.@"as"(jsc.API.Archive)) |archive| {
                                     _ = &archive;
-                                    if (archive.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_27| { _ = &__ce_27;  }
+                                    if (archive.writeFormat(ConsoleObject.Formatter, self, writer_, enable_ansi_colors)) |_| {} else |__ce_29| { _ = &__ce_29;  }
                                     return;
                                 } else {
                                     if ((value.@"as"(bun.webcore.FetchHeaders) != null)) {
@@ -2211,12 +2219,12 @@ if (value.@"as"(jsc.WebCore.Response)) |response| {
                                                 } else {
                                                     if (value.@"as"(bun.api.BuildMessage)) |build_log| {
                                                         _ = &build_log;
-                                                        if (build_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_28| { _ = &__ce_28;  }
+                                                        if (build_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_30| { _ = &__ce_30;  }
                                                         return;
                                                     } else {
                                                         if (value.@"as"(bun.api.ResolveMessage)) |resolve_log| {
                                                             _ = &resolve_log;
-                                                            if (resolve_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_29| { _ = &__ce_29;  }
+                                                            if (resolve_log.msg.writeFormat(writer_, enable_ansi_colors)) |_| {} else |__ce_31| { _ = &__ce_31;  }
                                                             return;
                                                         } else {
                                                             if (try JestPrettyFormat.printAsymmetricMatcher(self, Format, (&writer), writer_, Formatter.name_buf, value, enable_ansi_colors)) {
@@ -2270,7 +2278,7 @@ if (value.getClassInfoName()) |class_name| {
 .Promise => {
 if (((!self.single_line) and self.goodTimeForANewLine())) {
                 _ = writer.writeAll("\n");
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_30| { _ = &__ce_30;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_32| { _ = &__ce_32;  }
             }
             _ = writer.writeAll(("Promise { " ++ (comptime Output.prettyFmt("<r><cyan>", enable_ansi_colors))));
             const promise: *JSPromise = (blk_u_15: {
@@ -2365,7 +2373,7 @@ const Iter = Formatter.MapIterator(Writer, enable_ansi_colors, false, single_lin
 }
             }
             if ((!self.single_line)) {
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_31| { _ = &__ce_31;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_33| { _ = &__ce_33;  }
             }
             _ = writer.writeAll("}");
 },
@@ -2407,7 +2415,7 @@ const Iter = Formatter.MapIterator(Writer, enable_ansi_colors, true, single_line
 }
             }
             if ((!self.single_line)) {
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_32| { _ = &__ce_32;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_34| { _ = &__ce_34;  }
             }
             _ = writer.writeAll("}");
 },
@@ -2445,7 +2453,7 @@ const Iter = Formatter.MapIterator(Writer, enable_ansi_colors, true, single_line
 }
             }
             if ((!self.single_line)) {
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_33| { _ = &__ce_33;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_35| { _ = &__ce_35;  }
             }
             _ = writer.writeAll("}");
 },
@@ -2494,7 +2502,7 @@ const Iter = Formatter.SetIterator(Writer, enable_ansi_colors, single_line);
 }
             }
             if ((!self.single_line)) {
-                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_34| { _ = &__ce_34;  }
+                if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_36| { _ = &__ce_36;  }
             }
             _ = writer.writeAll("}");
 },
@@ -2527,7 +2535,7 @@ var str_g = DerefGuard(bun.String){ .val = bun.String.empty };
             if ((jsType == JSValue.JSType.JSDate)) {
                 var iso_string_buf: [36]u8 = undefined;
                 _ = &iso_string_buf;
-                var out_buf: []const u8 = (blk_catch_36: { break :blk_catch_36 ((std.fmt.bufPrint((&iso_string_buf), "{f}", .{ str_g.val })) catch |__ce_36| { _ = &__ce_36; break :blk_catch_36 ""; }); });
+                var out_buf: []const u8 = (blk_catch_38: { break :blk_catch_38 ((std.fmt.bufPrint((&iso_string_buf), "{f}", .{ str_g.val })) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 ""; }); });
                 _ = &out_buf;
                 if (strings.eql(out_buf, "null")) {
                     out_buf = "Invalid Date";
@@ -2889,21 +2897,7 @@ _ = bun.assert(value.isCell());
             var iter = Iterator{ .formatter = self, .writer = writer_, .always_newline = ((!self.single_line) and (self.always_newline_scope or self.goodTimeForANewLine())), .single_line = self.single_line, .parent = value };
             _ = &iter;
             if ((self.depth > self.max_depth)) {
-                if (self.single_line) {
-                } else {
-                    if ((self.always_newline_scope or self.goodTimeForANewLine())) {
-                        _ = writer.writeAll("\n");
-                        if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_53| { _ = &__ce_53;  }
-                        _ = self.resetLine();
-                    }
-                }
-                var display_name = try value.getName(self.globalThis);
-                _ = &display_name;
-                if (display_name.isEmpty()) {
-                    display_name = String.static("Object");
-                }
-                _ = writer.print((comptime Output.prettyFmt("<r><cyan>[{f} ...]<r>", enable_ansi_colors)), .{ .display_name = display_name });
-                return;
+                return try self.printObjectOverDepth(Writer, writer_, value, enable_ansi_colors);
             } else {
                 if (self.ordered_properties) {
                     _ = try value.forEachPropertyOrdered(self.globalThis, (&iter), Iterator.forEach);
@@ -2919,34 +2913,14 @@ _ = bun.assert(value.isCell());
                 return;
             }
             if ((iter.i == 0)) {
-                if (value.isClass(self.globalThis)) {
-                    if (remove_before_recurse) {
-                        _ = self.map.remove(value);
-                        remove_before_recurse = false;
-                    }
-                    _ = try self.printAs(.Class, Writer, writer_, value, jsType, enable_ansi_colors);
-                } else {
-                    if (value.isCallable()) {
-                        if (remove_before_recurse) {
-                            _ = self.map.remove(value);
-                            remove_before_recurse = false;
-                        }
-                        _ = try self.printAs(.Function, Writer, writer_, value, jsType, enable_ansi_colors);
-                    } else {
-                        if (try Formatter.getObjectName(self.globalThis, value)) |name_str| {
-                            _ = &name_str;
-                            _ = writer.print("{f} ", .{ name_str });
-                        }
-                        _ = writer.writeAll("{}");
-                    }
-                }
+                _ = try self.printObjectEmpty(Writer, writer_, value, jsType, enable_ansi_colors, (&remove_before_recurse));
             } else {
                 self.depth = (self.depth - 1);
                 if (iter.always_newline) {
                     self.indent = (self.indent -| 1);
                     _ = (self.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
                     _ = writer.writeAll("\n");
-                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_55| { _ = &__ce_55;  }
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_56| { _ = &__ce_56;  }
                     _ = writer.writeAll("}");
                     self.estimated_line_length = (self.estimated_line_length + 1);
                 } else {
@@ -2962,7 +2936,7 @@ const arrayBuffer = (value.asArrayBuffer(self.globalThis)).?;
                 if (comptime enable_ansi_colors) {
                     _ = writer.writeAll(Output.prettyFmt("<r><green>", true));
                 }
-                if (JSPrinter.writeJSONString(slice, Writer, writer_, .utf8)) |_| {} else |__ce_56| { _ = &__ce_56;  }
+                if (JSPrinter.writeJSONString(slice, Writer, writer_, .utf8)) |_| {} else |__ce_57| { _ = &__ce_57;  }
                 if (comptime enable_ansi_colors) {
                     _ = writer.writeAll(Output.prettyFmt("<r>", true));
                 }
@@ -3060,7 +3034,7 @@ pub fn writeTypedArray(self: *Formatter, comptime WriterWrapped: type, writer: W
             var idx: usize = 1;
             _ = &idx;
             while ((idx < shown)) : (idx = (idx + 1)) {
-                if (self.printComma(@TypeOf(writer.ctx), writer.ctx, enable_ansi_colors)) |_| {} else |__ce_57| { _ = &__ce_57; return; }
+                if (self.printComma(@TypeOf(writer.ctx), writer.ctx, enable_ansi_colors)) |_| {} else |__ce_58| { _ = &__ce_58; return; }
                 _ = writer.space();
                 const off = (idx * elem_size);
                 var el: Number = undefined;
@@ -3090,6 +3064,67 @@ pub fn formatValue(self: *Formatter, comptime Writer: type, writer: Writer, valu
             defer if (!___rem_g_moved) { ___rem_g_moved = true; const __T = @TypeOf(_rem_g); if (@typeInfo(__T) == .optional) { if (_rem_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _rem_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _rem_g; _drop_val.__cp_deinit(); } };
             const tag = try Tag.get(value, globalThis);
             _ = try self.format(tag, Writer, writer, value, globalThis, enable_ansi_colors);
+    }
+
+pub noinline fn printObjectOverDepth(self: *Formatter, comptime Writer: type, writer_: Writer, value: JSValue, comptime enable_ansi_colors: bool) bun.JSError!void {
+            const Wrapped = Formatter.WrappedWriter(Writer);
+            var writer = Wrapped{ .ctx = writer_, .estimated_line_length = (&self.estimated_line_length) };
+            _ = &writer;
+            defer {
+            {
+                if (writer.failed) {
+                    self.failed = true;
+                }
+            }
+            }
+            if (self.single_line) {
+            } else {
+                if ((self.always_newline_scope or self.goodTimeForANewLine())) {
+                    _ = writer.writeAll("\n");
+                    if (self.writeIndent(Writer, writer_)) |_| {} else |__ce_59| { _ = &__ce_59;  }
+                    _ = self.resetLine();
+                }
+            }
+            var display_name = try value.getName(self.globalThis);
+            _ = &display_name;
+            if (display_name.isEmpty()) {
+                display_name = String.static("Object");
+            }
+            _ = writer.print((comptime Output.prettyFmt("<r><cyan>[{f} ...]<r>", enable_ansi_colors)), .{ .display_name = display_name });
+    }
+
+pub noinline fn printObjectEmpty(self: *Formatter, comptime Writer: type, writer_: Writer, value: JSValue, jsType: JSValue.JSType, comptime enable_ansi_colors: bool, remove_before_recurse: *bool) bun.JSError!void {
+            const Wrapped = Formatter.WrappedWriter(Writer);
+            var writer = Wrapped{ .ctx = writer_, .estimated_line_length = (&self.estimated_line_length) };
+            _ = &writer;
+            defer {
+            {
+                if (writer.failed) {
+                    self.failed = true;
+                }
+            }
+            }
+            if (value.isClass(self.globalThis)) {
+                if (remove_before_recurse.*) {
+                    _ = self.map.remove(value);
+                    remove_before_recurse.* = false;
+                }
+                _ = try self.printAs(.Class, Writer, writer_, value, jsType, enable_ansi_colors);
+            } else {
+                if (value.isCallable()) {
+                    if (remove_before_recurse.*) {
+                        _ = self.map.remove(value);
+                        remove_before_recurse.* = false;
+                    }
+                    _ = try self.printAs(.Function, Writer, writer_, value, jsType, enable_ansi_colors);
+                } else {
+                    if (try Formatter.getObjectName(self.globalThis, value)) |name_str| {
+                        _ = &name_str;
+                        _ = writer.print("{f} ", .{ name_str });
+                    }
+                    _ = writer.writeAll("{}");
+                }
+            }
     }
 
 pub fn format(self: *Formatter, result: Tag.Result, comptime Writer: type, writer: Writer, value: JSValue, globalThis: *JSGlobalObject, comptime enable_ansi_colors: bool) bun.JSError!void {
@@ -3239,8 +3274,8 @@ pub fn messageWithTypeAndLevel_(_: *ConsoleObject, message_type: MessageType, le
         }
         if (((message_type == .Assert) and (len == 0))) {
             const text = (if (Output.enable_ansi_colors_stderr) Output.prettyFmt("<r><red>Assertion failed<r>\n", true) else "Assertion failed\n");
-            if (console.error_writer.writeAll(text)) |_| {} else |__ce_59| { _ = &__ce_59;  }
-            if (console.error_writer.flush()) |_| {} else |__ce_60| { _ = &__ce_60;  }
+            if (console.error_writer.writeAll(text)) |_| {} else |__ce_61| { _ = &__ce_61;  }
+            if (console.error_writer.flush()) |_| {} else |__ce_62| { _ = &__ce_62;  }
             return;
         }
         const enable_colors = (if (((level == .Warning) or (level == .Error))) Output.enable_ansi_colors_stderr else Output.enable_ansi_colors_stdout);
@@ -3278,11 +3313,11 @@ else => .normal,
                 _ = &table_printer;
                 table_printer.value_formatter.indent = (table_printer.value_formatter.indent + console.default_indent);
                 if (enable_colors) {
-                    if (table_printer.printTable(Writer, writer, true)) |_| {} else |__ce_61| { _ = &__ce_61; return; }
+                    if (table_printer.printTable(Writer, writer, true)) |_| {} else |__ce_63| { _ = &__ce_63; return; }
                 } else {
-                    if (table_printer.printTable(Writer, writer, false)) |_| {} else |__ce_62| { _ = &__ce_62; return; }
+                    if (table_printer.printTable(Writer, writer, false)) |_| {} else |__ce_64| { _ = &__ce_64; return; }
                 }
-                if (writer.flush()) |_| {} else |__ce_63| { _ = &__ce_63;  }
+                if (writer.flush()) |_| {} else |__ce_65| { _ = &__ce_65;  }
                 return;
             }
         }
@@ -3321,13 +3356,13 @@ else => .normal,
             _ = try format2(level, global, vals, print_length, writer, print_options);
         } else {
             if ((message_type == .Log)) {
-                if (console.writer.write("\n")) |_| {} else |__ce_64| { _ = &__ce_64; _ = 0; }
-                if (console.writer.flush()) |_| {} else |__ce_65| { _ = &__ce_65;  }
+                if (console.writer.write("\n")) |_| {} else |__ce_66| { _ = &__ce_66; _ = 0; }
+                if (console.writer.flush()) |_| {} else |__ce_67| { _ = &__ce_67;  }
             }
         }
         if ((message_type == .Trace)) {
             _ = writeTrace(Writer, writer, global);
-            if (writer.flush()) |_| {} else |__ce_66| { _ = &__ce_66;  }
+            if (writer.flush()) |_| {} else |__ce_68| { _ = &__ce_68;  }
         }
 }
 
@@ -3365,23 +3400,23 @@ pub fn printOneText_(level: MessageLevel, global: *JSGlobalObject, text: JSValue
         while ((remain > 0)) {
             const chunk: usize = @min(remain, 32);
             const spaces: []const u8 = "                                                                ";
-            if (writer.writeAll(spaces[0..(chunk * 2)])) |_| {} else |__ce_68| { _ = &__ce_68; return; }
+            if (writer.writeAll(spaces[0..(chunk * 2)])) |_| {} else |__ce_70| { _ = &__ce_70; return; }
             remain = (remain - @as(u32, @intCast(chunk)));
         }
         if (is_red) {
-            if (writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) |_| {} else |__ce_69| { _ = &__ce_69;  }
+            if (writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) |_| {} else |__ce_71| { _ = &__ce_71;  }
         }
         const str_slice = try text.toSliceOrNull(global);
         var _str_g = ConditionalDeinitSliceGuard{ .val = str_slice };
         _ = &_str_g;
         var ___str_g_moved = false; _ = &___str_g_moved;
         defer if (!___str_g_moved) { ___str_g_moved = true; const __T = @TypeOf(_str_g); if (@typeInfo(__T) == .optional) { if (_str_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _str_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _str_g; _drop_val.__cp_deinit(); } };
-        if (writer.writeAll(str_slice.slice())) |_| {} else |__ce_70| { _ = &__ce_70;  }
+        if (writer.writeAll(str_slice.slice())) |_| {} else |__ce_72| { _ = &__ce_72;  }
         if (is_red) {
-            if (writer.writeAll((comptime Output.prettyFmt("<r>", true)))) |_| {} else |__ce_71| { _ = &__ce_71;  }
+            if (writer.writeAll((comptime Output.prettyFmt("<r>", true)))) |_| {} else |__ce_73| { _ = &__ce_73;  }
         }
-        if (writer.writeAll("\n")) |_| {} else |__ce_72| { _ = &__ce_72;  }
-        if (writer.flush()) |_| {} else |__ce_73| { _ = &__ce_73;  }
+        if (writer.writeAll("\n")) |_| {} else |__ce_74| { _ = &__ce_74;  }
+        if (writer.flush()) |_| {} else |__ce_75| { _ = &__ce_75;  }
 }
 
 pub fn writeTrace(comptime Writer: type, writer: Writer, global: *JSGlobalObject) void {
@@ -3401,9 +3436,9 @@ pub fn writeTrace(comptime Writer: type, writer: Writer, global: *JSGlobalObject
         _ = e.toZigException(global, exception);
         _ = vm.remapZigException(exception, e, null, (&holder_g.holder.need_to_clear_parser_arena_on_deinit), (&source_code_slice_g.val), false);
         if (Output.enable_ansi_colors_stderr) {
-            if (VirtualMachine.printStackTrace(Writer, writer, exception.stack, true)) |_| {} else |__ce_74| { _ = &__ce_74;  }
+            if (VirtualMachine.printStackTrace(Writer, writer, exception.stack, true)) |_| {} else |__ce_76| { _ = &__ce_76;  }
         } else {
-            if (VirtualMachine.printStackTrace(Writer, writer, exception.stack, false)) |_| {} else |__ce_75| { _ = &__ce_75;  }
+            if (VirtualMachine.printStackTrace(Writer, writer, exception.stack, false)) |_| {} else |__ce_77| { _ = &__ce_77;  }
         }
 }
 
@@ -3418,23 +3453,23 @@ pub fn format2(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVa
 
 });
             const tag = try ConsoleObject.Formatter.Tag.get(val0, global);
-            if (fmt_g.val.writeIndent(*std.Io.Writer, writer)) |_| {} else |__ce_76| { _ = &__ce_76; return; }
+            if (fmt_g.val.writeIndent(*std.Io.Writer, writer)) |_| {} else |__ce_78| { _ = &__ce_78; return; }
             if ((tag.tag == .String)) {
                 if (options.enable_colors) {
                     if ((level == .Error)) {
-                        if (writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) |_| {} else |__ce_77| { _ = &__ce_77;  }
+                        if (writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) |_| {} else |__ce_79| { _ = &__ce_79;  }
                     }
                     _ = try fmt_g.val.format(tag, *std.Io.Writer, writer, val0, global, true);
                     if ((level == .Error)) {
-                        if (writer.writeAll((comptime Output.prettyFmt("<r>", true)))) |_| {} else |__ce_78| { _ = &__ce_78;  }
+                        if (writer.writeAll((comptime Output.prettyFmt("<r>", true)))) |_| {} else |__ce_80| { _ = &__ce_80;  }
                     }
                 } else {
                     _ = try fmt_g.val.format(tag, *std.Io.Writer, writer, val0, global, false);
                 }
                 if (options.add_newline) {
-                    if (writer.write("\n")) |_| {} else |__ce_79| { _ = &__ce_79; _ = 0; }
+                    if (writer.write("\n")) |_| {} else |__ce_81| { _ = &__ce_81; _ = 0; }
                 }
-                if (writer.flush()) |_| {} else |__ce_80| { _ = &__ce_80;  }
+                if (writer.flush()) |_| {} else |__ce_82| { _ = &__ce_82;  }
             } else {
                 var _flush_g = FlushGuard{ .writer = writer, .enabled = options.flush };
                 _ = &_flush_g;
@@ -3446,7 +3481,7 @@ pub fn format2(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVa
                     _ = try fmt_g.val.format(tag, *std.Io.Writer, writer, val0, global, false);
                 }
                 if (options.add_newline) {
-                    if (writer.write("\n")) |_| {} else |__ce_81| { _ = &__ce_81; _ = 0; }
+                    if (writer.write("\n")) |_| {} else |__ce_83| { _ = &__ce_83; _ = 0; }
                 }
             }
             return;
@@ -3469,16 +3504,16 @@ pub fn format2(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVa
         defer if (!__fmt_g_moved) { __fmt_g_moved = true; const __T = @TypeOf(fmt_g); if (@typeInfo(__T) == .optional) { if (fmt_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { fmt_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = fmt_g; _drop_val.__cp_deinit(); } };
         var tag: ConsoleObject.Formatter.Tag.Result = undefined;
         _ = &tag;
-        if (fmt_g.val.writeIndent(*std.Io.Writer, writer)) |_| {} else |__ce_82| { _ = &__ce_82; return; }
+        if (fmt_g.val.writeIndent(*std.Io.Writer, writer)) |_| {} else |__ce_84| { _ = &__ce_84; return; }
         var has_printed_any = false;
         _ = &has_printed_any;
         if (options.enable_colors) {
             if ((level == .Error)) {
-                if (writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) |_| {} else |__ce_83| { _ = &__ce_83;  }
+                if (writer.writeAll((comptime Output.prettyFmt("<r><red>", true)))) |_| {} else |__ce_85| { _ = &__ce_85;  }
             }
             while (true) {
                 if (has_printed_any) {
-                    if (writer.write(" ")) |_| {} else |__ce_84| { _ = &__ce_84; _ = 0; }
+                    if (writer.write(" ")) |_| {} else |__ce_86| { _ = &__ce_86; _ = 0; }
                 }
                 has_printed_any = true;
                 tag = try ConsoleObject.Formatter.Tag.get(this_value, global);
@@ -3493,12 +3528,12 @@ pub fn format2(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVa
                 fmt_g.val.remaining_values = fmt_g.val.remaining_values[1..];
             }
             if ((level == .Error)) {
-                if (writer.writeAll((comptime Output.prettyFmt("<r>", true)))) |_| {} else |__ce_85| { _ = &__ce_85;  }
+                if (writer.writeAll((comptime Output.prettyFmt("<r>", true)))) |_| {} else |__ce_87| { _ = &__ce_87;  }
             }
         } else {
             while (true) {
                 if (has_printed_any) {
-                    if (writer.write(" ")) |_| {} else |__ce_86| { _ = &__ce_86; _ = 0; }
+                    if (writer.write(" ")) |_| {} else |__ce_88| { _ = &__ce_88; _ = 0; }
                 }
                 has_printed_any = true;
                 tag = try ConsoleObject.Formatter.Tag.get(this_value, global);
@@ -3514,7 +3549,7 @@ pub fn format2(level: MessageLevel, global: *JSGlobalObject, vals: [*]const JSVa
             }
         }
         if (options.add_newline) {
-            if (writer.write("\n")) |_| {} else |__ce_87| { _ = &__ce_87; _ = 0; }
+            if (writer.write("\n")) |_| {} else |__ce_89| { _ = &__ce_89; _ = 0; }
         }
 }
 
@@ -3977,16 +4012,16 @@ _ = Output.printError(" {s}", .{ (blk_u_32: {
 
 }))) |arg| {
             _ = &arg;
-            const tag = (blk_catch_95: { break :blk_catch_95 ((ConsoleObject.Formatter.Tag.get(arg, global)) catch |__ce_95| { _ = &__ce_95; return; }); });
-            if (writer.write(" ")) |_| {} else |__ce_96| { _ = &__ce_96; _ = 0; }
+            const tag = (blk_catch_97: { break :blk_catch_97 ((ConsoleObject.Formatter.Tag.get(arg, global)) catch |__ce_97| { _ = &__ce_97; return; }); });
+            if (writer.write(" ")) |_| {} else |__ce_98| { _ = &__ce_98; _ = 0; }
             if (Output.enable_ansi_colors_stderr) {
-                if (fmt.format(tag, Writer, writer, arg, global, true)) |_| {} else |__ce_97| { _ = &__ce_97;  }
+                if (fmt.format(tag, Writer, writer, arg, global, true)) |_| {} else |__ce_99| { _ = &__ce_99;  }
             } else {
-                if (fmt.format(tag, Writer, writer, arg, global, false)) |_| {} else |__ce_98| { _ = &__ce_98;  }
+                if (fmt.format(tag, Writer, writer, arg, global, false)) |_| {} else |__ce_100| { _ = &__ce_100;  }
             }
         }
-        if (writer.write("\n")) |_| {} else |__ce_99| { _ = &__ce_99; _ = 0; }
-        if (writer.flush()) |_| {} else |__ce_100| { _ = &__ce_100;  }
+        if (writer.write("\n")) |_| {} else |__ce_101| { _ = &__ce_101; _ = 0; }
+        if (writer.flush()) |_| {} else |__ce_102| { _ = &__ce_102;  }
 }
 
 pub fn profile(_: *ConsoleObject, _: *JSGlobalObject, _: [*]const u8, _: usize) callconv(jsc.conv) void {
@@ -3996,7 +4031,7 @@ pub fn profileEnd(_: *ConsoleObject, _: *JSGlobalObject, _: [*]const u8, _: usiz
 }
 
 pub fn takeHeapSnapshot(_: *ConsoleObject, globalThis: *JSGlobalObject, _: [*]const u8, _: usize) callconv(jsc.conv) void {
-        const snap = (blk_catch_101: { break :blk_catch_101 ((globalThis.generateHeapSnapshot()) catch |e| { _ = &e; _ = bun.jsc.host_fn.voidFromJSError(e, globalThis);
+        const snap = (blk_catch_103: { break :blk_catch_103 ((globalThis.generateHeapSnapshot()) catch |e| { _ = &e; _ = bun.jsc.host_fn.voidFromJSError(e, globalThis);
         return; }); });
         var snapshot: [1]JSValue = [1]JSValue{ snap };
         _ = &snapshot;
