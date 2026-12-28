@@ -101,11 +101,38 @@ pub fn offsetAddr(raw_addr: usize, offset: i32) usize {
             return @bitCast((@as(isize, @bitCast(raw_addr)) +% (if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(isize, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(offset)) else cp_cast_int(isize, offset))));
     }
 
-pub fn @"u8"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
+pub fn checkedAddr(globalObject: *JSGlobalObject, arguments: []const JSValue) bun.JSError!usize {
             if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
                 return globalObject.throwInvalidArguments("Expected a pointer", .{});
             }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const raw_addr = arguments[0].asPtrAddress();
+            if ((raw_addr == 0)) {
+                return globalObject.throwInvalidArguments("ptr cannot be zero", .{});
+            }
+            const offset: i64 = (if ((arguments.len > 1)) arguments[1].toInt64() else 0);
+            var addr: usize = 0;
+            _ = &addr;
+            if ((offset < 0)) {
+                const abs_off: u64 = @intCast((-offset));
+                if ((abs_off > raw_addr)) {
+                    return globalObject.throwInvalidArguments("ptr cannot be zero", .{});
+                }
+                addr = (raw_addr - @as(usize, @intCast(abs_off)));
+            } else {
+                const pos_off: u64 = @intCast(offset);
+                if ((pos_off > (std.math.maxInt(usize) - raw_addr))) {
+                    return globalObject.throwInvalidArguments("ptr cannot be zero", .{});
+                }
+                addr = (raw_addr + @as(usize, @intCast(pos_off)));
+            }
+            if ((addr == 0)) {
+                return globalObject.throwInvalidArguments("ptr cannot be zero", .{});
+            }
+            return addr;
+    }
+
+pub fn @"u8"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) u8 = (blk_u_0: {
             break :blk_u_0 @ptrFromInt(addr);
 
@@ -114,10 +141,7 @@ pub fn @"u8"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVal
     }
 
 pub fn @"u16"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) u16 = (blk_u_1: {
             break :blk_u_1 @ptrFromInt(addr);
 
@@ -126,10 +150,7 @@ pub fn @"u16"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVa
     }
 
 pub fn @"u32"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) u32 = (blk_u_2: {
             break :blk_u_2 @ptrFromInt(addr);
 
@@ -138,10 +159,7 @@ pub fn @"u32"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVa
     }
 
 pub fn ptr(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) u64 = (blk_u_3: {
             break :blk_u_3 @ptrFromInt(addr);
 
@@ -150,10 +168,7 @@ pub fn ptr(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue
     }
 
 pub fn @"i8"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) i8 = (blk_u_4: {
             break :blk_u_4 @ptrFromInt(addr);
 
@@ -162,10 +177,7 @@ pub fn @"i8"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVal
     }
 
 pub fn @"i16"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) i16 = (blk_u_5: {
             break :blk_u_5 @ptrFromInt(addr);
 
@@ -174,10 +186,7 @@ pub fn @"i16"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVa
     }
 
 pub fn @"i32"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) i32 = (blk_u_6: {
             break :blk_u_6 @ptrFromInt(addr);
 
@@ -186,10 +195,7 @@ pub fn @"i32"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVa
     }
 
 pub fn intptr(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) i64 = (blk_u_7: {
             break :blk_u_7 @ptrFromInt(addr);
 
@@ -198,10 +204,7 @@ pub fn intptr(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVa
     }
 
 pub fn @"f32"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) f32 = (blk_u_8: {
             break :blk_u_8 @ptrFromInt(addr);
 
@@ -210,10 +213,7 @@ pub fn @"f32"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVa
     }
 
 pub fn @"f64"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) f64 = (blk_u_9: {
             break :blk_u_9 @ptrFromInt(addr);
 
@@ -222,10 +222,7 @@ pub fn @"f64"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVa
     }
 
 pub fn @"i64"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) i64 = (blk_u_10: {
             break :blk_u_10 @ptrFromInt(addr);
 
@@ -234,10 +231,7 @@ pub fn @"i64"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSVa
     }
 
 pub fn @"u64"(globalObject: *JSGlobalObject, _: JSValue, arguments: []const JSValue) bun.JSError!JSValue {
-            if (((arguments.len == 0) or (!arguments[0].isNumber()))) {
-                return globalObject.throwInvalidArguments("Expected a pointer", .{});
-            }
-            const addr = offsetAddr(arguments[0].asPtrAddress(), (if ((arguments.len > 1)) arguments[1].to(i32) else 0));
+            const addr = try checkedAddr(globalObject, arguments);
             const mem_ptr: *align(1) u64 = (blk_u_11: {
             break :blk_u_11 @ptrFromInt(addr);
 

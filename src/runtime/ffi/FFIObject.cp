@@ -71,15 +71,41 @@ pub struct Reader {
         return @bitCast(@as(isize, @bitCast(raw_addr)) +% @as(isize, offset));
     }
 
+    static fn checkedAddr(globalObject: *JSGlobalObject, arguments: []const JSValue): bun.JSError!usize {
+        if (arguments.len == 0 || !arguments[0].isNumber()) {
+            return globalObject.throwInvalidArguments("Expected a pointer", {});
+        }
+        const raw_addr = arguments[0].asPtrAddress();
+        if (raw_addr == 0) {
+            return globalObject.throwInvalidArguments("ptr cannot be zero", {});
+        }
+        const offset: i64 = if (arguments.len > 1) arguments[1].toInt64() else 0;
+        let addr: usize = 0;
+        if (offset < 0) {
+            const abs_off: u64 = @intCast(-offset);
+            if (abs_off > raw_addr) {
+                return globalObject.throwInvalidArguments("ptr cannot be zero", {});
+            }
+            addr = raw_addr - @as(usize, @intCast(abs_off));
+        } else {
+            const pos_off: u64 = @intCast(offset);
+            if (pos_off > std.math.maxInt(usize) - raw_addr) {
+                return globalObject.throwInvalidArguments("ptr cannot be zero", {});
+            }
+            addr = raw_addr + @as(usize, @intCast(pos_off));
+        }
+        if (addr == 0) {
+            return globalObject.throwInvalidArguments("ptr cannot be zero", {});
+        }
+        return addr;
+    }
+
     static fn @"u8"(
         globalObject: *JSGlobalObject,
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) u8 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -88,10 +114,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) u16 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -100,10 +123,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) u32 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -112,10 +132,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) u64 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -124,10 +141,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) i8 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -136,10 +150,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) i16 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -148,10 +159,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) i32 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -160,10 +168,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) i64 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -173,10 +178,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) f32 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -186,10 +188,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) f64 = unsafe { @ptrFromInt(addr) };
         return JSValue.jsNumber(mem_ptr.*);
     }
@@ -199,10 +198,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) i64 = unsafe { @ptrFromInt(addr) };
         return JSValue.fromInt64NoTruncate(globalObject, mem_ptr.*);
     }
@@ -212,10 +208,7 @@ pub struct Reader {
         _: JSValue,
         arguments: []const JSValue,
     ): bun.JSError!JSValue {
-        if (arguments.len == 0 || !arguments[0].isNumber()) {
-            return globalObject.throwInvalidArguments("Expected a pointer", {});
-        }
-        const addr = offsetAddr(arguments[0].asPtrAddress(), if (arguments.len > 1) arguments[1].to(i32) else 0);
+        const addr = checkedAddr(globalObject, arguments)?;
         const mem_ptr: *align(1) u64 = unsafe { @ptrFromInt(addr) };
         return JSValue.fromUInt64NoTruncate(globalObject, mem_ptr.*);
     }

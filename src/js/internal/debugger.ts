@@ -335,8 +335,37 @@ class Debugger {
     }
 
     switch (pathname) {
-      case "/json/version":
+      case "/json/version": {
+        if (!this.#url!.protocol.includes("unix")) {
+          const hostHeader = headers.get("host");
+          if (hostHeader !== null) {
+            const raw = hostHeader.trim().toLowerCase();
+            const hostOnly = raw.startsWith("[")
+              ? raw.slice(0, raw.indexOf("]") + 1)
+              : raw.split(":", 1)[0];
+            const bound = this.#url!.hostname.toLowerCase();
+            const isIPv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(hostOnly);
+            const isIPv6 = hostOnly.startsWith("[") && hostOnly.endsWith("]");
+            if (hostOnly !== bound && hostOnly !== "localhost" && !isIPv4 && !isIPv6) {
+              return new Response(null, { status: 400 });
+            }
+          }
+          const originHeader = headers.get("origin");
+          if (originHeader !== null) {
+            let allowed = false;
+            try {
+              const originUrl = new URL(originHeader);
+              const oh = originUrl.hostname.toLowerCase();
+              const isLoopback = oh === "localhost" || oh === "127.0.0.1" || oh === "[::1]";
+              allowed = isLoopback || originUrl.origin === "https://debug.bun.sh";
+            } catch {}
+            if (!allowed) {
+              return new Response(null, { status: 403 });
+            }
+          }
+        }
         return Response.json(versionInfo());
+      }
       case "/json":
       case "/json/list":
       // TODO?

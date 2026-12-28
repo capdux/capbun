@@ -880,7 +880,7 @@ pub fn httpThreadOnInitError(e: HTTP.InitError, opts: HTTP.HTTPThread.InitOpts) 
             _ = &normalizer;
             const normalized = normalizer.resolveZ(FileSystem.instance.top_level_dir, opts.abs_ca_file_name);
             if ((!bun.sys.existsZ(normalized))) {
-                _ = Output.err("HTTPThread", "could not find CA file: '{s}'", .{ opts.abs_ca_file_name });
+                _ = Output.err("HTTPThread", "could not find the CA file '{s}'", .{ opts.abs_ca_file_name });
             } else {
                 _ = Output.err("HTTPThread", "invalid CA file: '{s}'", .{ opts.abs_ca_file_name });
             }

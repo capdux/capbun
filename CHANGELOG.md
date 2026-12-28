@@ -4765,3 +4765,4 @@
 - **W415–417**: `src/aot/compile.{cp,zig}`, `src/bundler/LinkerContext.{cp,zig}`, `src/bundler/linker_context/inlineNamespacePropertyAccesses.{cp,zig}`, `src/js_printer/js_printer.{cp,zig}`, `src/jsc/bindings/BunAOTRuntime.cpp`, `GEMINI.md`, `test/stats.db`.
 - **W418**: `src/jsc/bindings/{BunAOTCompatStubs,ZigGlobalObject}.cpp`, `src/runtime/cli/startup_options.{cp,zig}`, `test/stats.db`.
 - **W419**: `src/cli/Arguments.{cp,zig}`, `src/runtime/api/bun/spawn/stdio.{cp,zig}`, `test/stats.db`.
+- **W420**: `src/runtime/ffi/FFIObject.{cp,zig}`, `src/install/PackageManager.{cp,zig}`, `src/js/internal/debugger.ts`, `test/stats.db`.

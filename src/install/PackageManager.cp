@@ -597,7 +597,7 @@ fn httpThreadOnInitError(e: HTTP.InitError, opts: HTTP.HTTPThread.InitOpts): nor
         let normalizer: bun.path.PosixToWinNormalizer = {};
         const normalized = normalizer.resolveZ(FileSystem.instance.top_level_dir, opts.abs_ca_file_name);
         if (!bun.sys.existsZ(normalized)) {
-            Output.err("HTTPThread", "could not find CA file: '{s}'", .{opts.abs_ca_file_name});
+            Output.err("HTTPThread", "could not find the CA file '{s}'", .{opts.abs_ca_file_name});
         } else {
             Output.err("HTTPThread", "invalid CA file: '{s}'", .{opts.abs_ca_file_name});
         }
