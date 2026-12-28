@@ -530,8 +530,39 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
                 }
 
                 const var_path = label[var_start..var_end];
-                const value = function_args[0].getIfPropertyExistsFromPath(globalThis, bun.String.init(var_path).toJS(globalThis)?)?;
-                if (value != .zero) {
+                let cur = function_args[0];
+                let found = true;
+                let segs = std.mem.splitScalar(u8, var_path, '.');
+                while (seg := segs.next()) {
+                    if (cur.isUndefinedOrNull()) {
+                        found = false;
+                        break;
+                    }
+                    if (seg_index := (std.fmt.parseInt(u32, seg, 10) catch null)) {
+                        const next = cur.getIndex(globalThis, seg_index)?;
+                        if (next == .js_undefined) {
+                            found = false;
+                            break;
+                        }
+                        cur = next;
+                    } else if (!cur.isObject()) {
+                        if (cur.isString() && bun.strings.eqlComptime(seg, "length")) {
+                            cur = JSValue.jsNumber(cur.getLength(globalThis)?);
+                        } else {
+                            found = false;
+                            break;
+                        }
+                    } else {
+                        const next = cur.getIfPropertyExistsFromPath(globalThis, bun.String.init(seg).toJS(globalThis)?)?;
+                        if (next == .zero) {
+                            found = false;
+                            break;
+                        }
+                        cur = next;
+                    }
+                }
+                if (found) {
+                    const value = cur;
                     if (value.isString()) {
                         let owned_slice = value.toSliceOrNull(globalThis)?;
                         let _g_owned = DeinitGuard<@TypeOf(owned_slice)>{ ptr: unsafe { &owned_slice } };
@@ -554,6 +585,7 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
             bun.handleOom(list.append('$'));
             bun.handleOom(list.appendSlice(label[var_start..var_end]));
             idx = var_end;
+            continue;
         } else if (char == '%' && idx + 1 < label.len) {
             const spec = label[idx + 1];
             if (spec == '%') {

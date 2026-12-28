@@ -3405,3 +3405,7 @@
 ### Wave 262–263 技术要点
 - **WebSocket 握手长超时**：`WebSocketUpgradeClient.cp` 原调 `tcp.timeout()` 绕过了 `setTimeout()` 的 `>240s` `long_timeout` 晋升逻辑，导致 `BUN_CONFIG_WS_HANDSHAKE_TIMEOUT=1000` 按 240 tick 取模回绕；统一切换为 `setTimeout()` 后 `dns-interleave.test.ts` 50/0 全绿。
 - **`vendor/lsquic` 改动（gitignored）**：`lsquic_stream.c:4539`（`lsquic_stream_send_stop_sending` 及同构函数）补 `maybe_conn_to_tickable_if_writeable(stream, 1)` 以便空闲连接及时发出 `STOP_SENDING`。
+
+### Wave 264–265 技术要点
+- **`JSGlobalObject__tryTakeException` 全仓级缺陷**：`bindings.cpp:6703` 直接返回 `JSValue::encode(exception)`（`JSC::Exception*`），导致 `jest-each` `%j` 对异常调用 `toSliceOrNull` 时触发 `JSCell::toStringSlowCase` 断言（`isSymbol() || isHeapBigInt()`）。改为 `exception->value()` 后全仓受益。
+- **`jest.cp` `$variable` 路径解析**：`getIfPropertyExists` 按 ASCII 解码且断言 `!isObject`/`!parseIndex`，逐段判空并分别处理数字下标、string `.length` 与 UTF-8 单段路径后，`jest-each.test.ts` 35/0 全绿。

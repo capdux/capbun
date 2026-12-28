@@ -696,8 +696,45 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                         }
                     }
                     const var_path = label[var_start..var_end];
-                    const value = try function_args[0].getIfPropertyExistsFromPath(globalThis, try bun.String.init(var_path).toJS(globalThis));
-                    if ((value != .zero)) {
+                    var cur = function_args[0];
+                    _ = &cur;
+                    var found = true;
+                    _ = &found;
+                    var segs = std.mem.splitScalar(u8, var_path, 46);
+                    _ = &segs;
+                    while (segs.next()) |seg| {
+                        if (cur.isUndefinedOrNull()) {
+                            found = false;
+                            break;
+                        }
+                        if (((std.fmt.parseInt(u32, seg, 10)) catch null)) |seg_index| {
+                            _ = &seg_index;
+                            const next = try cur.getIndex(globalThis, seg_index);
+                            if ((next == .js_undefined)) {
+                                found = false;
+                                break;
+                            }
+                            cur = next;
+                        } else {
+                            if ((!cur.isObject())) {
+                                if ((cur.isString() and bun.strings.eqlComptime(seg, "length"))) {
+                                    cur = JSValue.jsNumber(try cur.getLength(globalThis));
+                                } else {
+                                    found = false;
+                                    break;
+                                }
+                            } else {
+                                const next = try cur.getIfPropertyExistsFromPath(globalThis, try bun.String.init(seg).toJS(globalThis));
+                                if ((next == .zero)) {
+                                    found = false;
+                                    break;
+                                }
+                                cur = next;
+                            }
+                        }
+                    }
+                    if (found) {
+                        const value = cur;
                         if (value.isString()) {
                             var owned_slice = try value.toSliceOrNull(globalThis);
                             _ = &owned_slice;
@@ -728,6 +765,7 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                 _ = bun.handleOom(list.append(36));
                 _ = bun.handleOom(list.appendSlice(label[var_start..var_end]));
                 idx = var_end;
+                continue;
             } else {
                 if (((char == 37) and ((idx + 1) < label.len))) {
                     const spec = label[@as(usize, @intCast((idx + 1)))];
@@ -803,7 +841,7 @@ var str = bun.String.empty;
                         _ = &stringify_ok;
                         if (current_arg.jsonStringifyFast(globalThis, (&str))) |_| {} else |e| { _ = &e; stringify_ok = false;
                         const exc = globalThis.takeException(e);
-                        var msg_owned = (blk_catch_13: { break :blk_catch_13 ((exc.toSliceOrNull(globalThis)) catch |__ce_13| { _ = &__ce_13; return globalThis.throwValue(exc); }); });
+                        var msg_owned = (blk_catch_14: { break :blk_catch_14 ((exc.toSliceOrNull(globalThis)) catch |__ce_14| { _ = &__ce_14; return globalThis.throwValue(exc); }); });
                         _ = &msg_owned;
                         var _g_msg = DeinitGuard(@TypeOf(msg_owned)){ .ptr = (blk_u_11: {
                         break :blk_u_11 (&msg_owned);

@@ -4614,3 +4614,8 @@
 - `src/http_jsc/websocket_client/WebSocketUpgradeClient.{cp,zig}`: 5 处 `.timeout(...)` → `.setTimeout(...)`（**`dns-interleave.test.ts` `50/0 FULL PASS`**）。
 - `vendor/lsquic/src/liblsquic/lsquic_stream.c` + `src/http/h3_client/ClientSession.{cp,zig}`: `lsquic_stream_send_stop_sending` 补 `maybe_conn_to_tickable_if_writeable(stream, 1)`，清理重复重定向分支。
 - `test/stats.db`: `PASS 2,275`、`FAIL 109`、`TIMEOUT 295`、`CRASH 4`。
+
+### Wave 264–265
+- `src/jsc/bindings/bindings.cpp`: `JSGlobalObject__tryTakeException` 修复为返回 `exception->value()`。
+- `src/test_runner/jest.{cp,zig}`: 未解析 `$var` 补 `continue;`，`$a.b.c` 改为逐段判空、数字下标走 `getIndex`、非对象支持 string `.length`、非 ASCII 段走 `getIfPropertyExistsFromPath`（**`jest-each.test.ts` `35/0 FULL PASS`**）。
+- `test/stats.db`: `PASS 2,276`、`FAIL 108`、`TIMEOUT 295`、`CRASH 4`。

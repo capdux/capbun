@@ -6700,7 +6700,7 @@ extern "C" JSC::EncodedJSValue JSGlobalObject__tryTakeException(JSC::JSGlobalObj
 
     if (auto exception = scope.exception()) {
         (void)scope.tryClearException();
-        return JSC::JSValue::encode(exception);
+        return JSC::JSValue::encode(exception->value());
     }
 
     return {};

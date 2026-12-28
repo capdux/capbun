@@ -3522,3 +3522,10 @@
 - **Wave 263**（待构建验证）：
   - `vendor/lsquic/src/liblsquic/lsquic_stream.c`：`lsquic_stream_send_stop_sending`（及同构分支）补 `if (!(stream->stream_flags & STREAM_DELAYED_SW)) maybe_conn_to_tickable_if_writeable(stream, 1);`。
   - `src/http/h3_client/ClientSession.{cp,zig}`：清理不可达的重复 `is_redirect_pending` 分支。
+
+### Wave 264–265（2026-12-28）：全仓级 **`JSGlobalObject__tryTakeException`** 修复 + **`jest-each.test.ts` `35/0 FULL PASS`**
+- `src/jsc/bindings/bindings.cpp:6703`：`JSGlobalObject__tryTakeException` 原误返原始 `JSC::Exception*` cell，修复为返回 `exception->value()`（根治全仓 `takeException`/`tryTakeException` 拿到非 JS 值的严重缺陷，直接解决 `jest-each` `%j` 与异常传播两个 5s 超时/断言）。
+- `src/test_runner/jest.{cp,zig}`：
+  - 未解析 `$var` 回退路径补 `continue;`（避免吞掉紧邻分隔符）；
+  - `$a.b.c` 改为逐段判空查属性，数字下标走 `cur.getIndex`（避免 `ObjectBindings.cpp:22` `!parseIndex` 断言），非对象支持 string `.length`，单段非 ASCII 键走 `getIfPropertyExistsFromPath(globalThis, bun.String.init(seg).toJS(globalThis)?)?`。
+- **`test/js/bun/test/jest-each.test.ts` → `35 pass, 0 fail (45 expect() calls, 5.03s)` FULL PASS（`PASS 2,275 → 2,276`，`FAIL 109 → 108`）**。
