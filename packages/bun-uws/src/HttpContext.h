@@ -407,6 +407,9 @@ private:
 
             if (httpResponseData->isConnectRequest && httpResponseData->socketData && httpContextData->onSocketData) {
                 httpContextData->onSocketData(httpResponseData->socketData, SSL, (struct us_socket_t *) user, data.data(), data.length(), fin);
+                if (httpContextData->upgradedWebSocket || isClosedOrUpgraded((struct us_socket_t *) user)) {
+                    return nullptr;
+                }
             }
             /* We always get an empty chunk even if there is no data */
             if (httpResponseData->inStream) {
@@ -467,7 +470,7 @@ private:
         /* Mark that we are no longer parsing Http */
         httpContextData->flags.isParsingHttp = false;
         httpContextData->parsingSocket = nullptr;
-        if (httpResponseData->pendingForceClose && !us_socket_is_closed((us_socket_t *) s)) {
+        if (!isClosedOrUpgraded((us_socket_t *) s) && httpResponseData->pendingForceClose) {
             httpResponseData->inStream = nullptr;
             httpResponseData->onWritable = nullptr;
             httpResponseData->onAborted = nullptr;
@@ -482,7 +485,7 @@ private:
             if(httpContextData->onClientError) {
                 httpContextData->onClientError(SSL, s, result.parserError, data, length);
             }
-            if (!us_socket_is_closed((us_socket_t *) s) && !us_socket_is_shut_down((us_socket_t *) s)) {
+            if (!isClosedOrUpgraded((us_socket_t *) s) && !us_socket_is_shut_down((us_socket_t *) s)) {
                 if (httpResponseData->socketData != nullptr
                     && ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
                         || httpResponseData->isDrainingBeforeClose()
@@ -514,6 +517,10 @@ private:
                 (!hadIncompleteHeaders || dispatchedRequest) &&
                 httpResponseData->hasIncompleteHeaders()) {
                 httpContextData->onHeadersStart(httpResponseData->socketData, SSL, s);
+                if (isClosedOrUpgraded(s)) {
+                    us_socket_unref((us_socket_t *) returnedData);
+                    return s;
+                }
             }
 
             /* We don't want open sockets to keep the event loop alive between HTTP requests */
@@ -625,6 +632,9 @@ private:
 
         if (httpResponseData->isConnectRequest && httpResponseData->socketData && httpContextData->onSocketDrain) {
             httpContextData->onSocketDrain(httpResponseData->socketData, SSL, (struct us_socket_t *) s);
+            if (isClosedOrUpgraded(s)) {
+                return s;
+            }
         }
         /* Ask the developer to write data and return success (true) or failure (false), OR skip sending anything and return success (true). */
         if (httpResponseData->onWritable) {
@@ -634,6 +644,9 @@ private:
             /* We expect the developer to return whether or not write was successful (true).
              * If write was never called, the developer should still return true so that we may drain. */
             bool success = httpResponseData->callOnWritable(reinterpret_cast<HttpResponse<SSL> *>(asyncSocket), httpResponseData->offset);
+            if (isClosedOrUpgraded(s)) {
+                return s;
+            }
 
             /* The developer indicated that their onWritable failed. */
             if (!success) {
@@ -674,7 +687,7 @@ private:
         auto *httpContextData = getSocketContextDataS(s);
         if (httpResponseData->isConnectRequest && httpResponseData->socketData && httpContextData->onSocketData) {
             httpContextData->onSocketData(httpResponseData->socketData, SSL, s, "", 0, true);
-            if (!us_socket_is_shut_down(s)) {
+            if (isClosedOrUpgraded(s) || !us_socket_is_shut_down(s)) {
                 return s;
             }
         }
@@ -685,7 +698,7 @@ private:
                 auto inStream = std::move(httpResponseData->inStream);
                 httpResponseData->inStream = nullptr;
                 inStream(reinterpret_cast<HttpResponse<SSL>*>(s), "", 0, true, httpResponseData->userData);
-                if (us_socket_is_closed(s)) {
+                if (isClosedOrUpgraded(s)) {
                     return nullptr;
                 }
             }
@@ -736,6 +749,9 @@ private:
             && !httpResponseData->noBodyStatus;
         if (httpResponseData->onTimeout) {
             httpResponseData->onTimeout((HttpResponse<SSL> *)s, httpResponseData->userData);
+            if (isClosedOrUpgraded(s)) {
+                return s;
+            }
         }
         asyncSocket->uncork();
         if (isOpenCloseDelimited && !us_socket_is_closed(s)) {
