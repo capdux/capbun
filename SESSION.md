@@ -3320,3 +3320,8 @@
   - `src/test_runner/diff_format.{cp,zig}`: 修复 `_.expected: JSValue?` 未解包即强转 `&_.expected` 为 `[*]const JSValue` 的类型双关 Bug（ratio `1.119`, 4 门禁全过）。
   - `test/js/bun/util/bun-file-fd-read.test.ts`: 依赖未实现的 `Bun.ModuleGraph`，归类为 `FROZEN_UNIMPLEMENTED`（`CRASH` 降至 **`9`**）。
   - `test/js/node/vm/vm.test.ts`: 捕获精确 `rc=-6` 栈：`ASSERTION FAILED: !source || is<Target>(*source)` ← `JSModuleRecord::getOrMakeExecutable` ← `NodeVMSourceTextModule::instantiate`。
+
+### Wave 222–223（2026-12-28）：消除 `vm.test.ts` `rc=-6` 崩溃（`CRASH` `9` → **`8`**）
+- 编译 `task-2950` + `task-2967`（`1.5.0-debug`, `rc=0`, 29s 增量！）：
+  - **`test/js/node/vm/vm.test.ts`**: `CRASH (rc=-6 ASSERTION FAILED)` → **`TIMEOUT (0 ASSERTION CRASH)`**（一路跑过第 3,378 行！）
+- `test/stats.db` 汇总：`PASS 2,267`、`FAIL 114`、`TIMEOUT 296`、`CRASH 8`、`FROZEN_DEP 37`、`FROZEN_ENV 6`、`FROZEN_UNIMPLEMENTED 466`、`FROZEN_WEBKIT 1,639`。

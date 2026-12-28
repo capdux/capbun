@@ -4479,3 +4479,8 @@
 ### Wave 221
 - `src/test_runner/diff_format.{cp,zig}`: 修复 `_.expected` 可选解包后取址。
 - `test/stats.db`: `bun-file-fd-read.test.ts` → `FROZEN_UNIMPLEMENTED`；`CRASH` `10` → **9**。
+
+### Wave 222–223
+- `src/jsc/bindings/NodeVM.cpp`: 移除 `jsNodeVmCompileFunction` 中污染全局对象的 `options.parsingContext->setGlobalScopeExtension(functionScope)`。
+- `src/jsc/bindings/NodeVMSourceTextModule.cpp`: `createModuleRecord` 对齐切换 `nodeVmGlobalObject`，消除跨 realm 构造/链接断言崩溃（`vm.test.ts` → **0 ASSERTION CRASH**）。
+- `test/stats.db`: `CRASH` `9` → **8**。

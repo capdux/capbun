@@ -3383,3 +3383,6 @@
 
 ### Wave 215 技术要点
 - `vendor/libwebp/src/dec/vp8l_dec.c:1071,1090`（`DecodeAlphaData`）：原实现在读完 `ReadSymbol` / `GetCopyDistance` 后未检查 `VP8LIsEndOfStream(br)` 就推进 `pos`，导致恰好最后一像素截断时 `pos == end` 绕过 `br->eos && pos < end` 校验；补上两处 `goto End;` 后 `webp-rules.test.ts` 68/0 全过。
+
+### Wave 222–223 技术要点
+- `NodeVMSourceTextModule.cpp`：`createModuleRecord` 必须在创建 `ModuleAnalyzer` 前切换到 `nodeVmGlobalObject`，否则后续 `instantiate()` 在 `nodeVmGlobalObject` 链接时触发 `JSLexicalEnvironment` downcast 断言。
