@@ -9,7 +9,10 @@ pub enum Version: u32 {
     // enforce integrity hash for off-registry npm tarballs and safe git dependency tags
     v2,
 
-    const current: Version = .v2;
+    // nested/ranged overrides
+    v3,
+
+    const current: Version = .v3;
 }
 
 pub struct DeinitGuard<T> {
@@ -141,7 +144,12 @@ pub struct Stringifier {
         writer.writeAll("{\n")?;
         incIndent(writer, indent)?;
         {
-            const output_version: Version = if (lockfile.text_lockfile_version == .v0) .v1 else lockfile.text_lockfile_version;
+            const output_version: Version = if (lockfile.overrides.scoped.items.len > 0)
+                .v3
+            else if (lockfile.text_lockfile_version == .v0)
+                .v1
+            else
+                lockfile.text_lockfile_version;
             writer.print("\"lockfileVersion\": {d},\n", .{@intFromEnum(output_version)})?;
             writeIndent(writer, indent)?;
 
@@ -313,15 +321,88 @@ pub struct Stringifier {
                 writer.writeAll("},\n")?;
             }
 
-            if (lockfile.overrides.map.count() > 0) {
+            if (lockfile.overrides.hasAny()) {
                 lockfile.overrides.sort(lockfile);
 
                 writeIndent(writer, indent)?;
                 writer.writeAll("\"overrides\": {\n")?;
                 indent.* += 1;
-                for (override_dep of lockfile.overrides.map.values()) {
-                    writeIndent(writer, indent)?;
-                    writer.print("{f}: {f},\n", .{ override_dep.name.fmtJson(buf, {}), override_dep.version.literal.fmtJson(buf, {}) })?;
+
+                if (lockfile.overrides.scoped.items.len == 0) {
+                    for (override_dep of lockfile.overrides.map.values()) {
+                        writeIndent(writer, indent)?;
+                        writer.print("{f}: {f},\n", .{ override_dep.name.fmtJson(buf, {}), override_dep.version.literal.fmtJson(buf, {}) })?;
+                    }
+                } else {
+                    let groups = bun.StringHashMap(std.ArrayListUnmanaged(PatchedDepPair)).init(allocator);
+                    defer {
+                        let it = groups.valueIterator();
+                        while (list := it.next()) list.deinit(allocator);
+                        groups.deinit();
+                    }
+                    let owned_keys = std.ArrayListUnmanaged(string){};
+                    defer {
+                        for (k of owned_keys.items) unsafe { allocator.free(k); }
+                        owned_keys.deinit(allocator);
+                    }
+
+                    for (rule of lockfile.overrides.scoped.items) {
+                        const t_name = rule.dep.name.slice(buf);
+                        let c_key: string = t_name;
+                        if (!rule.target_range.isEmpty()) {
+                            const s = std.fmt.allocPrint(allocator, "{s}@{s}", .{ t_name, rule.target_range.slice(buf) })?;
+                            owned_keys.append(allocator, s)?;
+                            c_key = s;
+                        }
+                        if (rule.parent_name_hash != null) {
+                            const p_name = rule.parent_name.slice(buf);
+                            let p_key: string = p_name;
+                            if (!rule.parent_range.isEmpty()) {
+                                const s = std.fmt.allocPrint(allocator, "{s}@{s}", .{ p_name, rule.parent_range.slice(buf) })?;
+                                owned_keys.append(allocator, s)?;
+                                p_key = s;
+                            }
+                            const gop = groups.getOrPut(p_key)?;
+                            if (!gop.found_existing) gop.value_ptr.* = {};
+                            gop.value_ptr.append(allocator, .{ c_key, rule.dep.version.literal })?;
+                        }
+                    }
+
+                    for (override_dep of lockfile.overrides.map.values()) {
+                        const n = override_dep.name.slice(buf);
+                        if (grp := groups.getPtr(n)) {
+                            grp.append(allocator, .{ ".", override_dep.version.literal })?;
+                        } else {
+                            writeIndent(writer, indent)?;
+                            writer.print("{f}: {f},\n", .{ override_dep.name.fmtJson(buf, {}), override_dep.version.literal.fmtJson(buf, {}) })?;
+                        }
+                    }
+                    for (rule of lockfile.overrides.scoped.items) {
+                        if (rule.parent_name_hash != null) continue;
+                        const c_key = std.fmt.allocPrint(allocator, "{s}@{s}", .{ rule.dep.name.slice(buf), rule.target_range.slice(buf) })?;
+                        defer unsafe { allocator.free(c_key); }
+                        writeIndent(writer, indent)?;
+                        writer.print("{f}: {f},\n", .{ bun.fmt.formatJSONStringUTF8(c_key, {}), rule.dep.version.literal.fmtJson(buf, {}) })?;
+                    }
+                    let g_keys = std.ArrayListUnmanaged(string){};
+                    defer g_keys.deinit(allocator);
+                    let g_it = groups.keyIterator();
+                    while (kp := g_it.next()) g_keys.append(allocator, kp.*)?;
+                    const empty_sort_ctx: void = undefined;
+                    std.sort.pdq(string, g_keys.items, empty_sort_ctx, strings.cmpStringsAsc);
+
+                    for (pk of g_keys.items) {
+                        writeIndent(writer, indent)?;
+                        writer.print("{f}: {{\n", .{bun.fmt.formatJSONStringUTF8(pk, {})})?;
+                        indent.* += 1;
+                        const entries = groups.get(pk).?;
+                        for (entry of entries.items) {
+                            writeIndent(writer, indent)?;
+                            writer.print("{f}: {f},\n", .{ bun.fmt.formatJSONStringUTF8(entry[0], {}), entry[1].fmtJson(buf, {}) })?;
+                        }
+                        decIndent(writer, indent)?;
+                        writer.writeAll("},\n")?;
+                    }
                 }
 
                 decIndent(writer, indent)?;
@@ -1320,40 +1401,111 @@ pub fn parseIntoBinaryLockfile(
             }
 
             const name_str = key.asString(allocator).?;
-            const name_hash = String.Builder.stringHash(name_str);
-            const name = string_buf.appendWithHash(name_str, name_hash)?;
-
-            // TODO(dylan-conway) also accept object when supported
-            if (!value.isString()) {
-                log.addError(source, value.loc, "Expected a string")?;
+            const selector = override_selector.parseSelector(name_str) catch {
+                log.addError(source, key.loc, "Invalid override selector")?;
                 return error.InvalidOverridesObject;
-            }
-
-            const version_str = value.asString(allocator).?;
-            const version_hash = String.Builder.stringHash(version_str);
-            const version = string_buf.appendWithHash(version_str, version_hash)?;
-            const version_sliced = version.sliced(string_buf.bytes.items);
-
-            const parsed_dep_version = Dependency.parse(
-                allocator,
-                name,
-                name_hash,
-                version_sliced.slice,
-                &version_sliced,
-                log,
-                manager,
-            );
-            if (parsed_dep_version == null) {
-                log.addError(source, value.loc, "Invalid override version")?;
-                return error.InvalidOverridesObject;
-            }
-            const dep: Dependency = {
-                name: name,
-                name_hash: name_hash,
-                version: parsed_dep_version.?,
             };
 
-            lockfile.overrides.map.put(allocator, name_hash, dep)?;
+            if (value.isString()) {
+                const target_hash = String.Builder.stringHash(selector.target.name);
+                const target_name = string_buf.appendWithHash(selector.target.name, target_hash)?;
+                const version_str = value.asString(allocator).?;
+                const version_hash = String.Builder.stringHash(version_str);
+                const version = string_buf.appendWithHash(version_str, version_hash)?;
+                const version_sliced = version.sliced(string_buf.bytes.items);
+
+                const parsed_dep_version = Dependency.parse(
+                    allocator,
+                    target_name,
+                    target_hash,
+                    version_sliced.slice,
+                    &version_sliced,
+                    log,
+                    manager,
+                );
+                if (parsed_dep_version == null) {
+                    log.addError(source, value.loc, "Invalid override version")?;
+                    return error.InvalidOverridesObject;
+                }
+                const dep: Dependency = {
+                    name: target_name,
+                    name_hash: target_hash,
+                    version: parsed_dep_version.?,
+                };
+                let parent_hash: PackageNameHash? = null;
+                let parent_name = String{};
+                let parent_range = String{};
+                if (parent := selector.parent) {
+                    parent_hash = String.Builder.stringHash(parent.name);
+                    parent_name = string_buf.appendWithHash(parent.name, parent_hash.?)?;
+                    if (parent.range.len > 0) parent_range = string_buf.append(parent.range)?;
+                }
+                const target_range = if (selector.target.range.len > 0) string_buf.append(selector.target.range)? else String{};
+                lockfile.overrides.addRuleInterned(allocator, target_hash, parent_hash, parent_name, parent_range, target_range, dep)?;
+            } else if (value.isObject()) {
+                if (selector.parent != null) {
+                    log.addError(source, value.loc, "Invalid nested override")?;
+                    return error.InvalidOverridesObject;
+                }
+                for (child_prop of value.data.e_object.properties.slice()) {
+                    const ckey = child_prop.key.?;
+                    const cval = child_prop.value.?;
+                    if (!ckey.isString() || ckey.data.e_string.len() == 0 || !cval.isString()) {
+                        log.addError(source, ckey.loc, "Invalid nested override entry")?;
+                        return error.InvalidOverridesObject;
+                    }
+                    const ck = ckey.asString(allocator).?;
+                    let child_sel = selector;
+                    if (!strings.eqlComptime(ck, ".")) {
+                        const target_seg = override_selector.parsePackageSegment(ck) catch {
+                            log.addError(source, ckey.loc, "Invalid override selector")?;
+                            return error.InvalidOverridesObject;
+                        };
+                        child_sel = override_selector.Selector{
+                            parent: selector.target,
+                            target: target_seg,
+                        };
+                    }
+                    const target_hash = String.Builder.stringHash(child_sel.target.name);
+                    const target_name = string_buf.appendWithHash(child_sel.target.name, target_hash)?;
+                    const version_str = cval.asString(allocator).?;
+                    const version_hash = String.Builder.stringHash(version_str);
+                    const version = string_buf.appendWithHash(version_str, version_hash)?;
+                    const version_sliced = version.sliced(string_buf.bytes.items);
+
+                    const parsed_dep_version = Dependency.parse(
+                        allocator,
+                        target_name,
+                        target_hash,
+                        version_sliced.slice,
+                        &version_sliced,
+                        log,
+                        manager,
+                    );
+                    if (parsed_dep_version == null) {
+                        log.addError(source, cval.loc, "Invalid override version")?;
+                        return error.InvalidOverridesObject;
+                    }
+                    const dep: Dependency = {
+                        name: target_name,
+                        name_hash: target_hash,
+                        version: parsed_dep_version.?,
+                    };
+                    let parent_hash: PackageNameHash? = null;
+                    let parent_name = String{};
+                    let parent_range = String{};
+                    if (parent := child_sel.parent) {
+                        parent_hash = String.Builder.stringHash(parent.name);
+                        parent_name = string_buf.appendWithHash(parent.name, parent_hash.?)?;
+                        if (parent.range.len > 0) parent_range = string_buf.append(parent.range)?;
+                    }
+                    const target_range = if (child_sel.target.range.len > 0) string_buf.append(child_sel.target.range)? else String{};
+                    lockfile.overrides.addRuleInterned(allocator, target_hash, parent_hash, parent_name, parent_range, target_range, dep)?;
+                }
+            } else {
+                log.addError(source, value.loc, "Expected a string or object")?;
+                return error.InvalidOverridesObject;
+            }
         }
     }
 
@@ -2514,6 +2666,7 @@ type string = []const u8;
 
 import ExtractTarball from "../extract_tarball.zig";
 import { Integrity } from "../integrity.zig";
+import override_selector from "./override_selector.cp";
 
 import bun from "bun";
 const Environment = bun.Environment;

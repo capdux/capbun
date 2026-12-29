@@ -38,6 +38,7 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
 
 pub struct ScopedRule {
     parent_name_hash: PackageNameHash? = null,
+    parent_name: String = {},
     parent_range: String = {},
     target_name_hash: PackageNameHash,
     target_range: String = {},
@@ -167,16 +168,43 @@ fn warnSelectorError(
             return;
         }
         let parent_hash: PackageNameHash? = null;
+        let parent_name = String{};
         let parent_range = String{};
         if (parent := selector.parent) {
             parent_hash = String.Builder.stringHash(parent.name);
+            parent_name = builder.appendWithHash(String, parent.name, parent_hash.?);
             parent_range = selectorRangeString(parent.range, builder);
         }
         const target_range = selectorRangeString(selector.target.range, builder);
         _.scoped.append(allocator, ScopedRule{
             parent_name_hash: parent_hash,
+            parent_name: parent_name,
             parent_range: parent_range,
             target_name_hash: target_hash,
+            target_range: target_range,
+            dep: dep,
+        })?;
+    }
+
+    fn addRuleInterned(
+        *_,
+        allocator: Allocator,
+        target_name_hash: PackageNameHash,
+        parent_name_hash: PackageNameHash?,
+        parent_name: String,
+        parent_range: String,
+        target_range: String,
+        dep: Dependency,
+    )! {
+        if (parent_name_hash == null && target_range.isEmpty()) {
+            _.map.put(allocator, target_name_hash, dep)?;
+            return;
+        }
+        _.scoped.append(allocator, ScopedRule{
+            parent_name_hash: parent_name_hash,
+            parent_name: parent_name,
+            parent_range: parent_range,
+            target_name_hash: target_name_hash,
             target_range: target_range,
             dep: dep,
         })?;
@@ -202,6 +230,9 @@ fn warnSelectorError(
             dep.count(buf, @TypeOf(builder), builder);
         }
         for (rule of _.scoped.items) {
+            if (!rule.parent_name.isEmpty()) {
+                builder.count(rule.parent_name.slice(buf));
+            }
             if (!rule.parent_range.isEmpty()) {
                 builder.count(rule.parent_range.slice(buf));
             }
@@ -231,10 +262,12 @@ fn warnSelectorError(
         if (_.scoped.items.len > 0) {
             cloned.scoped.ensureTotalCapacity(new_lockfile.allocator, _.scoped.items.len)?;
             for (rule of _.scoped.items) {
+                const cloned_parent_name = if (rule.parent_name.isEmpty()) String{} else new_builder.append(String, rule.parent_name.slice(old_buf));
                 const cloned_parent_range = if (rule.parent_range.isEmpty()) String{} else new_builder.append(String, rule.parent_range.slice(old_buf));
                 const cloned_target_range = if (rule.target_range.isEmpty()) String{} else new_builder.append(String, rule.target_range.slice(old_buf));
                 cloned.scoped.appendAssumeCapacity(ScopedRule{
                     parent_name_hash: rule.parent_name_hash,
+                    parent_name: cloned_parent_name,
                     parent_range: cloned_parent_range,
                     target_name_hash: rule.target_name_hash,
                     target_range: cloned_target_range,

@@ -96,6 +96,7 @@ pub fn lessThan(self: SortCtx, l: usize, r: usize) bool {
 
 pub const ScopedRule = struct {
     parent_name_hash: ?PackageNameHash = null,
+    parent_name: String = .{},
     parent_range: String = .{},
     target_name_hash: PackageNameHash,
     target_range: String = .{},
@@ -157,15 +158,26 @@ pub fn addRule(self: *OverrideMap, allocator: Allocator, selector: override_sele
         }
         var parent_hash: ?PackageNameHash = null;
         _ = &parent_hash;
+        var parent_name = String{  };
+        _ = &parent_name;
         var parent_range = String{  };
         _ = &parent_range;
         if (selector.parent) |parent| {
             _ = &parent;
             parent_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name));
+            parent_name = builder.appendWithHash(String, (if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name), parent_hash.?);
             parent_range = selectorRangeString(parent.range, builder);
         }
         const target_range = selectorRangeString(selector.target.range, builder);
-        _ = try self.scoped.append(allocator, ScopedRule{ .parent_name_hash = parent_hash, .parent_range = parent_range, .target_name_hash = target_hash, .target_range = target_range, .dep = dep });
+        _ = try self.scoped.append(allocator, ScopedRule{ .parent_name_hash = parent_hash, .parent_name = parent_name, .parent_range = parent_range, .target_name_hash = target_hash, .target_range = target_range, .dep = dep });
+}
+
+pub fn addRuleInterned(self: *OverrideMap, allocator: Allocator, target_name_hash: PackageNameHash, parent_name_hash: ?PackageNameHash, parent_name: String, parent_range: String, target_range: String, dep: Dependency) !void {
+        if (((parent_name_hash == null) and target_range.isEmpty())) {
+            _ = try self.map.put(allocator, target_name_hash, dep);
+            return;
+        }
+        _ = try self.scoped.append(allocator, ScopedRule{ .parent_name_hash = parent_name_hash, .parent_name = parent_name, .parent_range = parent_range, .target_name_hash = target_name_hash, .target_range = target_range, .dep = dep });
 }
 
 pub fn sort(self: *OverrideMap, lockfile: *const Lockfile) void {
@@ -186,6 +198,9 @@ pub fn count(self: OverrideMap, lockfile: *Lockfile, builder: *Lockfile.StringBu
         }
         for (self.scoped.items) |rule| {
             _ = &rule;
+            if ((!rule.parent_name.isEmpty())) {
+                _ = builder.count(rule.parent_name.slice(buf));
+            }
             if ((!rule.parent_range.isEmpty())) {
                 _ = builder.count(rule.parent_range.slice(buf));
             }
@@ -217,9 +232,10 @@ pub fn clone(self: OverrideMap, pm: *PackageManager, old_lockfile: *Lockfile, ne
             _ = try cloned.scoped.ensureTotalCapacity(new_lockfile.allocator, self.scoped.items.len);
             for (self.scoped.items) |rule| {
                 _ = &rule;
+                const cloned_parent_name = (if (rule.parent_name.isEmpty()) String{  } else new_builder.append(String, rule.parent_name.slice(old_buf)));
                 const cloned_parent_range = (if (rule.parent_range.isEmpty()) String{  } else new_builder.append(String, rule.parent_range.slice(old_buf)));
                 const cloned_target_range = (if (rule.target_range.isEmpty()) String{  } else new_builder.append(String, rule.target_range.slice(old_buf)));
-                _ = cloned.scoped.appendAssumeCapacity(ScopedRule{ .parent_name_hash = rule.parent_name_hash, .parent_range = cloned_parent_range, .target_name_hash = rule.target_name_hash, .target_range = cloned_target_range, .dep = try rule.dep.clone(pm, old_buf, @TypeOf(new_builder), new_builder) });
+                _ = cloned.scoped.appendAssumeCapacity(ScopedRule{ .parent_name_hash = rule.parent_name_hash, .parent_name = cloned_parent_name, .parent_range = cloned_parent_range, .target_name_hash = rule.target_name_hash, .target_range = cloned_target_range, .dep = try rule.dep.clone(pm, old_buf, @TypeOf(new_builder), new_builder) });
             }
         }
         return cloned;
