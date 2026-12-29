@@ -1105,7 +1105,7 @@ _ = try writer.writeAll("\\r");
 },
 11 => {
 if (comptime json) {
-                _ = try writer.writeAll("\\u000b");
+                _ = try writer.writeAll("\\u000B");
             } else {
                 _ = try writer.writeAll("\\v");
             }
@@ -1994,7 +1994,7 @@ pub fn printStringCharactersUTF8(e: *Printer, text: []const u8, quote: u8) void 
             const writer = e.writer.stdWriter();
             _ = ((switch (quote) {
 '\'' => writePreQuotedString(text, @TypeOf(writer), writer, 39, ascii_only, false, .utf8),
-'"' => writePreQuotedString(text, @TypeOf(writer), writer, 34, ascii_only, false, .utf8),
+'"' => writePreQuotedString(text, @TypeOf(writer), writer, 34, ascii_only, is_json, .utf8),
 '`' => writePreQuotedString(text, @TypeOf(writer), writer, 96, ascii_only, false, .utf8),
 else => unreachable,
 })) catch unreachable;
@@ -2005,7 +2005,7 @@ pub fn printStringCharactersUTF16(e: *Printer, text: []const u16, quote: u8) voi
             const writer = e.writer.stdWriter();
             _ = ((switch (quote) {
 '\'' => writePreQuotedString(slice, @TypeOf(writer), writer, 39, ascii_only, false, .utf16),
-'"' => writePreQuotedString(slice, @TypeOf(writer), writer, 34, ascii_only, false, .utf16),
+'"' => writePreQuotedString(slice, @TypeOf(writer), writer, 34, ascii_only, is_json, .utf16),
 '`' => writePreQuotedString(slice, @TypeOf(writer), writer, 96, ascii_only, false, .utf16),
 else => unreachable,
 })) catch unreachable;
@@ -3158,7 +3158,7 @@ else => null,
                         if ((replaced.items.len == 0)) {
                             _ = bun.handleOom(replaced.appendSlice(e.parts[0..i]));
                         }
-                        (if (@typeInfo(@TypeOf(part)) == .@"enum") @intFromEnum(part) else part.value) = value;
+                        part.value = value;
                         _ = bun.handleOom(replaced.append(part));
                     } else {
                         if ((replaced.items.len > 0)) {
@@ -3404,7 +3404,7 @@ const entry: *const Op = Op.Table.getPtrConst(e.op);
                 p.prev_op_end = p.writer.written;
             }
             if (e.op.isPrefix()) {
-                if (((((e.op == .un_typeof) and (!e.flags.was_originally_typeof_identifier)) and p.isUnboundIdentifier((&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)))) or (((e.op == .un_delete) and (!e.flags.was_originally_delete_of_identifier_or_property_access)) and isIdentifierOrNumericConstantOrPropertyAccess((&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)))))) {
+                if (((((e.op == .un_typeof) and (!e.flags.was_originally_typeof_identifier)) and p.isUnboundIdentifier((&e.value))) or (((e.op == .un_delete) and (!e.flags.was_originally_delete_of_identifier_or_property_access)) and isIdentifierOrNumericConstantOrPropertyAccess((&e.value))))) {
                     _ = p.print("(0,");
                     _ = p.printSpace();
                     _ = p.printExpr((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value), Op.Level.sub(.prefix, 1), ExprFlag.Set.initEmpty());

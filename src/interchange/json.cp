@@ -906,7 +906,7 @@ pub fn parseUTF8Impl(
 
     const result = parser.parseExpr(false, true)?;
     if (comptime check_len) {
-        if (parser.lexer.end >= source.contents.len) return result;
+        if (parser.lexer.token == .t_end_of_file) return result;
         parser.lexer.unexpected()?;
         return error.ParserError;
     }

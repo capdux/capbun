@@ -317,7 +317,7 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
             // \v
             0x0B => {
                 if (comptime json) {
-                    writer.writeAll("\\u000b")?;
+                    writer.writeAll("\\u000B")?;
                 } else {
                     writer.writeAll("\\v")?;
                 }
@@ -1757,7 +1757,7 @@ fn NewPrinter(
             const writer = e.writer.stdWriter();
             (switch (quote) {
                 '\'' => writePreQuotedString(text, @TypeOf(writer), writer, '\'', ascii_only, false, .utf8),
-                '"' => writePreQuotedString(text, @TypeOf(writer), writer, '"', ascii_only, false, .utf8),
+                '"' => writePreQuotedString(text, @TypeOf(writer), writer, '"', ascii_only, is_json, .utf8),
                 '`' => writePreQuotedString(text, @TypeOf(writer), writer, '`', ascii_only, false, .utf8),
                 else => unreachable,
             }) catch unreachable;
@@ -1768,7 +1768,7 @@ fn NewPrinter(
             const writer = e.writer.stdWriter();
             (switch (quote) {
                 '\'' => writePreQuotedString(slice, @TypeOf(writer), writer, '\'', ascii_only, false, .utf16),
-                '"' => writePreQuotedString(slice, @TypeOf(writer), writer, '"', ascii_only, false, .utf16),
+                '"' => writePreQuotedString(slice, @TypeOf(writer), writer, '"', ascii_only, is_json, .utf16),
                 '`' => writePreQuotedString(slice, @TypeOf(writer), writer, '`', ascii_only, false, .utf16),
                 else => unreachable,
             }) catch unreachable;

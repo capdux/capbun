@@ -306,7 +306,7 @@ pub fn execGet(ctx: Command.Context, pm: *PackageManager, args: []const []const 
                         _ = Global.exit(1);
                     }
                 }
-                _ = try collectKeyPath(ctx.allocator, pkg.root, key, key[0..0], segs.items, (&results));
+                _ = try collectKeyPath(ctx.allocator, pkg.root, key, key[0..0], segs.items, false, (&results));
             }
             if ((results.count() == 0)) {
                 _ = Output.println("{{}}", .{});
@@ -599,14 +599,14 @@ pub fn normalizeKeyUtf8(allocator: std.mem.Allocator, raw: []const u8) ![]const 
             return out.toOwnedSlice();
     }
 
-pub fn collectKeyPath(allocator: std.mem.Allocator, container: js_ast.Expr, full_key: []const u8, prefix: []const u8, path: []const PathSeg, results: *bun.StringArrayHashMap(js_ast.Expr)) !void {
+pub fn collectKeyPath(allocator: std.mem.Allocator, container: js_ast.Expr, full_key: []const u8, prefix: []const u8, path: []const PathSeg, expanded: bool, results: *bun.StringArrayHashMap(js_ast.Expr)) !void {
             if ((path.len == 0)) {
                 _ = try results.put(prefix, container);
                 return;
             }
             const seg = path[0];
             const rest = path[1..];
-            const cur_prefix = (if ((prefix.len == 0)) full_key[0..seg.prefix_end] else (if (seg.bracketed) try std.fmt.allocPrint(allocator, "{s}[{s}]", .{ prefix, seg.name }) else try std.fmt.allocPrint(allocator, "{s}.{s}", .{ prefix, seg.name })));
+            const cur_prefix = (if ((!expanded)) full_key[0..seg.prefix_end] else (if (seg.bracketed) try std.fmt.allocPrint(allocator, "{s}[{s}]", .{ prefix, seg.name }) else try std.fmt.allocPrint(allocator, "{s}.{s}", .{ prefix, seg.name })));
             if ((container.data == .e_array)) {
                 if (parseArrayIndex(seg.name)) |idx| {
                     _ = &idx;
@@ -617,10 +617,7 @@ pub fn collectKeyPath(allocator: std.mem.Allocator, container: js_ast.Expr, full
                     break :blk_u_7 container.data.e_array.items.ptr[@as(usize, @intCast(idx))];
 
 });
-                    _ = try collectKeyPath(allocator, elem, full_key, cur_prefix, rest, results);
-                    return;
-                }
-                if (seg.bracketed) {
+                    _ = try collectKeyPath(allocator, elem, full_key, cur_prefix, rest, expanded, results);
                     return;
                 }
                 const len = container.data.e_array.items.len;
@@ -632,14 +629,14 @@ pub fn collectKeyPath(allocator: std.mem.Allocator, container: js_ast.Expr, full
 
 });
                     const elem_prefix = try std.fmt.allocPrint(allocator, "{s}[{d}]", .{ prefix, idx });
-                    _ = try collectKeyPath(allocator, elem, full_key, elem_prefix, path, results);
+                    _ = try collectKeyPath(allocator, elem, full_key, elem_prefix, path, true, results);
                 }
                 return;
             }
             if ((container.data == .e_object)) {
                 if (container.get(seg.name)) |next_val| {
                     _ = &next_val;
-                    _ = try collectKeyPath(allocator, next_val, full_key, cur_prefix, rest, results);
+                    _ = try collectKeyPath(allocator, next_val, full_key, cur_prefix, rest, expanded, results);
                 }
                 return;
             }
@@ -827,6 +824,9 @@ pub fn invalidJsonMessage(allocator: std.mem.Allocator, value: []const u8) []con
                 return temp_log.msgs.items[0].data.text;
             }
             return "Syntax Error"; }
+            if ((temp_log.msgs.items.len > 0)) {
+                return temp_log.msgs.items[0].data.text;
+            }
             return "Syntax Error";
     }
 

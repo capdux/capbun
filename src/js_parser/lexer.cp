@@ -1515,6 +1515,9 @@ fn NewLexer_(
 
                         switch (lexer.code_point) {
                             '=' => {
+                                if (comptime is_json) {
+                                    return lexer.addUnsupportedSyntaxError("Operators are not allowed in JSON");
+                                }
                                 lexer.step();
                                 lexer.token = .t_slash_equals;
                             },
@@ -1585,6 +1588,9 @@ fn NewLexer_(
                                 continue;
                             },
                             else => {
+                                if (comptime is_json) {
+                                    return lexer.addUnsupportedSyntaxError("Operators are not allowed in JSON");
+                                }
                                 lexer.token = .t_slash;
                             },
                         }
@@ -2327,6 +2333,9 @@ fn NewLexer_(
                                 continue;
                             },
                             else => {
+                                if (comptime is_json) {
+                                    return lexer.addUnsupportedSyntaxError("Operators are not allowed in JSON");
+                                }
                                 lexer.token = .t_slash;
                             },
                         }

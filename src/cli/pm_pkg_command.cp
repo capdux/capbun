@@ -225,7 +225,7 @@ pub struct PmPkgCommand {
                     Global.exit(1);
                 }
             }
-            collectKeyPath(ctx.allocator, pkg.root, key, key[0..0], segs.items, &results)?;
+            collectKeyPath(ctx.allocator, pkg.root, key, key[0..0], segs.items, false, &results)?;
         }
 
         if (results.count() == 0) {
@@ -500,6 +500,7 @@ pub struct PmPkgCommand {
         full_key: []const u8,
         prefix: []const u8,
         path: []const PathSeg,
+        expanded: bool,
         results: *bun.StringArrayHashMap(js_ast.Expr),
     )! {
         if (path.len == 0) {
@@ -508,7 +509,9 @@ pub struct PmPkgCommand {
         }
         const seg = path[0];
         const rest = path[1..];
-        const cur_prefix = if (prefix.len == 0) full_key[0..seg.prefix_end] else if (seg.bracketed)
+        const cur_prefix = if (!expanded)
+            full_key[0..seg.prefix_end]
+        else if (seg.bracketed)
             std.fmt.allocPrint(allocator, "{s}[{s}]", .{ prefix, seg.name })?
         else
             std.fmt.allocPrint(allocator, "{s}.{s}", .{ prefix, seg.name })?;
@@ -517,23 +520,22 @@ pub struct PmPkgCommand {
             if (idx := parseArrayIndex(seg.name)) {
                 if (idx >= container.data.e_array.items.len) return;
                 const elem = unsafe { container.data.e_array.items.ptr[idx] };
-                collectKeyPath(allocator, elem, full_key, cur_prefix, rest, results)?;
+                collectKeyPath(allocator, elem, full_key, cur_prefix, rest, expanded, results)?;
                 return;
             }
-            if (seg.bracketed) return;
             const len = container.data.e_array.items.len;
             let idx: usize = 0;
             while (idx < len) : (idx += 1) {
                 const elem = unsafe { container.data.e_array.items.ptr[idx] };
                 const elem_prefix = std.fmt.allocPrint(allocator, "{s}[{d}]", .{ prefix, idx })?;
-                collectKeyPath(allocator, elem, full_key, elem_prefix, path, results)?;
+                collectKeyPath(allocator, elem, full_key, elem_prefix, path, true, results)?;
             }
             return;
         }
 
         if (container.data == .e_object) {
             if (next_val := container.get(seg.name)) {
-                collectKeyPath(allocator, next_val, full_key, cur_prefix, rest, results)?;
+                collectKeyPath(allocator, next_val, full_key, cur_prefix, rest, expanded, results)?;
             }
             return;
         }
@@ -725,6 +727,9 @@ pub struct PmPkgCommand {
             }
             return "Syntax Error";
         };
+        if (temp_log.msgs.items.len > 0) {
+            return temp_log.msgs.items[0].data.text;
+        }
         return "Syntax Error";
     }
 

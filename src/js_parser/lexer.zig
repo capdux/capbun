@@ -1548,7 +1548,10 @@ lexer.token = .t_asterisk;
 _ = lexer.step();
                 switch (lexer.code_point) {
 '=' => {
-_ = lexer.step();
+if (comptime is_json) {
+                    return lexer.addUnsupportedSyntaxError("Operators are not allowed in JSON");
+                }
+                _ = lexer.step();
                 lexer.token = .t_slash_equals;
 },
 '/' => {
@@ -1613,7 +1616,10 @@ if (comptime Environment.enableSIMD) {
                 continue;
 },
 else => {
-lexer.token = .t_slash;
+if (comptime is_json) {
+                    return lexer.addUnsupportedSyntaxError("Operators are not allowed in JSON");
+                }
+                lexer.token = .t_slash;
 },
 }
 },
@@ -2241,7 +2247,10 @@ _ = lexer.step();
                 continue;
 },
 else => {
-lexer.token = .t_slash;
+if (comptime is_json) {
+                    return lexer.addUnsupportedSyntaxError("Operators are not allowed in JSON");
+                }
+                lexer.token = .t_slash;
 },
 }
 },
