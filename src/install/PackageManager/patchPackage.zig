@@ -533,6 +533,8 @@ _ = Output.prettyError("<r><red>error<r>: failed to open root <b>node_modules<r>
         defer {
         _ = resolution_label_buf.deinit();
         }
+        var commit_target_buf: bun.PathBuffer = undefined;
+        _ = &commit_target_buf;
         const cache_pack = (switch (arg_kind) {
 .path => result: {
         const package_json_source: *const logger.Source = (&brk: {
@@ -596,7 +598,7 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         const cache_result = manager.computeCacheDirAndSubpath(name, (&actual_package.resolution), (&folder_path_buf), null);
         const cache_dir = cache_result.cache_dir;
         const cache_dir_subpath = cache_result.cache_dir_subpath;
-        const changes_dir = argument;
+        const changes_dir = resolveLocalStoreTarget((&commit_target_buf), argument);
         break :result .{ cache_dir, cache_dir_subpath, changes_dir, actual_package };
 },
 .name_and_version => brk: {
@@ -611,7 +613,10 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         var store_folder_buf: bun.PathBuffer = undefined;
         _ = &store_folder_buf;
         const resolved_dir = resolveModuleFolderForPackage((&store_folder_buf), (&pkg), lockfile.buffers.string_bytes.items, node_modules.relative_path, name);
-        const changes_dir = bun.path.joinZBuf(pathbuf[0..], (&.{ resolved_dir }), .auto);
+        var target_buf: bun.PathBuffer = undefined;
+        _ = &target_buf;
+        const resolved_target = resolveLocalStoreTarget((&target_buf), resolved_dir);
+        const changes_dir = bun.path.joinZBuf(pathbuf[0..], (&.{ resolved_target }), .auto);
         const cache_result = manager.computeCacheDirAndSubpath((if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).slice(lockfile.buffers.string_bytes.items), (&pkg.resolution), (&folder_path_buf), null);
         const cache_dir = cache_result.cache_dir;
         const cache_dir_subpath = cache_result.cache_dir_subpath;
@@ -1168,7 +1173,7 @@ return module_folder;
 });
         const parent = bun.path.dirname(module_folder, .posix);
         const resolved = bun.path.joinStringBuf(buf[0..], (&.{ parent, link_target }), .posix);
-        if (bun.strings.hasPrefix(resolved, "node_modules/.bun/")) {
+        if ((std.mem.indexOf(u8, resolved, "node_modules/.bun/") != null)) {
             return resolved;
         }
         return module_folder;

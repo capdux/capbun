@@ -370,6 +370,7 @@ pub fn doPatchCommit(
     let iterator = Lockfile.Tree.Iterator(.node_modules).init(lockfile);
     let resolution_label_buf = std.array_list.Managed(u8).init(manager.allocator);
     defer resolution_label_buf.deinit();
+    let commit_target_buf: bun.PathBuffer = undefined;
     const cache_pack = switch (arg_kind) {
         .path => result: {
             const package_json_source: *const logger.Source = &brk: {
@@ -442,7 +443,7 @@ pub fn doPatchCommit(
             const cache_dir = cache_result.cache_dir;
             const cache_dir_subpath = cache_result.cache_dir_subpath;
 
-            const changes_dir = argument;
+            const changes_dir = resolveLocalStoreTarget(&commit_target_buf, argument);
 
             break :result .{ cache_dir, cache_dir_subpath, changes_dir, actual_package };
         },
@@ -463,7 +464,9 @@ pub fn doPatchCommit(
                 node_modules.relative_path,
                 name,
             );
-            const changes_dir = bun.path.joinZBuf(pathbuf[0..], &[resolved_dir], .auto);
+            let target_buf: bun.PathBuffer = undefined;
+            const resolved_target = resolveLocalStoreTarget(&target_buf, resolved_dir);
+            const changes_dir = bun.path.joinZBuf(pathbuf[0..], &[resolved_target], .auto);
 
             const cache_result = manager.computeCacheDirAndSubpath(
                 pkg.name.slice(lockfile.buffers.string_bytes.items),
@@ -1111,7 +1114,7 @@ fn resolveLocalStoreTarget(buf: *bun.PathBuffer, module_folder: []const u8): []c
 
     const parent = bun.path.dirname(module_folder, .posix);
     const resolved = bun.path.joinStringBuf(buf[0..], &[parent, link_target], .posix);
-    if (bun.strings.hasPrefix(resolved, "node_modules/.bun/")) {
+    if (std.mem.indexOf(u8, resolved, "node_modules/.bun/") != null) {
         return resolved;
     }
     return module_folder;

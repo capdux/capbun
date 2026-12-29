@@ -3756,3 +3756,4 @@
 - W647+W648: `bun-workspaces` 350/35 (+6, git cold-cache hang resolved), `nested-overrides` 292/26 (+2, 91.8%).
 - W649+W650+W651: +14 PASS across 4 suites (`workspaces` 356/29, `patch` 34/19, `registry` 390/102, `nested-overrides` 293/25), 0 regressions.
 - W652+W653: `bun-install-patch.test.ts` 39/14 (+5). All 10 non-color warning tests and isolated transitive/workspace patch tests now pass.
+- W654+W655: `bun-install-patch.test.ts` 43/10 (+4). All 6/6 isolated `bun patch` tests pass; 10 remaining fails are 2 colors `\x1b`, 3 parse-error line numbers, 1 contents_hash collision, 4 ignored `patchedDependencies`.

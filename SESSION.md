@@ -4098,3 +4098,4 @@
 - [W647+W648] `bun-workspaces` `344/41` → **`350/35`** (**+6 PASS**, 2.07s, 90.9%, git hang 清零)，`nested-overrides` `290/28` → **`292/26`** (**+2 PASS**, 1.25s, 91.8%)；`bun-install-registry` `389/103` → `388/104`（-1 待 W649 回滚 `unplaced = false`）。
 - [W649+W650+W651] **`bun-workspaces` `350/35` → `356/29` (+6, 92.5%)**、**`bun-install-patch` `29/24` → `34/19` (+5)**、**`bun-install-registry` `388/104` → `390/102` (+2, 79.3%)**、**`nested-overrides` `292/26` → `293/25` (+1, 92.1%)**；合计 **+14 PASS**，0 回退。
 - [W652+W653] **`bun-install-patch.test.ts` `34/19` → `39/14`** (**+5 PASS**, 较 `26/27` 累计 **+13 PASS**, 742ms, 73.6%；10/10 非 color 跳过警告全绿 + isolated transitive/workspaces 全绿)。
+- [W654+W655] **`bun-install-patch.test.ts` `39/14` → `43/10`** (**+4 PASS**, 较 `26/27` 累计 **+17 PASS**, 81.1%；**6/6 isolated `bun patch` 全绿**)。
