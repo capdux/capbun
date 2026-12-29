@@ -4079,3 +4079,4 @@
 - [W628] 验收通过（+15 subtest PASS，+223 expects，0 回归）：`bun-workspaces.test.ts` `299/86` -> **`311/74`**（**80.8%**，+12 PASS，`no-deps: "latest"` **12/12 全清**！expects `4069`->`4285`）；`bun-install-registry.test.ts` `365/127` -> **`368/124`**（**74.8%**，+3 PASS，`EACCES` + `ENAMETOOLONG`）。
 - [W629] 验收通过（+4 subtest PASS，+48 expects，0 回归）：`bun-workspaces.test.ts` `311/74` -> **`315/70`**（**81.8%**，expects `4285`->`4333`）。
 - [W630] 验收通过（+6 subtest PASS，+76 expects，0 回归）：`nested-overrides.test.ts` `185/133` -> **`191/127`**（**60.1%**，snapshots `34/6`->`36/7`，expects `2573`->`2649`！）。
+- [W631] 验收通过（+8 subtest PASS，+1 snapshot，0 回归）：`bun-workspaces.test.ts` `315/70` -> **`323/62`**（**83.9%**，snapshots `1/2`->`2/1`，expects `4333`->`4372`！）。

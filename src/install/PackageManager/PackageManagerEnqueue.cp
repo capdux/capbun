@@ -2269,28 +2269,7 @@ fn getOrPutResolvedPackage(
                 name_hash,
                 .load_from_memory_fallback_to_disk,
                 mgr.options.minimum_release_age_ms != null,
-            ) ?? brk: {
-                if (version.tag == .dist_tag && mgr.options.link_workspace_packages && mgr.lockfile.overrides.get(name_hash) == null) {
-                    if (workspace_path != null) {
-                        if (root_package := mgr.lockfile.rootPackage()) {
-                            const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
-                            const root_resolutions = root_package.resolutions.get(mgr.lockfile.buffers.resolutions.items);
-                            for (dep_i of 0..root_dependencies.len) {
-                                const root_dep = root_dependencies[dep_i];
-                                const workspace_package_id = root_resolutions[dep_i];
-                                if (workspace_package_id != invalid_package_id && root_dep.version.tag == .workspace && root_dep.name_hash == name_hash) {
-                                    successFn(mgr, dependency_id, workspace_package_id);
-                                    return {
-                                        package: mgr.lockfile.packages.get(workspace_package_id),
-                                        is_first_time: false,
-                                    };
-                                }
-                            }
-                        }
-                    }
-                }
-                break :brk null;
-            } ?? return null; // manifest might still be downloading. This feels unreliable.
+            ) ?? return null; // manifest might still be downloading. This feels unreliable.
 
             const patched_find_result: Npm.PackageManifest.FindResult? = if (version.tag == .npm && mgr.lockfile.patched_dependencies.entries.len > 0) brk: {
                 const releases = manifest.pkg.releases.keys.get(manifest.versions);
@@ -2363,7 +2342,7 @@ fn getOrPutResolvedPackage(
             };
 
             if (maybe_find_result == null) {
-                if (version.tag == .dist_tag && mgr.options.link_workspace_packages && mgr.lockfile.overrides.get(name_hash) == null) {
+                if (version.tag == .dist_tag && mgr.lockfile.overrides.get(name_hash) == null) {
                     if (workspace_path != null) {
                         if (root_package := mgr.lockfile.rootPackage()) {
                             const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);

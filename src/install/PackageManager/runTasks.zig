@@ -345,6 +345,78 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
             const metadata = task.response.metadata.?;
             const response = metadata.response;
             if ((response.status_code > 399)) {
+                if (((((response.status_code == 404) and manager.options.link_workspace_packages) and (manager.lockfile.workspace_paths.count() > 0)) and ((@TypeOf(callbacks.onPackageManifestError) == void) or (@TypeOf(callbacks.onPackageManifestError) == @TypeOf(.{}))))) {
+                    const ws_name_hash = bun.Semver.String.Builder.stringHash(name.slice());
+                    if (((manager.lockfile.workspace_paths.get(ws_name_hash) != null) and (manager.lockfile.overrides.get(ws_name_hash) == null))) {
+                        var ws_pkg_id: PackageID = invalid_package_id;
+                        _ = &ws_pkg_id;
+                        if (manager.lockfile.rootPackage()) |root_pkg| {
+                            _ = &root_pkg;
+                            const root_deps = root_pkg.dependencies.get(manager.lockfile.buffers.dependencies.items);
+                            const root_res = root_pkg.resolutions.get(manager.lockfile.buffers.resolutions.items);
+                            {
+                                var ri: usize = 0;
+                                _ = &ri;
+                                const __end_0 = root_deps.len;
+                                while (ri < __end_0) : (ri += 1) {
+                                    if ((((root_res[@as(usize, @intCast(ri))] != invalid_package_id) and (root_deps[@as(usize, @intCast(ri))].version.tag == .workspace)) and (root_deps[@as(usize, @intCast(ri))].name_hash == ws_name_hash))) {
+                                        ws_pkg_id = root_res[@as(usize, @intCast(ri))];
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if ((ws_pkg_id != invalid_package_id)) {
+                            if (manager.task_queue.getPtr(task.task_id)) |list| {
+                                _ = &list;
+                                var has_non_dist_tag = false;
+                                _ = &has_non_dist_tag;
+                                var resolved_any = false;
+                                _ = &resolved_any;
+                                for (list.items) |cb| {
+                                    _ = &cb;
+                                    const dep_id_opt: ?DependencyID = (switch (cb) {
+.dependency => |d| d,
+.root_dependency => |d| d,
+else => null,
+});
+                                    if (dep_id_opt) |dep_id| {
+                                        _ = &dep_id;
+                                        const dep = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
+                                        const eff_ver = (if ((dep.version.tag == .catalog)) brk: {
+                                        if (manager.lockfile.catalogs.get(manager.lockfile, (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).catalog, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name))) |cat| {
+                                            _ = &cat;
+                                            break :brk cat.version;
+                                        }
+                                        break :brk dep.version;
+} else dep.version);
+                                        if ((eff_ver.tag == .dist_tag)) {
+                                            resolved_any = true;
+                                        } else {
+                                            has_non_dist_tag = true;
+                                        }
+                                    }
+                                }
+                                if (((!has_non_dist_tag) and resolved_any)) {
+                                    for (list.items) |cb| {
+                                        _ = &cb;
+                                        const dep_id_opt: ?DependencyID = (switch (cb) {
+.dependency => |d| d,
+.root_dependency => |d| d,
+else => null,
+});
+                                        if (dep_id_opt) |dep_id| {
+                                            _ = &dep_id;
+                                            manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dep_id)] = ws_pkg_id;
+                                        }
+                                    }
+                                    _ = clearTaskQueueEntry(manager, task.task_id);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
                 if ((response.status_code == 404)) {
                     const max_age = manifestNotFoundMaxAge(response.headers.list);
                     if ((max_age > 0)) {

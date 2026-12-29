@@ -1521,31 +1521,7 @@ const workspace_path = (if ((mgr.lockfile.workspace_paths.count() > 0)) mgr.lock
             }
         }
         const name_str = mgr.lockfile.str((&name));
-        const manifest = ((mgr.manifests.byNameHash(mgr, mgr.scopeForPackageName(name_str), name_hash, .load_from_memory_fallback_to_disk, (mgr.options.minimum_release_age_ms != null))) orelse (((brk: {
-        if ((((version.tag == .dist_tag) and mgr.options.link_workspace_packages) and (mgr.lockfile.overrides.get(name_hash) == null))) {
-            if ((workspace_path != null)) {
-                if (mgr.lockfile.rootPackage()) |root_package| {
-                    _ = &root_package;
-                    const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
-                    const root_resolutions = root_package.resolutions.get(mgr.lockfile.buffers.resolutions.items);
-                    {
-                        var dep_i: usize = 0;
-                        _ = &dep_i;
-                        const __end_13 = root_dependencies.len;
-                        while (dep_i < __end_13) : (dep_i += 1) {
-                            const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
-                            const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
-                            if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {
-                                _ = successFn(mgr, dependency_id, workspace_package_id);
-                                return .{ .package = mgr.lockfile.packages.get(workspace_package_id), .is_first_time = false };
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        break :brk null;
-}) orelse { return null; })));
+        const manifest = ((mgr.manifests.byNameHash(mgr, mgr.scopeForPackageName(name_str), name_hash, .load_from_memory_fallback_to_disk, (mgr.options.minimum_release_age_ms != null))) orelse { return null; });
         const patched_find_result: ?Npm.PackageManifest.FindResult = (if (((version.tag == .npm) and (mgr.lockfile.patched_dependencies.entries.len > 0))) brk: {
         const releases = manifest.pkg.releases.keys.get(manifest.versions);
         var ri = releases.len;
@@ -1607,7 +1583,7 @@ return error.TooRecentVersion;
 }),
 });
         if ((maybe_find_result == null)) {
-            if ((((version.tag == .dist_tag) and mgr.options.link_workspace_packages) and (mgr.lockfile.overrides.get(name_hash) == null))) {
+            if (((version.tag == .dist_tag) and (mgr.lockfile.overrides.get(name_hash) == null))) {
                 if ((workspace_path != null)) {
                     if (mgr.lockfile.rootPackage()) |root_package| {
                         _ = &root_package;
@@ -1616,8 +1592,8 @@ return error.TooRecentVersion;
                         {
                             var dep_i: usize = 0;
                             _ = &dep_i;
-                            const __end_14 = root_dependencies.len;
-                            while (dep_i < __end_14) : (dep_i += 1) {
+                            const __end_13 = root_dependencies.len;
+                            while (dep_i < __end_13) : (dep_i += 1) {
                                 const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                                 const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                                 if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {
@@ -1651,8 +1627,8 @@ else => unreachable,
                             {
                                 var dep_i: usize = 0;
                                 _ = &dep_i;
-                                const __end_15 = root_dependencies.len;
-                                while (dep_i < __end_15) : (dep_i += 1) {
+                                const __end_14 = root_dependencies.len;
+                                while (dep_i < __end_14) : (dep_i += 1) {
                                     const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                                     const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                                     if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {

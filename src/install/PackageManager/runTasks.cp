@@ -293,6 +293,67 @@ pub fn runTasks(
                 const response = metadata.response;
 
                 if (response.status_code > 399) {
+                    if (response.status_code == 404 &&
+                        manager.options.link_workspace_packages &&
+                        manager.lockfile.workspace_paths.count() > 0 &&
+                        (@TypeOf(callbacks.onPackageManifestError) == void || @TypeOf(callbacks.onPackageManifestError) == @TypeOf(.{})))
+                    {
+                        const ws_name_hash = bun.Semver.String.Builder.stringHash(name.slice());
+                        if (manager.lockfile.workspace_paths.get(ws_name_hash) != null && manager.lockfile.overrides.get(ws_name_hash) == null) {
+                            let ws_pkg_id: PackageID = invalid_package_id;
+                            if (root_pkg := manager.lockfile.rootPackage()) {
+                                const root_deps = root_pkg.dependencies.get(manager.lockfile.buffers.dependencies.items);
+                                const root_res = root_pkg.resolutions.get(manager.lockfile.buffers.resolutions.items);
+                                for (ri of 0..root_deps.len) {
+                                    if (root_res[ri] != invalid_package_id && root_deps[ri].version.tag == .workspace && root_deps[ri].name_hash == ws_name_hash) {
+                                        ws_pkg_id = root_res[ri];
+                                        break;
+                                    }
+                                }
+                            }
+                            if (ws_pkg_id != invalid_package_id) {
+                                if (list := manager.task_queue.getPtr(task.task_id)) {
+                                    let has_non_dist_tag = false;
+                                    let resolved_any = false;
+                                    for (cb of list.items) {
+                                        const dep_id_opt: DependencyID? = switch (cb) {
+                                            .dependency => |d| d,
+                                            .root_dependency => |d| d,
+                                            else => null,
+                                        };
+                                        if (dep_id := dep_id_opt) {
+                                            const dep = manager.lockfile.buffers.dependencies.items[dep_id];
+                                            const eff_ver = if (dep.version.tag == .catalog) brk: {
+                                                if (cat := manager.lockfile.catalogs.get(manager.lockfile, dep.version.value.catalog, dep.name)) {
+                                                    break :brk cat.version;
+                                                }
+                                                break :brk dep.version;
+                                            } else dep.version;
+                                            if (eff_ver.tag == .dist_tag) {
+                                                resolved_any = true;
+                                            } else {
+                                                has_non_dist_tag = true;
+                                            }
+                                        }
+                                    }
+                                    if (!has_non_dist_tag && resolved_any) {
+                                        for (cb of list.items) {
+                                            const dep_id_opt: DependencyID? = switch (cb) {
+                                                .dependency => |d| d,
+                                                .root_dependency => |d| d,
+                                                else => null,
+                                            };
+                                            if (dep_id := dep_id_opt) {
+                                                manager.lockfile.buffers.resolutions.items[dep_id] = ws_pkg_id;
+                                            }
+                                        }
+                                        clearTaskQueueEntry(manager, task.task_id);
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (response.status_code == 404) {
                         const max_age = manifestNotFoundMaxAge(response.headers.list);
                         if (max_age > 0) {
