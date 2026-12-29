@@ -3891,3 +3891,5 @@
 - W794: Eager `.star`/`.globstar` loops in `glob/matcher.cp` pushed ~2.5B frames on 100 KB `"ab"` for `+(a*)c`; 1-step transitions reduce it to O(N). External HTTP/1 `onClose()` leaked completed held pipelined `req`s causing 4 timeouts in `node-http-server-abort-events`.
 
 - W795: Replacing O(N³) per-`q` `_.run(..., false)` in `.group_neg` with DSU `next_unvisited` + single-pass generation-stamped `markNegMatches` turned `glob/match.test.ts` from timeout to ~1s (561/17). Emitting `"connect"` on `FakeSocket` via `setImmediate` eliminated 6 timeouts in `node-http-transfer-encoding`.
+
+- W796: `ExtRunner.markNegMatches` sliced `_.glob[sn.a..sn.b]` for `.lit` and followed `sn.next` for `.jump`, whereas `ExtCompiler` stores both in `sn.a`. Fixing that achieved 570/570 `Glob.match` tests passing in ~1s.

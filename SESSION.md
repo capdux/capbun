@@ -4476,3 +4476,7 @@
 - `glob/match.test.ts`: `TIMEOUT (495/12) → 561 pass / 17 fail` (**+66 pass**, ~1s! All 100 KB tests finish in ms!).
 - `node-http-transfer-encoding.test.ts`: `TIMEOUT (82/25) → 147 pass / 41 fail` (**+65 pass**, zero outer hang!).
 - `bunshell.test.ts`: `TIMEOUT (93/15) → 470 pass / 5 skip / 83 todo / 33 fail` (14.46s).
+
+## W796 (2026-12-30) — `glob/match.test.ts` 570/570 `Glob.match` PASS (`561/17 → 570/8`)
+- Fixed `src/glob/matcher.cp` `markNegMatches` `.lit`/`.jump` reading `sn.a`. Remaining 8 failures are unimplemented `bun lint` CLI.
+- Queued `_http_server.ts` `:736` (`!socket.writableCorked`) + `:3214` (`flushHeaders?.()` on empty chunk) for `node-http-transfer-encoding` (4 fixes).

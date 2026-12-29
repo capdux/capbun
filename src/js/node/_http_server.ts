@@ -733,7 +733,7 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
       const buf = toBuffer(chunk, encoding);
       const headOk = writeHeadToSocket(null);
       const { length, ok } = writeBody(buf);
-      if (!headOk || !ok || socket.writableNeedDrain || (socket.writableLength ?? 0) > 0) {
+      if (!headOk || !ok || socket.writableNeedDrain || (!socket.writableCorked && (socket.writableLength ?? 0) > 0)) {
         if (callback) drainCallback = callback;
         return -1;
       }
@@ -3217,6 +3217,9 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
       // If handle.writeHead throws, we don't want headersSent to be set to true.
       // So we set it here.
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
+      if (chunk !== undefined && (typeof chunk === "string" ? chunk.length === 0 : chunk.byteLength === 0)) {
+        handle.flushHeaders?.();
+      }
       result = handle.write(chunk, encoding, onDrain, strictContentLength(this));
     });
   } else {

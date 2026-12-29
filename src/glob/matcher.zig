@@ -676,20 +676,20 @@ pub fn markNegMatches(self: *ExtRunner, node: ExtNode, start_p: u32, max_q: u32,
                 while (true) {
                     const sn = self.nodes[@as(usize, @intCast(node_idx))];
                     if ((sn.op == .jump)) {
-                        node_idx = sn.next;
+                        node_idx = sn.a;
                         continue;
                     }
                     if ((sn.op == .lit)) {
-                        const lit = self.glob[sn.a..sn.b];
-                        if (((p + lit.len) > max_q)) {
-                            break;
+                        if ((p < max_q)) {
+                            const b: u8 = @truncate(sn.a);
+                            const ok = (if ((b == 47)) isSeparator(self.path[@as(usize, @intCast(p))], self.style) else (self.path[@as(usize, @intCast(p))] == b));
+                            if (ok) {
+                                node_idx = sn.next;
+                                p = (p + 1);
+                                continue;
+                            }
                         }
-                        if ((!std.mem.eql(u8, self.path[p..(p + lit.len)], lit))) {
-                            break;
-                        }
-                        p = (p + @as(u32, @intCast(lit.len)));
-                        node_idx = sn.next;
-                        continue;
+                        break;
                     }
                     if ((self.sub_memo.len > 0)) {
                         const m_idx = (((if (comptime @typeInfo(@TypeOf(node_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(node_idx)) else if (comptime @typeInfo(@TypeOf(node_idx)) == .pointer and @typeInfo(@TypeOf(node_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(node_idx)) else cp_cast_int(usize, node_idx)) * self.stride) + p);

@@ -1038,16 +1038,20 @@ struct ExtRunner {
             while (true) {
                 const sn = _.nodes[node_idx];
                 if (sn.op == .jump) {
-                    node_idx = sn.next;
+                    node_idx = sn.a;
                     continue;
                 }
                 if (sn.op == .lit) {
-                    const lit = _.glob[sn.a..sn.b];
-                    if (p + lit.len > max_q) break;
-                    if (!std.mem.eql(u8, _.path[p .. p + lit.len], lit)) break;
-                    p += @as(u32, @intCast(lit.len));
-                    node_idx = sn.next;
-                    continue;
+                    if (p < max_q) {
+                        const b: u8 = @truncate(sn.a);
+                        const ok = if (b == '/') isSeparator(_.path[p], _.style) else _.path[p] == b;
+                        if (ok) {
+                            node_idx = sn.next;
+                            p += 1;
+                            continue;
+                        }
+                    }
+                    break;
                 }
                 if (_.sub_memo.len > 0) {
                     const m_idx = @as(usize, node_idx) * _.stride + p;
