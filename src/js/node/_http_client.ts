@@ -724,6 +724,10 @@ function ClientRequest(input, options, cb) {
             }
           }
 
+          while (self[kBodyChunks]?.length > 0) {
+            yield self[kBodyChunks].shift();
+          }
+
           handleResponse?.();
         };
       }
@@ -1977,7 +1981,16 @@ function emitContinueAndSocketNT(self) {
   // Ref: https://github.com/nodejs/node/blob/f63e8b7fa7a4b5e041ddec67307609ec8837154f/lib/_http_client.js#L803-L839
   if (!(self[kEmitState] & (1 << ClientRequestEmitState.socket))) {
     self[kEmitState] |= 1 << ClientRequestEmitState.socket;
-    self.emit("socket", self.socket);
+    const socket = self.socket;
+    self.emit("socket", socket);
+    if (socket instanceof FakeSocket && !self.destroyed && !self._closed) {
+      setImmediate(() => {
+        if (!self.destroyed && !self._closed && !self[kConnectionFailed]) {
+          socket.connecting = false;
+          socket.emit("connect");
+        }
+      });
+    }
   }
 
   // Emit continue event for the client (internally we auto handle it)

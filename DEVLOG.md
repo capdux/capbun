@@ -3889,3 +3889,5 @@
 - W793: `MessagePort::tryTakeMessage` lacked `ThrowScope` check after `deserialize()` threw, passing empty `JSValue()` to `putDirect` and aborting. `NativeZlib.cp` borrowed dictionary slice causing UAF on detach. `NativeZstd.cp` needed cross-chunk magic prefix matching and `output.pos < output.size` guard on `ZSTD_e_end` unexpected EOF.
 
 - W794: Eager `.star`/`.globstar` loops in `glob/matcher.cp` pushed ~2.5B frames on 100 KB `"ab"` for `+(a*)c`; 1-step transitions reduce it to O(N). External HTTP/1 `onClose()` leaked completed held pipelined `req`s causing 4 timeouts in `node-http-server-abort-events`.
+
+- W795: Replacing O(N³) per-`q` `_.run(..., false)` in `.group_neg` with DSU `next_unvisited` + single-pass generation-stamped `markNegMatches` turned `glob/match.test.ts` from timeout to ~1s (561/17). Emitting `"connect"` on `FakeSocket` via `setImmediate` eliminated 6 timeouts in `node-http-transfer-encoding`.

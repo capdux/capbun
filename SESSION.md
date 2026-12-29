@@ -4471,3 +4471,8 @@
 - `glob/match.test.ts`: `+(a*)c` on 100 KB `"ab"` `38,148 ms TIMEOUT → instant PASS`.
 - `node-http-backpressure.test.ts`: `87/9 → 88/8` (`HEAD`/`204` PASS).
 - `zlib.test.js -t "takes writes of all lengths"`: `21/0 PASS`.
+
+## W795 (2026-12-30) — PASS: 2,740 (`TIMEOUT: 72 → 69`, `FAIL: 248 → 251`, **+131 subtests**!)
+- `glob/match.test.ts`: `TIMEOUT (495/12) → 561 pass / 17 fail` (**+66 pass**, ~1s! All 100 KB tests finish in ms!).
+- `node-http-transfer-encoding.test.ts`: `TIMEOUT (82/25) → 147 pass / 41 fail` (**+65 pass**, zero outer hang!).
+- `bunshell.test.ts`: `TIMEOUT (93/15) → 470 pass / 5 skip / 83 todo / 33 fail` (14.46s).

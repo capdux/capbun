@@ -5206,3 +5206,5 @@
 - W793: `MessagePort.cpp` add `DECLARE_THROW_SCOPE` / `RETURN_IF_EXCEPTION` in `tryTakeMessage` (S3 `SIGABRT` fix), `zlib.ts` (`node:util/types` `isAnyArrayBuffer`, `cb.$call(this, ...)`, `params()` `nextTick`, `pledgedSrcSize === undefined`), `NativeZlib.cp` (owned `dictionary` copy + `.GZIP` `setParams`), `NativeZstd.cp` (`ignore_trailing`, `incomplete_frame`, `unexpected end of file` with `output.pos < output.size` guard, `pledgedSrcSize` validation), `_http_server.ts` (`writableFinished`).
 
 - W794: `glob/matcher.cp` convert `.star`/`.globstar` to O(N) 1-step NFA transitions, `_http_server.ts` destroy held pipelined `req` in `onClose()` + async `writeContinue`/`write` callbacks + swap `HPE_INVALID_CONTENT_LENGTH`/`HPE_UNEXPECTED_CONTENT_LENGTH` + drop trailer without throw in `_writeHead`.
+
+- W795: `glob/matcher.cp` O(N) DSU skip-table + generation-stamped `sub_memo`/`sub_matched` + lazy `next_sep` for `.group_neg`, `_http_client.ts` emit `"connect"` on `FakeSocket` via `setImmediate` + drain remaining `kBodyChunks` after `self.finished`.
