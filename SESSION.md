@@ -4085,3 +4085,4 @@
 - [W634] 验收通过（+8 subtest PASS，+80 expects，0 回归）：`nested-overrides.test.ts` `202/116` -> **`210/108`**（**66.0%**，**45/45 snapshots 全过**！较早期 `75/243` 已累计 +135 PASS！）。
 - [W635] MEGA 验收通过（**+32 subtest PASS**，+328 expects，0 回归！）：`nested-overrides.test.ts` `210/108` -> **`238/80`**（**74.8%**，**+28 PASS**，**48/48 snapshots 全过**！较早期 `75/243` 已累计 **+163 PASS**！）；`bun-install-registry.test.ts` `370/122` -> **`374/118`**（**76.0%**，+4 PASS，expects `4532`->`4705`）。
 - [W636] MEGA 验收通过（**+40 subtest PASS**，+444 expects，0 回归！）：`nested-overrides.test.ts` `238/80` -> **`278/40`**（**87.4%**，**48/48 snapshots 全过**！较早期 `75/243` 已累计 **+203 PASS**！）。`W615`–`W636` 连续 22 波零回归累计 **+264 subtest PASS**！
+- [W637] 验收通过（+6 subtest PASS，0 回归）：`bun-workspaces.test.ts` `327/58` -> **`333/52`**（**86.5%**，expects `4444`->`4463`！）。`W615`–`W637` 连续 23 波零回归累计 **+270 subtest PASS**！

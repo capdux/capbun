@@ -88,6 +88,7 @@ pub fn getCandidatePackagePatterns(allocator: std.mem.Allocator, log: *bun.logge
                             norm_data = norm_buf[0..pattern_expr.data.len];
                         }
                     }
+                    if (norm_data.len == 0 || (norm_data.len == 1 && (norm_data[0] == '.' || norm_data[0] == '/')) || strings.eqlComptime(norm_data, "./")) continue;
                     if (norm_data.len > 0 && norm_data[0] == '!') {
                         const pattern = allocator.dupe(u8, norm_data)?;
                         out_patterns.append(pattern)?;

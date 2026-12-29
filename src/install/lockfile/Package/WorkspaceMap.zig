@@ -373,12 +373,13 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
             if (((((input_path.len == 0) or ((input_path.len == 1) and (((input_path[0] == 46) or (input_path[0] == 47)) or (input_path[0] == 92)))) or strings.eqlComptime(input_path, "./")) or strings.eqlComptime(input_path, ".\\"))) {
                 continue;
             }
-            if (glob.detectGlobSyntax(input_path)) {
+            var norm_buf: bun.PathBuffer = undefined;
+            _ = &norm_buf;
+            const detect_pat = WorkspaceMap.normalizeWorkspacePattern(norm_buf[0..], input_path);
+            if (glob.detectGlobSyntax(detect_pat)) {
                 _ = bun.handleOom(workspace_globs.val.append(input_path));
                 continue;
             }
-            var norm_buf: bun.PathBuffer = undefined;
-            _ = &norm_buf;
             var resolved_input: []const u8 = input_path;
             _ = &resolved_input;
             if (comptime (!Environment.isWindows)) {

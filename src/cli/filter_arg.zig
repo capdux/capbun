@@ -453,6 +453,9 @@ else => false,
                         norm_data = norm_buf[0..pattern_expr.data.len];
                     }
                 }
+                if ((((norm_data.len == 0) or ((norm_data.len == 1) and ((norm_data[0] == 46) or (norm_data[0] == 47)))) or strings.eqlComptime(norm_data, "./"))) {
+                    continue;
+                }
                 if (((norm_data.len > 0) and (norm_data[0] == 33))) {
                     const pattern = try allocator.dupe(u8, norm_data);
                     _ = try out_patterns.append(pattern);

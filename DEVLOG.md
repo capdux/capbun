@@ -3743,3 +3743,4 @@
 - [W634] `OverrideMap.cp` `$ref` 非别名重写 `version.value.npm.name` 并拆出 `ws_pm` 修复嵌套 `$ref`；`ProgressStrings.cp` `startProgressBarIfNone` 守卫 `showProgress()`；`pnpm.cp` `overrides` 走 `override_selector.parseSelector` + `addRuleInterned`。
 - [W635] `OverrideMap.cp` 局部 `OvrInterval` + `overrideRangesIntersect` + `targetRangeMatches`（含 `>major`/`>major.minor` 归一化、`<x`/`>*` 拦截、`hasPre()` 安全守卫）解锁 `nested-overrides` +28 PASS 且零回归；`PackageManagerEnqueue.cp` `file:` override 完整解析依赖；`PackageInstall.cp` 收窄 `.symlink` 仅限 `file:.`。
 - [W636] `override_selector.cp` 保留 `"npm:"` 前缀并支持 `@npm:@scope/name`；`OverrideMap.cp` 支持 `"npm:"` 别名范围与 `"catalog:"`（归一化 `default`），对 `is_alias` 禁回退 flat `_.get()`；`PackageManagerEnqueue.cp` 开放别名 `getScoped`（按 `dependency.name_hash` 查询并恢复 `name`/`name_hash`）。
+- [W637] `WorkspaceMap.cp`/`PackageManager.cp` 先归一化反斜杠再 `detectGlobSyntax`；`filter_arg.cp` 跳过归一化根路径 `""`/`"."`/`"./"`/`"/"`。

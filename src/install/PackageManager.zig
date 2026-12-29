@@ -1894,15 +1894,15 @@ else => null,
                 _ = &item;
                 if (item.asString(allocator)) |pat_raw| {
                     _ = &pat_raw;
-                    if (((((pat_raw.len == 0) or ((pat_raw.len == 1) and (pat_raw[0] == 46))) or strings.eqlComptime(pat_raw, "./")) or strings.eqlComptime(pat_raw, ".\\"))) {
+                    if (((((pat_raw.len == 0) or ((pat_raw.len == 1) and (((pat_raw[0] == 46) or (pat_raw[0] == 47)) or (pat_raw[0] == 92)))) or strings.eqlComptime(pat_raw, "./")) or strings.eqlComptime(pat_raw, ".\\"))) {
                         continue;
                     }
                     var pat_buf: bun.PathBuffer = undefined;
                     _ = &pat_buf;
-                    if (bun.glob.detectGlobSyntax(pat_raw)) {
-                        const is_neg = strings.startsWithChar(pat_raw, 33);
-                        const raw_body = (if (is_neg) pat_raw[1..] else pat_raw);
-                        const norm_pat = Package.WorkspaceMap.normalizeWorkspacePattern(pat_buf[0..], raw_body);
+                    const is_neg = strings.startsWithChar(pat_raw, 33);
+                    const raw_body = (if (is_neg) pat_raw[1..] else pat_raw);
+                    const norm_pat = Package.WorkspaceMap.normalizeWorkspacePattern(pat_buf[0..], raw_body);
+                    if ((is_neg or bun.glob.detectGlobSyntax(norm_pat))) {
                         const norm_body = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(norm_pat, (&norm_buf), true, .auto, false));
                         if (is_neg) {
                             if ((bun.glob.match(norm_body, rel) == .match)) {
@@ -1923,8 +1923,8 @@ else => null,
                         }
                     } else {
                         const norm_raw = Package.WorkspaceMap.normalizeWorkspacePattern(pat_buf[0..], pat_raw);
-                        const norm_pat = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(norm_raw, (&norm_buf), true, .auto, false));
-                        if (strings.eqlLong(norm_pat, rel, true)) {
+                        const norm_lit = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(norm_raw, (&norm_buf), true, .auto, false));
+                        if (strings.eqlLong(norm_lit, rel, true)) {
                             literal_matched = true;
                         }
                     }

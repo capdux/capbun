@@ -287,12 +287,13 @@ pub fn processNamesArray(
 
         if (input_path.len == 0 || (input_path.len == 1 && (input_path[0] == '.' || input_path[0] == '/' || input_path[0] == '\\')) || strings.eqlComptime(input_path, "./") || strings.eqlComptime(input_path, ".\\")) continue;
 
-        if (glob.detectGlobSyntax(input_path)) {
+        let norm_buf: bun.PathBuffer = undefined;
+        const detect_pat = WorkspaceMap.normalizeWorkspacePattern(norm_buf[0..], input_path);
+        if (glob.detectGlobSyntax(detect_pat)) {
             bun.handleOom(workspace_globs.val.append(input_path));
             continue;
         }
 
-        let norm_buf: bun.PathBuffer = undefined;
         let resolved_input: string = input_path;
         if (comptime !Environment.isWindows) {
             if (strings.indexOfChar(input_path, '\\') != null && input_path.len <= norm_buf.len) {
