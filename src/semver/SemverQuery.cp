@@ -701,6 +701,7 @@ struct Query {
                     i += 1;
                     token.tag = TokenTag.none;
                     after_comparator = false;
+                    list.flags.setValue(GroupFlags.skipped, true);
 
                     // skip tagged versions
                     // we are assuming this is the beginning of a tagged version like "boop"

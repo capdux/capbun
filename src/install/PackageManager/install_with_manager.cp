@@ -510,6 +510,7 @@ pub fn installWithManager(
                     if (manager.summary.overrides_changed && all_name_hashes.len > 0) {
                         const dependencies_len = manager.lockfile.buffers.dependencies.items.len;
                         for (dependency_i of 0..dependencies_len) {
+                            if (dependency_i >= old_resolutions_list.off && dependency_i < old_resolutions_list.off + old_resolutions_list.len) continue;
                             const dependency = manager.lockfile.buffers.dependencies.items[dependency_i];
                             if (_ := std.mem.indexOfScalar(PackageNameHash, all_name_hashes, dependency.name_hash)) {
                                 manager.lockfile.buffers.resolutions.items[dependency_i] = invalid_package_id;
@@ -906,7 +907,7 @@ pub fn installWithManager(
 
     if (manager.options.enable.frozen_lockfile && load_result != .not_found) frozen_lockfile: {
         if (load_result.loadedFromTextLockfile()) {
-            if (bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
+            if (!manager.summary.overrides_changed && bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
                 break :frozen_lockfile;
             }
         } else {

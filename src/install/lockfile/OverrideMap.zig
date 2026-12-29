@@ -177,7 +177,7 @@ pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, paren
         return ((best_dep) orelse (self.get(target_name_hash)));
 }
 
-pub fn addRule(self: *OverrideMap, allocator: Allocator, selector: override_selector.Selector, dep: Dependency, builder: *Lockfile.StringBuilder) !void {
+pub fn addRule(self: *OverrideMap, allocator: Allocator, selector: override_selector.Selector, dep: Dependency, builder: *Lockfile.StringBuilder, buf: []const u8) !void {
         const target_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name));
         if (((selector.parent == null) and (selector.target.range.len == 0))) {
             _ = try self.map.put(allocator, target_hash, dep);
@@ -189,11 +189,21 @@ pub fn addRule(self: *OverrideMap, allocator: Allocator, selector: override_sele
         _ = &parent_name;
         var parent_range = String{  };
         _ = &parent_range;
+        var parent_range_raw: []const u8 = "";
+        _ = &parent_range_raw;
         if (selector.parent) |parent| {
             _ = &parent;
             parent_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name));
             parent_name = builder.appendWithHash(String, (if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name), parent_hash.?);
             parent_range = selectorRangeString(parent.range, builder);
+            parent_range_raw = parent.range;
+        }
+        for (self.scoped.items) |*existing| {
+            _ = &existing;
+            if ((((((existing.*).target_name_hash == target_hash) and ((existing.*).parent_name_hash == parent_hash)) and strings.eqlLong((existing.*).parent_range.slice(buf), parent_range_raw, true)) and strings.eqlLong((existing.*).target_range.slice(buf), selector.target.range, true))) {
+                (existing.*).dep = dep;
+                return;
+            }
         }
         const target_range = selectorRangeString(selector.target.range, builder);
         _ = try self.scoped.append(allocator, ScopedRule{ .parent_name_hash = parent_hash, .parent_name = parent_name, .parent_range = parent_range, .target_name_hash = target_hash, .target_range = target_range, .dep = dep });
@@ -248,8 +258,8 @@ pub fn clone(self: OverrideMap, pm: *PackageManager, old_lockfile: *Lockfile, ne
         {
             var i: usize = 0;
             _ = &i;
-            const __end_3 = keys.len;
-            while (i < __end_3) : (i += 1) {
+            const __end_4 = keys.len;
+            while (i < __end_4) : (i += 1) {
                 const k = keys[@as(usize, @intCast(i))];
                 const v = vals[@as(usize, @intCast(i))];
                 _ = cloned.map.putAssumeCapacity(k, try v.clone(pm, old_buf, @TypeOf(new_builder), new_builder));
@@ -397,7 +407,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                 }
                 if (try OverrideMap.parseOverrideValue("override", lockfile, (if (((selector.parent != null) or (selector.target.range.len > 0))) null else pm), root_package, source, value_expr.loc, log, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name), version_str, builder, has_workspaces)) |version| {
                     _ = &version;
-                    _ = try self.addRule(lockfile.allocator, selector, version, builder);
+                    _ = try self.addRule(lockfile.allocator, selector, version, builder, lockfile.buffers.string_bytes.items);
                 }
             } else {
                 if ((value_expr.data == .e_object)) {
@@ -445,7 +455,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                         }
                         if (try OverrideMap.parseOverrideValue("override", lockfile, null, root_package, source, child_val.loc, log, (if (@typeInfo(@TypeOf(child_sel.target)) == .@"enum" or @typeInfo(@TypeOf(child_sel.target)) == .@"union") @tagName(child_sel.target) else if (@typeInfo(@TypeOf(child_sel.target)) == .pointer and @typeInfo(@TypeOf(child_sel.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"union")) @tagName(child_sel.target.*) else child_sel.target.name), version_str, builder, has_workspaces)) |version| {
                             _ = &version;
-                            _ = try self.addRule(lockfile.allocator, child_sel, version, builder);
+                            _ = try self.addRule(lockfile.allocator, child_sel, version, builder, lockfile.buffers.string_bytes.items);
                         }
                     }
                 } else {
@@ -487,7 +497,7 @@ pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *
             }
             if (try OverrideMap.parseOverrideValue("resolution", lockfile, (if (((selector.parent != null) or (selector.target.range.len > 0))) null else pm), root_package, source, value.loc, log, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name), version_str, builder, has_workspaces)) |version| {
                 _ = &version;
-                _ = try self.addRule(lockfile.allocator, selector, version, builder);
+                _ = try self.addRule(lockfile.allocator, selector, version, builder, lockfile.buffers.string_bytes.items);
             }
         }
 }
@@ -584,7 +594,6 @@ else => continue,
             if ((lockfile.catalogs.get(lockfile, (if (@typeInfo(@TypeOf(parsed_version.?)) == .@"enum") @intFromEnum(parsed_version.?) else parsed_version.?.value).catalog, name) == null)) {
                 const suffix = (if ((!has_workspaces)) ": catalogs require a \"workspaces\" field in the root package.json" else "");
                 _ = try log.addWarningFmt(source, loc, lockfile.allocator, "{s}@{s} not in catalog{s}", .{ key, value, suffix });
-                return null;
             }
         }
         return Dependency{ .name = name, .name_hash = name_hash, .version = parsed_version.? };

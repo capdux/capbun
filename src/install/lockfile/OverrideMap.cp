@@ -175,6 +175,7 @@ fn warnSelectorError(
         selector: override_selector.Selector,
         dep: Dependency,
         builder: *Lockfile.StringBuilder,
+        buf: string,
     )! {
         const target_hash = String.Builder.stringHash(selector.target.name);
         if (selector.parent == null && selector.target.range.len == 0) {
@@ -184,10 +185,22 @@ fn warnSelectorError(
         let parent_hash: PackageNameHash? = null;
         let parent_name = String{};
         let parent_range = String{};
+        let parent_range_raw: string = "";
         if (parent := selector.parent) {
             parent_hash = String.Builder.stringHash(parent.name);
             parent_name = builder.appendWithHash(String, parent.name, parent_hash.?);
             parent_range = selectorRangeString(parent.range, builder);
+            parent_range_raw = parent.range;
+        }
+        for (*existing of _.scoped.items) {
+            if (existing.target_name_hash == target_hash &&
+                existing.parent_name_hash == parent_hash &&
+                strings.eqlLong(existing.parent_range.slice(buf), parent_range_raw, true) &&
+                strings.eqlLong(existing.target_range.slice(buf), selector.target.range, true))
+            {
+                existing.dep = dep;
+                return;
+            }
         }
         const target_range = selectorRangeString(selector.target.range, builder);
         _.scoped.append(allocator, ScopedRule{
@@ -442,7 +455,7 @@ fn warnSelectorError(
                     builder,
                     has_workspaces,
                 )?)) {
-                    _.addRule(lockfile.allocator, selector, version, builder)?;
+                    _.addRule(lockfile.allocator, selector, version, builder, lockfile.buffers.string_bytes.items)?;
                 }
             } else if (value_expr.data == .e_object) {
                 if (selector.parent != null) {
@@ -500,7 +513,7 @@ fn warnSelectorError(
                         builder,
                         has_workspaces,
                     )?)) {
-                        _.addRule(lockfile.allocator, child_sel, version, builder)?;
+                        _.addRule(lockfile.allocator, child_sel, version, builder, lockfile.buffers.string_bytes.items)?;
                     }
                 }
             } else {
@@ -571,7 +584,7 @@ fn warnSelectorError(
                 builder,
                 has_workspaces,
             )?)) {
-                _.addRule(lockfile.allocator, selector, version, builder)?;
+                _.addRule(lockfile.allocator, selector, version, builder, lockfile.buffers.string_bytes.items)?;
             }
         }
     }
@@ -708,7 +721,6 @@ fn warnSelectorError(
                 else
                     "";
                 log.addWarningFmt(source, loc, lockfile.allocator, "{s}@{s} not in catalog{s}", .{ key, value, suffix })?;
-                return null;
             }
         }
 

@@ -640,6 +640,9 @@ if ((ctx.log.errors > 0)) {
                     _ = &dependency_i;
                     const __end_15 = dependencies_len;
                     while (dependency_i < __end_15) : (dependency_i += 1) {
+                        if (((dependency_i >= old_resolutions_list.off) and (dependency_i < (old_resolutions_list.off + old_resolutions_list.len)))) {
+                            continue;
+                        }
                         const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
                         if (std.mem.indexOfScalar(PackageNameHash, all_name_hashes, dependency.name_hash)) |_| {
                             manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dependency_i)] = invalid_package_id;
@@ -997,7 +1000,7 @@ else => false,
         if ((manager.options.enable.frozen_lockfile and (load_result != .not_found))) {
             _ = frozen_lockfile: {
             if (load_result.loadedFromTextLockfile()) {
-                if (bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
+                if (((!manager.summary.overrides_changed) and bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator)))) {
                     break :frozen_lockfile;
                 }
             } else {

@@ -644,6 +644,7 @@ else => {
 i = (i + 1);
             token.tag = TokenTag.none;
             after_comparator = false;
+            _ = list.flags.setValue(GroupFlags.skipped, true);
             while ((((i < input.len) and (input[@as(usize, @intCast(i))] != 32)) and (input[@as(usize, @intCast(i))] != 124))) {
                 i = (i + 1);
             }
