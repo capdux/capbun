@@ -4955,3 +4955,4 @@
 - W567 (`src/options_types/schema.cp`): replace `bun.strings.containsAny` with `std.mem.indexOfAny`; `npmrc.test.ts` `413/213 -> 414/212` (+1).
 - W568: `publish_command.cp` & `pack_command.cp` (apply `publishConfig.registry`, JS-truthy `private`), `bun.lock.cp` (remove premature `initEmpty` on missing `"packages"`). Net: **+26 subtest PASSes** (`bun-publish` `66/220 -> 82/204`, `bun-update-transitive` `75/251 -> 85/241`, all 8 `SIGSEGV` crashes killed).
 - W569: `npm.cp`, `publish_command.cp`, `PackageManagerOptions.cp`, `CommandLineArguments.cp` (`npm-notice` on 200/201, `responseError`, `checkPackageVersionExists`; `--provenance`/`--provenance-file`/`--no-provenance`). Net: `bun-publish.test.ts` `82/204 -> 91/195` (+9, +25 since W568).
+- W570: `patch/patch.cp` (`spawnOpts` `envp` `=`/`PATH=` + git diff flags), `patchPackage.cp` (open cache dir before `deleteTree`). Net: `bun-patch.test.ts` `67/174 -> 71/170` (+4).

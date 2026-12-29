@@ -1412,7 +1412,7 @@ pub fn spawnOpts(
     loop: *jsc.AnyEventLoop,
 ): bun.spawn.sync.Options {
     const argv: []const []const u8 = brk: {
-        const ARGV: [12][:0]const u8 = ["git", "-c", "core.safecrlf=false", "-c", "core.quotepath=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-cr-at-eol", "--irreversible-delete", "--full-index", "--no-index"];
+        const ARGV: [15][:0]const u8 = ["git", "-c", "core.safecrlf=false", "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-renames", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-cr-at-eol", "--irreversible-delete", "--full-index", "--no-index"];
         let argv_buf = bun.handleOom(bun.default_allocator.alloc(StrSlice, ARGV.len + 2));
         argv_buf[0] = git;
         for (i of 1..ARGV.len) { argv_buf[i] = ARGV[i]; }
@@ -1422,11 +1422,12 @@ pub fn spawnOpts(
     };
 
     const envp = brk: {
-        const env_arr: [4][:0]const u8 = [
-            "GIT_CONFIG_NOSYSTEM",
-            "HOME",
-            "XDG_CONFIG_HOME",
-            "USERPROFILE",
+        const env_arr: [5][:0]const u8 = [
+            "GIT_CONFIG_NOSYSTEM=1",
+            "GIT_ATTR_NOSYSTEM=1",
+            "HOME=",
+            "XDG_CONFIG_HOME=",
+            "USERPROFILE=",
         ];
         const PATH = bun.env_var.PATH.get();
         const extra: usize = @intFromBool(PATH != null);
@@ -1435,9 +1436,8 @@ pub fn spawnOpts(
             envp_buf[i] = env_arr[i].ptr;
         }
         if (p := PATH) {
-            unsafe {
-                envp_buf[envp_buf.len - 1] = @as([*:0]const u8, @ptrCast(p.ptr));
-            }
+            const path_kv = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "PATH={s}", .{p}, 0));
+            envp_buf[envp_buf.len - 1] = path_kv.ptr;
         }
         break :brk envp_buf;
     };

@@ -4029,3 +4029,4 @@
   - `src/cli/publish_command.cp` + `src/cli/pack_command.cp`：应用 `publishConfig.registry` + JS truthy `private` 校验 + 修复 `@tagName` 指针 lowering → **`bun-publish.test.ts` `66/220 → 82/204` (+16，2.22s！)**
   - `src/install/lockfile/bun.lock.cp:1701-1705`：删除提前 `initEmpty` 提前返回 → **`bun-update-transitive.test.ts` `75/251 → 85/241` (+10，2.40s，全部 8 处 `SIGSEGV (0x0)` 崩溃消除！)**
 - W569：`npm.cp` + `publish_command.cp` + `PackageManagerOptions.cp` + `CommandLineArguments.cp` 补齐 3 处 `npm-notice` 输出与 `--provenance`/`--provenance-file`/`--no-provenance` → **`bun-publish.test.ts` `82/204 → 91/195` (+9，自 `66/220` 累计 +25，1.92s！)**
+- W570：`src/patch/patch.cp`（修复 `spawnOpts` `envp` 键值对格式 + `PATH=` 前缀 + `--no-ext-diff`/`--no-renames`/`--no-color`）+ `src/install/PackageManager/patchPackage.cp`（`deleteTree` 移至 `cache_dir.openDir` 之后）→ **`bun-patch.test.ts` `67/174 → 71/170` (+4，1.58s！)**

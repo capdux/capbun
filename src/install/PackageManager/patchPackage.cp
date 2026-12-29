@@ -1117,8 +1117,6 @@ fn overwritePackageInNodeModulesFolder(
     cache_dir_subpath: []const u8,
     node_modules_folder_path: []const u8,
 )! {
-    FD.cwd().deleteTree(node_modules_folder_path) catch {};
-
     let dest_subpath = bun.Path({ sep: .auto, unit: .os }).@"from"(node_modules_folder_path);
     const _guard_dest = DeinitGuard<*@TypeOf(dest_subpath)!>{ ptr: &dest_subpath };
 
@@ -1140,6 +1138,8 @@ fn overwritePackageInNodeModulesFolder(
 
     let cached_package_folder = cache_dir.openDir(cache_dir_subpath, { iterate: true })?;
     const _guard_cached = CloseGuard<*std.fs.Dir!>{ ptr: &cached_package_folder };
+
+    FD.cwd().deleteTree(node_modules_folder_path) catch {};
 
     const ignore_directories: []const bun.OSPathSlice = &[ 
         comptime bun.OSPathLiteral("node_modules"),

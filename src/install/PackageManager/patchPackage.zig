@@ -571,7 +571,7 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         var package: Lockfile.Package = .{};
         _ = &package;
         _ = try package.parseWithJSON(lockfile, manager, manager.allocator, manager.log, package_json_source, json, void, (&resolver), Features.folder);
-        const name = lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name)));
+        const name = lockfile.str((&package.name));
         const pkg_idx_opt = lockfile.package_index.get(package.name_hash);
         if ((pkg_idx_opt == null)) {
             _ = Output.prettyError("<r><red>error<r>: failed to find package in lockfile package index, this is a bug in Bun. Please file a GitHub issue.<r>\n", .{});
@@ -960,7 +960,7 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         var package: Lockfile.Package = .{};
         _ = &package;
         _ = try package.parseWithJSON(lockfile, manager, manager.allocator, manager.log, package_json_source, json, void, (&resolver), Features.folder);
-        const name = lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name)));
+        const name = lockfile.str((&package.name));
         const pkg_idx_opt = lockfile.package_index.get(package.name_hash);
         if ((pkg_idx_opt == null)) {
             _ = Output.prettyError("<r><red>error<r>: failed to find package in lockfile package index, this is a bug in Bun. Please file a GitHub issue.<r>\n", .{});
@@ -1182,7 +1182,6 @@ pub fn detachModuleFolderFromSharedStore(module_folder: []const u8) void {
 }
 
 pub fn overwritePackageInNodeModulesFolder(cache_dir: std.fs.Dir, cache_dir_subpath: []const u8, node_modules_folder_path: []const u8) !void {
-        if (FD.cwd().deleteTree(node_modules_folder_path)) |_| {} else |__ce_15| { _ = &__ce_15;  }
         var dest_subpath = bun.Path(.{ .sep = .auto, .unit = .os }).@"from"(node_modules_folder_path);
         _ = &dest_subpath;
         var _guard_dest = DeinitGuard(*@TypeOf(dest_subpath)){ .ptr = (&dest_subpath) };
@@ -1212,6 +1211,7 @@ pub fn overwritePackageInNodeModulesFolder(cache_dir: std.fs.Dir, cache_dir_subp
         _ = &_guard_cached;
         var ___guard_cached_moved = false; _ = &___guard_cached_moved;
         defer if (!___guard_cached_moved) { ___guard_cached_moved = true; const __T = @TypeOf(_guard_cached); if (@typeInfo(__T) == .optional) { if (_guard_cached) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_cached.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_cached; _drop_val.__cp_deinit(); } };
+        if (FD.cwd().deleteTree(node_modules_folder_path)) |_| {} else |__ce_15| { _ = &__ce_15;  }
         const ignore_directories: []const bun.OSPathSlice = (&.{ (comptime bun.OSPathLiteral("node_modules")), (comptime bun.OSPathLiteral(".git")), (comptime bun.OSPathLiteral("CMakeFiles")) });
         var copier: bun.install.FileCopier = try .init(.fromStdDir(cached_package_folder), src_path, dest_subpath, ignore_directories);
         _ = &copier;
