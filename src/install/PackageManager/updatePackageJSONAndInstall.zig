@@ -269,7 +269,7 @@ pub fn updatePackageJSONAndInstallWithManagerWithUpdates(manager: *PackageManage
             }
             _ = Global.crash();
         }
-        if (((((subcommand == .add) or (subcommand == .remove)) and (manager.options.filter_patterns.len > 0)) or (((subcommand == .update) and (updates.len > 0)) and (manager.options.do.recursive or (manager.options.filter_patterns.len > 0))))) {
+        if (((((subcommand == .add) or (subcommand == .remove)) and (manager.options.filter_patterns.len > 0)) or ((subcommand == .update) and (manager.options.do.recursive or (manager.options.filter_patterns.len > 0))))) {
             return PackageManager.add_remove_with_filter.updateFilteredWorkspacesAndInstall(manager, ctx, original_cwd, updates);
         }
         _ = add_catalog.prepare(manager, updates);

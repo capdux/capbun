@@ -3730,3 +3730,4 @@
 - [W620] `ProxyTunnel.cp` 在 `client.tls_props == null` 时用 `ProxyTunnelWrapper.initWithCTX` 继承 `http_thread.https_context`；`bunfig.cp` `cafile` 改用 `joinAbsStringBufChecked`；`Tree.cp` `processSubtree` 对 bundled 节点重置 `hoist_root_id = next.id`。
 - [W621] `url.cp` `parseProtocol` 孤立 `:` 返回 `null`、`parseHost` 补齐 `'#'` 终止符；`Npm.Registry.Map` 改用 `bun.StringHashMapUnmanaged(RegistryScope)` 消除作用域哈希碰撞。
 - [W623] `PackageInstaller.cp` `BinLinkSortCtx` 将 `.workspace` 视为 direct、native binlink 不吞 `EEXIST`、`--silent` 计入 `manager.log.errors`；`bin.cp` 对被覆盖的 bin 仍执行 `chmod` 与 shebang 规范化；`link_command.cp` 统一 `ENAMETOOLONG` 文案；`bun.lock.cp` 回填 `bins[0] = pkg.bin`。
+- [W624] `updatePackageJSONAndInstall.cp` 移除 `updates.len > 0 && ` 使无参数 `bun update -r`/`--filter` 进入 `updateFilteredWorkspacesAndInstall`；`bun.lock.cp` 提前设置 `root_pkg.resolution = .root` 消除重复 `packages[2]`。

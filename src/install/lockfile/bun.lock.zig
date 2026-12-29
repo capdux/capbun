@@ -1507,6 +1507,7 @@ else => {
             }
             root_pkg.dependencies = .{ .off = off, .len = len };
             root_pkg.resolutions = .{ .off = off, .len = len };
+            root_pkg.resolution = Resolution.init(.{ .root = undefined });
             root_pkg.@"meta".id = 0;
             _ = try lockfile.packages.append(allocator, root_pkg);
             _ = try lockfile.getOrPutID(0, root_pkg.name_hash);

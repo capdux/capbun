@@ -208,7 +208,7 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
     }
 
     if (((subcommand == .add || subcommand == .remove) && manager.options.filter_patterns.len > 0) ||
-        (subcommand == .update && updates.len > 0 && (manager.options.do.recursive || manager.options.filter_patterns.len > 0)))
+        (subcommand == .update && (manager.options.do.recursive || manager.options.filter_patterns.len > 0)))
     {
         return PackageManager.add_remove_with_filter.updateFilteredWorkspacesAndInstall(
             manager,
