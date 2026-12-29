@@ -4330,3 +4330,8 @@
 ### 2026-12-30 W728 AOT Rocket #9 (Object Literal `get`/`set` Accessors + `vi.mock` Hoisting) + 4 AOT harvests (+4 FULL PASS → 2,628)
 - `src/aot/emit/ast_lower.{cp,zig}`（支持对象字面量 `get`/`set` 访问器并保留 `runs_tests` 顶层 `vi.mock`/`jest.mock`/`vi.unmock`/`jest.unmock` 提升至静态 `import` 之前；验证对照：移除提升回退至 26/86，保留提升达 **93 pass / 19 fail**，`1.49s`）。
 - 扫盘收割 **+4 `test/aot/` FULL PASS**（`the-first-warning-of-an-executable-asks-no-replaced-basename` 1/0、`the-form-of-a-descriptor-is-planned-only-on-a-layout-that-the-definition-may-come-to` 12/0、`the-values-of-a-long-written-table-are-gathered-in-time-that-grows-with-its-length` 1/0、`two-captured-variables-that-hold-one-value-end-the-build-of-their-loop` 9/0）。当前 **`PASS: 2,628`**（距 3,000 还差 **372**）。
+
+### 2026-12-30 W729 `Bun.unsafe.setJITPolicy` + `--aot-stored-strings` + `NodeVM` per-context `Structure` + `preload-test` hot-reload
+- `src/jsc/bindings/{headers.h,bindings.cpp}` + `src/jsc/VM.{cp,zig}` + `src/runtime/api/UnsafeObject.{cp,zig}`（接入 WebKit `JSC::VM::setStartupJITDeferralScale`）→ `jit-policy.test.ts` **1/5 → 3/3**（仅剩 `--compile-jit-policy` CLI 与独立构建序列化）。
+- `src/cli/Arguments.{cp,zig}`（接入 `--aot-stored-strings`/`--aot-stored-strings-json`/`--aot-checked`/`--aot-decode-crash-report`/`--aot-build-id` 并调用 `aot_engine.readStoredStrings`）→ 消除 `unknown flag --aot-stored-strings`。
+- `src/jsc/bindings/NodeVM.cpp`（每上下文独立 `Structure`）+ `src/jsc/VirtualMachine.{cp,zig}`（`reloadEntryPoint` 报错清理 `pendingInternalPromise`、延迟重载保留 `client.preload`）。当前 **`PASS: 2,628`**。

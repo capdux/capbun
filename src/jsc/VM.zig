@@ -56,6 +56,10 @@ pub fn setControlFlowProfiler(self: *VM, enabled: bool) void {
             _ = JSC__VM__setControlFlowProfiler(self, enabled);
     }
 
+pub fn setStartupJITDeferralScale(self: *VM, scale: f64) void {
+            _ = JSC__VM__setStartupJITDeferralScale(self, scale);
+    }
+
 pub fn isJITEnabled() bool {
             return bun.cpp.JSC__VM__isJITEnabled();
     }
@@ -225,6 +229,8 @@ extern "c" fn JSC__VM__create(heap_type: u8) callconv(.c) *VM;
 extern "c" fn JSC__VM__deinit(vm: *VM, global_object: *JSGlobalObject) callconv(.c) void;
 
 extern "c" fn JSC__VM__setControlFlowProfiler(vm: *VM, enabled: bool) callconv(.c) void;
+
+extern "c" fn JSC__VM__setStartupJITDeferralScale(vm: *VM, scale: f64) callconv(.c) void;
 
 extern "c" fn JSC__VM__hasExecutionTimeLimit(vm: *VM) callconv(.c) bool;
 

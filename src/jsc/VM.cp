@@ -19,6 +19,7 @@ err ThrowError { JSError }
     fn JSC__VM__create(heap_type: u8): *VM;
     fn JSC__VM__deinit(vm: *VM, global_object: *JSGlobalObject);
     fn JSC__VM__setControlFlowProfiler(vm: *VM, enabled: bool);
+    fn JSC__VM__setStartupJITDeferralScale(vm: *VM, scale: f64);
     fn JSC__VM__hasExecutionTimeLimit(vm: *VM): bool;
     fn JSC__VM__holdAPILock(vm: *VM, ctx: *!?, callback: APILockCallback);
     fn JSC__VM__getAPILock(vm: *VM);
@@ -83,6 +84,10 @@ pub enum VMHeapType: u8 {
 
     pub fn setControlFlowProfiler(*_, enabled: bool) {
         JSC__VM__setControlFlowProfiler(_, enabled);
+    }
+
+    pub fn setStartupJITDeferralScale(*_, scale: f64) {
+        JSC__VM__setStartupJITDeferralScale(_, scale);
     }
 
     static fn isJITEnabled(): bool {

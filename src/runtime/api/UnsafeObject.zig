@@ -149,6 +149,7 @@ pub fn setJITPolicy(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
         if ((scale < 1.0)) {
             return globalThis.ERR(.OUT_OF_RANGE, "The value of \"scale\" is out of range. It must be a finite number >= 1. Received {d}", .{ scale }).throw();
         }
+        _ = globalThis.bunVM().jsc_vm.setStartupJITDeferralScale(scale);
         return .js_undefined;
 }
 

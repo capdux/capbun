@@ -198,6 +198,9 @@ pub const runtime_params_ = [
     clap.parseParam("--aot-huge-heap                  With --aot: use wide references (huge heap)") catch unreachable,
     clap.parseParam("--no-compile-function-source     With --aot: omit function source code") catch unreachable,
     clap.parseParam("--aot-graph-fd <STR>             (internal) Inherited fd holding compiled AOT image") catch unreachable,
+    clap.parseParam("--aot-checked <STR>") catch unreachable,
+    clap.parseParam("--aot-decode-crash-report <STR>") catch unreachable,
+    clap.parseParam("--aot-build-id") catch unreachable,
 ];
 
 pub const auto_or_run_params = [
@@ -331,6 +334,8 @@ pub const hidden_aot_params = [
     clap.parseParam("--aot-symbols                    Emit AOT symbol information") catch unreachable,
     clap.parseParam("--aot-erase-types                Erase TypeScript types during AOT compilation") catch unreachable,
     clap.parseParam("--aot-refuse-code-from-disk      Refuse loading code from disk in AOT executable") catch unreachable,
+    clap.parseParam("--aot-stored-strings <STR>") catch unreachable,
+    clap.parseParam("--aot-stored-strings-json <STR>") catch unreachable,
 ];
 
 pub const build_params = build_only_params ++ compile_only_params ++ hidden_aot_params ++ transpiler_params_ ++ base_params_;
@@ -1489,7 +1494,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             if (args.flag("--aot-refuse-code-from-disk")) {
                 ctx.bundler_options.aot_refuse_code_from_disk = true;
             }
-            if (args.flag("--aot-huge-heap")) {
+        if (args.flag("--aot-huge-heap")) {
                 ctx.bundler_options.aot_huge_heap = true;
             }
             if (args.flag("--no-compile-function-source")) {
@@ -1797,6 +1802,28 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             }
             ctx.bundler_options.trim = true;
             ctx.bundler_options.trim_locales = tl;
+        }
+
+        if (ss_path := args.option("--aot-stored-strings") ?? args.option("--aot-stored-strings-json")) {
+            const is_json = args.option("--aot-stored-strings-json") != null;
+            const form: aot_engine.StoredStringsForm = if (is_json) .JsonLines else .ZeroTerminated;
+            const file_bytes = std.fs.cwd().readFileAlloc(ctx.allocator, ss_path, std.math.maxInt(usize)) catch |e| {
+                Output.errGeneric("Failed to read '{s}': {s}", .{ ss_path, @errorName(e) });
+                Global.exit(1);
+            };
+            defer ctx.allocator.free(file_bytes);
+            let stored = aot_engine.readStoredStrings(ctx.allocator, file_bytes, form);
+            defer stored.strings.deinit();
+            defer stored.report.deinit();
+            if (stored.strings.items.len > 0) {
+                Output.writer().writeAll(stored.strings.items) catch {};
+                Output.flush();
+            }
+            if (stored.report.items.len > 0) {
+                Output.errorWriter().writeAll(stored.report.items) catch {};
+                Output.flush();
+            }
+            Global.exit(@as(u8, @intCast(if (stored.verdict < 0) 2 else if (stored.verdict > 255) 1 else stored.verdict)));
         }
 
         if (args.flag("--aot-huge-heap")) {
@@ -2477,6 +2504,7 @@ import builtin from "builtin";
 import bun from "bun";
 import HardcodedModulePkg from "../resolve_builtins/HardcodedModule.zig";
 import node_net_binding from "../runtime/node/node_net_binding.zig";
+import aot_engine from "../aot/engine/shared.cp";
 const Bunfig = bun.Bunfig;
 const Environment = bun.Environment;
 const FeatureFlags = bun.FeatureFlags;

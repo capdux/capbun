@@ -1179,6 +1179,7 @@ pub fn reload(client: *VirtualMachine, _: (*HotReloader.Task)?) {
     }
     // reloadEntryPoint() stores into pending_internal_promise on every return path.
     * = client.reloadEntryPoint(client.main) catch {
+        client.setPendingInternalPromise(null);
         if (client.log.msgs.items.len > 0) {
             client.log.print(Output.errorWriter()) catch {};
             Output.flush();
@@ -2936,7 +2937,7 @@ fn loadPreloads(client: *VirtualMachine): !(*JSInternalPromise)? {
 
     // Under --isolate each test file gets a fresh global, so preloads must
     // re-execute for every file. Otherwise, only load preloads once.
-    if (!client.test_isolation_enabled) {
+    if (!client.test_isolation_enabled && !(client.hot_reload_deferred && client.hot_reload_counter != 0)) {
         client.preload.len = 0;
     }
 

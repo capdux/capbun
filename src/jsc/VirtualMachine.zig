@@ -1642,7 +1642,8 @@ if ((client.pending_internal_promise_reported_at != client.hot_reload_counter)) 
                 return;
             }
         }
-        if (client.reloadEntryPoint(client.main)) |_| {} else |__ce_19| { _ = &__ce_19; if ((client.log.msgs.items.len > 0)) {
+        if (client.reloadEntryPoint(client.main)) |_| {} else |__ce_19| { _ = &__ce_19; _ = client.setPendingInternalPromise(null);
+        if ((client.log.msgs.items.len > 0)) {
             if (client.log.print(Output.errorWriter())) |_| {} else |__ce_20| { _ = &__ce_20;  }
             _ = Output.flush();
             client.log.msgs.items.len = 0;
@@ -2994,7 +2995,7 @@ else => {
                 return promise;
             }
         }
-        if ((!client.test_isolation_enabled)) {
+        if (((!client.test_isolation_enabled) and (!(client.hot_reload_deferred and (client.hot_reload_counter != 0))))) {
             client.preload.len = 0;
         }
         return null;
