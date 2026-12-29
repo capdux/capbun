@@ -917,6 +917,10 @@ pub fn effectiveVersion(
         dep.version.value.npm.version.getExactVersion()
     else
         null;
+    const target_query: (*const Semver.Query.Group)? = if (dep.version.tag == .npm)
+        &dep.version.value.npm.version
+    else
+        null;
     let version = if (dep.behavior.isWorkspace() ||
         (dep.version.tag == .npm && dep.version.value.npm.is_alias))
         dep.version
@@ -928,6 +932,7 @@ pub fn effectiveVersion(
             parent_version,
             dep.name_hash,
             target_version,
+            target_query,
         ) ?? dep.version);
 
     if (version.tag == .catalog) {

@@ -1482,7 +1482,7 @@ pub struct PackageInstall {
 
         let supported_method_to_use = method_;
 
-        if (resolution_tag == .folder && !_.lockfile.isWorkspaceTreeId(_.node_modules.tree_id)) {
+        if (resolution_tag == .folder && !_.lockfile.isWorkspaceTreeId(_.node_modules.tree_id) && strings.eqlComptime(_.cache_dir_subpath, ".")) {
             supported_method_to_use = .symlink;
         }
 

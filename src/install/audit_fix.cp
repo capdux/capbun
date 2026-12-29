@@ -366,6 +366,10 @@ fn pinFor(
             dep.version.value.npm.version.getExactVersion()
         else
             null;
+        const target_query: (*const Semver.Query.Group)? = if (dep.version.tag == .npm)
+            &dep.version.value.npm.version
+        else
+            null;
         if (lockfile.overrides.getScoped(
             allocator,
             buf,
@@ -373,6 +377,7 @@ fn pinFor(
             parent_version,
             dep.name_hash,
             target_version,
+            target_query,
         ) != null) {
             return null;
         }

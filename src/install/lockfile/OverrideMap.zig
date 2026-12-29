@@ -133,7 +133,7 @@ pub fn get(self: OverrideMap, name_hash: PackageNameHash) ?Dependency.Version {
         return null;
 }
 
-pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, parent_name_hash: ?PackageNameHash, parent_version: ?Semver.Version, target_name_hash: PackageNameHash, target_version: ?Semver.Version) ?Dependency.Version {
+pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, parent_name_hash: ?PackageNameHash, parent_version: ?Semver.Version, target_name_hash: PackageNameHash, target_version: ?Semver.Version, target_query: ?*const Semver.Query.Group) ?Dependency.Version {
         var best_dep: ?Dependency.Version = null;
         _ = &best_dep;
         var best_score: u8 = 0;
@@ -154,7 +154,7 @@ pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, paren
                         continue;
                     }
                 }
-                if ((!rangeMatches(allocator, rule.target_range, buf, target_version))) {
+                if ((!targetRangeMatches(allocator, rule.target_range, buf, target_version, target_query))) {
                     continue;
                 }
                 var score: u8 = 0;
@@ -620,6 +620,232 @@ const PackageManager = bun.install.PackageManager;
 const PackageNameHash = bun.install.PackageNameHash;
 const debug = Output.scoped(.OverrideMap, .visible);
 const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency, ArrayIdentityContext.U64, false);
+const OvrBound = struct {
+    version: Semver.Version,
+    buf: []const u8,
+    inclusive: bool,
+};
+const OvrInterval = struct {
+    lower: ?OvrBound = null,
+    upper: ?OvrBound = null,
+
+pub fn raise(self: *@This(), b: OvrBound) void {
+            const replace = (if (self.lower) |cur| (switch (b.version.orderWithoutBuild(cur.version, b.buf, cur.buf)) {
+.gt => true,
+.eq => (!b.inclusive),
+.lt => false,
+}) else true);
+            if (replace) {
+                self.lower = b;
+            }
+    }
+
+pub fn cap(self: *@This(), b: OvrBound) void {
+            const replace = (if (self.upper) |cur| (switch (b.version.orderWithoutBuild(cur.version, b.buf, cur.buf)) {
+.lt => true,
+.eq => (!b.inclusive),
+.gt => false,
+}) else true);
+            if (replace) {
+                self.upper = b;
+            }
+    }
+
+pub fn hasPre(self: @This()) bool {
+            if (self.lower) |l| {
+                _ = &l;
+                if (l.version.tag.hasPre()) {
+                    return true;
+                }
+            }
+            if (self.upper) |u| {
+                _ = &u;
+                if (u.version.tag.hasPre()) {
+                    return true;
+                }
+            }
+            return false;
+    }
+
+pub fn narrow(self: *@This(), c: Semver.Range.Comparator, buf: []const u8) void {
+            const max_int = std.math.maxInt(u64);
+            switch (c.op) {
+.unset => {
+
+},
+.eql => {
+const b = OvrBound{ .version = c.version, .buf = buf, .inclusive = true };
+            _ = self.raise(b);
+            _ = self.cap(b);
+},
+.gt => {
+if ((((c.version.minor == max_int) and (c.version.patch == max_int)) and (c.version.major < max_int))) {
+                const next_ver = Semver.Version{ .major = (c.version.major + 1), .minor = 0, .patch = 0 };
+                _ = self.raise(OvrBound{ .version = next_ver, .buf = buf, .inclusive = true });
+            } else {
+                if (((c.version.patch == max_int) and (c.version.minor < max_int))) {
+                    const next_ver = Semver.Version{ .major = c.version.major, .minor = (c.version.minor + 1), .patch = 0 };
+                    _ = self.raise(OvrBound{ .version = next_ver, .buf = buf, .inclusive = true });
+                } else {
+                    _ = self.raise(OvrBound{ .version = c.version, .buf = buf, .inclusive = false });
+                }
+            }
+},
+.gte => {
+_ = self.raise(OvrBound{ .version = c.version, .buf = buf, .inclusive = true });
+},
+.lt => {
+_ = self.cap(OvrBound{ .version = c.version, .buf = buf, .inclusive = false });
+},
+.lte => {
+_ = self.cap(OvrBound{ .version = c.version, .buf = buf, .inclusive = true });
+},
+}
+    }
+
+pub fn andQuery(self: *@This(), query: *const Semver.Query, buf: []const u8) void {
+            var cur: ?*const Semver.Query = query;
+            _ = &cur;
+            while (cur) |q| {
+                {
+                    _ = self.narrow(q.range.left, buf);
+                    _ = self.narrow(q.range.right, buf);
+                    cur = q.next;
+                }
+            }
+    }
+
+pub fn isNonEmpty(self: @This()) bool {
+            if (self.lower) |l| {
+                _ = &l;
+                if (self.upper) |u| {
+                    _ = &u;
+                    return (switch (l.version.orderWithoutBuild(u.version, l.buf, u.buf)) {
+.lt => true,
+.eq => (l.inclusive and u.inclusive),
+.gt => false,
+});
+                }
+            }
+            return true;
+    }
+};
+
+pub fn isEmptyWildcardAlternative(raw: []const u8) bool {
+        const t = std.mem.trim(u8, raw, " \t\r\n");
+        return (((((strings.eqlComptime(t, "<x") or strings.eqlComptime(t, "<X")) or strings.eqlComptime(t, "<*")) or strings.eqlComptime(t, ">x")) or strings.eqlComptime(t, ">X")) or strings.eqlComptime(t, ">*"));
+}
+
+pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const u8, rhs: *const Semver.Query.Group, rhs_buf: []const u8) bool {
+        var a: ?*const Semver.Query.List = (blk_u_15: {
+        break :blk_u_15 (&lhs.head);
+
+});
+        _ = &a;
+        while (a) |list_a| {
+            a = (blk_u_16: {
+            break :blk_u_16 list_a.next;
+
+});
+            var base = OvrInterval{  };
+            _ = &base;
+            _ = base.andQuery((blk_u_17: {
+            break :blk_u_17 (&list_a.head);
+
+}), lhs_buf);
+            if ((!base.isNonEmpty())) {
+                continue;
+            }
+            var b: ?*const Semver.Query.List = (blk_u_18: {
+            break :blk_u_18 (&rhs.head);
+
+});
+            _ = &b;
+            while (b) |list_b| {
+                b = (blk_u_19: {
+                break :blk_u_19 list_b.next;
+
+});
+                var other = OvrInterval{  };
+                _ = &other;
+                _ = other.andQuery((blk_u_20: {
+                break :blk_u_20 (&list_b.head);
+
+}), rhs_buf);
+                if ((!other.isNonEmpty())) {
+                    continue;
+                }
+                if ((base.hasPre() or other.hasPre())) {
+                    continue;
+                }
+                var combined = base;
+                _ = &combined;
+                if (other.lower) |ol| {
+                    _ = &ol;
+                    _ = combined.raise(ol);
+                }
+                if (other.upper) |ou| {
+                    _ = &ou;
+                    _ = combined.cap(ou);
+                }
+                if (combined.isNonEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+}
+
+pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, version: ?Semver.Version, target_query: ?*const Semver.Query.Group) bool {
+        if (range.isEmpty()) {
+            return true;
+        }
+        const sliced = range.sliced(buf);
+        const trimmed = std.mem.trim(u8, sliced.slice, " \t\r\n");
+        if (isEmptyWildcardAlternative(trimmed)) {
+            return false;
+        }
+        var parse_slice = sliced.slice;
+        _ = &parse_slice;
+        var filtered_buf: std.ArrayListUnmanaged(u8) = .{};
+        _ = &filtered_buf;
+        defer {
+        _ = filtered_buf.deinit(allocator);
+        }
+        if (((std.mem.indexOfScalar(u8, sliced.slice, 124) != null) and ((((((std.mem.indexOf(u8, sliced.slice, "<x") != null) or (std.mem.indexOf(u8, sliced.slice, "<X") != null)) or (std.mem.indexOf(u8, sliced.slice, "<*") != null)) or (std.mem.indexOf(u8, sliced.slice, ">x") != null)) or (std.mem.indexOf(u8, sliced.slice, ">X") != null)) or (std.mem.indexOf(u8, sliced.slice, ">*") != null)))) {
+            var it = std.mem.splitSequence(u8, sliced.slice, "||");
+            _ = &it;
+            while (it.next()) |part| {
+                if (isEmptyWildcardAlternative(part)) {
+                    continue;
+                }
+                if ((filtered_buf.items.len > 0)) {
+                    if (filtered_buf.appendSlice(allocator, " || ")) |_| {} else |__ce_8| { _ = &__ce_8; return false; }
+                }
+                if (filtered_buf.appendSlice(allocator, std.mem.trim(u8, part, " \t\r\n"))) |_| {} else |__ce_9| { _ = &__ce_9; return false; }
+            }
+            if ((filtered_buf.items.len == 0)) {
+                return false;
+            }
+            parse_slice = filtered_buf.items;
+        }
+        const group = (blk_catch_10: { break :blk_catch_10 ((Semver.Query.parse(allocator, parse_slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            _ = bun.outOfMemory();
+        }
+        return false; }); });
+        if (version) |ver| {
+            _ = &ver;
+            if (group.@"is *"()) {
+                return true;
+            }
+            return group.satisfies(ver, buf, buf);
+        }
+        if (target_query) |tq| {
+            _ = &tq;
+            return overrideRangesIntersect((&group), buf, tq, buf);
+        }
+        return false;
+}
 
 pub fn rangeMatches(allocator: Allocator, range: String, buf: []const u8, version: ?Semver.Version) bool {
         if (range.isEmpty()) {
@@ -627,7 +853,7 @@ pub fn rangeMatches(allocator: Allocator, range: String, buf: []const u8, versio
         }
         const ver = ((version) orelse { return false; });
         const sliced = range.sliced(buf);
-        const group = (blk_catch_8: { break :blk_catch_8 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const group = (blk_catch_11: { break :blk_catch_11 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         return false; }); });

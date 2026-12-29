@@ -516,6 +516,10 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                 dependency.version.value.npm.version.getExactVersion()
             else
                 null;
+            const target_query: (*const Semver.Query.Group)? = if (dependency.version.tag == .npm)
+                &dependency.version.value.npm.version
+            else
+                null;
             if (new_override := mgr.lockfile.overrides.getScoped(
                 mgr.allocator,
                 mgr.lockfile.buffers.string_bytes.items,
@@ -523,6 +527,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                 parent_version,
                 name_hash,
                 target_version,
+                target_query,
             )) {
                 if (!(mgr.options.runtime_auto_install && (new_override.tag == .folder || new_override.tag == .symlink))) {
                     debug("override: {s} -> {s}", .{ mgr.lockfile.str(&dependency.version.literal), mgr.lockfile.str(&new_override.literal) });
@@ -1772,6 +1777,10 @@ fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID): bool 
         dep.version.value.npm.version.getExactVersion()
     else
         null;
+    const target_query: (*const Semver.Query.Group)? = if (dep.version.tag == .npm)
+        &dep.version.value.npm.version
+    else
+        null;
     return lockfile.overrides.getScoped(
         lockfile.allocator,
         lockfile.buffers.string_bytes.items,
@@ -1779,6 +1788,7 @@ fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID): bool 
         parent_version,
         dep.name_hash,
         target_version,
+        target_query,
     ) != null;
 }
 
@@ -2418,7 +2428,10 @@ fn getOrPutResolvedPackage(
 
         .folder => {
             const res: FolderResolution = res: {
-                if (mgr.lockfile.isWorkspaceDependency(dependency_id)) {
+                const folder_path_chk = mgr.lockfile.str(&version.value.folder);
+                const is_root_override = dependency.version.tag != .folder ||
+                    !std.mem.eql(u8, mgr.lockfile.str(&dependency.version.value.folder), folder_path_chk);
+                if (mgr.lockfile.isWorkspaceDependency(dependency_id) || is_root_override) {
                     // relative to cwd
                     const folder_path = mgr.lockfile.str(&version.value.folder);
                     let buf2: bun.PathBuffer = undefined;

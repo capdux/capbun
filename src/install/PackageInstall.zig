@@ -549,8 +549,8 @@ pub fn verifyGitResolution(self: *PackageInstall, repo: *const Repository, root_
 
 pub fn verify(self: *PackageInstall, resolution: *const Resolution, root_node_modules_dir: std.fs.Dir) bool {
             const verified = (switch (resolution.tag) {
-.git => self.verifyGitResolution((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).git), root_node_modules_dir),
-.github => self.verifyGitResolution((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).github), root_node_modules_dir),
+.git => self.verifyGitResolution((&resolution.value.git), root_node_modules_dir),
+.github => self.verifyGitResolution((&resolution.value.github), root_node_modules_dir),
 .root => self.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
 .folder => self.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
 else => self.verifyPackageJSONNameAndVersion(root_node_modules_dir, resolution.tag),
@@ -1153,7 +1153,7 @@ pub fn install(self: *PackageInstall, skip_delete: bool, destination_dir: std.fs
             }
             var supported_method_to_use = method_;
             _ = &supported_method_to_use;
-            if (((resolution_tag == .folder) and (!self.lockfile.isWorkspaceTreeId(self.node_modules.tree_id)))) {
+            if ((((resolution_tag == .folder) and (!self.lockfile.isWorkspaceTreeId(self.node_modules.tree_id))) and strings.eqlComptime(self.cache_dir_subpath, "."))) {
                 supported_method_to_use = .symlink;
             }
             switch (supported_method_to_use) {

@@ -1214,7 +1214,8 @@ pub fn effectiveVersion(lockfile: *const Lockfile, dep_id: DependencyID, dep: De
             }
         }
         const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
-        var version = (if ((dep.behavior.isWorkspace() or ((dep.version.tag == .npm) and (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.is_alias))) dep.version else ((lockfile.overrides.getScoped(lockfile.allocator, lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, dep.name_hash, target_version)) orelse (dep.version)));
+        const target_query: ?*const Semver.Query.Group = (if ((dep.version.tag == .npm)) (&dep.version.value.npm.version) else null);
+        var version = (if ((dep.behavior.isWorkspace() or ((dep.version.tag == .npm) and (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.is_alias))) dep.version else ((lockfile.overrides.getScoped(lockfile.allocator, lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, dep.name_hash, target_version, target_query)) orelse (dep.version)));
         _ = &version;
         if ((version.tag == .catalog)) {
             if (lockfile.catalogs.get(lockfile, (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).catalog, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name))) |cat| {

@@ -5009,3 +5009,4 @@
 - [W632] `src/install/bin.cp` (`.zig`), `src/install/PackageManager/install_with_manager.cp` (`.zig`), `src/install/lockfile/bun.lock.cp` (`.zig`), `src/install/dependency.cp` (`.zig`), `test/stats.db`.
 - [W633] `src/install/PackageManager/PackageManagerEnqueue.cp` (`.zig`), `src/install/lockfile/Tree.cp` (`.zig`), `test/stats.db`.
 - [W634] `src/install/lockfile/OverrideMap.cp` (`.zig`), `src/install/PackageManager/ProgressStrings.cp` (`.zig`), `src/install/pnpm.cp` (`.zig`), `test/stats.db`.
+- [W635] `src/install/lockfile/OverrideMap.cp` (`.zig`), `src/install/PackageManager/PackageManagerEnqueue.cp` (`.zig`), `src/install/dedupe.cp` (`.zig`), `src/install/audit_fix.cp` (`.zig`), `src/install/PackageInstall.cp` (`.zig`), `test/stats.db`.

@@ -519,7 +519,8 @@ else => dependency.name_hash,
                 }
             }
             const target_version: ?Semver.Version = (if ((dependency.version.tag == .npm)) (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version.getExactVersion() else null);
-            if (mgr.lockfile.overrides.getScoped(mgr.allocator, mgr.lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, name_hash, target_version)) |new_override| {
+            const target_query: ?*const Semver.Query.Group = (if ((dependency.version.tag == .npm)) (&dependency.version.value.npm.version) else null);
+            if (mgr.lockfile.overrides.getScoped(mgr.allocator, mgr.lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, name_hash, target_version, target_query)) |new_override| {
                 _ = &new_override;
                 if ((!(mgr.options.runtime_auto_install and ((new_override.tag == .folder) or (new_override.tag == .symlink))))) {
                     _ = debug("override: {s} -> {s}", .{ mgr.lockfile.str((&dependency.version.literal)), mgr.lockfile.str((&new_override.literal)) });
@@ -1262,7 +1263,8 @@ pub fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID) bo
             }
         }
         const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
-        return (lockfile.overrides.getScoped(lockfile.allocator, lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, dep.name_hash, target_version) != null);
+        const target_query: ?*const Semver.Query.Group = (if ((dep.version.tag == .npm)) (&dep.version.value.npm.version) else null);
+        return (lockfile.overrides.getScoped(lockfile.allocator, lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, dep.name_hash, target_version, target_query) != null);
 }
 
 pub fn mayNameLocalTarball(lockfile: *const Lockfile, declarer: PackageID) bool {
@@ -1646,7 +1648,9 @@ else => unreachable,
 },
 .folder => {
 const res: FolderResolution = res: {
-        if (mgr.lockfile.isWorkspaceDependency(dependency_id)) {
+        const folder_path_chk = mgr.lockfile.str((&version.value.folder));
+        const is_root_override = ((dependency.version.tag != .folder) or (!std.mem.eql(u8, mgr.lockfile.str((&dependency.version.value.folder)), folder_path_chk)));
+        if ((mgr.lockfile.isWorkspaceDependency(dependency_id) or is_root_override)) {
             const folder_path = mgr.lockfile.str((&version.value.folder));
             var buf2: bun.PathBuffer = undefined;
             _ = &buf2;

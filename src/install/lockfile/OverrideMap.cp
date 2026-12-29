@@ -45,6 +45,180 @@ pub struct ScopedRule {
     dep: Dependency,
 }
 
+const OvrBound = struct {
+    version: Semver.Version,
+    buf: string,
+    inclusive: bool,
+};
+
+const OvrInterval = struct {
+    lower: OvrBound? = null,
+    upper: OvrBound? = null,
+
+    fn raise(*_, b: OvrBound) {
+        const replace = if (cur := _.lower)
+            switch (b.version.orderWithoutBuild(cur.version, b.buf, cur.buf)) {
+                .gt => true,
+                .eq => !b.inclusive,
+                .lt => false,
+            }
+        else
+            true;
+        if (replace) _.lower = b;
+    }
+
+    fn cap(*_, b: OvrBound) {
+        const replace = if (cur := _.upper)
+            switch (b.version.orderWithoutBuild(cur.version, b.buf, cur.buf)) {
+                .lt => true,
+                .eq => !b.inclusive,
+                .gt => false,
+            }
+        else
+            true;
+        if (replace) _.upper = b;
+    }
+
+    fn hasPre(): bool {
+        if (l := _.lower) {
+            if (l.version.tag.hasPre()) return true;
+        }
+        if (u := _.upper) {
+            if (u.version.tag.hasPre()) return true;
+        }
+        return false;
+    }
+
+    fn narrow(*_, c: Semver.Range.Comparator, buf: string) {
+        const max_int = std.math.maxInt(u64);
+        switch (c.op) {
+            .unset => {},
+            .eql => {
+                const b = OvrBound{ version: c.version, buf: buf, inclusive: true };
+                _.raise(b);
+                _.cap(b);
+            },
+            .gt => {
+                // Normalize `>major` (`>1.maxInt.maxInt`) and `>major.minor` (`>1.0.maxInt`).
+                if (c.version.minor == max_int && c.version.patch == max_int && c.version.major < max_int) {
+                    const next_ver = Semver.Version{ major: c.version.major + 1, minor: 0, patch: 0 };
+                    _.raise(OvrBound{ version: next_ver, buf: buf, inclusive: true });
+                } else if (c.version.patch == max_int && c.version.minor < max_int) {
+                    const next_ver = Semver.Version{ major: c.version.major, minor: c.version.minor + 1, patch: 0 };
+                    _.raise(OvrBound{ version: next_ver, buf: buf, inclusive: true });
+                } else {
+                    _.raise(OvrBound{ version: c.version, buf: buf, inclusive: false });
+                }
+            },
+            .gte => _.raise(OvrBound{ version: c.version, buf: buf, inclusive: true }),
+            .lt => _.cap(OvrBound{ version: c.version, buf: buf, inclusive: false }),
+            .lte => _.cap(OvrBound{ version: c.version, buf: buf, inclusive: true }),
+        }
+    }
+
+    fn andQuery(*_, query: *const Semver.Query!, buf: string) {
+        let cur: (*const Semver.Query!)? = query;
+        while (q := cur) {
+            unsafe {
+                _.narrow(q.range.left, buf);
+                _.narrow(q.range.right, buf);
+                cur = q.next;
+            }
+        }
+    }
+
+    fn isNonEmpty(): bool {
+        if (l := _.lower) {
+            if (u := _.upper) {
+                return switch (l.version.orderWithoutBuild(u.version, l.buf, u.buf)) {
+                    .lt => true,
+                    .eq => l.inclusive && u.inclusive,
+                    .gt => false,
+                };
+            }
+        }
+        return true;
+    }
+};
+
+fn isEmptyWildcardAlternative(raw: string): bool {
+    const t = std.mem.trim(u8, raw, " \t\r\n");
+    return strings.eqlComptime(t, "<x") || strings.eqlComptime(t, "<X") || strings.eqlComptime(t, "<*") ||
+        strings.eqlComptime(t, ">x") || strings.eqlComptime(t, ">X") || strings.eqlComptime(t, ">*");
+}
+
+fn overrideRangesIntersect(
+    lhs: *const Semver.Query.Group,
+    lhs_buf: string,
+    rhs: *const Semver.Query.Group,
+    rhs_buf: string,
+): bool {
+    let a: (*const Semver.Query.List!)? = unsafe { &lhs.head };
+    while (list_a := a) {
+        a = unsafe { list_a.next };
+        let base = OvrInterval{};
+        base.andQuery(unsafe { &list_a.head }, lhs_buf);
+        if (!base.isNonEmpty()) continue;
+        let b: (*const Semver.Query.List!)? = unsafe { &rhs.head };
+        while (list_b := b) {
+            b = unsafe { list_b.next };
+            let other = OvrInterval{};
+            other.andQuery(unsafe { &list_b.head }, rhs_buf);
+            if (!other.isNonEmpty()) continue;
+            // Phase 1A guard: avoid W598 false positives where sugar ranges omit `-0` prerelease bounds.
+            if (base.hasPre() || other.hasPre()) continue;
+            let combined = base;
+            if (ol := other.lower) combined.raise(ol);
+            if (ou := other.upper) combined.cap(ou);
+            if (combined.isNonEmpty()) return true;
+        }
+    }
+    return false;
+}
+
+fn targetRangeMatches(
+    allocator: Allocator,
+    range: String,
+    buf: string,
+    version: Semver.Version?,
+    target_query: (*const Semver.Query.Group)?,
+): bool {
+    if (range.isEmpty()) return true;
+    const sliced = range.sliced(buf);
+    const trimmed = std.mem.trim(u8, sliced.slice, " \t\r\n");
+    if (isEmptyWildcardAlternative(trimmed)) return false;
+    // Strip empty-wildcard alternatives like `<x || 1` -> `1` before parsing.
+    let parse_slice = sliced.slice;
+    let filtered_buf: std.ArrayListUnmanaged(u8) = {};
+    defer filtered_buf.deinit(allocator);
+    if (std.mem.indexOfScalar(u8, sliced.slice, '|') != null &&
+        (std.mem.indexOf(u8, sliced.slice, "<x") != null || std.mem.indexOf(u8, sliced.slice, "<X") != null ||
+            std.mem.indexOf(u8, sliced.slice, "<*") != null || std.mem.indexOf(u8, sliced.slice, ">x") != null ||
+            std.mem.indexOf(u8, sliced.slice, ">X") != null || std.mem.indexOf(u8, sliced.slice, ">*") != null))
+    {
+        let it = std.mem.splitSequence(u8, sliced.slice, "||");
+        while (part := it.next()) {
+            if (isEmptyWildcardAlternative(part)) continue;
+            if (filtered_buf.items.len > 0) filtered_buf.appendSlice(allocator, " || ") catch return false;
+            filtered_buf.appendSlice(allocator, std.mem.trim(u8, part, " \t\r\n")) catch return false;
+        }
+        if (filtered_buf.items.len == 0) return false;
+        parse_slice = filtered_buf.items;
+    }
+    const group = Semver.Query.parse(allocator, parse_slice, sliced) catch e => {
+        if (e == error.OutOfMemory) bun.outOfMemory();
+        return false;
+    };
+    if (ver := version) {
+        if (group.@"is *"()) return true;
+        return group.satisfies(ver, buf, buf);
+    }
+    if (tq := target_query) {
+        return overrideRangesIntersect(&group, buf, tq, buf);
+    }
+    return false;
+}
+
 fn rangeMatches(
     allocator: Allocator,
     range: String,
@@ -134,6 +308,7 @@ fn warnSelectorError(
         parent_version: Semver.Version?,
         target_name_hash: PackageNameHash,
         target_version: Semver.Version?,
+        target_query: (*const Semver.Query.Group)?,
     ): Dependency.Version? {
         let best_dep: Dependency.Version? = null;
         let best_score: u8 = 0;
@@ -151,7 +326,7 @@ fn warnSelectorError(
                         continue;
                     }
                 }
-                if (!rangeMatches(allocator, rule.target_range, buf, target_version)) {
+                if (!targetRangeMatches(allocator, rule.target_range, buf, target_version, target_query)) {
                     continue;
                 }
                 let score: u8 = 0;
