@@ -239,19 +239,25 @@ fn printUpdatedPackage(
     const string_buf = printer.lockfile.buffers.string_bytes.items;
     const dependency = printer.lockfile.buffers.dependencies.items[update_info.dependency_id];
 
-    const fmt = comptime if (enable_ansi_colors)
-        Output.prettyFmt("<r><cyan>↑<r> <b>{s}<r><d> <b>{f} →<r> <b><cyan>{f}<r>\n", enable_ansi_colors)
-    else
-        Output.prettyFmt("<r>^ <b>{s}<r><d> <b>{f} -\\><r> <b>{f}<r>\n", enable_ansi_colors);
-
-    writer.print(
-        fmt,
-        .{
-            sliceFn(&dependency.name, string_buf),
-            update_info.version.fmt(update_info.version_buf),
-            update_info.resolution.value.npm.version.fmt(string_buf),
-        },
-    )?;
+    if (enable_ansi_colors) {
+        writer.print(
+            comptime Output.prettyFmt("<r><cyan>↑<r> <b>{s}<r><d> <b>{f} →<r> <b><cyan>{f}<r>\n", true),
+            .{
+                sliceFn(&dependency.name, string_buf),
+                update_info.version.fmt(update_info.version_buf),
+                update_info.resolution.value.npm.version.fmt(string_buf),
+            },
+        )?;
+    } else {
+        writer.print(
+            comptime Output.prettyFmt("<r>^ <b>{s}<r><d> <b>{f} -\\><r> <b>{f}<r>\n", false),
+            .{
+                sliceFn(&dependency.name, string_buf),
+                update_info.version.fmt(update_info.version_buf),
+                update_info.resolution.value.npm.version.fmt(string_buf),
+            },
+        )?;
+    }
 }
 
 fn printInstalledPackage(
@@ -270,35 +276,46 @@ fn printInstalledPackage(
 
     const package_name = sliceFn(&packages_slice.items(.name)[package_id], string_buf);
     if (later_version_fmt := manager.formatLaterVersionInCache(package_name, dependency.name_hash, resolution)) {
-        const fmt = comptime if (enable_ansi_colors)
-            Output.prettyFmt("<r><green>+<r> <b>{f}<r><d>@{f}<r> <d>(<blue>v{f} available<r><d>)<r>\n", enable_ansi_colors)
-        else
-            Output.prettyFmt("<r>+ {f}<r><d>@{f}<r> <d>(v{f} available)<r>\n", enable_ansi_colors);
-
-        writer.print(
-            fmt,
-            .{
-                bun.fmt.forTerminal(name),
-                bun.fmt.forTerminal(resolution.fmt(string_buf, .posix)),
-                later_version_fmt,
-            },
-        )?;
+        if (enable_ansi_colors) {
+            writer.print(
+                comptime Output.prettyFmt("<r><green>+<r> <b>{f}<r><d>@{f}<r> <d>(<blue>v{f} available<r><d>)<r>\n", true),
+                .{
+                    bun.fmt.forTerminal(name),
+                    bun.fmt.forTerminal(resolution.fmt(string_buf, .posix)),
+                    later_version_fmt,
+                },
+            )?;
+        } else {
+            writer.print(
+                comptime Output.prettyFmt("<r>+ {f}<r><d>@{f}<r> <d>(v{f} available)<r>\n", false),
+                .{
+                    bun.fmt.forTerminal(name),
+                    bun.fmt.forTerminal(resolution.fmt(string_buf, .posix)),
+                    later_version_fmt,
+                },
+            )?;
+        }
 
         return;
     }
 
-    const fmt = comptime if (enable_ansi_colors)
-        Output.prettyFmt("<r><green>+<r> <b>{f}<r><d>@{f}<r>\n", enable_ansi_colors)
-    else
-        Output.prettyFmt("<r>+ {f}<r><d>@{f}<r>\n", enable_ansi_colors);
-
-    writer.print(
-        fmt,
-        .{
-            bun.fmt.forTerminal(name),
-            bun.fmt.forTerminal(resolution.fmt(string_buf, .posix)),
-        },
-    )?;
+    if (enable_ansi_colors) {
+        writer.print(
+            comptime Output.prettyFmt("<r><green>+<r> <b>{f}<r><d>@{f}<r>\n", true),
+            .{
+                bun.fmt.forTerminal(name),
+                bun.fmt.forTerminal(resolution.fmt(string_buf, .posix)),
+            },
+        )?;
+    } else {
+        writer.print(
+            comptime Output.prettyFmt("<r>+ {f}<r><d>@{f}<r>\n", false),
+            .{
+                bun.fmt.forTerminal(name),
+                bun.fmt.forTerminal(resolution.fmt(string_buf, .posix)),
+            },
+        )?;
+    }
 }
 
 /// - Prints an empty newline with no diffs
@@ -465,7 +482,7 @@ pub fn printImpl(
         printed_installed_update_request = true;
 
         {
-            const fmt = comptime Output.prettyFmt("<r><green>installed<r> <b>{f}<r>", enable_ansi_colors);
+            const fmt = comptime Output.prettyFmt("<r><green>+<r> <b>{f}<r>", enable_ansi_colors);
             writer.print(fmt, .{bun.fmt.forTerminal(package_name)})?;
         }
         if (dependency.version.tag == .npm && dependency.version.value.npm.is_alias) {

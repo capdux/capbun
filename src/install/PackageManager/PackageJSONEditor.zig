@@ -130,6 +130,38 @@ const invalid_package_id = bun.install.invalid_package_id;
 const PackageManager = bun.install.PackageManager;
 const UpdateRequest = bun.install.PackageManager.UpdateRequest;
 
+pub fn keepsOriginalCeiling(input: []const u8) bool {
+        const trimmed = strings.trim(input, strings.whitespace_chars);
+        if ((trimmed.len == 0)) {
+            return false;
+        }
+        const is_tilde = (trimmed[0] == 126);
+        const is_caret = (trimmed[0] == 94);
+        const body = (if ((is_tilde or is_caret)) strings.trim(trimmed[1..], strings.whitespace_chars) else trimmed);
+        if ((body.len == 0)) {
+            return false;
+        }
+        var dots: usize = 0;
+        _ = &dots;
+        for (cp_iter_slice(body)) |ch| {
+            _ = &ch;
+            if ((ch == 46)) {
+                dots = (dots + 1);
+            } else {
+                if (((ch < 48) or (ch > 57))) {
+                    return false;
+                }
+            }
+        }
+        if (is_caret) {
+            return false;
+        }
+        if (is_tilde) {
+            return (dots == 0);
+        }
+        return (dots < 2);
+}
+
 pub fn editPatchedDependencies(manager: *PackageManager, package_json: *Expr, patch_key: []const u8, patchfile_path: []const u8) !void {
         var patched_dependencies: E.Object = brk: {
         const empty_obj: E.Object = .{};
@@ -164,8 +196,8 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
         {
             var i: usize = 0;
             _ = &i;
-            const __end_0 = len;
-            while (i < __end_0) : (i += 1) {
+            const __end_1 = len;
+            while (i < __end_1) : (i += 1) {
                 const name = names_to_add[@as(usize, @intCast(i))];
                 for (cp_iter_slice(original_trusted_dependencies.items.slice())) |item| {
                     _ = &item;
@@ -191,8 +223,8 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
         }
         const trusted_dependencies_to_add = len;
         const new_trusted_deps: JSAst.ExprNodeList = brk: {
-        var deps = (blk_u_2: {
-        break :blk_u_2 try allocator.alloc(Expr, (trusted_dependencies.len + trusted_dependencies_to_add));
+        var deps = (blk_u_3: {
+        break :blk_u_3 try allocator.alloc(Expr, (trusted_dependencies.len + trusted_dependencies_to_add));
 
 });
         _ = &deps;
@@ -246,8 +278,8 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
             _ = trusted_dependencies_array.data.e_array.alphabetizeStrings();
         }
         if (((package_json.data != .e_object) or (package_json.data.e_object.properties.len == 0))) {
-            var root_properties = (blk_u_6: {
-            break :blk_u_6 try allocator.alloc(JSAst.G.Property, 1);
+            var root_properties = (blk_u_7: {
+            break :blk_u_7 try allocator.alloc(JSAst.G.Property, 1);
 
 });
             _ = &root_properties;
@@ -255,8 +287,8 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
             package_json.* = Expr.init(E.Object, E.Object{ .properties = JSAst.G.Property.List.fromOwnedSlice(root_properties) }, logger.Loc.Empty);
         } else {
             if (needs_new_trusted_dependencies_list) {
-                var root_properties = (blk_u_7: {
-                break :blk_u_7 try allocator.alloc(G.Property, (package_json.data.e_object.properties.len + 1));
+                var root_properties = (blk_u_8: {
+                break :blk_u_8 try allocator.alloc(G.Property, (package_json.data.e_object.properties.len + 1));
 
 });
                 _ = &root_properties;
@@ -323,8 +355,8 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                                     _ = &at_index;
                                     temp_version = bun.handleOom(std.fmt.allocPrint(allocator, "{s}@latest", .{ trimmed_literal[0..at_index] }));
                                 } else {
-                                    temp_version = (blk_u_9: {
-                                    break :blk_u_9 bun.handleOom(allocator.dupe(u8, "latest"));
+                                    temp_version = (blk_u_10: {
+                                    break :blk_u_10 bun.handleOom(allocator.dupe(u8, "latest"));
 
 });
                                 }
@@ -353,6 +385,10 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                                 continue;
                             }
                             const key_str = ((key.asString(allocator)) orelse (bun.outOfMemory()));
+                            const val_str = ((value.asString(allocator)) orelse (bun.outOfMemory()));
+                            if ((Dependency.Version.Tag.infer(strings.trim(val_str, strings.whitespace_chars)) == .catalog)) {
+                                continue;
+                            }
                             _ = updated: {
                             if (manager.updating_packages.fetchSwapRemove(key_str)) |entry| {
                                 _ = &entry;
@@ -361,8 +397,8 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                                 {
                                     var dep_idx: usize = 0;
                                     _ = &dep_idx;
-                                    const __end_11 = workspace_deps.len;
-                                    while (dep_idx < __end_11) : (dep_idx += 1) {
+                                    const __end_12 = workspace_deps.len;
+                                    while (dep_idx < __end_12) : (dep_idx += 1) {
                                         const workspace_dep = (&workspace_deps[@as(usize, @intCast(dep_idx))]);
                                         const package_id = workspace_resolution_ids[@as(usize, @intCast(dep_idx))];
                                         if ((package_id == invalid_package_id)) {
@@ -398,6 +434,9 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                                         }
                                         break :version_literal (if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).original_version_literal;
 };
+                                        if (((!manager.options.do.update_to_latest) and keepsOriginalCeiling(version_literal))) {
+                                            break :updated;
+                                        }
                                         const pinned_version = Semver.Version.whichVersionIsPinned(version_literal);
                                         break :new_version (switch (pinned_version) {
 .patch => try std.fmt.allocPrint(allocator, "{f}", .{ version_fmt }),
@@ -575,8 +614,8 @@ pub fn edit(manager: *PackageManager, updates: *UpdateRequestSlice, current_pack
                         if (request.getNameInLockfile(manager.lockfile)) |rname| {
                             _ = &rname;
                             if (((rname.len > 0) and (!strings.eqlLong(rname, request.getName(), true)))) {
-                                break :brk (blk_u_14: {
-                                break :blk_u_14 try allocator.dupe(u8, rname);
+                                break :brk (blk_u_15: {
+                                break :blk_u_15 try allocator.dupe(u8, rname);
 
 });
                             }
@@ -770,8 +809,8 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
             if (((!options.add_trusted_dependencies) or (trusted_dependencies_to_add == 0))) {
                 break :brk .empty;
             }
-            var deps = (blk_u_19: {
-            break :blk_u_19 try allocator.alloc(Expr, (trusted_dependencies.len + trusted_dependencies_to_add));
+            var deps = (blk_u_20: {
+            break :blk_u_20 try allocator.alloc(Expr, (trusted_dependencies.len + trusted_dependencies_to_add));
 
 });
             _ = &deps;
@@ -832,8 +871,8 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
                             new_dependencies.items.len = (new_dependencies.items.len - 1);
                         }
                     }
-                    new_dependencies.items[@as(usize, @intCast(k))].key = JSAst.Expr.allocate(allocator, JSAst.E.String, .{ .data = (blk_u_24: {
-                    break :blk_u_24 try allocator.dupe(u8, (request.*).getResolvedName(manager.lockfile));
+                    new_dependencies.items[@as(usize, @intCast(k))].key = JSAst.Expr.allocate(allocator, JSAst.E.String, .{ .data = (blk_u_25: {
+                    break :blk_u_25 try allocator.dupe(u8, (request.*).getResolvedName(manager.lockfile));
 
 }) }, logger.Loc.Empty);
                     new_dependencies.items[@as(usize, @intCast(k))].value = JSAst.Expr.allocate(allocator, JSAst.E.String, .{ .data = "" }, logger.Loc.Empty);
@@ -900,8 +939,8 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
                 }
             }
             if (((current_package_json.data != .e_object) or (current_package_json.data.e_object.properties.len == 0))) {
-                var root_properties = (blk_u_25: {
-                break :blk_u_25 try allocator.alloc(JSAst.G.Property, (if (options.add_trusted_dependencies) 2 else 1));
+                var root_properties = (blk_u_26: {
+                break :blk_u_26 try allocator.alloc(JSAst.G.Property, (if (options.add_trusted_dependencies) 2 else 1));
 
 });
                 _ = &root_properties;
@@ -912,8 +951,8 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
                 current_package_json.* = JSAst.Expr.allocate(allocator, JSAst.E.Object, .{ .properties = JSAst.G.Property.List.fromOwnedSlice(root_properties) }, logger.Loc.Empty);
             } else {
                 if ((needs_new_dependency_list and needs_new_trusted_dependencies_list)) {
-                    var root_properties = (blk_u_26: {
-                    break :blk_u_26 try allocator.alloc(G.Property, (current_package_json.data.e_object.properties.len + 2));
+                    var root_properties = (blk_u_27: {
+                    break :blk_u_27 try allocator.alloc(G.Property, (current_package_json.data.e_object.properties.len + 2));
 
 });
                     _ = &root_properties;
@@ -923,8 +962,8 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
                     current_package_json.* = Expr.allocate(allocator, E.Object, .{ .properties = G.Property.List.fromOwnedSlice(root_properties) }, logger.Loc.Empty);
                 } else {
                     if ((needs_new_dependency_list or needs_new_trusted_dependencies_list)) {
-                        var root_properties = (blk_u_27: {
-                        break :blk_u_27 try allocator.alloc(JSAst.G.Property, (current_package_json.data.e_object.properties.len + 1));
+                        var root_properties = (blk_u_28: {
+                        break :blk_u_28 try allocator.alloc(JSAst.G.Property, (current_package_json.data.e_object.properties.len + 1));
 
 });
                         _ = &root_properties;
@@ -943,19 +982,19 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
                 if ((((request.*).package_id >= resolutions.len) or (resolutions[@as(usize, @intCast((request.*).package_id))].tag == .uninitialized))) {
                     e_string.data = uninitialized: {
                     if (((manager.subcommand == .update) and manager.options.do.update_to_latest)) {
-                        break :uninitialized (blk_u_29: {
-                        break :blk_u_29 try allocator.dupe(u8, "latest");
+                        break :uninitialized (blk_u_30: {
+                        break :blk_u_30 try allocator.dupe(u8, "latest");
 
 });
                     }
                     if (((((manager.subcommand != .update) or (!options.before_install)) or e_string.isBlank()) or ((request.*).version.tag == .npm))) {
                         break :uninitialized (switch ((request.*).version.tag) {
-.uninitialized => (blk_u_30: {
-                        break :blk_u_30 try allocator.dupe(u8, "latest");
+.uninitialized => (blk_u_31: {
+                        break :blk_u_31 try allocator.dupe(u8, "latest");
 
 }),
-else => (blk_u_31: {
-                        break :blk_u_31 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
+else => (blk_u_32: {
+                        break :blk_u_32 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
 
 }),
 });
@@ -1016,8 +1055,8 @@ inline else => |exact_versions| try std.fmt.allocPrint(allocator, (if (comptime 
                     }
                     break :npm new_version;
                 }
-                break :npm (blk_u_32: {
-                break :blk_u_32 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
+                break :npm (blk_u_33: {
+                break :blk_u_33 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
 
 });
 },
@@ -1049,13 +1088,13 @@ inline else => |exact_versions| try std.fmt.allocPrint(allocator, (if (comptime 
                         break :ws (if (options.exact_versions) try std.fmt.allocPrint(allocator, "{f}", .{ version_fmt }) else try std.fmt.allocPrint(allocator, "^{f}", .{ version_fmt }));
                     }
                 }
-                break :ws (blk_u_33: {
-                break :blk_u_33 try allocator.dupe(u8, "workspace:*");
+                break :ws (blk_u_34: {
+                break :blk_u_34 try allocator.dupe(u8, "workspace:*");
 
 });
 },
-else => (blk_u_34: {
-                break :blk_u_34 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
+else => (blk_u_35: {
+                break :blk_u_35 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
 
 }),
 });

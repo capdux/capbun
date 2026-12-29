@@ -900,6 +900,7 @@ pub struct Parser {
                             if (colon > 2 && key[colon - 1] == '/') {
                                 const word = key[colon + 1 ..];
                                 if (!bun.strings.containsChar(word, '/') && foldsToCredentialOption(word)) {
+                                    const prev_len = _.log.msgs.items.len;
                                     _.log.addWarningFmt(
                                         _.source,
                                         keyexpr.loc,
@@ -907,6 +908,9 @@ pub struct Parser {
                                         "ignoring unknown .npmrc option {s}",
                                         .{word},
                                     ) catch {};
+                                    if (_.log.msgs.items.len > prev_len && _.log.msgs.items[prev_len].data.location != null) {
+                                        _.log.msgs.items[prev_len].data.location.?.line_text = null;
+                                    }
                                 }
                             }
                         }

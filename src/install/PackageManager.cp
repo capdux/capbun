@@ -1026,7 +1026,7 @@ fn isSharedDirectory(dir: []const u8): bool {
         ctx.install = install_;
         break :brk install_;
     };
-    const bunfig_snap = snapshotAndResolveBunfig(ctx.allocator, bunfig_install, env, true);
+    const bunfig_snap = snapshotAndResolveBunfig(ctx.allocator, bunfig_install, env, !cli.silent);
     let npmrc_install = clearBunfigCredentialsForNpmrc(ctx.allocator, bunfig_install);
 
     let host_creds = std.array_list.Managed(bun.ini.HostCredential).init(ctx.allocator);
@@ -1062,12 +1062,13 @@ fn isSharedDirectory(dir: []const u8): bool {
     let proj_npmrc_buf: bun.PathBuffer = undefined;
     const proj_npmrc_parts: [1]string = [".npmrc"];
     const proj_npmrc_path: [:0]const u8 = Path.joinAbsStringBufZ(fs.top_level_dir, &proj_npmrc_buf, &proj_npmrc_parts, .auto);
+    const npmrc_diag: bun.ini.NpmrcDiagnostics = if (cli.silent) .discard else .print;
     if (up := user_npmrc_path) {
         const npmrc_paths: [2][:0]const u8 = .{ up, proj_npmrc_path };
-        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, .print, &npmrc_paths, &host_creds);
+        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, npmrc_diag, &npmrc_paths, &host_creds);
     } else {
         const default_npmrc: [1][:0]const u8 = .{ proj_npmrc_path };
-        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, .print, &default_npmrc, &host_creds);
+        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, npmrc_diag, &default_npmrc, &host_creds);
     }
     restoreBunfigCredentials(&npmrc_install, &bunfig_snap);
     bunfig_install.default_registry = npmrc_install.default_registry;

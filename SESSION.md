@@ -4059,3 +4059,4 @@
 - [W605] 2026-12-29: 验收并推送 **`npmrc.test.ts` `567/59` → `576/50`（+9 PASS，92.0%！累计从 212 fail 降至 50 fail，共 +162 PASS！）**；已同步 `test/stats.db` 与四线文档。
 - [W606-W607] 2026-12-29: 验收并推送：**`npmrc.test.ts` `576/50` → `593/33`（+17 PASS，94.7%！累计从 212 fail 降至 33 fail，共 +179 PASS！）**，**`nested-overrides.test.ts` `140/178` → `148/170`（+8 PASS，snapshots 23/7，累计 +73 PASS！）**，`bun-install-registry.test.ts` `320/172`（-6 待查）。
 - [W608] 2026-12-29: 验收并推送 **+17 PASS（三套件全创新高，零回退）**：`bun-install-registry.test.ts` `320/172` → **`329/163` (+9, snapshots 17/2)**，`bun-workspaces.test.ts` `262/123` → **`269/116` (+7, 69.9%)**，`nested-overrides.test.ts` `148/170` → **`149/169` (+1, snapshots 26/7)**。
+- [W609] 2026-12-29: 验收并推送：**`npmrc.test.ts` `593/33` → `600/26`（+7 PASS，突破 600 PASS / 95.8%！累计从 212 fail 降至 26 fail，共 +186 PASS！）**，**`bun-install-registry.test.ts` `329/163` → `330/162`（+1 PASS）**。

@@ -2497,17 +2497,26 @@ pub fn decodePercentOrRaw(self: *NpmRegistryParser, raw: []const u8) OOM![]const
     }
 
 pub fn parseRegistryURLStringImpl(self: *NpmRegistryParser, str: []const u8) OOM!NpmRegistry {
+            const is_protocol_relative = (((str.len >= 2) and (str[0] == 47)) and (str[1] == 47));
             const url = bun.URL.parse(str);
             var registry = std.mem.zeroes(NpmRegistry);
             _ = &registry;
             if (((url.username.len == 0) and (url.password.len > 0))) {
                 registry.token = try self.decodePercentOrRaw(url.password);
                 const trimmed = std.mem.trim(u8, url.pathname, "/");
-                registry.url = (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() }));
+                registry.url = (if (is_protocol_relative) (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{f}/{s}/", .{ url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{f}/", .{ url.displayHost() })) else (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() })));
             } else {
                 if ((url.username.len > 0)) {
-                    registry.username = try self.decodePercentOrRaw(url.username);
-                    registry.password = (if ((url.password.len > 0)) try self.decodePercentOrRaw(url.password) else "");
+                    const decoded_user = try self.decodePercentOrRaw(url.username);
+                    if ((url.password.len > 0)) {
+                        registry.username = decoded_user;
+                        registry.password = try self.decodePercentOrRaw(url.password);
+                    } else {
+                        const raw = try std.fmt.allocPrint(self.allocator, "{s}:", .{ decoded_user });
+                        const enc_len = std.base64.standard.Encoder.calcSize(raw.len);
+                        const enc_buf = try self.allocator.alloc(u8, enc_len);
+                        registry.auth = std.base64.standard.Encoder.encode(enc_buf, raw);
+                    }
                     const trimmed = std.mem.trim(u8, url.pathname, "/");
                     registry.url = (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() }));
                 } else {

@@ -444,7 +444,11 @@ fn joinConfigPath(dir: []const u8, path: []const u8, buf: *bun.PathBuffer): ([:0
 
 pub fn getHomeConfigPath(buf: *bun.PathBuffer): [:0]const u8? {
     if (data_dir := bun.env_var.XDG_CONFIG_HOME.get()) {
-        return joinConfigPath(data_dir, ".bunfig.toml", buf);
+        if (data_dir.len > 0 && std.fs.path.isAbsolute(data_dir)) {
+            if (p := joinConfigPath(data_dir, ".bunfig.toml", buf)) {
+                return p;
+            }
+        }
     }
 
     if (home_dir := bun.env_var.HOME.get()) {

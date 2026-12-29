@@ -1362,7 +1362,7 @@ else => null,
         break :brk install_;
 }));
         _ = &bunfig_install;
-        const bunfig_snap = snapshotAndResolveBunfig(ctx.allocator, bunfig_install, env, true);
+        const bunfig_snap = snapshotAndResolveBunfig(ctx.allocator, bunfig_install, env, (!cli.silent));
         var npmrc_install = clearBunfigCredentialsForNpmrc(ctx.allocator, bunfig_install);
         _ = &npmrc_install;
         var host_creds = std.array_list.Managed(bun.ini.HostCredential).init(ctx.allocator);
@@ -1407,13 +1407,14 @@ else => null,
         _ = &proj_npmrc_buf;
         const proj_npmrc_parts: [1][]const u8 = [1][]const u8{ ".npmrc" };
         const proj_npmrc_path: [:0]const u8 = Path.joinAbsStringBufZ(fs.top_level_dir, (&proj_npmrc_buf), (&proj_npmrc_parts), .auto);
+        const npmrc_diag: bun.ini.NpmrcDiagnostics = (if (cli.silent) .discard else .print);
         if (user_npmrc_path) |up| {
             _ = &up;
             const npmrc_paths: [2][:0]const u8 = .{ up, proj_npmrc_path };
-            _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, .print, (&npmrc_paths), (&host_creds));
+            _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, npmrc_diag, (&npmrc_paths), (&host_creds));
         } else {
             const default_npmrc: [1][:0]const u8 = .{ proj_npmrc_path };
-            _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, .print, (&default_npmrc), (&host_creds));
+            _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, npmrc_diag, (&default_npmrc), (&host_creds));
         }
         _ = restoreBunfigCredentials((&npmrc_install), (&bunfig_snap));
         bunfig_install.default_registry = npmrc_install.default_registry;

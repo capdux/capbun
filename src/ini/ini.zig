@@ -1009,7 +1009,11 @@ pub fn next(self: *ConfigIterator) ?Option(Item) {
                             if (((colon > 2) and (key[@as(usize, @intCast((colon - 1)))] == 47))) {
                                 const word = key[(colon + 1)..];
                                 if (((!bun.strings.containsChar(word, 47)) and foldsToCredentialOption(word))) {
+                                    const prev_len = self.log.msgs.items.len;
                                     if (self.log.addWarningFmt(self.source, keyexpr.loc, self.allocator, "ignoring unknown .npmrc option {s}", .{ word })) |_| {} else |__ce_4| { _ = &__ce_4;  }
+                                    if (((self.log.msgs.items.len > prev_len) and (self.log.msgs.items[@as(usize, @intCast(prev_len))].data.location != null))) {
+                                        self.log.msgs.items[@as(usize, @intCast(prev_len))].data.location.?.line_text = null;
+                                    }
                                 }
                             }
                         }

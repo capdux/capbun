@@ -16,6 +16,26 @@ pub struct EditOptions {
     add_trusted_dependencies: bool = false,
     before_install: bool = false,
 }
+fn keepsOriginalCeiling(input: string): bool {
+    const trimmed = strings.trim(input, strings.whitespace_chars);
+    if (trimmed.len == 0) return false;
+    const is_tilde = trimmed[0] == '~';
+    const is_caret = trimmed[0] == '^';
+    const body = if (is_tilde || is_caret) strings.trim(trimmed[1..], strings.whitespace_chars) else trimmed;
+    if (body.len == 0) return false;
+    let dots: usize = 0;
+    for (ch of body) {
+        if (ch == '.') {
+            dots += 1;
+        } else if (ch < '0' || ch > '9') {
+            return false;
+        }
+    }
+    if (is_caret) return false;
+    if (is_tilde) return dots == 0;
+    return dots < 2;
+}
+
 pub fn editPatchedDependencies(
     manager: *PackageManager,
     package_json: *Expr,
@@ -253,6 +273,8 @@ pub fn editUpdateNoArgs(
                         const value = dep.value ?? continue;
                         if (value.data != .e_string) continue;
                         const key_str = key.asString(allocator) ?? bun.outOfMemory();
+                        const val_str = value.asString(allocator) ?? bun.outOfMemory();
+                        if (Dependency.Version.Tag.infer(strings.trim(val_str, strings.whitespace_chars)) == .catalog) continue;
                         updated: {
                             // fetchSwapRemove because we want to update the first dependency with a matching
                             // name, or none at all
@@ -285,6 +307,9 @@ pub fn editUpdateNoArgs(
                                             }
                                             break :version_literal entry.value.original_version_literal;
                                         };
+                                        if (!manager.options.do.update_to_latest && keepsOriginalCeiling(version_literal)) {
+                                            break :updated;
+                                        }
                                         const pinned_version = Semver.Version.whichVersionIsPinned(version_literal);
                                         break :new_version switch (pinned_version) {
                                             .patch => std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?,
