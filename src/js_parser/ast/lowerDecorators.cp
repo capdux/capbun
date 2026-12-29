@@ -172,28 +172,9 @@ pub fn LowerDecorators(
             }
         }
 
-        /// Build Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true }).
+        /// Build __publicField(target, key, value) (uses Object.defineProperty semantics).
         static fn defineDataFieldExpr(p: *P, target_expr: Expr, key_expr: Expr, value_expr: Expr, l: logger.Loc): Expr {
-            const obj_ref = (p.findSymbol(l, "Object") catch unreachable).ref;
-            const define_prop = p.newExpr(E.Dot{
-                target: p.newExpr(E.Identifier{ ref: obj_ref }, l),
-                name: "defineProperty",
-                name_loc: l,
-            }, l);
-            let props = bun.handleOom(p.allocator.alloc(G.Property, 4));
-            props[0] = { key: p.newExpr(E.String{ data: "value" }, l), value: value_expr };
-            props[1] = { key: p.newExpr(E.String{ data: "writable" }, l), value: p.newExpr(E.Boolean{ value: true }, l) };
-            props[2] = { key: p.newExpr(E.String{ data: "enumerable" }, l), value: p.newExpr(E.Boolean{ value: true }, l) };
-            props[3] = { key: p.newExpr(E.String{ data: "configurable" }, l), value: p.newExpr(E.Boolean{ value: true }, l) };
-            const desc = p.newExpr(E.Object{ properties: G.Property.List.fromOwnedSlice(props) }, l);
-            let args = bun.handleOom(p.allocator.alloc(Expr, 3));
-            args[0] = target_expr;
-            args[1] = key_expr;
-            args[2] = desc;
-            return p.newExpr(E.Call{
-                target: define_prop,
-                args: ExprNodeList.fromOwnedSlice(args),
-            }, l);
+            return callRt(p, l, "__publicField", &[target_expr, key_expr, value_expr]);
         }
 
         static fn initFlag(idx: usize): f64 {
@@ -1721,7 +1702,7 @@ pub fn LowerDecorators(
                         const init_val = prop.initializer ?? p.newExpr(E.Undefined{}, loc);
                         let sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
                         sb_stmts[0] = p.s(S.SExpr{
-                            value: Expr.assign(memberTarget(p, p.newExpr(E.This{}, loc), prop.*), init_val),
+                            value: defineDataFieldExpr(p, p.newExpr(E.This{}, loc), prop.key.?, init_val, loc),
                         }, loc);
                         const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
                         sb.* = { loc: loc, stmts: bun.BabyList(Stmt).fromOwnedSlice(sb_stmts) };
@@ -2150,10 +2131,12 @@ pub fn LowerDecorators(
             }
 
             // 9: __decoratorMetadata
-            suffix_exprs.append(callRt(p, loc, "__decoratorMetadata", &[
-                useRef(p, init_ref, loc),
-                useRef(p, class_name_ref, class_name_loc),
-            ])) catch unreachable;
+            if (class_decorators.len > 0 || prop_dec_refs.count() > 0) {
+                suffix_exprs.append(callRt(p, loc, "__decoratorMetadata", &[
+                    useRef(p, init_ref, loc),
+                    useRef(p, class_name_ref, class_name_loc),
+                ])) catch unreachable;
+            }
 
             // ── Phase 7: Constructor injection ───────────────
             if (instance_non_field_elements.items.len > 0 || has_instance_private_methods) {
@@ -2186,9 +2169,9 @@ pub fn LowerDecorators(
                                 ]),
                             }, loc)) catch unreachable;
                         } else {
-                            constructor_inject_stmts.append(
-                                p.s(S.SExpr{ value: Expr.assign(memberTarget(p, p.newExpr(E.This{}, loc), entry.prop), init_val) }, loc),
-                            ) catch unreachable;
+                            constructor_inject_stmts.append(p.s(S.SExpr{
+                                value: defineDataFieldExpr(p, p.newExpr(E.This{}, loc), entry.prop.key.?, init_val, loc),
+                            }, loc)) catch unreachable;
                         }
                         continue;
                     }

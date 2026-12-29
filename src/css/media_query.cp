@@ -1356,7 +1356,7 @@ pub enum MediaFeatureComparison: u8 {
     pub static fn toCss(s: @This(), dest: *Printer): PrintErr!void {
         switch (s) {
             .equal => {
-                dest.delim('-', true)?;
+                dest.delim('=', true)?;
             },
             .@"greater-than" => {
                 dest.delim('>', true)?;

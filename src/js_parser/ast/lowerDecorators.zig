@@ -298,21 +298,7 @@ pub fn memberTarget(p: *P, target_expr: Expr, prop: Property) Expr {
     }
 
 pub fn defineDataFieldExpr(p: *P, target_expr: Expr, key_expr: Expr, value_expr: Expr, l: logger.Loc) Expr {
-            const obj_ref = (((p.findSymbol(l, "Object")) catch unreachable)).ref;
-            const define_prop = p.newExpr(E.Dot{ .target = p.newExpr(E.Identifier{ .ref = obj_ref }, l), .name = "defineProperty", .name_loc = l }, l);
-            var props = bun.handleOom(p.allocator.alloc(G.Property, 4));
-            _ = &props;
-            props[cp_cast_int(usize, 0)] = .{ .key = p.newExpr(E.String{ .data = "value" }, l), .value = value_expr };
-            props[cp_cast_int(usize, 1)] = .{ .key = p.newExpr(E.String{ .data = "writable" }, l), .value = p.newExpr(E.Boolean{ .value = true }, l) };
-            props[cp_cast_int(usize, 2)] = .{ .key = p.newExpr(E.String{ .data = "enumerable" }, l), .value = p.newExpr(E.Boolean{ .value = true }, l) };
-            props[cp_cast_int(usize, 3)] = .{ .key = p.newExpr(E.String{ .data = "configurable" }, l), .value = p.newExpr(E.Boolean{ .value = true }, l) };
-            const desc = p.newExpr(E.Object{ .properties = G.Property.List.fromOwnedSlice(props) }, l);
-            var args = bun.handleOom(p.allocator.alloc(Expr, 3));
-            _ = &args;
-            args[cp_cast_int(usize, 0)] = target_expr;
-            args[cp_cast_int(usize, 1)] = key_expr;
-            args[cp_cast_int(usize, 2)] = desc;
-            return p.newExpr(E.Call{ .target = define_prop, .args = ExprNodeList.fromOwnedSlice(args) }, l);
+            return callRt(p, l, "__publicField", (&.{ target_expr, key_expr, value_expr }));
     }
 
 pub fn initFlag(idx: usize) f64 {
@@ -2037,7 +2023,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
                         var sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
                         _ = &sb_stmts;
-                        sb_stmts[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = Expr.assign(memberTarget(p, p.newExpr(E.This, loc), prop.*), init_val) }, loc);
+                        sb_stmts[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = defineDataFieldExpr(p, p.newExpr(E.This, loc), prop.key.?, init_val, loc) }, loc);
                         const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
                         sb.* = .{ .loc = loc, .stmts = bun.BabyList(Stmt).fromOwnedSlice(sb_stmts) };
                         _ = (static_element_order.append(.{ .kind = .block, .index = extracted_static_blocks.items.len })) catch unreachable;
@@ -2484,7 +2470,9 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
             if ((class_decorators.len > 0)) {
                 _ = (suffix_exprs.append(callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 1 }, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable;
             }
-            _ = (suffix_exprs.append(callRt(p, loc, "__decoratorMetadata", (&.{ useRef(p, init_ref, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable;
+            if (((class_decorators.len > 0) or (prop_dec_refs.count() > 0))) {
+                _ = (suffix_exprs.append(callRt(p, loc, "__decoratorMetadata", (&.{ useRef(p, init_ref, loc), useRef(p, class_name_ref, class_name_loc) })))) catch unreachable;
+            }
             if (((instance_non_field_elements.items.len > 0) or has_instance_private_methods)) {
                 _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 5 }, loc), p.newExpr(E.This, loc) })) }, loc))) catch unreachable;
             }
@@ -2501,7 +2489,7 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                             const wm_ref_expr = (if ((entry.is_accessor and (!entry.is_private))) (if (@typeInfo(@TypeOf(entry.prop)) == .@"enum") @intFromEnum(entry.prop) else entry.prop.value).? else entry.prop.key.?);
                             _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), wm_ref_expr, init_val })) }, loc))) catch unreachable;
                         } else {
-                            _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = Expr.assign(memberTarget(p, p.newExpr(E.This, loc), entry.prop), init_val) }, loc))) catch unreachable;
+                            _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = defineDataFieldExpr(p, p.newExpr(E.This, loc), entry.prop.key.?, init_val, loc) }, loc))) catch unreachable;
                         }
                         continue;
                     }

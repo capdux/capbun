@@ -78,9 +78,10 @@ fn _minifyHandle(
         const handled = hndlr.handleProperty(prop, ctx);
 
         if (!handled) {
-            if (prop.* == .all) {
+            const is_all = prop.* == .all || (prop.* == .unparsed && prop.unparsed.property_id == .all);
+            if (is_all) {
                 hndlr.finalize(ctx);
-                if (prop.all != .@"revert-layer") {
+                if (prop.* == .all && prop.all != .@"revert-layer") {
                     ctx.removeLogicalRules();
                 }
             }
@@ -512,6 +513,7 @@ pub struct DeclarationHandler {
         _.box_shadow.finalize(&_.decls, context);
         _.color_scheme.finalize(&_.decls, context);
         _.fallback.finalize(&_.decls, context);
+        _.fallback.removeOverridden(&_.decls);
     }
 
     fn handleProperty(*_, property: *const css.Property, context: *css.PropertyHandlerContext): bool {

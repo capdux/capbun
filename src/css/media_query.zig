@@ -405,7 +405,7 @@ pub fn asStr(self: MediaFeatureComparison) []const u8 {
 pub fn toCss(s: @This(), dest: *Printer) PrintErr!void {
             switch (s) {
 .equal => {
-_ = try dest.delim(45, true);
+_ = try dest.delim(61, true);
 },
 .@"greater-than" => {
 _ = try dest.delim(62, true);

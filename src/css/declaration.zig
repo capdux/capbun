@@ -388,6 +388,7 @@ pub fn finalize(self: *DeclarationHandler, context: *css.PropertyHandlerContext)
             _ = self.box_shadow.finalize((&self.decls), context);
             _ = self.color_scheme.finalize((&self.decls), context);
             _ = self.fallback.finalize((&self.decls), context);
+            _ = self.fallback.removeOverridden((&self.decls));
     }
 
 pub fn handleProperty(self: *DeclarationHandler, property: *const css.Property, context: *css.PropertyHandlerContext) bool {
@@ -435,9 +436,10 @@ pub fn _minifyHandle(d: *DeclarationBlock, ctx: *css.PropertyHandlerContext, hnd
             ctx.is_important = important;
             const handled = hndlr.handleProperty(prop, ctx);
             if ((!handled)) {
-                if ((prop.* == .all)) {
+                const is_all = ((prop.* == .all) or ((prop.* == .unparsed) and (prop.unparsed.property_id == .all)));
+                if (is_all) {
                     _ = hndlr.finalize(ctx);
-                    if ((prop.all != .@"revert-layer")) {
+                    if (((prop.* == .all) and (prop.all != .@"revert-layer"))) {
                         _ = ctx.removeLogicalRules();
                     }
                 }

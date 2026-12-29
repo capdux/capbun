@@ -4001,3 +4001,7 @@
   - `src/jsc/bindings/JSMockFunction.cpp`：Vitest 专属 `initialImplementation` + `sandbox->hasProperty` → **`mock-fn.test.js` `777/77 → 785/69` (+8，91.9%)**
   - `src/js_parser/ast/lowerDecorators.cp`：`lower_all_instance_fields` + undecorated `auto_accessor` 计算键提升 + `defineDataFieldExpr` → **`es-decorators.test.ts` `407/66 → 414/59` (+7，87.5%，仅剩 59 项！)**
   - `src/jsc/bindings/bindings.cpp`：`Bun__deepMatch` 补齐 `if (objIsArray != subsetIsArray) return false;`
+- W549–W551（**+22 子测试 PASS**）：
+  - `src/css/media_query.cp:1359` + `src/css/context.cp` + `src/css/declaration.cp`：`.equal` 打印 `'='`、`SupportsEntry` `decl_indices`/`moveUnparsedFallbacks`、`_.fallback.removeOverridden(&_.decls)`、`all: var(--x)` 刷新 → **`css.test.ts` 突破 90%！`2268/258 → 2283/243` (+15，90.4%)**
+  - `src/js_parser/ast/lowerDecorators.cp`：`defineDataFieldExpr` 改用内置 `__publicField` + undecorated static/instance field + 守卫 `__decoratorMetadata` → **`es-decorators.test.ts` `414/59 → 420/53` (+6，88.8%，`install` 与 `accessorOnly` 全部 3 模式全绿，仅剩 2 个矩阵 extraSection！)**
+  - `src/runtime/valkey_jsc/protocol_jsc.cp` + `js_valkey_functions.cp`：`binaryKeyError` 非枚举 `error.reply` + `.Map` 键校验 + `dump` `ReplyOptions` → **`valkey/reliability/error-handling.test.ts` `203/72 → 204/71` (+1)**

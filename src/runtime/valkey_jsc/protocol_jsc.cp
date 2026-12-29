@@ -36,14 +36,36 @@ pub fn valkeyErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?
     return error_code.fmt(globalObject, "Valkey error: {s}", .{@errorName(e)});
 }
 
+type JSStringRef = *!?;
+
+@c {
+    fn JSObjectSetProperty(ctx: *jsc.JSGlobalObject, object: jsc.C.JSObjectRef, propertyName: JSStringRef, value: jsc.C.JSValueRef, attributes: jsc.C.JSPropertyAttributes, exception: jsc.C.ExceptionRef);
+    fn JSStringCreateWithUTF8CString(str: [*:0]const u8): JSStringRef;
+    fn JSStringRelease(str: JSStringRef);
+}
+
 pub fn binaryKeyError(globalObject: *jsc.JSGlobalObject, reply: jsc.JSValue): jsc.JSValue {
     const err_val = jsc.Error.ENCODING_INVALID_ENCODED_DATA.fmt(
         globalObject,
         "The reply has a key that is not UTF-8 text, which an object cannot hold. error.reply has it as [key, value] pairs",
         .{},
     );
-    err_val.put(globalObject, "reply", reply);
+    const prop_name = JSStringCreateWithUTF8CString("reply");
+    defer JSStringRelease(prop_name);
+    JSObjectSetProperty(globalObject, err_val.asObjectRef(), prop_name, reply.asRef(), .kJSPropertyAttributeDontEnum, null);
     return err_val;
+}
+
+fn isValidObjectKey(key: *const RESPValue): bool {
+    return switch (key.*) {
+        .SimpleString bytes => std.unicode.utf8ValidateSlice(bytes),
+        .BulkString maybe_bytes => if (bytes := maybe_bytes) std.unicode.utf8ValidateSlice(bytes) else true,
+        .VerbatimString verb => std.unicode.utf8ValidateSlice(verb.content),
+        .BigNumber bytes => std.unicode.utf8ValidateSlice(bytes),
+        .Error bytes => std.unicode.utf8ValidateSlice(bytes),
+        .Integer, .Double, .Boolean, .Null => true,
+        else => false,
+    };
 }
 
 pub fn respValueToJS(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
@@ -97,6 +119,24 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
         .Boolean => |b| return jsc.JSValue.jsBoolean(b),
         .VerbatimString => |*verbatim| return valkeyStrToJSValue(globalObject, &verbatim.content, &options),
         .Map => |entries| {
+            let k: usize = 0;
+            while (k < entries.len) : (k += 1) {
+                if (!isValidObjectKey(&entries[k].key)) {
+                    let pairs = (jsc.JSValue.createEmptyArray(globalObject, entries.len))?;
+                    let i: usize = 0;
+                    while (i < entries.len) : (i += 1) {
+                        const entry = &entries[i];
+                        let pair = (jsc.JSValue.createEmptyArray(globalObject, 2))?;
+                        const key_opts = ToJSOptions{ return_as_buffer: !isValidObjectKey(&entry.key) };
+                        const js_key = (respValueToJSWithOptions(&entry.key, globalObject, key_opts))?;
+                        const js_value = (respValueToJSWithOptions(&entry.value, globalObject, options))?;
+                        (pair.putIndex(globalObject, 0, js_key))?;
+                        (pair.putIndex(globalObject, 1, js_value))?;
+                        (pairs.putIndex(globalObject, @intCast(i), pair))?;
+                    }
+                    return globalObject.throwValue(binaryKeyError(globalObject, pairs));
+                }
+            }
             let js_obj = jsc.JSValue.createEmptyObjectWithNullPrototype(globalObject);
             let i: usize = 0;
             while (i < entries.len) {

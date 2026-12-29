@@ -38,11 +38,15 @@ pub struct SupportsEntry {
     condition: css.SupportsCondition,
     declarations: ArrayList(css.Property),
     important_declarations: ArrayList(css.Property),
+    decl_indices: ArrayList(usize?) = {},
+    important_decl_indices: ArrayList(usize?) = {},
 
     fn deinit(*_, allocator: std.mem.Allocator) {
         _.condition.deinit(allocator);
         css.deepDeinit(css.Property, allocator, &_.declarations);
         css.deepDeinit(css.Property, allocator, &_.important_declarations);
+        _.decl_indices.deinit(allocator);
+        _.important_decl_indices.deinit(allocator);
     }
 }
 
@@ -291,6 +295,10 @@ pub struct PropertyHandlerContext {
     const SupportsEntryPtr = *SupportsEntry;
 
     fn addConditionalProperty(*_, condition: css.SupportsCondition, property: css.Property) {
+        _.addConditionalPropertyAt(condition, property, null);
+    }
+
+    fn addConditionalPropertyAt(*_, condition: css.SupportsCondition, property: css.Property, index: usize?) {
         if (_.context != DeclarationContext.style_rule) return;
 
         let found_idx: usize? = null;
@@ -304,24 +312,66 @@ pub struct PropertyHandlerContext {
             const entry = &_.supports.items[idx];
             if (_.is_important) {
                 bun.handleOom(entry.important_declarations.append(_.allocator, property));
+                bun.handleOom(entry.important_decl_indices.append(_.allocator, index));
             } else {
                 bun.handleOom(entry.declarations.append(_.allocator, property));
+                bun.handleOom(entry.decl_indices.append(_.allocator, index));
             }
         } else {
             const PropList = ArrayList(css.Property);
+            const IdxList = ArrayList(usize?);
             let important_declarations = PropList{};
             let declarations = PropList{};
+            let important_decl_indices = IdxList{};
+            let decl_indices = IdxList{};
             if (_.is_important) {
                 bun.handleOom(important_declarations.append(_.allocator, property));
+                bun.handleOom(important_decl_indices.append(_.allocator, index));
             } else {
                 bun.handleOom(declarations.append(_.allocator, property));
+                bun.handleOom(decl_indices.append(_.allocator, index));
             }
             _.supports.append(_.allocator, SupportsEntry{
                 condition: condition,
                 declarations: declarations,
                 important_declarations: important_declarations,
+                decl_indices: decl_indices,
+                important_decl_indices: important_decl_indices,
             }) catch e => bun.handleOom(e);
         }
+    }
+
+    fn moveUnparsedFallbacks(*_, src_idx: usize, dst_idx: usize) {
+        let write_entry: usize = 0;
+        let read_entry: usize = 0;
+        while (read_entry < _.supports.items.len) : (read_entry += 1) {
+            let entry = &_.supports.items[read_entry];
+            let props = if (_.is_important) &entry.important_declarations else &entry.declarations;
+            let idxs = if (_.is_important) &entry.important_decl_indices else &entry.decl_indices;
+
+            let w: usize = 0;
+            let r: usize = 0;
+            while (r < props.items.len) : (r += 1) {
+                const idx = idxs.items[r];
+                if (idx == dst_idx) {
+                    props.items[r].deinit(_.allocator);
+                    continue;
+                }
+                if (w != r) props.items[w] = props.items[r];
+                idxs.items[w] = if (idx == src_idx) dst_idx else idx;
+                w += 1;
+            }
+            props.items.len = w;
+            idxs.items.len = w;
+
+            if (entry.declarations.items.len == 0 && entry.important_declarations.items.len == 0) {
+                entry.deinit(_.allocator);
+                continue;
+            }
+            if (write_entry != read_entry) _.supports.items[write_entry] = _.supports.items[read_entry];
+            write_entry += 1;
+        }
+        _.supports.items.len = write_entry;
     }
 
     fn addUnparsedFallbacks(*_, unparsed: *UnparsedProperty) {
@@ -330,7 +380,6 @@ pub struct PropertyHandlerContext {
 
     /// `index` is where `unparsed` goes in the list of declarations.
     fn addUnparsedFallbacksAt(*_, unparsed: *UnparsedProperty, index: usize) {
-        * = index;
         if (_.context != DeclarationContext.style_rule && _.context != DeclarationContext.style_attribute) {
             return;
         }
@@ -338,12 +387,12 @@ pub struct PropertyHandlerContext {
         const fallbacks = unparsed.value.getFallbacks(_.allocator, _.targets);
 
         for (condition_and_fallback of fallbacks.slice()) {
-            _.addConditionalProperty(condition_and_fallback[0], css.Property{
+            _.addConditionalPropertyAt(condition_and_fallback[0], css.Property{
                 unparsed: UnparsedProperty{
                     property_id: unparsed.property_id.deepClone(_.allocator),
                     value: condition_and_fallback[1],
                 },
-            });
+            }, index);
         }
     }
 }
