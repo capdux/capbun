@@ -4403,3 +4403,6 @@
 
 ## 2026-12-30 W752 (+4 FULL PASS -> 2,689)
 - `test/aot/` 根目录独立套件 (offset 160..240) 零构建收割：**+4 FULL PASS**（`functions-in-a-literal-under-a-name-of-marked-exports-are-expected-in-loops`, `keys-of-process-in-a-trimmed-executable`, `large-function-branches`, `members-of-bun-ffi-in-a-trimmed-executable`）。
+
+## 2026-12-30 W753 (+13 FULL PASS -> 2,702, crossed 2,700!)
+- `test/aot/` 根目录独立套件 (offset 240..360) 零构建收割：**+13 FULL PASS**（`names-from-run-time-in-a-trimmed-executable`, `names-read-in-a-loop-find-the-one-layout-that-a-file-in-sight-writes`, `no-leak-records-at-exit`, `objects-read-by-functions`, `packed-relocations`, `pages-64k`, `paired-returns`, `programs-that-died-in-the-shell-on-one-platform`, `prototype-store-cost-stays-flat`, `reads-of-removed-built-ins`, `records-expected-beside-a-promise-are-asked-for-the-sight-of-the-file-too`, `records-written-in-the-files-that-a-file-imports-are-expected-there`, `regexp-literal-forms`）。
