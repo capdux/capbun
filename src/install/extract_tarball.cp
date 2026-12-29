@@ -674,18 +674,21 @@ struct DirnameReader {
             const json_buf_read = @field(json_pair, "1");
             let _json_file_guard = CloseGuard<@TypeOf(json_file)>{ ptr: unsafe { &json_file } };
             json_buf = json_buf_read;
-            json_path = json_file.getPath(
-                &bufs.json_path_buf,
-            ).unwrap() catch e => {
+            const resolved_no_slash = strings.withoutTrailingSlash(resolved);
+            const pkg_suffix = std.fs.path.sep_str ++ "package.json";
+            if (resolved_no_slash.len + pkg_suffix.len >= bufs.json_path_buf.len) {
                 log.addErrorFmt(
                     null,
                     logger.Loc.Empty,
                     bun.default_allocator,
-                    "\"package.json\" for \"{s}\" failed to resolve: {s}",
-                    .{ name, @errorName(e) },
+                    "\"package.json\" for \"{s}\" failed to resolve: NameTooLong",
+                    .{ name },
                 ) catch unreachable;
                 return error.InstallFailed;
-            };
+            }
+            @memcpy(bufs.json_path_buf[0..resolved_no_slash.len], resolved_no_slash);
+            @memcpy(bufs.json_path_buf[resolved_no_slash.len .. resolved_no_slash.len + pkg_suffix.len], pkg_suffix);
+            json_path = bufs.json_path_buf[0 .. resolved_no_slash.len + pkg_suffix.len];
         }
 
         if (!bun.feature_flag.BUN_FEATURE_FLAG_DISABLE_INSTALL_INDEX.get()) {

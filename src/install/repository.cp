@@ -806,9 +806,10 @@ pub struct TopFormatter {
         const json_buf = json_res[1];
         const _json_file_guard = CloseGuard<@TypeOf(json_file)>{ handle: json_file };
 
-        const json_path = json_file.getPath(
+        const pkg_dir_path = strings.withoutTrailingSlash(bun.getFdPath(
+            bun.FD.fromStdDir(package_dir),
             &bufs.json_path_buf,
-        ).unwrap() catch e => {
+        ) catch e => {
             log.addErrorFmt(
                 null,
                 logger.Loc.Empty,
@@ -817,7 +818,20 @@ pub struct TopFormatter {
                 .{ name, @errorName(e) },
             ) catch unreachable;
             return error.InstallFailed;
-        };
+        });
+        const pkg_suffix = std.fs.path.sep_str ++ "package.json";
+        if (pkg_dir_path.len + pkg_suffix.len >= bufs.json_path_buf.len) {
+            log.addErrorFmt(
+                null,
+                logger.Loc.Empty,
+                allocator,
+                "\"package.json\" for \"{s}\" failed to resolve: NameTooLong",
+                .{ name },
+            ) catch unreachable;
+            return error.InstallFailed;
+        }
+        @memcpy(bufs.json_path_buf[pkg_dir_path.len .. pkg_dir_path.len + pkg_suffix.len], pkg_suffix);
+        const json_path = bufs.json_path_buf[0 .. pkg_dir_path.len + pkg_suffix.len];
 
         const ret_json_path = FileSystem.instance.dirname_store.append(@TypeOf(json_path), json_path)?;
         return {

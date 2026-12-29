@@ -760,8 +760,15 @@ pub fn checkout(allocator: std.mem.Allocator, env: DotEnv.Map, log: *logger.Log,
             _ = &_json_file_guard;
             var ___json_file_guard_moved = false; _ = &___json_file_guard_moved;
             defer if (!___json_file_guard_moved) { ___json_file_guard_moved = true; const __T = @TypeOf(_json_file_guard); if (@typeInfo(__T) == .optional) { if (_json_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _json_file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _json_file_guard; _drop_val.__cp_deinit(); } };
-            const json_path = (blk_catch_29: { break :blk_catch_29 ((json_file.getPath((&bufs.json_path_buf)).unwrap()) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to resolve: {s}", .{ name, @errorName(e) })) catch unreachable;
-            return error.InstallFailed; }); });
+            const pkg_dir_path = strings.withoutTrailingSlash((blk_catch_29: { break :blk_catch_29 ((bun.getFdPath(bun.FD.fromStdDir(package_dir), (&bufs.json_path_buf))) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to resolve: {s}", .{ name, @errorName(e) })) catch unreachable;
+            return error.InstallFailed; }); }));
+            const pkg_suffix = (std.fs.path.sep_str ++ "package.json");
+            if (((pkg_dir_path.len + pkg_suffix.len) >= bufs.json_path_buf.len)) {
+                _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to resolve: NameTooLong", .{ name })) catch unreachable;
+                return error.InstallFailed;
+            }
+            _ = @memcpy(bufs.json_path_buf[pkg_dir_path.len..(pkg_dir_path.len + pkg_suffix.len)], pkg_suffix);
+            const json_path = bufs.json_path_buf[0..(pkg_dir_path.len + pkg_suffix.len)];
             const ret_json_path = try FileSystem.instance.dirname_store.append(@TypeOf(json_path), json_path);
             return .{ .url = url, .resolved = resolved, .json = .{ .path = ret_json_path, .buf = json_buf } };
     }

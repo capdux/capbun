@@ -499,13 +499,8 @@ else => {
             const package_name = sliceFn((&name), string_buf);
             printed_installed_update_request = true;
             {
-                if (manager.options.global) {
-                    const fmt = (comptime Output.prettyFmt("<r><green>installed<r> <b>{f}<r>", enable_ansi_colors));
-                    _ = try writer.print(fmt, .{ bun.fmt.forTerminal(package_name) });
-                } else {
-                    const fmt = (comptime Output.prettyFmt("<r><green>+<r> <b>{f}<r>", enable_ansi_colors));
-                    _ = try writer.print(fmt, .{ bun.fmt.forTerminal(package_name) });
-                }
+                const fmt = (comptime Output.prettyFmt("<r><green>installed<r> <b>{f}<r>", enable_ansi_colors));
+                _ = try writer.print(fmt, .{ bun.fmt.forTerminal(package_name) });
             }
             if (((dependency.version.tag == .npm) and (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias)) {
                 const npm_name = sliceFn((&dependency.version.value.npm.name), string_buf);
