@@ -1704,7 +1704,10 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
             }
             var original_class_name_for_decorator: ?[]const u8 = null;
             _ = &original_class_name_for_decorator;
+            var orig_named_class_ref: ?Ref = null;
+            _ = &orig_named_class_ref;
             if (((is_expr and (!expr_class_is_anonymous)) and (expr_class_ref != null))) {
+                orig_named_class_ref = class_name_ref;
                 original_class_name_for_decorator = p.symbols.items[@as(usize, @intCast(class_name_ref.innerIndex()))].original_name;
                 class_name_ref = expr_class_ref.?;
                 class_name_loc = loc;
@@ -2280,6 +2283,10 @@ const sb = extracted_static_blocks.items[@as(usize, @intCast(elem.index))];
                         continue;
                     }
                     _ = rewriteStmts(p, stmts_slice, .{ .replace_this = .{ .sym_ref = class_name_ref, .loc = class_name_loc } });
+                    if (orig_named_class_ref) |old_ref| {
+                        _ = &old_ref;
+                        _ = rewriteStmts(p, stmts_slice, .{ .replace_ref = .{ .old = old_ref, .new_ref = class_name_ref } });
+                    }
                     const all_exprs = blk: {
                     for (cp_iter_slice(stmts_slice)) |sb_stmt| {
                         _ = &sb_stmt;

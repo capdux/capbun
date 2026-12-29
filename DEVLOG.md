@@ -3666,3 +3666,4 @@
 - [W531] Cleared `accessorStorageNames` and jumped +274 lines to `privateUpdates` line 7095 (BigInt `++`/`--` failing on unary `+`).
 - [W532] Cleared `privateUpdates` (`line 7095 -> 7166`). Next is `rewriteStmts` skipping `decl.binding` defaults (`const { x = this.q } = {}`) in extracted `static {}` blocks.
 - [W533] Cleared `staticScopes` (`line 7166 -> 7202`). Next is `namedExprNested`: extracted `static {}` block needs `replace_ref` for `Named` -> `class_name_ref`.
+- [W534] Cleared `namedExprNested` (`line 7202 -> 7356`, +154 lines). Next is `issue31921` (`replace_ref` + `replace_this` on `static_init_entries` initializers emitted to `suffix_exprs`).

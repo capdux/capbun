@@ -1361,7 +1361,9 @@ pub fn LowerDecorators(
 
             // For named class expressions: swap to expr_class_ref for suffix ops
             let original_class_name_for_decorator: ([]const u8)? = null;
+            let orig_named_class_ref: Ref? = null;
             if (is_expr && !expr_class_is_anonymous && expr_class_ref != null) {
+                orig_named_class_ref = class_name_ref;
                 original_class_name_for_decorator = p.symbols.items[class_name_ref.innerIndex()].original_name;
                 class_name_ref = expr_class_ref.?;
                 class_name_loc = loc;
@@ -1921,6 +1923,9 @@ pub fn LowerDecorators(
                                 continue;
                             }
                             rewriteStmts(p, stmts_slice, { replace_this: { sym_ref: class_name_ref, loc: class_name_loc } });
+                            if (old_ref := orig_named_class_ref) {
+                                rewriteStmts(p, stmts_slice, { replace_ref: { old: old_ref, new_ref: class_name_ref } });
+                            }
 
                             // Check if all statements are simple expressions
                             const all_exprs = blk: {

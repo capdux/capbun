@@ -4937,3 +4937,4 @@
 - [W531] `src/js_parser/ast/lowerDecorators.cp`: disambiguate `accessor` storage names with `_acc{d}` and require `kind == .normal && !is_static` when finding the class constructor.
 - [W532] `src/js_parser/ast/lowerDecorators.cp`: handle BigInt operands in lowered private `++`/`--` expressions.
 - [W533] `src/js_parser/ast/lowerDecorators.cp`: add `rewriteBinding` and recurse into `decl.binding` in `rewriteStmts` `.s_local`.
+- [W534] `src/js_parser/ast/lowerDecorators.cp`: track `orig_named_class_ref` and apply `replace_ref` when emitting extracted static blocks outside named class expressions.
