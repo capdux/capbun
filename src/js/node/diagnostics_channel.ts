@@ -74,7 +74,7 @@ class WeakRefMap extends SafeMap {
 }
 
 function markActive(channel) {
-  ObjectSetPrototypeOf.$call(null, channel, ActiveChannel.prototype);
+  ObjectSetPrototypeOf(channel, ActiveChannel.prototype);
   channel._subscribers = [];
   channel._stores = new SafeMap();
 }
@@ -82,7 +82,7 @@ function markActive(channel) {
 function maybeMarkInactive(channel) {
   // When there are no more active subscribers or bound, restore to fast prototype.
   if (!channel._subscribers.length && !channel._stores.size) {
-    ObjectSetPrototypeOf.$call(null, channel, Channel.prototype);
+    ObjectSetPrototypeOf(channel, Channel.prototype);
     channel._subscribers = undefined;
     channel._stores = undefined;
   }
@@ -230,7 +230,8 @@ class Channel {
   }
 
   static [SymbolHasInstance](instance) {
-    const prototype = ObjectGetPrototypeOf.$call(null, instance);
+    if (instance == null) return false;
+    const prototype = ObjectGetPrototypeOf(instance);
     return prototype === Channel.prototype || prototype === ActiveChannel.prototype;
   }
 

@@ -2671,13 +2671,16 @@ private:
             write(*downcast<CryptoKeyRSA>(*key).exportData());
             break;
         }
-        case CryptoKeyClass::OKP:
+        case CryptoKeyClass::OKP: {
+            auto& okpKey = downcast<CryptoKeyOKP>(*key);
             write(CryptoKeyClassSubtag::OKP);
             write(key->algorithmIdentifier());
-            write(downcast<CryptoKeyOKP>(*key).namedCurve());
-            write(key->type() == CryptoKeyType::Private ? CryptoKeyAsymmetricTypeSubtag::Private : CryptoKeyAsymmetricTypeSubtag::Public);
-            write(downcast<CryptoKeyOKP>(*key).platformKey());
+            write(okpKey.namedCurve());
+            if (okpKey.namedCurve() == CryptoKeyOKP::NamedCurve::X25519)
+                write(key->type() == CryptoKeyType::Private ? CryptoKeyAsymmetricTypeSubtag::Private : CryptoKeyAsymmetricTypeSubtag::Public);
+            write(okpKey.platformKey());
             break;
+        }
         }
     }
 #endif
@@ -2751,6 +2754,39 @@ SerializationReturnCode CloneSerializer::serialize(JSValue in)
         case ArrayStartVisitMember: {
             JSObject* array = inputObjectStack.last();
             uint32_t index = indexStack.last();
+            if (index == 0 && lengthStack.last() >= NonIndexPropertiesTag) {
+                PropertyNameArrayBuilder ownNames(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
+                JSObject::getOwnPropertyNames(array, m_lexicalGlobalObject, ownNames, DontEnumPropertiesMode::Exclude);
+                RETURN_IF_EXCEPTION(scope, SerializationReturnCode::ExistingExceptionError);
+                indexStack.removeLast();
+                lengthStack.removeLast();
+                propertyStack.append(PropertyNameArrayBuilder(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude));
+                for (auto& name : ownNames) {
+                    if (auto parsed = parseIndex(name); parsed && *parsed < NonIndexPropertiesTag) {
+                        inValue = array->getDirectIndex(m_lexicalGlobalObject, *parsed);
+                        RETURN_IF_EXCEPTION(scope, SerializationReturnCode::ExistingExceptionError);
+                        if (!inValue) continue;
+                        write(*parsed);
+                        auto terminalCode = SerializationReturnCode::SuccessfullyCompleted;
+                        auto dumped = dumpIfTerminal(inValue, terminalCode);
+                        RETURN_IF_EXCEPTION(scope, SerializationReturnCode::ExistingExceptionError);
+                        if (!dumped) return SerializationReturnCode::UnspecifiedError;
+                        if (terminalCode != SerializationReturnCode::SuccessfullyCompleted)
+                            return terminalCode;
+                    } else if (name != vm.propertyNames->length) {
+                        propertyStack.last().add(name);
+                    }
+                }
+                if (propertyStack.last().size()) {
+                    write(NonIndexPropertiesTag);
+                    indexStack.append(0);
+                    goto objectStartVisitMember;
+                }
+                propertyStack.removeLast();
+                endObject();
+                inputObjectStack.removeLast();
+                break;
+            }
             if (index == lengthStack.last()) {
                 indexStack.removeLast();
                 lengthStack.removeLast();
@@ -4288,14 +4324,26 @@ private:
         if (!((algorithm == CryptoAlgorithmIdentifier::Ed25519 && namedCurve == CryptoKeyOKP::NamedCurve::Ed25519)
                 || (algorithm == CryptoAlgorithmIdentifier::X25519 && namedCurve == CryptoKeyOKP::NamedCurve::X25519)))
             return false;
-        CryptoKeyAsymmetricTypeSubtag type;
-        if (!read(type))
-            return false;
+        CryptoKeyType keyType = CryptoKeyType::Public;
+        if (namedCurve == CryptoKeyOKP::NamedCurve::X25519) {
+            CryptoKeyAsymmetricTypeSubtag type;
+            if (!read(type))
+                return false;
+            keyType = type == CryptoKeyAsymmetricTypeSubtag::Private ? CryptoKeyType::Private : CryptoKeyType::Public;
+        }
         Vector<uint8_t> keyData;
         if (!read(keyData))
             return false;
+        if (namedCurve == CryptoKeyOKP::NamedCurve::Ed25519) {
+            if (keyData.size() == 64)
+                keyType = CryptoKeyType::Private;
+            else if (keyData.size() == 32)
+                keyType = CryptoKeyType::Public;
+            else
+                return false;
+        }
 
-        result = CryptoKeyOKP::create(algorithm, namedCurve, type == CryptoKeyAsymmetricTypeSubtag::Private ? CryptoKeyType::Private : CryptoKeyType::Public, WTF::move(keyData), extractable, usages);
+        result = CryptoKeyOKP::create(algorithm, namedCurve, keyType, WTF::move(keyData), extractable, usages);
         if (!result)
             return false;
         return true;
@@ -5519,13 +5567,20 @@ DeserializationResult CloneDeserializer::deserialize()
         switch (state) {
         arrayStartState:
         case ArrayStartState: {
+            if (outputObjectStack.size() > maximumFilterRecursion)
+                return std::make_pair(JSValue(), SerializationReturnCode::StackOverflowError);
             uint32_t length;
             if (!read(length)) {
                 goto error;
             }
-            JSArray* outArray = constructEmptyArray(m_globalObject, static_cast<JSC::ArrayAllocationProfile*>(nullptr), length);
+            JSArray* outArray = constructEmptyArray(m_globalObject, static_cast<JSC::ArrayAllocationProfile*>(nullptr), 0);
             if (scope.exception()) [[unlikely]]
                 goto error;
+            if (length) {
+                outArray->setLength(m_lexicalGlobalObject, length);
+                if (scope.exception()) [[unlikely]]
+                    goto error;
+            }
             recordObject(outArray);
             outputObjectStack.append(outArray);
         }

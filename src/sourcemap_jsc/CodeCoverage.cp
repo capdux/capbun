@@ -385,13 +385,16 @@ pub struct ReportText {
         let start_of_line_range: usize = 0;
         let prev_line: usize = 0;
         let is_first = true;
+        let has_range = false;
 
         while (next_line := iter.next()) {
-            if (next_line == prev_line + 1) {
+            if (!has_range) {
+                has_range = true;
+                start_of_line_range = next_line;
                 prev_line = next_line;
                 continue;
-            } else if (is_first && start_of_line_range == 0 && prev_line == 0) {
-                start_of_line_range = next_line;
+            }
+            if (next_line == prev_line + 1) {
                 prev_line = next_line;
                 continue;
             }
@@ -412,7 +415,7 @@ pub struct ReportText {
             start_of_line_range = next_line;
         }
 
-        if (prev_line != start_of_line_range) {
+        if (has_range) {
             if (is_first) {
                 is_first = false;
             } else {

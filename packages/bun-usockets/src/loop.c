@@ -573,11 +573,6 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                     do {
                         struct us_poll_t *accepted_p = us_create_poll(loop, 0, sizeof(struct us_socket_t) - sizeof(struct us_poll_t) + listen_socket->socket_ext_size);
                         us_poll_init(accepted_p, client_fd, POLL_TYPE_SOCKET);
-                        if (us_poll_start_rc(accepted_p, loop, LIBUS_SOCKET_READABLE) != 0) {
-                            us_poll_free(accepted_p, loop);
-                            bsd_close_socket(client_fd);
-                            continue;
-                        }
 
                         struct us_socket_t *s = (struct us_socket_t *) accepted_p;
 
@@ -590,6 +585,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                         s->low_prio_ticks = 0;
                         s->flags.low_prio_state = 0;
                         s->flags.allow_half_open = listen_socket->s.flags.allow_half_open;
+                        s->flags.last_write_failed = 0;
                         s->flags.is_paused = 0;
                         s->flags.is_ipc = 0;
                         s->flags.is_closed = 0;
@@ -614,6 +610,12 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                         s->ssl_defer_handshake_write = 0;
                         s->ssl_handshake_corked = 0;
                         s->ssl_in_open = 0;
+
+                        if (us_poll_start_rc(accepted_p, loop, LIBUS_SOCKET_READABLE) != 0) {
+                            us_poll_free(accepted_p, loop);
+                            bsd_close_socket(client_fd);
+                            continue;
+                        }
 
                         /* We always use nodelay */
                         bsd_socket_nodelay(client_fd, 1);
@@ -660,7 +662,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
             }
             /* The group can change after calling a callback but the loop is always the same */
             struct us_loop_t* loop = s->group->loop;
-            if (events & LIBUS_SOCKET_WRITABLE && !error) {
+            if ((events & LIBUS_SOCKET_WRITABLE) && !error && !((events & LIBUS_SOCKET_READABLE) && eof)) {
                 s->flags.last_write_failed = 0;
                 #ifdef LIBUS_USE_KQUEUE
                 /* Kqueue EVFILT_WRITE is one-shot so the filter is removed after delivery.
@@ -850,12 +852,6 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
              * SO_ERROR read below would consume that socket's error (a refused connect
              * then reports ECONNRESET). Nothing is left to close in that case. */
             if (error && s && !us_socket_is_closed(s)) {
-                if (s->flags.is_paused && !s->no_defer_eof_on_pause) {
-                    s->poll_stopped_on_pause = 1;
-                    us_poll_stop(&s->p, loop);
-                    s->p.state.poll_type = us_internal_poll_type(&s->p);
-                    return;
-                }
                 /* Peer-initiated error event — same rationale as the recv-error
                  * branch above: bypass us_internal_ssl_close so on_handshake
                  * isn't fired for a passive close. */

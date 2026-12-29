@@ -446,9 +446,13 @@ const SocketHandlers: SocketHandler = {
       self[kBytesWritten] = socket.bytesWritten;
       // this is not actually emitted on nodejs when socket used on the connection
       // this is already emmited on non-TLS socket and on TLS socket is emmited secureConnect after handshake
-      self.emit("connect", self);
-      self.emit("ready");
-      emitNetConnectPerfEntry(self);
+      try {
+        self.emit("connect", self);
+        self.emit("ready");
+        emitNetConnectPerfEntry(self);
+      } catch (e) {
+        globalReportError(e);
+      }
     }
 
     SocketHandlers.drain(socket);
@@ -1369,18 +1373,6 @@ Socket.prototype.address = function address() {
 };
 
 Socket.prototype._onTimeout = function () {
-  // if there is pending data, write is in progress
-  // so we suppress the timeout
-  if (this._pendingData) {
-    return;
-  }
-
-  const handle = this._handle;
-  // if there is a handle, and it has pending data,
-  // we suppress the timeout because a write is in progress
-  if (handle && getBufferedAmount(handle) > 0) {
-    return;
-  }
   this.emit("timeout");
 };
 
@@ -1445,9 +1437,13 @@ Socket.prototype[kAttach] = function (port, socket) {
     if (!this.isServer) {
       // this is not actually emitted on nodejs when socket used on the connection
       // this is already emmited on non-TLS socket and on TLS socket is emmited secureConnect after handshake
-      this.emit("connect", this);
-      this.emit("ready");
-      emitNetConnectPerfEntry(this);
+      try {
+        this.emit("connect", this);
+        this.emit("ready");
+        emitNetConnectPerfEntry(this);
+      } catch (e) {
+        globalReportError(e);
+      }
     }
   }
   SocketHandlers.drain(socket);
@@ -1983,9 +1979,9 @@ Socket.prototype.resume = function resume() {
         finishOnreadEOF(this, onreadState);
       });
     }
-  }
-  if (!this.connecting) {
-    this._handle?.resume();
+    if (!this.connecting) {
+      this._handle?.resume();
+    }
   }
   return Duplex.prototype.resume.$call(this);
 };
@@ -2042,9 +2038,9 @@ Socket.prototype.read = function read(size) {
         finishOnreadEOF(this, onreadState);
       });
     }
-  }
-  if (!this.connecting) {
-    this._handle?.resume();
+    if (!this.connecting) {
+      this._handle?.resume();
+    }
   }
   return Duplex.prototype.read.$call(this, size);
 };
@@ -2843,9 +2839,13 @@ function afterConnect(status, handle, req, readable, writable) {
       self._handle.setKeepAlive(true, self[kSetKeepAliveInitialDelay]);
     }
 
-    self.emit("connect");
-    self.emit("ready");
-    emitNetConnectPerfEntry(self);
+    try {
+      self.emit("connect");
+      self.emit("ready");
+      emitNetConnectPerfEntry(self);
+    } catch (e) {
+      globalReportError(e);
+    }
 
     // Start the first read, or get an immediate EOF.
     // this doesn't actually consume any bytes, because len=0.

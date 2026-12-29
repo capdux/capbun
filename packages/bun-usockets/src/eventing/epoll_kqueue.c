@@ -280,8 +280,9 @@ static void us_internal_dispatch_ready_polls(struct us_loop_t *loop) {
             }
             int events = loop->ready_polls[loop->current_ready_poll].events;
             const int error = events & EPOLLERR;
-            const int eof = events & EPOLLHUP;
-            events &= us_poll_events(poll);
+            const int poll_events = us_poll_events(poll);
+            const int eof = (events & EPOLLHUP) || (!poll_events && (events & EPOLLRDHUP));
+            events &= poll_events;
             if (events || error || eof) {
                 us_internal_dispatch_ready_poll(poll, error, eof, events);
             }

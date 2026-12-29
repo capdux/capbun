@@ -892,7 +892,10 @@ function attachExternalSocketParser(
         req._readableState.readingMore = false;
         req._consuming = true;
       }
-      if (socket.readable) socket.resume();
+      if (socket.readable) {
+        socket[kPausedByReadStop] = false;
+        socket.resume();
+      }
     };
 
     const isUpgrade = Boolean(upgrade) && server.listenerCount("upgrade") > 0;
@@ -1009,6 +1012,7 @@ function attachExternalSocketParser(
     const stream = parser.incoming || activeReq;
     if (stream && !stream._dumped) {
       if (!stream.push(chunk)) {
+        socket[kPausedByReadStop] = true;
         socket.pause();
       }
     }
@@ -1024,6 +1028,10 @@ function attachExternalSocketParser(
       }
       if (socket[kRequest] === stream) {
         socket[kRequest] = null;
+      }
+      if (socket[kPausedByReadStop]) {
+        socket[kPausedByReadStop] = false;
+        if (socket.readable && !socket.destroyed) socket.resume();
       }
       if (parser._headers.length) {
         if (typeof stream._addHeaderLines === "function") {

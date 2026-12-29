@@ -492,16 +492,18 @@ pub fn writeFormat(report: *const Report, max_filename_length: usize, fraction: 
             _ = &prev_line;
             var is_first = true;
             _ = &is_first;
+            var has_range = false;
+            _ = &has_range;
             while (iter.next()) |next_line| {
+                if ((!has_range)) {
+                    has_range = true;
+                    start_of_line_range = next_line;
+                    prev_line = next_line;
+                    continue;
+                }
                 if ((next_line == (prev_line + 1))) {
                     prev_line = next_line;
                     continue;
-                } else {
-                    if (((is_first and (start_of_line_range == 0)) and (prev_line == 0))) {
-                        start_of_line_range = next_line;
-                        prev_line = next_line;
-                        continue;
-                    }
                 }
                 if (is_first) {
                     is_first = false;
@@ -516,7 +518,7 @@ pub fn writeFormat(report: *const Report, max_filename_length: usize, fraction: 
                 prev_line = next_line;
                 start_of_line_range = next_line;
             }
-            if ((prev_line != start_of_line_range)) {
+            if (has_range) {
                 if (is_first) {
                     is_first = false;
                 } else {

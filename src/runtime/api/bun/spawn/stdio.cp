@@ -465,6 +465,41 @@ pub union(enum) Stdio {
                     return;
                 }
                 if (store := blob.store()) {
+                    if (store.data.file.pathlike == .fd) {
+                        const src_fd = store.data.file.pathlike.fd;
+                        let out = bun.ByteList.empty;
+                        defer out.deinit(bun.default_allocator);
+                        let pos: i64 = @intCast(blob.Blob.offset);
+                        let remaining: usize = if (blob.Blob.size != jsc.WebCore.Blob.max_size) blob.Blob.size else std.math.maxInt(usize);
+                        let tmp: [16384]u8 = undefined;
+                        while (remaining > 0) {
+                            const want = @min(remaining, tmp.len);
+                            const n = bun.sys.pread(src_fd, tmp[0..want], pos);
+                            switch (n) {
+                                .err => |e| {
+                                    let b = blob;
+                                    b.detach();
+                                    return globalThis.throwValue(e.toJS(globalThis)?);
+                                },
+                                .result => |count| {
+                                    if (count == 0) break;
+                                    bun.handleOom(out.appendSlice(bun.default_allocator, tmp[0..count]));
+                                    pos += @as(i64, @intCast(count));
+                                    if (remaining != std.math.maxInt(usize)) remaining -= count;
+                                },
+                            }
+                        }
+                        const bytes = out.slice();
+                        let b = blob;
+                        b.detach();
+                        if (bytes.len == 0) {
+                            stdio.* = .ignore;
+                            return;
+                        }
+                        const mem_blob = jsc.WebCore.Blob.create(bytes, bun.default_allocator, globalThis, false);
+                        stdio.* = { blob: { Blob: mem_blob } };
+                        return;
+                    }
                     const res = jsc.Node.fs.NodeFS.readFile(
                         globalThis.bunVM().nodeFS(),
                         .{

@@ -4808,24 +4808,7 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
 
         blob = Blob.get(globalThis, args[0], false, true)?;
         errdefer blob.deinit();
-        if (store_ := blob.store) {
-            switch (store_.data) {
-                .bytes => |*bytes| {
-                    bytes.stored_name = bun.PathString.init(name_value_str.toUTF8Bytes(bun.default_allocator));
-                },
-                .s3, .file => {
-                    if (!name_value_str.isEmpty()) blob.name = name_value_str.dupeRef();
-                },
-            }
-        } else if (!name_value_str.isEmpty()) {
-            blob.store = Blob.Store.new(.{
-                .data = .{
-                    .bytes = Blob.Store.Bytes.initEmptyWithName(bun.PathString.init(name_value_str.toUTF8Bytes(bun.default_allocator)), allocator),
-                },
-                .allocator = allocator,
-                .ref_count = .init(1),
-            });
-        }
+        if (!name_value_str.isEmpty()) blob.name = name_value_str.dupeRef();
     }
 
     let set_last_modified = false;

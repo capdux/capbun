@@ -601,6 +601,53 @@ _ = (if ((i == 0)) ({
                     }
                     if (blob.store()) |store| {
                         _ = &store;
+                        if ((store.data.file.pathlike == .fd)) {
+                            const src_fd = store.data.file.pathlike.fd;
+                            var out = bun.ByteList.empty;
+                            _ = &out;
+                            defer {
+                            _ = out.deinit(bun.default_allocator);
+                            }
+                            var pos: i64 = @intCast(blob.Blob.offset);
+                            _ = &pos;
+                            var remaining: usize = (if ((blob.Blob.size != jsc.WebCore.Blob.max_size)) blob.Blob.size else std.math.maxInt(usize));
+                            _ = &remaining;
+                            var tmp: [16384]u8 = undefined;
+                            _ = &tmp;
+                            while ((remaining > 0)) {
+                                const want = @min(remaining, tmp.len);
+                                const n = bun.sys.pread(src_fd, tmp[0..want], pos);
+                                switch (n) {
+.err => |e| {
+var b = blob;
+                                _ = &b;
+                                _ = b.detach();
+                                return globalThis.throwValue(try e.toJS(globalThis));
+},
+.result => |count| {
+if ((count == 0)) {
+                                    break;
+                                }
+                                _ = bun.handleOom(out.appendSlice(bun.default_allocator, tmp[0..count]));
+                                pos = (pos + @as(i64, @intCast(count)));
+                                if ((remaining != std.math.maxInt(usize))) {
+                                    remaining = (remaining - count);
+                                }
+},
+}
+                            }
+                            const bytes = out.slice();
+                            var b = blob;
+                            _ = &b;
+                            _ = b.detach();
+                            if ((bytes.len == 0)) {
+                                stdio.* = .ignore;
+                                return;
+                            }
+                            const mem_blob = jsc.WebCore.Blob.create(bytes, bun.default_allocator, globalThis, false);
+                            stdio.* = .{ .blob = .{ .Blob = mem_blob } };
+                            return;
+                        }
                         const res = jsc.Node.fs.NodeFS.readFile(globalThis.bunVM().nodeFS(), .{ .encoding = .buffer, .path = store.data.file.pathlike, .offset = blob.Blob.offset, .max_size = blob.Blob.size }, .sync);
                         switch (res) {
 .err => |e| {

@@ -4455,3 +4455,7 @@
 ## W788-W789 (2026-12-30) — PASS: 2,739 (`renegotiation` 56/12→64/4, `coverage` 28/15→33/10, `process-stdin` 75/49→86/38, `close-drain` 50/19→51/18, `corrupted-embed` 1/4→3/2)
 - `renegotiation.test.ts`: Cluster A (+3), B (+2), C1 (+1), F (+1) all fixed; `cyclic-imports-async-bundler` & `bundler_promiseall_deadcode` JS output byte-for-byte identical (only `debugId` upper64 differs).
 - `node-tls-server.test.ts`: `the names last as long as the connections` (TLSv1.2/1.3) `0/2 → 2/0` (`open: 5, left: 0`).
+
+## W790-W792 (2026-12-30) — PASS: 2,739 → 2,740 (+1 FULL PASS, TIMEOUT: 76 → 74, FAIL: 245 → 246)
+- Full PASS: `test/js/bun/spawn/spawnSync.test.ts` (`TIMEOUT 14/0 → 21/0/2`).
+- Major progress: `process-stdin.test.ts` (`75/49 → 96/28/8`, +21 pass!), `node-net.test.ts` (`leave the event loop idle` `0/3 → 3/0`, `unix socket` `4/1 → 5/0`, 7 timeout/RST fixed), `structured-clone.test.ts` (`File` × 2 PASS, `0xfffffffd` hang gone, `ed25519` + `deserialize` `0/6 → 6/0`), `coverage.test.ts` (`33/10 → 34/9`), `node-http-backpressure.test.ts` (`86/10 → 87/9`), `diagnostics_channel.test.ts` (`ObjectGetPrototypeOf`/`ObjectSetPrototypeOf` unblocked).
