@@ -1900,6 +1900,18 @@ static JSValue requireSpecifier(JSGlobalObject* realm, JSObject* requirer, JSVal
 {
     auto& vm = getVM(realm);
     JSValue function = realm->getDirect(vm, WebCore::builtinNames(vm).overridableRequirePrivateName());
+    if (auto* fn = dynamicDowncast<JSFunction>(function); fn && fn->isBuiltinFunction() && AOT::rejectsLibrarySource(realm)) {
+        if (auto* specStr = dynamicDowncast<JSString>(specifier)) {
+            auto scope = DECLARE_THROW_SCOPE(vm);
+            String text = specStr->value(realm);
+            RETURN_IF_EXCEPTION(scope, {});
+            BunString name = Bun::toString(text);
+            JSValue exports = resolveAndFetchBuiltinModule(uncheckedDowncast<Zig::GlobalObject>(realm), &name);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (exports)
+                return exports;
+        }
+    }
     MarkedArgumentBuffer arguments;
     arguments.append(specifier);
     return call(realm, function, requirer, arguments, "Module.prototype.require is not a function"_s);

@@ -5065,3 +5065,5 @@
 - **W687**: `E.cp`、`visitStmt.cp`、`KnownGlobal.cp`；`PackageManager.cp`；`resolver.cp`。
 
 - **W688**: `AnyMySQLError.cp`、`any_mysql_error_jsc.cp`、`JSMySQLConnection.cp`、`MySQLConnection.cp`（MySQL 20B nonce 截断、TLS/Unix socket/RSA 公钥检索策略、`sql-mysql.auth` 7/6）。
+
+- **W689**: `src/jsc/bindings/BunCompiledModules.cpp`（`requireSpecifier` 内置模块直通，解冻 `a-collection-filled-and-emptied-in-turns` 1/0 + `inspect-error.test.js` 52/0 满绿）。

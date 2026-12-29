@@ -3797,3 +3797,5 @@
 - **W687**: 在 `PackageManager.cp` 加载 `bun.lock` 时清除 npm 依赖指向非 npm/workspace/root 的残留 resolution，修复 `run-autoinstall.test.ts` 中 `overrides/resolutions with file:` 用例。
 
 - **W688**: 修复 MySQL 握手与 `AuthSwitchRequest` 的 20 字节 nonce 截断及 `sha256_password`/`caching_sha2_password` 空密码与公钥检索策略，`sql-mysql.auth.test.ts` 推进至 7/6。
+
+- **W689**: 在 `BunCompiledModules.cpp::requireSpecifier` 增加 `AOT::rejectsLibrarySource(realm)` 内置模块直通 `resolveAndFetchBuiltinModule`，彻底绕过 `overridableRequire` 裁剪限制，使 AOT 程序直接运行 `import { heapStats } from "bun:jsc"`；清理 `@t@` 缓存后 `inspect-error.test.js` 52/0 满绿。
