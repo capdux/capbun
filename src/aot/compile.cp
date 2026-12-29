@@ -985,11 +985,13 @@ pub struct Build {
             .Unseen => .Unseen,
         };
         _.started_workers.levels_above_root = load_build.started_workers.levels_above_root;
-        _.clock.stop();
-        if (_.diagnostics.hasErrors()) return FrontEndOutput.init(_.allocator);
+        if (_.diagnostics.hasErrors()) {
+            _.clock.stop();
+            return FrontEndOutput.init(_.allocator);
+        }
 
         // Stage 2: Bind
-        _.clock.start(.Sema);
+        _.clock.start(.BindModules);
         const bind_output: bind_stage.CompiledOutput = if (_.hands_code_over_beside_program) .WithRuntime else .ProgramFile;
         const bind_opts = bind_stage.BuildOptions{
             runs_tests_flag: runs_tests,
@@ -1052,7 +1054,7 @@ pub struct Build {
             msg.appendSlice("bind stage failed: ") catch {};
             msg.appendSlice(@errorName(e)) catch {};
             _.diagnostics.addInternalError(InternalError{
-                stage: @intFromEnum(Stage.Sema),
+                stage: @intFromEnum(Stage.BindModules),
                 message: move msg,
             }) catch {};
             _.clock.stop();
@@ -1061,8 +1063,10 @@ pub struct Build {
         if (bind_build.started_workers.names_plugin) {
             _.started_workers.names_plugin = true;
         }
-        _.clock.stop();
-        if (_.diagnostics.hasErrors()) return FrontEndOutput.init(_.allocator);
+        if (_.diagnostics.hasErrors()) {
+            _.clock.stop();
+            return FrontEndOutput.init(_.allocator);
+        }
 
         // Stage 3: Check & Lower
         _.clock.start(.Lower);
@@ -1135,10 +1139,9 @@ pub struct Build {
         for (urf of lower_build.unreached_runtime_files.items) {
             _.unreached_runtime_files.append(urf) catch {};
         }
-        _.clock.stop();
 
         // Stage 4: Link
-        _.clock.start(.Link);
+        _.clock.start(.LinkAndEmit);
         const link_opts = link_stage.LinkBuildOptions{
             explain_mask: explains,
             runs_tests: runs_tests,
@@ -1184,7 +1187,7 @@ pub struct Build {
             msg.appendSlice("link populate_program_metadata failed: ") catch {};
             msg.appendSlice(@errorName(e)) catch {};
             _.diagnostics.addInternalError(InternalError{
-                stage: @intFromEnum(Stage.Link),
+                stage: @intFromEnum(Stage.LinkAndEmit),
                 message: move msg,
             }) catch {};
         };
@@ -1193,7 +1196,7 @@ pub struct Build {
             msg.appendSlice("link attach_adjacent_wasm failed: ") catch {};
             msg.appendSlice(@errorName(e)) catch {};
             _.diagnostics.addInternalError(InternalError{
-                stage: @intFromEnum(Stage.Link),
+                stage: @intFromEnum(Stage.LinkAndEmit),
                 message: move msg,
             }) catch {};
         };
@@ -1202,7 +1205,7 @@ pub struct Build {
             msg.appendSlice("link collect_source_stamps failed: ") catch {};
             msg.appendSlice(@errorName(e)) catch {};
             _.diagnostics.addInternalError(InternalError{
-                stage: @intFromEnum(Stage.Link),
+                stage: @intFromEnum(Stage.LinkAndEmit),
                 message: move msg,
             }) catch {};
         };
@@ -1729,6 +1732,18 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
             }
             while (i < source.len && isIdentChar(source[i])) : (i += 1) {}
             const word = source[word_start..i];
+            if (!prev_is_dot && std.mem.eql(u8, word, "require")) {
+                const j = skipWsAndComments(source, i);
+                if (j < source.len && source[j] == '(') {
+                    const q_pos = skipWsAndComments(source, j + 1);
+                    if (end_q := scanQuotedString(source, q_pos)) {
+                        const spec = source[q_pos + 1 .. end_q];
+                        if (isRelativeSpec(spec)) specs.append(spec)?;
+                        i = end_q + 1;
+                        continue;
+                    }
+                }
+            }
             if (!prev_is_dot && (std.mem.eql(u8, word, "import") || std.mem.eql(u8, word, "export"))) {
                 let j = skipWsAndComments(source, i);
                 if (std.mem.eql(u8, word, "import") && j < source.len && (source[j] == '"' || source[j] == '\'')) {
@@ -1816,7 +1831,7 @@ fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec
     }
 
     if (std.fs.path.extension(resolved).len == 0) {
-        const exts: [3][]const u8 = [ ".js", ".ts", ".mjs" ];
+        const exts: [4][]const u8 = [ ".js", ".ts", ".mjs", ".cjs" ];
         for (ext of exts) {
             const cand_parts: [2][]const u8 = [ resolved, ext ];
             const candidate = std.mem.concat(allocator, u8, cand_parts[0..2]) catch continue;

@@ -88,11 +88,22 @@ pub const Architecture = enum(u8) {
 };
 
 pub const Stage = enum(u8) {
-    Load = 0,
-    Sema = 1,
-    Lower = 2,
-    Emit = 3,
-    Link = 4,
+    Any = 0,
+    Load = 1,
+    BindModules = 2,
+    Check = 3,
+    Lower = 4,
+    LinkAndEmit = 5,
+    ReadAndVerify = 6,
+    AnalyzeFlow = 7,
+    Optimize = 8,
+    PlanSlots = 9,
+    Select = 10,
+    NumberAndEncode = 11,
+    ChooseRepresentations = 12,
+    GenerateCode = 13,
+    BuildImage = 14,
+    RunTime = 15,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }

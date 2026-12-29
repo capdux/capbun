@@ -13,8 +13,12 @@ pub const Stage = gen.Stage;
 pub const StatisticId = gen.StatisticId;
 pub const StatisticStage = gen.StatisticStage;
 const STATISTIC_COUNT: usize = 3;
-const STAGE_COUNT: usize = 5;
-const STAGE_ALL: [STAGE_COUNT]Stage = [ .Load, .Sema, .Lower, .Emit, .Link ];
+const STAGE_COUNT: usize = 16;
+const STAGE_ALL: [STAGE_COUNT]Stage = [
+    .Any, .Load, .BindModules, .Check, .Lower, .LinkAndEmit,
+    .ReadAndVerify, .AnalyzeFlow, .Optimize, .PlanSlots, .Select,
+    .NumberAndEncode, .ChooseRepresentations, .GenerateCode, .BuildImage, .RunTime,
+];
 
 pub struct Statistics {
     values: [STATISTIC_COUNT]u64,

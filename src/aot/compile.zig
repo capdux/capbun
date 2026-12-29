@@ -1010,11 +1010,11 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
 .Unseen => .Unseen,
 });
             self.started_workers.levels_above_root = load_build.started_workers.levels_above_root;
-            _ = self.clock.stop();
             if (self.diagnostics.hasErrors()) {
+                _ = self.clock.stop();
                 return FrontEndOutput.init(self.allocator);
             }
-            _ = self.clock.start(.Sema);
+            _ = self.clock.start(.BindModules);
             const bind_output: bind_stage.CompiledOutput = (if (self.hands_code_over_beside_program) .WithRuntime else .ProgramFile);
             const bind_opts = bind_stage.BuildOptions{ .runs_tests_flag = runs_tests, .runs_in_place = runs_in_place, .admits_inspector = (blk_u_49: {
             break :blk_u_49 aot_ptr.admits_inspector;
@@ -1039,14 +1039,14 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             _ = &msg;
             if (msg.appendSlice("bind stage failed: ")) |_| {} else |__ce_17| { _ = &__ce_17;  }
             if (msg.appendSlice(@errorName(e))) |_| {} else |__ce_18| { _ = &__ce_18;  }
-            if (self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Sema), .message = msg })) |_| {} else |__ce_19| { _ = &__ce_19;  }
+            if (self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.BindModules), .message = msg })) |_| {} else |__ce_19| { _ = &__ce_19;  }
             _ = self.clock.stop();
             return FrontEndOutput.init(self.allocator); }
             if (bind_build.started_workers.names_plugin) {
                 self.started_workers.names_plugin = true;
             }
-            _ = self.clock.stop();
             if (self.diagnostics.hasErrors()) {
+                _ = self.clock.stop();
                 return FrontEndOutput.init(self.allocator);
             }
             _ = self.clock.start(.Lower);
@@ -1094,8 +1094,7 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 _ = &urf;
                 if (self.unreached_runtime_files.append(urf)) |_| {} else |__ce_24| { _ = &__ce_24;  }
             }
-            _ = self.clock.stop();
-            _ = self.clock.start(.Link);
+            _ = self.clock.start(.LinkAndEmit);
             const link_opts = link_stage.LinkBuildOptions{ .explain_mask = explains, .runs_tests = runs_tests, .runs_in_place = runs_in_place, .lists_modules = (blk_u_56: {
             break :blk_u_56 self.options.lists_modules;
 
@@ -1130,17 +1129,17 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             _ = &msg;
             if (msg.appendSlice("link populate_program_metadata failed: ")) |_| {} else |__ce_29| { _ = &__ce_29;  }
             if (msg.appendSlice(@errorName(e))) |_| {} else |__ce_30| { _ = &__ce_30;  }
-            if (self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Link), .message = msg })) |_| {} else |__ce_31| { _ = &__ce_31;  } }
+            if (self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.LinkAndEmit), .message = msg })) |_| {} else |__ce_31| { _ = &__ce_31;  } }
             if (link_state.attach_adjacent_wasm((&link_program), link_metas.items)) |_| {} else |e| { _ = &e; var msg = std.array_list.Managed(u8).init(self.allocator);
             _ = &msg;
             if (msg.appendSlice("link attach_adjacent_wasm failed: ")) |_| {} else |__ce_33| { _ = &__ce_33;  }
             if (msg.appendSlice(@errorName(e))) |_| {} else |__ce_34| { _ = &__ce_34;  }
-            if (self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Link), .message = msg })) |_| {} else |__ce_35| { _ = &__ce_35;  } }
+            if (self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.LinkAndEmit), .message = msg })) |_| {} else |__ce_35| { _ = &__ce_35;  } }
             if (link_state.collect_source_stamps((&link_program))) |_| {} else |e| { _ = &e; var msg = std.array_list.Managed(u8).init(self.allocator);
             _ = &msg;
             if (msg.appendSlice("link collect_source_stamps failed: ")) |_| {} else |__ce_37| { _ = &__ce_37;  }
             if (msg.appendSlice(@errorName(e))) |_| {} else |__ce_38| { _ = &__ce_38;  }
-            if (self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Link), .message = msg })) |_| {} else |__ce_39| { _ = &__ce_39;  } }
+            if (self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.LinkAndEmit), .message = msg })) |_| {} else |__ce_39| { _ = &__ce_39;  } }
             var output = FrontEndOutput.init(self.allocator);
             _ = &output;
             var __output_moved = false; _ = &__output_moved;
@@ -1918,6 +1917,21 @@ pub fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8) !st
                 while (((i < source.len) and isIdentChar(source[@as(usize, @intCast(i))]))) : (i = (i + 1)) {
                 }
                 const word = source[word_start..i];
+                if (((!prev_is_dot) and std.mem.eql(u8, word, "require"))) {
+                    const j = skipWsAndComments(source, i);
+                    if (((j < source.len) and (source[@as(usize, @intCast(j))] == 40))) {
+                        const q_pos = skipWsAndComments(source, (j + 1));
+                        if (scanQuotedString(source, q_pos)) |end_q| {
+                            _ = &end_q;
+                            const spec = source[(q_pos + 1)..end_q];
+                            if (isRelativeSpec(spec)) {
+                                _ = try specs.append(spec);
+                            }
+                            i = (end_q + 1);
+                            continue;
+                        }
+                    }
+                }
                 if (((!prev_is_dot) and (std.mem.eql(u8, word, "import") or std.mem.eql(u8, word, "export")))) {
                     var j = skipWsAndComments(source, i);
                     _ = &j;
@@ -2016,7 +2030,7 @@ pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, 
             return resolved;
         }
         if ((std.fs.path.extension(resolved).len == 0)) {
-            const exts: [3][]const u8 = [3][]const u8{ ".js", ".ts", ".mjs" };
+            const exts: [4][]const u8 = [4][]const u8{ ".js", ".ts", ".mjs", ".cjs" };
             for (cp_iter_slice(exts)) |ext| {
                 _ = &ext;
                 const cand_parts: [2][]const u8 = [2][]const u8{ resolved, ext };

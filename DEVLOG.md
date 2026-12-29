@@ -3783,3 +3783,5 @@
 - **W680**: 在 `pretty_format.cp` 增加 `writer.end > 1_000_000` 截断保护并移除 `bindings.cpp` `JSC__JSValue__getNameProperty` 对普通对象 `.name` 的误读，`diffexample.test.ts` 由 TIMEOUT 转为 9/0 满绿；`openssl.c` 放行 `HANDSHAKE_RENEGOTIATION_PENDING` writable 回调使 `fetch.tls.test.ts` 升至 67/1。
 
 - **W681**: 在 `ZigGlobalObject.cpp`、`ModuleLoader.cpp`、`JSCommonJSModule.cpp` 接通 `#if ENABLE(AOT)` 模块加载与 `ModuleRequesterScope`，打通 AOT 编译模块与运行时模块解析器联动。
+
+- **W682**: 将 `Stage` 升级为 16 项规范枚举并去掉阶段间多余 `clock.stop()`，消除 `AOT phase times: front end | in front of Sema` 非法阶段标签，同步扩展 `compile.cp` 发现 CJS `require("./...")` 与 `.cjs` 文件。

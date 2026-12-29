@@ -3,7 +3,24 @@
 pub const CODEGEN_SCHEMA_FILE: string = "aot_schema_interface.rs";
 
 pub enum Architecture: u8 { X86_64 = 0, ARM64 = 1 }
-pub enum Stage: u8 { Load = 0, Sema = 1, Lower = 2, Emit = 3, Link = 4 }
+pub enum Stage: u8 {
+    Any = 0,
+    Load = 1,
+    BindModules = 2,
+    Check = 3,
+    Lower = 4,
+    LinkAndEmit = 5,
+    ReadAndVerify = 6,
+    AnalyzeFlow = 7,
+    Optimize = 8,
+    PlanSlots = 9,
+    Select = 10,
+    NumberAndEncode = 11,
+    ChooseRepresentations = 12,
+    GenerateCode = 13,
+    BuildImage = 14,
+    RunTime = 15,
+}
 pub enum StatisticId: u16 { Modules = 0, Functions = 1, Instructions = 2 }
 pub enum LimitId: u8 {
     MaxConstructorParentsFollowed = 0, MaxFunctionsGivenThis = 1,

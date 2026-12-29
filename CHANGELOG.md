@@ -5051,3 +5051,5 @@
 - **W680**: `pretty_format.cp`、`bindings.cpp`（`diffexample` 9/0 满绿）；`CompressionStream.ts`、`DecompressionStream.ts`（`stepCap`）；`packages/bun-usockets/src/crypto/openssl.c`（TLS renegotiation writable 分发）；`url.cp`、`undici.js`；`PBKDF2.cp`；`_http_incoming.ts`、`_http_server.ts`。
 
 - **W681**: `ZigGlobalObject.cpp`、`ModuleLoader.cpp`、`JSCommonJSModule.cpp`（接入 `BunCompiledModules` 全套 ESM/dynamic import/CJS/require(esm) AOT 加载钩子）。
+
+- **W682**: `src/aot/interface/generated.cp`、`src/aot/statistics.cp`、`src/aot/compile.cp`（规范 16 项 `Stage`、`clock.start` 连续切换、`require` 相对路径扫描与 `.cjs` 解析）。
