@@ -490,8 +490,8 @@ pub fn printImpl(
             const npm_name = sliceFn(&resolved_pkg_names[package_id], string_buf);
             const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{f}<r>", enable_ansi_colors);
             writer.print(fmt, .{bun.fmt.forTerminal(npm_name)})?;
-        } else if (dependency.version.tag == .dist_tag && !dependency.version.value.dist_tag.name.eql(dependency.name, string_buf, string_buf)) {
-            const npm_name = sliceFn(&dependency.version.value.dist_tag.name, string_buf);
+        } else if (dependency.version.tag == .dist_tag && (!dependency.version.value.dist_tag.name.eql(dependency.name, string_buf, string_buf) || !resolved_pkg_names[package_id].eql(dependency.name, string_buf, string_buf))) {
+            const npm_name = sliceFn(&resolved_pkg_names[package_id], string_buf);
             const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{f}<r>", enable_ansi_colors);
             writer.print(fmt, .{bun.fmt.forTerminal(npm_name)})?;
         }
