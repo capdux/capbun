@@ -1534,7 +1534,7 @@ else => {
                                 var ex_url_buf: [4096]u8 = undefined;
                                 _ = &ex_url_buf;
                                 const existing_url = _Internal.parseRegistryUrl(existing.url, (&ex_url_buf));
-                                if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(existing_url.host), bun.strings.withoutTrailingSlash(item_url.host)) and (_Internal.configPathScore(existing.url, existing_url.pathname) == item_score))) {
+                                if ((_Internal.hostsMatch(existing.url, existing_url.host, conf_item.registry_url, item_url.host) and (_Internal.configPathScore(existing.url, existing_url.pathname) == item_score))) {
                                     target_cred = existing;
                                     break;
                                 }
@@ -1603,8 +1603,176 @@ else => {
 };
     }
 
-pub fn parseRegistryUrl(raw: []const u8, buf: *[4096]u8) bun.URL {
-            if (((bun.strings.hasPrefixComptime(raw, "http://") or bun.strings.hasPrefixComptime(raw, "https://")) or bun.strings.hasPrefixComptime(raw, "//"))) {
+pub fn urlSchemeKind(raw_in: []const u8) u8 {
+            var raw = raw_in;
+            _ = &raw;
+            if ((((raw.len >= 2) and (raw[0] == 47)) and (raw[1] == 47))) {
+                const rest = raw[2..];
+                if (((rest.len >= 7) and std.ascii.eqlIgnoreCase(rest[0..7], "http://"))) {
+                    raw = rest;
+                } else {
+                    if (((rest.len >= 8) and std.ascii.eqlIgnoreCase(rest[0..8], "https://"))) {
+                        raw = rest;
+                    } else {
+                        return 0;
+                    }
+                }
+            }
+            if (((raw.len >= 7) and std.ascii.eqlIgnoreCase(raw[0..7], "http://"))) {
+                return 1;
+            }
+            if (((raw.len >= 8) and std.ascii.eqlIgnoreCase(raw[0..8], "https://"))) {
+                return 2;
+            }
+            return 0;
+    }
+
+pub fn hostPart(host_raw: []const u8) []const u8 {
+            const host = bun.strings.withoutTrailingSlash(host_raw);
+            if (((host.len > 0) and (host[0] == 91))) {
+                if (std.mem.indexOfScalar(u8, host, 93)) |close| {
+                    _ = &close;
+                    return host[0..(close + 1)];
+                }
+                return host;
+            }
+            if (std.mem.lastIndexOfScalar(u8, host, 58)) |colon| {
+                _ = &colon;
+                return host[0..colon];
+            }
+            return host;
+    }
+
+pub fn portPart(host_raw: []const u8) []const u8 {
+            const host = bun.strings.withoutTrailingSlash(host_raw);
+            if (((host.len > 0) and (host[0] == 91))) {
+                if (std.mem.indexOfScalar(u8, host, 93)) |close| {
+                    _ = &close;
+                    if ((((close + 1) < host.len) and (host[@as(usize, @intCast((close + 1)))] == 58))) {
+                        return host[(close + 2)..];
+                    }
+                    return "";
+                }
+                return "";
+            }
+            if (std.mem.lastIndexOfScalar(u8, host, 58)) |colon| {
+                _ = &colon;
+                return host[(colon + 1)..];
+            }
+            return "";
+    }
+
+pub fn normalizePort(scheme: u8, port: []const u8) []const u8 {
+            if (((scheme == 2) and std.mem.eql(u8, port, "443"))) {
+                return "";
+            }
+            if (((scheme == 1) and std.mem.eql(u8, port, "80"))) {
+                return "";
+            }
+            return port;
+    }
+
+pub fn hostsMatch(target_raw: []const u8, target_host: []const u8, key_raw: []const u8, key_host: []const u8) bool {
+            const t_name = _Internal.hostPart(target_host);
+            const k_name = _Internal.hostPart(key_host);
+            if ((!std.ascii.eqlIgnoreCase(t_name, k_name))) {
+                return false;
+            }
+            const t_scheme = _Internal.urlSchemeKind(target_raw);
+            const k_scheme = _Internal.urlSchemeKind(key_raw);
+            const t_port = _Internal.normalizePort(t_scheme, _Internal.portPart(target_host));
+            const k_port_raw = _Internal.portPart(key_host);
+            const k_port = (if ((k_scheme != 0)) _Internal.normalizePort(k_scheme, k_port_raw) else _Internal.normalizePort(t_scheme, k_port_raw));
+            return std.mem.eql(u8, t_port, k_port);
+    }
+
+pub fn isDotOrEncoded(seg: []const u8) bool {
+            return (std.mem.eql(u8, seg, ".") or std.ascii.eqlIgnoreCase(seg, "%2e"));
+    }
+
+pub fn isDotDotOrEncoded(seg: []const u8) bool {
+            return (((std.mem.eql(u8, seg, "..") or std.ascii.eqlIgnoreCase(seg, ".%2e")) or std.ascii.eqlIgnoreCase(seg, "%2e.")) or std.ascii.eqlIgnoreCase(seg, "%2e%2e"));
+    }
+
+pub fn normalizePathForMatch(raw: []const u8, buf: *[4096]u8) ?[]const u8 {
+            if ((raw.len == 0)) {
+                return "/";
+            }
+            var j: usize = 0;
+            _ = &j;
+            while (((j + 2) < raw.len)) : (j = (j + 1)) {
+                if ((raw[@as(usize, @intCast(j))] == 37)) {
+                    if ((std.ascii.eqlIgnoreCase(raw[j..(j + 3)], "%2f") or std.ascii.eqlIgnoreCase(raw[j..(j + 3)], "%5c"))) {
+                        return null;
+                    }
+                }
+            }
+            var segs: [256][]const u8 = undefined;
+            _ = &segs;
+            var depth: usize = 0;
+            _ = &depth;
+            var it = std.mem.tokenizeAny(u8, raw, "/\\");
+            _ = &it;
+            while (it.next()) |seg| {
+                if (std.mem.indexOfScalar(u8, seg, 59)) |semi| {
+                    _ = &semi;
+                    const head = seg[0..semi];
+                    if ((_Internal.isDotOrEncoded(head) or _Internal.isDotDotOrEncoded(head))) {
+                        return null;
+                    }
+                }
+                if (_Internal.isDotOrEncoded(seg)) {
+                    continue;
+                }
+                if (_Internal.isDotDotOrEncoded(seg)) {
+                    if ((depth > 0)) {
+                        depth = (depth - 1);
+                    }
+                    continue;
+                }
+                if ((depth >= segs.len)) {
+                    return null;
+                }
+                segs[cp_cast_int(usize, depth)] = seg;
+                depth = (depth + 1);
+            }
+            if ((depth == 0)) {
+                return "/";
+            }
+            var pos: usize = 0;
+            _ = &pos;
+            {
+                var i: usize = 0;
+                _ = &i;
+                const __end_18 = depth;
+                while (i < __end_18) : (i += 1) {
+                    const s = segs[@as(usize, @intCast(i))];
+                    if ((((pos + 1) + s.len) > buf.len)) {
+                        return null;
+                    }
+                    buf[cp_cast_int(usize, pos)] = 47;
+                    pos = (pos + 1);
+                    _ = @memcpy(buf[pos..(pos + s.len)], s);
+                    pos = (pos + s.len);
+                }
+            }
+            return buf[0..pos];
+    }
+
+pub fn parseRegistryUrl(raw_in: []const u8, buf: *[4096]u8) bun.URL {
+            var raw = raw_in;
+            _ = &raw;
+            if ((((raw.len >= 2) and (raw[0] == 47)) and (raw[1] == 47))) {
+                const rest = raw[2..];
+                if (((rest.len >= 7) and std.ascii.eqlIgnoreCase(rest[0..7], "http://"))) {
+                    raw = rest;
+                } else {
+                    if (((rest.len >= 8) and std.ascii.eqlIgnoreCase(rest[0..8], "https://"))) {
+                        raw = rest;
+                    }
+                }
+            }
+            if (((((raw.len >= 7) and std.ascii.eqlIgnoreCase(raw[0..7], "http://")) or ((raw.len >= 8) and std.ascii.eqlIgnoreCase(raw[0..8], "https://"))) or bun.strings.hasPrefixComptime(raw, "//"))) {
                 return bun.URL.parse(raw);
             }
             if ((("https://".len + raw.len) <= buf.len)) {
@@ -1631,14 +1799,14 @@ pub fn applyConfigsToRegistry(allocator: Allocator, arena_alloc: Allocator, item
                 var conf_url_buf: [4096]u8 = undefined;
                 _ = &conf_url_buf;
                 const conf_item_url = _Internal.parseRegistryUrl(conf_item.registry_url, (&conf_url_buf));
-                if ((!std.mem.eql(u8, bun.strings.withoutTrailingSlash(target_url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)))) {
+                if ((!_Internal.hostsMatch(target_url.href, target_url.host, conf_item.registry_url, conf_item_url.host))) {
                     continue;
                 }
                 if ((!_Internal.isSegmentAncestorPath(conf_item_url.pathname, target_url.pathname))) {
                     continue;
                 }
                 if ((check_hostname and (conf_item_url.hostname.len > 0))) {
-                    if ((!std.mem.eql(u8, bun.strings.withoutTrailingSlash(target_url.hostname), bun.strings.withoutTrailingSlash(conf_item_url.hostname)))) {
+                    if ((!std.ascii.eqlIgnoreCase(bun.strings.withoutTrailingSlash(target_url.hostname), bun.strings.withoutTrailingSlash(conf_item_url.hostname)))) {
                         continue;
                     }
                 }
@@ -1648,8 +1816,8 @@ pub fn applyConfigsToRegistry(allocator: Allocator, arena_alloc: Allocator, item
                 {
                     var j: usize = 0;
                     _ = &j;
-                    const __end_19 = paths.items.len;
-                    while (j < __end_19) : (j += 1) {
+                    const __end_20 = paths.items.len;
+                    while (j < __end_20) : (j += 1) {
                         if ((paths.items[@as(usize, @intCast(j))].score == score)) {
                             idx = j;
                             break;
@@ -1727,8 +1895,8 @@ _ = unreachable;
             {
                 var j: usize = 0;
                 _ = &j;
-                const __end_20 = paths.items.len;
-                while (j < __end_20) : (j += 1) {
+                const __end_21 = paths.items.len;
+                while (j < __end_21) : (j += 1) {
                     const pc = (&paths.items[@as(usize, @intCast(j))]);
                     if (((pc.has_token or pc.has_auth) or (pc.has_username and pc.has_password))) {
                         if (best_cred_idx) |b_idx| {
@@ -1785,8 +1953,17 @@ _ = unreachable;
     }
 
 pub fn isSegmentAncestorPath(ancestor_raw: []const u8, target_raw: []const u8) bool {
-            const ancestor = bun.strings.withoutTrailingSlash(ancestor_raw);
-            const target = bun.strings.withoutTrailingSlash(target_raw);
+            var a_buf: [4096]u8 = undefined;
+            _ = &a_buf;
+            var t_buf: [4096]u8 = undefined;
+            _ = &t_buf;
+            const ancestor_opt = _Internal.normalizePathForMatch(ancestor_raw, (&a_buf));
+            const target_opt = _Internal.normalizePathForMatch(target_raw, (&t_buf));
+            if (((ancestor_opt == null) or (target_opt == null))) {
+                return false;
+            }
+            const ancestor = bun.strings.withoutTrailingSlash(ancestor_opt.?);
+            const target = bun.strings.withoutTrailingSlash(target_opt.?);
             if (((ancestor.len == 0) or std.mem.eql(u8, ancestor, "/"))) {
                 return true;
             }
@@ -1824,6 +2001,7 @@ pub const loadNpmrcConfig = _Internal.loadNpmrcConfig;
 pub const loadNpmrcConfigWithDiagnostics = _Internal.loadNpmrcConfigWithDiagnostics;
 pub const loadNpmrc = _Internal.loadNpmrc;
 pub const isSegmentAncestorPath = _Internal.isSegmentAncestorPath;
+pub const hostsMatch = _Internal.hostsMatch;
 const @"handle _auth" = _Internal.@"handle _auth";
 
 pub fn Option(comptime T: type) type {

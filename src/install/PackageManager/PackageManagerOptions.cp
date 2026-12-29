@@ -352,8 +352,8 @@ pub union(enum) PatchFeatures {
 
     fn scopeForTarballURL(url_str: []const u8, default_scope: *const Npm.Registry.Scope): (*const Npm.Registry.Scope)? {
         const target_url = URL.parse(url_str);
-        const is_https = strings.hasPrefixComptime(url_str, "https://");
-        const same_host = std.mem.eql(u8, strings.withoutTrailingSlash(target_url.host), strings.withoutTrailingSlash(default_scope.url.host));
+        const is_https = url_str.len >= 8 && std.ascii.eqlIgnoreCase(url_str[0..8], "https://");
+        const same_host = bun.ini.hostsMatch(target_url.href, target_url.host, default_scope.url.href, default_scope.url.host);
         if (!is_https && !same_host) return null;
 
         let best: (*const Npm.Registry.Scope)? = null;
@@ -362,7 +362,7 @@ pub union(enum) PatchFeatures {
         for (i of 0.._.npmrc_hosts.len) {
             const entry = &_.npmrc_hosts[i];
             if (entry.token.len == 0 && entry.auth.len == 0) continue;
-            if (!std.mem.eql(u8, strings.withoutTrailingSlash(target_url.host), strings.withoutTrailingSlash(entry.url.host))) continue;
+            if (!bun.ini.hostsMatch(target_url.href, target_url.host, entry.url.href, entry.url.host)) continue;
             const entry_path = strings.withoutTrailingSlash(entry.url.pathname);
             if (!bun.ini.isSegmentAncestorPath(entry_path, target_url.pathname)) continue;
             if (!has_best || entry_path.len >= best_path_len) {

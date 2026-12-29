@@ -400,8 +400,8 @@ pub fn hasTarballUrlCredentials(self: Options) bool {
 
 pub fn scopeForTarballURL(self: *const Options, url_str: []const u8, default_scope: *const Npm.Registry.Scope) ?*const Npm.Registry.Scope {
         const target_url = URL.parse(url_str);
-        const is_https = strings.hasPrefixComptime(url_str, "https://");
-        const same_host = std.mem.eql(u8, strings.withoutTrailingSlash(target_url.host), strings.withoutTrailingSlash(default_scope.url.host));
+        const is_https = ((url_str.len >= 8) and std.ascii.eqlIgnoreCase(url_str[0..8], "https://"));
+        const same_host = bun.ini.hostsMatch(target_url.href, target_url.host, default_scope.url.href, default_scope.url.host);
         if (((!is_https) and (!same_host))) {
             return null;
         }
@@ -420,7 +420,7 @@ pub fn scopeForTarballURL(self: *const Options, url_str: []const u8, default_sco
                 if (((entry.token.len == 0) and (entry.auth.len == 0))) {
                     continue;
                 }
-                if ((!std.mem.eql(u8, strings.withoutTrailingSlash(target_url.host), strings.withoutTrailingSlash(entry.url.host)))) {
+                if ((!bun.ini.hostsMatch(target_url.href, target_url.host, entry.url.href, entry.url.host))) {
                     continue;
                 }
                 const entry_path = strings.withoutTrailingSlash(entry.url.pathname);

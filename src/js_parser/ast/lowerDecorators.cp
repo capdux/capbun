@@ -76,6 +76,13 @@ pub fn LowerDecorators(
             return p.callRuntime(l, name, a);
         }
 
+        /// newSymbol + scope.generated.append without temp mangling (for binding names).
+        static fn newExactSym(p: *P, kind: Symbol.Kind, name: []const u8): Ref {
+            const sym_ref = p.newSymbol(kind, name) catch unreachable;
+            bun.handleOom(p.current_scope.generated.append(p.allocator, sym_ref));
+            return sym_ref;
+        }
+
         /// newSymbol + scope.generated.append in one call.
         static fn newSym(p: *P, kind: Symbol.Kind, name: []const u8): Ref {
             const final_name = if (kind == .other && !std.mem.eql(u8, name, "v")) brk: {
@@ -1343,7 +1350,7 @@ pub fn LowerDecorators(
                     expr_class_is_anonymous = true;
                     if (name := name_from_context) {
                         if (canBeClassBindingName(name)) {
-                            cls.class_name = { ref: newSym(p, .other, name), loc: loc };
+                            cls.class_name = { ref: newExactSym(p, .other, name), loc: loc };
                         }
                     }
                 }
@@ -1355,7 +1362,7 @@ pub fn LowerDecorators(
             let inner_class_ref: Ref = class_name_ref;
             if (!is_expr) {
                 const cns = p.symbols.items[class_name_ref.innerIndex()].original_name;
-                inner_class_ref = newSym(p, .other, std.fmt.allocPrint(p.allocator, "_{s}", .{cns}) catch unreachable);
+                inner_class_ref = newExactSym(p, .other, std.fmt.allocPrint(p.allocator, "_{s}", .{cns}) catch unreachable);
             }
 
             const class_decorators = cls.ts_decorators;

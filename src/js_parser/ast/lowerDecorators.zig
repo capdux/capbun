@@ -215,6 +215,12 @@ pub fn callRt(p: *P, l: logger.Loc, comptime name: []const u8, args: []const Exp
             return p.callRuntime(l, name, a);
     }
 
+pub fn newExactSym(p: *P, kind: Symbol.Kind, name: []const u8) Ref {
+            const sym_ref = ((p.newSymbol(kind, name)) catch unreachable);
+            _ = bun.handleOom(p.current_scope.generated.append(p.allocator, sym_ref));
+            return sym_ref;
+    }
+
 pub fn newSym(p: *P, kind: Symbol.Kind, name: []const u8) Ref {
             const final_name = (if (((kind == .other) and (!std.mem.eql(u8, name, "v")))) brk: {
             const id = g_temp_counter;
@@ -302,7 +308,7 @@ pub fn defineDataFieldExpr(p: *P, target_expr: Expr, key_expr: Expr, value_expr:
     }
 
 pub fn captureComputedKeyExpr(p: *P, key: Expr, l: logger.Loc) Expr {
-            const refl_ref = (blk_catch_6: { break :blk_catch_6 ((p.findSymbol(l, "Reflect")) catch |__ce_6| { _ = &__ce_6; return key; }); });
+            const refl_ref = (blk_catch_7: { break :blk_catch_7 ((p.findSymbol(l, "Reflect")) catch |__ce_7| { _ = &__ce_7; return key; }); });
             if ((p.symbols.items[@as(usize, @intCast(refl_ref.ref.innerIndex()))].kind != .unbound)) {
                 return key;
             }
@@ -1687,7 +1693,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                     if (name_from_context) |name| {
                         _ = &name;
                         if (canBeClassBindingName(name)) {
-                            cls.class_name = .{ .ref = newSym(p, .other, name), .loc = loc };
+                            cls.class_name = .{ .ref = newExactSym(p, .other, name), .loc = loc };
                         }
                     }
                 }
@@ -1699,7 +1705,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
             _ = &inner_class_ref;
             if ((!is_expr)) {
                 const cns = p.symbols.items[@as(usize, @intCast(class_name_ref.innerIndex()))].original_name;
-                inner_class_ref = newSym(p, .other, ((std.fmt.allocPrint(p.allocator, "_{s}", .{ cns })) catch unreachable));
+                inner_class_ref = newExactSym(p, .other, ((std.fmt.allocPrint(p.allocator, "_{s}", .{ cns })) catch unreachable));
             }
             const class_decorators = cls.ts_decorators;
             cls.ts_decorators = .{};
