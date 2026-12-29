@@ -405,7 +405,7 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                                             continue;
                                         }
                                         const resolution = resolutions[@as(usize, @intCast(package_id))];
-                                        if ((resolution.tag != .npm)) {
+                                        if (((resolution.tag != .npm) and (resolution.tag != .workspace))) {
                                             continue;
                                         }
                                         const workspace_dep_name = (if (@typeInfo(@TypeOf(workspace_dep)) == .@"enum" or @typeInfo(@TypeOf(workspace_dep)) == .@"union") @tagName(workspace_dep) else if (@typeInfo(@TypeOf(workspace_dep)) == .pointer and @typeInfo(@TypeOf(workspace_dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(workspace_dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(workspace_dep)).pointer.child) == .@"union")) @tagName(workspace_dep.*) else workspace_dep.name).slice(string_buf);
@@ -419,8 +419,9 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                                                 break :updated;
                                             }
                                         }
+                                        const version_to_fmt = (if ((resolution.tag == .npm)) (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version else ((manager.lockfile.workspace_versions.get(workspace_dep.name_hash)) orelse continue));
                                         const new_version = new_version: {
-                                        const version_fmt = (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version.fmt(string_buf);
+                                        const version_fmt = version_to_fmt.fmt(string_buf);
                                         if (options.exact_versions) {
                                             break :new_version try std.fmt.allocPrint(allocator, "{f}", .{ version_fmt });
                                         }

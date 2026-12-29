@@ -3735,3 +3735,4 @@
 - [W626] `bun.lock.cp` 将 `"."` 插入分组首位；`OverrideMap.cp` `getScoped` 改为特异性评分并修复 `"banana"` 父范围校验；`install_with_manager.cp` 补齐 `--silent` 抑制警告与 `--frozen-lockfile` 禁止重存；`migration.cp` 静默抑制迁移日志；`pnpm.cp` 跳过空 overrides 并输出 `copied pnpm.overrides...` 日志。
 - [W627] `bun.lock.cp:2501` 补齐 `res.tag == .root && dep.version.tag == .workspace` 归一化为 `"."`，消除 `Package.Diff.generate` 误报 `had_any_diffs = true` 与 `"Saved lockfile\n"`（12/12 命中）。
 - [W628] `PackageManagerEnqueue.cp` `.dist_tag` 工作区 fallback 补齐 `mgr.lockfile.overrides.get(name_hash) == null`（12/12 命中）；`PackageInstaller.cp` 拦截 `.bin` symlink（`EACCES`）；`bin.cp` 4 分支补齐 `abs_dest_buf_remain` 越界 `ENAMETOOLONG` 校验。
+- [W629] `PackageManagerEnqueue.cp` 预链接工作区仅限 `.npm`，`.dist_tag` fallback 补齐 `mgr.options.link_workspace_packages`；`PackageJSONEditor.cp` `bun update --latest` 回写支持 `.workspace`。

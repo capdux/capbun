@@ -1498,11 +1498,7 @@ const workspace_path = (if ((mgr.lockfile.workspace_paths.count() > 0)) mgr.lock
         if (((workspace_path != null) and mgr.options.link_workspace_packages)) {
             const workspace_version = mgr.lockfile.workspace_versions.get(name_hash);
             const buf = mgr.lockfile.buffers.string_bytes.items;
-            const link_from_workspace = (switch (version.tag) {
-.npm => (((workspace_version != null) and (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.satisfies(workspace_version.?, buf, buf)) or (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.@"is *"()),
-.dist_tag => version.literal.isEmpty(),
-else => false,
-});
+            const link_from_workspace = ((version.tag == .npm) and (((workspace_version != null) and (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.satisfies(workspace_version.?, buf, buf)) or (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.@"is *"()));
             if (link_from_workspace) {
                 if (mgr.lockfile.rootPackage()) |root_package| {
                     _ = &root_package;
@@ -1526,7 +1522,7 @@ else => false,
         }
         const name_str = mgr.lockfile.str((&name));
         const manifest = ((mgr.manifests.byNameHash(mgr, mgr.scopeForPackageName(name_str), name_hash, .load_from_memory_fallback_to_disk, (mgr.options.minimum_release_age_ms != null))) orelse (((brk: {
-        if (((version.tag == .dist_tag) and (mgr.lockfile.overrides.get(name_hash) == null))) {
+        if ((((version.tag == .dist_tag) and mgr.options.link_workspace_packages) and (mgr.lockfile.overrides.get(name_hash) == null))) {
             if ((workspace_path != null)) {
                 if (mgr.lockfile.rootPackage()) |root_package| {
                     _ = &root_package;
@@ -1611,7 +1607,7 @@ return error.TooRecentVersion;
 }),
 });
         if ((maybe_find_result == null)) {
-            if (((version.tag == .dist_tag) and (mgr.lockfile.overrides.get(name_hash) == null))) {
+            if ((((version.tag == .dist_tag) and mgr.options.link_workspace_packages) and (mgr.lockfile.overrides.get(name_hash) == null))) {
                 if ((workspace_path != null)) {
                     if (mgr.lockfile.rootPackage()) |root_package| {
                         _ = &root_package;

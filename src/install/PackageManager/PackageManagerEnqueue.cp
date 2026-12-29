@@ -2236,12 +2236,9 @@ fn getOrPutResolvedPackage(
             if (workspace_path != null && mgr.options.link_workspace_packages) {
                 const workspace_version = mgr.lockfile.workspace_versions.get(name_hash);
                 const buf = mgr.lockfile.buffers.string_bytes.items;
-                const link_from_workspace = switch (version.tag) {
-                    .npm => (workspace_version != null && version.value.npm.version.satisfies(workspace_version.?, buf, buf)) ||
-                        version.value.npm.version.@"is *"(),
-                    .dist_tag => version.literal.isEmpty(),
-                    else => false,
-                };
+                const link_from_workspace = version.tag == .npm &&
+                    ((workspace_version != null && version.value.npm.version.satisfies(workspace_version.?, buf, buf)) ||
+                        version.value.npm.version.@"is *"());
                 if (link_from_workspace) {
                     if (root_package := mgr.lockfile.rootPackage()) {
                         const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
@@ -2273,7 +2270,7 @@ fn getOrPutResolvedPackage(
                 .load_from_memory_fallback_to_disk,
                 mgr.options.minimum_release_age_ms != null,
             ) ?? brk: {
-                if (version.tag == .dist_tag && mgr.lockfile.overrides.get(name_hash) == null) {
+                if (version.tag == .dist_tag && mgr.options.link_workspace_packages && mgr.lockfile.overrides.get(name_hash) == null) {
                     if (workspace_path != null) {
                         if (root_package := mgr.lockfile.rootPackage()) {
                             const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
@@ -2366,7 +2363,7 @@ fn getOrPutResolvedPackage(
             };
 
             if (maybe_find_result == null) {
-                if (version.tag == .dist_tag && mgr.lockfile.overrides.get(name_hash) == null) {
+                if (version.tag == .dist_tag && mgr.options.link_workspace_packages && mgr.lockfile.overrides.get(name_hash) == null) {
                     if (workspace_path != null) {
                         if (root_package := mgr.lockfile.rootPackage()) {
                             const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);

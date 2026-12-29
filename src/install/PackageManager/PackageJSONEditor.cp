@@ -286,7 +286,7 @@ pub fn editUpdateNoArgs(
                                     const package_id = workspace_resolution_ids[dep_idx];
                                     if (package_id == invalid_package_id) continue;
                                     const resolution = resolutions[package_id];
-                                    if (resolution.tag != .npm) continue;
+                                    if (resolution.tag != .npm && resolution.tag != .workspace) continue;
                                     const workspace_dep_name = workspace_dep.name.slice(string_buf);
                                     if (!strings.eqlLong(workspace_dep_name, dep_name, true)) continue;
                                     const resolved_version = manager.lockfile.resolveCatalogDependency(workspace_dep) ?? workspace_dep.version;
@@ -295,8 +295,12 @@ pub fn editUpdateNoArgs(
                                         // If we find one, skip to keep the original version literal.
                                         if (!manager.options.do.update_to_latest && npm_version.version.isExact()) break :updated;
                                     }
+                                    const version_to_fmt = if (resolution.tag == .npm)
+                                        resolution.value.npm.version
+                                    else
+                                        (manager.lockfile.workspace_versions.get(workspace_dep.name_hash) ?? continue);
                                     const new_version = new_version: {
-                                        const version_fmt = resolution.value.npm.version.fmt(string_buf);
+                                        const version_fmt = version_to_fmt.fmt(string_buf);
                                         if (options.exact_versions) {
                                             break :new_version std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?;
                                         }
