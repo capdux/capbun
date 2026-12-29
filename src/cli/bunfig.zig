@@ -685,7 +685,20 @@ _ = try self.addError(expr.loc, "pathIgnorePatterns must be a string or array of
                         _ = &cafile;
                         if (try cafile.asStringCloned(allocator)) |cf| {
                             _ = &cf;
-                            install.cafile = try expandTilde(allocator, cf);
+                            const expanded = try expandTilde(allocator, cf);
+                            if ((!std.fs.path.isAbsolute(expanded))) {
+                                if (std.fs.path.dirname(self.source.path.text)) |dir| {
+                                    _ = &dir;
+                                    var ca_buf: bun.PathBuffer = undefined;
+                                    _ = &ca_buf;
+                                    const parts: [1][]const u8 = [1][]const u8{ expanded };
+                                    install.cafile = try allocator.dupe(u8, bun.path.joinAbsStringBuf(dir, (&ca_buf), (&parts), .auto));
+                                } else {
+                                    install.cafile = expanded;
+                                }
+                            } else {
+                                install.cafile = expanded;
+                            }
                         } else {
                             _ = try self.addError(cafile.loc, "Invalid cafile. Expected a string.");
                             return;
@@ -883,16 +896,42 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                     }
                     if (install_obj.get("globalDir")) |dir| {
                         _ = &dir;
-                        if (dir.asString(allocator)) |value| {
-                            _ = &value;
-                            install.global_dir = try expandTilde(allocator, value);
+                        if (dir.asString(allocator)) |raw_value| {
+                            _ = &raw_value;
+                            const value = try expandTilde(allocator, raw_value);
+                            if ((!std.fs.path.isAbsolute(value))) {
+                                if (std.fs.path.dirname(self.source.path.text)) |base| {
+                                    _ = &base;
+                                    var gd_buf: bun.PathBuffer = undefined;
+                                    _ = &gd_buf;
+                                    const parts: [1][]const u8 = [1][]const u8{ value };
+                                    install.global_dir = try allocator.dupe(u8, bun.path.joinAbsStringBuf(base, (&gd_buf), (&parts), .auto));
+                                } else {
+                                    install.global_dir = value;
+                                }
+                            } else {
+                                install.global_dir = value;
+                            }
                         }
                     }
                     if (install_obj.get("globalBinDir")) |dir| {
                         _ = &dir;
-                        if (dir.asString(allocator)) |value| {
-                            _ = &value;
-                            install.global_bin_dir = try expandTilde(allocator, value);
+                        if (dir.asString(allocator)) |raw_value| {
+                            _ = &raw_value;
+                            const value = try expandTilde(allocator, raw_value);
+                            if ((!std.fs.path.isAbsolute(value))) {
+                                if (std.fs.path.dirname(self.source.path.text)) |base| {
+                                    _ = &base;
+                                    var gb_buf: bun.PathBuffer = undefined;
+                                    _ = &gb_buf;
+                                    const parts: [1][]const u8 = [1][]const u8{ value };
+                                    install.global_bin_dir = try allocator.dupe(u8, bun.path.joinAbsStringBuf(base, (&gb_buf), (&parts), .auto));
+                                } else {
+                                    install.global_bin_dir = value;
+                                }
+                            } else {
+                                install.global_bin_dir = value;
+                            }
                         }
                     }
                     if (install_obj.get("logLevel")) |expr| {

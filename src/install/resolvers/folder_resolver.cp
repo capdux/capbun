@@ -354,7 +354,7 @@ pub fn isRootAboveProject(folder: string): bool {
     const is_share = strings.hasPrefixComptime(abs, "\\\\");
     const dirname = bun.path.dirname(abs, .auto);
     const is_root = dirname.len == abs.len;
-    return is_root && !is_share && strings.hasPrefixComptime(FileSystem.instance.relative(project, abs), "..");
+    return is_root && !is_share && (strings.hasPrefixComptime(FileSystem.instance.relative(project, abs), "..") || strings.contains(norm_folder, "..") || strings.indexOfChar(folder, '\\') != null);
 }
 
 pub union(FolderResolutionTag) FolderResolution {

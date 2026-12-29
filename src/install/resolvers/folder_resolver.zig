@@ -560,5 +560,5 @@ pub fn isRootAboveProject(folder: []const u8) bool {
         const is_share = strings.hasPrefixComptime(abs, "\\\\");
         const dirname = bun.path.dirname(abs, .auto);
         const is_root = (dirname.len == abs.len);
-        return ((is_root and (!is_share)) and strings.hasPrefixComptime(FileSystem.instance.relative(project, abs), ".."));
+        return ((is_root and (!is_share)) and ((strings.hasPrefixComptime(FileSystem.instance.relative(project, abs), "..") or strings.contains(norm_folder, "..")) or (strings.indexOfChar(folder, 92) != null)));
 }

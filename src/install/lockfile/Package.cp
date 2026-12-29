@@ -1428,8 +1428,8 @@ pub fn Package(comptime SemverIntType: type): type {
                 },
                 .npm => {
                     const npm = dependency_version.value.npm;
-                    if (workspace_version != null) {
-                        if (pm.options.link_workspace_packages && npm.version.satisfies(workspace_version.?, buf, buf)) {
+                    if (workspace_version != null || (workspace_path != null && npm.version.@"is *"())) {
+                        if (pm.options.link_workspace_packages && (workspace_version == null || npm.version.satisfies(workspace_version.?, buf, buf))) {
                             const path = workspace_path.?.sliced(buf);
                             if (dep := Dependency.parseWithTag(
                                 allocator,
@@ -1468,6 +1468,9 @@ pub fn Package(comptime SemverIntType: type): type {
                                     dependency_version.value.workspace = path;
                                     break :workspace;
                                 }
+                            } else {
+                                dependency_version.value.workspace = path;
+                                break :workspace;
                             }
 
                             // important to trim before len == 0 check. `workspace:foo@      ` should install successfully

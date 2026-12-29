@@ -1205,7 +1205,22 @@ pub fn loadNpmrcImpl(allocator: std.mem.Allocator, install: *bun.schema.api.BunI
                 _ = &query;
                 if (query.expr.asUtf8StringLiteral()) |str| {
                     _ = &str;
-                    install.cache_directory = try allocator.dupe(u8, str);
+                    var tilde_buf: bun.PathBuffer = undefined;
+                    _ = &tilde_buf;
+                    const expanded = bun.install.PackageManager.Options.expandTildeBuf(str, (&tilde_buf));
+                    if ((!std.fs.path.isAbsolute(expanded))) {
+                        if (std.fs.path.dirname(source.path.text)) |base| {
+                            _ = &base;
+                            var join_buf: bun.PathBuffer = undefined;
+                            _ = &join_buf;
+                            const parts: [1][]const u8 = [1][]const u8{ expanded };
+                            install.cache_directory = try allocator.dupe(u8, bun.path.joinAbsStringBuf(base, (&join_buf), (&parts), .auto));
+                        } else {
+                            install.cache_directory = try allocator.dupe(u8, expanded);
+                        }
+                    } else {
+                        install.cache_directory = try allocator.dupe(u8, expanded);
+                    }
                 } else {
                     if (query.expr.asBool()) |b| {
                         _ = &b;
@@ -1230,6 +1245,7 @@ pub fn loadNpmrcImpl(allocator: std.mem.Allocator, install: *bun.schema.api.BunI
                 if (query.expr.asUtf8StringLiteral()) |str| {
                     _ = &str;
                     install.ca = .{ .str = try allocator.dupe(u8, str) };
+                    install.cafile = null;
                 } else {
                     if (query.expr.isArray()) {
                         const arr = query.expr.data.e_array;
@@ -1244,6 +1260,7 @@ pub fn loadNpmrcImpl(allocator: std.mem.Allocator, install: *bun.schema.api.BunI
                             i = (i + 1);
                         }
                         install.ca = .{ .list = list };
+                        install.cafile = null;
                     }
                 }
             }
@@ -1251,7 +1268,23 @@ pub fn loadNpmrcImpl(allocator: std.mem.Allocator, install: *bun.schema.api.BunI
                 _ = &query;
                 if (try query.expr.asStringCloned(allocator)) |cafile| {
                     _ = &cafile;
-                    install.cafile = cafile;
+                    var tilde_buf: bun.PathBuffer = undefined;
+                    _ = &tilde_buf;
+                    const expanded = bun.install.PackageManager.Options.expandTildeBuf(cafile, (&tilde_buf));
+                    if ((!std.fs.path.isAbsolute(expanded))) {
+                        if (std.fs.path.dirname(source.path.text)) |base| {
+                            _ = &base;
+                            var join_buf: bun.PathBuffer = undefined;
+                            _ = &join_buf;
+                            const parts: [1][]const u8 = [1][]const u8{ expanded };
+                            install.cafile = try allocator.dupe(u8, bun.path.joinAbsStringBuf(base, (&join_buf), (&parts), .auto));
+                        } else {
+                            install.cafile = try allocator.dupe(u8, expanded);
+                        }
+                    } else {
+                        install.cafile = try allocator.dupe(u8, expanded);
+                    }
+                    install.ca = null;
                 }
             }
             if (out.asProperty("omit")) |omit| {

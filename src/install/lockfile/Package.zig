@@ -933,7 +933,7 @@ pub fn fromPackageJSON(lockfile: *Lockfile, pm: *PackageManager, package_json: *
             {
                 const package_name: ExternalString = string_builder.append(ExternalString, (if (@typeInfo(@TypeOf(package_json)) == .@"enum" or @typeInfo(@TypeOf(package_json)) == .@"union") @tagName(package_json) else if (@typeInfo(@TypeOf(package_json)) == .pointer and @typeInfo(@TypeOf(package_json)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package_json)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package_json)).pointer.child) == .@"union")) @tagName(package_json.*) else package_json.name));
                 package.name_hash = package_name.hash;
-                (if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name) = (if (@typeInfo(@TypeOf(package_name)) == .@"enum") @intFromEnum(package_name) else package_name.value);
+                package.name = (if (@typeInfo(@TypeOf(package_name)) == .@"enum") @intFromEnum(package_name) else package_name.value);
                 package.resolution = .{ .tag = .root, .value = .{ .root = undefined } };
                 const total_len = (dependencies_list.items.len + total_dependencies_count);
                 if (comptime Environment.allow_assert) {
@@ -1047,7 +1047,7 @@ pub fn fromNPM(pm: *PackageManager, allocator: Allocator, lockfile: *Lockfile, l
             {
                 const package_name: ExternalString = string_builder.appendWithHash(ExternalString, manifest.name(), (if (@typeInfo(@TypeOf(manifest.pkg)) == .@"enum" or @typeInfo(@TypeOf(manifest.pkg)) == .@"union") @tagName(manifest.pkg) else if (@typeInfo(@TypeOf(manifest.pkg)) == .pointer and @typeInfo(@TypeOf(manifest.pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(manifest.pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(manifest.pkg)).pointer.child) == .@"union")) @tagName(manifest.pkg.*) else manifest.pkg.name).hash);
                 package.name_hash = package_name.hash;
-                (if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name) = (if (@typeInfo(@TypeOf(package_name)) == .@"enum") @intFromEnum(package_name) else package_name.value);
+                package.name = (if (@typeInfo(@TypeOf(package_name)) == .@"enum") @intFromEnum(package_name) else package_name.value);
                 package.resolution = Resolution{ .value = .{ .npm = .{ .version = version.append(manifest.string_buf, @TypeOf((&string_builder)), (&string_builder)), .url = string_builder.append(String, manifest.str((&package_version_ptr.tarball_url))) } }, .tag = .npm };
                 const total_len = (dependencies_list.items.len + total_dependencies_count);
                 if (comptime Environment.allow_assert) {
@@ -1241,17 +1241,17 @@ else => external_alias.hash,
 .folder => {
 const base_dir = (if ((pm.project_root.len > 0)) pm.project_root else FileSystem.instance.top_level_dir);
             const relative = Path.relative(base_dir, Path.joinAbsString(base_dir, .{ (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir, (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).folder.slice(buf) }, .auto));
-            (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).folder = string_builder.append(String, (if ((relative.len == 0)) "." else relative));
+            dependency_version.value.folder = string_builder.append(String, (if ((relative.len == 0)) "." else relative));
 },
 .npm => {
 const npm = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm;
-            if ((workspace_version != null)) {
-                if ((pm.options.link_workspace_packages and npm.version.satisfies(workspace_version.?, buf, buf))) {
+            if (((workspace_version != null) or ((workspace_path != null) and npm.version.@"is *"()))) {
+                if ((pm.options.link_workspace_packages and ((workspace_version == null) or npm.version.satisfies(workspace_version.?, buf, buf)))) {
                     const path = workspace_path.?.sliced(buf);
                     if (Dependency.parseWithTag(allocator, (if (@typeInfo(@TypeOf(external_alias)) == .@"enum") @intFromEnum(external_alias) else external_alias.value), external_alias.hash, path.slice, .workspace, (&path), log, pm)) |dep| {
                         _ = &dep;
                         dependency_version.tag = dep.tag;
-                        (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value) = (if (@typeInfo(@TypeOf(dep)) == .@"enum") @intFromEnum(dep) else dep.value);
+                        dependency_version.value = (if (@typeInfo(@TypeOf(dep)) == .@"enum") @intFromEnum(dep) else dep.value);
                     }
                 } else {
                     for (cp_mut_slice(&package_dependencies[0..dependencies_count])) |*dep| {
@@ -1273,19 +1273,22 @@ _ = workspace: {
                     if (workspace_version) |ver| {
                         _ = &ver;
                         if (range.satisfies(ver, buf, buf)) {
-                            (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).workspace = path;
+                            dependency_version.value.workspace = path;
                             break :workspace;
                         }
+                    } else {
+                        dependency_version.value.workspace = path;
+                        break :workspace;
                     }
                     const version_literal = strings.trim(range.input, strings.whitespace_chars);
                     if ((((version_literal.len == 0) or range.@"is *"()) or Semver.Version.isTaggedVersionOnly(version_literal))) {
-                        (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).workspace = path;
+                        dependency_version.value.workspace = path;
                         break :workspace;
                     }
                     _ = try log.addErrorFmt(source, logger.Loc.Empty, allocator, "No matching version for workspace dependency \"{s}\". Version: \"{s}\"", .{ external_alias.slice(buf), dependency_version.literal.slice(buf) });
                     return error.InstallFailed;
                 }
-                (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).workspace = path;
+                dependency_version.value.workspace = path;
             } else {
                 const workspace = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).workspace.slice(buf);
                 const path = string_builder.append(String, (if ((strings.eqlComptime(workspace, "*") or (strings.trim(workspace, strings.whitespace_chars).len == 0))) "*" else brk: {
@@ -1302,7 +1305,7 @@ _ = workspace: {
                     _ = assert((path.len() > 0));
                     _ = assert((!std.fs.path.isAbsolute(path.slice(buf))));
                 }
-                (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).workspace = path;
+                dependency_version.value.workspace = path;
                 if (strings.eqlComptime(path.slice(buf), ".")) {
                     break :workspace;
                 }

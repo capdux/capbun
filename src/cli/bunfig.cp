@@ -584,7 +584,18 @@ pub struct BunfigParser {
 
                     if (cafile := install_obj.get("cafile")) {
                         if (cf := cafile.asStringCloned(allocator)?) {
-                            install.cafile = expandTilde(allocator, cf)?;
+                            const expanded = expandTilde(allocator, cf)?;
+                            if (!std.fs.path.isAbsolute(expanded)) {
+                                if (dir := std.fs.path.dirname(_.source.path.text)) {
+                                    let ca_buf: bun.PathBuffer = undefined;
+                                    const parts: [1]string = [expanded];
+                                    install.cafile = allocator.dupe(u8, bun.path.joinAbsStringBuf(dir, &ca_buf, &parts, .auto))?;
+                                } else {
+                                    install.cafile = expanded;
+                                }
+                            } else {
+                                install.cafile = expanded;
+                            }
                         } else {
                             _.addError(cafile.loc, "Invalid cafile. Expected a string.")?;
                             return;
@@ -765,14 +776,36 @@ pub struct BunfigParser {
                     }
 
                     if (dir := install_obj.get("globalDir")) {
-                        if (value := dir.asString(allocator)) {
-                            install.global_dir = expandTilde(allocator, value)?;
+                        if (raw_value := dir.asString(allocator)) {
+                            const value = expandTilde(allocator, raw_value)?;
+                            if (!std.fs.path.isAbsolute(value)) {
+                                if (base := std.fs.path.dirname(_.source.path.text)) {
+                                    let gd_buf: bun.PathBuffer = undefined;
+                                    const parts: [1]string = [value];
+                                    install.global_dir = allocator.dupe(u8, bun.path.joinAbsStringBuf(base, &gd_buf, &parts, .auto))?;
+                                } else {
+                                    install.global_dir = value;
+                                }
+                            } else {
+                                install.global_dir = value;
+                            }
                         }
                     }
 
                     if (dir := install_obj.get("globalBinDir")) {
-                        if (value := dir.asString(allocator)) {
-                            install.global_bin_dir = expandTilde(allocator, value)?;
+                        if (raw_value := dir.asString(allocator)) {
+                            const value = expandTilde(allocator, raw_value)?;
+                            if (!std.fs.path.isAbsolute(value)) {
+                                if (base := std.fs.path.dirname(_.source.path.text)) {
+                                    let gb_buf: bun.PathBuffer = undefined;
+                                    const parts: [1]string = [value];
+                                    install.global_bin_dir = allocator.dupe(u8, bun.path.joinAbsStringBuf(base, &gb_buf, &parts, .auto))?;
+                                } else {
+                                    install.global_bin_dir = value;
+                                }
+                            } else {
+                                install.global_bin_dir = value;
+                            }
                         }
                     }
 

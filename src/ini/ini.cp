@@ -1136,7 +1136,19 @@ struct _Internal {
 
         if (query := out.asProperty("cache")) {
             if (str := query.expr.asUtf8StringLiteral()) {
-                install.cache_directory = allocator.dupe(u8, str)?;
+                let tilde_buf: bun.PathBuffer = undefined;
+                const expanded = bun.install.PackageManager.Options.expandTildeBuf(str, &tilde_buf);
+                if (!std.fs.path.isAbsolute(expanded)) {
+                    if (base := std.fs.path.dirname(source.path.text)) {
+                        let join_buf: bun.PathBuffer = undefined;
+                        const parts: [1]string = [expanded];
+                        install.cache_directory = allocator.dupe(u8, bun.path.joinAbsStringBuf(base, &join_buf, &parts, .auto))?;
+                    } else {
+                        install.cache_directory = allocator.dupe(u8, expanded)?;
+                    }
+                } else {
+                    install.cache_directory = allocator.dupe(u8, expanded)?;
+                }
             } else if (b := query.expr.asBool()) {
                 install.disable_cache = !b;
             }
@@ -1155,6 +1167,7 @@ struct _Internal {
                 install.ca = .{
                     .str = allocator.dupe(u8, str)?,
                 };
+                install.cafile = null;
             } else if (query.expr.isArray()) {
                 const arr = query.expr.data.e_array;
                 let list = allocator.alloc(Str, arr.items.len)?;
@@ -1168,12 +1181,26 @@ struct _Internal {
                 install.ca = .{
                     .list = list,
                 };
+                install.cafile = null;
             }
         }
 
         if (query := out.asProperty("cafile")) {
             if (cafile := query.expr.asStringCloned(allocator)?) {
-                install.cafile = cafile;
+                let tilde_buf: bun.PathBuffer = undefined;
+                const expanded = bun.install.PackageManager.Options.expandTildeBuf(cafile, &tilde_buf);
+                if (!std.fs.path.isAbsolute(expanded)) {
+                    if (base := std.fs.path.dirname(source.path.text)) {
+                        let join_buf: bun.PathBuffer = undefined;
+                        const parts: [1]string = [expanded];
+                        install.cafile = allocator.dupe(u8, bun.path.joinAbsStringBuf(base, &join_buf, &parts, .auto))?;
+                    } else {
+                        install.cafile = allocator.dupe(u8, expanded)?;
+                    }
+                } else {
+                    install.cafile = allocator.dupe(u8, expanded)?;
+                }
+                install.ca = null;
             }
         }
 
