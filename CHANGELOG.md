@@ -4966,3 +4966,4 @@
 - W580: `src/options_types/schema.{cp,zig}`, `src/install/PackageManager/PackageManagerEnqueue.{cp,zig}`, `src/install/PackageManager.{cp,zig}` (`npmrc` 426/200 -> 452/174).
 - W581: `src/cli/bunfig.{cp,zig}`, `src/install/PackageManager/PackageManagerOptions.{cp,zig}`, `src/install/lockfile/bun.lock.{cp,zig}` (`bun-workspaces` 212/173 -> 229/156, `config-precedence` 79/70 -> 87/62).
 - W582: `src/semver/Version.{cp,zig}`, `src/cli/outdated_command.{cp,zig}`, `src/install/PackageManager.{cp,zig}`, `src/install/PackageManager/PackageManagerOptions.{cp,zig}`, `src/ini/ini.{cp,zig}` (`npmrc` 452/174 -> 468/158, `bun-install-registry` 301/191 -> 304/188).
+- W583: `src/options_types/schema.{cp,zig}`, `src/install/PackageManager/PackageManagerOptions.{cp,zig}`, `src/install/PackageManager/PackageManagerDirectories.{cp,zig}` (`npmrc` 468/158 -> 485/141).

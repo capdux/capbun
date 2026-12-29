@@ -311,7 +311,7 @@ pub union(enum) PatchFeatures {
             const parts: [1]string = [
                 "bin",
             ];
-            const path = Path.joinAbsStringBufChecked(home_dir, &buf, &parts, .auto) ?? return error.NameTooLong;
+            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.NameTooLong;
             return std.fs.cwd().makeOpenPath(path, {})?;
         }
 
@@ -321,7 +321,7 @@ pub union(enum) PatchFeatures {
                 ".bun",
                 "bin",
             ];
-            const path = Path.joinAbsStringBufChecked(home_dir, &buf, &parts, .auto) ?? return error.NameTooLong;
+            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.NameTooLong;
             return std.fs.cwd().makeOpenPath(path, {})?;
         }
 
@@ -399,6 +399,60 @@ pub union(enum) PatchFeatures {
         if (b := best) return b;
         if (same_host) return default_scope;
         return null;
+    }
+
+    fn resolveRegistryOverride(
+        *_,
+        registry_url: string,
+        source_label: string,
+        allocator: std.mem.Allocator,
+        env: *DotEnv.Loader,
+    ): bun.OOM!void {
+        if (!(strings.startsWith(registry_url, "https://") || strings.startsWith(registry_url, "http://"))) {
+            Output.errGeneric("Invalid registry URL in {s}: expected http:// or https://", .{source_label});
+            bun.Global.exit(1);
+        }
+
+        const prev_scope = _.scope;
+        let api_registry = std.mem.zeroes(Api.NpmRegistry);
+        api_registry.url = registry_url;
+
+        let next_scope = Npm.Registry.Scope.fromAPI("", api_registry, allocator, env)?;
+
+        if (next_scope.token.len == 0 && next_scope.auth.len == 0) {
+            const target_is_https = next_scope.url.href.len >= 8 && std.ascii.eqlIgnoreCase(next_scope.url.href[0..8], "https://");
+            const prev_is_https = prev_scope.url.href.len >= 8 && std.ascii.eqlIgnoreCase(prev_scope.url.href[0..8], "https://");
+            const same_host = (!prev_is_https || target_is_https) &&
+                bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, prev_scope.url.href, prev_scope.url.host);
+
+            let best: (*const Npm.Registry.Scope)? = null;
+            let best_path_len: usize = 0;
+            let has_best = false;
+            for (i of 0.._.npmrc_hosts.len) {
+                const entry = &_.npmrc_hosts[i];
+                if (entry.token.len == 0 && entry.auth.len == 0) continue;
+                const entry_is_https = entry.url.href.len >= 8 && std.ascii.eqlIgnoreCase(entry.url.href[0..8], "https://");
+                if (entry_is_https && !target_is_https) continue;
+                if (!bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, entry.url.href, entry.url.host)) continue;
+                const entry_path = strings.withoutTrailingSlash(entry.url.pathname);
+                if (!bun.ini.isSegmentAncestorPath(entry_path, next_scope.url.pathname)) continue;
+                if (!has_best || entry_path.len >= best_path_len) {
+                    best = entry;
+                    best_path_len = entry_path.len;
+                    has_best = true;
+                }
+            }
+
+            if (b := best) {
+                next_scope.token = b.token;
+                next_scope.auth = b.auth;
+            } else if (same_host) {
+                next_scope.token = prev_scope.token;
+                next_scope.auth = prev_scope.auth;
+            }
+        }
+
+        _.scope = next_scope;
     }
 
     fn load(
@@ -600,15 +654,8 @@ pub union(enum) PatchFeatures {
             inline for (registry_key of registry_keys) {
                 if (!did_set) {
                     if (registry_ := env.get(registry_key)) {
-                        if (registry_.len > 0 &&
-                            (strings.startsWith(registry_, "https://") ||
-                                strings.startsWith(registry_, "http://")))
-                        {
-                            const prev_scope = _.scope;
-                            let api_registry = std.mem.zeroes(Api.NpmRegistry);
-                            api_registry.url = registry_;
-                            api_registry.token = prev_scope.token;
-                            _.scope = Npm.Registry.Scope.fromAPI("", api_registry, allocator, env)?;
+                        if (registry_.len > 0) {
+                            _.resolveRegistryOverride(registry_, registry_key, allocator, env)?;
                             did_set = true;
                         }
                     }
@@ -682,11 +729,7 @@ pub union(enum) PatchFeatures {
             _.enable.move_to_group = cli.names_group && !cli.only_missing && !cli.analyze;
 
             if (cli.registry.len > 0) {
-                const prev_scope = _.scope;
-                let api_registry = std.mem.zeroes(Api.NpmRegistry);
-                api_registry.url = cli.registry;
-                api_registry.token = prev_scope.token;
-                _.scope = Npm.Registry.Scope.fromAPI("", api_registry, allocator, env)?;
+                _.resolveRegistryOverride(cli.registry, "--registry", allocator, env)?;
             }
 
             if (cache_dir := cli.cache_dir) {

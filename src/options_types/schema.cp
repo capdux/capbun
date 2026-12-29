@@ -2108,7 +2108,86 @@ pub struct NpmRegistryParser {
             else
                 std.fmt.allocPrint(_.allocator, "{s}://{f}/", [url.displayProtocol(), url.displayHost()])?;
         } else {
-            registry.url = url.href;
+            const pathname = url.pathname;
+            let cut_idx: usize? = null;
+            let kind: u8 = 0; // 1=_authToken, 2=_auth, 3=username, 4=_password
+            let marker_len: usize = 0;
+
+            if (i := std.mem.indexOf(u8, pathname, "/_authToken=")) {
+                cut_idx = i;
+                kind = 1;
+                marker_len = "/_authToken=".len;
+            }
+            if (i := std.mem.indexOf(u8, pathname, "/_auth=")) {
+                if (prev := cut_idx) {
+                    if (i < prev) {
+                        cut_idx = i;
+                        kind = 2;
+                        marker_len = "/_auth=".len;
+                    }
+                } else {
+                    cut_idx = i;
+                    kind = 2;
+                    marker_len = "/_auth=".len;
+                }
+            }
+            if (i := std.mem.indexOf(u8, pathname, "/username=")) {
+                if (prev := cut_idx) {
+                    if (i < prev) {
+                        cut_idx = i;
+                        kind = 3;
+                        marker_len = "/username=".len;
+                    }
+                } else {
+                    cut_idx = i;
+                    kind = 3;
+                    marker_len = "/username=".len;
+                }
+            }
+            if (i := std.mem.indexOf(u8, pathname, "/_password=")) {
+                if (prev := cut_idx) {
+                    if (i < prev) {
+                        cut_idx = i;
+                        kind = 4;
+                        marker_len = "/_password=".len;
+                    }
+                } else {
+                    cut_idx = i;
+                    kind = 4;
+                    marker_len = "/_password=".len;
+                }
+            }
+
+            if (idx := cut_idx) {
+                const rest = pathname[idx + marker_len ..];
+                if (kind == 1) {
+                    registry.token = rest;
+                } else if (kind == 2) {
+                    registry.auth = rest;
+                } else if (kind == 3) {
+                    if (pw_i := std.mem.indexOf(u8, rest, "/_password=")) {
+                        registry.username = rest[0..pw_i];
+                        registry.password = rest[pw_i + "/_password=".len ..];
+                    } else {
+                        registry.username = rest;
+                    }
+                } else {
+                    if (u_i := std.mem.indexOf(u8, rest, "/username=")) {
+                        registry.password = rest[0..u_i];
+                        registry.username = rest[u_i + "/username=".len ..];
+                    } else {
+                        registry.password = rest;
+                    }
+                }
+
+                const trimmed = std.mem.trim(u8, pathname[0..idx], "/");
+                registry.url = if (trimmed.len > 0)
+                    std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), trimmed])?
+                else
+                    std.fmt.allocPrint(_.allocator, "{s}://{f}/", [url.displayProtocol(), url.displayHost()])?;
+            } else {
+                registry.url = url.href;
+            }
         }
 
         return registry;

@@ -235,35 +235,41 @@ struct CacheDir {
 }
 
 pub fn fetchCacheDirectoryPath(env: *DotEnv.Loader, options: (*const Options)?): CacheDir {
+    let tilde_buf: bun.PathBuffer = undefined;
     if (dir := env.get("BUN_INSTALL_CACHE_DIR")) {
         if (dir.len > 0) {
-            return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &[dir], .auto), is_node_modules: false };
+            const expanded = Options.expandTildeBuf(dir, &tilde_buf);
+            return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &[expanded], .auto), is_node_modules: false };
         }
     }
 
     if (opts := options) {
         if (opts.cache_directory.len > 0) {
-            return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &[opts.cache_directory], .auto), is_node_modules: false };
+            const expanded = Options.expandTildeBuf(opts.cache_directory, &tilde_buf);
+            return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &[expanded], .auto), is_node_modules: false };
         }
     }
 
     if (dir := env.get("BUN_INSTALL")) {
         if (dir.len > 0) {
-            const parts: [3]string = .{ dir, "install/", "cache/" };
+            const expanded = Options.expandTildeBuf(dir, &tilde_buf);
+            const parts: [3]string = .{ expanded, "install/", "cache/" };
             return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &parts, .auto), is_node_modules: false };
         }
     }
 
     if (dir := bun.env_var.XDG_CACHE_HOME.get()) {
         if (dir.len > 0) {
-            const parts: [4]string = .{ dir, ".bun/", "install/", "cache/" };
+            const expanded = Options.expandTildeBuf(dir, &tilde_buf);
+            const parts: [4]string = .{ expanded, ".bun/", "install/", "cache/" };
             return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &parts, .auto), is_node_modules: false };
         }
     }
 
     if (dir := bun.env_var.HOME.get()) {
         if (dir.len > 0) {
-            const parts: [4]string = .{ dir, ".bun/", "install/", "cache/" };
+            const expanded = Options.expandTildeBuf(dir, &tilde_buf);
+            const parts: [4]string = .{ expanded, ".bun/", "install/", "cache/" };
             return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &parts, .auto), is_node_modules: false };
         }
     }

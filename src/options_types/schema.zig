@@ -2504,7 +2504,97 @@ pub fn parseRegistryURLStringImpl(self: *NpmRegistryParser, str: []const u8) OOM
                     const trimmed = std.mem.trim(u8, url.pathname, "/");
                     registry.url = (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() }));
                 } else {
-                    registry.url = url.href;
+                    const pathname = url.pathname;
+                    var cut_idx: ?usize = null;
+                    _ = &cut_idx;
+                    var kind: u8 = 0;
+                    _ = &kind;
+                    var marker_len: usize = 0;
+                    _ = &marker_len;
+                    if (std.mem.indexOf(u8, pathname, "/_authToken=")) |i| {
+                        _ = &i;
+                        cut_idx = i;
+                        kind = 1;
+                        marker_len = "/_authToken=".len;
+                    }
+                    if (std.mem.indexOf(u8, pathname, "/_auth=")) |i| {
+                        _ = &i;
+                        if (cut_idx) |prev| {
+                            _ = &prev;
+                            if ((i < prev)) {
+                                cut_idx = i;
+                                kind = 2;
+                                marker_len = "/_auth=".len;
+                            }
+                        } else {
+                            cut_idx = i;
+                            kind = 2;
+                            marker_len = "/_auth=".len;
+                        }
+                    }
+                    if (std.mem.indexOf(u8, pathname, "/username=")) |i| {
+                        _ = &i;
+                        if (cut_idx) |prev| {
+                            _ = &prev;
+                            if ((i < prev)) {
+                                cut_idx = i;
+                                kind = 3;
+                                marker_len = "/username=".len;
+                            }
+                        } else {
+                            cut_idx = i;
+                            kind = 3;
+                            marker_len = "/username=".len;
+                        }
+                    }
+                    if (std.mem.indexOf(u8, pathname, "/_password=")) |i| {
+                        _ = &i;
+                        if (cut_idx) |prev| {
+                            _ = &prev;
+                            if ((i < prev)) {
+                                cut_idx = i;
+                                kind = 4;
+                                marker_len = "/_password=".len;
+                            }
+                        } else {
+                            cut_idx = i;
+                            kind = 4;
+                            marker_len = "/_password=".len;
+                        }
+                    }
+                    if (cut_idx) |idx| {
+                        _ = &idx;
+                        const rest = pathname[(idx + marker_len)..];
+                        if ((kind == 1)) {
+                            registry.token = rest;
+                        } else {
+                            if ((kind == 2)) {
+                                registry.auth = rest;
+                            } else {
+                                if ((kind == 3)) {
+                                    if (std.mem.indexOf(u8, rest, "/_password=")) |pw_i| {
+                                        _ = &pw_i;
+                                        registry.username = rest[0..pw_i];
+                                        registry.password = rest[(pw_i + "/_password=".len)..];
+                                    } else {
+                                        registry.username = rest;
+                                    }
+                                } else {
+                                    if (std.mem.indexOf(u8, rest, "/username=")) |u_i| {
+                                        _ = &u_i;
+                                        registry.password = rest[0..u_i];
+                                        registry.username = rest[(u_i + "/username=".len)..];
+                                    } else {
+                                        registry.password = rest;
+                                    }
+                                }
+                            }
+                        }
+                        const trimmed = std.mem.trim(u8, pathname[0..idx], "/");
+                        registry.url = (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() }));
+                    } else {
+                        registry.url = url.href;
+                    }
                 }
             }
             return registry;
