@@ -7,6 +7,7 @@ import { Bin } from "./bin.zig";
 import { Integrity } from "./integrity.zig";
 import { Resolution } from "./resolution.zig";
 import Lockfile from "./lockfile.zig";
+import override_selector from "./lockfile/override_selector.zig";
 import migration from "./migration.zig";
 import add_remove_with_filter from "./PackageManager/add_remove_with_filter.zig";
 
@@ -220,36 +221,53 @@ pub fn migratePnpmLockfile(
                 const name_str_opt = key.asString(allocator);
                 if (name_str_opt == null) return invalidPnpmLockfile();
                 const name_str = name_str_opt.?;
-                const name_hash = String.Builder.stringHash(name_str);
-                const name = string_buf.appendWithHash(name_str, name_hash)?;
 
                 if (!value.isString()) {
                     return invalidPnpmLockfile();
                 }
 
                 const version_str = value.asString(allocator).?;
+                if (version_str.len == 0 || bun.strings.eqlComptime(version_str, "-") || bun.strings.hasPrefixComptime(version_str, "patch:")) {
+                    continue;
+                }
+                const selector = override_selector.parseSelector(name_str) catch continue;
+
+                const target_hash = String.Builder.stringHash(selector.target.name);
+                const target_name = string_buf.appendWithHash(selector.target.name, target_hash)?;
                 const version_hash = String.Builder.stringHash(version_str);
                 const version = string_buf.appendWithHash(version_str, version_hash)?;
                 const version_sliced = version.sliced(string_buf.bytes.items);
 
                 const dep_parsed = Dependency.parse(
                     allocator,
-                    name,
-                    name_hash,
+                    target_name,
+                    target_hash,
                     version_sliced.slice,
                     &version_sliced,
                     log,
-                    manager,
+                    if (selector.parent != null || selector.target.range.len > 0) null else manager,
                 );
-                if (dep_parsed == null) return invalidPnpmLockfile();
+                if (dep_parsed == null) continue;
 
                 const dep = Dependency{
-                    name: name,
-                    name_hash: name_hash,
+                    name: target_name,
+                    name_hash: target_hash,
                     version: dep_parsed.?,
                 };
 
-                lockfile.overrides.map.put(allocator, name_hash, dep)?;
+                let parent_hash: bun.install.PackageNameHash? = null;
+                let parent_name = String{};
+                let parent_range = String{};
+                if (parent := selector.parent) {
+                    const ph = String.Builder.stringHash(parent.name);
+                    parent_hash = ph;
+                    parent_name = string_buf.appendWithHash(parent.name, ph)?;
+                    if (parent.range.len > 0) {
+                        parent_range = string_buf.append(parent.range)?;
+                    }
+                }
+                const target_range = if (selector.target.range.len > 0) string_buf.append(selector.target.range)? else String{};
+                lockfile.overrides.addRuleInterned(allocator, target_hash, parent_hash, parent_name, parent_range, target_range, dep)?;
             }
         }
 

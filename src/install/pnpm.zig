@@ -96,6 +96,7 @@ const Bin = @import("./bin.zig").Bin;
 const Integrity = @import("./integrity.zig").Integrity;
 const Resolution = @import("./resolution.zig").Resolution;
 pub const Lockfile = @import("./lockfile.zig");
+pub const override_selector = @import("./lockfile/override_selector.zig");
 pub const migration = @import("./migration.zig");
 pub const add_remove_with_filter = @import("./PackageManager/add_remove_with_filter.zig");
 pub fn DeinitGuard(comptime T: type) type {
@@ -321,21 +322,41 @@ else => {
                     return invalidPnpmLockfile();
                 }
                 const name_str = name_str_opt.?;
-                const name_hash = String.Builder.stringHash(name_str);
-                const name = try string_buf.appendWithHash(name_str, name_hash);
                 if ((!value.isString())) {
                     return invalidPnpmLockfile();
                 }
                 const version_str = (value.asString(allocator)).?;
+                if ((((version_str.len == 0) or bun.strings.eqlComptime(version_str, "-")) or bun.strings.hasPrefixComptime(version_str, "patch:"))) {
+                    continue;
+                }
+                const selector = (blk_catch_2: { break :blk_catch_2 ((override_selector.parseSelector(name_str)) catch |__ce_2| { _ = &__ce_2; continue; }); });
+                const target_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name));
+                const target_name = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name), target_hash);
                 const version_hash = String.Builder.stringHash(version_str);
                 const version = try string_buf.appendWithHash(version_str, version_hash);
                 const version_sliced = version.sliced(string_buf.bytes.items);
-                const dep_parsed = Dependency.parse(allocator, name, name_hash, version_sliced.slice, (&version_sliced), log, manager);
+                const dep_parsed = Dependency.parse(allocator, target_name, target_hash, version_sliced.slice, (&version_sliced), log, (if (((selector.parent != null) or (selector.target.range.len > 0))) null else manager));
                 if ((dep_parsed == null)) {
-                    return invalidPnpmLockfile();
+                    continue;
                 }
-                const dep = Dependency{ .name = name, .name_hash = name_hash, .version = dep_parsed.? };
-                _ = try lockfile.overrides.map.put(allocator, name_hash, dep);
+                const dep = Dependency{ .name = target_name, .name_hash = target_hash, .version = dep_parsed.? };
+                var parent_hash: ?bun.install.PackageNameHash = null;
+                _ = &parent_hash;
+                var parent_name = String{  };
+                _ = &parent_name;
+                var parent_range = String{  };
+                _ = &parent_range;
+                if (selector.parent) |parent| {
+                    _ = &parent;
+                    const ph = String.Builder.stringHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name));
+                    parent_hash = ph;
+                    parent_name = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name), ph);
+                    if ((parent.range.len > 0)) {
+                        parent_range = try string_buf.append(parent.range);
+                    }
+                }
+                const target_range = (if ((selector.target.range.len > 0)) try string_buf.append(selector.target.range) else String{  });
+                _ = try lockfile.overrides.addRuleInterned(allocator, target_hash, parent_hash, parent_name, parent_range, target_range, dep);
             }
         }
         var patches: bun.StringArrayHashMap(Patch) = .init(allocator);
@@ -409,7 +430,7 @@ else => {
             defer if (!___guard_pkg_json_path_moved) { ___guard_pkg_json_path_moved = true; const __T = @TypeOf(_guard_pkg_json_path); if (@typeInfo(__T) == .optional) { if (_guard_pkg_json_path) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pkg_json_path.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pkg_json_path; _drop_val.__cp_deinit(); } };
             _ = pkg_json_path.append(importer_path);
             _ = pkg_json_path.append("package.json");
-            const importer_pkg_json = (blk_catch_2: { break :blk_catch_2 ((manager.workspace_package_json_cache.getWithPath(allocator, log, pkg_json_path.slice(), .{}).unwrap()) catch |__ce_2| { _ = &__ce_2; return invalidPnpmLockfile(); }); });
+            const importer_pkg_json = (blk_catch_3: { break :blk_catch_3 ((manager.workspace_package_json_cache.getWithPath(allocator, log, pkg_json_path.slice(), .{}).unwrap()) catch |__ce_3| { _ = &__ce_3; return invalidPnpmLockfile(); }); });
             const workspace_root = importer_pkg_json.root;
             const name_tuple_opt = try workspace_root.getString(allocator, "name");
             if ((name_tuple_opt == null)) {
@@ -447,7 +468,7 @@ else => {
             var ___guard_pkg_json_path_moved = false; _ = &___guard_pkg_json_path_moved;
             defer if (!___guard_pkg_json_path_moved) { ___guard_pkg_json_path_moved = true; const __T = @TypeOf(_guard_pkg_json_path); if (@typeInfo(__T) == .optional) { if (_guard_pkg_json_path) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pkg_json_path.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pkg_json_path; _drop_val.__cp_deinit(); } };
             _ = pkg_json_path.append("package.json");
-            const pkg_json = (blk_catch_3: { break :blk_catch_3 ((manager.workspace_package_json_cache.getWithPath(allocator, log, pkg_json_path.slice(), .{}).unwrap()) catch |__ce_3| { _ = &__ce_3; return invalidPnpmLockfile(); }); });
+            const pkg_json = (blk_catch_4: { break :blk_catch_4 ((manager.workspace_package_json_cache.getWithPath(allocator, log, pkg_json_path.slice(), .{}).unwrap()) catch |__ce_4| { _ = &__ce_4; return invalidPnpmLockfile(); }); });
             var root_pkg: Lockfile.Package = .{};
             _ = &root_pkg;
             if (try pkg_json.root.getString(allocator, "name")) |name_info| {
@@ -499,7 +520,7 @@ else => {
 
 });
                 _ = path_buf.append("package.json");
-                const workspace_pkg_json = (blk_catch_4: { break :blk_catch_4 ((manager.workspace_package_json_cache.getWithPath(allocator, log, path_buf.slice(), .{}).unwrap()) catch |__ce_4| { _ = &__ce_4; return invalidPnpmLockfile(); }); });
+                const workspace_pkg_json = (blk_catch_5: { break :blk_catch_5 ((manager.workspace_package_json_cache.getWithPath(allocator, log, path_buf.slice(), .{}).unwrap()) catch |__ce_5| { _ = &__ce_5; return invalidPnpmLockfile(); }); });
                 const workspace_root = workspace_pkg_json.root;
                 const name = ((workspace_root.get("name")).?.asString(allocator)).?;
                 const name_hash = String.Builder.stringHash(name);
@@ -674,7 +695,7 @@ else => {
                         break :try_patch;
                     }
                     const patch = patch_opt.?;
-                    const split_res = (blk_catch_5: { break :blk_catch_5 ((Dependency.splitNameAndVersion(key_str_without_suffix)) catch |__ce_5| { _ = &__ce_5; return invalidPnpmLockfile(); }); });
+                    const split_res = (blk_catch_6: { break :blk_catch_6 ((Dependency.splitNameAndVersion(key_str_without_suffix)) catch |__ce_6| { _ = &__ce_6; return invalidPnpmLockfile(); }); });
                     const res_str = split_res[1];
                     _ = try found_patches.put((if (@typeInfo(@TypeOf(patch)) == .@"enum") @intFromEnum(patch) else patch.value).dep_name, res_str);
                     _ = patch_join_buf.clearRetainingCapacity();
@@ -708,7 +729,7 @@ else => {
                     return error.PnpmLockfileInvalidSnapshot;
                 }
                 const snapshot = snapshot_opt.?;
-                const split_res = (blk_catch_6: { break :blk_catch_6 ((Dependency.splitNameAndVersion(key_str)) catch |__ce_6| { _ = &__ce_6; return invalidPnpmLockfile(); }); });
+                const split_res = (blk_catch_7: { break :blk_catch_7 ((Dependency.splitNameAndVersion(key_str)) catch |__ce_7| { _ = &__ce_7; return invalidPnpmLockfile(); }); });
                 const name_str = split_res[0];
                 const res_str = split_res[1];
                 const name_hash = String.Builder.stringHash(name_str);
@@ -1251,7 +1272,7 @@ pub fn parseAppendImporterDependencies(lockfile: *Lockfile, manager: *PackageMan
                     defer if (!___guard_path_buf_moved) { ___guard_path_buf_moved = true; const __T = @TypeOf(_guard_path_buf); if (@typeInfo(__T) == .optional) { if (_guard_path_buf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_path_buf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_path_buf; _drop_val.__cp_deinit(); } };
                     _ = path_buf.append(path);
                     _ = path_buf.append("package.json");
-                    const workspace_pkg_json = (blk_catch_7: { break :blk_catch_7 ((manager.workspace_package_json_cache.getWithPath(allocator, log, path_buf.slice(), .{}).unwrap()) catch |__ce_7| { _ = &__ce_7; return invalidPnpmLockfile(); }); });
+                    const workspace_pkg_json = (blk_catch_8: { break :blk_catch_8 ((manager.workspace_package_json_cache.getWithPath(allocator, log, path_buf.slice(), .{}).unwrap()) catch |__ce_8| { _ = &__ce_8; return invalidPnpmLockfile(); }); });
                     const name_tuple_opt = try workspace_pkg_json.root.getString(allocator, "name");
                     if ((name_tuple_opt == null)) {
                         return invalidPnpmLockfile();
@@ -1277,7 +1298,7 @@ pub fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageMa
         var ___guard_pkg_json_path_moved = false; _ = &___guard_pkg_json_path_moved;
         defer if (!___guard_pkg_json_path_moved) { ___guard_pkg_json_path_moved = true; const __T = @TypeOf(_guard_pkg_json_path); if (@typeInfo(__T) == .optional) { if (_guard_pkg_json_path) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pkg_json_path.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pkg_json_path; _drop_val.__cp_deinit(); } };
         _ = pkg_json_path.append("package.json");
-        const root_pkg_json = (blk_catch_8: { break :blk_catch_8 ((manager.workspace_package_json_cache.getWithPath(manager.allocator, log, pkg_json_path.slice(), .{ .guess_indentation = true }).unwrap()) catch |__ce_8| { _ = &__ce_8; return; }); });
+        const root_pkg_json = (blk_catch_9: { break :blk_catch_9 ((manager.workspace_package_json_cache.getWithPath(manager.allocator, log, pkg_json_path.slice(), .{ .guess_indentation = true }).unwrap()) catch |__ce_9| { _ = &__ce_9; return; }); });
         var json = root_pkg_json.root;
         _ = &json;
         if ((json.data != .e_object)) {
@@ -1438,8 +1459,8 @@ _ = read_pnpm_workspace_yaml: {
         _ = &root_expr;
         var root_ok = true;
         _ = &root_ok;
-        root_expr = (blk_catch_9: { break :blk_catch_9 ((YAML.parse((&yaml_source), log, allocator)) catch |e| { _ = &e; root_ok = false;
-        break :blk_catch_9 undefined; }); });
+        root_expr = (blk_catch_10: { break :blk_catch_10 ((YAML.parse((&yaml_source), log, allocator)) catch |e| { _ = &e; root_ok = false;
+        break :blk_catch_10 undefined; }); });
         if ((!root_ok)) {
             break :read_pnpm_workspace_yaml;
         }
@@ -1643,13 +1664,13 @@ _ = read_pnpm_workspace_yaml: {
         if (needs_update) {
             _ = add_remove_with_filter.printPackageJsonIntoCacheEntry(allocator, root_pkg_json, json);
             _ = add_remove_with_filter.reparseEntryRoot(allocator, log, root_pkg_json);
-            var write_file_res = (blk_catch_10: { break :blk_catch_10 ((bun.sys.File.openat(dir, "package.json", (bun.O.WRONLY | bun.O.TRUNC), 0).unwrap()) catch |__ce_10| { _ = &__ce_10; return; }); });
+            var write_file_res = (blk_catch_11: { break :blk_catch_11 ((bun.sys.File.openat(dir, "package.json", (bun.O.WRONLY | bun.O.TRUNC), 0).unwrap()) catch |__ce_11| { _ = &__ce_11; return; }); });
             _ = &write_file_res;
             var _guard_write_file_res = CloseGuard(bun.sys.File){ .ptr = (&write_file_res) };
             _ = &_guard_write_file_res;
             var ___guard_write_file_res_moved = false; _ = &___guard_write_file_res_moved;
             defer if (!___guard_write_file_res_moved) { ___guard_write_file_res_moved = true; const __T = @TypeOf(_guard_write_file_res); if (@typeInfo(__T) == .optional) { if (_guard_write_file_res) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_write_file_res.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_write_file_res; _drop_val.__cp_deinit(); } };
-            if (write_file_res.write(root_pkg_json.source.contents).unwrap()) |_| {} else |__ce_11| { _ = &__ce_11; return; }
+            if (write_file_res.write(root_pkg_json.source.contents).unwrap()) |_| {} else |__ce_12| { _ = &__ce_12; return; }
             if ((manager.options.log_level != .silent)) {
                 if (copied_pnpm_overrides) {
                     _ = bun.Output.prettyErrorln("<d>copied pnpm.overrides to overrides in package.json<r>", .{});

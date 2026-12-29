@@ -58,19 +58,19 @@ pub fn setNodeName(self: *PackageManager, node: *Progress.Node, name: []const u8
             if (is_first) {
                 _ = @memcpy(self.progress_name_buf[0..emoji.len], emoji);
                 _ = @memcpy(self.progress_name_buf[emoji.len..][0..name.len], name);
-                (if (@typeInfo(@TypeOf(node)) == .@"enum" or @typeInfo(@TypeOf(node)) == .@"union") @tagName(node) else if (@typeInfo(@TypeOf(node)) == .pointer and @typeInfo(@TypeOf(node)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"union")) @tagName(node.*) else node.name) = self.progress_name_buf[0..(emoji.len + name.len)];
+                node.name = self.progress_name_buf[0..(emoji.len + name.len)];
             } else {
                 _ = @memcpy(self.progress_name_buf[emoji.len..][0..name.len], name);
-                (if (@typeInfo(@TypeOf(node)) == .@"enum" or @typeInfo(@TypeOf(node)) == .@"union") @tagName(node) else if (@typeInfo(@TypeOf(node)) == .pointer and @typeInfo(@TypeOf(node)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"union")) @tagName(node.*) else node.name) = self.progress_name_buf[0..(emoji.len + name.len)];
+                node.name = self.progress_name_buf[0..(emoji.len + name.len)];
             }
         } else {
             _ = @memcpy(self.progress_name_buf[0..name.len], name);
-            (if (@typeInfo(@TypeOf(node)) == .@"enum" or @typeInfo(@TypeOf(node)) == .@"union") @tagName(node) else if (@typeInfo(@TypeOf(node)) == .pointer and @typeInfo(@TypeOf(node)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(node)).pointer.child) == .@"union")) @tagName(node.*) else node.name) = self.progress_name_buf[0..name.len];
+            node.name = self.progress_name_buf[0..name.len];
         }
 }
 
 pub fn startProgressBarIfNone(manager: *PackageManager) void {
-        if ((manager.downloads_node == null)) {
+        if (((manager.downloads_node == null) and manager.options.log_level.showProgress())) {
             _ = manager.startProgressBar();
         }
 }

@@ -446,6 +446,7 @@ fn warnSelectorError(
                     "override",
                     lockfile,
                     if (selector.parent != null || selector.target.range.len > 0) null else pm,
+                    pm,
                     root_package,
                     source,
                     value_expr.loc,
@@ -504,6 +505,7 @@ fn warnSelectorError(
                         "override",
                         lockfile,
                         null,
+                        pm,
                         root_package,
                         source,
                         child_val.loc,
@@ -575,6 +577,7 @@ fn warnSelectorError(
                 "resolution",
                 lockfile,
                 if (selector.parent != null || selector.target.range.len > 0) null else pm,
+                pm,
                 root_package,
                 source,
                 value.loc,
@@ -593,6 +596,7 @@ fn warnSelectorError(
         comptime field: []const u8,
         lockfile: *Lockfile,
         package_manager: (*PackageManager)?,
+        ws_pm: (*PackageManager)?,
         root_package: *Lockfile.Package,
         source: *const logger.Source,
         loc: logger.Loc,
@@ -623,16 +627,20 @@ fn warnSelectorError(
             for (dep of pkg_deps) {
                 if (dep.name.eql(ref_name_str, lockfile.buffers.string_bytes.items, ref_name)) {
                     const name = builder.appendWithHash(String, key, name_hash);
+                    let version = dep.version;
+                    if (version.tag == .npm && !version.value.npm.is_alias) {
+                        version.value.npm.name = name;
+                    }
                     return Dependency{
                         name: name,
                         name_hash: name_hash,
-                        version: dep.version,
+                        version: version,
                     };
                 }
             }
             let ws_spec: ([]const u8)? = null;
             const dep_groups: [4][]const u8 = .{ "dependencies", "devDependencies", "optionalDependencies", "peerDependencies" };
-            if (pm := package_manager) {
+            if (pm := ws_pm) {
                 for (ws_path of lockfile.workspace_paths.values()) {
                     let pkg_json_path: bun.AbsPath(.{ .sep = .auto }) = .initTopLevelDir();
                     defer pkg_json_path.deinit();

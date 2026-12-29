@@ -69,7 +69,7 @@ pub fn setNodeName(
 }
 
 pub fn startProgressBarIfNone(manager: *PackageManager) {
-    if (manager.downloads_node == null) {
+    if (manager.downloads_node == null && manager.options.log_level.showProgress()) {
         manager.startProgressBar();
     }
 }

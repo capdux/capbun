@@ -3740,3 +3740,4 @@
 - [W631] `PackageManagerEnqueue.cp` 移除 manifest 未加载前的 `?? brk:` 抢跑工作区 fallback 并放宽 HTTP 200 缺失 tag fallback；`runTasks.cp` 对全 `dist_tag` 等待者的 HTTP 404 静默回退到同名工作区。
 - [W632] `bin.cp` `tryJoinInPathBuf` 折叠 `.`/`..` 后再判超长；`install_with_manager.cp` `all_name_hashes` 补齐 `old_scoped`/`new_scoped`；`bun.lock.cp` 将 flat ranged rule 序列化为 `"name@range": { ".": "val" }`（44/44 snapshots 全过）；`dependency.cp` `DependencyVersion.eql` 补齐 `.catalog`。
 - [W633] `PackageManagerEnqueue.cp` 裸 `bun add no-deps` 直接链接同名工作区；`Tree.cp` 新增 `.replace_workspace` 避免 root override 与工作区条目触发 `DependencyLoop`。
+- [W634] `OverrideMap.cp` `$ref` 非别名重写 `version.value.npm.name` 并拆出 `ws_pm` 修复嵌套 `$ref`；`ProgressStrings.cp` `startProgressBarIfNone` 守卫 `showProgress()`；`pnpm.cp` `overrides` 走 `override_selector.parseSelector` + `addRuleInterned`。
