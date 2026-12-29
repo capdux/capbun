@@ -4410,3 +4410,7 @@
 ## 2026-12-30 W754 (+9 FULL PASS -> 2,711)
 - `test/aot/` 根目录独立套件 (offset 360..482) 零构建收割：**+9 FULL PASS**（`sampling-profiler-tier-breakdown`, `shell-reports-missing-host-functions`, `standard-streams-beside-run-time-code-in-a-trimmed-executable`, `statics-of-a-class-handed-on-in-a-trimmed-executable`, `tests-put-their-own-list-in-the-place-of-the-arguments`, `trimmed-built-ins-that-share-a-function`, `trimmed-intl-and-temporal-instances`, `where-nothing-else-is-expected-of-a-parameter-the-names-of-its-type-name-the-record`, `worker-of-text-in-a-trimmed-executable`）。
 - 止损确认：`test/js/first_party/ws/` 需完整移植 Bun 1.5.0 `ws.ts` + `for_ws.cp`；`test/js/node/http/` 9 个自有访问器测试依赖 Node v26.3.0 重写。
+
+## 2026-12-30 W755 (+2 FULL PASS -> 2,713)
+- `test/aot/` 中等收益切片零构建收割：+2 FULL PASS（`compiler/independence.test.ts`, `test-run-function-source-bun-pragma.test.ts`）。
+- `node-tls-server.test.ts`: `selectALPNCallback` 传入 `this_arg`（`TLSSocket` JS `self`）后突破此前全部 8 个 SNI/ALPN 失败。
