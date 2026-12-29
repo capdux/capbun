@@ -609,14 +609,15 @@ pub struct BinLinker {
         let target_real_buf: bun.PathBuffer = undefined;
         const pkg_dir_trimmed = strings.withoutTrailingSlash(package_dir);
         const pkg_real = std.fs.cwd().realpath(if (pkg_dir_trimmed.len > 0) pkg_dir_trimmed else package_dir, &pkg_real_buf) catch return false;
-        const target_real = std.fs.cwd().realpath(abs_target, &target_real_buf) catch return false;
+        const target_dir = std.fs.path.dirname(abs_target) ?? return false;
+        const target_dir_real = std.fs.cwd().realpath(target_dir, &target_real_buf) catch return false;
         const pkg_prefix = strings.withoutTrailingSlash(pkg_real);
         if (pkg_prefix.len == 0) {
-            return target_real.len > 1 && target_real[0] == std.fs.path.sep;
+            return target_dir_real.len > 0 && target_dir_real[0] == std.fs.path.sep;
         }
-        if (!strings.hasPrefix(target_real, pkg_prefix)) return false;
-        if (target_real.len <= pkg_prefix.len) return false;
-        const next_ch = target_real[pkg_prefix.len];
+        if (!strings.hasPrefix(target_dir_real, pkg_prefix)) return false;
+        if (target_dir_real.len == pkg_prefix.len) return true;
+        const next_ch = target_dir_real[pkg_prefix.len];
         return next_ch == std.fs.path.sep || (comptime Environment.isWindows && next_ch == '/');
     }
 
@@ -631,7 +632,7 @@ pub struct BinLinker {
             // https://github.com/npm/cli/blob/22731831e22011e32fa0ca12178e242c2ee2b33d/node_modules/bin-links/lib/link-gently.js#L30
             if (seen.contains(abs_dest)) {
                 if (comptime !Environment.isWindows) {
-                    if (bun.sys.exists(abs_target)) {
+                    if (bun.sys.exists(abs_target) && BinLinker.isTargetContainedInPackage(package_dir, abs_target)) {
                         * = bun.sys.chmod(abs_target, linker_umask | 0o777);
                         tryNormalizeShebang(abs_target);
                     }
@@ -645,6 +646,12 @@ pub struct BinLinker {
         if (!bun.sys.exists(abs_target)) {
             _.skipped_due_to_missing_bin = true;
             return;
+        }
+
+        if (comptime !Environment.isWindows) {
+            if (!BinLinker.isTargetContainedInPackage(package_dir, abs_target)) {
+                return;
+            }
         }
 
         if (seen := _.seen) {

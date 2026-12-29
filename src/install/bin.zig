@@ -578,23 +578,23 @@ pub fn isTargetContainedInPackage(package_dir: []const u8, abs_target: [:0]const
             _ = &target_real_buf;
             const pkg_dir_trimmed = strings.withoutTrailingSlash(package_dir);
             const pkg_real = (blk_catch_1: { break :blk_catch_1 ((std.fs.cwd().realpath((if ((pkg_dir_trimmed.len > 0)) pkg_dir_trimmed else package_dir), (&pkg_real_buf))) catch |__ce_1| { _ = &__ce_1; return false; }); });
-            const target_real = (blk_catch_2: { break :blk_catch_2 ((std.fs.cwd().realpath(abs_target, (&target_real_buf))) catch |__ce_2| { _ = &__ce_2; return false; }); });
+            const target_dir = ((std.fs.path.dirname(abs_target)) orelse { return false; });
+            const target_dir_real = (blk_catch_2: { break :blk_catch_2 ((std.fs.cwd().realpath(target_dir, (&target_real_buf))) catch |__ce_2| { _ = &__ce_2; return false; }); });
             const pkg_prefix = strings.withoutTrailingSlash(pkg_real);
             if ((pkg_prefix.len == 0)) {
-                return ((target_real.len > 1) and (target_real[0] == std.fs.path.sep));
+                return ((target_dir_real.len > 0) and (target_dir_real[0] == std.fs.path.sep));
             }
-            if ((!strings.hasPrefix(target_real, pkg_prefix))) {
+            if ((!strings.hasPrefix(target_dir_real, pkg_prefix))) {
                 return false;
             }
-            if ((target_real.len <= pkg_prefix.len)) {
-                return false;
+            if ((target_dir_real.len == pkg_prefix.len)) {
+                return true;
             }
-            const next_ch = target_real[@as(usize, @intCast(pkg_prefix.len))];
+            const next_ch = target_dir_real[@as(usize, @intCast(pkg_prefix.len))];
             return ((next_ch == std.fs.path.sep) or ((comptime Environment.isWindows) and (next_ch == 47)));
     }
 
 pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) void {
-        _ = package_dir;
             _ = bun.assertWithLocation(std.fs.path.isAbsolute(abs_target), @src());
             _ = bun.assertWithLocation(std.fs.path.isAbsolute(abs_dest), @src());
             _ = bun.assertWithLocation((abs_target[@as(usize, @intCast((abs_target.len - 1)))] != std.fs.path.sep), @src());
@@ -603,7 +603,7 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
                 _ = &seen;
                 if (seen.contains(abs_dest)) {
                     if (comptime (!Environment.isWindows)) {
-                        if (bun.sys.exists(abs_target)) {
+                        if ((bun.sys.exists(abs_target) and BinLinker.isTargetContainedInPackage(package_dir, abs_target))) {
                             _ = bun.sys.chmod(abs_target, (linker_umask | 511));
                             _ = BinLinker.tryNormalizeShebang(abs_target);
                         }
@@ -614,6 +614,11 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
             if ((!bun.sys.exists(abs_target))) {
                 self.skipped_due_to_missing_bin = true;
                 return;
+            }
+            if (comptime (!Environment.isWindows)) {
+                if ((!BinLinker.isTargetContainedInPackage(package_dir, abs_target))) {
+                    return;
+                }
             }
             if (self.seen) |seen| {
                 _ = &seen;
