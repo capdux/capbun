@@ -547,15 +547,26 @@ pub fn resolveRegistryOverride(self: *Options, raw_registry_url: []const u8, sou
         _ = &api_registry;
         const scheme_len: usize = (if (is_https_prefix) @as(usize, 8) else 7);
         api_registry.url = try std.fmt.allocPrint(allocator, "{s}{s}", .{ (if (is_https_prefix) "https://" else "http://"), registry_url[scheme_len..] });
+        const split_reg = try Api.NpmRegistry.fromUrl(allocator, api_registry.url);
+        const had_userinfo_creds = split_reg.hasCredentials();
+        api_registry.url = split_reg.url;
+        api_registry.token = split_reg.token;
+        api_registry.auth = split_reg.auth;
+        api_registry.username = split_reg.username;
+        api_registry.password = split_reg.password;
+        _ = Options.resolveBunfigRegistryEnvVars((&api_registry), env, false);
         var next_scope = try Npm.Registry.Scope.fromAPI("", api_registry, allocator, env);
         _ = &next_scope;
-        if (((next_scope.token.len == 0) and (next_scope.auth.len == 0))) {
-            const target_is_https = is_https_prefix;
-            const prev_is_https = ((prev_scope.url.href.len >= 8) and std.ascii.eqlIgnoreCase(prev_scope.url.href[0..8], "https://"));
-            const same_host = ((((!prev_is_https) or target_is_https) and bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, prev_scope.url.href, prev_scope.url.host)) and bun.ini.isSegmentAncestorPath(strings.withoutTrailingSlash(prev_scope.url.pathname), next_scope.url.pathname));
-            if (((!self.applyNpmrcHostCreds((&next_scope))) and same_host)) {
-                next_scope.token = prev_scope.token;
-                next_scope.auth = prev_scope.auth;
+        if (((!had_userinfo_creds) and self.applyNpmrcHostCreds((&next_scope)))) {
+        } else {
+            if (((next_scope.token.len == 0) and (next_scope.auth.len == 0))) {
+                const target_is_https = is_https_prefix;
+                const prev_is_https = ((prev_scope.url.href.len >= 8) and std.ascii.eqlIgnoreCase(prev_scope.url.href[0..8], "https://"));
+                const same_host = ((((!prev_is_https) or target_is_https) and bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, prev_scope.url.href, prev_scope.url.host)) and bun.ini.isSegmentAncestorPath(strings.withoutTrailingSlash(prev_scope.url.pathname), next_scope.url.pathname));
+                if (((!self.applyNpmrcHostCreds((&next_scope))) and same_host)) {
+                    next_scope.token = prev_scope.token;
+                    next_scope.auth = prev_scope.auth;
+                }
             }
         }
         self.scope = next_scope;

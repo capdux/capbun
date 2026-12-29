@@ -459,9 +459,20 @@ pub union(enum) PatchFeatures {
             registry_url[scheme_len..],
         })?;
 
+        const split_reg = Api.NpmRegistry.fromUrl(allocator, api_registry.url)?;
+        const had_userinfo_creds = split_reg.hasCredentials();
+        api_registry.url = split_reg.url;
+        api_registry.token = split_reg.token;
+        api_registry.auth = split_reg.auth;
+        api_registry.username = split_reg.username;
+        api_registry.password = split_reg.password;
+        Options.resolveBunfigRegistryEnvVars(&api_registry, env, false);
+
         let next_scope = Npm.Registry.Scope.fromAPI("", api_registry, allocator, env)?;
 
-        if (next_scope.token.len == 0 && next_scope.auth.len == 0) {
+        if (!had_userinfo_creds && _.applyNpmrcHostCreds(&next_scope)) {
+            // .npmrc host credential overrides an embedded path credential (/:_authToken=...)
+        } else if (next_scope.token.len == 0 && next_scope.auth.len == 0) {
             const target_is_https = is_https_prefix;
             const prev_is_https = prev_scope.url.href.len >= 8 && std.ascii.eqlIgnoreCase(prev_scope.url.href[0..8], "https://");
             const same_host = (!prev_is_https || target_is_https) &&

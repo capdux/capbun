@@ -4993,3 +4993,4 @@
 - [W615] `src/install/dependency.cp` (`.zig`), `src/install/PackageManager/processDependencyList.cp` (`.zig`), `src/install/PackageManager.cp` (`.zig`), `src/install/isolated_install/Installer.cp` (`.zig`), `test/stats.db`.
 - [W616] `src/cli/Arguments.cp` (`.zig`), `src/install/bin.cp` (`.zig`), `src/install/PackageManager/PackageManagerOptions.cp` (`.zig`), `src/install/NetworkTask.cp` (`.zig`), `src/options_types/schema.cp` (`.zig`), `src/install/npm.cp` (`.zig`), `src/ini/ini.cp` (`.zig`), `src/install_jsc/ini_jsc.cp` (`.zig`), `test/stats.db`.
 - [W617] `src/cli/Arguments.cp` (`.zig`), `src/install/lockfile/Tree.cp` (`.zig`), `src/install/PackageInstaller.cp` (`.zig`), `src/install/PackageManager/PackageManagerEnqueue.cp` (`.zig`), `src/install/lockfile/OverrideMap.cp` (`.zig`), `test/stats.db`.
+- [W618] `src/install/PackageManager/PackageManagerOptions.cp` (`.zig`), `src/options_types/schema.cp` (`.zig`), `test/stats.db`.

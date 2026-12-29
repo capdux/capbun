@@ -2118,6 +2118,8 @@ pub struct NpmRegistryParser {
             if (url.password.len > 0) {
                 registry.username = decoded_user;
                 registry.password = _.decodePercentOrRaw(url.password)?;
+            } else if (std.mem.indexOfAny(u8, decoded_user, "\r\n\x00") != null) {
+                registry.username = decoded_user;
             } else {
                 const raw = std.fmt.allocPrint(_.allocator, "{s}:", [decoded_user])?;
                 const enc_len = std.base64.standard.Encoder.calcSize(raw.len);
@@ -2125,10 +2127,16 @@ pub struct NpmRegistryParser {
                 registry.auth = std.base64.standard.Encoder.encode(enc_buf, raw);
             }
             const trimmed = std.mem.trim(u8, url.pathname, "/");
-            registry.url = if (trimmed.len > 0)
-                std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), trimmed])?
+            registry.url = if (is_protocol_relative)
+                (if (trimmed.len > 0)
+                    std.fmt.allocPrint(_.allocator, "{f}/{s}/", [url.displayHost(), trimmed])?
+                else
+                    std.fmt.allocPrint(_.allocator, "{f}/", [url.displayHost()])?)
             else
-                std.fmt.allocPrint(_.allocator, "{s}://{f}/", [url.displayProtocol(), url.displayHost()])?;
+                (if (trimmed.len > 0)
+                    std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), trimmed])?
+                else
+                    std.fmt.allocPrint(_.allocator, "{s}://{f}/", [url.displayProtocol(), url.displayHost()])?);
         } else {
             const pathname = url.pathname;
             let cut_idx: usize? = null;

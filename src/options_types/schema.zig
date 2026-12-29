@@ -2512,13 +2512,17 @@ pub fn parseRegistryURLStringImpl(self: *NpmRegistryParser, str: []const u8) OOM
                         registry.username = decoded_user;
                         registry.password = try self.decodePercentOrRaw(url.password);
                     } else {
-                        const raw = try std.fmt.allocPrint(self.allocator, "{s}:", .{ decoded_user });
-                        const enc_len = std.base64.standard.Encoder.calcSize(raw.len);
-                        const enc_buf = try self.allocator.alloc(u8, enc_len);
-                        registry.auth = std.base64.standard.Encoder.encode(enc_buf, raw);
+                        if ((std.mem.indexOfAny(u8, decoded_user, "\r\n\x00") != null)) {
+                            registry.username = decoded_user;
+                        } else {
+                            const raw = try std.fmt.allocPrint(self.allocator, "{s}:", .{ decoded_user });
+                            const enc_len = std.base64.standard.Encoder.calcSize(raw.len);
+                            const enc_buf = try self.allocator.alloc(u8, enc_len);
+                            registry.auth = std.base64.standard.Encoder.encode(enc_buf, raw);
+                        }
                     }
                     const trimmed = std.mem.trim(u8, url.pathname, "/");
-                    registry.url = (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() }));
+                    registry.url = (if (is_protocol_relative) (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{f}/{s}/", .{ url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{f}/", .{ url.displayHost() })) else (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() })));
                 } else {
                     const pathname = url.pathname;
                     var cut_idx: ?usize = null;
