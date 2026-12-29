@@ -535,6 +535,11 @@ pub fn hashForRuntimeTranspiler(self: _RuntimeFeatures, hasher: *std.hash.Wyhash
             }
     }
 
+pub fn hashTestFeaturesForRuntimeTranspiler(self: _RuntimeFeatures, hasher: *std.hash.Wyhash) void {
+            const test_bool: [1]bool = [1]bool{ self.inject_jest_globals };
+            _ = hasher.update(std.mem.asBytes((&test_bool)));
+    }
+
 pub fn shouldUnwrapRequire(self: _RuntimeFeatures, package_name: []const u8) bool {
             return ((package_name.len > 0) and (strings.indexEqualAny(self.unwrap_commonjs_packages, package_name) != null));
     }

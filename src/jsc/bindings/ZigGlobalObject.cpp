@@ -1,6 +1,7 @@
 #include "root.h"
 
 #include "ZigGlobalObject.h"
+#include <JavaScriptCore/ModuleProgramCodeBlock.h>
 #include "helpers.h"
 #include "JavaScriptCore/ArgList.h"
 #include "JavaScriptCore/JSCellButterfly.h"
@@ -4560,6 +4561,127 @@ JSC::JSFunction* GlobalObject::utilInspectStylizeColorFunction()
         return nullptr;
     m_utilInspectStylizeColorFunction.set(vm, this, fn);
     return fn;
+}
+
+static bool isSuspendedOnOwnAwait(JSC::CyclicModuleRecord* record)
+{
+    return record->status() == JSC::CyclicModuleRecord::Status::EvaluatingAsync && record->hasTLA() && !record->pendingAsyncDependencies().value_or(0);
+}
+
+static bool isAwaitKeywordAt(WTF::StringView source, unsigned offset)
+{
+    static constexpr auto keyword = "await"_s;
+    auto isIdentifierPart = [](char16_t character) {
+        return isASCIIAlphanumeric(character) || character == '_' || character == '$' || !isASCII(character);
+    };
+    if (offset + keyword.length() > source.length() || source.substring(offset, keyword.length()) != WTF::StringView(keyword))
+        return false;
+    if (offset && isIdentifierPart(source[offset - 1]))
+        return false;
+    return offset + keyword.length() == source.length() || !isIdentifierPart(source[offset + keyword.length()]);
+}
+
+static unsigned resumePointBefore(JSC::CodeBlock* codeBlock, unsigned resume)
+{
+    unsigned previous = 0;
+    const auto& table = codeBlock->unlinkedSwitchJumpTable(codeBlock->numberOfUnlinkedSwitchJumpTables() - 1);
+    if (table.isList())
+        return previous;
+    for (int32_t offset : table.m_branchOffsets) {
+        if (offset > 0 && static_cast<unsigned>(offset) < resume)
+            previous = std::max(previous, static_cast<unsigned>(offset));
+    }
+    return previous;
+}
+
+static JSC::BytecodeIndex tlaBytecodeIndexOfSuspension(JSC::CodeBlock* codeBlock, JSC::JSValue stateValue)
+{
+    if (!stateValue.isInt32())
+        return JSC::BytecodeIndex(0);
+    int32_t state = stateValue.asInt32();
+    size_t numberOfJumpTables = codeBlock->numberOfUnlinkedSwitchJumpTables();
+    if (state <= 0 || !numberOfJumpTables)
+        return JSC::BytecodeIndex(0);
+    return JSC::BytecodeIndex(codeBlock->unlinkedSwitchJumpTable(numberOfJumpTables - 1).offsetForValue(state));
+}
+
+static bool positionOfAwait(JSC::JSGlobalObject* globalObject, JSC::CyclicModuleRecord* record, JSC::LineColumn& lineColumn, WTF::String& url)
+{
+    auto* moduleRecord = dynamicDowncast<JSC::JSModuleRecord>(record);
+    if (!moduleRecord)
+        return false;
+    auto* executable = moduleRecord->getOrMakeExecutable(globalObject);
+    JSC::CodeBlock* codeBlock = executable ? executable->codeBlock() : nullptr;
+    if (!codeBlock)
+        return false;
+    auto resume = tlaBytecodeIndexOfSuspension(codeBlock, moduleRecord->internalField(JSC::AbstractModuleRecord::Field::State).get());
+    if (!resume.offset() || resume.offset() >= codeBlock->instructions().size())
+        return false;
+
+    auto* provider = codeBlock->source().provider();
+    WTF::StringView source = provider->source();
+    auto expression = codeBlock->expressionInfoForBytecodeIndex(resume);
+    unsigned start = expression.divot - expression.startOffset;
+    unsigned end = expression.divot + expression.endOffset;
+    if (expression.startOffset > expression.divot || end > source.length())
+        return false;
+
+    std::optional<unsigned> keyword;
+    if (expression.instPC >= resumePointBefore(codeBlock, resume.offset())) {
+        for (unsigned i = start; i-- && source[i] != '\n';) {
+            if (isAwaitKeywordAt(source, i)) {
+                keyword = i;
+                break;
+            }
+        }
+    }
+    if (!keyword) {
+        unsigned next = end;
+        while (next < source.length() && (isASCIIWhitespace(source[next]) || source[next] == ';' || source[next] == ')' || source[next] == ','))
+            next++;
+        if (!isAwaitKeywordAt(source, next))
+            return false;
+        keyword = next;
+    }
+
+    lineColumn = { 1, 1 };
+    for (unsigned i = 0; i < *keyword; i++) {
+        if (source[i] == '\n') {
+            lineColumn.line++;
+            lineColumn.column = 1;
+        } else
+            lineColumn.column++;
+    }
+    Bun::computeLineColumnWithSourcemap(globalObject->vm(), provider, lineColumn, url);
+    return true;
+}
+
+extern "C" __attribute__((minsize)) void Bun__forEachSuspendedTopLevelAwait(Zig::GlobalObject* globalObject, void* context, void (*callback)(void* context, const BunString* url, int32_t line, int32_t column))
+{
+    struct Suspended {
+        int64_t order;
+        String specifier;
+        JSC::CyclicModuleRecord* record;
+    };
+    Vector<Suspended> modules;
+    auto& vm = JSC::getVM(globalObject);
+    auto* loader = globalObject->moduleLoader();
+    for (auto& pair : loader->moduleMap()) {
+        auto* record = pair.value->record() ? dynamicDowncast<JSC::CyclicModuleRecord>(pair.value->record()) : nullptr;
+        if (record && isSuspendedOnOwnAwait(record)) {
+            auto key = JSC::Identifier::fromUid(vm, pair.key.first);
+            modules.append({ loader->asyncEvaluationOrderForKey(key), String(pair.key.first), record });
+        }
+    }
+    std::stable_sort(modules.begin(), modules.end(), [](auto& a, auto& b) { return a.order < b.order; });
+    for (auto& module : modules) {
+        String url = module.specifier;
+        JSC::LineColumn lineColumn {};
+        if (!module.record || !positionOfAwait(globalObject, module.record, lineColumn, url))
+            lineColumn = {};
+        BunString bunURL = Bun::toString(url);
+        callback(context, &bunURL, static_cast<int32_t>(lineColumn.line), static_cast<int32_t>(lineColumn.column));
+    }
 }
 
 extern "C" void Zig__GlobalObject__destructOnExit(Zig::GlobalObject* globalObject)

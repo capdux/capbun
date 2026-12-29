@@ -68,6 +68,10 @@ pub struct ParserOptions {
         _.features.hashForRuntimeTranspiler(hasher);
     }
 
+    fn hashTestFeaturesForRuntimeTranspiler(hasher: *std.hash.Wyhash) {
+        _.features.hashTestFeaturesForRuntimeTranspiler(hasher);
+    }
+
     // Used to determine if `joinWithComma` should be called in `visitStmts`. We do this
     // to avoid changing line numbers too much to make source mapping more readable
     fn runtimeMergeAdjacentExpressionStatements(): bool {
@@ -1202,6 +1206,26 @@ pub struct Parser {
             exports_kind = .esm_with_dynamic_fallback_from_cjs;
         }
 
+        // Track test API / vitest usage for RuntimeTranspilerCache feature hash selection
+        if (cache := p.options.features.runtime_transpiler_cache) {
+            for (*item of p.import_records.items) {
+                if (strings.eqlComptime(item.path.text, "vitest")) {
+                    cache.imports_vitest = true;
+                    cache.uses_test_api = true;
+                } else if (strings.eqlComptime(item.path.text, "bun:test") || strings.eqlComptime(item.path.text, "@jest/globals")) {
+                    cache.uses_test_api = true;
+                }
+            }
+            if (!cache.uses_test_api && p.options.features.inject_jest_globals) {
+                let jest_chk: *Jest = &p.jest;
+                inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
+                    if (p.symbols.items[@field(jest_chk, symbol_name).innerIndex()].use_count_estimate > 0) {
+                        cache.uses_test_api = true;
+                    }
+                }
+            }
+        }
+
         // Auto inject jest globals into the test file
         if (p.options.features.inject_jest_globals) outer: {
             let jest: *Jest = &p.jest;
@@ -1209,13 +1233,6 @@ pub struct Parser {
             for (*item of p.import_records.items) {
                 // skip if they did import it
                 if (strings.eqlComptime(item.path.text, "bun:test") || strings.eqlComptime(item.path.text, "@jest/globals") || strings.eqlComptime(item.path.text, "vitest")) {
-                    if (cache := p.options.features.runtime_transpiler_cache) {
-                        // If we rewrote import paths, we need to disable the runtime transpiler cache
-                        if (!strings.eqlComptime(item.path.text, "bun:test")) {
-                            cache.input_hash = null;
-                        }
-                    }
-
                     break :outer;
                 }
             }

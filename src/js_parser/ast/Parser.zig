@@ -146,6 +146,10 @@ pub fn hashForRuntimeTranspiler(self: ParserOptions, hasher: *std.hash.Wyhash, d
             _ = self.features.hashForRuntimeTranspiler(hasher);
     }
 
+pub fn hashTestFeaturesForRuntimeTranspiler(self: ParserOptions, hasher: *std.hash.Wyhash) void {
+            _ = self.features.hashTestFeaturesForRuntimeTranspiler(hasher);
+    }
+
 pub fn runtimeMergeAdjacentExpressionStatements(self: ParserOptions) bool {
             return self.bundle;
     }
@@ -903,6 +907,29 @@ const uses_any_import_statements = brk: {
             if (((((exports_kind == .esm) and (p.commonjs_named_exports.count() > 0)) and (!p.unwrap_all_requires)) and (!force_esm))) {
                 exports_kind = .esm_with_dynamic_fallback_from_cjs;
             }
+            if (p.options.features.runtime_transpiler_cache) |cache| {
+                _ = &cache;
+                for (p.import_records.items) |*item| {
+                    _ = &item;
+                    if (strings.eqlComptime((item.*).path.text, "vitest")) {
+                        cache.imports_vitest = true;
+                        cache.uses_test_api = true;
+                    } else {
+                        if ((strings.eqlComptime((item.*).path.text, "bun:test") or strings.eqlComptime((item.*).path.text, "@jest/globals"))) {
+                            cache.uses_test_api = true;
+                        }
+                    }
+                }
+                if (((!cache.uses_test_api) and p.options.features.inject_jest_globals)) {
+                    var jest_chk: *Jest = (&p.jest);
+                    _ = &jest_chk;
+                    inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
+                        if ((p.symbols.items[@as(usize, @intCast(@field(jest_chk, symbol_name).innerIndex()))].use_count_estimate > 0)) {
+                            cache.uses_test_api = true;
+                        }
+                    }
+                }
+            }
             if (p.options.features.inject_jest_globals) {
                 _ = outer: {
                 var jest: *Jest = (&p.jest);
@@ -910,12 +937,6 @@ const uses_any_import_statements = brk: {
                 for (p.import_records.items) |*item| {
                     _ = &item;
                     if (((strings.eqlComptime((item.*).path.text, "bun:test") or strings.eqlComptime((item.*).path.text, "@jest/globals")) or strings.eqlComptime((item.*).path.text, "vitest"))) {
-                        if (p.options.features.runtime_transpiler_cache) |cache| {
-                            _ = &cache;
-                            if ((!strings.eqlComptime((item.*).path.text, "bun:test"))) {
-                                cache.input_hash = null;
-                            }
-                        }
                         break :outer;
                     }
                 }

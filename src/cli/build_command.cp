@@ -1697,6 +1697,7 @@ fn emitExplainTrimReport(allocator: std.mem.Allocator, res: auto, texts: *const 
             const kind = std.mem.readInt(u32, features_bytes[foff + 24 ..][0..4], .little);
             if (feat >= 512 || kind == 2) continue;
             if (feat == 96 && bid != std.math.maxInt(u32)) continue;
+            if ((feat == 142 || feat == 184 || feat == 135 || feat == 136) && kind != 0 && kind != 3) continue;
             const bn = if (bid != std.math.maxInt(u32)) unsafe { Bun__AOT__formatBuiltinName(bid, &bname_buf, bname_buf.len) } else 0;
             const is_internal = bn > 0 && bname_buf[0] == '%';
             if (existing := used_witness[@as(usize, feat)]) {

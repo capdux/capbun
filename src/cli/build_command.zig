@@ -1802,6 +1802,9 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 if (((feat == 96) and (bid != std.math.maxInt(u32)))) {
                     continue;
                 }
+                if (((((((feat == 142) or (feat == 184)) or (feat == 135)) or (feat == 136)) and (kind != 0)) and (kind != 3))) {
+                    continue;
+                }
                 const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_32: {
                 break :blk_u_32 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
 

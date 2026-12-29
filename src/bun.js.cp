@@ -571,9 +571,21 @@ pub struct Run {
 
                 vm.onBeforeExit();
                 if (p := vm.pendingInternalPromise()) {
-                    if (p.status() == .pending && vm.exit_handler.exit_code == 0 && vm.unhandled_error_counter == 0) {
-                        vm.exit_handler.exit_code = 13;
-                    }
+                    const main_path_opt: ([]const u8)? = if (vm.main.len > 0) vm.main else null;
+                    const eval_src_opt: ([]const u8)? = if (ctx.runtime_options.eval.script.len > 0) ctx.runtime_options.eval.script else null;
+                    unsettled_tla.reportUnsettledEntryPoint(
+                        unsafe { @ptrCast(vm.global) },
+                        p.status() == .pending,
+                        &vm.exit_handler.exit_code,
+                        vm.unhandled_error_counter,
+                        bun.cli.Arguments.Bun__Node__ProcessNoWarnings,
+                        main_path_opt,
+                        eval_src_opt,
+                        &unsettledTlaCollectCb,
+                        &unsettledTlaIsCompiled,
+                        &unsettledTlaReadFile,
+                        &unsettledTlaWriteError,
+                    );
                 }
             }
 
@@ -692,6 +704,33 @@ fn escapeForJSString(allocator: std.mem.Allocator, input: []const u8): std.array
     return result;
 }
 
+fn unsettledTlaCollectCb(ctx_ptr: *!?, url_ptr: unsettled_tla.BunStringPtr, line: i32, column: i32) callconv(.c) {
+    const list: *unsettled_tla.SuspendedList! = unsafe { @ptrCast(@alignCast(ctx_ptr)) };
+    const bstr: *const bun.String! = unsafe { @ptrCast(@alignCast(url_ptr)) };
+    let utf8 = bstr.toUTF8(bun.default_allocator);
+    defer utf8.deinit();
+    unsafe { list.push(utf8.slice(), line, column); }
+}
+
+fn unsettledTlaIsCompiled(path: []const u8): bool {
+    return bun.strings.hasPrefixComptime(path, "/$bunfs/");
+}
+
+fn unsettledTlaReadFile(path: []const u8, out: *unsettled_tla.ByteBuffer): bool {
+    const file = std.fs.openFileAbsolute(path, .{}) catch return false;
+    defer file.close();
+    const bytes = file.readToEndAlloc(bun.default_allocator, 10 * 1024 * 1024) catch return false;
+    defer bun.default_allocator.free(bytes);
+    out.appendSlice(bytes);
+    return true;
+}
+
+fn unsettledTlaWriteError(bytes: []const u8) {
+    Output.errorWriter().writeAll(bytes) catch {};
+    Output.flush();
+}
+
+import unsettled_tla from "./jsc/unsettled_top_level_await.cp";
 import CPUProfiler from "./jsc/BunCPUProfiler.zig";
 import HeapProfiler from "./jsc/BunHeapProfiler.zig";
 import options from "./bundler/options.zig";

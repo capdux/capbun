@@ -568,6 +568,10 @@ pub const RuntimeTranspilerCache = struct {
     input_hash: ?u64 = null,
     input_byte_length: ?u64 = null,
     features_hash: ?u64 = null,
+    test_features_hash: ?u64 = null,
+    vitest_features_hash: ?u64 = null,
+    uses_test_api: bool = false,
+    imports_vitest: bool = false,
     exports_kind: bun.ast.ExportsKind = .none,
     output_code: ?bun.String = null,
     entry: ?Entry = null,
@@ -663,7 +667,7 @@ pub fn getCacheDir(buf: *bun.PathBuffer) !PathZ {
             return path;
     }
 
-pub fn fromFile(input_hash: u64, feature_hash: u64, input_stat_size: u64, sourcemap_allocator: std.mem.Allocator, output_code_allocator: std.mem.Allocator, esm_record_allocator: std.mem.Allocator) !Entry {
+pub fn fromFile(input_hash: u64, feature_hash: u64, test_feature_hash: ?u64, vitest_feature_hash: ?u64, input_stat_size: u64, sourcemap_allocator: std.mem.Allocator, output_code_allocator: std.mem.Allocator, esm_record_allocator: std.mem.Allocator) !Entry {
             var _trace = TraceGuard{ .trace = bun.perf.trace("RuntimeTranspilerCache.fromFile") };
             _ = &_trace;
             var ___trace_moved = false; _ = &___trace_moved;
@@ -672,10 +676,10 @@ pub fn fromFile(input_hash: u64, feature_hash: u64, input_stat_size: u64, source
             _ = &cache_file_path_buf;
             const cache_file_path = try getCacheFilePath((&cache_file_path_buf), input_hash);
             _ = bun.assert((cache_file_path.len > 0));
-            return fromFileWithCacheFilePath(bun.PathString.init(cache_file_path), input_hash, feature_hash, input_stat_size, sourcemap_allocator, output_code_allocator, esm_record_allocator);
+            return fromFileWithCacheFilePath(bun.PathString.init(cache_file_path), input_hash, feature_hash, test_feature_hash, vitest_feature_hash, input_stat_size, sourcemap_allocator, output_code_allocator, esm_record_allocator);
     }
 
-pub fn fromFileWithCacheFilePath(cache_file_path: bun.PathString, input_hash: u64, feature_hash: u64, input_stat_size: u64, sourcemap_allocator: std.mem.Allocator, output_code_allocator: std.mem.Allocator, esm_record_allocator: std.mem.Allocator) !Entry {
+pub fn fromFileWithCacheFilePath(cache_file_path: bun.PathString, input_hash: u64, feature_hash: u64, test_feature_hash: ?u64, vitest_feature_hash: ?u64, input_stat_size: u64, sourcemap_allocator: std.mem.Allocator, output_code_allocator: std.mem.Allocator, esm_record_allocator: std.mem.Allocator) !Entry {
             const metadata_bytes_buf_size = (Metadata.size * 2);
             _ = &metadata_bytes_buf_size;
             var metadata_bytes_buf: [metadata_bytes_buf_size]u8 = undefined;
@@ -703,7 +707,7 @@ pub fn fromFileWithCacheFilePath(cache_file_path: bun.PathString, input_hash: u6
             if (((entry.metadata.input_hash != input_hash) or (entry.metadata.input_byte_length != input_stat_size))) {
                 return error.InvalidInputHash;
             }
-            if ((entry.metadata.features_hash != feature_hash)) {
+            if ((((entry.metadata.features_hash != feature_hash) and ((test_feature_hash == null) or (entry.metadata.features_hash != test_feature_hash.?))) and ((vitest_feature_hash == null) or (entry.metadata.features_hash != vitest_feature_hash.?)))) {
                 return error.MismatchedFeatureHash;
             }
             _ = try entry.load(file, sourcemap_allocator, output_code_allocator, esm_record_allocator);
@@ -775,7 +779,11 @@ pub fn get(self: *RuntimeTranspilerCache, source: *const bun.logger.Source, pars
             _ = parser_options.hashForRuntimeTranspiler((&features_hasher), used_jsx);
             _ = define.hashForRuntimeTranspiler((&features_hasher));
             self.features_hash = features_hasher.final();
-            self.entry = (blk_catch_2: { break :blk_catch_2 ((RuntimeTranspilerCache.fromFile(input_hash, self.features_hash.?, source.contents.len, self.sourcemap_allocator, self.output_code_allocator, self.esm_record_allocator)) catch |e| { _ = &e; _ = debug("get(\"{s}\") = {s}", .{ source.path.text, @errorName(e) });
+            _ = parser_options.hashTestFeaturesForRuntimeTranspiler((&features_hasher));
+            self.test_features_hash = features_hasher.final();
+            _ = features_hasher.update("vitest");
+            self.vitest_features_hash = features_hasher.final();
+            self.entry = (blk_catch_2: { break :blk_catch_2 ((RuntimeTranspilerCache.fromFile(input_hash, self.features_hash.?, self.test_features_hash, self.vitest_features_hash, source.contents.len, self.sourcemap_allocator, self.output_code_allocator, self.esm_record_allocator)) catch |e| { _ = &e; _ = debug("get(\"{s}\") = {s}", .{ source.path.text, @errorName(e) });
             return false; }); });
             if (comptime bun.Environment.isDebug) {
                 if (bun_debug_restore_from_cache) {
@@ -807,7 +815,8 @@ pub fn put(self: *RuntimeTranspilerCache, output_code_bytes: []const u8, sourcem
             _ = bun.assert((self.entry == null));
             const out_code = bun.String.cloneLatin1(output_code_bytes);
             self.output_code = out_code;
-            if (RuntimeTranspilerCache.toFile(self.input_byte_length.?, self.input_hash.?, self.features_hash.?, sourcemap, esm_record, out_code, self.exports_kind)) |_| {} else |e| { _ = &e; _ = debug("put() = {s}", .{ @errorName(e) });
+            const write_features_hash: u64 = (if (self.imports_vitest) self.vitest_features_hash.? else (if (self.uses_test_api) self.test_features_hash.? else self.features_hash.?));
+            if (RuntimeTranspilerCache.toFile(self.input_byte_length.?, self.input_hash.?, write_features_hash, sourcemap, esm_record, out_code, self.exports_kind)) |_| {} else |e| { _ = &e; _ = debug("put() = {s}", .{ @errorName(e) });
             return; }
             if (comptime bun.Environment.allow_assert) {
                 _ = debug("put() = {d} bytes", .{ out_code.latin1().len });
