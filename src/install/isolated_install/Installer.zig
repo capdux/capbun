@@ -1925,6 +1925,34 @@ pub fn linkSingleDependency(self: *Installer, entry_id: Store.Entry.Id, pkg_id: 
             var __dest_save_moved = false; _ = &__dest_save_moved;
             defer if (!__dest_save_moved) { __dest_save_moved = true; const __T = @TypeOf(dest_save); if (@typeInfo(__T) == .optional) { if (dest_save) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { dest_save.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = dest_save; _drop_val.__cp_deinit(); } };
             _ = dest.val.undo(1);
+            if (comptime (!Environment.isWindows)) {
+                if ((pkg_res.tag == .workspace)) {
+                    var ws_path_abs = DeinitGuard(AbsPathAuto){ .val = .initTopLevelDir() };
+                    _ = &ws_path_abs;
+                    var __ws_path_abs_moved = false; _ = &__ws_path_abs_moved;
+                    defer if (!__ws_path_abs_moved) { __ws_path_abs_moved = true; const __T = @TypeOf(ws_path_abs); if (@typeInfo(__T) == .optional) { if (ws_path_abs) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ws_path_abs.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ws_path_abs; _drop_val.__cp_deinit(); } };
+                    _ = ws_path_abs.val.append((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).workspace.slice(string_buf));
+                    var ws_real_buf: bun.PathBuffer = undefined;
+                    _ = &ws_real_buf;
+                    if (((std.posix.realpath(ws_path_abs.val.slice(), (&ws_real_buf))) catch null)) |ws_real| {
+                        _ = &ws_real;
+                        const ws_lex = strings.withoutTrailingSlash(ws_path_abs.val.slice());
+                        if ((!strings.eqlLong(ws_real, ws_lex, true))) {
+                            var real_dest_dir = DeinitGuard(AbsPathAuto){ .val = AbsPathAuto.from(ws_real) };
+                            _ = &real_dest_dir;
+                            var __real_dest_dir_moved = false; _ = &__real_dest_dir_moved;
+                            defer if (!__real_dest_dir_moved) { __real_dest_dir_moved = true; const __T = @TypeOf(real_dest_dir); if (@typeInfo(__T) == .optional) { if (real_dest_dir) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { real_dest_dir.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = real_dest_dir; _drop_val.__cp_deinit(); } };
+                            const dest_parent = dest.val.slice();
+                            if (((dest_parent.len > ws_lex.len) and strings.startsWith(dest_parent, ws_lex))) {
+                                _ = real_dest_dir.val.append(strings.withoutLeadingSlash(dest_parent[ws_lex.len..]));
+                            } else {
+                                _ = real_dest_dir.val.append("node_modules");
+                            }
+                            break :target real_dest_dir.val.relative((&dep_store_path.val));
+                        }
+                    }
+                }
+            }
             break :target dest.val.relative((&dep_store_path.val));
 } };
             _ = &target;
@@ -2134,7 +2162,7 @@ return .success;
 },
 .err => |err| {
 if ((!self.isRenameCollision(err))) {
-                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_10| { _ = &__ce_10;  }
                 return .initErr(err);
             }
             if (self.manager.options.enable.force_install) {
@@ -2146,22 +2174,22 @@ if ((!self.isRenameCollision(err))) {
                 _ = old.val.appendFmt("{f}.old-{x}", .{ Store.Entry.fmtGlobalStorePath(entry_id, self.store, self.lockfile), bun.fastRandom() });
                 if (sys.renameat(FD.cwd(), final.val.sliceZ(), FD.cwd(), old.val.sliceZ()).asErr()) |swap_err| {
                     _ = &swap_err;
-                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_11| { _ = &__ce_11;  }
                     return .initErr(swap_err);
                 }
                 switch (sys.renameat(FD.cwd(), staging.val.sliceZ(), FD.cwd(), final.val.sliceZ())) {
 .result => {
-if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_11| { _ = &__ce_11;  }
+if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_12| { _ = &__ce_12;  }
                 return .success;
 },
 .err => |publish_err| {
-if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_12| { _ = &__ce_12;  }
-                if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_13| { _ = &__ce_13;  }
+if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_13| { _ = &__ce_13;  }
+                if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_14| { _ = &__ce_14;  }
                 return (if (self.isRenameCollision(publish_err)) .success else .initErr(publish_err));
 },
 }
             }
-            if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_14| { _ = &__ce_14;  }
+            if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_15| { _ = &__ce_15;  }
             return .success;
 },
 }
@@ -2200,7 +2228,7 @@ switch (err.getErrno()) {
 .NOENT => {
 if (dest.val.dirname()) |parent| {
                 _ = &parent;
-                if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_16| { _ = &__ce_16;  }
             }
 },
 .EXIST => {
@@ -2214,7 +2242,7 @@ const is_symlink = (if (comptime Environment.isWindows) (if (sys.getFileAttribut
                     _ = sys.unlink(dest.val.sliceZ());
                 }
             } else {
-                if (FD.cwd().deleteTree(dest.val.slice())) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                if (FD.cwd().deleteTree(dest.val.slice())) |_| {} else |__ce_17| { _ = &__ce_17;  }
             }
 },
 else => {

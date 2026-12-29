@@ -179,6 +179,9 @@ if (Dependency.isTarball(dependency)) {
 if (Dependency.isTarball(dependency)) {
                 return .tarball;
             }
+            if (isDigitPrefixedDistTag(dependency)) {
+                return .dist_tag;
+            }
             return .npm;
 },
 'f' => {
@@ -1306,6 +1309,31 @@ const strings = bun.strings;
 const Semver = bun.Semver;
 const SlicedString = Semver.SlicedString;
 const String = Semver.String;
+
+pub fn isDigitPrefixedDistTag(dep: []const u8) bool {
+        if (strings.containsChar(dep, 124)) {
+            return false;
+        }
+        var i: usize = 0;
+        _ = &i;
+        while ((i < dep.len)) : (i = (i + 1)) {
+            const c = dep[@as(usize, @intCast(i))];
+            if (((c >= 48) and (c <= 57))) {
+                continue;
+            }
+            if ((c == 46)) {
+                if ((((i + 1) < dep.len) and (((dep[@as(usize, @intCast((i + 1)))] == 120) or (dep[@as(usize, @intCast((i + 1)))] == 88)) or (dep[@as(usize, @intCast((i + 1)))] == 42)))) {
+                    return false;
+                }
+                continue;
+            }
+            if ((((((((((c == 45) or (c == 43)) or (c == 32)) or (c == 9)) or (c == 60)) or (c == 62)) or (c == 61)) or (c == 126)) or (c == 94))) {
+                return false;
+            }
+            return true;
+        }
+        return false;
+}
 
 pub fn hgiToTag(info: hosted_git_info.HostedGitInfo) DependencyVersionTag {
         return (switch (info.host_provider) {

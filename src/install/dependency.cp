@@ -21,6 +21,22 @@ pub struct DeinitGuard<T> {
     }
 }
 
+fn isDigitPrefixedDistTag(dep: string): bool {
+    if (strings.containsChar(dep, '|')) return false;
+    let i: usize = 0;
+    while (i < dep.len) : (i += 1) {
+        const c = dep[i];
+        if (c >= '0' && c <= '9') continue;
+        if (c == '.') {
+            if (i + 1 < dep.len && (dep[i + 1] == 'x' || dep[i + 1] == 'X' || dep[i + 1] == '*')) return false;
+            continue;
+        }
+        if (c == '-' || c == '+' || c == ' ' || c == '\t' || c == '<' || c == '>' || c == '=' || c == '~' || c == '^') return false;
+        return true;
+    }
+    return false;
+}
+
 pub enum DependencyURITag {
     local,
     remote,
@@ -156,8 +172,10 @@ pub enum DependencyVersionTag: u8 {
             },
             // 1.2.3
             // 123.tar.gz
+            // 2x, 1x, 1beta, 1.2x (digit-prefixed dist-tags)
             '0'..='9' => {
                 if (Dependency.isTarball(dependency)) return .tarball;
+                if (isDigitPrefixedDistTag(dependency)) return .dist_tag;
                 return .npm;
             },
             // foo.tgz

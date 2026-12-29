@@ -930,6 +930,7 @@ fn isSharedDirectory(dir: []const u8): bool {
 
                         const ws_keys = workspace_names.keys();
                         const ws_vals = workspace_names.values();
+                        const json_dir = if (json_source.path.name.dir.len > 0) json_source.path.name.dir else bun.path.dirname(json_source.path.text, .auto);
                         let ws_i: usize = 0;
                         while (ws_i < ws_keys.len) : (ws_i += 1) {
                             const path = ws_keys[ws_i];
@@ -937,7 +938,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                             const child_path = if (std.fs.path.isAbsolute(path))
                                 child_cwd
                             else
-                                bun.path.relativeNormalized(json_source.path.name.dir, child_cwd, .auto, true);
+                                bun.path.relativeNormalized(json_dir, child_cwd, .auto, true);
 
                             const maybe_workspace_path = if (comptime Environment.isWindows) brk: {
                                 @memcpy(parent_path_buf[0..child_path.len], child_path);

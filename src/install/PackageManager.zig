@@ -1255,12 +1255,13 @@ else => null,
                         }
                         const ws_keys = workspace_names.keys();
                         const ws_vals = workspace_names.values();
+                        const json_dir = (if (((if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else if (@typeInfo(@TypeOf(json_source.path)) == .pointer and @typeInfo(@TypeOf(json_source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(json_source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(json_source.path)).pointer.child) == .@"union")) @tagName(json_source.path.*) else json_source.path.name).dir.len > 0)) (if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else if (@typeInfo(@TypeOf(json_source.path)) == .pointer and @typeInfo(@TypeOf(json_source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(json_source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(json_source.path)).pointer.child) == .@"union")) @tagName(json_source.path.*) else json_source.path.name).dir else bun.path.dirname(json_source.path.text, .auto));
                         var ws_i: usize = 0;
                         _ = &ws_i;
                         while ((ws_i < ws_keys.len)) : (ws_i = (ws_i + 1)) {
                             const path = ws_keys[@as(usize, @intCast(ws_i))];
                             const entry = ws_vals[@as(usize, @intCast(ws_i))];
-                            const child_path = (if (std.fs.path.isAbsolute(path)) child_cwd else bun.path.relativeNormalized((if (@typeInfo(@TypeOf(json_source.path)) == .@"enum" or @typeInfo(@TypeOf(json_source.path)) == .@"union") @tagName(json_source.path) else if (@typeInfo(@TypeOf(json_source.path)) == .pointer and @typeInfo(@TypeOf(json_source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(json_source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(json_source.path)).pointer.child) == .@"union")) @tagName(json_source.path.*) else json_source.path.name).dir, child_cwd, .auto, true));
+                            const child_path = (if (std.fs.path.isAbsolute(path)) child_cwd else bun.path.relativeNormalized(json_dir, child_cwd, .auto, true));
                             const maybe_workspace_path = (if (comptime Environment.isWindows) brk: {
                             _ = @memcpy(parent_path_buf[0..child_path.len], child_path);
                             _ = bun.path.dangerouslyConvertPathToPosixInPlace(u8, parent_path_buf[0..child_path.len]);

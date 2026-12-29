@@ -299,6 +299,15 @@ pub fn processPeerDependencyList(
         const dependency = manager.lockfile.buffers.dependencies.items[peer_dependency_id];
         const resolution = manager.lockfile.buffers.resolutions.items[peer_dependency_id];
 
+        if (resolution == invalid_package_id &&
+            bun.strings.eqlComptime(manager.lockfile.str(&dependency.name), "bun") &&
+            !Lockfile.isWorkspaceDependency(manager.lockfile, peer_dependency_id))
+        {
+            if (manager.lockfile.package_index.get(dependency.name_hash) == null) {
+                continue;
+            }
+        }
+
         manager.enqueueDependencyWithMain(
             peer_dependency_id,
             &dependency,

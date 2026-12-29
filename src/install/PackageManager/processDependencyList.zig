@@ -109,7 +109,7 @@ pub fn count(self: GitResolver, comptime Builder: type, builder: Builder, _: JSA
 pub fn resolve(self: GitResolver, comptime Builder: type, builder: Builder, _: JSAst.Expr) !Resolution {
             var resolution = self.resolution.*;
             _ = &resolution;
-            (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).github.resolved = builder.append(String, self.resolved);
+            resolution.value.github.resolved = builder.append(String, self.resolved);
             return resolution;
     }
 
@@ -131,10 +131,10 @@ pub fn resolve(self: TarballResolver, comptime Builder: type, builder: Builder, 
             _ = &resolution;
             switch (resolution.tag) {
 .local_tarball => {
-(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).local_tarball = builder.append(String, self.url);
+resolution.value.local_tarball = builder.append(String, self.url);
 },
 .remote_tarball => {
-(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).remote_tarball = builder.append(String, self.url);
+resolution.value.remote_tarball = builder.append(String, self.url);
 },
 else => {
 _ = unreachable;
@@ -218,7 +218,7 @@ else => unreachable,
             _ = resolver.count(*Lockfile.StringBuilder, (&builder), undefined);
             _ = bun.handleOom(builder.allocate());
             const name = builder.append(ExternalString, new_name);
-            (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name) = (if (@typeInfo(@TypeOf(name)) == .@"enum") @intFromEnum(name) else name.value);
+            pkg.name = (if (@typeInfo(@TypeOf(name)) == .@"enum") @intFromEnum(name) else name.value);
             pkg.name_hash = name.hash;
             pkg.resolution = ((resolver.resolve(*Lockfile.StringBuilder, (&builder), undefined)) catch unreachable);
         }
@@ -319,6 +319,11 @@ pub fn processPeerDependencyList(manager: *PackageManager) !void {
         while (manager.peer_dependencies.readItem()) |peer_dependency_id| {
             const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(peer_dependency_id))];
             const resolution = manager.lockfile.buffers.resolutions.items[@as(usize, @intCast(peer_dependency_id))];
+            if ((((resolution == invalid_package_id) and bun.strings.eqlComptime(manager.lockfile.str((&dependency.name)), "bun")) and (!Lockfile.isWorkspaceDependency(manager.lockfile, peer_dependency_id)))) {
+                if ((manager.lockfile.package_index.get(dependency.name_hash) == null)) {
+                    continue;
+                }
+            }
             _ = try manager.enqueueDependencyWithMain(peer_dependency_id, (&dependency), resolution, true);
         }
 }

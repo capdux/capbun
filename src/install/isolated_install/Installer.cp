@@ -1985,6 +1985,26 @@ pub struct Installer {
                 let dest_save = RestoreGuard<@TypeOf(dest_save_raw)>{ val: dest_save_raw };
 
                 dest.val.undo(1);
+                if (comptime !Environment.isWindows) {
+                    if (pkg_res.tag == .workspace) {
+                        let ws_path_abs = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+                        ws_path_abs.val.append(pkg_res.value.workspace.slice(string_buf));
+                        let ws_real_buf: bun.PathBuffer = undefined;
+                        if (ws_real := std.posix.realpath(ws_path_abs.val.slice(), &ws_real_buf) catch null) {
+                            const ws_lex = strings.withoutTrailingSlash(ws_path_abs.val.slice());
+                            if (!strings.eqlLong(ws_real, ws_lex, true)) {
+                                let real_dest_dir = DeinitGuard<AbsPathAuto>{ val: AbsPathAuto.from(ws_real) };
+                                const dest_parent = dest.val.slice();
+                                if (dest_parent.len > ws_lex.len && strings.startsWith(dest_parent, ws_lex)) {
+                                    real_dest_dir.val.append(strings.withoutLeadingSlash(dest_parent[ws_lex.len..]));
+                                } else {
+                                    real_dest_dir.val.append("node_modules");
+                                }
+                                break :target real_dest_dir.val.relative(&dep_store_path.val);
+                            }
+                        }
+                    }
+                }
                 break :target dest.val.relative(&dep_store_path.val);
             },
         };

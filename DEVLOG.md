@@ -3722,3 +3722,4 @@
 - [W612] `config-precedence.test.ts` reached 86.6% (129/20, -53 fails from 73 baseline) via skipping empty `@scope:registry=`, saving cwd across `-g` init retry, parsing `hoist`, and unifying `@@{host}__{hex}` cache folder names.
 - [W613] Applying `applyNpmrcHostCreds` to default `_.scope` when credentials are empty pushed `npmrc.test.ts` to 602/24 (96.2%).
 - [W614] `config-precedence.test.ts` hit 131/18 (87.9%, +45 assertions); all 12 `-g` tests now pass `"installed dep@"` and converge onto the single `depbin` empty `[]` root cause in `linkFreeGlobalBins`.
+- [W615] `isDigitPrefixedDistTag` 识别 `2x`/`1x`/`1beta`/`1.2x` 为 `.dist_tag`；`processPeerDependencyList` 跳过非工作区未提供 `"bun"` peer；`PackageManager.cp` 修复 `/package.json` 空 `dir`；`isolated_install/Installer.cp` 对 symlink 工作区用 `AbsPathAuto.from(ws_real)` 计算相对符号链接目标。
