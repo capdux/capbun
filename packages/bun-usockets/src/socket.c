@@ -112,6 +112,7 @@ unsigned char us_connecting_socket_kind(struct us_connecting_socket_t *c) {
 }
 
 void us_socket_timeout(struct us_socket_t *s, unsigned int seconds) {
+    s->low_prio_ticks = 0;
     if (seconds) {
         s->timeout = ((unsigned int)s->group->timestamp + ((seconds + 3) >> 2)) % 240;
     } else {
@@ -214,6 +215,9 @@ void us_connecting_socket_close(struct us_connecting_socket_t *c) {
 
         us_poll_stop((struct us_poll_t *) s, s->group->loop);
         bsd_close_socket(us_poll_fd((struct us_poll_t *) s));
+        if (s->group->loop->data.accept_retry_ns) {
+            s->group->loop->data.accept_retry_ns = 1;
+        }
 
         /* Link this socket to the close-list and let it be deleted after this iteration */
         s->next = s->group->loop->data.closed_head;
@@ -291,6 +295,7 @@ struct us_socket_t *us_internal_socket_close_raw(struct us_socket_t *s, int code
             s->next = 0;
             s->flags.low_prio_state = 0;
             s->group->low_prio_count--;
+            us_internal_disable_sweep_timer(loop);
             /* Mirror the else branch: if this was the last thing keeping the
              * group linked, drop it from the loop now rather than waiting for
              * the next link/unlink to notice. */
@@ -330,6 +335,9 @@ struct us_socket_t *us_internal_socket_close_raw(struct us_socket_t *s, int code
 #endif
 
         bsd_close_socket(us_poll_fd((struct us_poll_t *) s));
+        if (loop->data.accept_retry_ns) {
+            loop->data.accept_retry_ns = 1;
+        }
 
         /* Mark the socket as closed */
         s->flags.is_closed = 1;
@@ -408,6 +416,7 @@ struct us_socket_t *us_socket_detach(struct us_socket_t *s) {
             s->next = 0;
             s->flags.low_prio_state = 0;
             s->group->low_prio_count--;
+            us_internal_disable_sweep_timer(loop);
             /* Mirror the else branch: if this was the last thing keeping the
              * group linked, drop it from the loop now rather than waiting for
              * the next link/unlink to notice. */
@@ -475,6 +484,7 @@ struct us_socket_t *us_socket_from_fd(struct us_socket_group_t *group, unsigned 
     s->ssl = NULL;
     s->timeout = 255;
     s->long_timeout = 255;
+    s->low_prio_ticks = 0;
     s->flags.low_prio_state = 0;
     s->flags.allow_half_open = 0;
     s->flags.is_paused = 0;

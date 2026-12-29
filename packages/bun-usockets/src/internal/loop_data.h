@@ -90,6 +90,7 @@ struct us_internal_loop_data_t {
     /* No later than the earliest staggered connect attempt on this loop, monotonic ns, or -1.
      * POSIX folds it into the poll timeout; libuv arms connect_timer. */
     long long connect_next_tick_ns;
+    long long accept_retry_ns;
     struct us_timer_t *connect_timer;
 };
 

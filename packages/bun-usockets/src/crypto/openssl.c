@@ -2632,12 +2632,17 @@ void us_internal_listen_socket_ssl_free(struct us_listen_socket_t *ls) {
      * exactly the population that will run sni_cb on the next tick. Miss them
      * here and sni_cb dereferences `ls` after it's freed. Same group-filter as
      * close_all's drain. */
-    for (struct us_socket_t *s = ls->accept_group->loop->data.low_prio_head; s; s = s->next) {
+    struct us_loop_t *lp_loop = ls->accept_group->loop;
+    struct us_socket_t *saved_iter = lp_loop->data.low_prio_iterator;
+    for (lp_loop->data.low_prio_iterator = lp_loop->data.low_prio_head; lp_loop->data.low_prio_iterator; ) {
+      struct us_socket_t *s = lp_loop->data.low_prio_iterator;
+      lp_loop->data.low_prio_iterator = s->next;
       if (s->group == ls->accept_group && s->ssl &&
           SSL_get_ex_data((SSL *)s->ssl, us_ssl_listener_ex_idx) == ls) {
         SSL_set_ex_data((SSL *)s->ssl, us_ssl_listener_ex_idx, NULL);
       }
     }
+    lp_loop->data.low_prio_iterator = saved_iter;
   }
   if (ls->ssl_ctx) {
     us_internal_ssl_ctx_unref(ls->ssl_ctx);

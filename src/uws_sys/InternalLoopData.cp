@@ -49,6 +49,7 @@ export @extern class InternalLoopData {
     jsc_vm: *bun.jsc.VM? = null,
     tick_depth: i32 = 0,
     connect_next_tick_ns: i64 = -1,
+    accept_retry_ns: i64 = 0,
     connect_timer: (*Timer)? = null,
 
     pub fn recvSlice(*_): u8[] {

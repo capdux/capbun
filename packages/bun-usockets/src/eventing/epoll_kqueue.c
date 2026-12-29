@@ -393,9 +393,24 @@ static void us_internal_drain_ready_polls(struct us_loop_t *loop) {
     }
 }
 
-/* Bound `timeout` by the staggered-connect deadline (NULL == forever). */
+/* Bound `timeout` by the staggered-connect / accept-retry / low-prio deadline (NULL == forever). */
 static const struct timespec *us_internal_clamp_to_connect(struct us_loop_t *loop, const struct timespec *timeout, struct timespec *storage) {
+    if (loop->data.low_prio_head != NULL) {
+        storage->tv_sec = 0;
+        storage->tv_nsec = 0;
+        return storage;
+    }
     long long ns = us_internal_connect_timeout_ns(loop);
+    if (loop->data.accept_retry_ns != 0) {
+        long long now_ns = 0;
+        struct timespec ts_now;
+        clock_gettime(CLOCK_MONOTONIC, &ts_now);
+        now_ns = (long long) ts_now.tv_sec * 1000000000LL + (long long) ts_now.tv_nsec;
+        long long retry_rem = loop->data.accept_retry_ns > now_ns ? (loop->data.accept_retry_ns - now_ns) : 0;
+        if (ns < 0 || retry_rem < ns) {
+            ns = retry_rem;
+        }
+    }
     if (ns < 0) {
         return timeout;
     }
@@ -409,6 +424,16 @@ static const struct timespec *us_internal_clamp_to_connect(struct us_loop_t *loo
     storage->tv_nsec = (long) nsec;
     return storage;
 }
+
+#ifdef LIBUS_USE_EPOLL
+void us_internal_poll_mute(struct us_poll_t *p, struct us_loop_t *loop) {
+    p->state.poll_type = us_internal_poll_type(p);
+    struct epoll_event event;
+    event.events = EPOLLONESHOT;
+    event.data.ptr = p;
+    epoll_ctl(loop->fd, EPOLL_CTL_MOD, p->state.fd, &event);
+}
+#endif
 
 void us_loop_run(struct us_loop_t *loop) {
     us_loop_integrate(loop);
@@ -431,6 +456,7 @@ void us_loop_run(struct us_loop_t *loop) {
         us_internal_dispatch_ready_polls(loop);
         us_internal_drain_ready_polls(loop);
         us_internal_connect_sweep_if_due(loop);
+    us_internal_accept_retry_if_due(loop);
 
         /* Emit post callback */
         us_internal_loop_post(loop);
@@ -501,6 +527,7 @@ void us_loop_run_bun_tick(struct us_loop_t *loop, const struct timespec* timeout
     us_internal_dispatch_ready_polls(loop);
     us_internal_drain_ready_polls(loop);
     us_internal_connect_sweep_if_due(loop);
+    us_internal_accept_retry_if_due(loop);
 
     /* Emit post callback */
     us_internal_loop_post(loop);

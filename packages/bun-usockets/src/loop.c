@@ -310,14 +310,20 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
 
     /* Low-priority sockets are parked on loop_data->low_prio_head instead of
      * group->head_sockets, so sweep them here using low_prio_iterator. */
+    static const unsigned char MAX_LOW_PRIO_TICKS = 15;
     for (loop_data->low_prio_iterator = loop_data->low_prio_head; loop_data->low_prio_iterator; ) {
         struct us_socket_t *s = loop_data->low_prio_iterator;
         unsigned char stamp = s->group->timestamp;
         unsigned char long_stamp = s->group->long_timestamp;
         if (stamp == s->timeout) {
-            s->timeout = 255;
-            s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
-            if (loop_data->low_prio_iterator != s) continue;
+            if (s->low_prio_ticks < MAX_LOW_PRIO_TICKS && !bsd_peer_ended(us_poll_fd(&s->p))) {
+                s->low_prio_ticks++;
+                s->timeout = (unsigned char)(((unsigned int)s->timeout + 1) % 240);
+            } else {
+                s->timeout = 255;
+                s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
+                if (loop_data->low_prio_iterator != s) continue;
+            }
         }
         if (long_stamp == s->long_timeout) {
             s->long_timeout = 255;
@@ -327,6 +333,51 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
         loop_data->low_prio_iterator = s->next;
     }
 }
+
+#ifndef LIBUS_USE_LIBUV
+#define LIBUS_ACCEPT_RETRY_NS (10LL * 1000000LL)
+
+static long long us_internal_accept_now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long) ts.tv_sec * 1000000000LL + (long long) ts.tv_nsec;
+}
+
+static void us_internal_accept_failed(struct us_listen_socket_t *ls, struct us_loop_t *loop, int hung_up) {
+#ifdef LIBUS_USE_EPOLL
+    int err = errno;
+    if (!hung_up && (err == EAGAIN || err == EWOULDBLOCK || err == ECONNABORTED || err == EPROTO
+        || err == ENETDOWN || err == ENOPROTOOPT || err == EHOSTDOWN || err == ENONET
+        || err == EHOSTUNREACH || err == EOPNOTSUPP || err == ENETUNREACH)) {
+        return;
+    }
+    us_internal_poll_mute(&ls->s.p, loop);
+    long long target = us_internal_accept_now_ns() + LIBUS_ACCEPT_RETRY_NS;
+    if (loop->data.accept_retry_ns == 0 || target < loop->data.accept_retry_ns) {
+        loop->data.accept_retry_ns = target;
+    }
+#else
+    (void)ls; (void)loop; (void)hung_up;
+#endif
+}
+
+void us_internal_accept_retry_if_due(struct us_loop_t *loop) {
+#ifdef LIBUS_USE_EPOLL
+    if (loop->data.accept_retry_ns == 0) return;
+    if (loop->data.accept_retry_ns > 1 && us_internal_accept_now_ns() < loop->data.accept_retry_ns) return;
+    loop->data.accept_retry_ns = 0;
+    for (struct us_socket_group_t *g = loop->data.head; g; g = g->next) {
+        for (struct us_listen_socket_t *ls = g->head_listen_sockets; ls; ls = (struct us_listen_socket_t *) ls->s.next) {
+            if (!us_socket_is_closed(&ls->s) && !us_poll_events(&ls->s.p)) {
+                us_poll_change(&ls->s.p, loop, LIBUS_SOCKET_READABLE);
+            }
+        }
+    }
+#else
+    (void)loop;
+#endif
+}
+#endif
 
 /* We do not want to block the loop with tons and tons of CPU-intensive work for SSL handshakes.
  * Spread it out during many loop iterations, prioritizing already open connections, they are far
@@ -346,6 +397,7 @@ void us_internal_handle_low_priority_sockets(struct us_loop_t *loop) {
         if (s->next) s->next->prev = 0;
         s->next = 0;
         s->group->low_prio_count--;
+        us_internal_disable_sweep_timer(loop);
 
         if(us_socket_is_closed(s)) {
             s->flags.low_prio_state = 2;
@@ -353,10 +405,11 @@ void us_internal_handle_low_priority_sockets(struct us_loop_t *loop) {
         }
 
         us_internal_socket_group_link_socket(s->group, s);
-        if (!s->flags.is_paused) {
-            us_poll_change(&s->p, s->group->loop, us_poll_events(&s->p) | LIBUS_SOCKET_READABLE);
+        if (s->flags.is_paused) {
+            s->flags.low_prio_state = 0;
+            continue;
         }
-
+        us_poll_change(&s->p, s->group->loop, us_poll_events(&s->p) | LIBUS_SOCKET_READABLE);
         s->flags.low_prio_state = 2;
     }
 }
@@ -498,6 +551,11 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                 }
                 us_internal_socket_after_open((struct us_socket_t *) p, connect_error);
             } else {
+#ifdef LIBUS_USE_EPOLL
+                if (!us_poll_events(p)) {
+                    break;
+                }
+#endif
                 struct us_listen_socket_t *listen_socket = (struct us_listen_socket_t *) p;
                 struct us_socket_group_t *accept_group = listen_socket->accept_group;
                 struct us_loop_t *loop = accept_group->loop;
@@ -505,8 +563,9 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
 
                 LIBUS_SOCKET_DESCRIPTOR client_fd = bsd_accept_socket(us_poll_fd(p), &addr);
                 if (client_fd == LIBUS_SOCKET_ERROR) {
-                    /* Todo: start timer here */
-
+#ifndef LIBUS_USE_LIBUV
+                    us_internal_accept_failed(listen_socket, loop, error || eof);
+#endif
                 } else {
 
                     /* Todo: stop timer if any */
@@ -528,6 +587,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                         s->connect_state = NULL;
                         s->timeout = 255;
                         s->long_timeout = 255;
+                        s->low_prio_ticks = 0;
                         s->flags.low_prio_state = 0;
                         s->flags.allow_half_open = listen_socket->s.flags.allow_half_open;
                         s->flags.is_paused = 0;
@@ -664,6 +724,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                          * non-empty. */
                         g->low_prio_count++;
                         us_internal_socket_group_unlink_socket(g, s);
+                        us_internal_enable_sweep_timer(loop);
 
                         /* Link this socket to the low-priority queue - we use a LIFO queue, to prioritize newer clients that are
                          * maybe not already timeouted - sounds unfair, but works better in real-life with smaller client-timeouts

@@ -158,6 +158,10 @@ void us_internal_disable_sweep_timer(struct us_loop_t *loop);
 #ifndef LIBUS_USE_LIBUV
 long long us_internal_connect_timeout_ns(struct us_loop_t *loop);
 void us_internal_connect_sweep_if_due(struct us_loop_t *loop);
+void us_internal_accept_retry_if_due(struct us_loop_t *loop);
+#endif
+#ifdef LIBUS_USE_EPOLL
+void us_internal_poll_mute(struct us_poll_t *p, struct us_loop_t *loop);
 #endif
 /* Wake the loop no later than `ns` to start a staggered connect attempt. */
 void us_internal_loop_arm_connect_deadline(struct us_loop_t *loop, long long ns);
@@ -277,6 +281,7 @@ struct us_socket_t {
   alignas(LIBUS_EXT_ALIGNMENT) struct us_poll_t p;
   unsigned char timeout;
   unsigned char long_timeout;
+  unsigned char low_prio_ticks;
   struct us_socket_flags flags;
   /* enum SocketKind. Selects the static dispatch arm in us_dispatch_*. */
   unsigned char kind;

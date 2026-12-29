@@ -925,6 +925,22 @@ ssize_t bsd_sendmsg(LIBUS_SOCKET_DESCRIPTOR fd, const struct msghdr *msg, int fl
 }
 #endif
 
+#if !defined(_WIN32)
+#include <poll.h>
+#endif
+
+int bsd_peer_ended(LIBUS_SOCKET_DESCRIPTOR fd) {
+#if defined(__linux__) && defined(POLLRDHUP)
+    struct pollfd p = { .fd = fd, .events = POLLRDHUP, .revents = 0 };
+    if (poll(&p, 1, 0) > 0 && (p.revents & (POLLRDHUP | POLLHUP | POLLERR))) {
+        return 1;
+    }
+#else
+    (void)fd;
+#endif
+    return 0;
+}
+
 int bsd_would_block() {
 #ifdef _WIN32
     return WSAGetLastError() == WSAEWOULDBLOCK;
