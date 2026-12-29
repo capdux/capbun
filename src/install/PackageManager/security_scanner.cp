@@ -917,7 +917,7 @@ pub struct SecurityScanSubprocess {
 
         const arg0 = unsafe { _.manager.allocator.dupeZ(u8, exec_path) }?;
         const arg_code = unsafe { _.manager.allocator.dupeZ(u8, _.code) }?;
-        let argv: [6]([*:0]const u8)? = [null, null, null, null, null, null];
+        let argv: [7]([*:0]const u8)? = [null, null, null, null, null, null, null];
         let argc: usize = 0;
         argv[argc] = arg0;
         argc += 1;
@@ -925,6 +925,8 @@ pub struct SecurityScanSubprocess {
             argv[argc] = ca_flag.ptr;
             argc += 1;
         }
+        argv[argc] = "--no-env-file".ptr;
+        argc += 1;
         argv[argc] = "--no-install".ptr;
         argc += 1;
         argv[argc] = "-e".ptr;
@@ -945,7 +947,7 @@ pub struct SecurityScanSubprocess {
     /// spawn machinery. The child's end is dup'd to fd 4 and closed in the
     /// parent by spawn's to_close_at_end list (process.zig:1460). The parent's
     /// end comes back via spawned.extra_pipes.
-    fn spawnPosix(*_, argv: *[6][*:0]const u8?, ipc_output_fds: [2]bun.FD)! {
+    fn spawnPosix(*_, argv: *[7][*:0]const u8?, ipc_output_fds: [2]bun.FD)! {
         const extra_fds: [2]bun.spawn.SpawnOptions.Stdio = [
             bun.spawn.SpawnOptions.Stdio{ pipe: ipc_output_fds[1] },
             bun.spawn.SpawnOptions.Stdio.buffer,
@@ -959,7 +961,8 @@ pub struct SecurityScanSubprocess {
             extra_fds: &extra_fds,
         };
 
-        const spawn_res = unsafe { bun.spawn.spawnProcess(&spawn_options, @ptrCast(argv), @ptrCast(std.os.environ.ptr)) }?;
+        const envp = _.manager.env.map.createNullDelimitedEnvMap(_.manager.allocator)?;
+        const spawn_res = unsafe { bun.spawn.spawnProcess(&spawn_options, @ptrCast(argv), @ptrCast(envp.ptr)) }?;
         let spawned = spawn_res.unwrap()?;
         const _guard_extra_pipes = DeinitGuard<@TypeOf(spawned.extra_pipes)>{ ptr: &spawned.extra_pipes };
 
@@ -978,7 +981,7 @@ pub struct SecurityScanSubprocess {
     /// parent's write end is overlapped. Child inherits the non-overlapped read
     /// end via .pipe (inherit_fd); parent wraps the overlapped write end in a
     /// uv.Pipe for IOCP-based async writes.
-    fn spawnWindows(*_, argv: *[6][*:0]const u8?, ipc_output_fds: [2]bun.FD)! {
+    fn spawnWindows(*_, argv: *[7][*:0]const u8?, ipc_output_fds: [2]bun.FD)! {
         const uv = bun.windows.libuv;
 
         let json_fds: [2]uv.uv_file = undefined;
@@ -1016,7 +1019,8 @@ pub struct SecurityScanSubprocess {
             },
         };
 
-        const spawn_res = unsafe { bun.spawn.spawnProcess(&spawn_options, @ptrCast(argv), @ptrCast(std.os.environ.ptr)) }?;
+        const envp = _.manager.env.map.createNullDelimitedEnvMap(_.manager.allocator)?;
+        const spawn_res = unsafe { bun.spawn.spawnProcess(&spawn_options, @ptrCast(argv), @ptrCast(envp.ptr)) }?;
         let spawned = spawn_res.unwrap()?;
         const _guard_extra_pipes = DeinitGuard<@TypeOf(spawned.extra_pipes)>{ ptr: &spawned.extra_pipes };
 

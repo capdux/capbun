@@ -817,7 +817,7 @@ return error.IPCPipeFailed;
             break :blk_u_9 self.manager.allocator.dupeZ(u8, self.code);
 
 });
-            var argv: [6]?[*:0]const u8 = [6]?[*:0]const u8{ null, null, null, null, null, null };
+            var argv: [7]?[*:0]const u8 = [7]?[*:0]const u8{ null, null, null, null, null, null, null };
             _ = &argv;
             var argc: usize = 0;
             _ = &argc;
@@ -828,6 +828,8 @@ return error.IPCPipeFailed;
                 argv[cp_cast_int(usize, argc)] = ca_flag.ptr;
                 argc = (argc + 1);
             }
+            argv[cp_cast_int(usize, argc)] = "--no-env-file".ptr;
+            argc = (argc + 1);
             argv[cp_cast_int(usize, argc)] = "--no-install".ptr;
             argc = (argc + 1);
             argv[cp_cast_int(usize, argc)] = "-e".ptr;
@@ -846,11 +848,12 @@ return error.IPCPipeFailed;
             }
     }
 
-pub fn spawnPosix(self: *SecurityScanSubprocess, argv: *[6]?[*:0]const u8, ipc_output_fds: [2]bun.FD) !void {
+pub fn spawnPosix(self: *SecurityScanSubprocess, argv: *[7]?[*:0]const u8, ipc_output_fds: [2]bun.FD) !void {
             const extra_fds: [2]bun.spawn.SpawnOptions.Stdio = [2]bun.spawn.SpawnOptions.Stdio{ bun.spawn.SpawnOptions.Stdio{ .pipe = ipc_output_fds[1] }, bun.spawn.SpawnOptions.Stdio.buffer };
             const spawn_options = bun.spawn.SpawnOptions{ .stdout = .inherit, .stderr = .inherit, .stdin = .inherit, .cwd = FileSystem.instance.top_level_dir, .extra_fds = (&extra_fds) };
+            const envp = try self.manager.env.map.createNullDelimitedEnvMap(self.manager.allocator);
             const spawn_res = try (blk_u_10: {
-            break :blk_u_10 bun.spawn.spawnProcess((&spawn_options), @ptrCast(argv), @ptrCast(std.os.environ.ptr));
+            break :blk_u_10 bun.spawn.spawnProcess((&spawn_options), @ptrCast(argv), @ptrCast(envp.ptr));
 
 });
             var spawned = try spawn_res.unwrap();
@@ -866,7 +869,7 @@ pub fn spawnPosix(self: *SecurityScanSubprocess, argv: *[6]?[*:0]const u8, ipc_o
             _ = try self.finishSpawn((&spawned), ipc_output_fds[0], spawned.extra_pipes.items[1].fd());
     }
 
-pub fn spawnWindows(self: *SecurityScanSubprocess, argv: *[6]?[*:0]const u8, ipc_output_fds: [2]bun.FD) !void {
+pub fn spawnWindows(self: *SecurityScanSubprocess, argv: *[7]?[*:0]const u8, ipc_output_fds: [2]bun.FD) !void {
             const uv = bun.windows.libuv;
             var json_fds: [2]uv.uv_file = undefined;
             _ = &json_fds;
@@ -894,8 +897,9 @@ pub fn spawnWindows(self: *SecurityScanSubprocess, argv: *[6]?[*:0]const u8, ipc
             parent_write_fd = null;
             const extra_fds: [2]bun.spawn.SpawnOptions.Stdio = [2]bun.spawn.SpawnOptions.Stdio{ bun.spawn.SpawnOptions.Stdio{ .pipe = ipc_output_fds[1] }, bun.spawn.SpawnOptions.Stdio{ .pipe = child_read_fd.? } };
             const spawn_options = bun.spawn.SpawnOptions{ .stdout = .inherit, .stderr = .inherit, .stdin = .inherit, .cwd = FileSystem.instance.top_level_dir, .extra_fds = (&extra_fds), .windows = .{ .loop = jsc.EventLoopHandle.init((&self.manager.event_loop)) } };
+            const envp = try self.manager.env.map.createNullDelimitedEnvMap(self.manager.allocator);
             const spawn_res = try (blk_u_11: {
-            break :blk_u_11 bun.spawn.spawnProcess((&spawn_options), @ptrCast(argv), @ptrCast(std.os.environ.ptr));
+            break :blk_u_11 bun.spawn.spawnProcess((&spawn_options), @ptrCast(argv), @ptrCast(envp.ptr));
 
 });
             var spawned = try spawn_res.unwrap();

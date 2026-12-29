@@ -72,6 +72,8 @@ const shared_params_no_prod = [
     clap.parseParam("--minimum-release-age <NUM>           Only install packages published at least N seconds ago (security feature)") catch unreachable,
     clap.parseParam("--cpu <STR>...                        Override CPU architecture for optional dependencies (e.g., x64, arm64, * for all)") catch unreachable,
     clap.parseParam("--os <STR>...                         Override operating system for optional dependencies (e.g., linux, darwin, * for all)") catch unreachable,
+    clap.parseParam("--env-file <STR>...                   Load environment variables from the specified file(s)") catch unreachable,
+    clap.parseParam("--no-env-file                         Disable automatic loading of .env files") catch unreachable,
     clap.parseParam("-h, --help                            Print this help menu") catch unreachable,
 ];
 
@@ -303,6 +305,8 @@ json_output: bool = false,
 recursive: bool = false,
 filters: []const string = [],
 add_catalog: string? = null,
+env_files: []const string = [],
+no_env_file: bool = false,
 
 pack_destination: string = "",
 pack_filename: string = "",
@@ -920,6 +924,8 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
     cli.offline = args.flag("--offline");
     cli.silent = args.flag("--silent");
     cli.quiet = args.flag("--quiet");
+    cli.env_files = args.options("--env-file");
+    cli.no_env_file = args.flag("--no-env-file");
     cli.verbose = args.flag("--verbose") || Output.is_verbose;
     cli.ignore_scripts = args.flag("--ignore-scripts");
     cli.trusted = args.flag("--trust");

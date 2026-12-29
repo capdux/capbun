@@ -654,13 +654,13 @@ pub fn init(
         invocation_cwd_z = invocation_cwd_buf[0..invocation_cwd.len :0];
     }
     if (cli.global) {
+        if (ctx.args.absolute_working_dir == null) {
+            if (cz := invocation_cwd_z) {
+                ctx.args.absolute_working_dir = cz;
+            }
+        }
         if (cfg := cli.config) {
             * = cfg;
-            if (ctx.args.absolute_working_dir == null) {
-                if (cz := invocation_cwd_z) {
-                    ctx.args.absolute_working_dir = cz;
-                }
-            }
             BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand)?;
         } else {
             let home_cfg_buf: bun.PathBuffer = undefined;
@@ -1030,12 +1030,47 @@ fn isSharedDirectory(dir: []const u8): bool {
 
         const loader = unsafe { ctx.allocator.create(DotEnv.Loader) }?;
         loader.* = DotEnv.Loader.init(map, ctx.allocator);
+        loader.quiet = cli.silent;
+        loader.quiet_loaded_files = !cli.verbose;
         break :brk loader;
     };
 
     env.loadProcess()?;
-    let empty_env_paths: [0][]u8 = undefined;
-    env.load(bun.DotEnv.DirEntryKeys.fromDirEntry(entries_option.entries), &empty_env_paths, .production, false)?;
+
+    // Precedence: subcommand cli.env_files > top-level ctx.args.env_files
+    const raw_env_files: []const string = if (cli.env_files.len > 0) cli.env_files else ctx.args.env_files;
+    const skip_default_env = cli.no_env_file || ctx.args.disable_default_env_files;
+
+    let resolved_env_files_list = std.array_list.Managed([]const u8).init(ctx.allocator);
+    defer resolved_env_files_list.deinit();
+    const env_file_base_dir: string = ctx.args.absolute_working_dir ?? invocation_cwd;
+    if (raw_env_files.len > 0) {
+        for (raw_arg of raw_env_files) {
+            let iter = std.mem.splitScalar(u8, std.mem.trim(u8, raw_arg, " "), ',');
+            while (part := iter.next()) {
+                const trimmed = std.mem.trim(u8, part, " ");
+                if (trimmed.len == 0) continue;
+                if (std.fs.path.isAbsolute(trimmed) || env_file_base_dir.len == 0) {
+                    bun.handleOom(resolved_env_files_list.append(trimmed));
+                } else {
+                    let env_join_buf: bun.PathBuffer = undefined;
+                    const env_parts: [1]string = [trimmed];
+                    const joined = bun.path.joinAbsStringBuf(env_file_base_dir, &env_join_buf, &env_parts, .auto);
+                    bun.handleOom(resolved_env_files_list.append(bun.handleOom(unsafe { ctx.allocator.dupe(u8, joined) })));
+                }
+            }
+        }
+    }
+
+    const dir_keys = bun.DotEnv.DirEntryKeys.fromDirEntry(entries_option.entries);
+    const env_mode = env.get("BUN_ENV") ?? env.get("NODE_ENV");
+    if (env_mode != null && strings.eqlComptime(env_mode.?, "test")) {
+        env.load(dir_keys, resolved_env_files_list.items, .@"test", skip_default_env)?;
+    } else if (env_mode != null && strings.eqlComptime(env_mode.?, "development")) {
+        env.load(dir_keys, resolved_env_files_list.items, .development, skip_default_env)?;
+    } else {
+        env.load(dir_keys, resolved_env_files_list.items, .production, skip_default_env)?;
+    }
 
     initializeStore();
 

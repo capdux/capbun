@@ -5016,3 +5016,4 @@
 - [W639] `src/install/bin.cp` (`.zig`), `test/stats.db`.
 - [W640] `src/install/lockfile/OverrideMap.cp` (`.zig`), `test/stats.db`.
 - [W641] `src/install/dependency.cp` (`.zig`), `src/install/PackageManager/PackageManagerEnqueue.cp` (`.zig`), `src/glob/glob.cp` (`.zig`), `src/install/lockfile/Package.cp` (`.zig`), `test/stats.db`.
+- W642: `install_with_manager.cp` (`getWorkspaceFilters` → `workspace_selection.selectLockfileWorkspaces(..., .implicit)`), `CommandLineArguments.cp` (`--env-file`/`--no-env-file`), `PackageManager.cp` (`invocation_cwd_z`, `loader.quiet`/`quiet_loaded_files`, relative `--env-file` resolution, `BUN_ENV`/`NODE_ENV` mode), `security_scanner.cp` (`--no-env-file` + `createNullDelimitedEnvMap`).

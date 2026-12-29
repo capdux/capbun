@@ -92,6 +92,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const package_json_write_back = @import("./package_json_write_back.zig");
+pub const workspace_selection = @import("./workspace_selection.zig");
 pub const security_scanner = @import("./security_scanner.zig");
 pub const hoisted_install = @import("../hoisted_install.zig");
 pub const isolated_install = @import("../isolated_install.zig");
@@ -196,57 +197,49 @@ const Options = PackageManager.Options;
 const WorkspaceFilter = PackageManager.WorkspaceFilter;
 
 pub fn getWorkspaceFilters(manager: *PackageManager, original_cwd: []const u8) !WorkspaceFilterResult {
+        var workspace_filters: WorkspaceFilterList = .{};
+        _ = &workspace_filters;
+        if (((manager.subcommand != .install) or (manager.options.filter_patterns.len == 0))) {
+            return .{ workspace_filters.items, true };
+        }
+        var selection = try workspace_selection.selectLockfileWorkspaces(manager.allocator, manager.lockfile, manager.options.filter_patterns, original_cwd, .implicit);
+        _ = &selection;
+        var _selection_guard = DeinitGuard(@TypeOf(selection)){ .ptr = (&selection) };
+        _ = &_selection_guard;
+        var ___selection_guard_moved = false; _ = &___selection_guard_moved;
+        defer if (!___selection_guard_moved) { ___selection_guard_moved = true; const __T = @TypeOf(_selection_guard); if (@typeInfo(__T) == .optional) { if (_selection_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _selection_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _selection_guard; _drop_val.__cp_deinit(); } };
+        _ = workspace_selection.warnUnmatched(manager.allocator, manager.options.filter_patterns, selection.unmatched_patterns.items);
         const path_buf = bun.path_buffer_pool.get();
         var _path_buf_guard = PoolPutGuard(@TypeOf(path_buf)){ .buf = path_buf };
         _ = &_path_buf_guard;
         var ___path_buf_guard_moved = false; _ = &___path_buf_guard_moved;
         defer if (!___path_buf_guard_moved) { ___path_buf_guard_moved = true; const __T = @TypeOf(_path_buf_guard); if (@typeInfo(__T) == .optional) { if (_path_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _path_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _path_buf_guard; _drop_val.__cp_deinit(); } };
-        var workspace_filters: WorkspaceFilterList = .{};
-        _ = &workspace_filters;
-        if (((manager.subcommand == .install) and (manager.options.filter_patterns.len > 0))) {
-            _ = try workspace_filters.ensureUnusedCapacity(manager.allocator, manager.options.filter_patterns.len);
-            for (cp_iter_slice(manager.options.filter_patterns)) |pattern| {
-                _ = &pattern;
-                _ = try workspace_filters.append(manager.allocator, try WorkspaceFilter.init(manager.allocator, pattern, original_cwd, path_buf[0..]));
-            }
-        }
-        var install_root_dependencies = (workspace_filters.items.len == 0);
+        const pkg_resolutions = manager.lockfile.packages.items(.resolution);
+        const string_buf = manager.lockfile.buffers.string_bytes.items;
+        const top_level_dir = FileSystem.instance.top_level_dir;
+        var install_root_dependencies = false;
         _ = &install_root_dependencies;
-        if ((!install_root_dependencies)) {
-            const pkg_names = manager.lockfile.packages.items(.name);
-            const abs_root_path = abs_root_path: {
-            if (comptime (!Environment.isWindows)) {
-                break :abs_root_path strings.withoutTrailingSlash(FileSystem.instance.top_level_dir);
-            }
-            var abs_path = Path.pathToPosixBuf(u8, FileSystem.instance.top_level_dir, path_buf);
-            _ = &abs_path;
-            break :abs_root_path strings.withoutTrailingSlash(abs_path[Path.windowsVolumeNameLen(abs_path)[0]..]);
-};
-            for (workspace_filters.items) |filter| {
-                _ = &filter;
-                const filter_pair = (switch (filter) {
-.name => |pattern| .{ pattern, pkg_names[0].slice(manager.lockfile.buffers.string_bytes.items) },
-.path => |pattern| .{ pattern, abs_root_path },
-.all => {
-install_root_dependencies = true;
+        _ = try workspace_filters.ensureUnusedCapacity(manager.allocator, selection.ids.items.len);
+        for (selection.ids.items) |pkg_id| {
+            _ = &pkg_id;
+            const res = pkg_resolutions[@as(usize, @intCast(pkg_id))];
+            if ((res.tag == .root)) {
+                install_root_dependencies = true;
                 continue;
-},
-});
-                const pattern = filter_pair[0];
-                const path_or_name = filter_pair[1];
-                switch (bun.glob.match(pattern, path_or_name)) {
-.match, .negate_match => {
-install_root_dependencies = true;
-},
-.negate_no_match => {
-install_root_dependencies = false;
-                break;
-},
-.no_match => {
-
-},
-}
             }
+            if ((res.tag != .workspace)) {
+                continue;
+            }
+            const parts: [1][]const u8 = [1][]const u8{ (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace.slice(string_buf) };
+            const abs_ws_path = strings.withoutTrailingSlash(Path.joinAbsStringBuf(top_level_dir, path_buf[0..], (&parts), .posix));
+            const duped = try (blk_u_1: {
+            break :blk_u_1 manager.allocator.dupe(u8, abs_ws_path);
+
+});
+            _ = try workspace_filters.append(manager.allocator, WorkspaceFilter{ .path = duped });
+        }
+        if ((workspace_filters.items.len == 0)) {
+            _ = try workspace_filters.append(manager.allocator, WorkspaceFilter{ .path = "" });
         }
         return .{ workspace_filters.items, install_root_dependencies };
 }

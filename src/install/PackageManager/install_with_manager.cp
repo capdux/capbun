@@ -32,55 +32,54 @@ pub struct RootScriptsNameGuard {
 }
 
 pub fn getWorkspaceFilters(manager: *PackageManager, original_cwd: []const u8): !WorkspaceFilterResult {
+    let workspace_filters: WorkspaceFilterList = {};
+    // only populated when subcommand is `.install`
+    if (manager.subcommand != .install || manager.options.filter_patterns.len == 0) {
+        return .{ workspace_filters.items, true };
+    }
+
+    let selection = workspace_selection.selectLockfileWorkspaces(
+        manager.allocator,
+        manager.lockfile,
+        manager.options.filter_patterns,
+        original_cwd,
+        .implicit,
+    )?;
+    const _selection_guard = DeinitGuard<@TypeOf(selection)>{ ptr: &selection };
+
+    workspace_selection.warnUnmatched(
+        manager.allocator,
+        manager.options.filter_patterns,
+        selection.unmatched_patterns.items,
+    );
+
     const path_buf = bun.path_buffer_pool.get();
     const _path_buf_guard = PoolPutGuard<@TypeOf(path_buf)>{ buf: path_buf };
 
-    let workspace_filters: WorkspaceFilterList = {};
-    // only populated when subcommand is `.install`
-    if (manager.subcommand == .install && manager.options.filter_patterns.len > 0) {
-        workspace_filters.ensureUnusedCapacity(manager.allocator, manager.options.filter_patterns.len)?;
-        for (pattern of manager.options.filter_patterns) {
-            workspace_filters.append(manager.allocator, WorkspaceFilter.init(manager.allocator, pattern, original_cwd, path_buf[0..])?)?;
+    const pkg_resolutions = manager.lockfile.packages.items(.resolution);
+    const string_buf = manager.lockfile.buffers.string_bytes.items;
+    const top_level_dir = FileSystem.instance.top_level_dir;
+
+    let install_root_dependencies = false;
+    workspace_filters.ensureUnusedCapacity(manager.allocator, selection.ids.items.len)?;
+    for (pkg_id of selection.ids.items) {
+        const res = pkg_resolutions[pkg_id];
+        if (res.tag == .root) {
+            install_root_dependencies = true;
+            continue;
         }
+        if (res.tag != .workspace) continue;
+
+        const parts: [1][]const u8 = [res.value.workspace.slice(string_buf)];
+        const abs_ws_path = strings.withoutTrailingSlash(
+            Path.joinAbsStringBuf(top_level_dir, path_buf[0..], &parts, .posix),
+        );
+        const duped = unsafe { manager.allocator.dupe(u8, abs_ws_path) }?;
+        workspace_filters.append(manager.allocator, WorkspaceFilter{ path: duped })?;
     }
 
-    let install_root_dependencies = workspace_filters.items.len == 0;
-    if (!install_root_dependencies) {
-        const pkg_names = manager.lockfile.packages.items(.name);
-
-        const abs_root_path = abs_root_path: {
-            if (comptime !Environment.isWindows) {
-                break :abs_root_path strings.withoutTrailingSlash(FileSystem.instance.top_level_dir);
-            }
-
-            let abs_path = Path.pathToPosixBuf(u8, FileSystem.instance.top_level_dir, path_buf);
-            break :abs_root_path strings.withoutTrailingSlash(abs_path[Path.windowsVolumeNameLen(abs_path)[0]..]);
-        };
-
-        for (filter of workspace_filters.items) {
-            const filter_pair = switch (filter) {
-                .name pattern => .{ pattern, pkg_names[0].slice(manager.lockfile.buffers.string_bytes.items) },
-                .path pattern => .{ pattern, abs_root_path },
-                .all => {
-                    install_root_dependencies = true;
-                    continue;
-                },
-            };
-            const pattern = filter_pair[0];
-            const path_or_name = filter_pair[1];
-
-            switch (bun.glob.match(pattern, path_or_name)) {
-                .match, .negate_match => install_root_dependencies = true,
-
-                .negate_no_match => {
-                    // always skip if a pattern specifically says "!<name>"
-                    install_root_dependencies = false;
-                    break;
-                },
-
-                .no_match => {},
-            }
-        }
+    if (workspace_filters.items.len == 0) {
+        workspace_filters.append(manager.allocator, WorkspaceFilter{ path: "" })?;
     }
 
     return .{ workspace_filters.items, install_root_dependencies };
@@ -1577,6 +1576,7 @@ fn enqueueNamedUpdates(
 }
 
 import package_json_write_back from "./package_json_write_back.zig";
+import workspace_selection from "./workspace_selection.zig";
 import security_scanner from "./security_scanner.zig";
 import hoisted_install from "../hoisted_install.zig";
 const installHoistedPackages = hoisted_install.installHoistedPackages;
