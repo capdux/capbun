@@ -837,11 +837,14 @@ pub fn rewritePrivateDestructuringAssign(p: *P, lhs: Expr, rhs: Expr, map: *cons
             return Expr.joinWithComma(res, useRef(p, rhs_tmp, l), p.allocator);
     }
 
-pub fn capturePrivateMethodWithSuper(p: *P, prop: *const Property, is_static: bool, nk: u8, priv_name_no_hash: []const u8, loc: logger.Loc, prefix_stmts: *ListManaged(Stmt), new_properties: *ListManaged(Property), static_private_add_blocks: *ListManaged(Property)) Expr {
+pub fn capturePrivateMethodWithSuper(p: *P, prop: *const Property, is_static: bool, nk: u8, priv_name_no_hash: []const u8, loc: logger.Loc, prefix_stmts: *ListManaged(Stmt), new_properties: *ListManaged(Property), static_private_add_blocks: *ListManaged(Property), target_ref_opt: ?Ref) Expr {
             const prefix: []const u8 = (if ((nk == 2)) "@get #" else (if ((nk == 3)) "@set #" else "@#"));
             const tmp_key = ((std.fmt.allocPrint(p.allocator, "{s}{s}", .{ prefix, priv_name_no_hash })) catch unreachable);
-            const tmp_ref = newSym(p, .other, ((std.fmt.allocPrint(p.allocator, "_{s}_src", .{ priv_name_no_hash })) catch unreachable));
-            _ = (prefix_stmts.append(varDecl(p, tmp_ref, null, loc))) catch unreachable;
+            const tmp_ref = (if (target_ref_opt) |tr| tr else brk: {
+            const r = newSym(p, .other, ((std.fmt.allocPrint(p.allocator, "_{s}_src", .{ priv_name_no_hash })) catch unreachable));
+            _ = (prefix_stmts.append(varDecl(p, r, null, loc))) catch unreachable;
+            break :brk r;
+});
             var pub_prop = prop.*;
             _ = &pub_prop;
             pub_prop.ts_decorators = .{};
@@ -1602,8 +1605,11 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                             } else {
                                 _ = (prefix_stmts.append(varDecl(p, fn_ref, null, loc))) catch unreachable;
                             }
-                            const method_expr = (if (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) != null)) capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), nk, npriv_orig[1..], loc, (&prefix_stmts), (&new_properties), (&static_private_add_blocks)) else p.newExpr(E.Undefined, loc));
-                            _ = (prefix_stmts.append(p.s(S.SExpr{ .value = assignTo(p, fn_ref, method_expr, loc) }, loc))) catch unreachable;
+                            if (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) != null)) {
+                                _ = capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), nk, npriv_orig[1..], loc, (&prefix_stmts), (&new_properties), (&static_private_add_blocks), fn_ref);
+                            } else {
+                                _ = (prefix_stmts.append(p.s(S.SExpr{ .value = assignTo(p, fn_ref, p.newExpr(E.Undefined, loc), loc) }, loc))) catch unreachable;
+                            }
                             if ((!emitted_private_adds.contains(npriv_inner))) {
                                 const void_val: void = undefined;
                                 _ = (emitted_private_adds.put(p.allocator, npriv_inner, void_val)) catch unreachable;
@@ -1798,7 +1804,7 @@ else => 5,
                     dec_args[cp_cast_int(usize, 4)] = useRef(p, private_storage_ref.?, loc);
                     if ((dec_arg_count == 6)) {
                         if (((k >= 1) and (k <= 3))) {
-                            dec_args[cp_cast_int(usize, 5)] = (if (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) != null)) capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), k, p.symbols.items[@as(usize, @intCast(key_expr.data.e_private_identifier.ref.innerIndex()))].original_name[1..], loc, (&prefix_stmts), (&new_properties), (&static_private_add_blocks)) else p.newExpr(E.Undefined, loc));
+                            dec_args[cp_cast_int(usize, 5)] = (if (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) != null)) capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), k, p.symbols.items[@as(usize, @intCast(key_expr.data.e_private_identifier.ref.innerIndex()))].original_name[1..], loc, (&prefix_stmts), (&new_properties), (&static_private_add_blocks), null) else p.newExpr(E.Undefined, loc));
                         } else {
                             if ((k == 4)) {
                                 dec_args[cp_cast_int(usize, 5)] = useRef(p, private_storage_ref.?, loc);

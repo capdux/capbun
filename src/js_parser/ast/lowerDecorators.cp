@@ -613,11 +613,15 @@ pub fn LowerDecorators(
             prefix_stmts: *ListManaged(Stmt),
             new_properties: *ListManaged(Property),
             static_private_add_blocks: *ListManaged(Property),
+            target_ref_opt: Ref?,
         ): Expr {
             const prefix: []const u8 = if (nk == 2) "@get #" else if (nk == 3) "@set #" else "@#";
             const tmp_key = std.fmt.allocPrint(p.allocator, "{s}{s}", .{ prefix, priv_name_no_hash }) catch unreachable;
-            const tmp_ref = newSym(p, .other, std.fmt.allocPrint(p.allocator, "_{s}_src", .{priv_name_no_hash}) catch unreachable);
-            prefix_stmts.append(varDecl(p, tmp_ref, null, loc)) catch unreachable;
+            const tmp_ref = if (tr := target_ref_opt) tr else brk: {
+                const r = newSym(p, .other, std.fmt.allocPrint(p.allocator, "_{s}_src", .{priv_name_no_hash}) catch unreachable);
+                prefix_stmts.append(varDecl(p, r, null, loc)) catch unreachable;
+                break :brk r;
+            };
 
             let pub_prop = prop.*;
             pub_prop.ts_decorators = {};
@@ -1266,13 +1270,13 @@ pub fn LowerDecorators(
                                 prefix_stmts.append(varDecl(p, fn_ref, null, loc)) catch unreachable;
                             }
 
-                            const method_expr = if (prop.value != null)
-                                capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), nk, npriv_orig[1..], loc, &prefix_stmts, &new_properties, &static_private_add_blocks)
-                            else
-                                p.newExpr(E.Undefined{}, loc);
-                            prefix_stmts.append(p.s(S.SExpr{
-                                value: assignTo(p, fn_ref, method_expr, loc),
-                            }, loc)) catch unreachable;
+                            if (prop.value != null) {
+                                * = capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), nk, npriv_orig[1..], loc, &prefix_stmts, &new_properties, &static_private_add_blocks, fn_ref);
+                            } else {
+                                prefix_stmts.append(p.s(S.SExpr{
+                                    value: assignTo(p, fn_ref, p.newExpr(E.Undefined{}, loc), loc),
+                                }, loc)) catch unreachable;
+                            }
 
                             // __privateAdd (once per name)
                             if (!emitted_private_adds.contains(npriv_inner)) {
@@ -1513,7 +1517,7 @@ pub fn LowerDecorators(
                     if (dec_arg_count == 6) {
                         if (k >= 1 && k <= 3) {
                             dec_args[5] = if (prop.value != null)
-                                capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), k, p.symbols.items[key_expr.data.e_private_identifier.ref.innerIndex()].original_name[1..], loc, &prefix_stmts, &new_properties, &static_private_add_blocks)
+                                capturePrivateMethodWithSuper(p, prop, prop.flags.contains(.is_static), k, p.symbols.items[key_expr.data.e_private_identifier.ref.innerIndex()].original_name[1..], loc, &prefix_stmts, &new_properties, &static_private_add_blocks, null)
                             else
                                 p.newExpr(E.Undefined{}, loc);
                         } else if (k == 4) {
