@@ -1367,6 +1367,10 @@ pub fn onPackageExtracted(self: *Installer, task_id: install.Task.Id) void {
                             _ = self.onTaskFail(entry_id, .{ .patching = log });
                             continue;
                         }
+                        if ((log.warnings > 0)) {
+                            if (log.print(Output.errorWriter())) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                        }
+                        _ = log.deinit();
                     }
                     _ = self.startTask(entry_id);
                 }
@@ -1424,7 +1428,7 @@ pub fn applyPackagePatch(self: *Installer, entry_id: Store.Entry.Id, patch: Patc
                 return;
             }
             _ = bun.handleOom(patch_task.val.apply());
-            if (patch_task.val.callback.apply.logger.hasErrors()) {
+            if ((patch_task.val.callback.apply.logger.hasErrors() or (patch_task.val.callback.apply.logger.warnings > 0))) {
                 _ = bun.handleOom(patch_task.val.callback.apply.logger.cloneToWithRecycled(log, true));
             }
     }
@@ -1451,7 +1455,7 @@ _ = Output.err(symlink_err, "failed to symlink dependencies for package: {s}@{f}
 },
 .patching => |patch_log| {
 _ = Output.errGeneric("failed to patch package: {s}@{f}", .{ pkg_name.slice(string_buf), bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)) });
-            if (patch_log.print(Output.errorWriter())) |_| {} else |__ce_6| { _ = &__ce_6;  }
+            if (patch_log.print(Output.errorWriter())) |_| {} else |__ce_7| { _ = &__ce_7;  }
 },
 .binaries => |bin_err| {
 _ = Output.err(bin_err, "failed to link binaries for package: {s}@{f}", .{ pkg_name.slice(string_buf), bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)) });
@@ -1470,7 +1474,7 @@ else => {
                 var __staging_moved = false; _ = &__staging_moved;
                 defer if (!__staging_moved) { __staging_moved = true; const __T = @TypeOf(staging); if (@typeInfo(__T) == .optional) { if (staging) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { staging.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = staging; _drop_val.__cp_deinit(); } };
                 _ = self.appendGlobalStoreEntryPath((&staging.val), entry_id, .staging);
-                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_8| { _ = &__ce_8;  }
             }
             switch (pkg_res.tag) {
 .uninitialized, .single_file_module, .root, .workspace => {
@@ -1839,7 +1843,7 @@ pub fn removePlantedLinks(self: Installer, path: []const u8, real_len_in: usize)
 if (std.posix.S.ISLNK(@as(u32, @intCast(st.mode)))) {
                     if ((sys.unlink(zpath) == .err)) {
                         if (comptime Environment.isWindows) {
-                            if (sys.rmdir(zpath).unwrap()) |_| {} else |__ce_8| { _ = &__ce_8; return error.SystemError; }
+                            if (sys.rmdir(zpath).unwrap()) |_| {} else |__ce_9| { _ = &__ce_9; return error.SystemError; }
                         } else {
                             return error.SystemError;
                         }
@@ -2162,7 +2166,7 @@ return .success;
 },
 .err => |err| {
 if ((!self.isRenameCollision(err))) {
-                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_11| { _ = &__ce_11;  }
                 return .initErr(err);
             }
             if (self.manager.options.enable.force_install) {
@@ -2174,22 +2178,22 @@ if ((!self.isRenameCollision(err))) {
                 _ = old.val.appendFmt("{f}.old-{x}", .{ Store.Entry.fmtGlobalStorePath(entry_id, self.store, self.lockfile), bun.fastRandom() });
                 if (sys.renameat(FD.cwd(), final.val.sliceZ(), FD.cwd(), old.val.sliceZ()).asErr()) |swap_err| {
                     _ = &swap_err;
-                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_12| { _ = &__ce_12;  }
                     return .initErr(swap_err);
                 }
                 switch (sys.renameat(FD.cwd(), staging.val.sliceZ(), FD.cwd(), final.val.sliceZ())) {
 .result => {
-if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_12| { _ = &__ce_12;  }
+if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_13| { _ = &__ce_13;  }
                 return .success;
 },
 .err => |publish_err| {
-if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_13| { _ = &__ce_13;  }
-                if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_14| { _ = &__ce_14;  }
+if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_14| { _ = &__ce_14;  }
+                if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_15| { _ = &__ce_15;  }
                 return (if (self.isRenameCollision(publish_err)) .success else .initErr(publish_err));
 },
 }
             }
-            if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_15| { _ = &__ce_15;  }
+            if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_16| { _ = &__ce_16;  }
             return .success;
 },
 }
@@ -2228,7 +2232,7 @@ switch (err.getErrno()) {
 .NOENT => {
 if (dest.val.dirname()) |parent| {
                 _ = &parent;
-                if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_17| { _ = &__ce_17;  }
             }
 },
 .EXIST => {
@@ -2242,7 +2246,7 @@ const is_symlink = (if (comptime Environment.isWindows) (if (sys.getFileAttribut
                     _ = sys.unlink(dest.val.sliceZ());
                 }
             } else {
-                if (FD.cwd().deleteTree(dest.val.slice())) |_| {} else |__ce_17| { _ = &__ce_17;  }
+                if (FD.cwd().deleteTree(dest.val.slice())) |_| {} else |__ce_18| { _ = &__ce_18;  }
             }
 },
 else => {

@@ -2263,6 +2263,10 @@ else => sys.directoryExistsAt(cache_dir, pkg_cache_dir_subpath.sliceZ()).unwrapO
                                 _ = installer.onTaskFail(entry_id, .{ .patching = patch_log });
                                 continue;
                             }
+                            if ((patch_log.warnings > 0)) {
+                                if (patch_log.print(Output.errorWriter())) |_| {} else |__ce_18| { _ = &__ce_18;  }
+                            }
+                            _ = patch_log.deinit();
                         }
                         _ = installer.startTask(entry_id);
                         continue;

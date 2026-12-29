@@ -1802,6 +1802,10 @@ pub fn installIsolatedPackages(
                                 installer.onTaskFail(entry_id, { patching: patch_log });
                                 continue;
                             }
+                            if (patch_log.warnings > 0) {
+                                patch_log.print(Output.errorWriter()) catch {};
+                            }
+                            patch_log.deinit();
                         }
                         installer.startTask(entry_id);
                         continue;

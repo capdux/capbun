@@ -1315,6 +1315,10 @@ pub struct Installer {
                         _.onTaskFail(entry_id, .{ .patching = log });
                         continue;
                     }
+                    if (log.warnings > 0) {
+                        log.print(Output.errorWriter()) catch {};
+                    }
+                    log.deinit();
                 }
 
                 _.startTask(entry_id);
@@ -1399,7 +1403,7 @@ pub struct Installer {
         }
         bun.handleOom(patch_task.val.apply());
 
-        if (patch_task.val.callback.apply.logger.hasErrors()) {
+        if (patch_task.val.callback.apply.logger.hasErrors() || patch_task.val.callback.apply.logger.warnings > 0) {
             bun.handleOom(patch_task.val.callback.apply.logger.cloneToWithRecycled(log, true));
         }
     }

@@ -607,8 +607,11 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         var pkg_id = pkg_inf[0];
         _ = &pkg_id;
         const node_modules = pkg_inf[1];
-        const changes_dir = bun.path.joinZBuf(pathbuf[0..], (&.{ node_modules.relative_path, name }), .auto);
         const pkg = lockfile.packages.get(pkg_id);
+        var store_folder_buf: bun.PathBuffer = undefined;
+        _ = &store_folder_buf;
+        const resolved_dir = resolveModuleFolderForPackage((&store_folder_buf), (&pkg), lockfile.buffers.string_bytes.items, node_modules.relative_path, name);
+        const changes_dir = bun.path.joinZBuf(pathbuf[0..], (&.{ resolved_dir }), .auto);
         const cache_result = manager.computeCacheDirAndSubpath((if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).slice(lockfile.buffers.string_bytes.items), (&pkg.resolution), (&folder_path_buf), null);
         const cache_dir = cache_result.cache_dir;
         const cache_dir_subpath = cache_result.cache_dir_subpath;
@@ -905,6 +908,8 @@ pub fn preparePatch(manager: *PackageManager) !void {
         _ = &iterator;
         var win_normalizer: bun.PathBuffer = undefined;
         _ = &win_normalizer;
+        var store_folder_buf: bun.PathBuffer = undefined;
+        _ = &store_folder_buf;
         const not_in_workspace_root = (manager.root_package_id.get(manager.lockfile, manager.workspace_name_hash) != 0);
         var free_argument = false;
         _ = &free_argument;
@@ -1045,7 +1050,7 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         const cache_result = manager.computeCacheDirAndSubpath(pkg_name, (&pkg.resolution), (&folder_path_buf), existing_patchfile_hash);
         const cache_dir = cache_result.cache_dir;
         const cache_dir_subpath = cache_result.cache_dir_subpath;
-        const module_folder_ = bun.path.join((&.{ folder.relative_path, name }), .auto);
+        const module_folder_ = resolveModuleFolderForPackage((&store_folder_buf), (&pkg), strbuf, folder.relative_path, name);
         const buf = (if (comptime bun.Environment.isWindows) bun.path.pathToPosixBuf(u8, module_folder_, win_normalizer[0..]) else module_folder_);
         break :brk .{ cache_dir, cache_dir_subpath, buf, pkg_name };
 },
@@ -1054,8 +1059,11 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         const cache_dir_subpath: []const u8 = cache_info[1];
         const module_folder: []const u8 = cache_info[2];
         const pkg_name: []const u8 = cache_info[3];
-        _ = detachModuleFolderFromSharedStore(module_folder);
-        if (overwritePackageInNodeModulesFolder(cache_dir, cache_dir_subpath, module_folder)) |_| {} else |e| { _ = &e; _ = Output.prettyError("<r><red>error<r>: error overwriting folder in node_modules: {s}\n<r>", .{ @errorName(e) });
+        var target_buf: bun.PathBuffer = undefined;
+        _ = &target_buf;
+        const target_folder = resolveLocalStoreTarget((&target_buf), module_folder);
+        _ = detachModuleFolderFromSharedStore(target_folder);
+        if (overwritePackageInNodeModulesFolder(cache_dir, cache_dir_subpath, target_folder)) |_| {} else |e| { _ = &e; _ = Output.prettyError("<r><red>error<r>: error overwriting folder in node_modules: {s}\n<r>", .{ @errorName(e) });
         _ = Global.crash(); }
         if (not_in_workspace_root) {
             var bufn: bun.PathBuffer = undefined;
@@ -1067,6 +1075,103 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
             _ = Output.pretty("\nOnce you're done with your changes, run:\n\n  <cyan>bun patch --commit '{s}'<r>\n", .{ module_folder });
         }
         return;
+}
+
+pub fn hasIsolatedStore() bool {
+        switch (bun.sys.openatA(bun.FD.cwd(), "node_modules/.bun", (bun.O.RDONLY | bun.O.DIRECTORY), 0)) {
+.result => |fd| {
+_ = fd.close();
+        return true;
+},
+.err => {
+return false;
+},
+}
+}
+
+pub fn pathExists(path: []const u8) bool {
+        var native_buf: bun.PathBuffer = undefined;
+        _ = &native_buf;
+        const native = (if (comptime Environment.isWindows) native: {
+        if ((path.len > native_buf.len)) {
+            return false;
+        }
+        _ = @memcpy(native_buf[0..path.len], path);
+        const slice = native_buf[0..path.len];
+        _ = bun.path.posixToPlatformInPlace(u8, slice);
+        break :native slice;
+} else path);
+        var p = bun.Path(.{ .sep = .auto }).@"from"(native);
+        _ = &p;
+        var _guard_p = DeinitGuard(*@TypeOf(p)){ .ptr = (&p) };
+        _ = &_guard_p;
+        var ___guard_p_moved = false; _ = &___guard_p_moved;
+        defer if (!___guard_p_moved) { ___guard_p_moved = true; const __T = @TypeOf(_guard_p); if (@typeInfo(__T) == .optional) { if (_guard_p) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_p.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_p; _drop_val.__cp_deinit(); } };
+        if (comptime Environment.isWindows) {
+            return (bun.sys.getFileAttributes(p.sliceZ()) != null);
+        } else {
+            return (bun.sys.lstat(p.sliceZ()).asValue() != null);
+        }
+}
+
+pub fn isolatedStoreModuleFolder(buf: *bun.PathBuffer, pkg: *const Package, strbuf: []const u8) ?[]const u8 {
+        const raw_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).slice(strbuf);
+        const prefix = (if ((pkg.resolution.tag == .folder)) "file+" else "");
+        const candidate = (blk_catch_14: { break :blk_catch_14 ((std.fmt.bufPrint(buf[0..], "node_modules/.bun/{f}@{s}{f}/node_modules/{s}", .{ (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).fmtStorePath(strbuf), prefix, pkg.resolution.fmtStorePath(strbuf), raw_name })) catch |__ce_14| { _ = &__ce_14; return null; }); });
+        if (pathExists(candidate)) {
+            return candidate;
+        }
+        return null;
+}
+
+pub fn resolveModuleFolderForPackage(buf: *bun.PathBuffer, pkg: *const Package, strbuf: []const u8, folder_relative_path: []const u8, name: []const u8) []const u8 {
+        const joined = bun.path.join((&.{ folder_relative_path, name }), .auto);
+        if ((hasIsolatedStore() and (!pathExists(joined)))) {
+            if (isolatedStoreModuleFolder(buf, pkg, strbuf)) |store_folder| {
+                _ = &store_folder;
+                return store_folder;
+            }
+        }
+        return joined;
+}
+
+pub fn resolveLocalStoreTarget(buf: *bun.PathBuffer, module_folder: []const u8) []const u8 {
+        var p = bun.Path(.{ .sep = .auto }).@"from"(module_folder);
+        _ = &p;
+        var _guard_p = DeinitGuard(*@TypeOf(p)){ .ptr = (&p) };
+        _ = &_guard_p;
+        var ___guard_p_moved = false; _ = &___guard_p_moved;
+        defer if (!___guard_p_moved) { ___guard_p_moved = true; const __T = @TypeOf(_guard_p); if (@typeInfo(__T) == .optional) { if (_guard_p) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_p.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_p; _drop_val.__cp_deinit(); } };
+        const is_symlink = (if (comptime Environment.isWindows) brk: {
+        if (bun.sys.getFileAttributes(p.sliceZ())) |attrs| {
+            _ = &attrs;
+            break :brk attrs.is_reparse_point;
+        }
+        return module_folder;
+} else brk: {
+        if (bun.sys.lstat(p.sliceZ()).asValue()) |st| {
+            _ = &st;
+            break :brk std.posix.S.ISLNK(@as(std.posix.mode_t, @intCast(st.mode)));
+        }
+        return module_folder;
+});
+        if ((!is_symlink)) {
+            return module_folder;
+        }
+        var link_buf: bun.PathBuffer = undefined;
+        _ = &link_buf;
+        const link_target = (switch (bun.sys.readlink(p.sliceZ(), (&link_buf))) {
+.result => |t| t,
+.err => {
+return module_folder;
+},
+});
+        const parent = bun.path.dirname(module_folder, .posix);
+        const resolved = bun.path.joinStringBuf(buf[0..], (&.{ parent, link_target }), .posix);
+        if (bun.strings.hasPrefix(resolved, "node_modules/.bun/")) {
+            return resolved;
+        }
+        return module_folder;
 }
 
 pub fn isRealDirNotSymlink(path: []const u8) bool {
@@ -1173,7 +1278,7 @@ pub fn detachModuleFolderFromSharedStore(module_folder: []const u8) void {
                 }
                 const parent = bun.path.dirname(native, .auto);
                 if ((parent.len > 0)) {
-                    if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_14| { _ = &__ce_14;  }
+                    if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_15| { _ = &__ce_15;  }
                 }
                 return;
             }
@@ -1211,7 +1316,7 @@ pub fn overwritePackageInNodeModulesFolder(cache_dir: std.fs.Dir, cache_dir_subp
         _ = &_guard_cached;
         var ___guard_cached_moved = false; _ = &___guard_cached_moved;
         defer if (!___guard_cached_moved) { ___guard_cached_moved = true; const __T = @TypeOf(_guard_cached); if (@typeInfo(__T) == .optional) { if (_guard_cached) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_cached.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_cached; _drop_val.__cp_deinit(); } };
-        if (FD.cwd().deleteTree(node_modules_folder_path)) |_| {} else |__ce_15| { _ = &__ce_15;  }
+        if (FD.cwd().deleteTree(node_modules_folder_path)) |_| {} else |__ce_16| { _ = &__ce_16;  }
         const ignore_directories: []const bun.OSPathSlice = (&.{ (comptime bun.OSPathLiteral("node_modules")), (comptime bun.OSPathLiteral(".git")), (comptime bun.OSPathLiteral("CMakeFiles")) });
         var copier: bun.install.FileCopier = try .init(.fromStdDir(cached_package_folder), src_path, dest_subpath, ignore_directories);
         _ = &copier;

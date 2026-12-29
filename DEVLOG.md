@@ -3755,3 +3755,4 @@
 - W646: Removing hardcoded `runtime_auto_install: true` in `PackageManager.init` flipped +25 subtests across 5 suites (`security-provider` 102/0 FULL PASS, `without-fd-paths` 14/1, `patch` 29/24, `nested-overrides` 290/28, `registry` 389/103) and exposed a latent hang in `bun-workspaces` git cold-cache test.
 - W647+W648: `bun-workspaces` 350/35 (+6, git cold-cache hang resolved), `nested-overrides` 292/26 (+2, 91.8%).
 - W649+W650+W651: +14 PASS across 4 suites (`workspaces` 356/29, `patch` 34/19, `registry` 390/102, `nested-overrides` 293/25), 0 regressions.
+- W652+W653: `bun-install-patch.test.ts` 39/14 (+5). All 10 non-color warning tests and isolated transitive/workspace patch tests now pass.

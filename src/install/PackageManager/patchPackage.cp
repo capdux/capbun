@@ -453,10 +453,17 @@ pub fn doPatchCommit(
             const pkg_inf = pkgInfoForNameAndVersion(lockfile, &iterator, argument, name, version);
             let pkg_id = pkg_inf[0];
             const node_modules = pkg_inf[1];
-
-            const changes_dir = bun.path.joinZBuf(pathbuf[0..], &[node_modules.relative_path,
-                name,], .auto);
             const pkg = lockfile.packages.get(pkg_id);
+
+            let store_folder_buf: bun.PathBuffer = undefined;
+            const resolved_dir = resolveModuleFolderForPackage(
+                &store_folder_buf,
+                &pkg,
+                lockfile.buffers.string_bytes.items,
+                node_modules.relative_path,
+                name,
+            );
+            const changes_dir = bun.path.joinZBuf(pathbuf[0..], &[resolved_dir], .auto);
 
             const cache_result = manager.computeCacheDirAndSubpath(
                 pkg.name.slice(lockfile.buffers.string_bytes.items),
@@ -816,6 +823,7 @@ pub fn preparePatch(manager: *PackageManager)! {
     let iterator = Lockfile.Tree.Iterator(.node_modules).init(manager.lockfile);
 
     let win_normalizer: bun.PathBuffer = undefined;
+    let store_folder_buf: bun.PathBuffer = undefined;
 
     const not_in_workspace_root = manager.root_package_id.get(manager.lockfile, manager.workspace_name_hash) != 0;
     let free_argument = false;
@@ -962,7 +970,13 @@ pub fn preparePatch(manager: *PackageManager)! {
             const cache_dir = cache_result.cache_dir;
             const cache_dir_subpath = cache_result.cache_dir_subpath;
 
-            const module_folder_ = bun.path.join(&[folder.relative_path, name], .auto);
+            const module_folder_ = resolveModuleFolderForPackage(
+                &store_folder_buf,
+                &pkg,
+                strbuf,
+                folder.relative_path,
+                name,
+            );
             const buf = if (comptime bun.Environment.isWindows) bun.path.pathToPosixBuf(u8, module_folder_, win_normalizer[0..]) else module_folder_;
 
             break :brk .{ 
@@ -991,9 +1005,11 @@ pub fn preparePatch(manager: *PackageManager)! {
     // edits into the shared cache. Detach first: walk up `module_folder` to
     // find the first symlink ancestor, replace it with a real directory, and
     // recreate the path below it so the copy lands in a project-local tree.
-    detachModuleFolderFromSharedStore(module_folder);
+    let target_buf: bun.PathBuffer = undefined;
+    const target_folder = resolveLocalStoreTarget(&target_buf, module_folder);
+    detachModuleFolderFromSharedStore(target_folder);
 
-    overwritePackageInNodeModulesFolder(cache_dir, cache_dir_subpath, module_folder) catch e => {
+    overwritePackageInNodeModulesFolder(cache_dir, cache_dir_subpath, target_folder) catch e => {
         Output.prettyError(
             "<r><red>error<r>: error overwriting folder in node_modules: {s}\n<r>",
             .{ @errorName(e)},
@@ -1011,6 +1027,94 @@ pub fn preparePatch(manager: *PackageManager)! {
     }
 
     return;
+}
+
+fn hasIsolatedStore(): bool {
+    switch (bun.sys.openatA(bun.FD.cwd(), "node_modules/.bun", bun.O.RDONLY | bun.O.DIRECTORY, 0)) {
+        .result fd => {
+            fd.close();
+            return true;
+        },
+        .err => return false,
+    }
+}
+
+fn pathExists(path: []const u8): bool {
+    let native_buf: bun.PathBuffer = undefined;
+    const native = if (comptime Environment.isWindows) native: {
+        if (path.len > native_buf.len) return false;
+        @memcpy(native_buf[0..path.len], path);
+        const slice = native_buf[0..path.len];
+        bun.path.posixToPlatformInPlace(u8, slice);
+        break :native slice;
+    } else path;
+
+    let p = bun.Path({ sep: .auto }).@"from"(native);
+    const _guard_p = DeinitGuard<*@TypeOf(p)!>{ ptr: &p };
+    if (comptime Environment.isWindows) {
+        return bun.sys.getFileAttributes(p.sliceZ()) != null;
+    } else {
+        return bun.sys.lstat(p.sliceZ()).asValue() != null;
+    }
+}
+
+fn isolatedStoreModuleFolder(buf: *bun.PathBuffer, pkg: *const Package, strbuf: []const u8): ([]const u8)? {
+    const raw_name = pkg.name.slice(strbuf);
+    const prefix = if (pkg.resolution.tag == .folder) "file+" else "";
+    const candidate = std.fmt.bufPrint(
+        buf[0..],
+        "node_modules/.bun/{f}@{s}{f}/node_modules/{s}",
+        .{ pkg.name.fmtStorePath(strbuf), prefix, pkg.resolution.fmtStorePath(strbuf), raw_name },
+    ) catch return null;
+    if (pathExists(candidate)) return candidate;
+    return null;
+}
+
+fn resolveModuleFolderForPackage(
+    buf: *bun.PathBuffer,
+    pkg: *const Package,
+    strbuf: []const u8,
+    folder_relative_path: []const u8,
+    name: []const u8,
+): []const u8 {
+    const joined = bun.path.join(&[folder_relative_path, name], .auto);
+    if (hasIsolatedStore() && !pathExists(joined)) {
+        if (store_folder := isolatedStoreModuleFolder(buf, pkg, strbuf)) {
+            return store_folder;
+        }
+    }
+    return joined;
+}
+
+fn resolveLocalStoreTarget(buf: *bun.PathBuffer, module_folder: []const u8): []const u8 {
+    let p = bun.Path({ sep: .auto }).@"from"(module_folder);
+    const _guard_p = DeinitGuard<*@TypeOf(p)!>{ ptr: &p };
+
+    const is_symlink = if (comptime Environment.isWindows) brk: {
+        if (attrs := bun.sys.getFileAttributes(p.sliceZ())) {
+            break :brk attrs.is_reparse_point;
+        }
+        return module_folder;
+    } else brk: {
+        if (st := bun.sys.lstat(p.sliceZ()).asValue()) {
+            break :brk std.posix.S.ISLNK(@as(std.posix.mode_t, @intCast(st.mode)));
+        }
+        return module_folder;
+    };
+    if (!is_symlink) return module_folder;
+
+    let link_buf: bun.PathBuffer = undefined;
+    const link_target = switch (bun.sys.readlink(p.sliceZ(), &link_buf)) {
+        .result t => t,
+        .err => return module_folder,
+    };
+
+    const parent = bun.path.dirname(module_folder, .posix);
+    const resolved = bun.path.joinStringBuf(buf[0..], &[parent, link_target], .posix);
+    if (bun.strings.hasPrefix(resolved, "node_modules/.bun/")) {
+        return resolved;
+    }
+    return module_folder;
 }
 
 fn isRealDirNotSymlink(path: []const u8): bool {
