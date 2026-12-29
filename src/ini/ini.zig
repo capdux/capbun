@@ -195,6 +195,20 @@ pub const HostCredential = struct {
     auth: []const u8 = "",
 };
 
+pub const PathCred = struct {
+    score: usize,
+    token: []const u8 = "",
+    has_token: bool = false,
+    auth: []const u8 = "",
+    has_auth: bool = false,
+    username: []const u8 = "",
+    has_username: bool = false,
+    password: []const u8 = "",
+    has_password: bool = false,
+    email: []const u8 = "",
+    has_email: bool = false,
+};
+
 pub const _ParserOptions = struct {
     bracked_array: bool = true,
 };
@@ -1459,7 +1473,8 @@ else => {
             _ = &url_map;
             _ = try url_map.ensureTotalCapacity(registry_map.scopes.keys().len);
             const scope_keys = registry_map.scopes.keys();
-            const scope_vals = registry_map.scopes.values();
+            var scope_vals = registry_map.scopes.values();
+            _ = &scope_vals;
             {
                 var i: usize = 0;
                 _ = &i;
@@ -1507,6 +1522,7 @@ else => {
                         var item_url_buf: [4096]u8 = undefined;
                         _ = &item_url_buf;
                         const item_url = _Internal.parseRegistryUrl(conf_item.registry_url, (&item_url_buf));
+                        const item_score = _Internal.configPathScore(conf_item.registry_url, item_url.pathname);
                         var target_cred: ?*HostCredential = null;
                         _ = &target_cred;
                         {
@@ -1518,7 +1534,7 @@ else => {
                                 var ex_url_buf: [4096]u8 = undefined;
                                 _ = &ex_url_buf;
                                 const existing_url = _Internal.parseRegistryUrl(existing.url, (&ex_url_buf));
-                                if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(existing_url.host), bun.strings.withoutTrailingSlash(item_url.host)) and std.mem.eql(u8, bun.strings.withoutTrailingSlash(existing_url.pathname), bun.strings.withoutTrailingSlash(item_url.pathname)))) {
+                                if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(existing_url.host), bun.strings.withoutTrailingSlash(item_url.host)) and (_Internal.configPathScore(existing.url, existing_url.pathname) == item_score))) {
                                     target_cred = existing;
                                     break;
                                 }
@@ -1564,100 +1580,23 @@ else => {
                     }
                 }
             }
-            for (configs.items) |conf_item| {
-                _ = &conf_item;
-                var conf_url_buf: [4096]u8 = undefined;
-                _ = &conf_url_buf;
-                const conf_item_url = _Internal.parseRegistryUrl(conf_item.registry_url, (&conf_url_buf));
-                if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(default_registry_url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)) and _Internal.isSegmentAncestorPath(conf_item_url.pathname, default_registry_url.pathname))) {
-                    const v: *bun.schema.api.NpmRegistry = brk: {
-                    if ((install.default_registry != null)) {
-                        break :brk (&install.default_registry.?);
-                    }
-                    install.default_registry = bun.schema.api.NpmRegistry{ .password = "", .token = "", .username = "", .url = Registry.default_url, .email = "" };
-                    break :brk (&install.default_registry.?);
-};
-                    switch (conf_item.optname) {
-._authToken => {
-if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
-                        _ = &x;
-                        v.token = x;
-                    }
-},
-.username => {
-if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
-                        _ = &x;
-                        v.username = x;
-                    }
-},
-._password => {
-if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
-                        _ = &x;
-                        v.password = x;
-                    }
-},
-._auth => {
-_ = try _Internal.@"handle _auth"(allocator, v, (&conf_item), log, source);
-},
-.email => {
-if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
-                        _ = &x;
-                        v.email = x;
-                    }
-},
-.certfile, .keyfile => {
-_ = unreachable;
-},
-}
-                }
-                {
-                    var i: usize = 0;
-                    _ = &i;
-                    const __end_18 = scope_keys.len;
-                    while (i < __end_18) : (i += 1) {
-                        const k = scope_keys[@as(usize, @intCast(i))];
-                        const v = (&scope_vals[@as(usize, @intCast(i))]);
-                        const url = (url_map.get(k)).?;
-                        if ((std.mem.eql(u8, bun.strings.withoutTrailingSlash(url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)) and _Internal.isSegmentAncestorPath(conf_item_url.pathname, url.pathname))) {
-                            if ((conf_item_url.hostname.len > 0)) {
-                                if ((!std.mem.eql(u8, bun.strings.withoutTrailingSlash(url.hostname), bun.strings.withoutTrailingSlash(conf_item_url.hostname)))) {
-                                    continue;
-                                }
-                            }
-                            switch (conf_item.optname) {
-._authToken => {
-if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
-                                _ = &x;
-                                v.token = x;
-                            }
-},
-.username => {
-if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
-                                _ = &x;
-                                v.username = x;
-                            }
-},
-._password => {
-if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
-                                _ = &x;
-                                v.password = x;
-                            }
-},
-._auth => {
-_ = try _Internal.@"handle _auth"(allocator, v, (&conf_item), log, source);
-},
-.email => {
-if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
-                                _ = &x;
-                                v.email = x;
-                            }
-},
-.certfile, .keyfile => {
-_ = unreachable;
-},
-}
-                            continue;
-                        }
+            const arena_alloc = parser.@"arena".allocator();
+            var default_reg = try _Internal.applyConfigsToRegistry(allocator, arena_alloc, configs.items, default_registry_url, false, install.default_registry, log, source);
+            _ = &default_reg;
+            if (default_reg) |dr| {
+                _ = &dr;
+                install.default_registry = dr;
+            }
+            {
+                var i: usize = 0;
+                _ = &i;
+                const __end_17 = scope_keys.len;
+                while (i < __end_17) : (i += 1) {
+                    const k = scope_keys[@as(usize, @intCast(i))];
+                    const url = (url_map.get(k)).?;
+                    if (try _Internal.applyConfigsToRegistry(allocator, arena_alloc, configs.items, url, true, scope_vals[@as(usize, @intCast(i))], log, source)) |updated| {
+                        _ = &updated;
+                        scope_vals[cp_cast_int(usize, i)] = updated;
                     }
                 }
             }
@@ -1674,6 +1613,175 @@ pub fn parseRegistryUrl(raw: []const u8, buf: *[4096]u8) bun.URL {
                 return bun.URL.parse(buf[0..("https://".len + raw.len)]);
             }
             return bun.URL.parse(raw);
+    }
+
+pub fn configPathScore(raw_url: []const u8, pathname: []const u8) usize {
+            const has_slash = ((raw_url.len > 0) and (raw_url[@as(usize, @intCast((raw_url.len - 1)))] == 47));
+            const trimmed = (if (std.mem.eql(u8, pathname, "/")) "" else bun.strings.withoutTrailingSlash(pathname));
+            return ((trimmed.len * 2) + (if (has_slash) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(1)) else cp_cast_int(usize, 1)) else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(0)) else cp_cast_int(usize, 0))));
+    }
+
+pub fn applyConfigsToRegistry(allocator: Allocator, arena_alloc: Allocator, items: []const ConfigIterator.Item, target_url: bun.URL, check_hostname: bool, existing: ?bun.schema.api.NpmRegistry, log: *bun.logger.Log, source: *const bun.logger.Source) OOM!?bun.schema.api.NpmRegistry {
+            var paths = std.array_list.Managed(PathCred).init(arena_alloc);
+            _ = &paths;
+            var matched_cred = false;
+            _ = &matched_cred;
+            for (cp_iter_slice(items)) |conf_item| {
+                _ = &conf_item;
+                var conf_url_buf: [4096]u8 = undefined;
+                _ = &conf_url_buf;
+                const conf_item_url = _Internal.parseRegistryUrl(conf_item.registry_url, (&conf_url_buf));
+                if ((!std.mem.eql(u8, bun.strings.withoutTrailingSlash(target_url.host), bun.strings.withoutTrailingSlash(conf_item_url.host)))) {
+                    continue;
+                }
+                if ((!_Internal.isSegmentAncestorPath(conf_item_url.pathname, target_url.pathname))) {
+                    continue;
+                }
+                if ((check_hostname and (conf_item_url.hostname.len > 0))) {
+                    if ((!std.mem.eql(u8, bun.strings.withoutTrailingSlash(target_url.hostname), bun.strings.withoutTrailingSlash(conf_item_url.hostname)))) {
+                        continue;
+                    }
+                }
+                const score = _Internal.configPathScore(conf_item.registry_url, conf_item_url.pathname);
+                var idx: usize = paths.items.len;
+                _ = &idx;
+                {
+                    var j: usize = 0;
+                    _ = &j;
+                    const __end_19 = paths.items.len;
+                    while (j < __end_19) : (j += 1) {
+                        if ((paths.items[@as(usize, @intCast(j))].score == score)) {
+                            idx = j;
+                            break;
+                        }
+                    }
+                }
+                if ((idx == paths.items.len)) {
+                    _ = try paths.append(PathCred{ .score = score });
+                }
+                const pc = (&paths.items[@as(usize, @intCast(idx))]);
+                switch (conf_item.optname) {
+._authToken => {
+matched_cred = true;
+                if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+                    _ = &x;
+                    pc.token = x;
+                    pc.has_token = (x.len > 0);
+                } else {
+                    pc.token = "";
+                    pc.has_token = false;
+                }
+},
+._auth => {
+matched_cred = true;
+                if (((if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value).len == 0)) {
+                    _ = try log.addErrorOpts("ignoring empty _auth value", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true });
+                    pc.auth = "";
+                    pc.has_auth = false;
+                } else {
+                    pc.auth = try allocator.dupe(u8, (if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value));
+                    pc.has_auth = true;
+                }
+},
+.username => {
+matched_cred = true;
+                if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+                    _ = &x;
+                    pc.username = x;
+                    pc.has_username = (x.len > 0);
+                } else {
+                    pc.username = "";
+                    pc.has_username = false;
+                }
+},
+._password => {
+matched_cred = true;
+                if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+                    _ = &x;
+                    pc.password = x;
+                    pc.has_password = (x.len > 0);
+                } else {
+                    pc.password = "";
+                    pc.has_password = false;
+                }
+},
+.email => {
+if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+                    _ = &x;
+                    pc.email = x;
+                    pc.has_email = (x.len > 0);
+                }
+},
+.certfile, .keyfile => {
+_ = unreachable;
+},
+}
+            }
+            if ((paths.items.len == 0)) {
+                return existing;
+            }
+            var best_cred_idx: ?usize = null;
+            _ = &best_cred_idx;
+            var best_email_idx: ?usize = null;
+            _ = &best_email_idx;
+            {
+                var j: usize = 0;
+                _ = &j;
+                const __end_20 = paths.items.len;
+                while (j < __end_20) : (j += 1) {
+                    const pc = (&paths.items[@as(usize, @intCast(j))]);
+                    if (((pc.has_token or pc.has_auth) or (pc.has_username and pc.has_password))) {
+                        if (best_cred_idx) |b_idx| {
+                            _ = &b_idx;
+                            if ((pc.score > paths.items[@as(usize, @intCast(b_idx))].score)) {
+                                best_cred_idx = j;
+                            }
+                        } else {
+                            best_cred_idx = j;
+                        }
+                    }
+                    if (pc.has_email) {
+                        if (best_email_idx) |be_idx| {
+                            _ = &be_idx;
+                            if ((pc.score > paths.items[@as(usize, @intCast(be_idx))].score)) {
+                                best_email_idx = j;
+                            }
+                        } else {
+                            best_email_idx = j;
+                        }
+                    }
+                }
+            }
+            if ((((best_cred_idx == null) and (best_email_idx == null)) and (!matched_cred))) {
+                return existing;
+            }
+            var v = ((existing) orelse (bun.schema.api.NpmRegistry{ .password = "", .token = "", .username = "", .url = Registry.default_url, .email = "" }));
+            _ = &v;
+            if (matched_cred) {
+                v.token = "";
+                v.auth = "";
+                v.username = "";
+                v.password = "";
+            }
+            if (best_cred_idx) |b_idx| {
+                _ = &b_idx;
+                const b = (&paths.items[@as(usize, @intCast(b_idx))]);
+                if (b.has_token) {
+                    v.token = b.token;
+                } else {
+                    if (b.has_auth) {
+                        v.auth = b.auth;
+                    } else {
+                        v.username = b.username;
+                        v.password = b.password;
+                    }
+                }
+            }
+            if (best_email_idx) |be_idx| {
+                _ = &be_idx;
+                v.email = paths.items[@as(usize, @intCast(be_idx))].email;
+            }
+            return v;
     }
 
 pub fn isSegmentAncestorPath(ancestor_raw: []const u8, target_raw: []const u8) bool {

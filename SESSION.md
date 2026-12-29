@@ -4015,3 +4015,6 @@
 - W558：`lowerDecorators.cp` 新增 `captureComputedKeyExpr`（`Reflect.ownKeys({ [key]: 0 })[0]` 一次性捕获计算键）→ **`es-decorators.test.ts` 跃升 `433/40 → 443/30` (+10，93.7%，自 `100/373` 累计 +343 PASS！)**
 - W559–W560（**+83 子测试 PASS**，W540–W560 累计 **+551 子测试 PASS**！）：
   - `src/ini/ini.cp` + `src/install_jsc/ini_jsc.cp` + `src/install/npm.cp` + `src/install/PackageManager/PackageManagerOptions.cp`：新增 `coerceNpmrcBool`、`default_registry_auth`、`ignore_scripts`、全路径 CR/LF/NUL 校验 → **`npmrc.test.ts` 跃升 `293/333 → 375/251` (+82，2.17s！)**
+- W561（**+279 子测试 PASS**，W540–W561 累计 **+830 子测试 PASS**！）：
+  - 环境清理：`rmdir /node_modules`（移除根部残留空目录，解除 `--install=auto` 静默禁用）→ **`run-autoinstall.test.ts` `33/265 → 295/3` (+262，99.0%，6.21s！)**
+  - `src/ini/ini.cp`：新增 `PathCred` + `configPathScore` + `applyConfigsToRegistry` 最长路径段优先级与凭证对隔离 → **`npmrc.test.ts` `375/251 → 392/234` (+17，自 `293/333` 累计 +99，2.05s！)**
