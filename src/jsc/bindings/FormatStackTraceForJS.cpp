@@ -70,6 +70,20 @@ static WTF::String describeThrownValue(JSC::VM& vm, JSC::JSGlobalObject* lexical
     return "<error>"_s;
 }
 
+static WTF::String stackTraceHeaderOnly(const WTF::String& name, const WTF::String& message)
+{
+    if (!name.isEmpty() && !message.isEmpty()) {
+        WTF::StringBuilder header { WTF::OverflowPolicy::RecordOverflow };
+        header.append(name, ": "_s, message);
+        if (!header.hasOverflowed())
+            return header.toString();
+        return name;
+    }
+    if (!name.isEmpty())
+        return name;
+    return message;
+}
+
 static JSValue formatDefaultStackTraceToJSValue(JSC::VM& vm, Zig::GlobalObject* globalObject, JSC::JSGlobalObject* lexicalGlobalObject, JSC::JSObject* errorObject, JSC::JSArray* callSites, bool describeNameThrow)
 {
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -77,7 +91,7 @@ static JSValue formatDefaultStackTraceToJSValue(JSC::VM& vm, Zig::GlobalObject* 
     // default formatting
     size_t framesCount = callSites->length();
 
-    WTF::StringBuilder sb;
+    WTF::StringBuilder sb { WTF::OverflowPolicy::RecordOverflow };
 
     WTF::String nameString;
     bool hasErrorHeader = false;
@@ -137,6 +151,9 @@ static JSValue formatDefaultStackTraceToJSValue(JSC::VM& vm, Zig::GlobalObject* 
             sb.append(value.data);
         }
     }
+
+    if (sb.hasOverflowed()) [[unlikely]]
+        return jsString(vm, stackTraceHeaderOnly(nameString, messageString));
 
     return jsString(vm, sb.toString());
 }
@@ -211,7 +228,7 @@ WTF::String formatStackTrace(
     JSC::JSObject* errorInstance,
     std::optional<Zig::FinalizerSafety> finalizerSafety)
 {
-    WTF::StringBuilder sb;
+    WTF::StringBuilder sb { WTF::OverflowPolicy::RecordOverflow };
 
     if (!name.isEmpty()) {
         sb.append(name);
@@ -293,6 +310,8 @@ WTF::String formatStackTrace(
 
     if (framesCount == 0) {
         ASSERT(stackTrace.isEmpty());
+        if (sb.hasOverflowed()) [[unlikely]]
+            return stackTraceHeaderOnly(name, message);
         return sb.toString();
     }
 
@@ -462,6 +481,9 @@ WTF::String formatStackTrace(
             sb.append("\n"_s);
         }
     }
+
+    if (sb.hasOverflowed()) [[unlikely]]
+        return stackTraceHeaderOnly(name, message);
 
     return sb.toString();
 }

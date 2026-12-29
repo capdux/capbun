@@ -296,6 +296,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 }
                 var opts = aot_engine.defaultRecord();
                 _ = &opts;
+                opts.excluded_code = (opts.excluded_code & (~aot_engine.EXCLUDED_LIBRARY_TEXT));
                 if (ctx.bundler_options.aot_threads) |threads| {
                     _ = &threads;
                     if ((threads > 0)) {

@@ -370,6 +370,10 @@ pub struct EngineOptions {
         _.record.excluded_code |= EXCLUDED_CODE_OUTSIDE_IMAGE;
     }
 
+    fn allowLibraryText(*_) {
+        _.record.excluded_code &= ~EXCLUDED_LIBRARY_TEXT;
+    }
+
     /// The record as the engine gets it, with thread_count zeroed for deterministic output.
     fn recordBytes(allocator: std.mem.Allocator): std.array_list.Managed(u8)! {
         let copy = _.record;

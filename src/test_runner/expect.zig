@@ -1852,12 +1852,14 @@ pub fn doUnreachable(globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSE
     pub const toHaveBeenLastCalledWith = toHaveBeenLastCalledWithMod.toHaveBeenLastCalledWith;
     pub const toHaveBeenNthCalledWith = toHaveBeenNthCalledWithMod.toHaveBeenNthCalledWith;
     pub const toHaveLastReturnedWith = toHaveLastReturnedWithMod.toHaveLastReturnedWith;
+    pub const toHaveLastResolvedWith = toHaveReturnedWithMod.toHaveLastResolvedWith;
     pub const toHaveLength = toHaveLengthMod.toHaveLength;
     pub const toHaveNthReturnedWith = toHaveNthReturnedWithMod.toHaveNthReturnedWith;
     pub const toHaveProperty = toHavePropertyMod.toHaveProperty;
     pub const toHaveReturned = toHaveReturnedMod.toHaveReturned;
     pub const toHaveReturnedTimes = toHaveReturnedTimesMod.toHaveReturnedTimes;
     pub const toHaveReturnedWith = toHaveReturnedWithMod.toHaveReturnedWith;
+    pub const toHaveResolvedWith = toHaveReturnedWithMod.toHaveResolvedWith;
     pub const toInclude = toIncludeMod.toInclude;
     pub const toIncludeRepeated = toIncludeRepeatedMod.toIncludeRepeated;
     pub const toMatch = toMatchMod.toMatch;

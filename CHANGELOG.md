@@ -5059,3 +5059,5 @@
 - **W684**: `bundle_v2.cp`（`bundler_html_server` 6/0 满绿）；`defines.cp`、`foldStringAddition.cp`（`bundler_string` 66/3）；`packages/bun-usockets/src/crypto/openssl.c`；`E.cp`、`parseSuffix.cp`、`Expr.cp`、`js_printer.cp`。
 
 - **W685**: `src/jsc/bindings/ZigGlobalObject.cpp`（`checkIfNextTickWasCalledDuringMicrotask` 判空保护，`compression.test.ts` 98/0 满绿）；`src/runtime/image/codec_png.cp`（`SPNG_ECHUNK_LIMITS=76`）。
+
+- **W686**: `toHaveReturnedWith.cp`、`expect.cp`、`jest.classes.ts`（`expect.test.js` 477/0 满绿）；`CallSite.cpp`、`FormatStackTraceForJS.cpp`；`engine.cp`、`compile.cp`、`build_command.cp`（`allowLibraryText`）。

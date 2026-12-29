@@ -2408,6 +2408,7 @@ pub fn compile(
 
     if (unsafe { aot_ptr.checks_only }) engine_options.checkOnly();
     if (build.stays_in_compiled_files) engine_options.refuseCodeOutsideImage();
+    if (output.program.runtime_functions.items.len == 0) engine_options.allowLibraryText();
     engine_options.limitThreads(build.threadsOfEngine(&bytes));
     if (!build.writeProgramFile(&bytes, &engine_options)) {
         for (*an of added_names.items) an.~init();

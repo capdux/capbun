@@ -374,12 +374,24 @@ export default [
         fn: "toHaveReturnedWith",
         length: 1,
       },
+      toHaveResolvedWith: {
+        fn: "toHaveResolvedWith",
+        length: 1,
+      },
       toHaveLastReturnedWith: {
         fn: "toHaveLastReturnedWith",
         length: 1,
       },
       lastReturnedWith: {
         fn: "toHaveLastReturnedWith",
+        length: 1,
+      },
+      toHaveLastResolvedWith: {
+        fn: "toHaveLastResolvedWith",
+        length: 1,
+      },
+      lastResolvedWith: {
+        fn: "toHaveLastResolvedWith",
         length: 1,
       },
       toHaveNthReturnedWith: {

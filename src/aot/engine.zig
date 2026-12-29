@@ -337,6 +337,10 @@ pub fn refuseCodeOutsideImage(self: *EngineOptions) void {
             self.record.excluded_code = (self.record.excluded_code | EXCLUDED_CODE_OUTSIDE_IMAGE);
     }
 
+pub fn allowLibraryText(self: *EngineOptions) void {
+            self.record.excluded_code = (self.record.excluded_code & (~EXCLUDED_LIBRARY_TEXT));
+    }
+
 pub fn recordBytes(self: EngineOptions, allocator: std.mem.Allocator) !std.array_list.Managed(u8) {
             var copy = self.record;
             _ = &copy;

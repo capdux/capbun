@@ -70,10 +70,16 @@ void CallSite::finishCreation(VM& vm, JSC::JSGlobalObject* globalObject, JSCStac
         if (calleeVal) {
             if (JSC::JSObject* fn = calleeVal.getObject()) {
                 if (JSC::JSFunction* function = dynamicDowncast<JSC::JSFunction>(fn)) {
-                    if (function->inherits<JSC::JSBoundFunction>()) {
+                    if (auto* bound = dynamicDowncast<JSC::JSBoundFunction>(function)) {
                         isToplevel = false;
                         hasComputedToplevel = true;
-                        exposedFunction = calleeVal;
+                        JSC::JSObject* target = bound->targetFunction();
+                        while (auto* inner = dynamicDowncast<JSC::JSBoundFunction>(target))
+                            target = inner->targetFunction();
+                        if (auto* targetFn = dynamicDowncast<JSC::JSFunction>(target)) {
+                            if (!targetFn->isHostFunction() && !targetFn->isBuiltinFunction())
+                                exposedFunction = calleeVal;
+                        }
                     } else if (function->isHostFunction()) {
                         isToplevel = isThisToplevel();
                         hasComputedToplevel = true;

@@ -2621,6 +2621,9 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         if (build.stays_in_compiled_files) {
             _ = engine_options.refuseCodeOutsideImage();
         }
+        if ((output.program.runtime_functions.items.len == 0)) {
+            _ = engine_options.allowLibraryText();
+        }
         _ = engine_options.limitThreads(build.threadsOfEngine((&bytes)));
         if ((!build.writeProgramFile((&bytes), (&engine_options)))) {
             for (added_names.items) |*an| {

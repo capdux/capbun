@@ -151,6 +151,7 @@ pub struct BuildCommand {
                 return;
             }
             let opts = aot_engine.defaultRecord();
+            opts.excluded_code &= ~aot_engine.EXCLUDED_LIBRARY_TEXT;
             if (threads := ctx.bundler_options.aot_threads) {
                 if (threads > 0) opts.thread_count = threads;
             }
