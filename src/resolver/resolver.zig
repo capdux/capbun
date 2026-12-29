@@ -2004,6 +2004,74 @@ pub fn bustDirCache(r: *ThisResolver, path: []const u8) bool {
             return (first_bust or second_bust);
     }
 
+pub fn bustDirCacheOfNewPackage(r: *ThisResolver, source_dir: []const u8, specifier: []const u8) bool {
+            if ((((((specifier.len == 0) or (specifier[0] == 46)) or (specifier[0] == 47)) or (specifier[0] == 92)) or (specifier[0] == 35))) {
+                return false;
+            }
+            var pkg_end: usize = specifier.len;
+            _ = &pkg_end;
+            if ((specifier[0] == 64)) {
+                const s1 = ((strings.indexOfChar(specifier, 47)) orelse { return false; });
+                const rest = specifier[(s1 + 1)..];
+                const s2 = ((strings.indexOfChar(rest, 47)) orelse (rest.len));
+                pkg_end = ((s1 + 1) + s2);
+            } else {
+                pkg_end = ((strings.indexOfChar(specifier, 47)) orelse (specifier.len));
+            }
+            const pkg_name = specifier[0..pkg_end];
+            if ((pkg_name.len == 0)) {
+                return false;
+            }
+            var cur = bun.strings.withoutTrailingSlashWindowsPath(source_dir);
+            _ = &cur;
+            var found_folder: ?[]const u8 = null;
+            _ = &found_folder;
+            var path_buf: bun.PathBuffer = undefined;
+            _ = &path_buf;
+            while ((cur.len > 0)) {
+                const nm_pkg = ResolvePath.joinAbsStringBufZ(r.fs.top_level_dir, (&path_buf), (&.{ cur, "node_modules", pkg_name }), .auto);
+                const exists_res = bun.sys.existsAtType(bun.FD.cwd(), nm_pkg);
+                if (((exists_res == .result) and (exists_res.result == .directory))) {
+                    found_folder = cur;
+                    break;
+                }
+                const parent = ((std.fs.path.dirname(cur)) orelse break);
+                const next = bun.strings.withoutTrailingSlashWindowsPath(parent);
+                if (strings.eql(cur, next)) {
+                    break;
+                }
+                cur = next;
+            }
+            const folder = ((found_folder) orelse { return false; });
+            var busted = false;
+            _ = &busted;
+            var walk = bun.strings.withoutTrailingSlashWindowsPath(source_dir);
+            _ = &walk;
+            while ((walk.len >= folder.len)) {
+                if (r.bustDirCache(walk)) {
+                    busted = true;
+                }
+                if (strings.eql(walk, folder)) {
+                    break;
+                }
+                const parent = ((std.fs.path.dirname(walk)) orelse break);
+                const next = bun.strings.withoutTrailingSlashWindowsPath(parent);
+                if (strings.eql(walk, next)) {
+                    break;
+                }
+                walk = next;
+            }
+            const nm_dir = ResolvePath.joinAbsStringBuf(r.fs.top_level_dir, (&path_buf), (&.{ folder, "node_modules" }), .auto);
+            if (r.bustDirCache(bun.strings.withoutTrailingSlashWindowsPath(nm_dir))) {
+                busted = true;
+            }
+            const pkg_dir = ResolvePath.joinAbsStringBuf(r.fs.top_level_dir, (&path_buf), (&.{ folder, "node_modules", pkg_name }), .auto);
+            if (r.bustDirCache(bun.strings.withoutTrailingSlashWindowsPath(pkg_dir))) {
+                busted = true;
+            }
+            return busted;
+    }
+
 pub fn bustDirCacheFromSpecifier(r: *ThisResolver, import_source_file: []const u8, specifier: []const u8) bool {
             if (std.fs.path.isAbsolute(specifier)) {
                 const dir = bun.path.dirname(specifier, .auto);
@@ -2012,7 +2080,10 @@ pub fn bustDirCacheFromSpecifier(r: *ThisResolver, import_source_file: []const u
                 return (a or b);
             }
             if ((!(bun.strings.startsWith(specifier, "./") or bun.strings.startsWith(specifier, "../")))) {
-                return false;
+                if ((!std.fs.path.isAbsolute(import_source_file))) {
+                    return false;
+                }
+                return r.bustDirCacheOfNewPackage(bun.path.dirname(import_source_file, .auto), specifier);
             }
             if ((!std.fs.path.isAbsolute(import_source_file))) {
                 return false;

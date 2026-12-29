@@ -128,6 +128,10 @@ fn GetDebugMutex(comptime is_debug: bool): type {
                         let dep = &dev.directory_watchers.dependencies.items[index.get()];
                         it = dep.next.unwrap();
 
+                        * = dev.server_transpiler.resolver.bustDirCacheOfNewPackage(
+                            bun.path.dirname(dep.source_file_path, .auto),
+                            dep.specifier,
+                        );
                         if ((dev.server_transpiler.resolver.resolve(
                             bun.path.dirname(dep.source_file_path, .auto),
                             dep.specifier,

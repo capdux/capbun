@@ -3804,6 +3804,150 @@ pub const LoweredModule = struct {
             }
             _.pos = saved;
         }
+        if (_.peek() == '(' && !_.isArrowFuncParen()) {
+            let scan = _.pos + 1;
+            let pdepth: usize = 1;
+            while (scan < _.source.len && pdepth > 0) {
+                const sc = _.source[scan];
+                if (sc == '"' || sc == '\'' || sc == '`') {
+                    const q = sc;
+                    scan += 1;
+                    while (scan < _.source.len) {
+                        const qc = _.source[scan];
+                        scan += 1;
+                        if (qc == '\\' && scan < _.source.len) {
+                            scan += 1;
+                        } else if (qc == q) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                if (sc == '(') {
+                    pdepth += 1;
+                } else if (sc == ')') {
+                    pdepth -= 1;
+                }
+                scan += 1;
+            }
+            if (pdepth == 0) {
+                let seg_count: usize = 0;
+                while (scan < _.source.len) {
+                    while (scan < _.source.len && (_.source[scan] == ' ' || _.source[scan] == '\t' || _.source[scan] == '\r' || _.source[scan] == '\n')) : (scan += 1) {}
+                    if (scan < _.source.len && _.source[scan] == '.' && (scan + 1 >= _.source.len || _.source[scan + 1] != '.')) {
+                        scan += 1;
+                        while (scan < _.source.len && (_.source[scan] == ' ' || _.source[scan] == '\t' || _.source[scan] == '\r' || _.source[scan] == '\n')) : (scan += 1) {}
+                        if (scan >= _.source.len || !isIdentStart(_.source[scan])) break;
+                        while (scan < _.source.len && isIdentContinue(_.source[scan])) : (scan += 1) {}
+                        seg_count += 1;
+                        continue;
+                    }
+                    if (scan < _.source.len && _.source[scan] == '[') {
+                        scan += 1;
+                        let bdepth: usize = 1;
+                        while (scan < _.source.len && bdepth > 0) : (scan += 1) {
+                            const sc = _.source[scan];
+                            if (sc == '[') {
+                                bdepth += 1;
+                            } else if (sc == ']') {
+                                bdepth -= 1;
+                            }
+                        }
+                        if (bdepth != 0) break;
+                        seg_count += 1;
+                        continue;
+                    }
+                    break;
+                }
+                while (scan < _.source.len && (_.source[scan] == ' ' || _.source[scan] == '\t' || _.source[scan] == '\r' || _.source[scan] == '\n')) : (scan += 1) {}
+                const c0: u8 = if (scan < _.source.len) _.source[scan] else 0;
+                const c1: u8 = if (scan + 1 < _.source.len) _.source[scan + 1] else 0;
+                const is_paren_assign = seg_count > 0 && (
+                    (c0 == '=' && c1 != '=' && c1 != '>') ||
+                    ((c0 == '+' || c0 == '-' || c0 == '*' || c0 == '/' || c0 == '%') && c1 == '=') ||
+                    (c0 == '+' && c1 == '+') || (c0 == '-' && c1 == '-')
+                );
+                if (is_paren_assign) {
+                    _.pos += 1;
+                    let cur_obj = _.parseExpr()?;
+                    _.skipWsAndComments();
+                    * = _.matchByte(')');
+                    let si: usize = 0;
+                    while (si + 1 < seg_count) : (si += 1) {
+                        _.skipWsAndComments();
+                        if (_.peek() == '.') {
+                            _.pos += 1;
+                            const sp = _.readIdent();
+                            const spk = _.internPropKey(sp)?;
+                            cur_obj = _.emitPropGet(cur_obj, spk)?;
+                        } else if (_.peek() == '[') {
+                            _.pos += 1;
+                            const sidx = _.parseExpr()?;
+                            _.skipWsAndComments();
+                            * = _.matchByte(']');
+                            cur_obj = _.emitElemGet(cur_obj, sidx)?;
+                        }
+                    }
+                    _.skipWsAndComments();
+                    let last_is_elem = false;
+                    let last_key: u32 = 0;
+                    if (_.peek() == '.') {
+                        _.pos += 1;
+                        const lp = _.readIdent();
+                        last_key = _.internPropKey(lp)?;
+                    } else if (_.peek() == '[') {
+                        _.pos += 1;
+                        last_key = _.parseExpr()?;
+                        _.skipWsAndComments();
+                        * = _.matchByte(']');
+                        last_is_elem = true;
+                    }
+                    _.skipWsAndComments();
+                    if (_.peek() == '=' && _.peekAt(1) != '=') {
+                        _.pos += 1;
+                        const rhs = _.parseAssign()?;
+                        if (last_is_elem) {
+                            * = _.emitElemSet(cur_obj, last_key, 0, rhs)?;
+                        } else {
+                            * = _.emitPropSet(cur_obj, last_key, 0, rhs)?;
+                        }
+                        return rhs;
+                    }
+                    if ((_.peek() == '+' && _.peekAt(1) == '+') || (_.peek() == '-' && _.peekAt(1) == '-')) {
+                        const inc_op = if (_.peek() == '+') wire_records.OPCODE_ADD else wire_records.OPCODE_SUB;
+                        _.pos += 2;
+                        const old = if (last_is_elem) _.emitElemGet(cur_obj, last_key)? else _.emitPropGet(cur_obj, last_key)?;
+                        const one = _.emitInteger(1)?;
+                        const next = _.emitBinary(inc_op, 0, old, one)?;
+                        if (last_is_elem) {
+                            * = _.emitElemSet(cur_obj, last_key, 0, next)?;
+                        } else {
+                            * = _.emitPropSet(cur_obj, last_key, 0, next)?;
+                        }
+                        return old;
+                    }
+                    if ((_.peek() == '+' || _.peek() == '-' || _.peek() == '*' || _.peek() == '/' || _.peek() == '%') && _.peekAt(1) == '=') {
+                        const op_ch = _.peek();
+                        _.pos += 2;
+                        const rhs = _.parseAssign()?;
+                        const old = if (last_is_elem) _.emitElemGet(cur_obj, last_key)? else _.emitPropGet(cur_obj, last_key)?;
+                        const op = if (op_ch == '+') wire_records.OPCODE_ADD
+                            else if (op_ch == '-') wire_records.OPCODE_SUB
+                            else if (op_ch == '*') wire_records.OPCODE_MUL
+                            else if (op_ch == '/') wire_records.OPCODE_DIV
+                            else wire_records.OPCODE_MOD;
+                        const next = _.emitBinary(op, 0, old, rhs)?;
+                        if (last_is_elem) {
+                            * = _.emitElemSet(cur_obj, last_key, 0, next)?;
+                        } else {
+                            * = _.emitPropSet(cur_obj, last_key, 0, next)?;
+                        }
+                        return next;
+                    }
+                }
+            }
+            _.pos = saved;
+        }
         return _.parseConditional();
     }
 
@@ -4550,6 +4694,61 @@ pub const LoweredModule = struct {
 
         const outer_len = _.locals.items.len;
         _.skipWsAndComments();
+        if (_.peekKeyword("declare")) {
+            const saved_decl = _.pos;
+            * = _.readIdent();
+            _.skipWsAndComments();
+            const is_ambient = _.peekKeyword("const") || _.peekKeyword("let") || _.peekKeyword("var") ||
+                _.peekKeyword("function") || _.peekKeyword("async") || _.peekKeyword("class") ||
+                _.peekKeyword("abstract") || _.peekKeyword("interface") || _.peekKeyword("type") ||
+                _.peekKeyword("namespace") || _.peekKeyword("module") || _.peekKeyword("global") ||
+                _.peekKeyword("enum");
+            if (is_ambient) {
+                const is_block_decl = _.peekKeyword("class") || _.peekKeyword("abstract") ||
+                    _.peekKeyword("interface") || _.peekKeyword("namespace") ||
+                    _.peekKeyword("module") || _.peekKeyword("global") || _.peekKeyword("enum");
+                let depth: usize = 0;
+                while (_.pos < _.source.len) {
+                    const ch = _.source[_.pos];
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        const q = ch;
+                        _.pos += 1;
+                        while (_.pos < _.source.len) {
+                            const sc = _.source[_.pos];
+                            _.pos += 1;
+                            if (sc == '\\' && _.pos < _.source.len) {
+                                _.pos += 1;
+                            } else if (sc == q) {
+                                break;
+                            }
+                        }
+                        continue;
+                    }
+                    if (ch == '{' || ch == '(' || ch == '[') {
+                        depth += 1;
+                        _.pos += 1;
+                        continue;
+                    }
+                    if (ch == '}' || ch == ')' || ch == ']') {
+                        if (depth > 0) depth -= 1;
+                        _.pos += 1;
+                        if (ch == '}' && depth == 0 && is_block_decl) {
+                            * = _.matchByte(';');
+                            break;
+                        }
+                        continue;
+                    }
+                    if (ch == ';' && depth == 0) {
+                        _.pos += 1;
+                        break;
+                    }
+                    _.pos += 1;
+                }
+                return;
+            }
+            _.pos = saved_decl;
+        }
+
         if (_.peekKeyword("const") || _.peekKeyword("let") || _.peekKeyword("var")) {
             const for_saved = _.pos;
             const dkw = _.readIdent();
@@ -5257,6 +5456,61 @@ pub const LoweredModule = struct {
             * = _.matchByte(';');
             _.setThrow(_.cur_block, val);
             return;
+        }
+
+        if (_.peekKeyword("declare")) {
+            const saved_decl = _.pos;
+            * = _.readIdent();
+            _.skipWsAndComments();
+            const is_ambient = _.peekKeyword("const") || _.peekKeyword("let") || _.peekKeyword("var") ||
+                _.peekKeyword("function") || _.peekKeyword("async") || _.peekKeyword("class") ||
+                _.peekKeyword("abstract") || _.peekKeyword("interface") || _.peekKeyword("type") ||
+                _.peekKeyword("namespace") || _.peekKeyword("module") || _.peekKeyword("global") ||
+                _.peekKeyword("enum");
+            if (is_ambient) {
+                const is_block_decl = _.peekKeyword("class") || _.peekKeyword("abstract") ||
+                    _.peekKeyword("interface") || _.peekKeyword("namespace") ||
+                    _.peekKeyword("module") || _.peekKeyword("global") || _.peekKeyword("enum");
+                let depth: usize = 0;
+                while (_.pos < _.source.len) {
+                    const ch = _.source[_.pos];
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        const q = ch;
+                        _.pos += 1;
+                        while (_.pos < _.source.len) {
+                            const sc = _.source[_.pos];
+                            _.pos += 1;
+                            if (sc == '\\' && _.pos < _.source.len) {
+                                _.pos += 1;
+                            } else if (sc == q) {
+                                break;
+                            }
+                        }
+                        continue;
+                    }
+                    if (ch == '{' || ch == '(' || ch == '[') {
+                        depth += 1;
+                        _.pos += 1;
+                        continue;
+                    }
+                    if (ch == '}' || ch == ')' || ch == ']') {
+                        if (depth > 0) depth -= 1;
+                        _.pos += 1;
+                        if (ch == '}' && depth == 0 && is_block_decl) {
+                            * = _.matchByte(';');
+                            break;
+                        }
+                        continue;
+                    }
+                    if (ch == ';' && depth == 0) {
+                        _.pos += 1;
+                        break;
+                    }
+                    _.pos += 1;
+                }
+                return;
+            }
+            _.pos = saved_decl;
         }
 
         if (_.peekKeyword("const") || _.peekKeyword("let") || _.peekKeyword("var")) {
@@ -6283,7 +6537,7 @@ pub const LoweredModule = struct {
                         let td: usize = 0;
                         while (_.pos < _.source.len) {
                             const tc = _.source[_.pos];
-                            if (tc == '=' && td == 0) {
+                            if (tc == '=' && _.peekAt(1) != '>' && td == 0) {
                                 break;
                             }
                             if (tc == '<' || tc == '(' || tc == '[' || tc == '{') {

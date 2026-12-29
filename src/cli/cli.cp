@@ -590,6 +590,7 @@ pub struct Command {
                             is_main_thread: true,
                         })?;
                         vm.argv = context_data.passthrough;
+                        vm.main = if (bun.argv.len > 0) bun.argv[0] else "/$bunfs/root/main";
                         const ok = aot_embed.evaluateEntryModule(unsafe { @ptrCast(vm.global) }, 0);
                         if (ok) {
                             while (vm.isEventLoopAlive()) {

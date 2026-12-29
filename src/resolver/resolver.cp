@@ -2154,6 +2154,56 @@ pub struct Resolver {
         return first_bust || second_bust;
     }
 
+    pub static fn bustDirCacheOfNewPackage(r: *ThisResolver, source_dir: []const u8, specifier: []const u8): bool {
+        if (specifier.len == 0 || specifier[0] == '.' || specifier[0] == '/' || specifier[0] == '\\' || specifier[0] == '#') {
+            return false;
+        }
+        let pkg_end: usize = specifier.len;
+        if (specifier[0] == '@') {
+            const s1 = strings.indexOfChar(specifier, '/') ?? return false;
+            const rest = specifier[s1 + 1 ..];
+            const s2 = strings.indexOfChar(rest, '/') ?? rest.len;
+            pkg_end = s1 + 1 + s2;
+        } else {
+            pkg_end = strings.indexOfChar(specifier, '/') ?? specifier.len;
+        }
+        const pkg_name = specifier[0..pkg_end];
+        if (pkg_name.len == 0) return false;
+
+        let cur = bun.strings.withoutTrailingSlashWindowsPath(source_dir);
+        let found_folder: ([]const u8)? = null;
+        let path_buf: bun.PathBuffer = undefined;
+        while (cur.len > 0) {
+            const nm_pkg = ResolvePath.joinAbsStringBufZ(r.fs.top_level_dir, &path_buf, &.{ cur, "node_modules", pkg_name }, .auto);
+            const exists_res = bun.sys.existsAtType(bun.FD.cwd(), nm_pkg);
+            if (exists_res == .result && exists_res.result == .directory) {
+                found_folder = cur;
+                break;
+            }
+            const parent = std.fs.path.dirname(cur) ?? break;
+            const next = bun.strings.withoutTrailingSlashWindowsPath(parent);
+            if (strings.eql(cur, next)) break;
+            cur = next;
+        }
+        const folder = found_folder ?? return false;
+
+        let busted = false;
+        let walk = bun.strings.withoutTrailingSlashWindowsPath(source_dir);
+        while (walk.len >= folder.len) {
+            if (r.bustDirCache(walk)) busted = true;
+            if (strings.eql(walk, folder)) break;
+            const parent = std.fs.path.dirname(walk) ?? break;
+            const next = bun.strings.withoutTrailingSlashWindowsPath(parent);
+            if (strings.eql(walk, next)) break;
+            walk = next;
+        }
+        const nm_dir = ResolvePath.joinAbsStringBuf(r.fs.top_level_dir, &path_buf, &.{ folder, "node_modules" }, .auto);
+        if (r.bustDirCache(bun.strings.withoutTrailingSlashWindowsPath(nm_dir))) busted = true;
+        const pkg_dir = ResolvePath.joinAbsStringBuf(r.fs.top_level_dir, &path_buf, &.{ folder, "node_modules", pkg_name }, .auto);
+        if (r.bustDirCache(bun.strings.withoutTrailingSlashWindowsPath(pkg_dir))) busted = true;
+        return busted;
+    }
+
     /// bust both the named file and a parent directory, because `./hello` can resolve
     /// to `./hello.js` or `./hello/index.js`
     static fn bustDirCacheFromSpecifier(r: *ThisResolver, import_source_file: []const u8, specifier: []const u8): bool {
@@ -2165,7 +2215,11 @@ pub struct Resolver {
         }
 
         if (!(bun.strings.startsWith(specifier, "./") ||
-            bun.strings.startsWith(specifier, "../"))) return false;
+            bun.strings.startsWith(specifier, "../")))
+        {
+            if (!std.fs.path.isAbsolute(import_source_file)) return false;
+            return r.bustDirCacheOfNewPackage(bun.path.dirname(import_source_file, .auto), specifier);
+        }
         if (!std.fs.path.isAbsolute(import_source_file))
             return false;
 

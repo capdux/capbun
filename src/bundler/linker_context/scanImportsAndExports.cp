@@ -31,12 +31,21 @@ pub struct EndGuard<T> {
 
 fn specifierForRequire(specifier: string, allocator: std.mem.Allocator): string {
     const end = strings.indexOfChar(specifier, '?') ?? specifier.len;
-    if (end == 0 || specifier[0] == '.' || specifier[0] == '/' || specifier[0] == '\\' || specifier[0] == '#') {
+    if (end == 0 || specifier[0] == '#' || strings.indexOfChar(specifier[0..end], '\\') == null) {
         return specifier;
     }
-    if (strings.indexOfChar(specifier[0..end], '\\') == null) {
+    if (specifier[0] == '.' || specifier[0] == '/') {
+        if (comptime !Environment.isWindows) {
+            let out = bun.handleOom(allocator.dupe(u8, specifier));
+            let ci: usize = 0;
+            while (ci < end) : (ci += 1) {
+                if (out[ci] == '\\') out[ci] = '/';
+            }
+            return out;
+        }
         return specifier;
     }
+    if (specifier[0] == '\\') return specifier;
     let pkg_end: usize = end;
     if (specifier[0] == '@') {
         const s1 = strings.indexOfChar(specifier[0..end], '/') ?? return specifier;

@@ -545,6 +545,7 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                             var vm = try bun.jsc.VirtualMachine.initWithModuleGraph(.{ .allocator = aot_arena.allocator(), .log = log, .args = api.TransformOptions.empty(), .graph = graph, .is_main_thread = true });
                             _ = &vm;
                             vm.argv = context_data.passthrough;
+                            vm.main = (if ((bun.argv.len > 0)) bun.argv[0] else "/$bunfs/root/main");
                             const ok = aot_embed.evaluateEntryModule((blk_u_4: {
                             break :blk_u_4 @ptrCast(vm.global);
 

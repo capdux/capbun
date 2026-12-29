@@ -2353,6 +2353,9 @@ fn _resolve(
                         }
                     }
                     const src_busted = jsc_vm.transpiler.resolver.refreshDirEntries(src_key);
+                    if (jsc_vm.transpiler.resolver.bustDirCacheOfNewPackage(src_key, normalized_specifier)) {
+                        pkg_busted = true;
+                    }
                     break :brk pkg_busted || src_busted;
                 } else
                     jsc_vm.transpiler.resolver.bustDirCacheOfNewFile(bun.strings.withoutTrailingSlashWindowsPath(source_to_use), buster_key);

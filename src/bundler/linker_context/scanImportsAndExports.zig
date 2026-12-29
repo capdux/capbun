@@ -387,10 +387,25 @@ const Ref = bun.bundle_v2.js_ast.Ref;
 
 pub fn specifierForRequire(specifier: []const u8, allocator: std.mem.Allocator) []const u8 {
         const end = ((strings.indexOfChar(specifier, 63)) orelse (specifier.len));
-        if ((((((end == 0) or (specifier[0] == 46)) or (specifier[0] == 47)) or (specifier[0] == 92)) or (specifier[0] == 35))) {
+        if ((((end == 0) or (specifier[0] == 35)) or (strings.indexOfChar(specifier[0..end], 92) == null))) {
             return specifier;
         }
-        if ((strings.indexOfChar(specifier[0..end], 92) == null)) {
+        if (((specifier[0] == 46) or (specifier[0] == 47))) {
+            if (comptime (!Environment.isWindows)) {
+                var out = bun.handleOom(allocator.dupe(u8, specifier));
+                _ = &out;
+                var ci: usize = 0;
+                _ = &ci;
+                while ((ci < end)) : (ci = (ci + 1)) {
+                    if ((out[@as(usize, @intCast(ci))] == 92)) {
+                        out[cp_cast_int(usize, ci)] = 47;
+                    }
+                }
+                return out;
+            }
+            return specifier;
+        }
+        if ((specifier[0] == 92)) {
             return specifier;
         }
         var pkg_end: usize = end;

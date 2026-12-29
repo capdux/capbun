@@ -4251,3 +4251,8 @@
 - `LinkerContext.cp`（`default` import of `"bun"`）+ `options.cp` + `resolver.cp` + `scanImportsAndExports.cp` → `bundler_bun.test.ts` 22/14→31/5。
 - `--drop-labels` / `dropLabels` 全链路接线（`Context.cp`/`Arguments.cp`/`build_command.cp`/`JSBundler.cp`/`JSBundleCompletionTask.cp`/`options.cp`/`defines.cp`/`visitStmt.cp`）→ `bundler_drop.test.ts` 17/6→20/3（全部 3 个 Labels 用例转绿）。
 - 叠加 `3f593c3b` (+3)、`861d33ad` (+2)、`964d0c7e` (+9)、`task-21547` (+1) 共 +15 个 `test/aot/` FULL PASS，当前 **`PASS: 2,517`**（距 3,000 还差 **483**）。
+
+### 2026-12-29 W711 installed-package + AOT Rocket #4 sums-of-numbers FULL PASS (+2 FULL PASS → 2,519)
+- `resolver.cp` (`bustDirCacheOfNewPackage`) + `VirtualMachine.cp` + `HotReloadEvent.cp` → **`test/cli/hot/installed-package.test.ts` 4/0 FULL PASS**（1/3→4/0）。
+- **AOT Rocket #4**：`ast_lower.cp`（跳过 TS `declare` 环境声明 + 支持括号左值成员赋值 `(globalThis as any).prop = ...` + 形参类型 `=>` 跳过）+ `cli.cp`（纯 AOT 入口补 `vm.main`）→ **`test/aot/sums-of-numbers.test.ts` 4/0 FULL PASS**（0/4→4/0，885 行 AOT 机器码算术输出与 Plain Bun 字节级一致！）。
+- `scanImportsAndExports.cp`（POSIX 相对路径反斜杠归一化）→ `bundler_bun.test.ts` 31/5→34/2；`net.ts`/`_http_server.ts`。当前 **`PASS: 2,519`**（距 3,000 还差 **481**）。

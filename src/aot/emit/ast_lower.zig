@@ -4320,6 +4320,168 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                 }
                 self.pos = saved;
             }
+            if (((self.peek() == 40) and (!self.isArrowFuncParen()))) {
+                var scan = (self.pos + 1);
+                _ = &scan;
+                var pdepth: usize = 1;
+                _ = &pdepth;
+                while (((scan < self.source.len) and (pdepth > 0))) {
+                    const sc = self.source[@as(usize, @intCast(scan))];
+                    if ((((sc == 34) or (sc == 39)) or (sc == 96))) {
+                        const q = sc;
+                        scan = (scan + 1);
+                        while ((scan < self.source.len)) {
+                            const qc = self.source[@as(usize, @intCast(scan))];
+                            scan = (scan + 1);
+                            if (((qc == 92) and (scan < self.source.len))) {
+                                scan = (scan + 1);
+                            } else {
+                                if ((qc == q)) {
+                                    break;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if ((sc == 40)) {
+                        pdepth = (pdepth + 1);
+                    } else {
+                        if ((sc == 41)) {
+                            pdepth = (pdepth - 1);
+                        }
+                    }
+                    scan = (scan + 1);
+                }
+                if ((pdepth == 0)) {
+                    var seg_count: usize = 0;
+                    _ = &seg_count;
+                    while ((scan < self.source.len)) {
+                        while (((scan < self.source.len) and ((((self.source[@as(usize, @intCast(scan))] == 32) or (self.source[@as(usize, @intCast(scan))] == 9)) or (self.source[@as(usize, @intCast(scan))] == 13)) or (self.source[@as(usize, @intCast(scan))] == 10)))) : (scan = (scan + 1)) {
+                        }
+                        if ((((scan < self.source.len) and (self.source[@as(usize, @intCast(scan))] == 46)) and (((scan + 1) >= self.source.len) or (self.source[@as(usize, @intCast((scan + 1)))] != 46)))) {
+                            scan = (scan + 1);
+                            while (((scan < self.source.len) and ((((self.source[@as(usize, @intCast(scan))] == 32) or (self.source[@as(usize, @intCast(scan))] == 9)) or (self.source[@as(usize, @intCast(scan))] == 13)) or (self.source[@as(usize, @intCast(scan))] == 10)))) : (scan = (scan + 1)) {
+                            }
+                            if (((scan >= self.source.len) or (!isIdentStart(self.source[@as(usize, @intCast(scan))])))) {
+                                break;
+                            }
+                            while (((scan < self.source.len) and isIdentContinue(self.source[@as(usize, @intCast(scan))]))) : (scan = (scan + 1)) {
+                            }
+                            seg_count = (seg_count + 1);
+                            continue;
+                        }
+                        if (((scan < self.source.len) and (self.source[@as(usize, @intCast(scan))] == 91))) {
+                            scan = (scan + 1);
+                            var bdepth: usize = 1;
+                            _ = &bdepth;
+                            while (((scan < self.source.len) and (bdepth > 0))) : (scan = (scan + 1)) {
+                                const sc = self.source[@as(usize, @intCast(scan))];
+                                if ((sc == 91)) {
+                                    bdepth = (bdepth + 1);
+                                } else {
+                                    if ((sc == 93)) {
+                                        bdepth = (bdepth - 1);
+                                    }
+                                }
+                            }
+                            if ((bdepth != 0)) {
+                                break;
+                            }
+                            seg_count = (seg_count + 1);
+                            continue;
+                        }
+                        break;
+                    }
+                    while (((scan < self.source.len) and ((((self.source[@as(usize, @intCast(scan))] == 32) or (self.source[@as(usize, @intCast(scan))] == 9)) or (self.source[@as(usize, @intCast(scan))] == 13)) or (self.source[@as(usize, @intCast(scan))] == 10)))) : (scan = (scan + 1)) {
+                    }
+                    const c0: u8 = (if ((scan < self.source.len)) self.source[@as(usize, @intCast(scan))] else 0);
+                    const c1: u8 = (if (((scan + 1) < self.source.len)) self.source[@as(usize, @intCast((scan + 1)))] else 0);
+                    const is_paren_assign = ((seg_count > 0) and ((((((c0 == 61) and (c1 != 61)) and (c1 != 62)) or ((((((c0 == 43) or (c0 == 45)) or (c0 == 42)) or (c0 == 47)) or (c0 == 37)) and (c1 == 61))) or ((c0 == 43) and (c1 == 43))) or ((c0 == 45) and (c1 == 45))));
+                    if (is_paren_assign) {
+                        self.pos = (self.pos + 1);
+                        var cur_obj = try self.parseExpr();
+                        _ = &cur_obj;
+                        _ = self.skipWsAndComments();
+                        _ = self.matchByte(41);
+                        var si: usize = 0;
+                        _ = &si;
+                        while (((si + 1) < seg_count)) : (si = (si + 1)) {
+                            _ = self.skipWsAndComments();
+                            if ((self.peek() == 46)) {
+                                self.pos = (self.pos + 1);
+                                const sp = self.readIdent();
+                                const spk = try self.internPropKey(sp);
+                                cur_obj = try self.emitPropGet(cur_obj, spk);
+                            } else {
+                                if ((self.peek() == 91)) {
+                                    self.pos = (self.pos + 1);
+                                    const sidx = try self.parseExpr();
+                                    _ = self.skipWsAndComments();
+                                    _ = self.matchByte(93);
+                                    cur_obj = try self.emitElemGet(cur_obj, sidx);
+                                }
+                            }
+                        }
+                        _ = self.skipWsAndComments();
+                        var last_is_elem = false;
+                        _ = &last_is_elem;
+                        var last_key: u32 = 0;
+                        _ = &last_key;
+                        if ((self.peek() == 46)) {
+                            self.pos = (self.pos + 1);
+                            const lp = self.readIdent();
+                            last_key = try self.internPropKey(lp);
+                        } else {
+                            if ((self.peek() == 91)) {
+                                self.pos = (self.pos + 1);
+                                last_key = try self.parseExpr();
+                                _ = self.skipWsAndComments();
+                                _ = self.matchByte(93);
+                                last_is_elem = true;
+                            }
+                        }
+                        _ = self.skipWsAndComments();
+                        if (((self.peek() == 61) and (self.peekAt(1) != 61))) {
+                            self.pos = (self.pos + 1);
+                            const rhs = try self.parseAssign();
+                            if (last_is_elem) {
+                                _ = try self.emitElemSet(cur_obj, last_key, 0, rhs);
+                            } else {
+                                _ = try self.emitPropSet(cur_obj, last_key, 0, rhs);
+                            }
+                            return rhs;
+                        }
+                        if ((((self.peek() == 43) and (self.peekAt(1) == 43)) or ((self.peek() == 45) and (self.peekAt(1) == 45)))) {
+                            const inc_op = (if ((self.peek() == 43)) wire_records.OPCODE_ADD else wire_records.OPCODE_SUB);
+                            self.pos = (self.pos + 2);
+                            const old = (if (last_is_elem) try self.emitElemGet(cur_obj, last_key) else try self.emitPropGet(cur_obj, last_key));
+                            const one = try self.emitInteger(1);
+                            const next = try self.emitBinary(inc_op, 0, old, one);
+                            if (last_is_elem) {
+                                _ = try self.emitElemSet(cur_obj, last_key, 0, next);
+                            } else {
+                                _ = try self.emitPropSet(cur_obj, last_key, 0, next);
+                            }
+                            return old;
+                        }
+                        if (((((((self.peek() == 43) or (self.peek() == 45)) or (self.peek() == 42)) or (self.peek() == 47)) or (self.peek() == 37)) and (self.peekAt(1) == 61))) {
+                            const op_ch = self.peek();
+                            self.pos = (self.pos + 2);
+                            const rhs = try self.parseAssign();
+                            const old = (if (last_is_elem) try self.emitElemGet(cur_obj, last_key) else try self.emitPropGet(cur_obj, last_key));
+                            const op = (if ((op_ch == 43)) wire_records.OPCODE_ADD else (if ((op_ch == 45)) wire_records.OPCODE_SUB else (if ((op_ch == 42)) wire_records.OPCODE_MUL else (if ((op_ch == 47)) wire_records.OPCODE_DIV else wire_records.OPCODE_MOD))));
+                            const next = try self.emitBinary(op, 0, old, rhs);
+                            if (last_is_elem) {
+                                _ = try self.emitElemSet(cur_obj, last_key, 0, next);
+                            } else {
+                                _ = try self.emitPropSet(cur_obj, last_key, 0, next);
+                            }
+                            return next;
+                        }
+                    }
+                }
+                self.pos = saved;
+            }
             return self.parseConditional();
     }
 
@@ -5184,6 +5346,59 @@ pub fn parseFor(self: *@This()) anyerror!void {
             }
             const outer_len = self.locals.items.len;
             _ = self.skipWsAndComments();
+            if (self.peekKeyword("declare")) {
+                const saved_decl = self.pos;
+                _ = self.readIdent();
+                _ = self.skipWsAndComments();
+                const is_ambient = ((((((((((((self.peekKeyword("const") or self.peekKeyword("let")) or self.peekKeyword("var")) or self.peekKeyword("function")) or self.peekKeyword("async")) or self.peekKeyword("class")) or self.peekKeyword("abstract")) or self.peekKeyword("interface")) or self.peekKeyword("type")) or self.peekKeyword("namespace")) or self.peekKeyword("module")) or self.peekKeyword("global")) or self.peekKeyword("enum"));
+                if (is_ambient) {
+                    const is_block_decl = ((((((self.peekKeyword("class") or self.peekKeyword("abstract")) or self.peekKeyword("interface")) or self.peekKeyword("namespace")) or self.peekKeyword("module")) or self.peekKeyword("global")) or self.peekKeyword("enum"));
+                    var depth: usize = 0;
+                    _ = &depth;
+                    while ((self.pos < self.source.len)) {
+                        const ch = self.source[@as(usize, @intCast(self.pos))];
+                        if ((((ch == 34) or (ch == 39)) or (ch == 96))) {
+                            const q = ch;
+                            self.pos = (self.pos + 1);
+                            while ((self.pos < self.source.len)) {
+                                const sc = self.source[@as(usize, @intCast(self.pos))];
+                                self.pos = (self.pos + 1);
+                                if (((sc == 92) and (self.pos < self.source.len))) {
+                                    self.pos = (self.pos + 1);
+                                } else {
+                                    if ((sc == q)) {
+                                        break;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        if ((((ch == 123) or (ch == 40)) or (ch == 91))) {
+                            depth = (depth + 1);
+                            self.pos = (self.pos + 1);
+                            continue;
+                        }
+                        if ((((ch == 125) or (ch == 41)) or (ch == 93))) {
+                            if ((depth > 0)) {
+                                depth = (depth - 1);
+                            }
+                            self.pos = (self.pos + 1);
+                            if ((((ch == 125) and (depth == 0)) and is_block_decl)) {
+                                _ = self.matchByte(59);
+                                break;
+                            }
+                            continue;
+                        }
+                        if (((ch == 59) and (depth == 0))) {
+                            self.pos = (self.pos + 1);
+                            break;
+                        }
+                        self.pos = (self.pos + 1);
+                    }
+                    return;
+                }
+                self.pos = saved_decl;
+            }
             if (((self.peekKeyword("const") or self.peekKeyword("let")) or self.peekKeyword("var"))) {
                 const for_saved = self.pos;
                 const dkw = self.readIdent();
@@ -5940,6 +6155,59 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                 _ = self.matchByte(59);
                 _ = self.setThrow(self.cur_block, val);
                 return;
+            }
+            if (self.peekKeyword("declare")) {
+                const saved_decl = self.pos;
+                _ = self.readIdent();
+                _ = self.skipWsAndComments();
+                const is_ambient = ((((((((((((self.peekKeyword("const") or self.peekKeyword("let")) or self.peekKeyword("var")) or self.peekKeyword("function")) or self.peekKeyword("async")) or self.peekKeyword("class")) or self.peekKeyword("abstract")) or self.peekKeyword("interface")) or self.peekKeyword("type")) or self.peekKeyword("namespace")) or self.peekKeyword("module")) or self.peekKeyword("global")) or self.peekKeyword("enum"));
+                if (is_ambient) {
+                    const is_block_decl = ((((((self.peekKeyword("class") or self.peekKeyword("abstract")) or self.peekKeyword("interface")) or self.peekKeyword("namespace")) or self.peekKeyword("module")) or self.peekKeyword("global")) or self.peekKeyword("enum"));
+                    var depth: usize = 0;
+                    _ = &depth;
+                    while ((self.pos < self.source.len)) {
+                        const ch = self.source[@as(usize, @intCast(self.pos))];
+                        if ((((ch == 34) or (ch == 39)) or (ch == 96))) {
+                            const q = ch;
+                            self.pos = (self.pos + 1);
+                            while ((self.pos < self.source.len)) {
+                                const sc = self.source[@as(usize, @intCast(self.pos))];
+                                self.pos = (self.pos + 1);
+                                if (((sc == 92) and (self.pos < self.source.len))) {
+                                    self.pos = (self.pos + 1);
+                                } else {
+                                    if ((sc == q)) {
+                                        break;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        if ((((ch == 123) or (ch == 40)) or (ch == 91))) {
+                            depth = (depth + 1);
+                            self.pos = (self.pos + 1);
+                            continue;
+                        }
+                        if ((((ch == 125) or (ch == 41)) or (ch == 93))) {
+                            if ((depth > 0)) {
+                                depth = (depth - 1);
+                            }
+                            self.pos = (self.pos + 1);
+                            if ((((ch == 125) and (depth == 0)) and is_block_decl)) {
+                                _ = self.matchByte(59);
+                                break;
+                            }
+                            continue;
+                        }
+                        if (((ch == 59) and (depth == 0))) {
+                            self.pos = (self.pos + 1);
+                            break;
+                        }
+                        self.pos = (self.pos + 1);
+                    }
+                    return;
+                }
+                self.pos = saved_decl;
             }
             if (((self.peekKeyword("const") or self.peekKeyword("let")) or self.peekKeyword("var"))) {
                 _ = try self.parseVarDecl();
@@ -7014,7 +7282,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                             _ = &td;
                             while ((self.pos < self.source.len)) {
                                 const tc = self.source[@as(usize, @intCast(self.pos))];
-                                if (((tc == 61) and (td == 0))) {
+                                if ((((tc == 61) and (self.peekAt(1) != 62)) and (td == 0))) {
                                     break;
                                 }
                                 if (((((tc == 60) or (tc == 40)) or (tc == 91)) or (tc == 123))) {
