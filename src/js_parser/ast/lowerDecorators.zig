@@ -177,6 +177,7 @@ pub const RewriteKind = union(enum) {
 const PrivateLoweredMap = std.AutoHashMapUnmanaged(u32, PrivateLoweredInfo);
 const ListManaged = std.array_list.Managed;
 threadlocal var g_rewrite_temps: ?*ListManaged(Stmt) = null;
+threadlocal var g_temp_counter: usize = 0;
 const logger = bun.logger;
 const js_ast = bun.ast;
 const B = js_ast.B;
@@ -220,7 +221,9 @@ pub fn newSym(p: *P, kind: Symbol.Kind, name: []const u8) Ref {
     }
 
 pub fn newTempSym(p: *P, name: []const u8, l: logger.Loc) Ref {
-            const sym_ref = newSym(p, .other, name);
+            const unique = ((std.fmt.allocPrint(p.allocator, "{s}{d}", .{ name, g_temp_counter })) catch unreachable);
+            g_temp_counter = (g_temp_counter + 1);
+            const sym_ref = newSym(p, .other, unique);
             if (g_rewrite_temps) |temps| {
                 _ = &temps;
                 _ = (temps.append(varDecl(p, sym_ref, null, l))) catch unreachable;
@@ -881,7 +884,9 @@ pub fn capturePrivateMethodWithSuper(p: *P, prop: *const Property, is_static: bo
             const prefix: []const u8 = (if ((nk == 2)) "@get #" else (if ((nk == 3)) "@set #" else "@#"));
             const tmp_key = ((std.fmt.allocPrint(p.allocator, "{s}{s}", .{ prefix, priv_name_no_hash })) catch unreachable);
             const tmp_ref = (if (target_ref_opt) |tr| tr else brk: {
-            const r = newSym(p, .other, ((std.fmt.allocPrint(p.allocator, "_{s}_src", .{ priv_name_no_hash })) catch unreachable));
+            const src_name = ((std.fmt.allocPrint(p.allocator, "_{s}_src{d}", .{ priv_name_no_hash, g_temp_counter })) catch unreachable);
+            g_temp_counter = (g_temp_counter + 1);
+            const r = newSym(p, .other, src_name);
             _ = (prefix_stmts.append(varDecl(p, r, null, loc))) catch unreachable;
             break :brk r;
 });

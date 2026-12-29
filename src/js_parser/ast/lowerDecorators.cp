@@ -84,7 +84,9 @@ pub fn LowerDecorators(
 
         /// Temp var symbol declared in `prefix_stmts` during Phase 5 rewrite.
         static fn newTempSym(p: *P, name: []const u8, l: logger.Loc): Ref {
-            const sym_ref = newSym(p, .other, name);
+            const unique = std.fmt.allocPrint(p.allocator, "{s}{d}", .{ name, g_temp_counter }) catch unreachable;
+            g_temp_counter += 1;
+            const sym_ref = newSym(p, .other, unique);
             if (temps := g_rewrite_temps) {
                 temps.append(varDecl(p, sym_ref, null, l)) catch unreachable;
             }
@@ -649,7 +651,9 @@ pub fn LowerDecorators(
             const prefix: []const u8 = if (nk == 2) "@get #" else if (nk == 3) "@set #" else "@#";
             const tmp_key = std.fmt.allocPrint(p.allocator, "{s}{s}", .{ prefix, priv_name_no_hash }) catch unreachable;
             const tmp_ref = if (tr := target_ref_opt) tr else brk: {
-                const r = newSym(p, .other, std.fmt.allocPrint(p.allocator, "_{s}_src", .{priv_name_no_hash}) catch unreachable);
+                const src_name = std.fmt.allocPrint(p.allocator, "_{s}_src{d}", .{ priv_name_no_hash, g_temp_counter }) catch unreachable;
+                g_temp_counter += 1;
+                const r = newSym(p, .other, src_name);
                 prefix_stmts.append(varDecl(p, r, null, loc)) catch unreachable;
                 break :brk r;
             };
@@ -2292,6 +2296,7 @@ pub fn LowerDecorators(
 
 const ListManaged = std.array_list.Managed;
 @tls let g_rewrite_temps: (*ListManaged(Stmt))? = null;
+@tls let g_temp_counter: usize = 0;
 
 import bun from "bun";
 const logger = bun.logger;

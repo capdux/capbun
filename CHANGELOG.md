@@ -4940,3 +4940,4 @@
 - [W534] `src/js_parser/ast/lowerDecorators.cp`: track `orig_named_class_ref` and apply `replace_ref` when emitting extracted static blocks outside named class expressions.
 - [W535] `src/js_parser/ast/lowerDecorators.cp`: apply `replace_this` and `replace_ref` to static field/accessor initializers emitted to `suffix_exprs`.
 - [W537] `src/js_parser/ast/lowerDecorators.cp`: emit deduplicated `let` declarations for `expr_var_decls` in class expression lowering.
+- [W538] `src/js_parser/ast/lowerDecorators.cp`: append `@tls g_temp_counter` to `newTempSym` and `capturePrivateMethodWithSuper` temp names.
