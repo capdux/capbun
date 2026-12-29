@@ -4397,3 +4397,6 @@
 
 ## 2026-12-30 W750 (+7 FULL PASS -> 2,676)
 - `test/aot/` 根目录独立套件 (0..80) 零构建收割：+7 FULL PASS（`address-sanitizer-sees-wtf-allocations`, `array-moves-across-realms`, `bun-plugin-in-a-trimmed-executable`, `bundler-in-a-trimmed-executable`, `cells-lie-apart-by-kind`, `compiled-run-is-no-standalone-executable`, `counts-pinned-by-programs`）。
+
+## 2026-12-30 W751 (+9 FULL PASS -> 2,685)
+- `test/aot/` 根目录独立套件 (offset 80..160) 零构建收割：**+9 FULL PASS**（`deep-equality-of-objects-with-keys-in-another-order-takes-linear-time`, `development-server-in-a-trimmed-executable`, `evaluated-code-in-a-trimmed-executable`, `everyday-mocks-4`, `executable-memory-filter`, `executables-leave-out-the-command-line`, `fault-outside-the-executable`, `fields-that-a-timeout-leaves`, `files-of-another-project-build-to-one-executable`）。
