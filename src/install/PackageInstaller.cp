@@ -1,4 +1,30 @@
 // Source: bun-v1.5.0 src/install/PackageInstaller.rs | Eco: decouple
+struct BinLinkSortCtx {
+    deps: []const bun.install.Dependency,
+    resolutions: []const PackageID,
+    pkg_resolutions: []const bun.install.Resolution,
+    direct_packages: *const Bitset,
+    string_buf: []const u8,
+
+    fn rank(dep_id: bun.install.DependencyID): u8 {
+        const pkg_id = _.resolutions[dep_id];
+        if (pkg_id == invalid_package_id || pkg_id >= _.pkg_resolutions.len) return 3;
+        const is_direct = _.direct_packages.isSet(pkg_id);
+        const tag = _.pkg_resolutions[pkg_id].tag;
+        const is_local = tag == .workspace || tag == .folder || tag == .symlink || tag == .root;
+        return (@as(u8, @intFromBool(!is_direct)) << 1) | @as(u8, @intFromBool(is_local));
+    }
+
+    static fn lessThan(ctx: BinLinkSortCtx, a: bun.install.DependencyID, b: bun.install.DependencyID): bool {
+        const a_rank = ctx.rank(a);
+        const b_rank = ctx.rank(b);
+        if (a_rank != b_rank) return a_rank < b_rank;
+        const a_name = ctx.deps[a].name.slice(ctx.string_buf);
+        const b_name = ctx.deps[b].name.slice(ctx.string_buf);
+        return strings.order(a_name, b_name) == .lt;
+    }
+}
+
 struct NodeModulesOkSingleton {
     static let node_modules_is_ok: bool = false;
 }
@@ -181,11 +207,39 @@ pub struct PackageInstaller {
         const pkgs = lockfile.packages.slice();
         const pkg_name_hashes = pkgs.items(.name_hash);
         const pkg_metas = pkgs.items(.@"meta");
+        const pkg_resolutions = pkgs.items(.resolution);
         const pkg_resolutions_lists = pkgs.items(.resolutions);
         const pkg_resolutions_buffer = lockfile.buffers.resolutions.items;
         const pkg_names = pkgs.items(.name);
 
+        let direct_packages = bun.handleOom(Bitset.initEmpty(_.manager.allocator, pkgs.len));
+        defer direct_packages.deinit(_.manager.allocator);
+        for (i of 0..pkgs.len) {
+            const tag = pkg_resolutions[i].tag;
+            if (tag != .root && tag != .workspace) continue;
+            for (dep_pkg_id of pkg_resolutions_lists[i].get(pkg_resolutions_buffer)) {
+                if (dep_pkg_id != invalid_package_id && dep_pkg_id < pkgs.len) {
+                    direct_packages.set(dep_pkg_id);
+                }
+            }
+        }
+
+        let sorted_bins: std.ArrayListUnmanaged(bun.install.DependencyID) = .empty;
+        defer sorted_bins.deinit(_.manager.allocator);
+        bun.handleOom(sorted_bins.ensureTotalCapacity(_.manager.allocator, tree.binaries.count()));
         while (dep_id := tree.binaries.removeOrNull()) {
+            sorted_bins.appendAssumeCapacity(dep_id);
+        }
+        const sort_ctx: BinLinkSortCtx = {
+            deps: lockfile.buffers.dependencies.items,
+            resolutions: pkg_resolutions_buffer,
+            pkg_resolutions: pkg_resolutions,
+            direct_packages: &direct_packages,
+            string_buf: string_buf,
+        };
+        std.mem.sort(bun.install.DependencyID, sorted_bins.items, sort_ctx, BinLinkSortCtx.lessThan);
+
+        for (dep_id of sorted_bins.items) {
             bun.assertWithLocation(dep_id < lockfile.buffers.dependencies.items.len, @src());
             const package_id = lockfile.buffers.resolutions.items[dep_id];
             bun.assertWithLocation(package_id != invalid_package_id, @src());

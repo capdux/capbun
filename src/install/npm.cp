@@ -615,7 +615,9 @@ pub struct RegistryScope {
                 }
             }
 
-            registry.token = env.getAuto(registry.token);
+            if (registry.token.len >= 2 && registry.token[0] == '$') {
+                registry.token = env.get(registry.token[1..]) ?? "";
+            }
             const reg_label2: string = if (name.len == 0) "default" else if (name[0] == '@') name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{name}));
             if (std.mem.indexOfAny(u8, registry.token, "\r\n\x00") != null) {
                 Output.errGeneric("the token of the {s} registry contains a newline or NUL byte", .{reg_label2});

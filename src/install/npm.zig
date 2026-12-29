@@ -710,7 +710,9 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                     auth = std.base64.standard.Encoder.encode(output_buf, user);
                 }
             }
-            registry.token = env.getAuto(registry.token);
+            if (((registry.token.len >= 2) and (registry.token[0] == 36))) {
+                registry.token = ((env.get(registry.token[1..])) orelse (@as([]const u8, "")));
+            }
             const reg_label2: []const u8 = (if ((name.len == 0)) "default" else (if ((name[0] == 64)) name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{ name }))));
             if ((std.mem.indexOfAny(u8, registry.token, "\r\n\x00") != null)) {
                 _ = Output.errGeneric("the token of the {s} registry contains a newline or NUL byte", .{ reg_label2 });

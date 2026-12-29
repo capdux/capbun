@@ -707,6 +707,7 @@ _ = try self.addError(expr.loc, "pathIgnorePatterns must be a string or array of
                             } else {
                                 install.cafile = expanded;
                             }
+                            install.ca = null;
                         } else {
                             _ = try self.addError(cafile.loc, "Invalid cafile. Expected a string.");
                             return;
@@ -732,9 +733,11 @@ var list = try allocator.alloc(string, arr.items.len);
                             }
                         }
                         install.ca = .{ .list = list };
+                        install.cafile = null;
 },
 .e_string => |str| {
 install.ca = .{ .str = try str.stringCloned(allocator) };
+                        install.cafile = null;
 },
 else => {
 _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of strings.");

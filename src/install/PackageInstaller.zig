@@ -80,9 +80,67 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const BinLinkSortCtx = struct {
+    deps: []const bun.install.Dependency,
+    resolutions: []const PackageID,
+    pkg_resolutions: []const bun.install.Resolution,
+    direct_packages: *const Bitset,
+    string_buf: []const u8,
+
+pub fn rank(self: BinLinkSortCtx, dep_id: bun.install.DependencyID) u8 {
+            const pkg_id = self.resolutions[@as(usize, @intCast(dep_id))];
+            if (((pkg_id == invalid_package_id) or (pkg_id >= self.pkg_resolutions.len))) {
+                return 3;
+            }
+            const is_direct = self.direct_packages.isSet(pkg_id);
+            const tag = self.pkg_resolutions[@as(usize, @intCast(pkg_id))].tag;
+            const is_local = ((((tag == .workspace) or (tag == .folder)) or (tag == .symlink)) or (tag == .root));
+            return (cp_shl((if (comptime @typeInfo(@TypeOf(@intFromBool((!is_direct)))) == .@"enum") cp_cast_int(u8, @intFromEnum(@intFromBool((!is_direct)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((!is_direct)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((!is_direct)))).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(@intFromBool((!is_direct)))) else cp_cast_int(u8, @intFromBool((!is_direct)))), 1) | (if (comptime @typeInfo(@TypeOf(@intFromBool(is_local))) == .@"enum") cp_cast_int(u8, @intFromEnum(@intFromBool(is_local))) else if (comptime @typeInfo(@TypeOf(@intFromBool(is_local))) == .pointer and @typeInfo(@TypeOf(@intFromBool(is_local))).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(@intFromBool(is_local))) else cp_cast_int(u8, @intFromBool(is_local))));
+    }
+
+pub fn lessThan(ctx: BinLinkSortCtx, a: bun.install.DependencyID, b: bun.install.DependencyID) bool {
+            const a_rank = ctx.rank(a);
+            const b_rank = ctx.rank(b);
+            if ((a_rank != b_rank)) {
+                return (a_rank < b_rank);
+            }
+            const a_name = (if (@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a))])) == .@"enum" or @typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a))])) == .@"union") @tagName(ctx.deps[@as(usize, @intCast(a))]) else if (@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a))])) == .pointer and @typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a))])).pointer.child) == .@"union")) @tagName(ctx.deps[@as(usize, @intCast(a))].*) else ctx.deps[@as(usize, @intCast(a))].name).slice(ctx.string_buf);
+            const b_name = (if (@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b))])) == .@"enum" or @typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b))])) == .@"union") @tagName(ctx.deps[@as(usize, @intCast(b))]) else if (@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b))])) == .pointer and @typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b))])).pointer.child) == .@"union")) @tagName(ctx.deps[@as(usize, @intCast(b))].*) else ctx.deps[@as(usize, @intCast(b))].name).slice(ctx.string_buf);
+            return (strings.order(a_name, b_name) == .lt);
+    }
+};
+
 pub const NodeModulesOkSingleton = struct {
     pub var node_modules_is_ok: bool = false;
 };
@@ -291,10 +349,45 @@ pub fn linkTreeBins(self: *PackageInstaller, tree: *TreeContext, tree_id: TreeCo
             const pkgs = lockfile.packages.slice();
             const pkg_name_hashes = pkgs.items(.name_hash);
             const pkg_metas = pkgs.items(.@"meta");
+            const pkg_resolutions = pkgs.items(.resolution);
             const pkg_resolutions_lists = pkgs.items(.resolutions);
             const pkg_resolutions_buffer = lockfile.buffers.resolutions.items;
             const pkg_names = pkgs.items(.name);
+            var direct_packages = bun.handleOom(Bitset.initEmpty(self.manager.allocator, pkgs.len));
+            _ = &direct_packages;
+            defer {
+            _ = direct_packages.deinit(self.manager.allocator);
+            }
+            {
+                var i: usize = 0;
+                _ = &i;
+                const __end_1 = pkgs.len;
+                while (i < __end_1) : (i += 1) {
+                    const tag = pkg_resolutions[@as(usize, @intCast(i))].tag;
+                    if (((tag != .root) and (tag != .workspace))) {
+                        continue;
+                    }
+                    for (cp_iter_slice(pkg_resolutions_lists[@as(usize, @intCast(i))].get(pkg_resolutions_buffer))) |dep_pkg_id| {
+                        _ = &dep_pkg_id;
+                        if (((dep_pkg_id != invalid_package_id) and (dep_pkg_id < pkgs.len))) {
+                            _ = direct_packages.set(dep_pkg_id);
+                        }
+                    }
+                }
+            }
+            var sorted_bins: std.ArrayListUnmanaged(bun.install.DependencyID) = .empty;
+            _ = &sorted_bins;
+            defer {
+            _ = sorted_bins.deinit(self.manager.allocator);
+            }
+            _ = bun.handleOom(sorted_bins.ensureTotalCapacity(self.manager.allocator, tree.binaries.count()));
             while (tree.binaries.removeOrNull()) |dep_id| {
+                _ = sorted_bins.appendAssumeCapacity(dep_id);
+            }
+            const sort_ctx: BinLinkSortCtx = .{ .deps = lockfile.buffers.dependencies.items, .resolutions = pkg_resolutions_buffer, .pkg_resolutions = pkg_resolutions, .direct_packages = (&direct_packages), .string_buf = string_buf };
+            _ = std.mem.sort(bun.install.DependencyID, sorted_bins.items, sort_ctx, BinLinkSortCtx.lessThan);
+            for (sorted_bins.items) |dep_id| {
+                _ = &dep_id;
                 _ = bun.assertWithLocation((dep_id < lockfile.buffers.dependencies.items.len), @src());
                 const package_id = lockfile.buffers.resolutions.items[@as(usize, @intCast(dep_id))];
                 _ = bun.assertWithLocation((package_id != invalid_package_id), @src());
@@ -308,8 +401,8 @@ pub fn linkTreeBins(self: *PackageInstaller, tree: *TreeContext, tree_id: TreeCo
                 _ = &can_retry_without_native_binlink_optimization;
                 var target_node_modules_path_opt: ?DefaultAbsPath = null;
                 _ = &target_node_modules_path_opt;
-                var _guard_tnm = OptDeinitGuard(?DefaultAbsPath){ .ptr = (blk_u_1: {
-                break :blk_u_1 (&target_node_modules_path_opt);
+                var _guard_tnm = OptDeinitGuard(?DefaultAbsPath){ .ptr = (blk_u_4: {
+                break :blk_u_4 (&target_node_modules_path_opt);
 
 }) };
                 _ = &_guard_tnm;
@@ -469,8 +562,8 @@ pub fn installAvailablePackages(self: *PackageInstaller, log_level: Options.LogL
                 i = (i + 1);
                 }
                 if ((force or self.canInstallPackageForTree(self.lockfile.buffers.trees.items, @as(u32, @intCast(i))))) {
-                    var _guard_pi = ClearRetainingCapacityGuard(@TypeOf(tree.pending_installs)){ .ptr = (blk_u_5: {
-                    break :blk_u_5 (&(tree.*).pending_installs);
+                    var _guard_pi = ClearRetainingCapacityGuard(@TypeOf(tree.pending_installs)){ .ptr = (blk_u_8: {
+                    break :blk_u_8 (&(tree.*).pending_installs);
 
 }) };
                     _ = &_guard_pi;
@@ -580,8 +673,8 @@ pub fn fixCachedLockfilePackageSlices(self: *PackageInstaller) void {
                 const new_bs = bun.handleOom(Bitset.initEmpty(bun.default_allocator, self.lockfile.packages.len));
                 var old = self.successfully_installed;
                 _ = &old;
-                var _guard_old = DeinitWithAllocGuard(Bitset){ .ptr = (blk_u_9: {
-                break :blk_u_9 (&old);
+                var _guard_old = DeinitWithAllocGuard(Bitset){ .ptr = (blk_u_12: {
+                break :blk_u_12 (&old);
 
 }), .alloc = bun.default_allocator };
                 _ = &_guard_old;
@@ -608,8 +701,8 @@ pub fn installEnqueuedPackagesAfterExtraction(self: *PackageInstaller, task_id: 
                 _ = &removed;
                 var callbacks = (if (@typeInfo(@TypeOf(removed)) == .@"enum") @intFromEnum(removed) else removed.value);
                 _ = &callbacks;
-                var _guard_cb = DeinitWithAllocGuard(@TypeOf(callbacks)){ .ptr = (blk_u_10: {
-                break :blk_u_10 (&callbacks);
+                var _guard_cb = DeinitWithAllocGuard(@TypeOf(callbacks)){ .ptr = (blk_u_13: {
+                break :blk_u_13 (&callbacks);
 
 }), .alloc = self.manager.allocator };
                 _ = &_guard_cb;
@@ -666,8 +759,8 @@ pub fn getInstalledPackageScriptsCount(self: *PackageInstaller, alias: []const u
             var temp_lockfile: Lockfile = undefined;
             _ = &temp_lockfile;
             _ = temp_lockfile.initEmpty(self.lockfile.allocator);
-            var _guard_tlf = DeinitGuard(Lockfile){ .ptr = (blk_u_12: {
-            break :blk_u_12 (&temp_lockfile);
+            var _guard_tlf = DeinitGuard(Lockfile){ .ptr = (blk_u_15: {
+            break :blk_u_15 (&temp_lockfile);
 
 }) };
             _ = &_guard_tlf;
@@ -884,8 +977,8 @@ const directory = self.manager.globalLinkDir();
                     _ = @memcpy(remain[0..folder.len], folder);
                     remain = remain[folder.len..];
                     remain[cp_cast_int(usize, 0)] = 0;
-                    const len = (blk_u_13: {
-                    break :blk_u_13 (@intFromPtr(remain.ptr) - @intFromPtr(ptr));
+                    const len = (blk_u_16: {
+                    break :blk_u_16 (@intFromPtr(remain.ptr) - @intFromPtr(ptr));
 
 });
                     installer.cache_dir_subpath = self.folder_path_buf[0..len :0];
@@ -1053,8 +1146,8 @@ const is_duplicate = self.successfully_installed.isSet(package_id);
                 if (((resolution.tag != .root) and ((resolution.tag == .workspace) or is_trusted))) {
                     var folder_path = AutoAbsPath.@"from"(self.node_modules.path.items);
                     _ = &folder_path;
-                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_14: {
-                    break :blk_u_14 (&folder_path);
+                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_17: {
+                    break :blk_u_17 (&folder_path);
 
 }) };
                     _ = &_guard_fp;
@@ -1071,8 +1164,8 @@ const is_duplicate = self.successfully_installed.isSet(package_id);
                     }
                     if (self.enqueueLifecycleScripts(alias.slice(self.lockfile.buffers.string_bytes.items), log_level, (&folder_path), package_id, dep.behavior.optional, resolution)) {
                         if (is_trusted_through_update_request) {
-                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_15: {
-                            break :blk_u_15 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
+                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_18: {
+                            break :blk_u_18 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
 
 }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                             if ((self.lockfile.trusted_dependencies == null)) {
@@ -1163,8 +1256,8 @@ if (comptime Environment.allow_assert) {
                 }
                 var destination_dir: LazyPackageDestinationDir = .{ .node_modules_path = .{ .node_modules = (&self.node_modules), .root_node_modules_dir = self.root_node_modules_folder } };
                 _ = &destination_dir;
-                var _guard_dd = CloseGuard(LazyPackageDestinationDir){ .ptr = (blk_u_16: {
-                break :blk_u_16 (&destination_dir);
+                var _guard_dd = CloseGuard(LazyPackageDestinationDir){ .ptr = (blk_u_19: {
+                break :blk_u_19 (&destination_dir);
 
 }) };
                 _ = &_guard_dd;
@@ -1192,8 +1285,8 @@ if (comptime Environment.allow_assert) {
                 if (((resolution.tag != .root) and is_trusted)) {
                     var folder_path = AutoAbsPath.@"from"(self.node_modules.path.items);
                     _ = &folder_path;
-                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_17: {
-                    break :blk_u_17 (&folder_path);
+                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_20: {
+                    break :blk_u_20 (&folder_path);
 
 }) };
                     _ = &_guard_fp;
@@ -1210,8 +1303,8 @@ if (comptime Environment.allow_assert) {
                     }
                     if (self.enqueueLifecycleScripts(alias.slice(self.lockfile.buffers.string_bytes.items), log_level, (&folder_path), package_id, dep.behavior.optional, resolution)) {
                         if (is_trusted_through_update_request) {
-                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_18: {
-                            break :blk_u_18 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
+                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_21: {
+                            break :blk_u_21 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
 
 }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         }

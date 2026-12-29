@@ -307,6 +307,38 @@ pub const Relink = enum(u8) {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const IsolatedBinSortCtx = struct {
+    entry_node_ids: []const Store.Node.Id,
+    node_pkg_ids: []const PackageID,
+    node_dep_ids: []const bun.install.DependencyID,
+    deps: []const bun.install.Dependency,
+    pkg_resolutions: []const bun.install.Resolution,
+    string_buf: []const u8,
+
+pub fn isLocal(self: IsolatedBinSortCtx, entry_id: Store.Entry.Id) bool {
+            const node_id = self.entry_node_ids[@as(usize, @intCast(entry_id.get()))];
+            const pkg_id = self.node_pkg_ids[@as(usize, @intCast(node_id.get()))];
+            if (((pkg_id == bun.install.invalid_package_id) or (pkg_id >= self.pkg_resolutions.len))) {
+                return true;
+            }
+            const tag = self.pkg_resolutions[@as(usize, @intCast(pkg_id))].tag;
+            return ((((tag == .workspace) or (tag == .folder)) or (tag == .symlink)) or (tag == .root));
+    }
+
+pub fn lessThan(ctx: IsolatedBinSortCtx, a: Store.Entry.Id, b: Store.Entry.Id) bool {
+            const a_local = ctx.isLocal(a);
+            const b_local = ctx.isLocal(b);
+            if ((a_local != b_local)) {
+                return (!a_local);
+            }
+            const a_dep_id = ctx.node_dep_ids[@as(usize, @intCast(ctx.entry_node_ids[@as(usize, @intCast(a.get()))].get()))];
+            const b_dep_id = ctx.node_dep_ids[@as(usize, @intCast(ctx.entry_node_ids[@as(usize, @intCast(b.get()))].get()))];
+            const a_name = (if (@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a_dep_id))])) == .@"enum" or @typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a_dep_id))])) == .@"union") @tagName(ctx.deps[@as(usize, @intCast(a_dep_id))]) else if (@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a_dep_id))])) == .pointer and @typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a_dep_id))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a_dep_id))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(a_dep_id))])).pointer.child) == .@"union")) @tagName(ctx.deps[@as(usize, @intCast(a_dep_id))].*) else ctx.deps[@as(usize, @intCast(a_dep_id))].name).slice(ctx.string_buf);
+            const b_name = (if (@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b_dep_id))])) == .@"enum" or @typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b_dep_id))])) == .@"union") @tagName(ctx.deps[@as(usize, @intCast(b_dep_id))]) else if (@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b_dep_id))])) == .pointer and @typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b_dep_id))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b_dep_id))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx.deps[@as(usize, @intCast(b_dep_id))])).pointer.child) == .@"union")) @tagName(ctx.deps[@as(usize, @intCast(b_dep_id))].*) else ctx.deps[@as(usize, @intCast(b_dep_id))].name).slice(ctx.string_buf);
+            return (strings.order(a_name, b_name) == .lt);
+    }
+};
+
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
         val: T,
@@ -1942,6 +1974,7 @@ pub fn linkDependencyBins(self: Installer, parent_entry_id: Store.Entry.Id) !voi
             const pkgs = lockfile.packages.slice();
             const pkg_name_hashes = pkgs.items(.name_hash);
             const pkg_metas = pkgs.items(.@"meta");
+            const pkg_resolutions = pkgs.items(.resolution);
             const pkg_resolutions_lists = pkgs.items(.resolutions);
             const pkg_resolutions_buffer = lockfile.buffers.resolutions.items;
             const pkg_bins = pkgs.items(.bin);
@@ -1966,9 +1999,25 @@ pub fn linkDependencyBins(self: Installer, parent_entry_id: Store.Entry.Id) !voi
             var __node_modules_path_moved = false; _ = &__node_modules_path_moved;
             defer if (!__node_modules_path_moved) { __node_modules_path_moved = true; const __T = @TypeOf(node_modules_path); if (@typeInfo(__T) == .optional) { if (node_modules_path) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { node_modules_path.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = node_modules_path; _drop_val.__cp_deinit(); } };
             _ = self.appendRealStoreNodeModulesPath((&node_modules_path.val), parent_entry_id, .staging);
+            var bin_entries: std.ArrayListUnmanaged(Store.Entry.Id) = .empty;
+            _ = &bin_entries;
+            defer {
+            _ = bin_entries.deinit(bun.default_allocator);
+            }
             for (cp_iter_slice(entry_deps[@as(usize, @intCast(parent_entry_id.get()))].slice())) |dep| {
                 _ = &dep;
                 const node_id = entry_node_ids[@as(usize, @intCast(dep.entry_id.get()))];
+                const pkg_id = node_pkg_ids[@as(usize, @intCast(node_id.get()))];
+                if ((pkg_bins[@as(usize, @intCast(pkg_id))].tag == .none)) {
+                    continue;
+                }
+                _ = bun.handleOom(bin_entries.append(bun.default_allocator, dep.entry_id));
+            }
+            const sort_ctx: IsolatedBinSortCtx = .{ .entry_node_ids = entry_node_ids, .node_pkg_ids = node_pkg_ids, .node_dep_ids = node_dep_ids, .deps = lockfile.buffers.dependencies.items, .pkg_resolutions = pkg_resolutions, .string_buf = string_buf };
+            _ = std.mem.sort(Store.Entry.Id, bin_entries.items, sort_ctx, IsolatedBinSortCtx.lessThan);
+            for (bin_entries.items) |entry_id| {
+                _ = &entry_id;
+                const node_id = entry_node_ids[@as(usize, @intCast(entry_id.get()))];
                 const dep_id = node_dep_ids[@as(usize, @intCast(node_id.get()))];
                 const pkg_id = node_pkg_ids[@as(usize, @intCast(node_id.get()))];
                 const bin = pkg_bins[@as(usize, @intCast(pkg_id))];
@@ -1976,7 +2025,7 @@ pub fn linkDependencyBins(self: Installer, parent_entry_id: Store.Entry.Id) !voi
                     continue;
                 }
                 const global = ((parent_entry_id == .root) and self.manager.options.global);
-                const installed = (self.tasks[@as(usize, @intCast(dep.entry_id.get()))].relink == .off);
+                const installed = (self.tasks[@as(usize, @intCast(entry_id.get()))].relink == .off);
                 if (global) {
                     var links_globally = false;
                     _ = &links_globally;

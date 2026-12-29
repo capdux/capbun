@@ -243,7 +243,7 @@ pub struct PackageManagerCommand {
                 }
                 Global.crash();
             };
-            Output.println("{s}", .{ username });
+            Output.println("{f}", .{ bun.fmt.forTerminal(username) });
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "view")) {
             const property_path = if (pm.options.positionals.len > 2) pm.options.positionals[2] else null;

@@ -599,6 +599,7 @@ pub struct BunfigParser {
                             } else {
                                 install.cafile = expanded;
                             }
+                            install.ca = null;
                         } else {
                             _.addError(cafile.loc, "Invalid cafile. Expected a string.")?;
                             return;
@@ -623,11 +624,13 @@ pub struct BunfigParser {
                                 install.ca = {
                                     list: list,
                                 };
+                                install.cafile = null;
                             },
                             .e_string => |str| {
                                 install.ca = {
                                     str: str.stringCloned(allocator)?,
                                 };
+                                install.cafile = null;
                             },
                             else => {
                                 _.addError(ca.loc, "Invalid CA. Expected a string or an array of strings.")?;

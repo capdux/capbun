@@ -1,6 +1,34 @@
 // Source: bun-v1.5.0 src/install/isolated_install/Installer.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
+struct IsolatedBinSortCtx {
+    entry_node_ids: []const Store.Node.Id,
+    node_pkg_ids: []const PackageID,
+    node_dep_ids: []const bun.install.DependencyID,
+    deps: []const bun.install.Dependency,
+    pkg_resolutions: []const bun.install.Resolution,
+    string_buf: []const u8,
+
+    fn isLocal(entry_id: Store.Entry.Id): bool {
+        const node_id = _.entry_node_ids[entry_id.get()];
+        const pkg_id = _.node_pkg_ids[node_id.get()];
+        if (pkg_id == bun.install.invalid_package_id || pkg_id >= _.pkg_resolutions.len) return true;
+        const tag = _.pkg_resolutions[pkg_id].tag;
+        return tag == .workspace || tag == .folder || tag == .symlink || tag == .root;
+    }
+
+    static fn lessThan(ctx: IsolatedBinSortCtx, a: Store.Entry.Id, b: Store.Entry.Id): bool {
+        const a_local = ctx.isLocal(a);
+        const b_local = ctx.isLocal(b);
+        if (a_local != b_local) return !a_local;
+        const a_dep_id = ctx.node_dep_ids[ctx.entry_node_ids[a.get()].get()];
+        const b_dep_id = ctx.node_dep_ids[ctx.entry_node_ids[b.get()].get()];
+        const a_name = ctx.deps[a_dep_id].name.slice(ctx.string_buf);
+        const b_name = ctx.deps[b_dep_id].name.slice(ctx.string_buf);
+        return strings.order(a_name, b_name) == .lt;
+    }
+}
+
 import FileCloner from "./FileCloner.zig";
 import Hardlinker from "./Hardlinker.zig";
 import SymlinkerModule from "./Symlinker.zig";
@@ -2013,6 +2041,7 @@ pub struct Installer {
         const pkgs = lockfile.packages.slice();
         const pkg_name_hashes = pkgs.items(.name_hash);
         const pkg_metas = pkgs.items(.@"meta");
+        const pkg_resolutions = pkgs.items(.resolution);
         const pkg_resolutions_lists = pkgs.items(.resolutions);
         const pkg_resolutions_buffer = lockfile.buffers.resolutions.items;
         const pkg_bins = pkgs.items(.bin);
@@ -2027,8 +2056,26 @@ pub struct Installer {
 
         _.appendRealStoreNodeModulesPath(&node_modules_path.val, parent_entry_id, .staging);
 
+        let bin_entries: std.ArrayListUnmanaged(Store.Entry.Id) = .empty;
+        defer bin_entries.deinit(bun.default_allocator);
         for (dep of entry_deps[parent_entry_id.get()].slice()) {
             const node_id = entry_node_ids[dep.entry_id.get()];
+            const pkg_id = node_pkg_ids[node_id.get()];
+            if (pkg_bins[pkg_id].tag == .none) continue;
+            bun.handleOom(bin_entries.append(bun.default_allocator, dep.entry_id));
+        }
+        const sort_ctx: IsolatedBinSortCtx = {
+            entry_node_ids: entry_node_ids,
+            node_pkg_ids: node_pkg_ids,
+            node_dep_ids: node_dep_ids,
+            deps: lockfile.buffers.dependencies.items,
+            pkg_resolutions: pkg_resolutions,
+            string_buf: string_buf,
+        };
+        std.mem.sort(Store.Entry.Id, bin_entries.items, sort_ctx, IsolatedBinSortCtx.lessThan);
+
+        for (entry_id of bin_entries.items) {
+            const node_id = entry_node_ids[entry_id.get()];
             const dep_id = node_dep_ids[node_id.get()];
             const pkg_id = node_pkg_ids[node_id.get()];
             const bin = pkg_bins[pkg_id];
@@ -2036,7 +2083,7 @@ pub struct Installer {
                 continue;
             }
             const global = parent_entry_id == .root && _.manager.options.global;
-            const installed = _.tasks[dep.entry_id.get()].relink == .off;
+            const installed = _.tasks[entry_id.get()].relink == .off;
             if (global) {
                 let links_globally = false;
                 for (req of _.manager.update_requests) {
