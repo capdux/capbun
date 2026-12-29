@@ -4105,3 +4105,4 @@
 - [W660] **`filter-workspace.test.ts` `135/5` → `140/0 FULL PASS`** (`rc=0`, 2.18s, 527 expect(), **+5 PASS**)，**`bun-install-link-path.test.ts` `32/19` → `34/17`** (**+2 PASS**, 467ms)；合计 **+7 PASS**，0 回退。
 - [W661] **`bun-install-link-path.test.ts` `34/17` → `38/13`** (**+4 PASS**, 572ms, 74.5%, 较 `18/33` 累计 **+20 PASS**)，0 回退。
 - [W662] **`bun-add.test.ts` `163/61` → `177/47`** (**+14 PASS**, 3.70s, 79.0%, 较 `144/80` 累计 **+33 PASS**)，`env-file` `46/0` & `config-precedence` `149/0` 全保持，0 回退。
+- [W663] **`bun-install-link-path.test.ts` `38/13` → `48/3`** (**+10 PASS**, 94.1%, 500ms, 369 expect(), 较 `18/33` 累计 **+30 PASS**)，`native-binlink` `22/9` & `config-precedence` `149/0` 全保持，0 回退。

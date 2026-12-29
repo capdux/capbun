@@ -521,6 +521,7 @@ pub const BinLinker = struct {
     rel_buf: []u8,
     @"err": ?anyerror = null,
     skipped_due_to_missing_bin: bool = false,
+    is_symlink: bool = false,
     pub var warned_symlink_unsupported: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
 
 pub fn ensureUmask() void {
@@ -603,7 +604,7 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
                 _ = &seen;
                 if (seen.contains(abs_dest)) {
                     if (comptime (!Environment.isWindows)) {
-                        if ((bun.sys.exists(abs_target) and BinLinker.isTargetContainedInPackage(package_dir, abs_target))) {
+                        if ((((!self.is_symlink) and bun.sys.exists(abs_target)) and BinLinker.isTargetContainedInPackage(package_dir, abs_target))) {
                             _ = bun.sys.chmod(abs_target, (linker_umask | 511));
                             _ = BinLinker.tryNormalizeShebang(abs_target);
                         }
@@ -657,7 +658,9 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
             }
             self.err = prev_err;
             if (comptime (!Environment.isWindows)) {
-                _ = BinLinker.tryNormalizeShebang(abs_target);
+                if ((!self.is_symlink)) {
+                    _ = BinLinker.tryNormalizeShebang(abs_target);
+                }
             }
     }
 
@@ -824,7 +827,7 @@ pub fn createWindowsShim(self: *BinLinker, target: bun.FD, abs_target: [:0]const
 pub fn createSymlink(self: *BinLinker, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) void {
             defer {
             {
-                if ((self.err == null)) {
+                if (((self.err == null) and (!self.is_symlink))) {
                     _ = bun.sys.chmod(abs_target, (linker_umask | 511));
                 }
             }

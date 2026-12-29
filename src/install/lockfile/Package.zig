@@ -1271,6 +1271,29 @@ const base_dir = (if ((pm.project_root.len > 0)) pm.project_root else FileSystem
             const relative = Path.relative(base_dir, Path.joinAbsString(base_dir, .{ (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir, (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).folder.slice(buf) }, .auto));
             dependency_version.value.folder = string_builder.append(String, (if ((relative.len == 0)) "." else relative));
 },
+.symlink => {
+const sym_val = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).symlink.slice(buf);
+            if ((Dependency.isLinkPath(sym_val) and (sym_val.len < bun.MAX_PATH_BYTES))) {
+                const base_dir = (if ((pm.project_root.len > 0)) pm.project_root else FileSystem.instance.top_level_dir);
+                const relative = Path.relative(base_dir, Path.joinAbsString(base_dir, .{ (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir, sym_val }, .auto));
+                if ((relative.len == 0)) {
+                    dependency_version.value.symlink = string_builder.append(String, ".");
+                } else {
+                    if (((relative[0] != 46) and (!std.fs.path.isAbsolute(relative)))) {
+                        var sym_buf: bun.PathBuffer = undefined;
+                        _ = &sym_buf;
+                        if (((relative.len + 2) <= sym_buf.len)) {
+                            sym_buf[cp_cast_int(usize, 0)] = 46;
+                            sym_buf[cp_cast_int(usize, 1)] = 47;
+                            _ = bun.copy(u8, sym_buf[2..(2 + relative.len)], relative);
+                            dependency_version.value.symlink = string_builder.append(String, sym_buf[0..(2 + relative.len)]);
+                        }
+                    } else {
+                        dependency_version.value.symlink = string_builder.append(String, relative);
+                    }
+                }
+            }
+},
 .npm => {
 const npm = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm;
             if (((workspace_path != null) and ((workspace_version != null) or npm.version.@"is *"()))) {
@@ -1613,7 +1636,7 @@ if (group.behavior.isWorkspace()) {
                         _ = string_builder.count(key);
                         _ = string_builder.count(value);
                         switch (Dependency.Version.Tag.infer(value)) {
-.folder, .workspace => {
+.folder, .workspace, .symlink => {
 string_builder.cap = (string_builder.cap + bun.MAX_PATH_BYTES);
 },
 else => {

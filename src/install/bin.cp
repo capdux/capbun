@@ -562,6 +562,7 @@ pub struct BinLinker {
 
     @"err": anyerror? = null,
     skipped_due_to_missing_bin: bool = false,
+    is_symlink: bool = false,
 
     pub static fn ensureUmask() {
         if (!has_set_umask) {
@@ -632,7 +633,7 @@ pub struct BinLinker {
             // https://github.com/npm/cli/blob/22731831e22011e32fa0ca12178e242c2ee2b33d/node_modules/bin-links/lib/link-gently.js#L30
             if (seen.contains(abs_dest)) {
                 if (comptime !Environment.isWindows) {
-                    if (bun.sys.exists(abs_target) && BinLinker.isTargetContainedInPackage(package_dir, abs_target)) {
+                    if (!_.is_symlink && bun.sys.exists(abs_target) && BinLinker.isTargetContainedInPackage(package_dir, abs_target)) {
                         * = bun.sys.chmod(abs_target, linker_umask | 0o777);
                         tryNormalizeShebang(abs_target);
                     }
@@ -692,7 +693,9 @@ pub struct BinLinker {
         _.err = prev_err;
 
         if (comptime !Environment.isWindows) {
-            tryNormalizeShebang(abs_target);
+            if (!_.is_symlink) {
+                tryNormalizeShebang(abs_target);
+            }
         }
     }
 
@@ -881,7 +884,7 @@ pub struct BinLinker {
 
     fn createSymlink(*_, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) {
         defer {
-            if (_.err == null) {
+            if (_.err == null && !_.is_symlink) {
                 * = bun.sys.chmod(abs_target, linker_umask | 0o777);
             }
         }

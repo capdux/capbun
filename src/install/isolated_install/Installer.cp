@@ -2167,6 +2167,7 @@ pub struct Installer {
                 .seen = &seen.val,
                 .node_modules_path = &node_modules_path.val,
                 .target_node_modules_path = target_nm_path,
+                .is_symlink = pkg_resolutions[pkg_id].tag == .symlink,
                 .target_package_name = if (target_node_modules_path.val != null) target_package_name else package_name,
                 .abs_target_buf = link_target_buf.buf,
                 .abs_dest_buf = link_dest_buf.buf,

@@ -2103,7 +2103,7 @@ pub fn linkDependencyBins(self: Installer, parent_entry_id: Store.Entry.Id) !voi
                 if ((target_node_modules_path.val != null)) {
                     target_nm_path = (&target_node_modules_path.val.?);
                 }
-                var bin_linker: Bin.Linker = .{ .bin = bin, .global_bin_path = self.manager.options.bin_path, .package_name = package_name, .string_buf = string_buf, .extern_string_buf = extern_string_buf, .seen = (&seen.val), .node_modules_path = (&node_modules_path.val), .target_node_modules_path = target_nm_path, .target_package_name = (if ((target_node_modules_path.val != null)) target_package_name else package_name), .abs_target_buf = link_target_buf.buf, .abs_dest_buf = link_dest_buf.buf, .rel_buf = link_rel_buf.buf };
+                var bin_linker: Bin.Linker = .{ .bin = bin, .global_bin_path = self.manager.options.bin_path, .package_name = package_name, .string_buf = string_buf, .extern_string_buf = extern_string_buf, .seen = (&seen.val), .node_modules_path = (&node_modules_path.val), .target_node_modules_path = target_nm_path, .is_symlink = (pkg_resolutions[@as(usize, @intCast(pkg_id))].tag == .symlink), .target_package_name = (if ((target_node_modules_path.val != null)) target_package_name else package_name), .abs_target_buf = link_target_buf.buf, .abs_dest_buf = link_dest_buf.buf, .rel_buf = link_rel_buf.buf };
                 _ = &bin_linker;
                 _ = bin_linker.link(global);
                 if (((target_node_modules_path.val != null) and (bin_linker.skipped_due_to_missing_bin or (bin_linker.err != null)))) {

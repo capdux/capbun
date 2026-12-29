@@ -1455,6 +1455,29 @@ pub fn Package(comptime SemverIntType: type): type {
                     // if relative is empty, we are linking the package to itself
                     dependency_version.value.folder = string_builder.append(String, if (relative.len == 0) "." else relative);
                 },
+                .symlink => {
+                    const sym_val = dependency_version.value.symlink.slice(buf);
+                    if (Dependency.isLinkPath(sym_val) && sym_val.len < bun.MAX_PATH_BYTES) {
+                        const base_dir = if (pm.project_root.len > 0) pm.project_root else FileSystem.instance.top_level_dir;
+                        const relative = Path.relative(
+                            base_dir,
+                            Path.joinAbsString(base_dir, [source.path.name.dir, sym_val], .auto),
+                        );
+                        if (relative.len == 0) {
+                            dependency_version.value.symlink = string_builder.append(String, ".");
+                        } else if (relative[0] != '.' && !std.fs.path.isAbsolute(relative)) {
+                            let sym_buf: bun.PathBuffer = undefined;
+                            if (relative.len + 2 <= sym_buf.len) {
+                                sym_buf[0] = '.';
+                                sym_buf[1] = '/';
+                                bun.copy(u8, sym_buf[2 .. 2 + relative.len], relative);
+                                dependency_version.value.symlink = string_builder.append(String, sym_buf[0 .. 2 + relative.len]);
+                            }
+                        } else {
+                            dependency_version.value.symlink = string_builder.append(String, relative);
+                        }
+                    }
+                },
                 .npm => {
                     const npm = dependency_version.value.npm;
                     if (workspace_path != null && (workspace_version != null || npm.version.@"is *"())) {
@@ -1922,7 +1945,7 @@ pub fn Package(comptime SemverIntType: type): type {
 
                                 // If it's a folder or workspace, pessimistically assume we will need a maximum path
                                 switch (Dependency.Version.Tag.infer(value)) {
-                                    .folder, .workspace => string_builder.cap += bun.MAX_PATH_BYTES,
+                                    .folder, .workspace, .symlink => string_builder.cap += bun.MAX_PATH_BYTES,
                                     else => {},
                                 }
                             }

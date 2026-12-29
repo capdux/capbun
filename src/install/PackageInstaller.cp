@@ -353,6 +353,7 @@ pub struct PackageInstaller {
                     seen: &_.seen_bin_links,
                     node_modules_path: &node_modules_path,
                     target_node_modules_path: target_nm_path,
+                    is_symlink: pkg_resolutions[package_id].tag == .symlink,
                     abs_target_buf: link_target_buf,
                     abs_dest_buf: link_dest_buf,
                     rel_buf: link_rel_buf,

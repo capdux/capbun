@@ -495,7 +495,7 @@ const target_cpu = manager.options.cpu;
                     if ((target_node_modules_path_opt != null)) {
                         target_nm_path = (&target_node_modules_path_opt.?);
                     }
-                    var bin_linker: Bin.Linker = .{ .bin = bin, .global_bin_path = self.options.bin_path, .package_name = package_name_, .target_package_name = target_package_name, .string_buf = string_buf, .extern_string_buf = lockfile.buffers.extern_strings.items, .seen = (&self.seen_bin_links), .node_modules_path = (&node_modules_path), .target_node_modules_path = target_nm_path, .abs_target_buf = link_target_buf, .abs_dest_buf = link_dest_buf, .rel_buf = link_rel_buf };
+                    var bin_linker: Bin.Linker = .{ .bin = bin, .global_bin_path = self.options.bin_path, .package_name = package_name_, .target_package_name = target_package_name, .string_buf = string_buf, .extern_string_buf = lockfile.buffers.extern_strings.items, .seen = (&self.seen_bin_links), .node_modules_path = (&node_modules_path), .target_node_modules_path = target_nm_path, .is_symlink = (pkg_resolutions[@as(usize, @intCast(package_id))].tag == .symlink), .abs_target_buf = link_target_buf, .abs_dest_buf = link_dest_buf, .rel_buf = link_rel_buf };
                     _ = &bin_linker;
                     _ = bin_linker.link(global);
                     if ((can_retry_without_native_binlink_optimization and (bin_linker.skipped_due_to_missing_bin or ((bin_linker.err != null) and (bin_linker.err.? != error.EEXIST))))) {
