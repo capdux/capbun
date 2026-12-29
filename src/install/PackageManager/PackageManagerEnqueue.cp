@@ -2407,10 +2407,13 @@ fn getOrPutResolvedPackage(
         },
         .workspace => {
             const workspace_path_opt = mgr.lockfile.workspace_paths.getPtr(name_hash);
-            if (workspace_path_opt == null && strings.eqlComptime(mgr.lockfile.str(&version.value.workspace), ".")) {
+            if (workspace_path_opt == null) {
                 if (root_package := mgr.lockfile.rootPackage()) {
-                    successFn(mgr, dependency_id, 0);
-                    return { package: root_package };
+                    const ws_val = mgr.lockfile.str(&version.value.workspace);
+                    if (strings.eqlComptime(ws_val, ".") || (root_package.name_hash != 0 && root_package.name_hash == name_hash)) {
+                        successFn(mgr, dependency_id, 0);
+                        return { package: root_package };
+                    }
                 }
             }
             // package name hash should be used to find workspace path from map

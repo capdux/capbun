@@ -1626,11 +1626,14 @@ _ = successFn(mgr, dependency_id, package_id);
 },
 .workspace => {
 const workspace_path_opt = mgr.lockfile.workspace_paths.getPtr(name_hash);
-        if (((workspace_path_opt == null) and strings.eqlComptime(mgr.lockfile.str((&version.value.workspace)), "."))) {
+        if ((workspace_path_opt == null)) {
             if (mgr.lockfile.rootPackage()) |root_package| {
                 _ = &root_package;
-                _ = successFn(mgr, dependency_id, 0);
-                return .{ .package = root_package };
+                const ws_val = mgr.lockfile.str((&version.value.workspace));
+                if ((strings.eqlComptime(ws_val, ".") or ((root_package.name_hash != 0) and (root_package.name_hash == name_hash)))) {
+                    _ = successFn(mgr, dependency_id, 0);
+                    return .{ .package = root_package };
+                }
             }
         }
         const workspace_path_raw: *const String = ((workspace_path_opt) orelse ((&version.value.workspace)));

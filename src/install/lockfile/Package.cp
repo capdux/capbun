@@ -1469,14 +1469,16 @@ pub fn Package(comptime SemverIntType: type): type {
                                     dependency_version.value.workspace = path;
                                     break :workspace;
                                 }
-                            } else {
-                                dependency_version.value.workspace = path;
-                                break :workspace;
                             }
 
                             // important to trim before len == 0 check. `workspace:foo@      ` should install successfully
                             const version_literal = strings.trim(range.input, strings.whitespace_chars);
-                            if (version_literal.len == 0 || range.@"is *"() || Semver.Version.isTaggedVersionOnly(version_literal)) {
+                            if (version_literal.len == 0 ||
+                                range.@"is *"() ||
+                                strings.eqlComptime(version_literal, "^") ||
+                                strings.eqlComptime(version_literal, "~") ||
+                                Semver.Version.isTaggedVersionOnly(version_literal))
+                            {
                                 dependency_version.value.workspace = path;
                                 break :workspace;
                             }

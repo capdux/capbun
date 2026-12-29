@@ -1276,12 +1276,9 @@ _ = workspace: {
                             dependency_version.value.workspace = path;
                             break :workspace;
                         }
-                    } else {
-                        dependency_version.value.workspace = path;
-                        break :workspace;
                     }
                     const version_literal = strings.trim(range.input, strings.whitespace_chars);
-                    if ((((version_literal.len == 0) or range.@"is *"()) or Semver.Version.isTaggedVersionOnly(version_literal))) {
+                    if ((((((version_literal.len == 0) or range.@"is *"()) or strings.eqlComptime(version_literal, "^")) or strings.eqlComptime(version_literal, "~")) or Semver.Version.isTaggedVersionOnly(version_literal))) {
                         dependency_version.value.workspace = path;
                         break :workspace;
                     }

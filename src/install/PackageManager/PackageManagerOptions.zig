@@ -756,7 +756,7 @@ self.ca = (&.{ ca_str });
                         _ = &registry_;
                         if ((registry_.len > 0)) {
                             if ((std.mem.indexOfAny(u8, registry_, "\r\n\x00") != null)) {
-                                _ = Output.errGeneric("{s} contains a newline or NUL byte", .{ registry_key });
+                                _ = Output.errGeneric("${s} contains a newline or NUL byte", .{ registry_key });
                                 _ = bun.Global.exit(1);
                             }
                             env_token = registry_;

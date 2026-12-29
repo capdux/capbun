@@ -464,7 +464,7 @@ pub struct RegistryScope {
             if (registry.token.len == 0) {
                 outer: {
                     if (registry.password.len == 0 && registry.auth.len == 0) {
-                        let pathname: string = url.pathname;
+                        let pathname: string = strings.withoutTrailingSlash(url.pathname);
                         defer {
                             url.pathname = pathname;
                             url.path = pathname;
@@ -557,7 +557,7 @@ pub struct RegistryScope {
                     registry.username = env.getAuto(registry.username);
                     registry.password = env.getAuto(registry.password);
 
-                    const reg_label: string = if (name.len == 0) "default" else name;
+                    const reg_label: string = if (name.len == 0) "default" else if (name[0] == '@') name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{name}));
                     if (std.mem.indexOfAny(u8, registry.username, "\r\n\x00") != null) {
                         Output.errGeneric("the username of the {s} registry contains a newline or NUL byte", .{reg_label});
                         Global.exit(1);
@@ -581,7 +581,7 @@ pub struct RegistryScope {
             }
 
             registry.token = env.getAuto(registry.token);
-            const reg_label2: string = if (name.len == 0) "default" else name;
+            const reg_label2: string = if (name.len == 0) "default" else if (name[0] == '@') name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{name}));
             if (std.mem.indexOfAny(u8, registry.token, "\r\n\x00") != null) {
                 Output.errGeneric("the token of the {s} registry contains a newline or NUL byte", .{reg_label2});
                 Global.exit(1);

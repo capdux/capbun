@@ -537,7 +537,7 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
             if ((registry.token.len == 0)) {
                 _ = outer: {
                 if (((registry.password.len == 0) and (registry.auth.len == 0))) {
-                    var pathname: []const u8 = url.pathname;
+                    var pathname: []const u8 = strings.withoutTrailingSlash(url.pathname);
                     _ = &pathname;
                     defer {
                     {
@@ -624,7 +624,7 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                 }
                 registry.username = env.getAuto(registry.username);
                 registry.password = env.getAuto(registry.password);
-                const reg_label: []const u8 = (if ((name.len == 0)) "default" else name);
+                const reg_label: []const u8 = (if ((name.len == 0)) "default" else (if ((name[0] == 64)) name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{ name }))));
                 if ((std.mem.indexOfAny(u8, registry.username, "\r\n\x00") != null)) {
                     _ = Output.errGeneric("the username of the {s} registry contains a newline or NUL byte", .{ reg_label });
                     _ = Global.exit(1);
@@ -650,7 +650,7 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
 };
             }
             registry.token = env.getAuto(registry.token);
-            const reg_label2: []const u8 = (if ((name.len == 0)) "default" else name);
+            const reg_label2: []const u8 = (if ((name.len == 0)) "default" else (if ((name[0] == 64)) name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{ name }))));
             if ((std.mem.indexOfAny(u8, registry.token, "\r\n\x00") != null)) {
                 _ = Output.errGeneric("the token of the {s} registry contains a newline or NUL byte", .{ reg_label2 });
                 _ = Global.exit(1);
