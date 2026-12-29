@@ -1035,7 +1035,7 @@ pub static fn isSafeInstallFolderName(name: string): bool {
         }
         if (i == name.len || name[i] == '/') {
             const comp = name[start..i];
-            if (comp.len == 0 || strings.eqlComptime(comp, ".") || strings.eqlComptime(comp, "..")) {
+            if (comp.len == 0 || comp.len > 255 || strings.eqlComptime(comp, ".") || strings.eqlComptime(comp, "..")) {
                 return false;
             }
             start = i + 1;

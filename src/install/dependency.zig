@@ -997,7 +997,7 @@ pub fn isSafeInstallFolderName(name: []const u8) bool {
             }
             if (((i == name.len) or (name[@as(usize, @intCast(i))] == 47))) {
                 const comp = name[start..i];
-                if ((((comp.len == 0) or strings.eqlComptime(comp, ".")) or strings.eqlComptime(comp, ".."))) {
+                if (((((comp.len == 0) or (comp.len > 255)) or strings.eqlComptime(comp, ".")) or strings.eqlComptime(comp, ".."))) {
                     return false;
                 }
                 start = (i + 1);

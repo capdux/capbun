@@ -156,12 +156,25 @@ fn validateRegularFileFd(fd: bun.FD, full_path: []const u8): bun.sys.Maybe(bun.S
     return { result: stat };
 }
 
+pub enum SkippedReason {
+    binary_file,
+    no_applicable_changes,
+}
+
+pub struct SkippedPart {
+    offset: usize,
+    path: ([]const u8)? = null,
+    reason: SkippedReason,
+}
+
 pub struct PatchFile {
     parts: List(PatchFilePart) = {},
+    skipped: List(SkippedPart) = {},
 
     pub fn deinit(*_, allocator: Allocator) {
         for (*part of _.parts.items) part.deinit(allocator);
         _.parts.deinit(allocator);
+        _.skipped.deinit(allocator);
     }
 
     pub fn apply(allocator: Allocator, patch_dir: bun.FD): ApplyError? {
@@ -702,6 +715,8 @@ struct FileDeets {
     after_hash: ([]const u8)? = null,
     from_path: ([]const u8)? = null,
     to_path: ([]const u8)? = null,
+    first_line_offset: usize? = null,
+    is_binary: bool = false,
     hunks: List(Hunk) = {},
 
     fn takeHunks(*_): List(Hunk) {
@@ -929,6 +944,15 @@ fn patchFileSecondPass(files: []FileDeets): PatchFile ! ParseErr {
     let result: PatchFile = {};
 
     for (*file of files) {
+        if (file.is_binary) {
+            result.skipped.append(bun.default_allocator, SkippedPart{
+                offset: file.first_line_offset ?? 0,
+                path: file.diff_line_to_path ?? file.to_path ?? file.diff_line_from_path ?? file.from_path,
+                reason: .binary_file,
+            }) catch unreachable;
+            continue;
+        }
+        const parts_before = result.parts.items.len;
         const ty: PatchFilePartKind = if (file.rename_from != null && file.rename_from.?.len > 0)
             .file_rename
         else if (file.deleted_file_mode != null && file.deleted_file_mode.?.len > 0)
@@ -980,6 +1004,16 @@ fn patchFileSecondPass(files: []FileDeets): PatchFile ! ParseErr {
         if (destination_file_path != null && file.hunks.items.len > 0) {
             result.parts.append(bun.default_allocator, { file_patch: bun.new(FilePatch, FilePatch{ path: destination_file_path.?, hunks: file.takeHunks(), before_hash: file.before_hash, after_hash: file.after_hash }) }) catch unreachable;
         } else if (ty == .file_patch && file.hunks.items.len > 0) return ParseErr.no_path_given_for_hunk;
+
+        if (result.parts.items.len == parts_before) {
+            if (offset := file.first_line_offset) {
+                result.skipped.append(bun.default_allocator, SkippedPart{
+                    offset: offset,
+                    path: file.diff_line_to_path ?? file.to_path ?? file.diff_line_from_path ?? file.from_path,
+                    reason: .no_applicable_changes,
+                }) catch unreachable;
+            }
+        }
     }
 
     return result;
@@ -1086,14 +1120,16 @@ struct PatchLinesParser {
         while (line := lines.next()) {
             switch (_.state) {
                 .parsing_header => {
+                    const line_offset: usize = unsafe { @intFromPtr(line.ptr) - @intFromPtr(file_.ptr) };
                     if (bun.strings.hasPrefix(line, "@@")) {
                         _.state = .parsing_hunks;
                         _.current_file_patch.hunks = {};
                         lines.back();
                     } else if (bun.strings.hasPrefix(line, "diff --git ")) {
-                        if (_.current_file_patch.diff_line_from_path != null) {
+                        if (_.current_file_patch.diff_line_from_path != null || _.current_file_patch.first_line_offset != null) {
                             _.commitFilePatch();
                         }
+                        _.current_file_patch.first_line_offset = line_offset;
                         const matched_opt = parseDiffLinePaths(line);
                         if (matched_opt == null) {
                             return ParseErr.bad_diff_line;
@@ -1125,8 +1161,12 @@ struct PatchLinesParser {
                     } else if (bun.strings.hasPrefix(line, "+++ ")) {
                         const to_slice = if (line.len >= "+++ b/".len) line["+++ b/".len..] else "";
                         _.current_file_patch.to_path = std.mem.trim(u8, to_slice, WHITESPACE);
+                    } else if (bun.strings.hasPrefix(line, "Binary files ")) {
+                        _.current_file_patch.is_binary = true;
                     } else if (std.mem.eql(u8, std.mem.trimRight(u8, line, WHITESPACE), "GIT binary patch")) {
                         return ParseErr.git_binary_patch_not_supported;
+                    } else if (_.current_file_patch.first_line_offset == null && std.mem.trim(u8, line, WHITESPACE).len > 0) {
+                        _.current_file_patch.first_line_offset = line_offset;
                     }
                 },
                 .parsing_hunks => {

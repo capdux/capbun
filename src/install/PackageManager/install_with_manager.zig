@@ -916,7 +916,23 @@ if ((ctx.log.errors > 0)) {
                 }
             }
             _ = manager.verifyResolutions(log_level);
-            _ = try package_json_write_back.editAfterResolve(manager);
+            if (try package_json_write_back.editAfterResolve(manager)) {
+                _ = manager.drainDependencyList();
+                if ((manager.pendingTaskCount() > 0)) {
+                    _ = try runAndWaitFn(false, false)(manager);
+                }
+                while ((manager.peer_dependencies.readableLength() > 0)) {
+                    _ = try manager.processPeerDependencyList();
+                    _ = manager.drainDependencyList();
+                }
+                if ((manager.pendingTaskCount() > 0)) {
+                    _ = try runAndWaitFn(true, false)(manager);
+                }
+                manager.lockfile = try manager.lockfile.cleanWithLogger(manager, manager.update_requests, manager.log, manager.options.enable.exact_versions, log_level);
+                if ((manager.lockfile.packages.len > 0)) {
+                    root = manager.lockfile.packages.get(0);
+                }
+            }
             if ((manager.options.security_scanner != null)) {
                 const is_subcommand_to_run_scanner = (switch (manager.subcommand) {
 .add, .update, .install, .remove, .dedupe, .link, .unlink, .patch, .@"patch-commit", .prune => true,

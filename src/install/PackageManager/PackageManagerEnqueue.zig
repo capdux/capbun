@@ -817,10 +817,12 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
 const dep = (&version.value.git);
         const res = Resolution{ .tag = .git, .value = .{ .git = dep.* } };
         const git_lookup_hash = (if (name.isEmpty()) dependency.name_hash else name_hash);
-        if (mgr.lockfile.getPackageID(git_lookup_hash, null, (&res))) |pkg_id| {
-            _ = &pkg_id;
-            _ = successFn(mgr, id, pkg_id);
-            return;
+        if ((!shouldUpdateDependency(mgr, id, dependency, name_hash, name))) {
+            if (mgr.lockfile.getPackageID(git_lookup_hash, null, (&res))) |pkg_id| {
+                _ = &pkg_id;
+                _ = successFn(mgr, id, pkg_id);
+                return;
+            }
         }
         if (mgr.options.runtime_auto_install) {
             return;
@@ -897,10 +899,12 @@ const dep = (&version.value.git);
 const dep = (&version.value.github);
         const res = Resolution{ .tag = .github, .value = .{ .github = dep.* } };
         const gh_lookup_hash = (if (name.isEmpty()) dependency.name_hash else name_hash);
-        if (mgr.lockfile.getPackageID(gh_lookup_hash, null, (&res))) |pkg_id| {
-            _ = &pkg_id;
-            _ = successFn(mgr, id, pkg_id);
-            return;
+        if ((!shouldUpdateDependency(mgr, id, dependency, name_hash, name))) {
+            if (mgr.lockfile.getPackageID(gh_lookup_hash, null, (&res))) |pkg_id| {
+                _ = &pkg_id;
+                _ = successFn(mgr, id, pkg_id);
+                return;
+            }
         }
         const url = mgr.allocGitHubURL(dep);
         var _url_guard = FreeGuard(@TypeOf(url)){ .alloc = mgr.allocator, .slice = url };
@@ -1386,8 +1390,8 @@ pub fn updateTargetDeclares(mgr: *PackageManager, dependency_id: DependencyID) b
         return lockfile.isRootDependency(mgr, dependency_id);
 }
 
-pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: PackageNameHash, name: String, dependency: *const Dependency, version: Dependency.Version, dependency_id: DependencyID, behavior: Behavior, manifest: *const Npm.PackageManifest, find_result: Npm.PackageManifest.FindResult, install_peer: bool, comptime successFn: anytype) !?ResolvedPackageResult {
-        const should_update = (mgr.to_update and brk: {
+pub fn shouldUpdateDependency(mgr: *PackageManager, dependency_id: DependencyID, dependency: *const Dependency, name_hash: PackageNameHash, name: String) bool {
+        return (mgr.to_update and brk: {
         if ((mgr.update_requests.len > 0)) {
             if ((!namesUpdateRequest(mgr, dependency, name_hash, name))) {
                 break :brk false;
@@ -1402,6 +1406,10 @@ pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: Pa
             break :brk ((dependency.version.tag == .catalog) or updateTargetDeclares(mgr, dependency_id));
         }
 });
+}
+
+pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: PackageNameHash, name: String, dependency: *const Dependency, version: Dependency.Version, dependency_id: DependencyID, behavior: Behavior, manifest: *const Npm.PackageManifest, find_result: Npm.PackageManifest.FindResult, install_peer: bool, comptime successFn: anytype) !?ResolvedPackageResult {
+        const should_update = shouldUpdateDependency(mgr, dependency_id, dependency, name_hash, name);
         if (mgr.lockfile.getPackageID(name_hash, (if (should_update) null else version), (&.{ .tag = .npm, .value = .{ .npm = .{ .version = find_result.version, .url = (if (@typeInfo(@TypeOf(find_result.package.tarball_url)) == .@"enum") @intFromEnum(find_result.package.tarball_url) else find_result.package.tarball_url.value) } } }))) |id| {
             _ = &id;
             _ = successFn(mgr, dependency_id, id);
@@ -1419,7 +1427,7 @@ pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: Pa
         _ = successFn(mgr, dependency_id, package.@"meta".id);
         }
         const placed = behavior.isPlaced(mgr.options.local_package_features);
-        const unplaced = (if (mgr.options.runtime_auto_install) false else (((!placed) or package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os)) or mgr.lockfile.isInUnplacedSubtree(dependency_id)));
+        const unplaced = (if (mgr.options.runtime_auto_install) (behavior.isBundled() or mgr.lockfile.isInUnplacedSubtree(dependency_id)) else (((!placed) or package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os)) or mgr.lockfile.isInUnplacedSubtree(dependency_id)));
         if (unplaced) {
             _ = mgr.lockfile.markUnplacedSubtree(package.dependencies);
         }
@@ -1677,9 +1685,7 @@ const res: FolderResolution = res: {
             const folder_path = mgr.lockfile.str((&version.value.folder));
             var buf2: bun.PathBuffer = undefined;
             _ = &buf2;
-            const folder_path_abs = (if (std.fs.path.isAbsolute(folder_path)) folder_path else blk: {
-            break :blk Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, (&buf2), (&.{ folder_path }), .auto);
-});
+            const folder_path_abs = (if (std.fs.path.isAbsolute(folder_path)) folder_path else Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, (&buf2), (&.{ folder_path }), .auto));
             break :res FolderResolution.getOrPut(.{ .relative = .folder }, version, folder_path_abs, mgr);
         }
         var name_slice = mgr.lockfile.str((&name));

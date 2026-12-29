@@ -163,10 +163,13 @@ pub struct PatchTask {
 
     fn runFromMainThreadApply(*_, manager: *PackageManager) {
         * = manager; // autofix
-        if (_.callback.apply.logger.errors > 0) {
-            const _guard = DeinitGuard<logger.Log>{ ptr: &_.callback.apply.logger };
+        const has_errors = _.callback.apply.logger.errors > 0;
+        if (has_errors || _.callback.apply.logger.warnings > 0) {
             _.callback.apply.logger.print(Output.errorWriter()) catch {};
-            Output.errGeneric("failed to apply patchfile ({s})", [_.callback.apply.patchfilepath]);
+            if (has_errors) {
+                const _guard = DeinitGuard<logger.Log>{ ptr: &_.callback.apply.logger };
+                Output.errGeneric("failed to apply patchfile ({s})", [_.callback.apply.patchfilepath]);
+            }
         }
     }
 
@@ -323,6 +326,28 @@ pub struct PatchTask {
             return;
         };
         const _patchfile_guard = DeinitWithAllocGuard<@TypeOf(patchfile)>{ ptr: &patchfile, alloc: bun.default_allocator };
+
+        if (patchfile.skipped.items.len > 0) {
+            const source = bun.logger.Source.initPathString(patchfile_path, patchfile_txt);
+            log.clone_line_text = true;
+            for (skip of patchfile.skipped.items) {
+                const what: []const u8 = skip.path ?? "non-patch text";
+                const reason: []const u8 = switch (skip.reason) {
+                    .binary_file => "binary file, content not in patch",
+                    .no_applicable_changes => "no applicable changes",
+                };
+                let notes = bun.handleOom(_.manager.allocator.alloc(logger.Data, 1));
+                notes[0] = logger.rangeData(null, logger.Range.None, "recreate the patch with bun patch, or delete these lines");
+                log.addRangeWarningFmtWithNotes(
+                    unsafe { &source },
+                    logger.Range{ loc: logger.Loc{ start: @as(i32, @intCast(skip.offset)) } },
+                    _.manager.allocator,
+                    notes,
+                    "skipping {s}: {s}",
+                    [what, reason],
+                )?;
+            }
+        }
 
         // 2. Create temp dir to do all the modifications
         let tmpname_buf: [1024]u8 = undefined;

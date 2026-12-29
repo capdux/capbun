@@ -1232,8 +1232,9 @@ pub struct PackageInstaller {
 
             let lazy_package_dir: LazyPackageDestinationDir = { dir: destination_dir };
 
+            const skip_delete = _.skip_delete && (_.current_tree_id == 0 || !_.lockfile.isWorkspaceTreeId(_.current_tree_id));
             const install_result: PackageInstall.Result = switch (resolution.tag) {
-                .symlink, .workspace => installer.installFromLink(_.skip_delete, destination_dir),
+                .symlink, .workspace => installer.installFromLink(skip_delete, destination_dir),
                 else => result: {
                     if (resolution.tag == .root || (resolution.tag == .folder && !_.lockfile.isWorkspaceTreeId(_.current_tree_id))) {
                         // This is a transitive folder dependency. It is installed with a single symlink to the target folder/file,
@@ -1244,9 +1245,9 @@ pub struct PackageInstaller {
                             break :result .fail(e, .opening_cache_dir, @errorReturnTrace());
 
                         const result = if (resolution.tag == .root)
-                            installer.installFromLink(_.skip_delete, destination_dir)
+                            installer.installFromLink(skip_delete, destination_dir)
                         else
-                            installer.install(_.skip_delete, destination_dir, installer.getInstallMethod(), resolution.tag);
+                            installer.install(skip_delete, destination_dir, installer.getInstallMethod(), resolution.tag);
 
                         if (result.isFail() && (result.failure.err == error.ENOENT || result.failure.err == error.FileNotFound))
                             break :result .success;
@@ -1254,7 +1255,7 @@ pub struct PackageInstaller {
                         break :result result;
                     }
 
-                    break :result installer.install(_.skip_delete, destination_dir, installer.getInstallMethod(), resolution.tag);
+                    break :result installer.install(skip_delete, destination_dir, installer.getInstallMethod(), resolution.tag);
                 },
             };
 

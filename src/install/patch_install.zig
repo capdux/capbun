@@ -272,13 +272,16 @@ _ = self.runFromMainThreadApply(manager);
 
 pub fn runFromMainThreadApply(self: *PatchTask, manager: *PackageManager) void {
             _ = &manager;
-            if ((self.callback.apply.logger.errors > 0)) {
-                var _guard = DeinitGuard(logger.Log){ .ptr = (&self.callback.apply.logger) };
-                _ = &_guard;
-                var ___guard_moved = false; _ = &___guard_moved;
-                defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+            const has_errors = (self.callback.apply.logger.errors > 0);
+            if ((has_errors or (self.callback.apply.logger.warnings > 0))) {
                 if (self.callback.apply.logger.print(Output.errorWriter())) |_| {} else |__ce_0| { _ = &__ce_0;  }
-                _ = Output.errGeneric("failed to apply patchfile ({s})", .{ self.callback.apply.patchfilepath });
+                if (has_errors) {
+                    var _guard = DeinitGuard(logger.Log){ .ptr = (&self.callback.apply.logger) };
+                    _ = &_guard;
+                    var ___guard_moved = false; _ = &___guard_moved;
+                    defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+                    _ = Output.errGeneric("failed to apply patchfile ({s})", .{ self.callback.apply.patchfilepath });
+                }
             }
     }
 
@@ -329,7 +332,7 @@ _ = debug("pkg: {s} extract", .{ (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @ty
                     }
                     _ = Global.crash();
                 }
-                const task_id = Task.Id.forNPMPackage(manager.lockfile.str((&(if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name))), (if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).npm.version);
+                const task_id = Task.Id.forNPMPackage(manager.lockfile.str((&pkg.name)), (if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).npm.version);
                 _ = bun.debugAssert((!manager.network_dedupe_map.contains(task_id)));
                 const network_task = ((try manager.generateNetworkTaskForTarball(task_id, url, manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].behavior.isRequired(), dep_id, pkg, self.callback.calc_hash.name_and_version_hash, (switch (pkg.resolution.tag) {
 .npm => .allow_authorization,
@@ -400,6 +403,25 @@ _ = try log.addSysError(self.manager.allocator, e, "failed to read patchfile", .
             _ = &_patchfile_guard;
             var ___patchfile_guard_moved = false; _ = &___patchfile_guard_moved;
             defer if (!___patchfile_guard_moved) { ___patchfile_guard_moved = true; const __T = @TypeOf(_patchfile_guard); if (@typeInfo(__T) == .optional) { if (_patchfile_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _patchfile_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _patchfile_guard; _drop_val.__cp_deinit(); } };
+            if ((patchfile.skipped.items.len > 0)) {
+                const source = bun.logger.Source.initPathString(patchfile_path, patchfile_txt);
+                log.clone_line_text = true;
+                for (patchfile.skipped.items) |skip| {
+                    _ = &skip;
+                    const what: []const u8 = ((skip.path) orelse (@as([]const u8, "non-patch text")));
+                    const reason: []const u8 = (switch (skip.reason) {
+.binary_file => "binary file, content not in patch",
+.no_applicable_changes => "no applicable changes",
+});
+                    var notes = bun.handleOom(self.manager.allocator.alloc(logger.Data, 1));
+                    _ = &notes;
+                    notes[cp_cast_int(usize, 0)] = logger.rangeData(null, logger.Range.None, "recreate the patch with bun patch, or delete these lines");
+                    _ = try log.addRangeWarningFmtWithNotes((blk_u_3: {
+                    break :blk_u_3 (&source);
+
+}), logger.Range{ .loc = logger.Loc{ .start = @as(i32, @intCast(skip.offset)) } }, self.manager.allocator, notes, "skipping {s}: {s}", .{ what, reason });
+                }
+            }
             var tmpname_buf: [1024]u8 = undefined;
             _ = &tmpname_buf;
             const tempdir_name = ((bun.fs.FileSystem.tmpname("tmp", (&tmpname_buf), bun.fastRandom())) catch unreachable);
@@ -579,8 +601,8 @@ pub fn schedule(self: *PatchTask, batch: *ThreadPool.Batch) void {
 
 pub fn newCalcPatchHash(manager: *PackageManager, name_and_version_hash: u64, state: ?PatchEnqueueAfterState) *PatchTask {
             const patchdep = ((manager.lockfile.patched_dependencies.get(name_and_version_hash)) orelse (@panic("This is a bug")));
-            const patchfile_path = bun.handleOom((blk_u_2: {
-            break :blk_u_2 manager.allocator.dupeZ(u8, patchdep.path.slice(manager.lockfile.buffers.string_bytes.items));
+            const patchfile_path = bun.handleOom((blk_u_4: {
+            break :blk_u_4 manager.allocator.dupeZ(u8, patchdep.path.slice(manager.lockfile.buffers.string_bytes.items));
 
 }));
             const pt = bun.new(PatchTask, .{ .tempdir = manager.getTemporaryDirectory().handle, .callback = .{ .calc_hash = .{ .state = state, .patchfile_path = patchfile_path, .name_and_version_hash = name_and_version_hash, .logger = logger.Log.init(manager.allocator) } }, .manager = manager, .project_dir = FileSystem.instance.top_level_dir });
@@ -593,15 +615,15 @@ pub fn newApplyPatchHash(pkg_manager: *PackageManager, pkg_id: PackageID, patch_
             var folder_path_buf: bun.PathBuffer = undefined;
             _ = &folder_path_buf;
             const stuff = pkg_manager.computeCacheDirAndSubpath(pkg_name.slice(pkg_manager.lockfile.buffers.string_bytes.items), resolution, (&folder_path_buf), patch_hash);
-            const patchfilepath = bun.handleOom((blk_u_3: {
-            break :blk_u_3 pkg_manager.allocator.dupe(u8, (pkg_manager.lockfile.patched_dependencies.get(name_and_version_hash)).?.path.slice(pkg_manager.lockfile.buffers.string_bytes.items));
+            const patchfilepath = bun.handleOom((blk_u_5: {
+            break :blk_u_5 pkg_manager.allocator.dupe(u8, (pkg_manager.lockfile.patched_dependencies.get(name_and_version_hash)).?.path.slice(pkg_manager.lockfile.buffers.string_bytes.items));
 
 }));
-            const pt = bun.new(PatchTask, .{ .tempdir = pkg_manager.getTemporaryDirectory().handle, .callback = .{ .apply = .{ .pkg_id = pkg_id, .patch_hash = patch_hash, .name_and_version_hash = name_and_version_hash, .cache_dir = stuff.cache_dir, .patchfilepath = patchfilepath, .pkgname = pkg_name, .logger = logger.Log.init(pkg_manager.allocator), .cache_dir_subpath = bun.handleOom((blk_u_4: {
-            break :blk_u_4 pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath);
+            const pt = bun.new(PatchTask, .{ .tempdir = pkg_manager.getTemporaryDirectory().handle, .callback = .{ .apply = .{ .pkg_id = pkg_id, .patch_hash = patch_hash, .name_and_version_hash = name_and_version_hash, .cache_dir = stuff.cache_dir, .patchfilepath = patchfilepath, .pkgname = pkg_name, .logger = logger.Log.init(pkg_manager.allocator), .cache_dir_subpath = bun.handleOom((blk_u_6: {
+            break :blk_u_6 pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath);
 
-})), .cache_dir_subpath_without_patch_hash = bun.handleOom((blk_u_5: {
-            break :blk_u_5 pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath[0..((std.mem.indexOf(u8, stuff.cache_dir_subpath, "_patch_hash=")) orelse (@panic("This is a bug in Bun.")))]);
+})), .cache_dir_subpath_without_patch_hash = bun.handleOom((blk_u_7: {
+            break :blk_u_7 pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath[0..((std.mem.indexOf(u8, stuff.cache_dir_subpath, "_patch_hash=")) orelse (@panic("This is a bug in Bun.")))]);
 
 })) } }, .manager = pkg_manager, .project_dir = FileSystem.instance.top_level_dir });
             return pt;

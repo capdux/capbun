@@ -818,7 +818,29 @@ pub fn installWithManager(
         }
 
         manager.verifyResolutions(log_level);
-        package_json_write_back.editAfterResolve(manager)?;
+        if (package_json_write_back.editAfterResolve(manager)?) {
+            manager.drainDependencyList();
+            if (manager.pendingTaskCount() > 0) {
+                runAndWaitFn(false, false)(manager)?;
+            }
+            while (manager.peer_dependencies.readableLength() > 0) {
+                manager.processPeerDependencyList()?;
+                manager.drainDependencyList();
+            }
+            if (manager.pendingTaskCount() > 0) {
+                runAndWaitFn(true, false)(manager)?;
+            }
+            manager.lockfile = manager.lockfile.cleanWithLogger(
+                manager,
+                manager.update_requests,
+                manager.log,
+                manager.options.enable.exact_versions,
+                log_level,
+            )?;
+            if (manager.lockfile.packages.len > 0) {
+                root = manager.lockfile.packages.get(0);
+            }
+        }
 
         if (manager.options.security_scanner != null) {
             const is_subcommand_to_run_scanner = switch (manager.subcommand) {

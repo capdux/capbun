@@ -1001,9 +1001,11 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
 
             // First: see if we already loaded the git package in-memory
             const git_lookup_hash = if (name.isEmpty()) dependency.name_hash else name_hash;
-            if (pkg_id := mgr.lockfile.getPackageID(git_lookup_hash, null, &res)) {
-                successFn(mgr, id, pkg_id);
-                return;
+            if (!shouldUpdateDependency(mgr, id, dependency, name_hash, name)) {
+                if (pkg_id := mgr.lockfile.getPackageID(git_lookup_hash, null, &res)) {
+                    successFn(mgr, id, pkg_id);
+                    return;
+                }
             }
             if (mgr.options.runtime_auto_install) return;
 
@@ -1117,9 +1119,11 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
 
             // First: see if we already loaded the github package in-memory
             const gh_lookup_hash = if (name.isEmpty()) dependency.name_hash else name_hash;
-            if (pkg_id := mgr.lockfile.getPackageID(gh_lookup_hash, null, &res)) {
-                successFn(mgr, id, pkg_id);
-                return;
+            if (!shouldUpdateDependency(mgr, id, dependency, name_hash, name)) {
+                if (pkg_id := mgr.lockfile.getPackageID(gh_lookup_hash, null, &res)) {
+                    successFn(mgr, id, pkg_id);
+                    return;
+                }
             }
 
             const url = mgr.allocGitHubURL(dep);
@@ -1997,6 +2001,25 @@ fn updateTargetDeclares(mgr: *PackageManager, dependency_id: DependencyID): bool
     return lockfile.isRootDependency(mgr, dependency_id);
 }
 
+fn shouldUpdateDependency(
+    mgr: *PackageManager,
+    dependency_id: DependencyID,
+    dependency: *const Dependency,
+    name_hash: PackageNameHash,
+    name: String,
+): bool {
+    return mgr.to_update && brk: {
+        if (mgr.update_requests.len > 0) {
+            if (!namesUpdateRequest(mgr, dependency, name_hash, name)) break :brk false;
+            let scope = bun.install.update_scope.UpdateScope.of(mgr);
+            defer scope.deinit();
+            break :brk scope.containsDependency(mgr.lockfile, dependency_id);
+        } else {
+            break :brk dependency.version.tag == .catalog || updateTargetDeclares(mgr, dependency_id);
+        }
+    };
+}
+
 fn getOrPutResolvedPackageWithFindResult(
     mgr: *PackageManager,
     name_hash: PackageNameHash,
@@ -2010,16 +2033,7 @@ fn getOrPutResolvedPackageWithFindResult(
     install_peer: bool,
     comptime successFn: auto,
 ): !ResolvedPackageResult? {
-    const should_update = mgr.to_update && brk: {
-        if (mgr.update_requests.len > 0) {
-            if (!namesUpdateRequest(mgr, dependency, name_hash, name)) break :brk false;
-            let scope = bun.install.update_scope.UpdateScope.of(mgr);
-            defer scope.deinit();
-            break :brk scope.containsDependency(mgr.lockfile, dependency_id);
-        } else {
-            break :brk dependency.version.tag == .catalog || updateTargetDeclares(mgr, dependency_id);
-        }
-    };
+    const should_update = shouldUpdateDependency(mgr, dependency_id, dependency, name_hash, name);
 
     // Was this package already allocated? Let's reuse the existing one.
     if (id := mgr.lockfile.getPackageID(
@@ -2061,7 +2075,7 @@ fn getOrPutResolvedPackageWithFindResult(
 
     const placed = behavior.isPlaced(mgr.options.local_package_features);
     const unplaced = if (mgr.options.runtime_auto_install)
-        false
+        behavior.isBundled() || mgr.lockfile.isInUnplacedSubtree(dependency_id)
     else
         !placed || package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os) || mgr.lockfile.isInUnplacedSubtree(dependency_id);
     if (unplaced) {
@@ -2456,23 +2470,9 @@ fn getOrPutResolvedPackage(
                 const is_root_override = dependency.version.tag != .folder ||
                     !std.mem.eql(u8, mgr.lockfile.str(&dependency.version.value.folder), folder_path_chk);
                 if (mgr.lockfile.isWorkspaceDependency(dependency_id) || is_root_override) {
-                    // relative to cwd
                     const folder_path = mgr.lockfile.str(&version.value.folder);
                     let buf2: bun.PathBuffer = undefined;
-                    const folder_path_abs = if (std.fs.path.isAbsolute(folder_path)) folder_path else blk: {
-                        break :blk Path.joinAbsStringBuf(
-                            FileSystem.instance.top_level_dir,
-                            &buf2,
-                            &[folder_path],
-                            .auto,
-                        );
-                        // break :blk Path.joinAbsStringBuf(
-                        //     strings.withoutSuffixComptime(this.original_package_json_path, "package.json"),
-                        //     &buf2,
-                        //     &[_]string{folder_path},
-                        //     .auto,
-                        // );
-                    };
+                    const folder_path_abs = if (std.fs.path.isAbsolute(folder_path)) folder_path else Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &buf2, &[folder_path], .auto);
 
                     // if (strings.eqlLong(strings.withoutTrailingSlash(folder_path_abs), strings.withoutTrailingSlash(FileSystem.instance.top_level_dir), true)) {
                     //     successFn(this, dependency_id, 0);

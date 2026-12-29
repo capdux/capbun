@@ -146,6 +146,15 @@ return writer.print("hunk #{d} does not apply to {s} (expected at line {d})", .{
     }
 };
 
+pub const SkippedReason = enum {
+    binary_file,
+    no_applicable_changes,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const PatchMutationPartType = enum(u2) {
     context = 0,
     insertion,
@@ -342,8 +351,15 @@ pub const SafeParent = struct {
     leaf: [:0]const u8,
 };
 
+pub const SkippedPart = struct {
+    offset: usize,
+    path: ?[]const u8 = null,
+    reason: SkippedReason,
+};
+
 pub const PatchFile = struct {
     parts: List(PatchFilePart) = .{},
+    skipped: List(SkippedPart) = .{},
 
 pub fn deinit(self: *PatchFile, allocator: Allocator) void {
             for (self.parts.items) |*part| {
@@ -351,6 +367,7 @@ pub fn deinit(self: *PatchFile, allocator: Allocator) void {
                 _ = (part.*).deinit(allocator);
             }
             _ = self.parts.deinit(allocator);
+            _ = self.skipped.deinit(allocator);
     }
 
 pub fn apply(self: PatchFile, allocator: Allocator, patch_dir: bun.FD) ?ApplyError {
@@ -1040,6 +1057,8 @@ pub const FileDeets = struct {
     after_hash: ?[]const u8 = null,
     from_path: ?[]const u8 = null,
     to_path: ?[]const u8 = null,
+    first_line_offset: ?usize = null,
+    is_binary: bool = false,
     hunks: List(Hunk) = .{},
 
 pub fn takeHunks(self: *FileDeets) List(Hunk) {
@@ -1304,15 +1323,20 @@ pub fn parse(self: *PatchLinesParser, file_: []const u8, opts: ParseOpts, error_
             while (lines.next()) |line| {
                 switch (self.state) {
 .parsing_header => {
-if (bun.strings.hasPrefix(line, "@@")) {
+const line_offset: usize = (blk_u_18: {
+                break :blk_u_18 (@intFromPtr(line.ptr) - @intFromPtr(file_.ptr));
+
+});
+                if (bun.strings.hasPrefix(line, "@@")) {
                     self.state = .parsing_hunks;
                     self.current_file_patch.hunks = .{};
                     _ = lines.back();
                 } else {
                     if (bun.strings.hasPrefix(line, "diff --git ")) {
-                        if ((self.current_file_patch.diff_line_from_path != null)) {
+                        if (((self.current_file_patch.diff_line_from_path != null) or (self.current_file_patch.first_line_offset != null))) {
                             _ = self.commitFilePatch();
                         }
+                        self.current_file_patch.first_line_offset = line_offset;
                         const matched_opt = PatchLinesParser.parseDiffLinePaths(line);
                         if ((matched_opt == null)) {
                             return error.bad_diff_line;
@@ -1356,8 +1380,16 @@ if (bun.strings.hasPrefix(line, "@@")) {
                                                             const to_slice = (if ((line.len >= "+++ b/".len)) line["+++ b/".len..] else "");
                                                             self.current_file_patch.to_path = std.mem.trim(u8, to_slice, WHITESPACE);
                                                         } else {
-                                                            if (std.mem.eql(u8, std.mem.trimRight(u8, line, WHITESPACE), "GIT binary patch")) {
-                                                                return error.git_binary_patch_not_supported;
+                                                            if (bun.strings.hasPrefix(line, "Binary files ")) {
+                                                                self.current_file_patch.is_binary = true;
+                                                            } else {
+                                                                if (std.mem.eql(u8, std.mem.trimRight(u8, line, WHITESPACE), "GIT binary patch")) {
+                                                                    return error.git_binary_patch_not_supported;
+                                                                } else {
+                                                                    if (((self.current_file_patch.first_line_offset == null) and (std.mem.trim(u8, line, WHITESPACE).len > 0))) {
+                                                                        self.current_file_patch.first_line_offset = line_offset;
+                                                                    }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -1503,8 +1535,8 @@ pub fn parseHunkHeaderLineImpl(text_: []const u8) ParseErr!HunkHeaderPart {
             {
                 var c: i32 = 48;
                 _ = &c;
-                const __end_20 = (57 + 1);
-                while (c < __end_20) : (c += 1) {
+                const __end_21 = (57 + 1);
+                while (c < __end_21) : (c += 1) {
                     _ = set.set(@as(usize, @intCast(c)));
                 }
             }
@@ -1600,35 +1632,35 @@ pub fn parseDiffHashes(line: []const u8) ?[2][]const u8 {
                 return null;
             }
             const delimiter_start = delimiter_start_opt.?;
-            const VALID_CHARS: bun.bit_set.IntegerBitSet(256) = comptime (blk_ct_21: {
+            const VALID_CHARS: bun.bit_set.IntegerBitSet(256) = comptime (blk_ct_22: {
             var bitset = bun.bit_set.IntegerBitSet(256).initEmpty();
             _ = &bitset;
             {
                 var c: i32 = 48;
                 _ = &c;
-                const __end_22 = (57 + 1);
-                while (c < __end_22) : (c += 1) {
+                const __end_23 = (57 + 1);
+                while (c < __end_23) : (c += 1) {
                     _ = bitset.set(@as(usize, @intCast(c)));
                 }
             }
             {
                 var c: i32 = 97;
                 _ = &c;
-                const __end_23 = (122 + 1);
-                while (c < __end_23) : (c += 1) {
+                const __end_24 = (122 + 1);
+                while (c < __end_24) : (c += 1) {
                     _ = bitset.set(@as(usize, @intCast(c)));
                 }
             }
             {
                 var c: i32 = 65;
                 _ = &c;
-                const __end_24 = (90 + 1);
-                while (c < __end_24) : (c += 1) {
+                const __end_25 = (90 + 1);
+                while (c < __end_25) : (c += 1) {
                     _ = bitset.set(@as(usize, @intCast(c)));
                 }
             }
             _ = bitset.set(95);
-            break :blk_ct_21 bitset;
+            break :blk_ct_22 bitset;
 
 });
             const a_part = line[0..delimiter_start];
@@ -1853,8 +1885,8 @@ return .{ .err = e.withPath(full_path) };
 pub fn parsePatchFile(file: []const u8) ParseErr!PatchFile {
         var dummy_offset: usize = 0;
         _ = &dummy_offset;
-        return parsePatchFileWithErrorOffset(file, (blk_u_28: {
-        break :blk_u_28 (&dummy_offset);
+        return parsePatchFileWithErrorOffset(file, (blk_u_29: {
+        break :blk_u_29 (&dummy_offset);
 
 }));
 }
@@ -1862,8 +1894,8 @@ pub fn parsePatchFile(file: []const u8) ParseErr!PatchFile {
 pub fn parsePatchFileWithErrorOffset(file: []const u8, error_offset: *usize) ParseErr!PatchFile {
         var lines_parser = PatchLinesParser{  };
         _ = &lines_parser;
-        var lines_parser_guard = LinesParserGuard{ .ptr = (blk_u_29: {
-        break :blk_u_29 (&lines_parser);
+        var lines_parser_guard = LinesParserGuard{ .ptr = (blk_u_30: {
+        break :blk_u_30 (&lines_parser);
 
 }), .alloc = bun.default_allocator };
         _ = &lines_parser_guard;
@@ -1879,6 +1911,11 @@ pub fn patchFileSecondPass(files: []FileDeets) ParseErr!PatchFile {
         _ = &result;
         for (cp_mut_slice(&files)) |*file| {
             _ = &file;
+            if ((file.*).is_binary) {
+                _ = (result.skipped.append(bun.default_allocator, SkippedPart{ .offset = (((file.*).first_line_offset) orelse (0)), .path = (((file.*).diff_line_to_path) orelse ((((file.*).to_path) orelse ((((file.*).diff_line_from_path) orelse ((file.*).from_path)))))), .reason = .binary_file })) catch unreachable;
+                continue;
+            }
+            const parts_before = result.parts.items.len;
             const ty: PatchFilePartKind = (if ((((file.*).rename_from != null) and ((file.*).rename_from.?.len > 0))) .file_rename else (if ((((file.*).deleted_file_mode != null) and ((file.*).deleted_file_mode.?.len > 0))) .file_deletion else (if ((((file.*).new_file_mode != null) and ((file.*).new_file_mode.?.len > 0))) .file_creation else (if (((file.*).hunks.items.len > 0)) .file_patch else .file_mode_change))));
             var destination_file_path: ?[]const u8 = null;
             _ = &destination_file_path;
@@ -1926,12 +1963,18 @@ destination_file_path = (((file.*).to_path) orelse ((file.*).diff_line_to_path))
                     return error.no_path_given_for_hunk;
                 }
             }
+            if ((result.parts.items.len == parts_before)) {
+                if ((file.*).first_line_offset) |offset| {
+                    _ = &offset;
+                    _ = (result.skipped.append(bun.default_allocator, SkippedPart{ .offset = offset, .path = (((file.*).diff_line_to_path) orelse ((((file.*).to_path) orelse ((((file.*).diff_line_from_path) orelse ((file.*).from_path)))))), .reason = .no_applicable_changes })) catch unreachable;
+                }
+            }
         }
         return result;
 }
 
 pub fn parseFileMode(mode: []const u8) ?FileMode {
-        const parsed_mode = ((blk_catch_14: { break :blk_catch_14 ((std.fmt.parseInt(u32, mode, 8)) catch |__ce_14| { _ = &__ce_14; return null; }); }) & 511);
+        const parsed_mode = ((blk_catch_16: { break :blk_catch_16 ((std.fmt.parseInt(u32, mode, 8)) catch |__ce_16| { _ = &__ce_16; return null; }); }) & 511);
         return FileMode.fromU32(parsed_mode);
 }
 
@@ -1944,8 +1987,8 @@ pub fn spawnOpts(old_folder: []const u8, new_folder: []const u8, cwd: [:0]const 
         {
             var i: usize = 1;
             _ = &i;
-            const __end_31 = ARGV.len;
-            while (i < __end_31) : (i += 1) {
+            const __end_32 = ARGV.len;
+            while (i < __end_32) : (i += 1) {
                 argv_buf[cp_cast_int(usize, i)] = ARGV[@as(usize, @intCast(i))];
             }
         }
@@ -1962,8 +2005,8 @@ pub fn spawnOpts(old_folder: []const u8, new_folder: []const u8, cwd: [:0]const 
         {
             var i: usize = 0;
             _ = &i;
-            const __end_32 = env_arr.len;
-            while (i < __end_32) : (i += 1) {
+            const __end_33 = env_arr.len;
+            while (i < __end_33) : (i += 1) {
                 envp_buf[cp_cast_int(usize, i)] = env_arr[@as(usize, @intCast(i))].ptr;
             }
         }
@@ -1996,15 +2039,15 @@ pub fn diffPostProcess(result: *bun.spawn.sync.Result, old_folder: []const u8, n
         _ = &stderr;
         _ = std.mem.swap(std.array_list.Managed(u8), (&stdout), (&result.stdout));
         _ = std.mem.swap(std.array_list.Managed(u8), (&stderr), (&result.stderr));
-        var stdout_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_33: {
-        break :blk_u_33 (&stdout);
+        var stdout_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_34: {
+        break :blk_u_34 (&stdout);
 
 }) };
         _ = &stdout_guard;
         var __stdout_guard_moved = false; _ = &__stdout_guard_moved;
         defer if (!__stdout_guard_moved) { __stdout_guard_moved = true; const __T = @TypeOf(stdout_guard); if (@typeInfo(__T) == .optional) { if (stdout_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { stdout_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = stdout_guard; _drop_val.__cp_deinit(); } };
-        var stderr_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_34: {
-        break :blk_u_34 (&stderr);
+        var stderr_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_35: {
+        break :blk_u_35 (&stderr);
 
 }) };
         _ = &stderr_guard;
@@ -2072,8 +2115,8 @@ pub fn gitDiffInternal(allocator: std.mem.Allocator, old_folder_: []const u8, ne
         child_proc.stderr_behavior = .Pipe;
         var map = std.process.EnvMap.init(allocator);
         _ = &map;
-        var map_guard = DeinitGuard(std.process.EnvMap){ .ptr = (blk_u_35: {
-        break :blk_u_35 (&map);
+        var map_guard = DeinitGuard(std.process.EnvMap){ .ptr = (blk_u_36: {
+        break :blk_u_36 (&map);
 
 }) };
         _ = &map_guard;
@@ -2092,15 +2135,15 @@ pub fn gitDiffInternal(allocator: std.mem.Allocator, old_folder_: []const u8, ne
         _ = &stdout;
         var stderr: std.ArrayListUnmanaged(u8) = .empty;
         _ = &stderr;
-        var stdout_guard = DeinitWithAllocGuard(std.ArrayListUnmanaged(u8)){ .ptr = (blk_u_36: {
-        break :blk_u_36 (&stdout);
+        var stdout_guard = DeinitWithAllocGuard(std.ArrayListUnmanaged(u8)){ .ptr = (blk_u_37: {
+        break :blk_u_37 (&stdout);
 
 }), .alloc = allocator };
         _ = &stdout_guard;
         var __stdout_guard_moved = false; _ = &__stdout_guard_moved;
         defer if (!__stdout_guard_moved) { __stdout_guard_moved = true; const __T = @TypeOf(stdout_guard); if (@typeInfo(__T) == .optional) { if (stdout_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { stdout_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = stdout_guard; _drop_val.__cp_deinit(); } };
-        var stderr_guard = DeinitWithAllocGuard(std.ArrayListUnmanaged(u8)){ .ptr = (blk_u_37: {
-        break :blk_u_37 (&stderr);
+        var stderr_guard = DeinitWithAllocGuard(std.ArrayListUnmanaged(u8)){ .ptr = (blk_u_38: {
+        break :blk_u_38 (&stderr);
 
 }), .alloc = allocator };
         _ = &stderr_guard;

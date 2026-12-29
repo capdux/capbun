@@ -106,6 +106,7 @@ pub const DroppedRow = struct {
 pub const ChangedRow = struct {
     ti: usize,
     si: usize,
+    old_ovr_hash: ?u64 = null,
 };
 
 const Allocator = std.mem.Allocator;
@@ -326,7 +327,7 @@ pub fn rootTarget(allocator: Allocator) WorkspaceTarget {
         return WorkspaceTarget{ .name = "", .name_hash = null, .package_json_path = add_remove_with_filter.rootPackageJsonPath(allocator) };
 }
 
-pub fn editAfterResolve(manager: *PackageManager) !void {
+pub fn editAfterResolve(manager: *PackageManager) !bool {
         var any_received = false;
         _ = &any_received;
         for (manager.edited_package_jsons.items) |e| {
@@ -337,12 +338,12 @@ pub fn editAfterResolve(manager: *PackageManager) !void {
             }
         }
         if ((((manager.pending_filtered_write == null) and (manager.update_target_workspaces == null)) and (!any_received))) {
-            return;
+            return false;
         }
-        _ = try editAfterResolveSlow(manager);
+        return try editAfterResolveSlow(manager);
 }
 
-pub fn editAfterResolveSlow(manager: *PackageManager) !void {
+pub fn editAfterResolveSlow(manager: *PackageManager) !bool {
         const allocator = manager.allocator;
         var edited = manager.edited_package_jsons;
         _ = &edited;
@@ -381,12 +382,13 @@ pub fn editAfterResolveSlow(manager: *PackageManager) !void {
                 }
             }
         }
-        _ = try syncLockfile(manager, edited.items);
+        const needs_reresolve = try syncLockfile(manager, edited.items);
         if ((updates.len > 0)) {
             _ = manager.lockfile.bindUpdateRequests(manager.pending_filtered_write, manager.workspace_name_hash, updates);
         }
         manager.update_requests = updates;
         manager.edited_package_jsons = edited;
+        return needs_reresolve;
 }
 
 pub fn editUpdateTargets(manager: *PackageManager, targets: []const UpdateTargetWorkspace, edited: *std.array_list.Managed(EditedPackageJson), exact: bool) !void {
@@ -564,7 +566,38 @@ pub fn targetPackageIds(allocator: Allocator, lockfile: *const Lockfile, edited:
         return ids;
 }
 
-pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson) !void {
+pub fn effectiveOverrideHash(manager: *PackageManager, target_id: u32, dep: *const Dependency) ?u64 {
+        if ((!manager.lockfile.overrides.hasAny())) {
+            return null;
+        }
+        if (dep.behavior.isWorkspace()) {
+            return null;
+        }
+        const lockfile = manager.lockfile;
+        const buf = lockfile.buffers.string_bytes.items;
+        const is_npm_alias = ((dep.version.tag == .npm) and (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.is_alias);
+        const lookup_hash: u64 = (if (is_npm_alias) dep.name_hash else (if ((dep.version.tag == .npm)) bun.Semver.String.Builder.stringHash((if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.*) else (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.name).slice(buf)) else dep.name_hash));
+        const parent_name_hash: ?u64 = lockfile.packages.items(.name_hash)[@as(usize, @intCast(target_id))];
+        const pres = lockfile.packages.items(.resolution)[@as(usize, @intCast(target_id))];
+        var parent_version: ?bun.Semver.Version = null;
+        _ = &parent_version;
+        if ((pres.tag == .npm)) {
+            parent_version = (if (@typeInfo(@TypeOf(pres)) == .@"enum") @intFromEnum(pres) else pres.value).npm.version;
+        } else {
+            if ((pres.tag == .workspace)) {
+                if (parent_name_hash) |pnh| {
+                    _ = &pnh;
+                    parent_version = lockfile.workspace_versions.get(pnh);
+                }
+            }
+        }
+        const target_version: ?bun.Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
+        const target_query: ?*const bun.Semver.Query.Group = (if ((dep.version.tag == .npm)) (&dep.version.value.npm.version) else null);
+        const ovr = ((lockfile.overrides.getScoped(manager.allocator, buf, parent_name_hash, parent_version, lookup_hash, target_version, target_query, dep.version)) orelse { return null; });
+        return bun.Semver.String.Builder.stringHash(ovr.literal.slice(buf));
+}
+
+pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson) !bool {
         const allocator = manager.allocator;
         var scratch = workspace_manifests.ScratchManifests.init(allocator);
         _ = &scratch;
@@ -601,6 +634,13 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
         }
         }
         const sbuf = scratch.lockfile.buffers.string_bytes.items;
+        var needs_reresolve = false;
+        _ = &needs_reresolve;
+        var re_enqueue_ids = std.array_list.Managed(u32).init(allocator);
+        _ = &re_enqueue_ids;
+        defer {
+        _ = re_enqueue_ids.deinit();
+        }
         i = 0;
         while ((i < edited.len)) : (i = (i + 1)) {
             const pkg = ((parsed_pkgs[@as(usize, @intCast(i))]) orelse continue);
@@ -645,7 +685,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
                     const ti = ((ti_opt) orelse continue);
                     _ = claimed.set(ti);
                     if ((!std.mem.eql(u8, row_deps[@as(usize, @intCast(ti))].version.literal.slice(lbuf), s.version.literal.slice(sbuf)))) {
-                        if (changed.append(ChangedRow{ .ti = ti, .si = si })) |_| {} else |__ce_14| { _ = &__ce_14; _ = bun.outOfMemory(); }
+                        if (changed.append(ChangedRow{ .ti = ti, .si = si, .old_ovr_hash = effectiveOverrideHash(manager, target_id, (&row_deps[@as(usize, @intCast(ti))])) })) |_| {} else |__ce_14| { _ = &__ce_14; _ = bun.outOfMemory(); }
                     }
                 }
             }
@@ -675,7 +715,46 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
                 manager.lockfile.catalogs = try scratch.lockfile.catalogs.clone(manager, (&scratch.lockfile), manager.lockfile, (&builder));
             }
             _ = builder.clamp();
+            if ((manager.lockfile.overrides.hasAny() and (changed.items.len > 0))) {
+                const deps_items = manager.lockfile.buffers.dependencies.items;
+                for (changed.items) |c| {
+                    _ = &c;
+                    const dep_id: u32 = (row.off + @as(u32, @intCast(c.ti)));
+                    const new_ovr_hash = effectiveOverrideHash(manager, target_id, (&deps_items[@as(usize, @intCast(dep_id))]));
+                    if ((c.old_ovr_hash != new_ovr_hash)) {
+                        manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dep_id)] = invalid_package_id;
+                        if (re_enqueue_ids.append(dep_id)) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
+                    }
+                }
+            }
         }
+        if ((re_enqueue_ids.items.len > 0)) {
+            needs_reresolve = true;
+            for (re_enqueue_ids.items) |dep_id| {
+                _ = &dep_id;
+                const nh = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].name_hash;
+                var still_ref = false;
+                _ = &still_ref;
+                for (manager.lockfile.buffers.resolutions.items) |res_pkg_id| {
+                    _ = &res_pkg_id;
+                    if (((res_pkg_id != invalid_package_id) and (res_pkg_id < manager.lockfile.packages.len))) {
+                        if ((manager.lockfile.packages.items(.name_hash)[@as(usize, @intCast(res_pkg_id))] == nh)) {
+                            still_ref = true;
+                            break;
+                        }
+                    }
+                }
+                if ((!still_ref)) {
+                    _ = manager.lockfile.package_index.remove(nh);
+                }
+            }
+            for (re_enqueue_ids.items) |dep_id| {
+                _ = &dep_id;
+                const dep = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
+                if (manager.enqueueDependencyWithMain(dep_id, (&dep), invalid_package_id, false)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+            }
+        }
+        return needs_reresolve;
 }
 
 pub fn sameRow(scratch: *const Dependency, row: *const Dependency) bool {
