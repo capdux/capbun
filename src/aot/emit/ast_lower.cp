@@ -176,6 +176,7 @@ pub const LoweredModule = struct {
     mod_hash: [16]u8,
     dep_paths: std.array_list.Managed([]u8),
     in_export: bool,
+    runs_tests: bool,
     mod_exports_val: u32,
     cjs_module_val: u32,
     cur_block: u32,
@@ -224,6 +225,7 @@ pub const LoweredModule = struct {
             mod_hash: @splat(@as(u8, '0')),
             dep_paths: std.array_list.Managed([]u8).init(allocator),
             in_export: false,
+            runs_tests: false,
             mod_exports_val: wire_records.NONE,
             cjs_module_val: wire_records.NONE,
             cur_block: 0,
@@ -745,6 +747,19 @@ pub const LoweredModule = struct {
         _.emitValWord(spec_val)?;
         _.emitWord(0)?;
         _.emitWord(wire_records.NONE)?;
+        return id;
+    }
+
+    fn emitImportDynamic(*_, spec_val: u32, options_val: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_IMPORT_DYNAMIC, 0)?;
+        _.emitWord(0)?;
+        _.emitValWord(spec_val)?;
+        if (options_val != wire_records.NONE) {
+            _.emitValWord(options_val)?;
+        } else {
+            _.emitWord(wire_records.NONE)?;
+        }
+        _.emitWord(0)?;
         return id;
     }
 
@@ -2451,9 +2466,11 @@ pub const LoweredModule = struct {
             _.skipWsAndComments();
             if (std.mem.eql(u8, ident, "require") && _.findLocal("require") == null && _.findModuleBinding("require") == null) {
                 if (_.peek() == '(') {
-                    if (rel_spec := _.tryConsumeSingleRelativeStringArg()) {
-                        obj = _.addDepAndEmitCall(rel_spec)?;
-                        return _.parsePostfixTail(obj);
+                    if (!_.runs_tests) {
+                        if (rel_spec := _.tryConsumeSingleRelativeStringArg()) {
+                            obj = _.addDepAndEmitCall(rel_spec)?;
+                            return _.parsePostfixTail(obj);
+                        }
                     }
                     _.pos += 1;
                     let args = _.parseCallArgs()?;
@@ -2479,15 +2496,18 @@ pub const LoweredModule = struct {
                 }
             }
             if (std.mem.eql(u8, ident, "import") && _.peek() == '(') {
-                if (rel_spec := _.tryConsumeSingleRelativeStringArg()) {
-                    obj = _.addDepAndEmitCall(rel_spec)?;
-                    return _.parsePostfixTail(obj);
+                if (!_.runs_tests) {
+                    if (rel_spec := _.tryConsumeSingleRelativeStringArg()) {
+                        obj = _.addDepAndEmitCall(rel_spec)?;
+                        return _.parsePostfixTail(obj);
+                    }
                 }
                 _.pos += 1;
                 let args = _.parseCallArgs()?;
                 defer args.deinit();
                 const spec_v = if (args.items.len > 0) args.items[0] else _.emitUndefined()?;
-                obj = _.emitRequireDynamic(spec_v)?;
+                const opt_v = if (args.items.len > 1) args.items[1] else wire_records.NONE;
+                obj = _.emitImportDynamic(spec_v, opt_v)?;
                 return _.parsePostfixTail(obj);
             }
             if (_.peek() == '(' && _.findLocal(ident) == null && _.findModuleBinding(ident) == null) {
@@ -5096,7 +5116,12 @@ pub const LoweredModule = struct {
                 _.skipImportOrExportClause();
                 if (re_spec.len > 0) {
                     const is_rel = std.mem.startsWith(u8, re_spec, "./") || std.mem.startsWith(u8, re_spec, "../");
-                    const src_obj = if (is_rel) _.addDepAndEmitCall(re_spec)? else _.emitRequireDynamic(_.emitString(re_spec)?)?;
+                    const src_obj = if (is_rel && !_.runs_tests)
+                        _.addDepAndEmitCall(re_spec)?
+                    else if (is_rel)
+                        _.emitAwait(_.emitImportDynamic(_.emitString(re_spec)?, wire_records.NONE)?)?
+                    else
+                        _.emitRequireDynamic(_.emitString(re_spec)?)?;
                     if (is_star) {
                         if (star_alias.len > 0) {
                             _.emitExportProp(star_alias, src_obj)?;
@@ -5239,7 +5264,10 @@ pub const LoweredModule = struct {
                         _.bindModuleVar(named_local.items[ni], pv)?;
                     }
                 } else if (spec.len > 0) {
-                    const mod_obj = _.addDepAndEmitCall(spec)?;
+                    const mod_obj = if (_.runs_tests)
+                        _.emitAwait(_.emitImportDynamic(_.emitString(spec)?, wire_records.NONE)?)?
+                    else
+                        _.addDepAndEmitCall(spec)?;
                     if (ns_local.len > 0) {
                         _.bindModuleVar(ns_local, mod_obj)?;
                     }
@@ -6135,9 +6163,14 @@ pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, 
     return null;
 }
 
-pub fn lowerSource(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8): LoweredModule! {
+pub fn lowerSourceWithOptions(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8, runs_tests: bool): LoweredModule! {
     let mod = LoweredModule.init(allocator, source);
     errdefer mod.~init();
+    mod.runs_tests = runs_tests;
     mod.lowerAll(entry_path)?;
     return move mod;
+}
+
+pub fn lowerSource(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8): LoweredModule! {
+    return lowerSourceWithOptions(allocator, entry_path, source, false);
 }

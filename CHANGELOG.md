@@ -5083,3 +5083,5 @@
 - **W696**: `src/url/url.cp`（`fetch-args` 132/0 满绿）；`src/jsc/bindings/ZigGlobalObject.cpp`（`bun-server` 100/0 满绿 + `retireDerivedRealmsForTestIsolation`）；`src/options_types/Context.cp`、`src/cli/Arguments.cp`、`src/jsc/VirtualMachine.cp`、`src/cli/test_command.cp`（`--isolate=modules` → `fetch.tls` 68/0 满绿）；`src/http/h2_client/{dispatch,ClientSession}.cp`（`fetch-http2-adversarial` 64/1）；`src/js_parser/ast/P.cp`（`capture-stack-trace` 112/1）。
 
 - **W697**: `src/bun.cp`、`src/bun_core/Global.cp`、`src/bun_core/unfinished_file.cp`、`src/standalone_graph/StandaloneModuleGraph.cp`、`src/aot/embed.cp`（`compile-interrupted` 5/2）；`src/resolver/fs.cp`、`src/jsc/VirtualMachine.cp`（`run-autoinstall` 297/1）；`src/jsc/bindings/ncrypto.cpp`（`sha3-224/384/512` 别名）；`src/http/h2_client/dispatch.cp`。
+
+- **W698**: `src/jsc/bindings/ZigGlobalObject.cpp`、`src/cli/build_command.cp`、`src/aot/emit/ast_lower.cp`、`src/aot/compile.cp`（独立 AOT 可执行文件 `isCompiledModule` 优先解析 + 相对入口规范化 + `bun test --aot` `OPCODE_IMPORT_DYNAMIC` mock 拦截）。

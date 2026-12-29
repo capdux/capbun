@@ -750,7 +750,15 @@ pub struct Build {
             }
             owned_paths.deinit();
         }
-        discoverModulesDFS(_.allocator, entry_paths.items, *all_paths, *all_sources, *owned_paths);
+        const dynamic_test_loads = runs_tests && unsafe { aot_ptr.loads_code_from_disk };
+        if (dynamic_test_loads) {
+            for (ep of entry_paths.items) {
+                all_paths.append(ep) catch {};
+                all_sources.append(if (ep.len > 0) ast_lower.readEntrySource(_.allocator, ep) else "") catch {};
+            }
+        } else {
+            discoverModulesDFS(_.allocator, entry_paths.items, *all_paths, *all_sources, *owned_paths);
+        }
         const raw_exts = unsafe { _.options.load.externals.packages.items };
         let ex_i: usize = 0;
         while (ex_i < raw_exts.len) : (ex_i += 1) {
@@ -1227,7 +1235,7 @@ pub struct Build {
             let lowered_mod: ast_lower.LoweredModule? = null;
             if (unit_file_idx < all_sources.items.len && all_sources.items[unit_file_idx].len > 0) {
                 const resolved_path = if (path_slice.len > 0) path_slice else "main.js";
-                let lm = ast_lower.lowerSource(_.allocator, resolved_path, all_sources.items[unit_file_idx]) catch e => {
+                let lm = ast_lower.lowerSourceWithOptions(_.allocator, resolved_path, all_sources.items[unit_file_idx], dynamic_test_loads) catch e => {
                     let msg = std.array_list.Managed(u8).init(_.allocator);
                     msg.appendSlice("ast_lower failed for ") catch {};
                     msg.appendSlice(resolved_path) catch {};

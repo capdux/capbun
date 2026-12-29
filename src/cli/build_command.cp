@@ -1417,16 +1417,31 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
     };
     defer compile_opts.~init();
     for (ep of entry_points) {
+        let resolved_ep_owned: ([]u8)? = null;
+        defer if (re := resolved_ep_owned) allocator.free(re);
+        let abs_ep: []const u8 = ep;
+        if (ep.len > 0 && !std.fs.path.isAbsolute(ep)) {
+            if (real := std.fs.cwd().realpathAlloc(allocator, ep) catch null) {
+                resolved_ep_owned = real;
+                abs_ep = real;
+            } else if (resolved_cwd.len > 0) {
+                const parts: [2][]const u8 = [ resolved_cwd, ep ];
+                if (joined := std.fs.path.resolve(allocator, parts[0..2]) catch null) {
+                    resolved_ep_owned = joined;
+                    abs_ep = joined;
+                }
+            }
+        }
         let ep_buf = std.array_list.Managed(u8).init(allocator);
-        ep_buf.appendSlice(ep)?;
+        ep_buf.appendSlice(abs_ep)?;
         compile_opts.entry_points.append(move ep_buf)?;
 
         let name_buf = std.array_list.Managed(u8).init(allocator);
-        name_buf.appendSlice(ep)?;
+        name_buf.appendSlice(abs_ep)?;
         compile_opts.paths.entry_point_names.append(move name_buf)?;
 
         let file_buf = std.array_list.Managed(u8).init(allocator);
-        file_buf.appendSlice(ep)?;
+        file_buf.appendSlice(abs_ep)?;
         compile_opts.paths.entry_point_file_names.append(move file_buf)?;
     }
 

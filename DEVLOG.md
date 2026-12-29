@@ -3815,3 +3815,5 @@
 - **W696**: 修正 `URL.parseProtocol` 仅匹配 `://` 使无协议 `host:port/path` 走 HTTP（`fetch-args` 132/0）；`moduleLoaderImportModule` 传入 `loader->asyncEvaluationOrderForKey(referrerKey)` 解除顶层 `await` 环死锁（`bun-server` 100/0）；实现 `--isolate=modules` 保留主全局对象同时退休 `node:vm` 衍生域（`fetch.tls` 68/0）；`ClientSession` 仅对非 `UnableToEncode` 置毒编码器（`fetch-http2-adversarial` 64/1）；`P.substituteSingleUseSymbolInStmt` 禁止把非尾调用内联至 `return` 尾位置（`capture-stack-trace` 112/1）。
 
 - **W697**: 导出 `bun.unfinished_file` 并在输出目录创建临时编译文件及注册信号/退出清理（`compile-interrupted` 5/2）；修复 `fs.cp` `.loose`→`.auto` 使 Linux 下含 `\` 的 `HOME` 自动安装通过（`run-autoinstall` 297/1）；`ncrypto.cpp` 补全 `sha3-224/384/512` 与 `sha512-224` 别名。
+
+- **W698**: `moduleLoaderResolve` 与 `moduleLoaderImportModule` 在回退磁盘解析前先检查 `Bun::isCompiledModule`，配合 `emitProgramVia4Stage` 绝对路径规范化，彻底修复独立 AOT 二进制 `Cannot find module`；`ast_lower.cp` 新增 `emitImportDynamic` 且在 `runs_tests && loads_code_from_disk` 时跳过相对依赖内联，使 `vi.doMock`/`mock.module` 可在 `bun test --aot` 下正常拦截。

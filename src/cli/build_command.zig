@@ -1437,17 +1437,43 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         }
         for (cp_iter_slice(entry_points)) |ep| {
             _ = &ep;
+            var resolved_ep_owned: ?[]u8 = null;
+            _ = &resolved_ep_owned;
+            defer {
+            if (resolved_ep_owned) |re| {
+                _ = &re;
+                _ = allocator.free(re);
+            }
+            }
+            var abs_ep: []const u8 = ep;
+            _ = &abs_ep;
+            if (((ep.len > 0) and (!std.fs.path.isAbsolute(ep)))) {
+                if (((std.fs.cwd().realpathAlloc(allocator, ep)) catch null)) |real| {
+                    _ = &real;
+                    resolved_ep_owned = real;
+                    abs_ep = real;
+                } else {
+                    if ((resolved_cwd.len > 0)) {
+                        const parts: [2][]const u8 = [2][]const u8{ resolved_cwd, ep };
+                        if (((std.fs.path.resolve(allocator, parts[0..2])) catch null)) |joined| {
+                            _ = &joined;
+                            resolved_ep_owned = joined;
+                            abs_ep = joined;
+                        }
+                    }
+                }
+            }
             var ep_buf = std.array_list.Managed(u8).init(allocator);
             _ = &ep_buf;
-            _ = try ep_buf.appendSlice(ep);
+            _ = try ep_buf.appendSlice(abs_ep);
             _ = try compile_opts.entry_points.append(ep_buf);
             var name_buf = std.array_list.Managed(u8).init(allocator);
             _ = &name_buf;
-            _ = try name_buf.appendSlice(ep);
+            _ = try name_buf.appendSlice(abs_ep);
             _ = try compile_opts.paths.entry_point_names.append(name_buf);
             var file_buf = std.array_list.Managed(u8).init(allocator);
             _ = &file_buf;
-            _ = try file_buf.appendSlice(ep);
+            _ = try file_buf.appendSlice(abs_ep);
             _ = try compile_opts.paths.entry_point_file_names.append(file_buf);
         }
         var log = aot_compile.Log.init(allocator);
@@ -1536,7 +1562,7 @@ pub fn readIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool 
         break :blk_u_25 @ptrCast(@alignCast(ctx_ptr));
 
 });
-        const id = (blk_catch_23: { break :blk_catch_23 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
+        const id = (blk_catch_25: { break :blk_catch_25 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
             c.err_name = exe_identity.identityErrorName(e);
         }
         return false; }); });
@@ -1574,18 +1600,18 @@ pub fn readCarrierIdentity(compile_executable_path: ?[]const u8) CarrierInfo {
             }
         }
         if ((path.len == 0)) {
-            path = (blk_catch_25: { break :blk_catch_25 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
+            path = (blk_catch_27: { break :blk_catch_27 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
             _ = Output.flush();
-            break :blk_catch_25 Global.exit(1); }); });
+            break :blk_catch_27 Global.exit(1); }); });
         }
         var ic = IdentityCtx{  };
         _ = &ic;
-        const ok = (blk_catch_26: { break :blk_catch_26 ((exe_file.withExecutableImage(path, (blk_u_26: {
+        const ok = (blk_catch_28: { break :blk_catch_28 ((exe_file.withExecutableImage(path, (blk_u_26: {
         break :blk_u_26 @ptrCast((&ic));
 
 }), readIdentityCb)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable identity from \"{s}\": {s}", .{ path, @errorName(e) });
         _ = Output.flush();
-        break :blk_catch_26 Global.exit(1); }); });
+        break :blk_catch_28 Global.exit(1); }); });
         if ((!ok)) {
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> missing/zero build-id in \"{s}\" ({s})", .{ path, ic.err_name });
             _ = Output.flush();

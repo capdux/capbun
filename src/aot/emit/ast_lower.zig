@@ -235,6 +235,7 @@ pub const LoweredModule = struct {
     mod_hash: [16]u8,
     dep_paths: std.array_list.Managed([]u8),
     in_export: bool,
+    runs_tests: bool,
     mod_exports_val: u32,
     cjs_module_val: u32,
     cur_block: u32,
@@ -256,7 +257,7 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
 
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .mod_exports_val = wire_records.NONE, .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .mod_exports_val = wire_records.NONE, .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
     }
 
 pub fn __cp_deinit(self: *@This()) void {
@@ -802,6 +803,19 @@ pub fn emitRequireDynamic(self: *@This(), spec_val: u32) !u32 {
             _ = try self.emitValWord(spec_val);
             _ = try self.emitWord(0);
             _ = try self.emitWord(wire_records.NONE);
+            return id;
+    }
+
+pub fn emitImportDynamic(self: *@This(), spec_val: u32, options_val: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_IMPORT_DYNAMIC, 0);
+            _ = try self.emitWord(0);
+            _ = try self.emitValWord(spec_val);
+            if ((options_val != wire_records.NONE)) {
+                _ = try self.emitValWord(options_val);
+            } else {
+                _ = try self.emitWord(wire_records.NONE);
+            }
+            _ = try self.emitWord(0);
             return id;
     }
 
@@ -2771,10 +2785,12 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                 _ = self.skipWsAndComments();
                 if (((std.mem.eql(u8, ident, "require") and (self.findLocal("require") == null)) and (self.findModuleBinding("require") == null))) {
                     if ((self.peek() == 40)) {
-                        if (self.tryConsumeSingleRelativeStringArg()) |rel_spec| {
-                            _ = &rel_spec;
-                            obj = try self.addDepAndEmitCall(rel_spec);
-                            return self.parsePostfixTail(obj);
+                        if ((!self.runs_tests)) {
+                            if (self.tryConsumeSingleRelativeStringArg()) |rel_spec| {
+                                _ = &rel_spec;
+                                obj = try self.addDepAndEmitCall(rel_spec);
+                                return self.parsePostfixTail(obj);
+                            }
                         }
                         self.pos = (self.pos + 1);
                         var args = try self.parseCallArgs();
@@ -2806,10 +2822,12 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                     }
                 }
                 if ((std.mem.eql(u8, ident, "import") and (self.peek() == 40))) {
-                    if (self.tryConsumeSingleRelativeStringArg()) |rel_spec| {
-                        _ = &rel_spec;
-                        obj = try self.addDepAndEmitCall(rel_spec);
-                        return self.parsePostfixTail(obj);
+                    if ((!self.runs_tests)) {
+                        if (self.tryConsumeSingleRelativeStringArg()) |rel_spec| {
+                            _ = &rel_spec;
+                            obj = try self.addDepAndEmitCall(rel_spec);
+                            return self.parsePostfixTail(obj);
+                        }
                     }
                     self.pos = (self.pos + 1);
                     var args = try self.parseCallArgs();
@@ -2818,7 +2836,8 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                     _ = args.deinit();
                     }
                     const spec_v = (if ((args.items.len > 0)) args.items[0] else try self.emitUndefined());
-                    obj = try self.emitRequireDynamic(spec_v);
+                    const opt_v = (if ((args.items.len > 1)) args.items[1] else wire_records.NONE);
+                    obj = try self.emitImportDynamic(spec_v, opt_v);
                     return self.parsePostfixTail(obj);
                 }
                 if ((((self.peek() == 40) and (self.findLocal(ident) == null)) and (self.findModuleBinding(ident) == null))) {
@@ -5753,7 +5772,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                     _ = self.skipImportOrExportClause();
                     if ((re_spec.len > 0)) {
                         const is_rel = (std.mem.startsWith(u8, re_spec, "./") or std.mem.startsWith(u8, re_spec, "../"));
-                        const src_obj = (if (is_rel) try self.addDepAndEmitCall(re_spec) else try self.emitRequireDynamic(try self.emitString(re_spec)));
+                        const src_obj = (if ((is_rel and (!self.runs_tests))) try self.addDepAndEmitCall(re_spec) else (if (is_rel) try self.emitAwait(try self.emitImportDynamic(try self.emitString(re_spec), wire_records.NONE)) else try self.emitRequireDynamic(try self.emitString(re_spec))));
                         if (is_star) {
                             if ((star_alias.len > 0)) {
                                 _ = try self.emitExportProp(star_alias, src_obj);
@@ -5916,7 +5935,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                         }
                     } else {
                         if ((spec.len > 0)) {
-                            const mod_obj = try self.addDepAndEmitCall(spec);
+                            const mod_obj = (if (self.runs_tests) try self.emitAwait(try self.emitImportDynamic(try self.emitString(spec), wire_records.NONE)) else try self.addDepAndEmitCall(spec));
                             if ((ns_local.len > 0)) {
                                 _ = try self.bindModuleVar(ns_local, mod_obj);
                             }
@@ -6837,12 +6856,17 @@ pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, 
         return null;
 }
 
-pub fn lowerSource(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8) !LoweredModule {
+pub fn lowerSourceWithOptions(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8, runs_tests: bool) !LoweredModule {
         var mod = LoweredModule.init(allocator, source);
         _ = &mod;
         errdefer {
         _ = mod.__cp_deinit();
         }
+        mod.runs_tests = runs_tests;
         _ = try mod.lowerAll(entry_path);
         return mod;
+}
+
+pub fn lowerSource(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8) !LoweredModule {
+        return lowerSourceWithOptions(allocator, entry_path, source, false);
 }

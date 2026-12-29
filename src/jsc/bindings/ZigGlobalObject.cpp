@@ -3779,6 +3779,12 @@ JSC::Identifier GlobalObject::moduleLoaderResolve(JSGlobalObject* jsGlobalObject
         }
     }
 
+#if ENABLE(AOT)
+    if (resolved.isNull() && Bun::hasCompiledModules() && (referrerString.isEmpty() || (!keyString.startsWith("./"_s) && !keyString.startsWith("../"_s))) && Bun::isCompiledModule(keyString)) {
+        resolved = keyString;
+    }
+#endif
+
     if (resolved.isNull()) {
         BunString queryString = { BunStringTag::Empty, nullptr };
         Zig__GlobalObject__resolve(&res, globalObject, &keyZ, &referrerZ, &queryString);
@@ -3878,6 +3884,11 @@ JSC::JSPromise* GlobalObject::moduleLoaderImportModule(JSGlobalObject* jsGlobalO
         }
     }
 
+#if ENABLE(AOT)
+    if (Bun::hasCompiledModules() && sourceURL.isEmpty() && Bun::isCompiledModule(moduleName)) {
+        resolvedIdentifier = JSC::Identifier::fromString(vm, moduleName);
+    } else
+#endif
     {
         ErrorableString resolved;
         memset(&resolved, 0, sizeof(resolved));
