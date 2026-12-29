@@ -236,32 +236,40 @@ struct CacheDir {
 
 pub fn fetchCacheDirectoryPath(env: *DotEnv.Loader, options: (*const Options)?): CacheDir {
     if (dir := env.get("BUN_INSTALL_CACHE_DIR")) {
-        return CacheDir{ path: Fs.FileSystem.instance.abs(&[dir]), is_node_modules: false };
+        if (dir.len > 0) {
+            return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &[dir], .auto), is_node_modules: false };
+        }
     }
 
     if (opts := options) {
         if (opts.cache_directory.len > 0) {
-            return CacheDir{ path: Fs.FileSystem.instance.abs(&[opts.cache_directory]), is_node_modules = false };
+            return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &[opts.cache_directory], .auto), is_node_modules: false };
         }
     }
 
     if (dir := env.get("BUN_INSTALL")) {
-        const parts: [3]string = .{ dir, "install/", "cache/" };
-        return CacheDir{ path: Fs.FileSystem.instance.abs(&parts), is_node_modules = false };
+        if (dir.len > 0) {
+            const parts: [3]string = .{ dir, "install/", "cache/" };
+            return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &parts, .auto), is_node_modules: false };
+        }
     }
 
     if (dir := bun.env_var.XDG_CACHE_HOME.get()) {
-        const parts: [4]string = .{ dir, ".bun/", "install/", "cache/" };
-        return CacheDir{ path: Fs.FileSystem.instance.abs(&parts), is_node_modules = false };
+        if (dir.len > 0) {
+            const parts: [4]string = .{ dir, ".bun/", "install/", "cache/" };
+            return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &parts, .auto), is_node_modules: false };
+        }
     }
 
     if (dir := bun.env_var.HOME.get()) {
-        const parts: [4]string = .{ dir, ".bun/", "install/", "cache/" };
-        return CacheDir{ path: Fs.FileSystem.instance.abs(&parts), is_node_modules = false };
+        if (dir.len > 0) {
+            const parts: [4]string = .{ dir, ".bun/", "install/", "cache/" };
+            return CacheDir{ path: bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, &parts, .auto), is_node_modules: false };
+        }
     }
 
     const fallback_parts: [1]string = .{"node_modules/.bun-cache"};
-    return CacheDir{ is_node_modules = true, path: Fs.FileSystem.instance.abs(&fallback_parts) };
+    return CacheDir{ is_node_modules: true, path: Fs.FileSystem.instance.abs(&fallback_parts) };
 }
 
 pub fn cachedGitFolderNamePrint(buf: []u8, resolved: string, patch_hash: u64?): stringZ {

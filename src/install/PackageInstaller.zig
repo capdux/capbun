@@ -375,7 +375,7 @@ const target_cpu = manager.options.cpu;
                     if (bin_linker.err) |e| {
                         _ = &e;
                         if ((log_level != .silent)) {
-                            if (manager.log.addErrorFmtOpts(manager.allocator, "Failed to link <b>{s}<r>: {s}", .{ alias, @errorName(e) }, .{})) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+                            if (manager.log.addErrorFmtOpts(manager.allocator, "failed to link <b>{s}<r>: {s}", .{ alias, @errorName(e) }, .{})) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
                         }
                         if (self.options.enable.fail_early) {
                             _ = manager.crash();
@@ -784,11 +784,11 @@ installer.cache_dir_subpath = self.manager.cachedNPMPackageFolderName(@TypeOf(pk
             installer.cache_dir = self.manager.getCacheDirectory();
 },
 .git => {
-installer.cache_dir_subpath = self.manager.cachedGitFolderName((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).git), patch_contents_hash);
+installer.cache_dir_subpath = self.manager.cachedGitFolderName((&resolution.value.git), patch_contents_hash);
             installer.cache_dir = self.manager.getCacheDirectory();
 },
 .github => {
-installer.cache_dir_subpath = self.manager.cachedGitHubFolderName((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).github), patch_contents_hash);
+installer.cache_dir_subpath = self.manager.cachedGitHubFolderName((&resolution.value.github), patch_contents_hash);
             installer.cache_dir = self.manager.getCacheDirectory();
 },
 .folder => {
@@ -914,7 +914,7 @@ if (comptime Environment.allow_assert) {
 _ = self.manager.enqueueGitForCheckout(dependency_id, alias.slice(self.lockfile.buffers.string_bytes.items), resolution, context, download_patch_hash);
 },
 .github => {
-const url = self.manager.allocGitHubURL((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).github));
+const url = self.manager.allocGitHubURL((&resolution.value.github));
                     var _guard_url = FreeGuard(@TypeOf(url)){ .alloc = self.manager.allocator, .slice = url };
                     _ = &_guard_url;
                     var ___guard_url_moved = false; _ = &___guard_url_moved;

@@ -880,16 +880,16 @@ pub fn httpThreadOnInitError(e: HTTP.InitError, opts: HTTP.HTTPThread.InitOpts) 
             _ = &normalizer;
             const normalized = normalizer.resolveZ(FileSystem.instance.top_level_dir, opts.abs_ca_file_name);
             if ((!bun.sys.existsZ(normalized))) {
-                _ = Output.err("HTTPThread", "could not find the CA file '{s}'", .{ opts.abs_ca_file_name });
+                _ = Output.errGeneric("could not find the CA file '{s}'", .{ opts.abs_ca_file_name });
             } else {
-                _ = Output.err("HTTPThread", "invalid CA file: '{s}'", .{ opts.abs_ca_file_name });
+                _ = Output.errGeneric("invalid CA file: '{s}'", .{ opts.abs_ca_file_name });
             }
         } else {
             if ((e == error.InvalidCAFile)) {
-                _ = Output.err("HTTPThread", "invalid CA file: '{s}'", .{ opts.abs_ca_file_name });
+                _ = Output.errGeneric("invalid CA file: '{s}'", .{ opts.abs_ca_file_name });
             } else {
                 if ((e == error.InvalidCA)) {
-                    _ = Output.err("HTTPThread", "the CA is invalid", .{});
+                    _ = Output.errGeneric("the CA is invalid", .{});
                 } else {
                     if ((e == error.FailedToOpenSocket)) {
                         _ = Output.errGeneric("failed to start HTTP client thread", .{});

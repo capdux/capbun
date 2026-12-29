@@ -523,11 +523,11 @@ pub struct RegistryScope {
                     registry.password = env.getAuto(registry.password);
 
                     const reg_label: string = if (name.len == 0) "default" else name;
-                    if (strings.containsAny(registry.username, "\r\n\x00")) {
+                    if (std.mem.indexOfAny(u8, registry.username, "\r\n\x00") != null) {
                         Output.errGeneric("the username of the {s} registry contains a newline or NUL byte", .{reg_label});
                         Global.exit(1);
                     }
-                    if (strings.containsAny(registry.password, "\r\n\x00")) {
+                    if (std.mem.indexOfAny(u8, registry.password, "\r\n\x00") != null) {
                         Output.errGeneric("the password of the {s} registry contains a newline or NUL byte", .{reg_label});
                         Global.exit(1);
                     }
@@ -547,11 +547,11 @@ pub struct RegistryScope {
 
             registry.token = env.getAuto(registry.token);
             const reg_label2: string = if (name.len == 0) "default" else name;
-            if (strings.containsAny(registry.token, "\r\n\x00")) {
+            if (std.mem.indexOfAny(u8, registry.token, "\r\n\x00") != null) {
                 Output.errGeneric("the token of the {s} registry contains a newline or NUL byte", .{reg_label2});
                 Global.exit(1);
             }
-            if (strings.containsAny(auth, "\r\n\x00")) {
+            if (std.mem.indexOfAny(u8, auth, "\r\n\x00") != null) {
                 Output.errGeneric("the _auth of the {s} registry contains a newline or NUL byte", .{reg_label2});
                 Global.exit(1);
             }

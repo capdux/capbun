@@ -276,7 +276,7 @@ pub fn enqueueTarballForDownload(mgr: *PackageManager, dependency_id: Dependency
 }
 
 pub fn enqueueTarballForReading(mgr: *PackageManager, dependency_id: DependencyID, package_id: PackageID, alias: []const u8, resolution: *const Resolution, task_context: TaskCallbackContext) void {
-        const path = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).local_tarball));
+        const path = mgr.lockfile.str((&resolution.value.local_tarball));
         const task_id = Task.Id.forTarball(path);
         var task_queue = ((mgr.task_queue.getOrPut(mgr.allocator, task_id)) catch unreachable);
         _ = &task_queue;
@@ -292,7 +292,7 @@ pub fn enqueueTarballForReading(mgr: *PackageManager, dependency_id: DependencyI
 }
 
 pub fn enqueueGitForCheckout(mgr: *PackageManager, dependency_id: DependencyID, alias: []const u8, resolution: *const Resolution, task_context: TaskCallbackContext, patch_name_and_version_hash: ?u64) void {
-        const repository = (&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).git);
+        const repository = (&resolution.value.git);
         const url = mgr.lockfile.str((&repository.repo));
         const clone_id = Task.Id.forGitClone(url);
         const resolved = mgr.lockfile.str((&repository.resolved));
@@ -498,7 +498,7 @@ else => dependency.name_hash,
                 _ = &aliased;
                 const group = (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version;
                 const buf = mgr.lockfile.buffers.string_bytes.items;
-                var curr_list: ?*const Semver.Query.List = (&(if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm.version.head);
+                var curr_list: ?*const Semver.Query.List = (&aliased.value.npm.version.head);
                 _ = &curr_list;
                 while (curr_list) |queries| {
                     var curr: ?*const Semver.Query = (&queries.head);
@@ -589,7 +589,7 @@ else => dependency.name_hash,
                                 if ((dependency.behavior.isPeer() and (failFn == null))) {
                                     _ = warnUnmetPeerDependency(mgr, name, (&version));
                                 } else {
-                                    _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Package \"{s}\" with tag \"{s}\" not found, but package exists", .{ mgr.lockfile.str((&name)), mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).dist_tag.tag)) })) catch unreachable;
+                                    _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Package \"{s}\" with tag \"{s}\" not found, but package exists", .{ mgr.lockfile.str((&name)), mgr.lockfile.str((&version.value.dist_tag.tag)) })) catch unreachable;
                                 }
                             }
                         }
@@ -620,7 +620,7 @@ else => dependency.name_hash,
                                     if (((failFn == null) or mgr.options.runtime_auto_install)) {
                                         const age_gate_ms = ((mgr.options.minimum_release_age_ms) orelse (0));
                                         if ((version.tag == .dist_tag)) {
-                                            _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Package \"{s}\" with tag \"{s}\" not found<r> <d>(all versions blocked by minimum-release-age: {d} seconds)<r>", .{ mgr.lockfile.str((&name)), mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).dist_tag.tag)), (age_gate_ms / std.time.ms_per_s) })) catch unreachable;
+                                            _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Package \"{s}\" with tag \"{s}\" not found<r> <d>(all versions blocked by minimum-release-age: {d} seconds)<r>", .{ mgr.lockfile.str((&name)), mgr.lockfile.str((&version.value.dist_tag.tag)), (age_gate_ms / std.time.ms_per_s) })) catch unreachable;
                                         } else {
                                             _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "No version matching \"{s}\" found for specifier \"{s}\"<r> <d>(blocked by minimum-release-age: {d} seconds)<r>", .{ mgr.lockfile.str((&name)), mgr.lockfile.str((&version.literal)), (age_gate_ms / std.time.ms_per_s) })) catch unreachable;
                                         }
@@ -636,7 +636,7 @@ else => dependency.name_hash,
                                         }
                                         if (((failFn == null) or mgr.options.runtime_auto_install)) {
                                             if ((version.tag == .folder)) {
-                                                _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Could not find package.json for \"file:{s}\" dependency \"{s}\"", .{ mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).folder)), mgr.lockfile.str((&name)) })) catch unreachable;
+                                                _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Could not find package.json for \"file:{s}\" dependency \"{s}\"", .{ mgr.lockfile.str((&version.value.folder)), mgr.lockfile.str((&name)) })) catch unreachable;
                                             } else {
                                                 _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Could not find package.json for dependency \"{s}\"", .{ mgr.lockfile.str((&name)) })) catch unreachable;
                                             }
@@ -662,7 +662,7 @@ else => dependency.name_hash,
                         if (result.is_first_time) {
                             if (PackageManager.verbose_install) {
                                 const label: []const u8 = mgr.lockfile.str((&version.literal));
-                                _ = Output.prettyErrorln("   -> \"{s}\": \"{s}\" -> {s}@{f}", .{ mgr.lockfile.str((&(if (@typeInfo(@TypeOf(result.package)) == .@"enum" or @typeInfo(@TypeOf(result.package)) == .@"union") @tagName(result.package) else if (@typeInfo(@TypeOf(result.package)) == .pointer and @typeInfo(@TypeOf(result.package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(result.package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(result.package)).pointer.child) == .@"union")) @tagName(result.package.*) else result.package.name))), label, mgr.lockfile.str((&(if (@typeInfo(@TypeOf(result.package)) == .@"enum" or @typeInfo(@TypeOf(result.package)) == .@"union") @tagName(result.package) else if (@typeInfo(@TypeOf(result.package)) == .pointer and @typeInfo(@TypeOf(result.package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(result.package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(result.package)).pointer.child) == .@"union")) @tagName(result.package.*) else result.package.name))), result.package.resolution.fmt(mgr.lockfile.buffers.string_bytes.items, .auto) });
+                                _ = Output.prettyErrorln("   -> \"{s}\": \"{s}\" -> {s}@{f}", .{ mgr.lockfile.str((&result.package.name)), label, mgr.lockfile.str((&result.package.name)), result.package.resolution.fmt(mgr.lockfile.buffers.string_bytes.items, .auto) });
                             }
                             if ((result.package.dependencies.len > 0)) {
                                 _ = try mgr.lockfile.scratch.dependency_list_queue.writeItem(result.package.dependencies);
@@ -782,7 +782,7 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
         }
 },
 .git => {
-const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).git);
+const dep = (&version.value.git);
         const res = Resolution{ .tag = .git, .value = .{ .git = dep.* } };
         if (mgr.lockfile.getPackageID(name_hash, null, (&res))) |pkg_id| {
             _ = &pkg_id;
@@ -792,7 +792,7 @@ const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version
         if (mgr.options.runtime_auto_install) {
             return;
         }
-        const alias = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name)));
+        const alias = mgr.lockfile.str((&dependency.name));
         const url = mgr.lockfile.str((&dep.repo));
         const clone_id = Task.Id.forGitClone(url);
         const ctx = @unionInit(TaskCallbackContext, (if ((successFn == assignRootResolution)) "root_dependency" else "dependency"), id);
@@ -808,7 +808,7 @@ const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version
                 const pkg_id = mgr.lockfile.buffers.resolutions.items[@as(usize, @intCast(id))];
                 const pkg_res = mgr.lockfile.packages.items(.resolution)[@as(usize, @intCast(pkg_id))];
                 if ((pkg_res.tag == .git)) {
-                    pinned = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).git.resolved));
+                    pinned = mgr.lockfile.str((&pkg_res.value.git.resolved));
                 }
             }
             const resolved = ((pinned) orelse (try Repository.findCommit(mgr.allocator, mgr.env, mgr.log, repo_fd.stdDir(), alias, mgr.lockfile.str((&dep.committish)), clone_id)));
@@ -861,7 +861,7 @@ const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version
         }
 },
 .github => {
-const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).github);
+const dep = (&version.value.github);
         const res = Resolution{ .tag = .github, .value = .{ .github = dep.* } };
         if (mgr.lockfile.getPackageID(name_hash, null, (&res))) |pkg_id| {
             _ = &pkg_id;
@@ -904,7 +904,7 @@ const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version
 },
 inline .symlink, .workspace => |dependency_tag| {
 if ((dependency_tag == .symlink)) {
-            const is_link_path = Dependency.isLinkPath(mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink)));
+            const is_link_path = Dependency.isLinkPath(mgr.lockfile.str((&version.value.symlink)));
             if ((is_link_path and (!isTrustedFolderDependency(mgr.lockfile, id)))) {
                 if (dependency.behavior.isRequired()) {
                     _ = rejectLinkPathOfRemotePackage(mgr, id, dependency, (&version));
@@ -918,7 +918,7 @@ if ((dependency_tag == .symlink)) {
         }
         if ((e == error.NameTooLong)) {
             if (dependency.behavior.isRequired()) {
-                _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Dependency \"{s}\" has an unsafe folder path", .{ mgr.lockfile.str((&name)) })) catch unreachable;
+                _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "refusing to install dependency {s} with unsafe folder path", .{ mgr.lockfile.str((&name)) })) catch unreachable;
             }
             return;
         }
@@ -931,7 +931,7 @@ if ((dependency_tag == .symlink)) {
             if (result.is_first_time) {
                 if (PackageManager.verbose_install) {
                     const label: []const u8 = mgr.lockfile.str((&version.literal));
-                    _ = Output.prettyErrorln("   -> \"{s}\": \"{s}\" -> {s}@{f}", .{ mgr.lockfile.str((&(if (@typeInfo(@TypeOf(result.package)) == .@"enum" or @typeInfo(@TypeOf(result.package)) == .@"union") @tagName(result.package) else if (@typeInfo(@TypeOf(result.package)) == .pointer and @typeInfo(@TypeOf(result.package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(result.package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(result.package)).pointer.child) == .@"union")) @tagName(result.package.*) else result.package.name))), label, mgr.lockfile.str((&(if (@typeInfo(@TypeOf(result.package)) == .@"enum" or @typeInfo(@TypeOf(result.package)) == .@"union") @tagName(result.package) else if (@typeInfo(@TypeOf(result.package)) == .pointer and @typeInfo(@TypeOf(result.package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(result.package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(result.package)).pointer.child) == .@"union")) @tagName(result.package.*) else result.package.name))), result.package.resolution.fmt(mgr.lockfile.buffers.string_bytes.items, .auto) });
+                    _ = Output.prettyErrorln("   -> \"{s}\": \"{s}\" -> {s}@{f}", .{ mgr.lockfile.str((&result.package.name)), label, mgr.lockfile.str((&result.package.name)), result.package.resolution.fmt(mgr.lockfile.buffers.string_bytes.items, .auto) });
                 }
                 if ((result.package.dependencies.len > 0)) {
                     _ = try mgr.lockfile.scratch.dependency_list_queue.writeItem(result.package.dependencies);
@@ -948,13 +948,13 @@ if ((dependency_tag == .symlink)) {
                 if (comptime (dependency_tag == .workspace)) {
                     _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, workspace_not_found_fmt, .{ .name = mgr.lockfile.str((&name)), .search_path = FolderResolution.PackageWorkspaceSearchPathFormatter{ .manager = mgr, .version = version } })) catch unreachable;
                 } else {
-                    if (Dependency.isLinkPath(mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink)))) {
+                    if (Dependency.isLinkPath(mgr.lockfile.str((&version.value.symlink)))) {
                         var spill: std.ArrayListUnmanaged(u8) = .{};
                         _ = &spill;
                         defer {
                         _ = spill.deinit(mgr.allocator);
                         }
-                        const raw_target = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink));
+                        const raw_target = mgr.lockfile.str((&version.value.symlink));
                         const norm_target = std.mem.trimRight(u8, Path.normalizeStringSpill((&spill), mgr.allocator, raw_target, true, .auto), std.fs.path.sep_str);
                         const prefix: []const u8 = (if ((std.fs.path.isAbsolute(norm_target) or strings.startsWithChar(norm_target, 46))) "" else "./");
                         _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "directory \"{s}{s}\" not found for linked dependency \"{s}\"", .{ prefix, norm_target, mgr.lockfile.str((&name)) })) catch unreachable;
@@ -1027,7 +1027,7 @@ if ((!version_was_replaced)) {
         if (mgr.hasCreatedNetworkTask(task_id, dependency.behavior.isRequired())) {
             return;
         }
-        _ = mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueLocalTarball(mgr, task_id, id, mgr.lockfile.str((&(if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name))), url, res, .{})));
+        _ = mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueLocalTarball(mgr, task_id, id, mgr.lockfile.str((&dependency.name)), url, res, .{})));
 },
 .remote => {
 if (try mgr.generateNetworkTaskForTarball(task_id, url, dependency.behavior.isRequired(), id, .{ .name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name), .name_hash = dependency.name_hash, .resolution = res }, null, .no_authorization)) |network_task| {
@@ -1075,15 +1075,15 @@ pub fn resolveFromAppendedTask(mgr: *PackageManager, task_id: Task.Id, id: Depen
         switch (v.tag) {
 .git => {
 if ((pkg_res.tag == .git)) {
-            (if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value).git.resolved = (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).git.resolved;
+            v.value.git.resolved = (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).git.resolved;
         }
-        (if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value).git.package_name = pkg_name;
+        v.value.git.package_name = pkg_name;
 },
 .github => {
-(if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value).github.package_name = pkg_name;
+v.value.github.package_name = pkg_name;
 },
 .tarball => {
-(if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value).tarball.package_name = pkg_name;
+v.value.tarball.package_name = pkg_name;
 },
 else => {
 
@@ -1143,7 +1143,7 @@ pub fn enqueueGitCheckout(mgr: *PackageManager, task_id: Task.Id, dir: bun.FD, d
         }
         var task = mgr.preallocated_resolve_tasks.get();
         _ = &task;
-        task.* = Task{ .package_manager = mgr, .log = logger.Log.init(mgr.allocator), .tag = Task.Tag.git_checkout, .request = .{ .git_checkout = .{ .repo_dir = dir, .resolution = resolution, .dependency_id = dependency_id, .name = ((strings.StringOrTinyString.initAppendIfNeeded(name, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch unreachable), .url = ((strings.StringOrTinyString.initAppendIfNeeded(mgr.lockfile.str((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).git.repo)), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch unreachable), .resolved = ((strings.StringOrTinyString.initAppendIfNeeded(resolved, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch unreachable), .env = Repository.shared_env.get(mgr.allocator, mgr.env) } }, .apply_patch_task = apply_patch_task, .id = task_id, .data = undefined };
+        task.* = Task{ .package_manager = mgr, .log = logger.Log.init(mgr.allocator), .tag = Task.Tag.git_checkout, .request = .{ .git_checkout = .{ .repo_dir = dir, .resolution = resolution, .dependency_id = dependency_id, .name = ((strings.StringOrTinyString.initAppendIfNeeded(name, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch unreachable), .url = ((strings.StringOrTinyString.initAppendIfNeeded(mgr.lockfile.str((&resolution.value.git.repo)), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch unreachable), .resolved = ((strings.StringOrTinyString.initAppendIfNeeded(resolved, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch unreachable), .env = Repository.shared_env.get(mgr.allocator, mgr.env) } }, .apply_patch_task = apply_patch_task, .id = task_id, .data = undefined };
         return (blk_u_6: {
         break :blk_u_6 (&task.threadpool_task);
 
@@ -1197,7 +1197,7 @@ pub fn offlineGitMiss(mgr: *PackageManager, clone_id: Task.Id, name: String, is_
 }
 
 pub fn unsafeAlias(lockfile: *const Lockfile, dependency: *const Dependency) ?[]const u8 {
-        const alias = lockfile.str((&(if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name)));
+        const alias = lockfile.str((&dependency.name));
         const alias_is_safe = (if (std.mem.eql(u8, alias, lockfile.str((&dependency.version.literal)))) (!Dependency.containsControlCharacter(alias)) else ((alias.len == 0) or PackageInstaller.aliasIsSafeInstallTarget(alias)));
         return (if ((!alias_is_safe)) alias else null);
 }
@@ -1266,23 +1266,23 @@ pub fn rejectLinkPathOfRemotePackage(mgr: *PackageManager, dependency_id: Depend
 
 pub fn localTarballBaseDir(lockfile: *const Lockfile, dependency_id: DependencyID, path: []const u8) ?[]const u8 {
         const declared = (&lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))].version);
-        const declared_by_parent = (((declared.tag == .tarball) and ((if (@typeInfo(@TypeOf(declared)) == .@"enum") @intFromEnum(declared) else declared.value).tarball.uri == .local)) and std.mem.eql(u8, lockfile.str((&(if (@typeInfo(@TypeOf(declared)) == .@"enum") @intFromEnum(declared) else declared.value).tarball.uri.local)), path));
+        const declared_by_parent = (((declared.tag == .tarball) and ((if (@typeInfo(@TypeOf(declared)) == .@"enum") @intFromEnum(declared) else declared.value).tarball.uri == .local)) and std.mem.eql(u8, lockfile.str((&declared.value.tarball.uri.local)), path));
         if ((!declared_by_parent)) {
             return null;
         }
         const declarer = ((lockfile.getParentPkgOfDependency(dependency_id)) orelse { return null; });
         const declarer_res = (&lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))]);
         return (switch (declarer_res.tag) {
-.workspace => lockfile.str((&(if (@typeInfo(@TypeOf(declarer_res)) == .@"enum") @intFromEnum(declarer_res) else declarer_res.value).workspace)),
-.folder => lockfile.str((&(if (@typeInfo(@TypeOf(declarer_res)) == .@"enum") @intFromEnum(declarer_res) else declarer_res.value).folder)),
+.workspace => lockfile.str((&declarer_res.value.workspace)),
+.folder => lockfile.str((&declarer_res.value.folder)),
 else => null,
 });
 }
 
 pub fn updateNameAndNameHashFromVersionReplacement(lockfile: *const Lockfile, original_name: String, original_name_hash: PackageNameHash, new_version: Dependency.Version) NameAndNameHash {
         return (switch (new_version.tag) {
-.dist_tag => .{ (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)) == .@"union") @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag.*) else (if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag.name), String.Builder.stringHash(lockfile.str((&(if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)) == .@"union") @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag.*) else (if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag.name)))) },
-.npm => .{ (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm.*) else (if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm.name), String.Builder.stringHash(lockfile.str((&(if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm.*) else (if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm.name)))) },
+.dist_tag => .{ (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)) == .@"union") @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag.*) else (if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).dist_tag.name), String.Builder.stringHash(lockfile.str((&new_version.value.dist_tag.name))) },
+.npm => .{ (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm.*) else (if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).npm.name), String.Builder.stringHash(lockfile.str((&new_version.value.npm.name))) },
 .git => .{ (if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).git.package_name, original_name_hash },
 .github => .{ (if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).github.package_name, original_name_hash },
 .tarball => .{ (if (@typeInfo(@TypeOf(new_version)) == .@"enum") @intFromEnum(new_version) else new_version.value).tarball.package_name, original_name_hash },
@@ -1293,7 +1293,7 @@ else => .{ original_name, original_name_hash },
 pub fn namesUpdateRequest(mgr: *const PackageManager, dependency: *const Dependency, name_hash: PackageNameHash, name: String) bool {
         const buf = mgr.lockfile.buffers.string_bytes.items;
         const sliceFn = Semver.String.slice;
-        const dep_name = sliceFn((&(if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name)), buf);
+        const dep_name = sliceFn((&dependency.name), buf);
         const pkg_name = sliceFn((&name), buf);
         for (cp_iter_slice(mgr.update_requests)) |req| {
             _ = &req;
@@ -1498,7 +1498,7 @@ if ((version.tag == .npm)) {
         break :brk null;
 } else null);
         const version_result: Npm.PackageManifest.FindVersionResult = (if (patched_find_result) |pfr| Npm.PackageManifest.FindVersionResult{ .found = pfr } else (switch (version.tag) {
-.dist_tag => manifest.findByDistTagWithFilter(mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).dist_tag.tag)), mgr.options.minimum_release_age_ms, mgr.options.minimum_release_age_excludes),
+.dist_tag => manifest.findByDistTagWithFilter(mgr.lockfile.str((&version.value.dist_tag.tag)), mgr.options.minimum_release_age_ms, mgr.options.minimum_release_age_excludes),
 .npm => manifest.findBestVersionWithFilter((if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version, mgr.lockfile.buffers.string_bytes.items, mgr.options.minimum_release_age_ms, mgr.options.minimum_release_age_excludes),
 else => unreachable,
 }));
@@ -1512,7 +1512,7 @@ else => unreachable,
                 const min_age_seconds = (((mgr.options.minimum_release_age_ms) orelse (0)) / std.time.ms_per_s);
                 switch (version.tag) {
 .dist_tag => {
-const tag_str = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).dist_tag.tag));
+const tag_str = mgr.lockfile.str((&version.value.dist_tag.tag));
                 _ = Output.prettyErrorln("<d>[minimum-release-age]<r> <b>{s}@{s}<r> selected <green>{f}<r> instead of <yellow>{f}<r> due to {d}-second filter", .{ package_name, tag_str, filtered.result.version.fmt(manifest.string_buf), newest.fmt(manifest.string_buf), min_age_seconds });
 },
 .npm => {
@@ -1573,7 +1573,7 @@ else => unreachable,
 .folder => {
 const res: FolderResolution = res: {
         if (mgr.lockfile.isWorkspaceDependency(dependency_id)) {
-            const folder_path = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).folder));
+            const folder_path = mgr.lockfile.str((&version.value.folder));
             var buf2: bun.PathBuffer = undefined;
             _ = &buf2;
             const folder_path_abs = (if (std.fs.path.isAbsolute(folder_path)) folder_path else blk: {
@@ -1583,7 +1583,7 @@ const res: FolderResolution = res: {
         }
         var name_slice = mgr.lockfile.str((&name));
         _ = &name_slice;
-        var folder_path = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).folder));
+        var folder_path = mgr.lockfile.str((&version.value.folder));
         _ = &folder_path;
         var package: Lockfile.Package = .{};
         _ = &package;
@@ -1594,8 +1594,8 @@ const res: FolderResolution = res: {
             _ = builder.count(folder_path);
             _ = bun.handleOom(builder.allocate());
             name_slice = mgr.lockfile.str((&name));
-            folder_path = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).folder));
-            (if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name) = builder.append(String, name_slice);
+            folder_path = mgr.lockfile.str((&version.value.folder));
+            package.name = builder.append(String, name_slice);
             package.name_hash = name_hash;
             package.resolution = Resolution.init(.{ .folder = builder.append(String, folder_path) });
             package.scripts.filled = true;
@@ -1620,7 +1620,7 @@ _ = successFn(mgr, dependency_id, package_id);
 }
 },
 .workspace => {
-const workspace_path_raw: *const String = ((mgr.lockfile.workspace_paths.getPtr(name_hash)) orelse ((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).workspace)));
+const workspace_path_raw: *const String = ((mgr.lockfile.workspace_paths.getPtr(name_hash)) orelse ((&version.value.workspace)));
         const workspace_path = mgr.lockfile.str(workspace_path_raw);
         var buf2: bun.PathBuffer = undefined;
         _ = &buf2;
@@ -1643,7 +1643,7 @@ _ = successFn(mgr, dependency_id, package_id);
 }
 },
 .symlink => {
-const link_target = mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink));
+const link_target = mgr.lockfile.str((&version.value.symlink));
         const res = (if (Dependency.isLinkPath(link_target)) blk: {
         var spill: std.ArrayListUnmanaged(u8) = .{};
         _ = &spill;

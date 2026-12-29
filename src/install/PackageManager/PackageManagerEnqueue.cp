@@ -1155,7 +1155,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                             null,
                             logger.Loc.Empty,
                             mgr.allocator,
-                            "Dependency \"{s}\" has an unsafe folder path",
+                            "refusing to install dependency {s} with unsafe folder path",
                             .{mgr.lockfile.str(&name)},
                         ) catch unreachable;
                     }

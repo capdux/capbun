@@ -227,14 +227,27 @@ pub fn processNamesArray(
         }
         const input_path = input_path_opt.?;
 
-        if (input_path.len == 0 || (input_path.len == 1 && input_path[0] == '.') || strings.eqlComptime(input_path, "./") || strings.eqlComptime(input_path, ".\\")) continue;
+        if (input_path.len == 0 || (input_path.len == 1 && (input_path[0] == '.' || input_path[0] == '/' || input_path[0] == '\\')) || strings.eqlComptime(input_path, "./") || strings.eqlComptime(input_path, ".\\")) continue;
 
         if (glob.detectGlobSyntax(input_path)) {
             bun.handleOom(workspace_globs.val.append(input_path));
             continue;
         }
 
-        const non_glob_parts: [2]string = [ input_path, "package.json" ];
+        let norm_buf: bun.PathBuffer = undefined;
+        let resolved_input: string = input_path;
+        if (comptime !Environment.isWindows) {
+            if (strings.indexOfChar(input_path, '\\') != null && input_path.len <= norm_buf.len) {
+                let i: usize = 0;
+                while (i < input_path.len) : (i += 1) {
+                    norm_buf[i] = if (input_path[i] == '\\') '/' else input_path[i];
+                }
+                resolved_input = strings.withoutLeadingSlash(norm_buf[0..input_path.len]);
+                if (resolved_input.len == 0 || (resolved_input.len == 1 && resolved_input[0] == '.') || strings.eqlComptime(resolved_input, "./")) continue;
+            }
+        }
+
+        const non_glob_parts: [2]string = [ resolved_input, "package.json" ];
         const joined_opt = Path.joinAbsStringBufChecked(
             source.path.name.dir,
             filepath_buf[0 .. filepath_buf.len - 1],

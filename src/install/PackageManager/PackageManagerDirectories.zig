@@ -329,28 +329,36 @@ pub noinline fn tryEnsureCacheDirectory(manager: *PackageManager) anyerror!std.f
 pub fn fetchCacheDirectoryPath(env: *DotEnv.Loader, options: ?*const Options) CacheDir {
         if (env.get("BUN_INSTALL_CACHE_DIR")) |dir| {
             _ = &dir;
-            return CacheDir{ .path = Fs.FileSystem.instance.abs((&.{ dir })), .is_node_modules = false };
+            if ((dir.len > 0)) {
+                return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&.{ dir }), .auto), .is_node_modules = false };
+            }
         }
         if (options) |opts| {
             _ = &opts;
             if ((opts.cache_directory.len > 0)) {
-                return CacheDir{ .path = Fs.FileSystem.instance.abs((&.{ opts.cache_directory })), .is_node_modules = false };
+                return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&.{ opts.cache_directory }), .auto), .is_node_modules = false };
             }
         }
         if (env.get("BUN_INSTALL")) |dir| {
             _ = &dir;
-            const parts: [3][]const u8 = .{ dir, "install/", "cache/" };
-            return CacheDir{ .path = Fs.FileSystem.instance.abs((&parts)), .is_node_modules = false };
+            if ((dir.len > 0)) {
+                const parts: [3][]const u8 = .{ dir, "install/", "cache/" };
+                return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&parts), .auto), .is_node_modules = false };
+            }
         }
         if (bun.env_var.XDG_CACHE_HOME.get()) |dir| {
             _ = &dir;
-            const parts: [4][]const u8 = .{ dir, ".bun/", "install/", "cache/" };
-            return CacheDir{ .path = Fs.FileSystem.instance.abs((&parts)), .is_node_modules = false };
+            if ((dir.len > 0)) {
+                const parts: [4][]const u8 = .{ dir, ".bun/", "install/", "cache/" };
+                return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&parts), .auto), .is_node_modules = false };
+            }
         }
         if (bun.env_var.HOME.get()) |dir| {
             _ = &dir;
-            const parts: [4][]const u8 = .{ dir, ".bun/", "install/", "cache/" };
-            return CacheDir{ .path = Fs.FileSystem.instance.abs((&parts)), .is_node_modules = false };
+            if ((dir.len > 0)) {
+                const parts: [4][]const u8 = .{ dir, ".bun/", "install/", "cache/" };
+                return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&parts), .auto), .is_node_modules = false };
+            }
         }
         const fallback_parts: [1][]const u8 = .{ "node_modules/.bun-cache" };
         return CacheDir{ .is_node_modules = true, .path = Fs.FileSystem.instance.abs((&fallback_parts)) };
@@ -593,11 +601,11 @@ cache_dir_subpath = manager.cachedNPMPackageFolderName(name, (if (@typeInfo(@Typ
         cache_dir = manager.getCacheDirectory();
 },
 .git => {
-cache_dir_subpath = manager.cachedGitFolderName((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).git), patch_hash);
+cache_dir_subpath = manager.cachedGitFolderName((&resolution.value.git), patch_hash);
         cache_dir = manager.getCacheDirectory();
 },
 .github => {
-cache_dir_subpath = manager.cachedGitHubFolderName((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).github), patch_hash);
+cache_dir_subpath = manager.cachedGitHubFolderName((&resolution.value.github), patch_hash);
         cache_dir = manager.getCacheDirectory();
 },
 .folder => {

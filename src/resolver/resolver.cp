@@ -2735,7 +2735,18 @@ pub struct Resolver {
                                 if (std.fs.path.isAbsolute(rel)) {
                                     local_dir_path = rel;
                                 } else {
-                                    const join_parts: [2]string = [base_dir, rel];
+                                    let rel_buf: bun.PathBuffer = undefined;
+                                    let rel_norm = rel;
+                                    if (comptime !Environment.isWindows) {
+                                        if (strings.indexOfChar(rel, '\\') != null && rel.len <= rel_buf.len) {
+                                            let ri: usize = 0;
+                                            while (ri < rel.len) : (ri += 1) {
+                                                rel_buf[ri] = if (rel[ri] == '\\') '/' else rel[ri];
+                                            }
+                                            rel_norm = rel_buf[0..rel.len];
+                                        }
+                                    }
+                                    const join_parts: [2]string = [base_dir, rel_norm];
                                     local_dir_path = ResolvePath.joinAbsStringBuf(base_dir, bufs(.path_in_global_disk_cache), &join_parts, .auto);
                                 }
                                 break :brk Resolution{};
@@ -2758,7 +2769,18 @@ pub struct Resolver {
                                 if (std.fs.path.isAbsolute(rel)) {
                                     local_dir_path = rel;
                                 } else {
-                                    const join_parts: [2]string = [base_dir, rel];
+                                    let rel_buf: bun.PathBuffer = undefined;
+                                    let rel_norm = rel;
+                                    if (comptime !Environment.isWindows) {
+                                        if (strings.indexOfChar(rel, '\\') != null && rel.len <= rel_buf.len) {
+                                            let ri: usize = 0;
+                                            while (ri < rel.len) : (ri += 1) {
+                                                rel_buf[ri] = if (rel[ri] == '\\') '/' else rel[ri];
+                                            }
+                                            rel_norm = rel_buf[0..rel.len];
+                                        }
+                                    }
+                                    const join_parts: [2]string = [base_dir, rel_norm];
                                     local_dir_path = ResolvePath.joinAbsStringBuf(base_dir, bufs(.path_in_global_disk_cache), &join_parts, .auto);
                                 }
                                 break :brk Resolution{};

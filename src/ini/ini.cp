@@ -813,7 +813,7 @@ pub struct Parser {
                 if (_.value.len == 0) return "";
                 // The bytes it would skip include CR, LF and NUL that `Scope.fromAPI` refuses,
                 // so leave them in for that check.
-                if (bun.strings.containsAny(_.value, "\r\n\x00")) {
+                if (std.mem.indexOfAny(u8, _.value, "\r\n\x00") != null) {
                     return allocator.dupe(u8, _.value)?;
                 }
                 const len = bun.base64.decodeLenientLen(_.value.len);
@@ -1430,7 +1430,7 @@ struct _Internal {
                     }
                     switch (conf_item.optname) {
                         ._authToken, ._auth, .username, ._password => {
-                            if (bun.strings.containsAny(conf_item.value, "\r\n\x00")) {
+                            if (std.mem.indexOfAny(u8, conf_item.value, "\r\n\x00") != null) {
                                 Output.errGeneric(
                                     "//{s}:{s} in .npmrc contains a newline or NUL byte",
                                     .{ conf_item.registry_url, @tagName(conf_item.optname) },

@@ -616,11 +616,11 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                 registry.username = env.getAuto(registry.username);
                 registry.password = env.getAuto(registry.password);
                 const reg_label: []const u8 = (if ((name.len == 0)) "default" else name);
-                if (strings.containsAny(registry.username, "\r\n\x00")) {
+                if ((std.mem.indexOfAny(u8, registry.username, "\r\n\x00") != null)) {
                     _ = Output.errGeneric("the username of the {s} registry contains a newline or NUL byte", .{ reg_label });
                     _ = Global.exit(1);
                 }
-                if (strings.containsAny(registry.password, "\r\n\x00")) {
+                if ((std.mem.indexOfAny(u8, registry.password, "\r\n\x00") != null)) {
                     _ = Output.errGeneric("the password of the {s} registry contains a newline or NUL byte", .{ reg_label });
                     _ = Global.exit(1);
                 }
@@ -642,11 +642,11 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
             }
             registry.token = env.getAuto(registry.token);
             const reg_label2: []const u8 = (if ((name.len == 0)) "default" else name);
-            if (strings.containsAny(registry.token, "\r\n\x00")) {
+            if ((std.mem.indexOfAny(u8, registry.token, "\r\n\x00") != null)) {
                 _ = Output.errGeneric("the token of the {s} registry contains a newline or NUL byte", .{ reg_label2 });
                 _ = Global.exit(1);
             }
-            if (strings.containsAny(auth, "\r\n\x00")) {
+            if ((std.mem.indexOfAny(u8, auth, "\r\n\x00") != null)) {
                 _ = Output.errGeneric("the _auth of the {s} registry contains a newline or NUL byte", .{ reg_label2 });
                 _ = Global.exit(1);
             }

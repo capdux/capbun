@@ -337,7 +337,21 @@ pub fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: [
         defer {
         _ = spill.deinit(bun.default_allocator);
         }
-        const normalized = (if (((non_normalized_path.len == 1) and (non_normalized_path[0] == 46))) non_normalized_path else (if (std.fs.path.isAbsolute(non_normalized_path)) std.mem.trimRight(u8, non_normalized_path, std.fs.path.sep_str) else std.mem.trimRight(u8, bun.path.normalizeStringSpill((&spill), bun.default_allocator, non_normalized_path, true, .auto), std.fs.path.sep_str)));
+        var slash_buf: bun.PathBuffer = undefined;
+        _ = &slash_buf;
+        var effective_path: []const u8 = non_normalized_path;
+        _ = &effective_path;
+        if (comptime (!bun.Environment.isWindows)) {
+            if ((((strings.indexOfChar(non_normalized_path, 92) != null) and (strings.indexOfChar(non_normalized_path, 0) == null)) and (non_normalized_path.len <= slash_buf.len))) {
+                var i: usize = 0;
+                _ = &i;
+                while ((i < non_normalized_path.len)) : (i = (i + 1)) {
+                    slash_buf[cp_cast_int(usize, i)] = (if ((non_normalized_path[@as(usize, @intCast(i))] == 92)) 47 else non_normalized_path[@as(usize, @intCast(i))]);
+                }
+                effective_path = slash_buf[0..non_normalized_path.len];
+            }
+        }
+        const normalized = (if (((effective_path.len == 1) and (effective_path[0] == 46))) effective_path else (if (std.fs.path.isAbsolute(effective_path)) std.mem.trimRight(u8, effective_path, std.fs.path.sep_str) else std.mem.trimRight(u8, bun.path.normalizeStringSpill((&spill), bun.default_allocator, effective_path, true, .auto), std.fs.path.sep_str)));
         if (strings.startsWithChar(normalized, 46)) {
             var tempcat: bun.PathBuffer = undefined;
             _ = &tempcat;

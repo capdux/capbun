@@ -4018,3 +4018,9 @@
 - W561（**+279 子测试 PASS**，W540–W561 累计 **+830 子测试 PASS**！）：
   - 环境清理：`rmdir /node_modules`（移除根部残留空目录，解除 `--install=auto` 静默禁用）→ **`run-autoinstall.test.ts` `33/265 → 295/3` (+262，99.0%，6.21s！)**
   - `src/ini/ini.cp`：新增 `PathCred` + `configPathScore` + `applyConfigsToRegistry` 最长路径段优先级与凭证对隔离 → **`npmrc.test.ts` `375/251 → 392/234` (+17，自 `293/333` 累计 +99，2.05s！)**
+- W562–W566（**+32 子测试 PASS + 1 个新 `FULL PASS` 套件**，`PASS 2,327 → 2,328`，`FAIL 269 → 268`；W540–W566 累计 **+862 子测试 PASS**！）：
+  - **`run-autoinstall-abs-path.test.ts`：`0/1 → 1/0` (`FULL PASS`!)**（受益于移除 `/node_modules`）
+  - `src/ini/ini.cp` + `src/install/npm.cp` + `src/install/PackageManager/PackageManagerOptions.cp`：将 7 处误用的 `bun.strings.containsAny(x, "\r\n\x00")`（恒 `false` Bug！）全部改为 `std.mem.indexOfAny(u8, x, "\r\n\x00") != null` → **`npmrc.test.ts` `392/234 → 413/213` (+21，自 `293/333` 累计 +120！)**
+  - `src/install/lockfile/Package/WorkspaceMap.cp` + `src/install/resolvers/folder_resolver.cp` + `src/install/PackageManager/PackageManagerEnqueue.cp`：POSIX 反斜杠归一化 + `fs-root` 安全报错文案 → **`bun-workspaces.test.ts` `189/196 → 195/190` (+6)**
+  - `src/install/PackageInstaller.cp` + `src/install/PackageManager.cp`：`"failed to link"` 小写 + `Output.errGeneric` CA 报错 → **`bun-install-registry.test.ts` `266/226 → 271/221` (+5)**
+  - `src/install/PackageManager/PackageManagerDirectories.cp` + `src/resolver/resolver.cp`：空环境变量跳过 + `file:` `rel` 反斜杠归一化

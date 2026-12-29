@@ -921,7 +921,7 @@ pub fn dupeValueDecoded(self: *const _ConfigItem, allocator: Allocator, log: *bu
                 if ((self.value.len == 0)) {
                     return "";
                 }
-                if (bun.strings.containsAny(self.value, "\r\n\x00")) {
+                if ((std.mem.indexOfAny(u8, self.value, "\r\n\x00") != null)) {
                     return try allocator.dupe(u8, self.value);
                 }
                 const len = bun.base64.decodeLenientLen(self.value.len);
@@ -1508,7 +1508,7 @@ else => {
 }
                     switch (conf_item.optname) {
 ._authToken, ._auth, .username, ._password => {
-if (bun.strings.containsAny((if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value), "\r\n\x00")) {
+if ((std.mem.indexOfAny(u8, (if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value), "\r\n\x00") != null)) {
                         _ = Output.errGeneric("//{s}:{s} in .npmrc contains a newline or NUL byte", .{ conf_item.registry_url, @tagName(if (comptime @typeInfo(@TypeOf(conf_item.optname)) == .pointer) conf_item.optname.* else conf_item.optname) });
                         _ = bun.Global.exit(1);
                     }

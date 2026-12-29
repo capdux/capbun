@@ -2539,7 +2539,21 @@ if (is_external_pkg) {
                     if (std.fs.path.isAbsolute(rel)) {
                         local_dir_path = rel;
                     } else {
-                        const join_parts: [2][]const u8 = [2][]const u8{ base_dir, rel };
+                        var rel_buf: bun.PathBuffer = undefined;
+                        _ = &rel_buf;
+                        var rel_norm = rel;
+                        _ = &rel_norm;
+                        if (comptime (!Environment.isWindows)) {
+                            if (((strings.indexOfChar(rel, 92) != null) and (rel.len <= rel_buf.len))) {
+                                var ri: usize = 0;
+                                _ = &ri;
+                                while ((ri < rel.len)) : (ri = (ri + 1)) {
+                                    rel_buf[cp_cast_int(usize, ri)] = (if ((rel[@as(usize, @intCast(ri))] == 92)) 47 else rel[@as(usize, @intCast(ri))]);
+                                }
+                                rel_norm = rel_buf[0..rel.len];
+                            }
+                        }
+                        const join_parts: [2][]const u8 = [2][]const u8{ base_dir, rel_norm };
                         local_dir_path = ResolvePath.joinAbsStringBuf(base_dir, bufs(.path_in_global_disk_cache), (&join_parts), .auto);
                     }
                     break :brk Resolution{  };
@@ -2565,7 +2579,21 @@ if (is_external_pkg) {
                     if (std.fs.path.isAbsolute(rel)) {
                         local_dir_path = rel;
                     } else {
-                        const join_parts: [2][]const u8 = [2][]const u8{ base_dir, rel };
+                        var rel_buf: bun.PathBuffer = undefined;
+                        _ = &rel_buf;
+                        var rel_norm = rel;
+                        _ = &rel_norm;
+                        if (comptime (!Environment.isWindows)) {
+                            if (((strings.indexOfChar(rel, 92) != null) and (rel.len <= rel_buf.len))) {
+                                var ri: usize = 0;
+                                _ = &ri;
+                                while ((ri < rel.len)) : (ri = (ri + 1)) {
+                                    rel_buf[cp_cast_int(usize, ri)] = (if ((rel[@as(usize, @intCast(ri))] == 92)) 47 else rel[@as(usize, @intCast(ri))]);
+                                }
+                                rel_norm = rel_buf[0..rel.len];
+                            }
+                        }
+                        const join_parts: [2][]const u8 = [2][]const u8{ base_dir, rel_norm };
                         local_dir_path = ResolvePath.joinAbsStringBuf(base_dir, bufs(.path_in_global_disk_cache), (&join_parts), .auto);
                     }
                     break :brk Resolution{  };

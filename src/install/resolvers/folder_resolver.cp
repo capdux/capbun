@@ -101,13 +101,24 @@ fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8,
     let rel: string = "";
     let spill: std.ArrayListUnmanaged(u8) = {};
     defer spill.deinit(bun.default_allocator);
+    let slash_buf: bun.PathBuffer = undefined;
+    let effective_path: []const u8 = non_normalized_path;
+    if (comptime !bun.Environment.isWindows) {
+        if (strings.indexOfChar(non_normalized_path, '\\') != null && strings.indexOfChar(non_normalized_path, 0) == null && non_normalized_path.len <= slash_buf.len) {
+            let i: usize = 0;
+            while (i < non_normalized_path.len) : (i += 1) {
+                slash_buf[i] = if (non_normalized_path[i] == '\\') '/' else non_normalized_path[i];
+            }
+            effective_path = slash_buf[0..non_normalized_path.len];
+        }
+    }
     // We consider it valid if there is a package.json in the folder
-    const normalized = if (non_normalized_path.len == 1 && non_normalized_path[0] == '.')
-        non_normalized_path
-    else if (std.fs.path.isAbsolute(non_normalized_path))
-        std.mem.trimRight(u8, non_normalized_path, std.fs.path.sep_str)
+    const normalized = if (effective_path.len == 1 && effective_path[0] == '.')
+        effective_path
+    else if (std.fs.path.isAbsolute(effective_path))
+        std.mem.trimRight(u8, effective_path, std.fs.path.sep_str)
     else
-        std.mem.trimRight(u8, bun.path.normalizeStringSpill(&spill, bun.default_allocator, non_normalized_path, true, .auto), std.fs.path.sep_str);
+        std.mem.trimRight(u8, bun.path.normalizeStringSpill(&spill, bun.default_allocator, effective_path, true, .auto), std.fs.path.sep_str);
 
     if (strings.startsWithChar(normalized, '.')) {
         let tempcat: bun.PathBuffer = undefined;

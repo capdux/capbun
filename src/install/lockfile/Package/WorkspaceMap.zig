@@ -296,14 +296,31 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                 return error.InvalidPackageJSON;
             }
             const input_path = input_path_opt.?;
-            if (((((input_path.len == 0) or ((input_path.len == 1) and (input_path[0] == 46))) or strings.eqlComptime(input_path, "./")) or strings.eqlComptime(input_path, ".\\"))) {
+            if (((((input_path.len == 0) or ((input_path.len == 1) and (((input_path[0] == 46) or (input_path[0] == 47)) or (input_path[0] == 92)))) or strings.eqlComptime(input_path, "./")) or strings.eqlComptime(input_path, ".\\"))) {
                 continue;
             }
             if (glob.detectGlobSyntax(input_path)) {
                 _ = bun.handleOom(workspace_globs.val.append(input_path));
                 continue;
             }
-            const non_glob_parts: [2][]const u8 = [2][]const u8{ input_path, "package.json" };
+            var norm_buf: bun.PathBuffer = undefined;
+            _ = &norm_buf;
+            var resolved_input: []const u8 = input_path;
+            _ = &resolved_input;
+            if (comptime (!Environment.isWindows)) {
+                if (((strings.indexOfChar(input_path, 92) != null) and (input_path.len <= norm_buf.len))) {
+                    var i: usize = 0;
+                    _ = &i;
+                    while ((i < input_path.len)) : (i = (i + 1)) {
+                        norm_buf[cp_cast_int(usize, i)] = (if ((input_path[@as(usize, @intCast(i))] == 92)) 47 else input_path[@as(usize, @intCast(i))]);
+                    }
+                    resolved_input = strings.withoutLeadingSlash(norm_buf[0..input_path.len]);
+                    if ((((resolved_input.len == 0) or ((resolved_input.len == 1) and (resolved_input[0] == 46))) or strings.eqlComptime(resolved_input, "./"))) {
+                        continue;
+                    }
+                }
+            }
+            const non_glob_parts: [2][]const u8 = [2][]const u8{ resolved_input, "package.json" };
             const joined_opt = Path.joinAbsStringBufChecked((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir, filepath_buf[0..(filepath_buf.len - 1)], (&non_glob_parts), .auto);
             if ((joined_opt == null)) {
                 if (log.addErrorFmt(source, loc, allocator, "ENAMETOOLONG reading package.json for workspace package \"{s}\"", .{ input_path })) |_| {} else |__ce_3| { _ = &__ce_3;  }

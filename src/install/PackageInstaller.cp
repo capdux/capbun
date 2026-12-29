@@ -287,7 +287,7 @@ pub struct PackageInstaller {
                     if (log_level != .silent) {
                         manager.log.addErrorFmtOpts(
                             manager.allocator,
-                            "Failed to link <b>{s}<r>: {s}",
+                            "failed to link <b>{s}<r>: {s}",
                             .{ alias, @errorName(e) },
                             {},
                         ) catch oom => bun.handleOom(oom);
