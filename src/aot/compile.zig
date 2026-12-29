@@ -2274,22 +2274,12 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         defer {
         _ = allocator.free(disp_str_ids);
         }
-        var any_runs_tests = false;
-        _ = &any_runs_tests;
-        var any_require_cache = false;
-        _ = &any_require_cache;
         {
             var di: usize = 0;
             _ = &di;
             while ((di < mod_count)) : (di = (di + 1)) {
                 const mod_item = (&output.program.modules.items[@as(usize, @intCast(di))]);
                 const lowered = (&mod_item.lowered.?);
-                if (lowered.runs_tests) {
-                    any_runs_tests = true;
-                }
-                if ((((!any_require_cache) and (std.mem.indexOf(u8, lowered.bytes.items, "cache") != null)) and (std.mem.indexOf(u8, lowered.bytes.items, "require") != null))) {
-                    any_require_cache = true;
-                }
                 const full_path = mod_item.path.items;
                 var disp_path = full_path;
                 _ = &disp_path;
@@ -2313,7 +2303,6 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 }
             }
         }
-        const mod_extra_flags: u32 = ((if (any_runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (any_require_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0));
         const bytes_total = dedup_bytes.items.len;
         const str_count = dedup_strings.items.len;
         const pk_count = dedup_pks.items.len;
@@ -2396,7 +2385,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             }
             const mod_str_id: u32 = (if ((s_remap.len > 0)) s_remap[0] else 0);
             const disp_str_id: u32 = disp_str_ids[@as(usize, @intCast(mi))];
-            const mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, mod_extra_flags);
+            const has_req_cache = ((std.mem.indexOf(u8, lowered.bytes.items, "cache") != null) and (std.mem.indexOf(u8, lowered.bytes.items, "require") != null));
+            const per_mod_flags: u32 = ((if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (has_req_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0));
+            const mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, per_mod_flags);
             _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
             const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, (code_base + lowered.module_code_start), lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
             _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);

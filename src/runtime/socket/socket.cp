@@ -165,7 +165,19 @@ pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen:
         arg_obj.put(g, ZigString.static("servername"), js_sn);
         arg_obj.put(g, ZigString.static("protocols"), proto_array);
         const args = [ arg_obj ];
-        const result = cb.call(g, .js_undefined, &args) catch e => {
+        let this_arg: jsc.JSValue = .js_undefined;
+        const js_val = this_ptr.this_value;
+        if (js_val != .zero && !js_val.isUndefinedOrNull()) {
+            if (data_val := TLSSocket.js.dataGetCached(js_val)) {
+                if (data_val.isObject()) {
+                    if (self_val := data_val.get(g, "self") catch null) {
+                        if (!self_val.isUndefinedOrNull()) this_arg = self_val;
+                    }
+                }
+            }
+            if (this_arg == .js_undefined) this_arg = js_val;
+        }
+        const result = cb.call(g, this_arg, &args) catch e => {
             g.reportActiveExceptionAsUnhandled(e);
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
         };

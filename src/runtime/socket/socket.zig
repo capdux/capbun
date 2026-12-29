@@ -911,7 +911,26 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             _ = arg_obj.put(g, ZigString.static("servername"), js_sn);
             _ = arg_obj.put(g, ZigString.static("protocols"), proto_array);
             const args = .{ arg_obj };
-            const result = (blk_catch_13: { break :blk_catch_13 ((cb.call(g, .js_undefined, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
+            var this_arg: jsc.JSValue = .js_undefined;
+            _ = &this_arg;
+            const js_val = this_ptr.this_value;
+            if (((js_val != .zero) and (!js_val.isUndefinedOrNull()))) {
+                if (TLSSocket.js.dataGetCached(js_val)) |data_val| {
+                    _ = &data_val;
+                    if (data_val.isObject()) {
+                        if (((data_val.get(g, "self")) catch null)) |self_val| {
+                            _ = &self_val;
+                            if ((!self_val.isUndefinedOrNull())) {
+                                this_arg = self_val;
+                            }
+                        }
+                    }
+                }
+                if ((this_arg == .js_undefined)) {
+                    this_arg = js_val;
+                }
+            }
+            const result = (blk_catch_14: { break :blk_catch_14 ((cb.call(g, this_arg, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             if (result.isUndefinedOrNull()) {
                 return BoringSSL.SSL_TLSEXT_ERR_NOACK;
@@ -919,7 +938,7 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             if ((!result.isString())) {
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
             }
-            var sel = (blk_catch_14: { break :blk_catch_14 ((result.toSlice(g, bun.default_allocator)) catch |__ce_14| { _ = &__ce_14; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+            var sel = (blk_catch_15: { break :blk_catch_15 ((result.toSlice(g, bun.default_allocator)) catch |__ce_15| { _ = &__ce_15; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             _ = &sel;
             var _guard_sel = DeinitGuard(@TypeOf(sel)){ .ptr = (blk_u_5: {
             break :blk_u_5 (&sel);

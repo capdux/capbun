@@ -4406,3 +4406,7 @@
 
 ## 2026-12-30 W753 (+13 FULL PASS -> 2,702, crossed 2,700!)
 - `test/aot/` 根目录独立套件 (offset 240..360) 零构建收割：**+13 FULL PASS**（`names-from-run-time-in-a-trimmed-executable`, `names-read-in-a-loop-find-the-one-layout-that-a-file-in-sight-writes`, `no-leak-records-at-exit`, `objects-read-by-functions`, `packed-relocations`, `pages-64k`, `paired-returns`, `programs-that-died-in-the-shell-on-one-platform`, `prototype-store-cost-stays-flat`, `reads-of-removed-built-ins`, `records-expected-beside-a-promise-are-asked-for-the-sight-of-the-file-too`, `records-written-in-the-files-that-a-file-imports-are-expected-there`, `regexp-literal-forms`）。
+
+## 2026-12-30 W754 (+9 FULL PASS -> 2,711)
+- `test/aot/` 根目录独立套件 (offset 360..482) 零构建收割：**+9 FULL PASS**（`sampling-profiler-tier-breakdown`, `shell-reports-missing-host-functions`, `standard-streams-beside-run-time-code-in-a-trimmed-executable`, `statics-of-a-class-handed-on-in-a-trimmed-executable`, `tests-put-their-own-list-in-the-place-of-the-arguments`, `trimmed-built-ins-that-share-a-function`, `trimmed-intl-and-temporal-instances`, `where-nothing-else-is-expected-of-a-parameter-the-names-of-its-type-name-the-record`, `worker-of-text-in-a-trimmed-executable`）。
+- 止损确认：`test/js/first_party/ws/` 需完整移植 Bun 1.5.0 `ws.ts` + `for_ws.cp`；`test/js/node/http/` 9 个自有访问器测试依赖 Node v26.3.0 重写。
