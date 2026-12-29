@@ -1472,6 +1472,30 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (args.flag("--zero-fill-buffers")) {
             Bun__Node__ZeroFillBuffers = true;
         }
+        if (comptime cmd != .TestCommand) {
+            if (fd_str := args.option("--aot-graph-fd")) {
+                const parsed_fd = std.fmt.parseInt(i32, fd_str, 10) catch {
+                    Output.errGeneric("Invalid --aot-graph-fd: \"{s}\"", .{fd_str});
+                    Global.exit(1);
+                };
+                ctx.test_options.aot_graph_fd = parsed_fd;
+            }
+            if (args.flag("--aot") || args.flag("--debug-aot")) {
+                ctx.bundler_options.aot = true;
+            }
+            if (args.flag("--aot-allow-code-from-disk")) {
+                ctx.bundler_options.aot_allow_code_from_disk = true;
+            }
+            if (args.flag("--aot-refuse-code-from-disk")) {
+                ctx.bundler_options.aot_refuse_code_from_disk = true;
+            }
+            if (args.flag("--aot-huge-heap")) {
+                ctx.bundler_options.aot_huge_heap = true;
+            }
+            if (args.flag("--no-compile-function-source")) {
+                ctx.bundler_options.compile_function_source = false;
+            }
+        }
     }
 
     {

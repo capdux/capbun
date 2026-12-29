@@ -1277,6 +1277,29 @@ else => 0,
             if (args.flag("--zero-fill-buffers")) {
                 Bun__Node__ZeroFillBuffers = true;
             }
+            if (comptime (cmd != .TestCommand)) {
+                if (args.option("--aot-graph-fd")) |fd_str| {
+                    _ = &fd_str;
+                    const parsed_fd = (blk_catch_273: { break :blk_catch_273 ((std.fmt.parseInt(i32, fd_str, 10)) catch |__ce_273| { _ = &__ce_273; _ = Output.errGeneric("Invalid --aot-graph-fd: \"{s}\"", .{ fd_str });
+                    break :blk_catch_273 Global.exit(1); }); });
+                    ctx.test_options.aot_graph_fd = parsed_fd;
+                }
+                if ((args.flag("--aot") or args.flag("--debug-aot"))) {
+                    ctx.bundler_options.aot = true;
+                }
+                if (args.flag("--aot-allow-code-from-disk")) {
+                    ctx.bundler_options.aot_allow_code_from_disk = true;
+                }
+                if (args.flag("--aot-refuse-code-from-disk")) {
+                    ctx.bundler_options.aot_refuse_code_from_disk = true;
+                }
+                if (args.flag("--aot-huge-heap")) {
+                    ctx.bundler_options.aot_huge_heap = true;
+                }
+                if (args.flag("--no-compile-function-source")) {
+                    ctx.bundler_options.compile_function_source = false;
+                }
+            }
         }
         {
             const use_system_ca = args.flag("--use-system-ca");
@@ -1317,8 +1340,8 @@ else => 0,
             ctx.bundler_options.bytecode = args.flag("--bytecode");
             if (args.option("--bytecode-depth")) |depth_str| {
                 _ = &depth_str;
-                ctx.bundler_options.bytecode_depth = (blk_catch_273: { break :blk_catch_273 ((std.fmt.parseInt(u32, depth_str, 10)) catch |__ce_273| { _ = &__ce_273; _ = Output.errGeneric("Invalid value for --bytecode-depth: \"{s}\". Must be a non-negative integer\n", .{ depth_str });
-                break :blk_catch_273 Global.exit(1); }); });
+                ctx.bundler_options.bytecode_depth = (blk_catch_274: { break :blk_catch_274 ((std.fmt.parseInt(u32, depth_str, 10)) catch |__ce_274| { _ = &__ce_274; _ = Output.errGeneric("Invalid value for --bytecode-depth: \"{s}\". Must be a non-negative integer\n", .{ depth_str });
+                break :blk_catch_274 Global.exit(1); }); });
             }
             const production = args.flag("--production");
             if (args.flag("--app")) {
@@ -1697,7 +1720,7 @@ else => 0,
             }
             if (((args.option("--aot-threads")) orelse (args.option("--threads")))) |aot_threads_str| {
                 _ = &aot_threads_str;
-                const parsed = (blk_catch_274: { break :blk_catch_274 ((std.fmt.parseInt(u32, aot_threads_str, 10)) catch |__ce_274| { _ = &__ce_274; break :blk_catch_274 0; }); });
+                const parsed = (blk_catch_275: { break :blk_catch_275 ((std.fmt.parseInt(u32, aot_threads_str, 10)) catch |__ce_275| { _ = &__ce_275; break :blk_catch_275 0; }); });
                 if ((parsed == 0)) {
                     _ = Output.errGeneric("Invalid value for --aot-threads: \"{s}\". Must be a whole number above zero", .{ aot_threads_str });
                     _ = Global.exit(1);
@@ -2081,8 +2104,8 @@ else => {
             if (args.option("--elide-lines")) |elide_lines| {
                 _ = &elide_lines;
                 if ((elide_lines.len > 0)) {
-                    ctx.bundler_options.elide_lines = (blk_catch_275: { break :blk_catch_275 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_275| { _ = &__ce_275; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
-                    break :blk_catch_275 Global.exit(1); }); });
+                    ctx.bundler_options.elide_lines = (blk_catch_276: { break :blk_catch_276 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_276| { _ = &__ce_276; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
+                    break :blk_catch_276 Global.exit(1); }); });
                 }
             }
         }

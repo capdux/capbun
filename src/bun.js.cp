@@ -186,6 +186,12 @@ pub struct Run {
             return;
         }
 
+        if (aot_fd := ctx.test_options.aot_graph_fd) {
+            * = aot_embed.activateFromFd(@intCast(aot_fd), !ctx.bundler_options.aot_refuse_code_from_disk);
+        } else if (ctx.bundler_options.aot) {
+            compileAndExecAotRun(ctx, entry_path);
+        }
+
         bun.jsc.initialize(ctx.runtime_options.eval.eval_and_print || ctx.runtime_options.eval.script.len > 0);
 
         js_ast.Expr.Data.Store.create();
@@ -730,6 +736,125 @@ fn unsettledTlaWriteError(bytes: []const u8) {
     Output.flush();
 }
 
+fn compileAndExecAotRun(ctx: Command.Context, entry_path: string): noreturn {
+    if (ctx.debug.hot_reload != .none || ctx.runtime_options.debugger != .unspecified || ctx.runtime_options.eval.script.len > 0 || bun.getenvZ("BUN_INSPECT") != null) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot / --debug-aot cannot be used with --watch, --hot, --inspect, -e, or -p", {});
+        Output.flush();
+        Global.exit(1);
+    }
+
+    let ep_slices = std.array_list.Managed([]const u8).init(ctx.allocator);
+    defer ep_slices.deinit();
+    bun.handleOom(ep_slices.append(entry_path));
+    for (pre of ctx.preloads) {
+        if (pre.len > 0) {
+            bun.handleOom(ep_slices.append(pre));
+        }
+    }
+
+    const carrier = build_command.readCarrierIdentity(null);
+    let cwd_buf: [4096]u8 = undefined;
+    let aot_cwd: []const u8 = std.process.getCwd(&cwd_buf) catch ".";
+    if (dir := ctx.args.absolute_working_dir) {
+        aot_cwd = dir;
+    }
+
+    const fwd = build_command.AotForwardOptions{
+        compile_function_source: ctx.bundler_options.compile_function_source,
+        compile_runtime: false,
+        compile_in_place: true,
+        aot_allow_code_from_disk: !ctx.bundler_options.aot_refuse_code_from_disk,
+        aot_huge_heap: ctx.bundler_options.aot_huge_heap,
+        cwd: aot_cwd,
+        preloads: ctx.preloads,
+        runs_tests: false,
+    };
+
+    const debug_aot = bun.getenvZ("BUN_DEBUG_AOT") != null;
+    let wire = build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd) catch {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> AOT run wire program build failed", {});
+        Output.flush();
+        Global.exit(1);
+    };
+    defer wire.~init();
+
+    let opts = aot_engine.defaultRecord();
+    opts.executable_identity = carrier.id;
+    if (form := carrier.image_form) {
+        opts.target.image_form = switch (form) {
+            .Absolute => .Absolute,
+            .PositionIndependent => .PositionIndependent,
+        };
+    }
+    if (ctx.bundler_options.aot_huge_heap) {
+        opts.target.reference_width = .Wide;
+    }
+    if (!ctx.bundler_options.compile_function_source) {
+        opts.excluded_code |= aot_engine.EXCLUDED_FUNCTION_SOURCE;
+    }
+    if (ctx.bundler_options.aot_refuse_code_from_disk) {
+        opts.excluded_code |= aot_engine.EXCLUDED_CODE_OUTSIDE_IMAGE;
+    }
+
+    let res = aot_engine.compileProgram(ctx.allocator, wire.asSlice(), &opts, "") catch {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> AOT run engine compilation failed", {});
+        Output.flush();
+        Global.exit(1);
+    };
+    defer res.~init();
+
+    const img_opt = res.image();
+    const internal_err = res.internalErrorsBytes();
+    if (img_opt == null || img_opt.?.len == 0 || internal_err.len > 0) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> AOT run engine produced an empty or invalid image", {});
+        Output.flush();
+        Global.exit(1);
+    }
+    const fd_opt = aot_embed.writeImageToMemfd(img_opt.?);
+    if (fd_opt == null) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create memfd for AOT run image", {});
+        Output.flush();
+        Global.exit(1);
+    }
+    const fd = fd_opt.?;
+
+    const self_exe = bun.selfExePath() catch {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT run", {});
+        Output.flush();
+        Global.exit(1);
+    };
+    const fd_arg = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "--aot-graph-fd={d}", .{fd}, 0));
+    let new_argv = std.array_list.Managed(([:0]const u8)?).init(ctx.allocator);
+    let replaced = false;
+    for (raw_arg of std.os.argv) {
+        const arg_slice = std.mem.span(raw_arg);
+        if (!replaced && (std.mem.eql(u8, arg_slice, "--aot") || std.mem.eql(u8, arg_slice, "--debug-aot"))) {
+            bun.handleOom(new_argv.append(fd_arg));
+            replaced = true;
+        } else {
+            bun.handleOom(new_argv.append(arg_slice));
+        }
+    }
+    if (!replaced) {
+        bun.handleOom(new_argv.append(fd_arg));
+    }
+    bun.handleOom(new_argv.append(null));
+
+    let raw_ptrs = bun.handleOom(ctx.allocator.allocSentinel(([*:0]const u8)?, new_argv.items.len - 1, null));
+    let ai: usize = 0;
+    while (ai < new_argv.items.len - 1) : (ai += 1) {
+        raw_ptrs[ai] = if (s := new_argv.items[ai]) s.ptr else null;
+    }
+
+    const exec_err = std.posix.execveZ(self_exe.ptr, raw_ptrs.ptr, std.c.environ);
+    Output.prettyErrorln("<r><red>error<r><d>:<r> failed to exec AOT runner: {s}", .{@errorName(exec_err)});
+    Output.flush();
+    Global.exit(1);
+}
+
+import build_command from "./cli/build_command.cp";
+import aot_engine from "./aot/engine.cp";
+import aot_embed from "./aot/embed.cp";
 import unsettled_tla from "./jsc/unsettled_top_level_await.cp";
 import CPUProfiler from "./jsc/BunCPUProfiler.zig";
 import HeapProfiler from "./jsc/BunHeapProfiler.zig";
