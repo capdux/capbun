@@ -196,25 +196,18 @@ pub struct PmPkgCommand {
             return;
         }
 
-        let results = bun.StringArrayHashMap(string).init(ctx.allocator);
-        const _results_guard = StringMapCleanupGuard{ allocator: ctx.allocator, map: &results };
+        let results = bun.StringArrayHashMap(js_ast.Expr).init(ctx.allocator);
+        defer results.deinit();
 
         for (key of args) {
-            const val_res = getJsonValue(ctx.allocator, pkg.root, key, if (args.len > 1) 4 else 2);
+            const val_res = traverseKeyPath(pkg.root, key);
             let val_err: anyerror? = null;
-            const value = val_res catch e_val => blk_e: {
+            const expr = val_res catch e_val => blk_e: {
                 val_err = e_val;
-                break :blk_e "";
+                break :blk_e js_ast.Expr{ loc: logger.Loc.Empty, data: .{ e_null: {} } };
             };
             if (val_err == null) {
-                if (args.len > 1) {
-                    if (last_index := strings.lastIndexOfChar(value, '}')) {
-                        const new_value = std.fmt.allocPrint(ctx.allocator, "{s}  {s}", .{ value[0..last_index], value[last_index..] })?;
-                        results.put(key, new_value)?;
-                        continue;
-                    }
-                }
-                results.put(key, value)?;
+                results.put(key, expr)?;
             } else {
                 const e = val_err.?;
                 if (e == error.InvalidPath) {
@@ -230,20 +223,20 @@ pub struct PmPkgCommand {
         if (results.count() == 0) {
             Output.println("{{}}", .{});
         } else if (results.count() == 1) {
-            const value = results.values()[0];
-            Output.println("{s}", .{ value });
+            const formatted = formatJson(ctx.allocator, results.values()[0], 2)?;
+            const _fmt_guard = FreeGuard<u8>{ allocator: ctx.allocator, slice: formatted };
+            Output.println("{s}", .{ formatted });
         } else {
-            Output.println("{{", .{});
+            let out_obj = js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{}, logger.Loc.Empty);
             const keys = results.keys();
             const values = results.values();
             let i: usize = 0;
             while (i < results.count()) : (i += 1) {
-                const key = keys[i];
-                const value = values[i];
-                const comma = if (i == results.count() - 1) "" else ",";
-                Output.println("  \"{s}\": {s}{s}", .{ key, value, comma });
+                out_obj.data.e_object.put(ctx.allocator, keys[i], values[i])?;
             }
-            Output.println("}}", .{});
+            const formatted = formatJson(ctx.allocator, out_obj, 2)?;
+            const _fmt_guard = FreeGuard<u8>{ allocator: ctx.allocator, slice: formatted };
+            Output.println("{s}", .{ formatted });
         }
     }
 
@@ -302,12 +295,11 @@ pub struct PmPkgCommand {
         }
 
         if (modified) {
-            savePackageJson(ctx.allocator, path, root, &pkg)?;
+            savePackageJson(ctx.allocator, path, root, &pkg, pm.options.dry_run)?;
         }
     }
 
     static fn execDelete(ctx: Command.Context, pm: *PackageManager, args: []const string, cwd: []const u8)! {
-        * = pm;
         if (args.len == 0) {
             Output.errGeneric("<blue>bun pm pkg <b>delete<r> expects key args", .{});
             Global.exit(1);
@@ -342,12 +334,11 @@ pub struct PmPkgCommand {
         }
 
         if (modified) {
-            savePackageJson(ctx.allocator, path, root, &pkg)?;
+            savePackageJson(ctx.allocator, path, root, &pkg, pm.options.dry_run)?;
         }
     }
 
     static fn execFix(ctx: Command.Context, pm: *PackageManager, cwd: []const u8)! {
-        * = pm;
         const path = findPackageJson(ctx.allocator, cwd)?;
         const _path_guard = FreeGuard<u8>{ allocator: ctx.allocator, slice: path };
 
@@ -389,8 +380,18 @@ pub struct PmPkgCommand {
                             const bin_path = str.slice(ctx.allocator);
                             let pkg_dir = bun.path.dirname(path, .auto);
                             if (pkg_dir.len == 0) pkg_dir = cwd;
+                            let norm_buf: bun.PathBuffer = undefined;
+                            let norm_bin_path = bin_path;
+                            if (bin_path.len <= norm_buf.len && strings.indexOfChar(bin_path, '\\') != null) {
+                                let j: usize = 0;
+                                while (j < bin_path.len) : (j += 1) {
+                                    const ch = bin_path[j];
+                                    norm_buf[j] = if (ch == '\\') '/' else ch;
+                                }
+                                norm_bin_path = norm_buf[0..bin_path.len];
+                            }
                             let buf: bun.PathBuffer = undefined;
-                            const full_path = bun.path.joinAbsStringBufZ(pkg_dir, &buf, &[ bin_path ], .auto);
+                            const full_path = bun.path.joinAbsStringBufZ(pkg_dir, &buf, &[ norm_bin_path ], .auto);
 
                             if (!bun.sys.existsZ(full_path)) {
                                 Output.warn("No bin file found at {s}", .{ bin_path });
@@ -403,7 +404,7 @@ pub struct PmPkgCommand {
         }
 
         if (modified) {
-            savePackageJson(ctx.allocator, path, root, &pkg)?;
+            savePackageJson(ctx.allocator, path, root, &pkg, pm.options.dry_run)?;
         }
     }
 
@@ -413,6 +414,9 @@ pub struct PmPkgCommand {
                 return allocator.dupe(u8, if (b.value) "true" else "false");
             },
             .e_number => |n| {
+                if (!std.math.isFinite(n.value)) {
+                    return allocator.dupe(u8, "null");
+                }
                 if (@floor(n.value) == n.value) {
                     return std.fmt.allocPrint(allocator, "{d:.0}", .{ n.value });
                 } else {
@@ -684,7 +688,7 @@ pub struct PmPkgCommand {
     static fn invalidJsonMessage(allocator: std.mem.Allocator, value: []const u8): []const u8 {
         const temp_source = logger.Source.initPathString("package.json", value);
         let temp_log = logger.Log.init(allocator);
-        * = bun.json.parsePackageJSONUTF8(&temp_source, &temp_log, allocator) catch {
+        * = bun.json.parseUTF8Impl(&temp_source, &temp_log, allocator, true) catch {
             if (temp_log.msgs.items.len > 0) {
                 return temp_log.msgs.items[0].data.text;
             }
@@ -697,7 +701,7 @@ pub struct PmPkgCommand {
         if (parse_json) {
             const temp_source = logger.Source.initPathString("package.json", value);
             let temp_log = logger.Log.init(allocator);
-            const json_expr = bun.json.parsePackageJSONUTF8(&temp_source, &temp_log, allocator) catch return error.InvalidJSON;
+            const json_expr = bun.json.parseUTF8Impl(&temp_source, &temp_log, allocator, true) catch return error.InvalidJSON;
             const valid = std.json.validate(allocator, value) catch false;
             if (!valid) {
                 return error.InvalidJSON;
@@ -803,12 +807,12 @@ pub struct PmPkgCommand {
         return true;
     }
 
-    static fn savePackageJson(allocator: std.mem.Allocator, path: []const u8, root: js_ast.Expr, pkg: *const PmPackageJson)! {
+    static fn savePackageJson(allocator: std.mem.Allocator, path: []const u8, root: js_ast.Expr, pkg: *const PmPackageJson, dry_run: bool)! {
         const preserve_newline = pkg.contents.len > 0 && pkg.contents[pkg.contents.len - 1] == '\n';
 
         let buffer_writer = JSPrinter.BufferWriter.init(allocator);
         buffer_writer.buffer.list.ensureTotalCapacity(allocator, pkg.contents.len + 1)?;
-        buffer_writer.append_newline = preserve_newline;
+        buffer_writer.append_newline = if (dry_run) false else preserve_newline;
 
         let writer = JSPrinter.BufferPrinter.init(buffer_writer);
 
@@ -827,6 +831,10 @@ pub struct PmPkgCommand {
         };
 
         const content = writer.ctx.writtenWithoutTrailingZero();
+        if (dry_run) {
+            Output.println("{s}", .{ content });
+            return;
+        }
         std.fs.cwd().writeFile(.{
             .sub_path = path,
             .data = content,

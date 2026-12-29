@@ -2243,6 +2243,7 @@ else => {
 };
                     var non_optional_peer_dependency_offset: usize = 0;
                     _ = &non_optional_peer_dependency_offset;
+                    const bundled_deps_begin = bundled_deps_offset;
                     inline for (dependency_groups) |pair| {
                         const items = items: {
                         if ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?.asProperty((comptime pair.prop))) |versioned_deps| {
@@ -2299,7 +2300,6 @@ else => {
                                         }
                                     }
                                 }
-                                const bundled_deps_begin = bundled_deps_offset;
                                 var i: usize = 0;
                                 _ = &i;
                                 for (cp_iter_slice(items)) |item| {
@@ -2371,13 +2371,6 @@ else => {
                                 count = i;
                                 this_names = this_names[0..count];
                                 this_versions = this_versions[0..count];
-                                if (comptime (!is_peer)) {
-                                    if (bundle_all_deps) {
-                                        package_version.bundled_dependencies = ExternalPackageNameHashList.invalid;
-                                    } else {
-                                        package_version.bundled_dependencies = ExternalPackageNameHashList.init(bundled_deps_buf, bundled_deps_buf[bundled_deps_begin..bundled_deps_offset]);
-                                    }
-                                }
                                 var name_list = ExternalStringList.init(all_extern_strings, this_names);
                                 _ = &name_list;
                                 var version_list = ExternalStringList.init(version_extern_strings, this_versions);
@@ -2453,6 +2446,11 @@ else => {
                                 }
                             }
                         }
+                    }
+                    if (bundle_all_deps) {
+                        package_version.bundled_dependencies = ExternalPackageNameHashList.invalid;
+                    } else {
+                        package_version.bundled_dependencies = ExternalPackageNameHashList.init(bundled_deps_buf, bundled_deps_buf[bundled_deps_begin..bundled_deps_offset]);
                     }
                     if (time_index.get(bun.Wyhash11.hash(0, version_name))) |time_idx| {
                         _ = &time_idx;

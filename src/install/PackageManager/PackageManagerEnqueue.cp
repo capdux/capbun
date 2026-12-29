@@ -2026,20 +2026,28 @@ fn getOrPutResolvedPackageWithFindResult(
                 },
             };
         },
-        .calc_patch_hash => ResolvedPackageResult{
-            package: package,
-            is_first_time: true,
-            task: ResolvedPackageTask{
-                patch_task: PatchTask.newCalcPatchHash(
-                    mgr,
-                    name_and_version_hash.?,
-                    {
-                        pkg_id: package.@"meta".id,
-                        dependency_id: dependency_id,
-                        url: unsafe { bun.handleOom(mgr.allocator.dupe(u8, manifest.str(&find_result.package.tarball_url))) },
-                    },
-                ),
-            },
+        .calc_patch_hash => calc_patch: {
+            if (unplaced) {
+                break :calc_patch ResolvedPackageResult{
+                    package: package,
+                    is_first_time: true,
+                };
+            }
+            break :calc_patch ResolvedPackageResult{
+                package: package,
+                is_first_time: true,
+                task: ResolvedPackageTask{
+                    patch_task: PatchTask.newCalcPatchHash(
+                        mgr,
+                        name_and_version_hash.?,
+                        {
+                            pkg_id: package.@"meta".id,
+                            dependency_id: dependency_id,
+                            url: unsafe { bun.handleOom(mgr.allocator.dupe(u8, manifest.str(&find_result.package.tarball_url))) },
+                        },
+                    ),
+                },
+            };
         },
         .apply_patch => ResolvedPackageResult{
             package: package,

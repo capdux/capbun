@@ -1384,10 +1384,15 @@ pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: Pa
         _ = bun.debugAssert((!mgr.network_dedupe_map.contains(task_id)));
         break :extract ResolvedPackageResult{ .package = package, .is_first_time = true, .task = ResolvedPackageTask{ .network_task = ((try mgr.generateNetworkTaskForTarball(task_id, manifest.str((&find_result.package.tarball_url)), behavior.isRequired(), dependency_id, package, name_and_version_hash, .allow_authorization)) orelse unreachable) } };
 },
-.calc_patch_hash => ResolvedPackageResult{ .package = package, .is_first_time = true, .task = ResolvedPackageTask{ .patch_task = PatchTask.newCalcPatchHash(mgr, name_and_version_hash.?, .{ .pkg_id = package.@"meta".id, .dependency_id = dependency_id, .url = (blk_u_10: {
+.calc_patch_hash => calc_patch: {
+        if (unplaced) {
+            break :calc_patch ResolvedPackageResult{ .package = package, .is_first_time = true };
+        }
+        break :calc_patch ResolvedPackageResult{ .package = package, .is_first_time = true, .task = ResolvedPackageTask{ .patch_task = PatchTask.newCalcPatchHash(mgr, name_and_version_hash.?, .{ .pkg_id = package.@"meta".id, .dependency_id = dependency_id, .url = (blk_u_10: {
         break :blk_u_10 bun.handleOom(mgr.allocator.dupe(u8, manifest.str((&find_result.package.tarball_url))));
 
-}) }) } },
+}) }) } };
+},
 .apply_patch => ResolvedPackageResult{ .package = package, .is_first_time = true, .task = ResolvedPackageTask{ .patch_task = PatchTask.newApplyPatchHash(mgr, package.@"meta".id, patchfile_hash.?, name_and_version_hash.?) } },
 else => unreachable,
 });

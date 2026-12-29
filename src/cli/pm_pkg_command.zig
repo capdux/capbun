@@ -32,6 +32,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -268,31 +269,22 @@ pub fn execGet(ctx: Command.Context, pm: *PackageManager, args: []const []const 
                 _ = Output.println("{s}", .{ formatted });
                 return;
             }
-            var results = bun.StringArrayHashMap(string).init(ctx.allocator);
+            var results = bun.StringArrayHashMap(js_ast.Expr).init(ctx.allocator);
             _ = &results;
-            var _results_guard = StringMapCleanupGuard{ .allocator = ctx.allocator, .map = (&results) };
-            _ = &_results_guard;
-            var ___results_guard_moved = false; _ = &___results_guard_moved;
-            defer if (!___results_guard_moved) { ___results_guard_moved = true; const __T = @TypeOf(_results_guard); if (@typeInfo(__T) == .optional) { if (_results_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _results_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _results_guard; _drop_val.__cp_deinit(); } };
+            defer {
+            _ = results.deinit();
+            }
             for (cp_iter_slice(args)) |key| {
                 _ = &key;
-                const val_res = getJsonValue(ctx.allocator, pkg.root, key, (if ((args.len > 1)) 4 else 2));
+                const val_res = traverseKeyPath(pkg.root, key);
                 var val_err: ?anyerror = null;
                 _ = &val_err;
-                const value = (blk_catch_2: { break :blk_catch_2 ((val_res) catch |e_val| { _ = &e_val; break :blk_catch_2 @as([]const u8, blk_e: {
+                const expr = (blk_catch_2: { break :blk_catch_2 ((val_res) catch |e_val| { _ = &e_val; break :blk_catch_2 @as(js_ast.Expr, blk_e: {
                 val_err = e_val;
-                break :blk_e "";
+                break :blk_e js_ast.Expr{ .loc = logger.Loc.Empty, .data = .{ .e_null = .{} } };
 }); }); });
                 if ((val_err == null)) {
-                    if ((args.len > 1)) {
-                        if (strings.lastIndexOfChar(value, 125)) |last_index| {
-                            _ = &last_index;
-                            const new_value = try std.fmt.allocPrint(ctx.allocator, "{s}  {s}", .{ value[0..last_index], value[last_index..] });
-                            _ = try results.put(key, new_value);
-                            continue;
-                        }
-                    }
-                    _ = try results.put(key, value);
+                    _ = try results.put(key, expr);
                 } else {
                     const e = val_err.?;
                     if ((e == error.InvalidPath)) {
@@ -310,21 +302,28 @@ pub fn execGet(ctx: Command.Context, pm: *PackageManager, args: []const []const 
                 _ = Output.println("{{}}", .{});
             } else {
                 if ((results.count() == 1)) {
-                    const value = results.values()[0];
-                    _ = Output.println("{s}", .{ value });
+                    const formatted = try formatJson(ctx.allocator, results.values()[0], 2);
+                    var _fmt_guard = FreeGuard(u8){ .allocator = ctx.allocator, .slice = formatted };
+                    _ = &_fmt_guard;
+                    var ___fmt_guard_moved = false; _ = &___fmt_guard_moved;
+                    defer if (!___fmt_guard_moved) { ___fmt_guard_moved = true; const __T = @TypeOf(_fmt_guard); if (@typeInfo(__T) == .optional) { if (_fmt_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fmt_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fmt_guard; _drop_val.__cp_deinit(); } };
+                    _ = Output.println("{s}", .{ formatted });
                 } else {
-                    _ = Output.println("{{", .{});
+                    var out_obj = js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty);
+                    _ = &out_obj;
                     const keys = results.keys();
                     const values = results.values();
                     var i: usize = 0;
                     _ = &i;
                     while ((i < results.count())) : (i = (i + 1)) {
-                        const key = keys[@as(usize, @intCast(i))];
-                        const value = values[@as(usize, @intCast(i))];
-                        const comma = (if ((i == (results.count() - 1))) "" else ",");
-                        _ = Output.println("  \"{s}\": {s}{s}", .{ key, value, comma });
+                        _ = try out_obj.data.e_object.put(ctx.allocator, keys[@as(usize, @intCast(i))], values[@as(usize, @intCast(i))]);
                     }
-                    _ = Output.println("}}", .{});
+                    const formatted = try formatJson(ctx.allocator, out_obj, 2);
+                    var _fmt_guard = FreeGuard(u8){ .allocator = ctx.allocator, .slice = formatted };
+                    _ = &_fmt_guard;
+                    var ___fmt_guard_moved = false; _ = &___fmt_guard_moved;
+                    defer if (!___fmt_guard_moved) { ___fmt_guard_moved = true; const __T = @TypeOf(_fmt_guard); if (@typeInfo(__T) == .optional) { if (_fmt_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fmt_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fmt_guard; _drop_val.__cp_deinit(); } };
+                    _ = Output.println("{s}", .{ formatted });
                 }
             }
     }
@@ -381,12 +380,11 @@ pub fn execSet(ctx: Command.Context, pm: *PackageManager, args: []const []const 
                 modified = true;
             }
             if (modified) {
-                _ = try savePackageJson(ctx.allocator, path, root, (&pkg));
+                _ = try savePackageJson(ctx.allocator, path, root, (&pkg), pm.options.dry_run);
             }
     }
 
 pub fn execDelete(ctx: Command.Context, pm: *PackageManager, args: []const []const u8, cwd: []const u8) !void {
-            _ = &pm;
             if ((args.len == 0)) {
                 _ = Output.errGeneric("<blue>bun pm pkg <b>delete<r> expects key args", .{});
                 _ = Global.exit(1);
@@ -430,12 +428,11 @@ pub fn execDelete(ctx: Command.Context, pm: *PackageManager, args: []const []con
                 }
             }
             if (modified) {
-                _ = try savePackageJson(ctx.allocator, path, root, (&pkg));
+                _ = try savePackageJson(ctx.allocator, path, root, (&pkg), pm.options.dry_run);
             }
     }
 
 pub fn execFix(ctx: Command.Context, pm: *PackageManager, cwd: []const u8) !void {
-            _ = &pm;
             const path = try findPackageJson(ctx.allocator, cwd);
             var _path_guard = FreeGuard(u8){ .allocator = ctx.allocator, .slice = path };
             _ = &_path_guard;
@@ -489,9 +486,22 @@ const bin_path = str.slice(ctx.allocator);
                         if ((pkg_dir.len == 0)) {
                             pkg_dir = cwd;
                         }
+                        var norm_buf: bun.PathBuffer = undefined;
+                        _ = &norm_buf;
+                        var norm_bin_path = bin_path;
+                        _ = &norm_bin_path;
+                        if (((bin_path.len <= norm_buf.len) and (strings.indexOfChar(bin_path, 92) != null))) {
+                            var j: usize = 0;
+                            _ = &j;
+                            while ((j < bin_path.len)) : (j = (j + 1)) {
+                                const ch = bin_path[@as(usize, @intCast(j))];
+                                norm_buf[cp_cast_int(usize, j)] = (if ((ch == 92)) 47 else ch);
+                            }
+                            norm_bin_path = norm_buf[0..bin_path.len];
+                        }
                         var buf: bun.PathBuffer = undefined;
                         _ = &buf;
-                        const full_path = bun.path.joinAbsStringBufZ(pkg_dir, (&buf), (&.{ bin_path }), .auto);
+                        const full_path = bun.path.joinAbsStringBufZ(pkg_dir, (&buf), (&.{ norm_bin_path }), .auto);
                         if ((!bun.sys.existsZ(full_path))) {
                             _ = Output.warn("No bin file found at {s}", .{ bin_path });
                         }
@@ -504,7 +514,7 @@ else => {
                 }
             }
             if (modified) {
-                _ = try savePackageJson(ctx.allocator, path, root, (&pkg));
+                _ = try savePackageJson(ctx.allocator, path, root, (&pkg), pm.options.dry_run);
             }
     }
 
@@ -514,7 +524,10 @@ pub fn formatJson(allocator: std.mem.Allocator, expr: js_ast.Expr, initial_inden
 return allocator.dupe(u8, (if ((if (@typeInfo(@TypeOf(b)) == .@"enum") @intFromEnum(b) else b.value)) "true" else "false"));
 },
 .e_number => |n| {
-if ((@floor((if (@typeInfo(@TypeOf(n)) == .@"enum") @intFromEnum(n) else n.value)) == (if (@typeInfo(@TypeOf(n)) == .@"enum") @intFromEnum(n) else n.value))) {
+if ((!std.math.isFinite((if (@typeInfo(@TypeOf(n)) == .@"enum") @intFromEnum(n) else n.value)))) {
+                return allocator.dupe(u8, "null");
+            }
+            if ((@floor((if (@typeInfo(@TypeOf(n)) == .@"enum") @intFromEnum(n) else n.value)) == (if (@typeInfo(@TypeOf(n)) == .@"enum") @intFromEnum(n) else n.value))) {
                 return std.fmt.allocPrint(allocator, "{d:.0}", .{ (if (@typeInfo(@TypeOf(n)) == .@"enum") @intFromEnum(n) else n.value) });
             } else {
                 return std.fmt.allocPrint(allocator, "{d}", .{ (if (@typeInfo(@TypeOf(n)) == .@"enum") @intFromEnum(n) else n.value) });
@@ -782,7 +795,7 @@ pub fn invalidJsonMessage(allocator: std.mem.Allocator, value: []const u8) []con
             const temp_source = logger.Source.initPathString("package.json", value);
             var temp_log = logger.Log.init(allocator);
             _ = &temp_log;
-            if (bun.json.parsePackageJSONUTF8((&temp_source), (&temp_log), allocator)) |_| {} else |__ce_9| { _ = &__ce_9; if ((temp_log.msgs.items.len > 0)) {
+            if (bun.json.parseUTF8Impl((&temp_source), (&temp_log), allocator, true)) |_| {} else |__ce_9| { _ = &__ce_9; if ((temp_log.msgs.items.len > 0)) {
                 return temp_log.msgs.items[0].data.text;
             }
             return "Syntax Error"; }
@@ -794,7 +807,7 @@ pub fn parseValue(allocator: std.mem.Allocator, value: []const u8, parse_json: b
                 const temp_source = logger.Source.initPathString("package.json", value);
                 var temp_log = logger.Log.init(allocator);
                 _ = &temp_log;
-                const json_expr = (blk_catch_10: { break :blk_catch_10 ((bun.json.parsePackageJSONUTF8((&temp_source), (&temp_log), allocator)) catch |__ce_10| { _ = &__ce_10; return error.InvalidJSON; }); });
+                const json_expr = (blk_catch_10: { break :blk_catch_10 ((bun.json.parseUTF8Impl((&temp_source), (&temp_log), allocator, true)) catch |__ce_10| { _ = &__ce_10; return error.InvalidJSON; }); });
                 const valid = (blk_catch_11: { break :blk_catch_11 ((std.json.validate(allocator, value)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 false; }); });
                 if ((!valid)) {
                     return error.InvalidJSON;
@@ -910,17 +923,21 @@ else => {
             return true;
     }
 
-pub fn savePackageJson(allocator: std.mem.Allocator, path: []const u8, root: js_ast.Expr, pkg: *const PmPackageJson) !void {
+pub fn savePackageJson(allocator: std.mem.Allocator, path: []const u8, root: js_ast.Expr, pkg: *const PmPackageJson, dry_run: bool) !void {
             const preserve_newline = ((pkg.contents.len > 0) and (pkg.contents[@as(usize, @intCast((pkg.contents.len - 1)))] == 10));
             var buffer_writer = JSPrinter.BufferWriter.init(allocator);
             _ = &buffer_writer;
             _ = try buffer_writer.buffer.list.ensureTotalCapacity(allocator, (pkg.contents.len + 1));
-            buffer_writer.append_newline = preserve_newline;
+            buffer_writer.append_newline = (if (dry_run) false else preserve_newline);
             var writer = JSPrinter.BufferPrinter.init(buffer_writer);
             _ = &writer;
             if (JSPrinter.printJSON(@TypeOf((&writer)), (&writer), root, (&pkg.source), .{ .indent = pkg.indentation, .mangled_props = null })) |_| {} else |e| { _ = &e; _ = Output.errGeneric("Failed to serialize package.json: {s}", .{ @errorName(e) });
             _ = Global.exit(1); }
             const content = writer.ctx.writtenWithoutTrailingZero();
+            if (dry_run) {
+                _ = Output.println("{s}", .{ content });
+                return;
+            }
             if (std.fs.cwd().writeFile(.{ .sub_path = path, .data = content })) |_| {} else |e| { _ = &e; _ = Output.errGeneric("Failed to write package.json: {s}", .{ @errorName(e) });
             _ = Global.exit(1); }
     }

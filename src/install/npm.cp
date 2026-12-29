@@ -2565,6 +2565,7 @@ pub struct PackageManifest {
                     }
 
                     let non_optional_peer_dependency_offset: usize = 0;
+                    const bundled_deps_begin = bundled_deps_offset;
 
                     inline for (pair of dependency_groups) {
                         // For peer deps, fall through with an empty `items`
@@ -2632,8 +2633,6 @@ pub struct PackageManifest {
                                         }
                                     }
                                 }
-
-                                const bundled_deps_begin = bundled_deps_offset;
 
                                 let i: usize = 0;
 
@@ -2725,24 +2724,6 @@ pub struct PackageManifest {
                                 this_versions = this_versions[0..count];
 
                                 // Bundled deps are matched against the
-                                // `dependencies`/`optionalDependencies` groups
-                                // only; the peer pass never adds to
-                                // `bundled_deps_buf`. With the meta-only
-                                // synthesis above the peer body now runs even
-                                // when `peerDependencies` is absent, so writing
-                                // here would clobber the value the dependencies
-                                // pass already produced with an empty slice.
-                                if (comptime !is_peer) {
-                                    if (bundle_all_deps) {
-                                        package_version.bundled_dependencies = ExternalPackageNameHashList.invalid;
-                                    } else {
-                                        package_version.bundled_dependencies = ExternalPackageNameHashList.init(
-                                            bundled_deps_buf,
-                                            bundled_deps_buf[bundled_deps_begin..bundled_deps_offset],
-                                        );
-                                    }
-                                }
-
                                 let name_list = ExternalStringList.init(all_extern_strings, this_names);
                                 let version_list = ExternalStringList.init(version_extern_strings, this_versions);
 
@@ -2835,6 +2816,15 @@ pub struct PackageManifest {
                                 }
                             }
                         }
+                    }
+
+                    if (bundle_all_deps) {
+                        package_version.bundled_dependencies = ExternalPackageNameHashList.invalid;
+                    } else {
+                        package_version.bundled_dependencies = ExternalPackageNameHashList.init(
+                            bundled_deps_buf,
+                            bundled_deps_buf[bundled_deps_begin..bundled_deps_offset],
+                        );
                     }
 
                     if (time_idx := time_index.get(bun.Wyhash11.hash(0, version_name))) {

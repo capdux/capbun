@@ -406,7 +406,7 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
 });
 };
                                         if (is_alias) {
-                                            const dep_literal = workspace_dep.version.literal.slice(string_buf);
+                                            const dep_literal = strings.trim(workspace_dep.version.literal.slice(string_buf), strings.whitespace_chars);
                                             if (strings.lastIndexOfChar(dep_literal, 64)) |at_index| {
                                                 _ = &at_index;
                                                 (dep.*).value = Expr.allocate(allocator, E.String, .{ .data = try std.fmt.allocPrint(allocator, "{s}@{s}", .{ dep_literal[0..at_index], new_version }) }, logger.Loc.Empty);
@@ -967,7 +967,7 @@ else => (blk_u_31: {
                 }
                 e_string.data = (switch (resolutions[@as(usize, @intCast((request.*).package_id))].tag) {
 .npm => npm: {
-                if ((((manager.subcommand == .update) and manager.options.do.update_to_latest) and (((request.*).version.tag == .dist_tag) or ((request.*).version.tag == .npm)))) {
+                if (((manager.subcommand == .update) and (((request.*).version.tag == .dist_tag) or ((request.*).version.tag == .npm)))) {
                     if (manager.updating_packages.fetchSwapRemove((if (@typeInfo(@TypeOf((request.*))) == .@"enum" or @typeInfo(@TypeOf((request.*))) == .@"union") @tagName((request.*)) else if (@typeInfo(@TypeOf((request.*))) == .pointer and @typeInfo(@TypeOf((request.*))).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((request.*))).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((request.*))).pointer.child) == .@"union")) @tagName((request.*).*) else (request.*).name))) |entry| {
                         _ = &entry;
                         var alias_at_index: ?usize = null;

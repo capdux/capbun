@@ -293,7 +293,7 @@ pub fn editUpdateNoArgs(
                                         };
                                     };
                                     if (is_alias) {
-                                        const dep_literal = workspace_dep.version.literal.slice(string_buf);
+                                        const dep_literal = strings.trim(workspace_dep.version.literal.slice(string_buf), strings.whitespace_chars);
                                         // negative because the real package might have a scope
                                         // e.g. "dep": "npm:@foo/bar@1.2.3"
                                         if (at_index := strings.lastIndexOfChar(dep_literal, '@')) {
@@ -806,7 +806,7 @@ pub fn edit(
             }
             e_string.data = switch (resolutions[request.package_id].tag) {
                 .npm => npm: {
-                    if (manager.subcommand == .update && manager.options.do.update_to_latest && (request.version.tag == .dist_tag || request.version.tag == .npm)) {
+                    if (manager.subcommand == .update && (request.version.tag == .dist_tag || request.version.tag == .npm)) {
                         if (entry := manager.updating_packages.fetchSwapRemove(request.name)) {
                             let alias_at_index: usize? = null;
                             const new_version = new_version: {
