@@ -671,6 +671,80 @@ pub fn LowerDecorators(
             return useRef(p, tmp_ref, loc);
         }
 
+        static fn exprHasSuperCall(expr: Expr): bool {
+            return switch (expr.data) {
+                .e_call => |e| blk: {
+                    if (e.target.data == .e_super) break :blk true;
+                    if (exprHasSuperCall(e.target)) break :blk true;
+                    for (arg of e.args.slice()) {
+                        if (exprHasSuperCall(arg)) break :blk true;
+                    }
+                    break :blk false;
+                },
+                .e_binary => |e| exprHasSuperCall(e.left) || exprHasSuperCall(e.right),
+                .e_unary => |e| exprHasSuperCall(e.value),
+                .e_if => |e| exprHasSuperCall(e.test_) || exprHasSuperCall(e.yes) || exprHasSuperCall(e.no),
+                .e_new => |e| blk: {
+                    if (exprHasSuperCall(e.target)) break :blk true;
+                    for (arg of e.args.slice()) {
+                        if (exprHasSuperCall(arg)) break :blk true;
+                    }
+                    break :blk false;
+                },
+                .e_dot => |e| exprHasSuperCall(e.target),
+                .e_index => |e| exprHasSuperCall(e.target) || exprHasSuperCall(e.index),
+                else => false,
+            };
+        }
+
+        static fn injectAfterNestedSuperStmts(p: *P, stmts: []Stmt, inject: []const Stmt, loc: logger.Loc): []Stmt {
+            let out = ListManaged(Stmt).init(p.allocator);
+            for (st of stmts) {
+                switch (st.data) {
+                    .s_expr => |d| {
+                        out.append(st) catch unreachable;
+                        if (exprHasSuperCall(d.value)) {
+                            out.appendSlice(inject) catch unreachable;
+                        }
+                    },
+                    .s_local => |d| {
+                        out.append(st) catch unreachable;
+                        let found = false;
+                        for (decl of d.decls.slice()) {
+                            if (decl.value != null && exprHasSuperCall(decl.value.?)) {
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (found) out.appendSlice(inject) catch unreachable;
+                    },
+                    .s_block => |d| {
+                        d.stmts = injectAfterNestedSuperStmts(p, d.stmts, inject, loc);
+                        out.append(st) catch unreachable;
+                    },
+                    .s_try => |d| {
+                        d.body = injectAfterNestedSuperStmts(p, d.body, inject, loc);
+                        if (d.catch_ != null) d.catch_.?.body = injectAfterNestedSuperStmts(p, d.catch_.?.body, inject, loc);
+                        if (d.finally != null) d.finally.?.stmts = injectAfterNestedSuperStmts(p, d.finally.?.stmts, inject, loc);
+                        out.append(st) catch unreachable;
+                    },
+                    .s_if => |d| {
+                        let yes_arr: [1]Stmt = [d.yes];
+                        const new_yes = injectAfterNestedSuperStmts(p, yes_arr[0..1], inject, loc);
+                        d.yes = if (new_yes.len == 1) new_yes[0] else p.s(S.Block{ stmts: new_yes }, loc);
+                        if (no_stmt := d.no) {
+                            let no_arr: [1]Stmt = [no_stmt];
+                            const new_no = injectAfterNestedSuperStmts(p, no_arr[0..1], inject, loc);
+                            d.no = if (new_no.len == 1) new_no[0] else p.s(S.Block{ stmts: new_no }, loc);
+                        }
+                        out.append(st) catch unreachable;
+                    },
+                    else => out.append(st) catch unreachable,
+                }
+            }
+            return out.items;
+        }
+
         static fn rewritePrivateAccessesInExpr(p: *P, expr: *Expr, map: *const PrivateLoweredMap) {
             switch (expr.data) {
                 .e_index => |e| {
@@ -1981,9 +2055,14 @@ pub fn LowerDecorators(
                         let insert_at: usize = 0;
                         if (j := super_index) {
                             insert_at = j + 1;
+                            body_stmts.insertSlice(insert_at, constructor_inject_stmts.items) catch unreachable;
+                            func.func.body.stmts = body_stmts.items;
+                        } else if (cls.@"extends" != null) {
+                            func.func.body.stmts = injectAfterNestedSuperStmts(p, func.func.body.stmts, constructor_inject_stmts.items, loc);
+                        } else {
+                            body_stmts.insertSlice(insert_at, constructor_inject_stmts.items) catch unreachable;
+                            func.func.body.stmts = body_stmts.items;
                         }
-                        body_stmts.insertSlice(insert_at, constructor_inject_stmts.items) catch unreachable;
-                        func.func.body.stmts = body_stmts.items;
                         found_constructor = true;
                         break;
                     }

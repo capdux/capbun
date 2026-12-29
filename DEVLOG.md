@@ -3660,3 +3660,4 @@
 - [W525] Tagged template `this.#method\`\`` now preserves `this` binding via `.bind(obj)`. Next on the exact same line (2527) is optional-chain private call `none?.#method().length`.
 - [W526] Lowered optional-chain private calls (`none?.#method()`, `this.#method?.()`) and accesses (`none?.#x`). Only the `.continuation` lifting on outer `.e_dot`/`.e_index`/`.e_call` remains for `none?.#method().length`.
 - [W527] `decoratedPrivateCalls` now passes 100%. Next fixture section (`nestedSuperCall`, line 6645) hits `super()` inside `try`/`if`/`const { a } = super()`.
+- [W528] Cleared `try { super(); }` and `if (x) super(); else super();` in `nestedSuperCall`. Next is `const { a } = super();`, which reads `this.a` during destructuring before the statement finishes.

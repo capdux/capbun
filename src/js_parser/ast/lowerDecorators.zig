@@ -876,6 +876,107 @@ pub fn capturePrivateMethodWithSuper(p: *P, prop: *const Property, is_static: bo
             return useRef(p, tmp_ref, loc);
     }
 
+pub fn exprHasSuperCall(expr: Expr) bool {
+            return (switch (expr.data) {
+.e_call => |e| blk: {
+            if ((e.target.data == .e_super)) {
+                break :blk true;
+            }
+            if (exprHasSuperCall(e.target)) {
+                break :blk true;
+            }
+            for (cp_iter_slice(e.args.slice())) |arg| {
+                _ = &arg;
+                if (exprHasSuperCall(arg)) {
+                    break :blk true;
+                }
+            }
+            break :blk false;
+},
+.e_binary => |e| (exprHasSuperCall(e.left) or exprHasSuperCall(e.right)),
+.e_unary => |e| exprHasSuperCall((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)),
+.e_if => |e| ((exprHasSuperCall(e.test_) or exprHasSuperCall(e.yes)) or exprHasSuperCall(e.no)),
+.e_new => |e| blk: {
+            if (exprHasSuperCall(e.target)) {
+                break :blk true;
+            }
+            for (cp_iter_slice(e.args.slice())) |arg| {
+                _ = &arg;
+                if (exprHasSuperCall(arg)) {
+                    break :blk true;
+                }
+            }
+            break :blk false;
+},
+.e_dot => |e| exprHasSuperCall(e.target),
+.e_index => |e| (exprHasSuperCall(e.target) or exprHasSuperCall(e.index)),
+else => false,
+});
+    }
+
+pub fn injectAfterNestedSuperStmts(p: *P, stmts: []Stmt, inject: []const Stmt, loc: logger.Loc) []Stmt {
+            var out = ListManaged(Stmt).init(p.allocator);
+            _ = &out;
+            for (cp_iter_slice(stmts)) |st| {
+                _ = &st;
+                switch (st.data) {
+.s_expr => |d| {
+_ = (out.append(st)) catch unreachable;
+                if (exprHasSuperCall((if (@typeInfo(@TypeOf(d)) == .@"enum") @intFromEnum(d) else d.value))) {
+                    _ = (out.appendSlice(inject)) catch unreachable;
+                }
+},
+.s_local => |d| {
+_ = (out.append(st)) catch unreachable;
+                var found = false;
+                _ = &found;
+                for (cp_iter_slice(d.decls.slice())) |decl| {
+                    _ = &decl;
+                    if ((((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value) != null) and exprHasSuperCall((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value).?))) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (found) {
+                    _ = (out.appendSlice(inject)) catch unreachable;
+                }
+},
+.s_block => |d| {
+d.stmts = injectAfterNestedSuperStmts(p, d.stmts, inject, loc);
+                _ = (out.append(st)) catch unreachable;
+},
+.s_try => |d| {
+d.body = injectAfterNestedSuperStmts(p, d.body, inject, loc);
+                if ((d.catch_ != null)) {
+                    d.catch_.?.body = injectAfterNestedSuperStmts(p, d.catch_.?.body, inject, loc);
+                }
+                if ((d.finally != null)) {
+                    d.finally.?.stmts = injectAfterNestedSuperStmts(p, d.finally.?.stmts, inject, loc);
+                }
+                _ = (out.append(st)) catch unreachable;
+},
+.s_if => |d| {
+var yes_arr: [1]Stmt = [1]Stmt{ d.yes };
+                _ = &yes_arr;
+                const new_yes = injectAfterNestedSuperStmts(p, yes_arr[0..1], inject, loc);
+                d.yes = (if ((new_yes.len == 1)) new_yes[0] else p.s(S.Block{ .stmts = new_yes }, loc));
+                if (d.no) |no_stmt| {
+                    _ = &no_stmt;
+                    var no_arr: [1]Stmt = [1]Stmt{ no_stmt };
+                    _ = &no_arr;
+                    const new_no = injectAfterNestedSuperStmts(p, no_arr[0..1], inject, loc);
+                    d.no = (if ((new_no.len == 1)) new_no[0] else p.s(S.Block{ .stmts = new_no }, loc));
+                }
+                _ = (out.append(st)) catch unreachable;
+},
+else => {
+_ = (out.append(st)) catch unreachable;
+},
+}
+            }
+            return out.items;
+    }
+
 pub fn rewritePrivateAccessesInExpr(p: *P, expr: *Expr, map: *const PrivateLoweredMap) void {
             switch (expr.data) {
 .e_index => |e| {
@@ -1045,8 +1146,8 @@ if ((e.target.data == .e_index)) {
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_21 = e.args.len;
-                while (idx < __end_21) : (idx += 1) {
+                const __end_25 = e.args.len;
+                while (idx < __end_25) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.args.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -1121,8 +1222,8 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_22 = e.args.len;
-                while (idx < __end_22) : (idx += 1) {
+                const __end_26 = e.args.len;
+                while (idx < __end_26) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.args.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -1131,8 +1232,8 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
 {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_23 = e.items.len;
-                while (idx < __end_23) : (idx += 1) {
+                const __end_27 = e.items.len;
+                while (idx < __end_27) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.items.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -2009,8 +2110,8 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_38 = suffix_exprs.items.len;
-                    while (idx < __end_38) : (idx += 1) {
+                    const __end_42 = suffix_exprs.items.len;
+                    while (idx < __end_42) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&suffix_exprs.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
@@ -2033,32 +2134,32 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_42 = static_non_field_elements.items.len;
-                    while (idx < __end_42) : (idx += 1) {
+                    const __end_46 = static_non_field_elements.items.len;
+                    while (idx < __end_46) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_43 = instance_non_field_elements.items.len;
-                    while (idx < __end_43) : (idx += 1) {
+                    const __end_47 = instance_non_field_elements.items.len;
+                    while (idx < __end_47) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_44 = static_field_decorate.items.len;
-                    while (idx < __end_44) : (idx += 1) {
+                    const __end_48 = static_field_decorate.items.len;
+                    while (idx < __end_48) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_45 = instance_field_decorate.items.len;
-                    while (idx < __end_45) : (idx += 1) {
+                    const __end_49 = instance_field_decorate.items.len;
+                    while (idx < __end_49) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
@@ -2264,9 +2365,16 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                         if (super_index) |j| {
                             _ = &j;
                             insert_at = (j + 1);
+                            _ = (body_stmts.insertSlice(insert_at, constructor_inject_stmts.items)) catch unreachable;
+                            func.func.body.stmts = body_stmts.items;
+                        } else {
+                            if ((cls.@"extends" != null)) {
+                                func.func.body.stmts = injectAfterNestedSuperStmts(p, func.func.body.stmts, constructor_inject_stmts.items, loc);
+                            } else {
+                                _ = (body_stmts.insertSlice(insert_at, constructor_inject_stmts.items)) catch unreachable;
+                                func.func.body.stmts = body_stmts.items;
+                            }
                         }
-                        _ = (body_stmts.insertSlice(insert_at, constructor_inject_stmts.items)) catch unreachable;
-                        func.func.body.stmts = body_stmts.items;
                         found_constructor = true;
                         break;
                     }
