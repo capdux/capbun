@@ -256,6 +256,7 @@ pub struct _exposed_to_ffi {
     fn JSC__JSValue__strictDeepEquals(val: JSValue, other: JSValue, global: *JSGlobalObject): bool;
     fn JSC__JSValue__jestStrictDeepEquals(val: JSValue, other: JSValue, global: *JSGlobalObject): bool;
     fn JSC__JSValue__jestDeepMatch(val: JSValue, subset: JSValue, global: *JSGlobalObject, replace_props_with_asymmetric_matchers: bool): bool;
+    fn JSC__JSValue__jestDeepMatchCopy(val: JSValue, subset: JSValue, global: *JSGlobalObject, stop_on_mismatch: bool, out_copy: *JSValue): bool;
     fn JSC__JSValue__asString(val: JSValue): *JSString;
     fn JSC__JSValue__getUnixTimestamp(val: JSValue): f64;
     fn JSC__JSValue__getUTCTimestamp(globalObject: *jsc.JSGlobalObject, this: JSValue): f64;
@@ -2050,6 +2051,9 @@ pub enum JSValue: i64 {
     pub fn jestDeepMatch(subset: JSValue, global: *JSGlobalObject, replace_props_with_asymmetric_matchers: bool): JSError!bool {
         return bun.jsc.fromJSHostCallGeneric(global, @src(), JSC__JSValue__jestDeepMatch, .{ _, subset, global, replace_props_with_asymmetric_matchers });
     }
+    pub fn jestDeepMatchCopy(subset: JSValue, global: *JSGlobalObject, stop_on_mismatch: bool, out_copy: *JSValue): JSError!bool {
+        return bun.jsc.fromJSHostCallGeneric(global, @src(), JSC__JSValue__jestDeepMatchCopy, .{ _, subset, global, stop_on_mismatch, out_copy });
+    }
 
     pub const DiffMethod = _DiffMethod;
 
@@ -2438,6 +2442,7 @@ pub enum JSValue: i64 {
                 // Recursion can stack overflow here
                 if (bun.trait.isSlice(Type)) {
                     const Child = comptime std.meta.Child(Type);
+                    * = Child;
 
                     let array = jsc.JSValue.createEmptyArray(globalObject, value.len)?;
                     let i: usize = 0;

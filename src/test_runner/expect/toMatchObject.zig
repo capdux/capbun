@@ -97,8 +97,10 @@ pub fn toMatchObject(client: *Expect, globalThis: *JSGlobalObject, callFrame: *C
         if (pass) {
             return JSValue.js_undefined;
         }
-        _ = try received_object.jestDeepMatch(property_matchers, globalThis, true);
-        const diff_formatter = DiffFormatter{ .received = received_object, .expected = property_matchers, .globalThis = globalThis, .not = not };
+        var received_for_diff = received_object;
+        _ = &received_for_diff;
+        _ = try received_object.jestDeepMatchCopy(property_matchers, globalThis, false, (&received_for_diff));
+        const diff_formatter = DiffFormatter{ .received = received_for_diff, .expected = property_matchers, .globalThis = globalThis, .not = not };
         if (not) {
             const signature = (comptime getSignature("toMatchObject", "<green>expected<r>", true));
             return client.throw(globalThis, signature, "\n\n{f}\n", .{ .diff_formatter = diff_formatter });

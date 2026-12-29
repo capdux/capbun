@@ -217,6 +217,39 @@ fn findMatchingWorkspaces(
     return workspace_pkg_ids.items;
 }
 
+fn displayWidth(s: string): usize {
+    return strings.visible.width.utf8(s);
+}
+
+fn appendEscapedName(buf: *std.array_list.Managed(u8), s: string)! {
+    const hex = "0123456789abcdef";
+    let i: usize = 0;
+    while (i < s.len) {
+        const b = s[i];
+        if (b < 0x20 || b == 0x7f) {
+            const esc: [4]u8 = ['\\', 'x', hex[b >> 4], hex[b & 0x0f]];
+            bun.handleOom(buf.appendSlice(esc[0..4]));
+            i += 1;
+        } else if (b == 0xc2 && i + 1 < s.len && s[i + 1] >= 0x80 && s[i + 1] <= 0x9f) {
+            const c1 = s[i + 1];
+            const esc: [6]u8 = ['\\', 'u', '0', '0', hex[c1 >> 4], hex[c1 & 0x0f]];
+            bun.handleOom(buf.appendSlice(esc[0..6]));
+            i += 2;
+        } else {
+            bun.handleOom(buf.append(b));
+            i += 1;
+        }
+    }
+}
+
+fn appendDisplayName(buf: *std.array_list.Managed(u8), dep_name: string, package_name: string)! {
+    if (dep_name.len > 0 && !strings.eql(dep_name, package_name)) {
+        appendEscapedName(buf, dep_name)?;
+        bun.handleOom(buf.appendSlice("@npm:"));
+    }
+    appendEscapedName(buf, package_name)?;
+}
+
 fn groupCatalogDependencies(
     manager: *PackageManager,
     outdated_items: []const OutdatedInfo,
@@ -290,7 +323,8 @@ fn groupCatalogDependencies(
 
             let workspace_names = std.array_list.Managed(u8).init(allocator);
             if (catalog_name.len > 0) {
-                workspace_names.appendSlice(catalog_name)?;
+                workspace_names.appendSlice("catalog:")?;
+                appendEscapedName(&workspace_names, catalog_name)?;
                 workspace_names.appendSlice(" (")?;
             } else {
                 workspace_names.appendSlice("catalog (")?;
@@ -300,7 +334,7 @@ fn groupCatalogDependencies(
                 if (ws_i > 0) workspace_names.appendSlice(", ")?;
                 ws_i += 1;
                 const workspace_name = pkg_names[workspace_id].slice(string_buf);
-                workspace_names.appendSlice(workspace_name)?;
+                appendEscapedName(&workspace_names, workspace_name)?;
             }
             workspace_names.append(')')?;
 
@@ -385,6 +419,10 @@ fn printOutdatedInfoTable(
     };
     let version_writer = version_guard.val.writer();
 
+    let name_guard = DeinitGuard<std.array_list.Managed(u8)>{
+        val: std.array_list.Managed(u8).init(bun.default_allocator),
+    };
+
     for (workspace_pkg_id of workspace_pkg_ids) {
         const pkg = packages.get(workspace_pkg_id);
         const pkg_deps = pkg.dependencies;
@@ -399,6 +437,7 @@ fn printOutdatedInfoTable(
             const resolution = pkg_resolutions[package_id];
             if (resolution.tag != .npm) continue;
 
+            const package_name = pkg_names[package_id].slice(string_buf);
             if (patterns := patterns_guard.slice) {
                 let has_positive = false;
                 let matched_positive = false;
@@ -416,13 +455,14 @@ fn printOutdatedInfoTable(
                                 p_slice = p_slice[1..];
                             }
                             if (p_slice.len == 0) continue;
+                            const matches_one = glob.match(p_slice, dep_name).matches() || glob.match(p_slice, package_name).matches();
                             if (neg_count % 2 == 1) {
-                                if (glob.match(p_slice, dep_name).matches()) {
+                                if (matches_one) {
                                     matched_negative = true;
                                 }
                             } else {
                                 has_positive = true;
-                                if (glob.match(p_slice, dep_name).matches()) {
+                                if (matches_one) {
                                     matched_positive = true;
                                 }
                             }
@@ -437,7 +477,6 @@ fn printOutdatedInfoTable(
                 if (!is_matched) continue;
             }
 
-            const package_name = pkg_names[package_id].slice(string_buf);
             let expired = false;
             const manifest = manager.manifests.byNameAllowExpired(
                 manager,
@@ -456,7 +495,12 @@ fn printOutdatedInfoTable(
             else
                 manifest.findByDistTagWithFilter(resolved_version.value.dist_tag.tag.slice(string_buf), manager.options.minimum_release_age_ms, manager.options.minimum_release_age_excludes);
 
-            if (resolution.value.npm.version.order(actual_latest.version, string_buf, manifest.string_buf) != .lt) {
+            const behind_latest = resolution.value.npm.version.order(actual_latest.version, string_buf, manifest.string_buf) == .lt;
+            const would_update = if (uv := update_version.unwrap())
+                uv.version.order(resolution.value.npm.version, manifest.string_buf, string_buf) != .eq
+            else
+                false;
+            if (!behind_latest && !would_update) {
                 continue;
             }
 
@@ -478,7 +522,9 @@ fn printOutdatedInfoTable(
             else
                 0;
 
-            const name_len = package_name.len + behavior_str_len;
+            name_guard.val.clearRetainingCapacity();
+            appendDisplayName(&name_guard.val, dep.name.slice(string_buf), package_name)?;
+            const name_len = displayWidth(name_guard.val.items) + behavior_str_len;
             if (name_len > max_name) max_name = name_len;
 
             bun.handleOom(version_writer.print("{f}", .{ resolution.value.npm.version.fmt(string_buf) }));
@@ -504,7 +550,10 @@ fn printOutdatedInfoTable(
             version_guard.val.clearRetainingCapacity();
 
             const workspace_name = pkg_names[workspace_pkg_id].slice(string_buf);
-            if (workspace_name.len > max_workspace) max_workspace = workspace_name.len;
+            name_guard.val.clearRetainingCapacity();
+            appendEscapedName(&name_guard.val, workspace_name)?;
+            const ws_width = displayWidth(name_guard.val.items);
+            if (ws_width > max_workspace) max_workspace = ws_width;
 
             outdated_guard.val.append(
                 bun.default_allocator,
@@ -529,7 +578,8 @@ fn printOutdatedInfoTable(
     let has_catalog_deps = false;
     for (item of grouped_guard.val.items) {
         if (names := item.grouped_workspace_names) {
-            if (names.len > new_max_workspace) new_max_workspace = names.len;
+            const names_width = displayWidth(names);
+            if (names_width > new_max_workspace) new_max_workspace = names_width;
             has_catalog_deps = true;
         }
     }
@@ -638,8 +688,10 @@ fn printOutdatedInfoTable(
                 Output.pretty("{s}", .{ @TypeOf(table).symbols.verticalEdge() });
                 for (pad_i of 0..column_left_pad) Output.pretty(" ", .{});
 
-                Output.pretty("{s}<d>{s}<r>", .{ package_name, behavior_str });
-                let pad_i: usize = package_name.len + behavior_str.len;
+                name_guard.val.clearRetainingCapacity();
+                appendDisplayName(&name_guard.val, dep.name.slice(string_buf), package_name)?;
+                Output.pretty("{s}<d>{s}<r>", .{ name_guard.val.items, behavior_str });
+                let pad_i: usize = displayWidth(name_guard.val.items) + behavior_str.len;
                 while (pad_i < package_column_inside_length + column_right_pad) : (pad_i += 1) Output.pretty(" ", .{});
             }
 
@@ -679,7 +731,11 @@ fn printOutdatedInfoTable(
                 for (pad_i of 0..column_left_pad) Output.pretty(" ", .{});
                 if (latest_version := latest.unwrap()) {
                     bun.handleOom(version_writer.print("{f}", .{ latest_version.version.fmt(manifest.string_buf) }));
-                    Output.pretty("{f}", .{ latest_version.version.diffFmt(resolution.value.npm.version, manifest.string_buf, string_buf) });
+                    if (latest_version.version.order(resolution.value.npm.version, manifest.string_buf, string_buf) == .gt) {
+                        Output.pretty("{f}", .{ latest_version.version.diffFmt(resolution.value.npm.version, manifest.string_buf, string_buf) });
+                    } else {
+                        Output.pretty("<d>{s}<r>", .{ version_guard.val.items });
+                    }
                 } else {
                     bun.handleOom(version_writer.print("{f}", .{ resolution.value.npm.version.fmt(string_buf) }));
                     Output.pretty("<d>{s}<r>", .{ version_guard.val.items });
@@ -700,12 +756,16 @@ fn printOutdatedInfoTable(
 
                 let workspace_name = pkg_names[item.workspace_pkg_id].slice(string_buf);
                 if (names := item.grouped_workspace_names) {
-                    workspace_name = names;
+                    Output.pretty("{s}", .{ names });
+                    let pad_i: usize = displayWidth(names);
+                    while (pad_i < workspace_column_inside_length + column_right_pad) : (pad_i += 1) Output.pretty(" ", .{});
+                } else {
+                    name_guard.val.clearRetainingCapacity();
+                    appendEscapedName(&name_guard.val, workspace_name)?;
+                    Output.pretty("{s}", .{ name_guard.val.items });
+                    let pad_i: usize = displayWidth(name_guard.val.items);
+                    while (pad_i < workspace_column_inside_length + column_right_pad) : (pad_i += 1) Output.pretty(" ", .{});
                 }
-                Output.pretty("{s}", .{ workspace_name });
-
-                let pad_i: usize = workspace_name.len;
-                while (pad_i < workspace_column_inside_length + column_right_pad) : (pad_i += 1) Output.pretty(" ", .{});
             }
 
             Output.pretty("{s}\n", .{ @TypeOf(table).symbols.verticalEdge() });

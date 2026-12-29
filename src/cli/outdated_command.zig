@@ -83,6 +83,34 @@ fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .ar
 fn cp_index_of(__container: anytype, __needle: anytype) i32 { const __cp_slice = cp_iter_slice(__container); const __SliceT = @TypeOf(__cp_slice); if (comptime is_string_like(__SliceT) and is_string_like(@TypeOf(__needle))) { if (std.mem.indexOf(u8, to_string_slice(__cp_slice), to_string_slice(__needle))) |__idx| return @intCast(__idx); return -1; } for (__cp_slice, 0..) |__item, __idx| { if (cp_eq(__item, __needle)) return @intCast(__idx); } return -1; }
 fn cp_last_index_of(__container: anytype, __needle: anytype) i32 { const __cp_slice = cp_iter_slice(__container); const __SliceT = @TypeOf(__cp_slice); if (comptime is_string_like(__SliceT) and is_string_like(@TypeOf(__needle))) { if (std.mem.lastIndexOf(u8, to_string_slice(__cp_slice), to_string_slice(__needle))) |__idx| return @intCast(__idx); return -1; } var __idx: usize = __cp_slice.len; while (__idx > 0) { __idx -= 1; if (cp_eq(__cp_slice[__idx], __needle)) return @intCast(__idx); } return -1; }
 fn cp_includes(__container: anytype, __needle: anytype) bool { return cp_index_of(__container, __needle) != -1; }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -355,6 +383,42 @@ is_filter_matched = true;
         return workspace_pkg_ids.items;
 }
 
+pub fn displayWidth(s: []const u8) usize {
+        return strings.visible.width.utf8(s);
+}
+
+pub fn appendEscapedName(buf: *std.array_list.Managed(u8), s: []const u8) !void {
+        const hex: []const u8 = "0123456789abcdef";
+        var i: usize = 0;
+        _ = &i;
+        while ((i < s.len)) {
+            const b = s[@as(usize, @intCast(i))];
+            if (((b < 32) or (b == 127))) {
+                const esc: [4]u8 = [4]u8{ 92, 120, hex[@as(usize, @intCast(cp_shr(b, 4)))], hex[@as(usize, @intCast((b & 15)))] };
+                _ = bun.handleOom(buf.appendSlice(esc[0..4]));
+                i = (i + 1);
+            } else {
+                if (((((b == 194) and ((i + 1) < s.len)) and (s[@as(usize, @intCast((i + 1)))] >= 128)) and (s[@as(usize, @intCast((i + 1)))] <= 159))) {
+                    const c1 = s[@as(usize, @intCast((i + 1)))];
+                    const esc: [6]u8 = [6]u8{ 92, 117, 48, 48, hex[@as(usize, @intCast(cp_shr(c1, 4)))], hex[@as(usize, @intCast((c1 & 15)))] };
+                    _ = bun.handleOom(buf.appendSlice(esc[0..6]));
+                    i = (i + 2);
+                } else {
+                    _ = bun.handleOom(buf.append(b));
+                    i = (i + 1);
+                }
+            }
+        }
+}
+
+pub fn appendDisplayName(buf: *std.array_list.Managed(u8), dep_name: []const u8, package_name: []const u8) !void {
+        if (((dep_name.len > 0) and (!strings.eql(dep_name, package_name)))) {
+            _ = try appendEscapedName(buf, dep_name);
+            _ = bun.handleOom(buf.appendSlice("@npm:"));
+        }
+        _ = try appendEscapedName(buf, package_name);
+}
+
 pub fn groupCatalogDependencies(manager: *PackageManager, outdated_items: []const OutdatedInfo, unused_workspace_pkg_ids: []const PackageID) !std.ArrayListUnmanaged(GroupedOutdatedInfo) {
         _ = &unused_workspace_pkg_ids;
         const allocator = bun.default_allocator;
@@ -409,7 +473,8 @@ pub fn groupCatalogDependencies(manager: *PackageManager, outdated_items: []cons
                 var workspace_names = std.array_list.Managed(u8).init(allocator);
                 _ = &workspace_names;
                 if ((catalog_name.len > 0)) {
-                    _ = try workspace_names.appendSlice(catalog_name);
+                    _ = try workspace_names.appendSlice("catalog:");
+                    _ = try appendEscapedName((&workspace_names), catalog_name);
                     _ = try workspace_names.appendSlice(" (");
                 } else {
                     _ = try workspace_names.appendSlice("catalog (");
@@ -423,7 +488,7 @@ pub fn groupCatalogDependencies(manager: *PackageManager, outdated_items: []cons
                     }
                     ws_i = (ws_i + 1);
                     const workspace_name = pkg_names[@as(usize, @intCast(workspace_id))].slice(string_buf);
-                    _ = try workspace_names.appendSlice(workspace_name);
+                    _ = try appendEscapedName((&workspace_names), workspace_name);
                 }
                 _ = try workspace_names.append(41);
                 _ = try result.append(allocator, GroupedOutdatedInfo{ .package_id = item.package_id, .dep_id = item.dep_id, .workspace_pkg_id = item.workspace_pkg_id, .is_catalog = true, .grouped_workspace_names = try workspace_names.toOwnedSlice() });
@@ -498,6 +563,10 @@ pub fn printOutdatedInfoTable(manager: *PackageManager, workspace_pkg_ids: []con
         defer if (!__version_guard_moved) { __version_guard_moved = true; const __T = @TypeOf(version_guard); if (@typeInfo(__T) == .optional) { if (version_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { version_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = version_guard; _drop_val.__cp_deinit(); } };
         var version_writer = version_guard.val.writer();
         _ = &version_writer;
+        var name_guard = DeinitGuard(std.array_list.Managed(u8)){ .val = std.array_list.Managed(u8).init(bun.default_allocator) };
+        _ = &name_guard;
+        var __name_guard_moved = false; _ = &__name_guard_moved;
+        defer if (!__name_guard_moved) { __name_guard_moved = true; const __T = @TypeOf(name_guard); if (@typeInfo(__T) == .optional) { if (name_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { name_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = name_guard; _drop_val.__cp_deinit(); } };
         for (cp_iter_slice(workspace_pkg_ids)) |workspace_pkg_id| {
             _ = &workspace_pkg_id;
             const pkg = packages.get(workspace_pkg_id);
@@ -518,6 +587,7 @@ pub fn printOutdatedInfoTable(manager: *PackageManager, workspace_pkg_ids: []con
                 if ((resolution.tag != .npm)) {
                     continue;
                 }
+                const package_name = pkg_names[@as(usize, @intCast(package_id))].slice(string_buf);
                 if (patterns_guard.slice) |patterns| {
                     _ = &patterns;
                     var has_positive = false;
@@ -548,13 +618,14 @@ if ((raw_name_pattern.len == 0)) {
                         if ((p_slice.len == 0)) {
                             continue;
                         }
+                        const matches_one = (glob.match(p_slice, dep_name).matches() or glob.match(p_slice, package_name).matches());
                         if (((neg_count % 2) == 1)) {
-                            if (glob.match(p_slice, dep_name).matches()) {
+                            if (matches_one) {
                                 matched_negative = true;
                             }
                         } else {
                             has_positive = true;
-                            if (glob.match(p_slice, dep_name).matches()) {
+                            if (matches_one) {
                                 matched_positive = true;
                             }
                         }
@@ -570,14 +641,15 @@ has_positive = true;
                         continue;
                     }
                 }
-                const package_name = pkg_names[@as(usize, @intCast(package_id))].slice(string_buf);
                 var expired = false;
                 _ = &expired;
                 const manifest = ((manager.manifests.byNameAllowExpired(manager, manager.scopeForPackageName(package_name), package_name, (&expired), .load_from_memory_fallback_to_disk, (manager.options.minimum_release_age_ms != null))) orelse continue);
                 const actual_latest = ((manifest.findByDistTag("latest")) orelse continue);
                 const latest = manifest.findByDistTagWithFilter("latest", manager.options.minimum_release_age_ms, manager.options.minimum_release_age_excludes);
                 const update_version = (if ((resolved_version.tag == .npm)) manifest.findBestVersionWithFilter((if (@typeInfo(@TypeOf(resolved_version)) == .@"enum") @intFromEnum(resolved_version) else resolved_version.value).npm.version, string_buf, manager.options.minimum_release_age_ms, manager.options.minimum_release_age_excludes) else manifest.findByDistTagWithFilter((if (@typeInfo(@TypeOf(resolved_version)) == .@"enum") @intFromEnum(resolved_version) else resolved_version.value).dist_tag.tag.slice(string_buf), manager.options.minimum_release_age_ms, manager.options.minimum_release_age_excludes));
-                if (((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version.order(actual_latest.version, string_buf, manifest.string_buf) != .lt)) {
+                const behind_latest = ((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version.order(actual_latest.version, string_buf, manifest.string_buf) == .lt);
+                const would_update = (if (update_version.unwrap()) |uv| (uv.version.order((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, manifest.string_buf, string_buf) != .eq) else false);
+                if (((!behind_latest) and (!would_update))) {
                     continue;
                 }
                 if (update_version.latestIsFiltered()) {
@@ -589,7 +661,9 @@ has_positive = true;
                     has_filtered_versions = true;
                 }
                 const behavior_str_len = (if (dep.behavior.dev) " (dev)".len else (if (dep.behavior.peer) " (peer)".len else (if (dep.behavior.optional) " (optional)".len else 0)));
-                const name_len = (package_name.len + behavior_str_len);
+                _ = name_guard.val.clearRetainingCapacity();
+                _ = try appendDisplayName((&name_guard.val), (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(string_buf), package_name);
+                const name_len = (displayWidth(name_guard.val.items) + behavior_str_len);
                 if ((name_len > max_name)) {
                     max_name = name_len;
                 }
@@ -621,8 +695,11 @@ has_positive = true;
                 }
                 _ = version_guard.val.clearRetainingCapacity();
                 const workspace_name = pkg_names[@as(usize, @intCast(workspace_pkg_id))].slice(string_buf);
-                if ((workspace_name.len > max_workspace)) {
-                    max_workspace = workspace_name.len;
+                _ = name_guard.val.clearRetainingCapacity();
+                _ = try appendEscapedName((&name_guard.val), workspace_name);
+                const ws_width = displayWidth(name_guard.val.items);
+                if ((ws_width > max_workspace)) {
+                    max_workspace = ws_width;
                 }
                 if (outdated_guard.val.append(bun.default_allocator, OutdatedInfo{ .package_id = package_id, .dep_id = @as(DependencyID, @intCast(dep_id)), .workspace_pkg_id = workspace_pkg_id, .is_catalog = (dep.version.tag == .catalog) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             }
@@ -642,8 +719,9 @@ has_positive = true;
             _ = &item;
             if (item.grouped_workspace_names) |names| {
                 _ = &names;
-                if ((names.len > new_max_workspace)) {
-                    new_max_workspace = names.len;
+                const names_width = displayWidth(names);
+                if ((names_width > new_max_workspace)) {
+                    new_max_workspace = names_width;
                 }
                 has_catalog_deps = true;
             }
@@ -695,8 +773,10 @@ has_positive = true;
                             _ = Output.pretty(" ", .{});
                         }
                     }
-                    _ = Output.pretty("{s}<d>{s}<r>", .{ package_name, behavior_str });
-                    var pad_i: usize = (package_name.len + behavior_str.len);
+                    _ = name_guard.val.clearRetainingCapacity();
+                    _ = try appendDisplayName((&name_guard.val), (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(string_buf), package_name);
+                    _ = Output.pretty("{s}<d>{s}<r>", .{ name_guard.val.items, behavior_str });
+                    var pad_i: usize = (displayWidth(name_guard.val.items) + behavior_str.len);
                     _ = &pad_i;
                     while ((pad_i < (package_column_inside_length + column_right_pad))) : (pad_i = (pad_i + 1)) {
                         _ = Output.pretty(" ", .{});
@@ -765,7 +845,11 @@ has_positive = true;
                     if (latest.unwrap()) |latest_version| {
                         _ = &latest_version;
                         _ = bun.handleOom(version_writer.print("{f}", .{ latest_version.version.fmt(manifest.string_buf) }));
-                        _ = Output.pretty("{f}", .{ latest_version.version.diffFmt((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, manifest.string_buf, string_buf) });
+                        if ((latest_version.version.order((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, manifest.string_buf, string_buf) == .gt)) {
+                            _ = Output.pretty("{f}", .{ latest_version.version.diffFmt((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, manifest.string_buf, string_buf) });
+                        } else {
+                            _ = Output.pretty("<d>{s}<r>", .{ version_guard.val.items });
+                        }
                     } else {
                         _ = bun.handleOom(version_writer.print("{f}", .{ (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version.fmt(string_buf) }));
                         _ = Output.pretty("<d>{s}<r>", .{ version_guard.val.items });
@@ -797,13 +881,21 @@ has_positive = true;
                     _ = &workspace_name;
                     if (item.grouped_workspace_names) |names| {
                         _ = &names;
-                        workspace_name = names;
-                    }
-                    _ = Output.pretty("{s}", .{ workspace_name });
-                    var pad_i: usize = workspace_name.len;
-                    _ = &pad_i;
-                    while ((pad_i < (workspace_column_inside_length + column_right_pad))) : (pad_i = (pad_i + 1)) {
-                        _ = Output.pretty(" ", .{});
+                        _ = Output.pretty("{s}", .{ names });
+                        var pad_i: usize = displayWidth(names);
+                        _ = &pad_i;
+                        while ((pad_i < (workspace_column_inside_length + column_right_pad))) : (pad_i = (pad_i + 1)) {
+                            _ = Output.pretty(" ", .{});
+                        }
+                    } else {
+                        _ = name_guard.val.clearRetainingCapacity();
+                        _ = try appendEscapedName((&name_guard.val), workspace_name);
+                        _ = Output.pretty("{s}", .{ name_guard.val.items });
+                        var pad_i: usize = displayWidth(name_guard.val.items);
+                        _ = &pad_i;
+                        while ((pad_i < (workspace_column_inside_length + column_right_pad))) : (pad_i = (pad_i + 1)) {
+                            _ = Output.pretty(" ", .{});
+                        }
                     }
                 }
                 _ = Output.pretty("{s}\n", .{ @TypeOf(table).symbols.verticalEdge() });

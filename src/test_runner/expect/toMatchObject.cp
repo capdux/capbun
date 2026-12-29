@@ -39,12 +39,13 @@ pub fn toMatchObject(client: *Expect, globalThis: *JSGlobalObject, callFrame: *C
     if (not) pass = !pass;
     if (pass) return JSValue.js_undefined;
 
-    // Re-run with matcher replacement only when formatting a failure diff so passing assertions never mutate `received`.
-    * = received_object.jestDeepMatch(property_matchers, globalThis, true)?;
+    // Build a non-mutating copy with matcher substitutions only when formatting a failure diff.
+    let received_for_diff = received_object;
+    * = received_object.jestDeepMatchCopy(property_matchers, globalThis, false, &received_for_diff)?;
 
     // handle failure
     const diff_formatter = DiffFormatter{
-        received: received_object,
+        received: received_for_diff,
         expected: property_matchers,
         globalThis: globalThis,
         not: not,

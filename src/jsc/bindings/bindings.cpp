@@ -2164,6 +2164,173 @@ bool Bun__deepMatch(
     return true;
 }
 
+struct DeepMatchCopyEntry {
+    JSObject* obj;
+    JSObject* subset;
+    JSObject* copy;
+};
+
+static JSObject* Bun__deepMatchCopyImpl(
+    JSValue objValue,
+    JSValue subsetValue,
+    JSGlobalObject* globalObject,
+    ThrowScope& throwScope,
+    Vector<DeepMatchCopyEntry, 16>& active,
+    MarkedArgumentBuffer& gcBuffer,
+    bool stopOnMismatch,
+    bool& allMatched)
+{
+    ASSERT(objValue.isObject() && subsetValue.isObject());
+    VM& vm = globalObject->vm();
+    if (!vm.isSafeToRecurse()) [[unlikely]] {
+        throwStackOverflowError(globalObject, throwScope);
+        allMatched = false;
+        return nullptr;
+    }
+
+    JSObject* obj = objValue.getObject();
+    JSObject* subsetObj = subsetValue.getObject();
+
+    for (const auto& entry : active) {
+        if (entry.obj == obj && entry.subset == subsetObj)
+            return entry.copy;
+    }
+
+    bool objIsArray = isArray(globalObject, objValue);
+    RETURN_IF_EXCEPTION(throwScope, nullptr);
+    bool subsetIsArray = isArray(globalObject, subsetValue);
+    RETURN_IF_EXCEPTION(throwScope, nullptr);
+
+    JSObject* copy = nullptr;
+    if (objIsArray) {
+        copy = JSC::constructEmptyArray(globalObject, nullptr, obj->getArrayLength());
+    } else {
+        JSValue proto = obj->getPrototype(globalObject);
+        RETURN_IF_EXCEPTION(throwScope, nullptr);
+        if (proto.isNull())
+            copy = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
+        else
+            copy = JSC::constructEmptyObject(globalObject, proto.isObject() ? asObject(proto) : globalObject->objectPrototype());
+    }
+    RETURN_IF_EXCEPTION(throwScope, nullptr);
+    gcBuffer.append(copy);
+
+    if (objIsArray != subsetIsArray)
+        allMatched = false;
+    else if (objIsArray && subsetIsArray && obj->getArrayLength() != subsetObj->getArrayLength())
+        allMatched = false;
+
+    active.append({ obj, subsetObj, copy });
+    auto popActive = makeScopeExit([&] { active.removeLast(); });
+
+    PropertyNameArrayBuilder objProps(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Include);
+    obj->methodTable()->getOwnPropertyNames(obj, globalObject, objProps, DontEnumPropertiesMode::Exclude);
+    RETURN_IF_EXCEPTION(throwScope, nullptr);
+
+    PropertyNameArrayBuilder subsetProps(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Include);
+    subsetObj->methodTable()->getOwnPropertyNames(subsetObj, globalObject, subsetProps, DontEnumPropertiesMode::Exclude);
+    RETURN_IF_EXCEPTION(throwScope, nullptr);
+
+    if (objIsArray && subsetIsArray && objProps.size() != subsetProps.size())
+        allMatched = false;
+
+    for (const auto& property : objProps) {
+        JSValue val = obj->getIfPropertyExists(globalObject, property);
+        RETURN_IF_EXCEPTION(throwScope, nullptr);
+        if (val.isEmpty()) continue;
+        copy->putDirectMayBeIndex(globalObject, property, val);
+        RETURN_IF_EXCEPTION(throwScope, nullptr);
+    }
+
+    for (const auto& property : subsetProps) {
+        JSValue prop;
+        if (property == vm.propertyNames->underscoreProto) {
+            JSObject* cur = obj;
+            size_t protoDepth = 0;
+            while (cur) {
+                if (!vm.isSafeToRecurse() || ++protoDepth > 1024) [[unlikely]] {
+                    throwStackOverflowError(globalObject, throwScope);
+                    allMatched = false;
+                    return nullptr;
+                }
+                PropertySlot slot(obj, PropertySlot::InternalMethodType::GetOwnProperty);
+                bool found = cur->methodTable()->getOwnPropertySlot(cur, globalObject, property, slot);
+                RETURN_IF_EXCEPTION(throwScope, nullptr);
+                if (found) {
+                    if (cur == globalObject->objectPrototype()) break;
+                    prop = slot.getValue(globalObject, property);
+                    RETURN_IF_EXCEPTION(throwScope, nullptr);
+                    break;
+                }
+                JSValue proto = cur->getPrototype(globalObject);
+                RETURN_IF_EXCEPTION(throwScope, nullptr);
+                cur = proto.isObject() ? asObject(proto) : nullptr;
+            }
+        } else {
+            prop = obj->getIfPropertyExists(globalObject, property);
+            RETURN_IF_EXCEPTION(throwScope, nullptr);
+        }
+        if (prop.isEmpty()) {
+            allMatched = false;
+            if (stopOnMismatch) return nullptr;
+            continue;
+        }
+
+        JSValue subsetProp = subsetObj->get(globalObject, property);
+        RETURN_IF_EXCEPTION(throwScope, nullptr);
+
+        if (subsetProp.isObject()) {
+            switch (matchAsymmetricMatcher(globalObject, subsetProp, prop, throwScope)) {
+            case AsymmetricMatcherResult::FAIL:
+                allMatched = false;
+                if (stopOnMismatch) return nullptr;
+                continue;
+            case AsymmetricMatcherResult::PASS:
+                copy->putDirectMayBeIndex(globalObject, property, subsetProp);
+                RETURN_IF_EXCEPTION(throwScope, nullptr);
+                continue;
+            case AsymmetricMatcherResult::NOT_MATCHER:
+                break;
+            }
+            RETURN_IF_EXCEPTION(throwScope, nullptr);
+        }
+
+        if (prop.isObject()) {
+            switch (matchAsymmetricMatcher(globalObject, prop, subsetProp, throwScope)) {
+            case AsymmetricMatcherResult::FAIL:
+                allMatched = false;
+                if (stopOnMismatch) return nullptr;
+                continue;
+            case AsymmetricMatcherResult::PASS:
+                continue;
+            case AsymmetricMatcherResult::NOT_MATCHER:
+                break;
+            }
+            RETURN_IF_EXCEPTION(throwScope, nullptr);
+        }
+
+        if (subsetProp.isObject() && prop.isObject()) {
+            JSObject* childCopy = Bun__deepMatchCopyImpl(prop, subsetProp, globalObject, throwScope, active, gcBuffer, stopOnMismatch, allMatched);
+            RETURN_IF_EXCEPTION(throwScope, nullptr);
+            if (childCopy) {
+                copy->putDirectMayBeIndex(globalObject, property, childCopy);
+                RETURN_IF_EXCEPTION(throwScope, nullptr);
+            } else if (stopOnMismatch) {
+                return nullptr;
+            }
+        } else {
+            bool same = JSC::sameValue(globalObject, prop, subsetProp);
+            RETURN_IF_EXCEPTION(throwScope, nullptr);
+            if (!same) {
+                allMatched = false;
+                if (stopOnMismatch) return nullptr;
+            }
+        }
+    }
+
+    return copy;
+}
+
 template bool Bun__deepEquals<true, false, true>(JSC::JSGlobalObject*, JSC::JSValue, JSC::JSValue, JSC::MarkedArgumentBuffer&, Vector<std::pair<JSC::JSValue, JSC::JSValue>, 16>&, JSC::ThrowScope&, bool);
 template bool Bun__deepEquals<false, false, true>(JSC::JSGlobalObject*, JSC::JSValue, JSC::JSValue, JSC::MarkedArgumentBuffer&, Vector<std::pair<JSC::JSValue, JSC::JSValue>, 16>&, JSC::ThrowScope&, bool);
 
@@ -3344,6 +3511,26 @@ bool JSC__JSValue__jestDeepMatch(JSC::EncodedJSValue JSValue0, JSC::EncodedJSVal
     std::set<EncodedJSValue> subsetVisited;
     MarkedArgumentBuffer gcBuffer;
     RELEASE_AND_RETURN(scope, Bun__deepMatch<true>(obj, &objVisited, subset, &subsetVisited, globalObject, scope, &gcBuffer, replacePropsWithAsymmetricMatchers, false));
+}
+
+extern "C" bool JSC__JSValue__jestDeepMatchCopy(
+    JSC::EncodedJSValue objValue,
+    JSC::EncodedJSValue subsetValue,
+    JSC::JSGlobalObject* globalObject,
+    bool stopOnMismatch,
+    JSC::EncodedJSValue* outCopy)
+{
+    JSValue obj = JSValue::decode(objValue);
+    JSValue subset = JSValue::decode(subsetValue);
+    ThrowScope scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    Vector<DeepMatchCopyEntry, 16> active;
+    MarkedArgumentBuffer gcBuffer;
+    bool allMatched = true;
+    JSObject* copy = Bun__deepMatchCopyImpl(obj, subset, globalObject, scope, active, gcBuffer, stopOnMismatch, allMatched);
+    RETURN_IF_EXCEPTION(scope, false);
+    if (copy && outCopy)
+        *outCopy = JSValue::encode(copy);
+    return allMatched;
 }
 
 extern "C" bool Bun__JSValue__isAsyncContextFrame(JSC::EncodedJSValue value)

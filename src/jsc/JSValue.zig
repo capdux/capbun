@@ -1614,6 +1614,10 @@ pub fn jestDeepMatch(self: JSValue, subset: JSValue, global: *JSGlobalObject, re
             return bun.jsc.fromJSHostCallGeneric(global, @src(), JSC__JSValue__jestDeepMatch, .{ self, subset, global, replace_props_with_asymmetric_matchers });
     }
 
+pub fn jestDeepMatchCopy(self: JSValue, subset: JSValue, global: *JSGlobalObject, stop_on_mismatch: bool, out_copy: *JSValue) JSError!bool {
+            return bun.jsc.fromJSHostCallGeneric(global, @src(), JSC__JSValue__jestDeepMatchCopy, .{ self, subset, global, stop_on_mismatch, out_copy });
+    }
+
 pub fn determineDiffMethod(self: JSValue, other: JSValue, global: *JSGlobalObject) DiffMethod {
             if (((self.isString() and other.isString()) or (self.isBuffer(global) and other.isBuffer(global)))) {
                 return .character;
@@ -2406,6 +2410,8 @@ extern "c" fn JSC__JSValue__strictDeepEquals(val: JSValue, other: JSValue, globa
 extern "c" fn JSC__JSValue__jestStrictDeepEquals(val: JSValue, other: JSValue, global: *JSGlobalObject) callconv(.c) bool;
 
 extern "c" fn JSC__JSValue__jestDeepMatch(val: JSValue, subset: JSValue, global: *JSGlobalObject, replace_props_with_asymmetric_matchers: bool) callconv(.c) bool;
+
+extern "c" fn JSC__JSValue__jestDeepMatchCopy(val: JSValue, subset: JSValue, global: *JSGlobalObject, stop_on_mismatch: bool, out_copy: *JSValue) callconv(.c) bool;
 
 extern "c" fn JSC__JSValue__asString(val: JSValue) callconv(.c) *JSString;
 

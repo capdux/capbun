@@ -1184,8 +1184,9 @@ pub struct Expect {
             }
 
             const prop_matchers = _prop_matchers;
+            let display_value = value;
 
-            if (!(value.jestDeepMatch(prop_matchers, globalThis, true)?)) {
+            if (!(value.jestDeepMatchCopy(prop_matchers, globalThis, true, &display_value)?)) {
                 // TODO: print diff with properties from propertyMatchers
                 const signature = comptime getSignature(fn_name, "<green>propertyMatchers<r>", false);
                 const fmt = signature ++ "\n\nExpected <green>propertyMatchers<r> to match properties from received object" ++
@@ -1194,6 +1195,13 @@ pub struct Expect {
                 let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis } };
                 return globalThis.throwPretty(fmt, .{ value.toFmt(&formatter.val) });
             }
+
+            display_value.jestSnapshotPrettyFormat(pretty_value, globalThis) catch e => {
+                if (e == error.JSError) return error.JSError;
+                let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis } };
+                return globalThis.throw("Failed to pretty format value: {f}", .{ display_value.toFmt(&formatter.val) });
+            };
+            return;
         }
 
         value.jestSnapshotPrettyFormat(pretty_value, globalThis) catch e => {
