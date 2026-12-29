@@ -3747,3 +3747,4 @@
 - [W638] `OverrideMap.cp` 对 `is_npm_alias` 仅放行 `"npm:"` 前缀 `target_range`；`dedupe.cp` 开放 `is_alias` 调用 `getScoped`；`install_with_manager.cp` `overrides_changed` 改为 3 遍式清理无引用 `package_index` 项防 peer 复用陈旧包。
 - [W639] `bin.cp` `isTargetContainedInPackage` 改为 `realpath(dirname(abs_target))`（Option B）并恢复调用点（在 `seen.contains` 与 `seen.getOrPut` 之前），兼顾逐文件 symlink 全局 bin 与目录越界防护。
 - [W640] `OverrideMap.cp:168` 将 prerelease blanket guard 收窄为仅拦截 `l.hasPre() && !u.hasPre()` 同 triple 边界（`287/31`，90.3%）。
+- [W641] `dependency.cp` 保留 `.workspace` 的 `value.workspace`；`PackageManagerEnqueue.cp` `known_npm_aliases` 归一化 `>1.maxInt.maxInt` 并修复 `.git`/`.github` 空 `name` 的 `getPackageID`；`glob.cp` 识别 extglob `!(/@(/+(`；`Package.cp` 跳过 `./`/`../`/`/` 相对路径并 trim 前导空白。

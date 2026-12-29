@@ -558,7 +558,8 @@ else => dependency.name_hash,
                     var curr: ?*const Semver.Query = (&queries.head);
                     _ = &curr;
                     while (curr) |query| {
-                        if ((group.satisfies(query.range.left.version, buf, buf) or group.satisfies(query.range.right.version, buf, buf))) {
+                        const left_ver: Semver.Version = (if (((query.range.left.op == .gt) and (query.range.left.version.patch == std.math.maxInt(u64)))) (if ((query.range.left.version.minor == std.math.maxInt(u64))) Semver.Version{ .major = (query.range.left.version.major +| 1), .minor = 0, .patch = 0 } else Semver.Version{ .major = query.range.left.version.major, .minor = (query.range.left.version.minor +| 1), .patch = 0 }) else query.range.left.version);
+                        if ((group.satisfies(left_ver, buf, buf) or group.satisfies(query.range.right.version, buf, buf))) {
                             name = (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm.*) else (if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm.name);
                             name_hash = String.Builder.stringHash(mgr.lockfile.str((&name)));
                             version_was_replaced = true;
@@ -808,7 +809,8 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
 .git => {
 const dep = (&version.value.git);
         const res = Resolution{ .tag = .git, .value = .{ .git = dep.* } };
-        if (mgr.lockfile.getPackageID(name_hash, null, (&res))) |pkg_id| {
+        const git_lookup_hash = (if (name.isEmpty()) dependency.name_hash else name_hash);
+        if (mgr.lockfile.getPackageID(git_lookup_hash, null, (&res))) |pkg_id| {
             _ = &pkg_id;
             _ = successFn(mgr, id, pkg_id);
             return;
@@ -887,7 +889,8 @@ const dep = (&version.value.git);
 .github => {
 const dep = (&version.value.github);
         const res = Resolution{ .tag = .github, .value = .{ .github = dep.* } };
-        if (mgr.lockfile.getPackageID(name_hash, null, (&res))) |pkg_id| {
+        const gh_lookup_hash = (if (name.isEmpty()) dependency.name_hash else name_hash);
+        if (mgr.lockfile.getPackageID(gh_lookup_hash, null, (&res))) |pkg_id| {
             _ = &pkg_id;
             _ = successFn(mgr, id, pkg_id);
             return;

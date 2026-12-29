@@ -23,7 +23,7 @@ pub fn detectGlobSyntax(potential_pattern: string): bool {
                 let i = idx;
                 let backslash_count: u16 = 0;
 
-                while (i > 0 && potential_pattern[i - 1] == '\\') {
+                while (i > 0 && slice[i - 1] == '\\') {
                     backslash_count += 1;
                     i -= 1;
                 }
@@ -33,6 +33,21 @@ pub fn detectGlobSyntax(potential_pattern: string): bool {
             } else {
                 break;
             }
+        }
+    }
+
+    // Detect extglob prefixes `!(`, `@(`, `+(` when unescaped.
+    let ei: usize = 0;
+    while (ei + 1 < potential_pattern.len) : (ei += 1) {
+        const c = potential_pattern[ei];
+        if ((c == '!' || c == '@' || c == '+') && potential_pattern[ei + 1] == '(') {
+            let bi = ei;
+            let backslash_count: u16 = 0;
+            while (bi > 0 && potential_pattern[bi - 1] == '\\') {
+                backslash_count += 1;
+                bi -= 1;
+            }
+            if (backslash_count % 2 == 0) return true;
         }
     }
 

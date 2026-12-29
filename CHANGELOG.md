@@ -5015,3 +5015,4 @@
 - [W638] `src/install/lockfile/OverrideMap.cp` (`.zig`), `src/install/dedupe.cp` (`.zig`), `src/install/PackageManager/install_with_manager.cp` (`.zig`), `test/stats.db`.
 - [W639] `src/install/bin.cp` (`.zig`), `test/stats.db`.
 - [W640] `src/install/lockfile/OverrideMap.cp` (`.zig`), `test/stats.db`.
+- [W641] `src/install/dependency.cp` (`.zig`), `src/install/PackageManager/PackageManagerEnqueue.cp` (`.zig`), `src/glob/glob.cp` (`.zig`), `src/install/lockfile/Package.cp` (`.zig`), `test/stats.db`.

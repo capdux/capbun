@@ -32,7 +32,7 @@ pub fn detectGlobSyntax(potential_pattern: []const u8) bool {
                     _ = &i;
                     var backslash_count: u16 = 0;
                     _ = &backslash_count;
-                    while (((i > 0) and (potential_pattern[@as(usize, @intCast((i - 1)))] == 92))) {
+                    while (((i > 0) and (slice[@as(usize, @intCast((i - 1)))] == 92))) {
                         backslash_count = (backslash_count + 1);
                         i = (i - 1);
                     }
@@ -42,6 +42,24 @@ pub fn detectGlobSyntax(potential_pattern: []const u8) bool {
                     slice = slice[(idx + 1)..];
                 } else {
                     break;
+                }
+            }
+        }
+        var ei: usize = 0;
+        _ = &ei;
+        while (((ei + 1) < potential_pattern.len)) : (ei = (ei + 1)) {
+            const c = potential_pattern[@as(usize, @intCast(ei))];
+            if (((((c == 33) or (c == 64)) or (c == 43)) and (potential_pattern[@as(usize, @intCast((ei + 1)))] == 40))) {
+                var bi = ei;
+                _ = &bi;
+                var backslash_count: u16 = 0;
+                _ = &backslash_count;
+                while (((bi > 0) and (potential_pattern[@as(usize, @intCast((bi - 1)))] == 92))) {
+                    backslash_count = (backslash_count + 1);
+                    bi = (bi - 1);
+                }
+                if (((backslash_count % 2) == 0)) {
+                    return true;
                 }
             }
         }

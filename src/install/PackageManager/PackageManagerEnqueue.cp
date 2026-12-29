@@ -568,7 +568,14 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                 while (queries := curr_list) {
                     let curr: (*const Semver.Query)? = &queries.head;
                     while (query := curr) {
-                        if (group.satisfies(query.range.left.version, buf, buf) || group.satisfies(query.range.right.version, buf, buf)) {
+                        const left_ver: Semver.Version = if (query.range.left.op == .gt && query.range.left.version.patch == std.math.maxInt(u64))
+                            (if (query.range.left.version.minor == std.math.maxInt(u64))
+                                Semver.Version{ major: query.range.left.version.major +| 1, minor: 0, patch: 0 }
+                            else
+                                Semver.Version{ major: query.range.left.version.major, minor: query.range.left.version.minor +| 1, patch: 0 })
+                        else
+                            query.range.left.version;
+                        if (group.satisfies(left_ver, buf, buf) || group.satisfies(query.range.right.version, buf, buf)) {
                             name = aliased.value.npm.name;
                             name_hash = String.Builder.stringHash(mgr.lockfile.str(&name));
                             version_was_replaced = true;
@@ -989,7 +996,8 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
             };
 
             // First: see if we already loaded the git package in-memory
-            if (pkg_id := mgr.lockfile.getPackageID(name_hash, null, &res)) {
+            const git_lookup_hash = if (name.isEmpty()) dependency.name_hash else name_hash;
+            if (pkg_id := mgr.lockfile.getPackageID(git_lookup_hash, null, &res)) {
                 successFn(mgr, id, pkg_id);
                 return;
             }
@@ -1104,7 +1112,8 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
             };
 
             // First: see if we already loaded the github package in-memory
-            if (pkg_id := mgr.lockfile.getPackageID(name_hash, null, &res)) {
+            const gh_lookup_hash = if (name.isEmpty()) dependency.name_hash else name_hash;
+            if (pkg_id := mgr.lockfile.getPackageID(gh_lookup_hash, null, &res)) {
                 successFn(mgr, id, pkg_id);
                 return;
             }

@@ -1400,9 +1400,14 @@ pub fn Package(comptime SemverIntType: type): type {
             let workspace_range: Semver.Query.Group? = null;
             const name_hash = switch (dependency_version.tag) {
                 .npm => String.Builder.stringHash(dependency_version.value.npm.name.slice(buf)),
-                .workspace => if (strings.hasPrefixComptime(sliced.slice, "workspace:")) brk: {
-                    const input = sliced.slice["workspace:".len..];
+                .workspace => brk: {
+                    const ws_slice = strings.trim(sliced.slice, strings.whitespace_chars);
+                    if (!strings.hasPrefixComptime(ws_slice, "workspace:")) break :brk external_alias.hash;
+                    const input = ws_slice["workspace:".len..];
                     const trimmed = strings.trim(input, strings.whitespace_chars);
+                    if (strings.hasPrefixComptime(trimmed, "./") || strings.hasPrefixComptime(trimmed, "../") || strings.hasPrefixComptime(trimmed, "/")) {
+                        break :brk external_alias.hash;
+                    }
                     if (trimmed.len != 1 || (trimmed[0] != '*' && trimmed[0] != '^' && trimmed[0] != '~')) {
                         const at = strings.lastIndexOfChar(input, '@') ?? 0;
                         if (at > 0) {
@@ -1418,7 +1423,7 @@ pub fn Package(comptime SemverIntType: type): type {
                         };
                     }
                     break :brk external_alias.hash;
-                } else external_alias.hash,
+                },
                 else => external_alias.hash,
             };
 

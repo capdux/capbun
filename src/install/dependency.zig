@@ -777,6 +777,9 @@ pub fn countWithDifferentBuffers(client: *const Dependency, name_buf: []const u8
         const slice_fn = String.slice;
         _ = builder.count(slice_fn((&client.name), name_buf));
         _ = builder.count(client.version.literal.slice(version_buf));
+        if ((client.version.tag == .workspace)) {
+            _ = builder.count((if (@typeInfo(@TypeOf(client.version)) == .@"enum") @intFromEnum(client.version) else client.version.value).workspace.slice(version_buf));
+        }
 }
 
 pub fn count(client: *const Dependency, buf: []const u8, comptime StringBuilder: type, builder: StringBuilder) void {
@@ -793,7 +796,8 @@ pub fn cloneWithDifferentBuffers(client: *const Dependency, package_manager: *Pa
         const sliced = new_literal.sliced(out_slice);
         const slice_fn = String.slice;
         const new_name = builder.append(String, slice_fn((&client.name), name_buf));
-        return Dependency{ .name_hash = client.name_hash, .name = new_name, .version = ((Dependency.parseWithTag(builder.lockfile.allocator, new_name, String.Builder.stringHash(new_name.slice(out_slice)), new_literal.slice(out_slice), client.version.tag, (&sliced), null, package_manager)) orelse (Dependency.Version.zeroed)), .behavior = client.behavior };
+        const cloned_version: Dependency.Version = (if ((client.version.tag == .workspace)) Dependency.Version{ .tag = .workspace, .literal = new_literal, .value = .{ .workspace = builder.append(String, (if (@typeInfo(@TypeOf(client.version)) == .@"enum") @intFromEnum(client.version) else client.version.value).workspace.slice(version_buf)) } } else ((Dependency.parseWithTag(builder.lockfile.allocator, new_name, String.Builder.stringHash(new_name.slice(out_slice)), new_literal.slice(out_slice), client.version.tag, (&sliced), null, package_manager)) orelse (Dependency.Version.zeroed)));
+        return Dependency{ .name_hash = client.name_hash, .name = new_name, .version = cloned_version, .behavior = client.behavior };
 }
 
 pub fn realname(client: *const Dependency) String {

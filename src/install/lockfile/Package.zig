@@ -1226,9 +1226,16 @@ else => {
             _ = &workspace_range;
             const name_hash = (switch (dependency_version.tag) {
 .npm => String.Builder.stringHash((if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm.*) else (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm.name).slice(buf)),
-.workspace => (if (strings.hasPrefixComptime(sliced.slice, "workspace:")) brk: {
-            const input = sliced.slice["workspace:".len..];
+.workspace => brk: {
+            const ws_slice = strings.trim(sliced.slice, strings.whitespace_chars);
+            if ((!strings.hasPrefixComptime(ws_slice, "workspace:"))) {
+                break :brk external_alias.hash;
+            }
+            const input = ws_slice["workspace:".len..];
             const trimmed = strings.trim(input, strings.whitespace_chars);
+            if (((strings.hasPrefixComptime(trimmed, "./") or strings.hasPrefixComptime(trimmed, "../")) or strings.hasPrefixComptime(trimmed, "/"))) {
+                break :brk external_alias.hash;
+            }
             if (((trimmed.len != 1) or (((trimmed[0] != 42) and (trimmed[0] != 94)) and (trimmed[0] != 126)))) {
                 const at = ((strings.lastIndexOfChar(input, 64)) orelse (0));
                 if ((at > 0)) {
@@ -1244,7 +1251,7 @@ else => {
                 unreachable; }); });
             }
             break :brk external_alias.hash;
-} else external_alias.hash),
+},
 else => external_alias.hash,
 });
             var workspace_path: ?String = null;

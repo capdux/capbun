@@ -782,6 +782,9 @@ static fn countWithDifferentBuffers(client: *const Dependency, name_buf: []const
     const slice_fn = String.slice;
     builder.count(slice_fn(&client.name, name_buf));
     builder.count(client.version.literal.slice(version_buf));
+    if (client.version.tag == .workspace) {
+        builder.count(client.version.value.workspace.slice(version_buf));
+    }
 }
 
 static fn count(client: *const Dependency, buf: []const u8, comptime StringBuilder: type, builder: StringBuilder) {
@@ -799,10 +802,14 @@ static fn cloneWithDifferentBuffers(client: *const Dependency, package_manager: 
     const slice_fn = String.slice;
     const new_name = builder.append(String, slice_fn(&client.name, name_buf));
 
-    return Dependency{
-        name_hash: client.name_hash,
-        name: new_name,
-        version: Dependency.parseWithTag(
+    const cloned_version: Dependency.Version = if (client.version.tag == .workspace)
+        Dependency.Version{
+            tag: .workspace,
+            literal: new_literal,
+            value: { workspace: builder.append(String, client.version.value.workspace.slice(version_buf)) },
+        }
+    else
+        Dependency.parseWithTag(
             builder.lockfile.allocator,
             new_name,
             String.Builder.stringHash(new_name.slice(out_slice)),
@@ -811,7 +818,12 @@ static fn cloneWithDifferentBuffers(client: *const Dependency, package_manager: 
             &sliced,
             null,
             package_manager,
-        ) ?? Dependency.Version.zeroed,
+        ) ?? Dependency.Version.zeroed;
+
+    return Dependency{
+        name_hash: client.name_hash,
+        name: new_name,
+        version: cloned_version,
         behavior: client.behavior,
     };
 }
