@@ -3821,3 +3821,5 @@
 - **W699**: `FetchTasklet` 在开始流式/缓冲响应体时重新 `poll_ref.ref` 解决 6 个 `rc=13` 未结算 TLA 失败（`fetch-leak` 33/1）；`JSEventTargetOwner::isReachableFromOpaqueRoots` 补齐 `containsOpaqueRoot` 检查（`web-globals` 71/3）；`P.cp` 在 `no_macros` 模式下跳过未初始化 `macro_context.getRemap` 根除 `bun-pm-diff` 空指针段错误。
 
 - **W700**: `ProcessObjectInternals.ts` `nextTick` 无条件置位 `nextTickQueue[0]=1`，消除 `waitForPromise` 嵌套事件循环下 `draining===true` 引发的 `nextTick` 永不唤醒死锁；`Parser.cp` 补齐 `keepsImportStatement`/`assignsCommonJSExports` 与 `is_source_phase`（`ImportRecordFlags` 扩为 `@packed(u32)`）。
+
+- **W701**: `openssl.c` 在 `FAST_SHUTDOWN`/`CLEAN_SHUTDOWN` 存在 spill 时延迟关闭并保留 `ssl_deferred_close_code`，在 `FAST_SHUTDOWN` 延迟期间通过 `ssl_dispatch_read` 停止向 JS 派发对端读数据（`tls-close-notify-backpressure` 14/1）；`worker_threads.ts` 修正 `onExitPromise !== undefined` 判空并统一 `#resolveOnExit` 结算。

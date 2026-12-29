@@ -1449,6 +1449,7 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   s->ssl_sni_selected = 0;
   s->ssl_close_pending = 0;
   s->ssl_deferred_close = 0;
+  s->ssl_deferred_close_code = 0;
   s->ssl_defer_handshake_write = 0;
   s->ssl_handshake_corked = 0;
 }
@@ -1469,6 +1470,7 @@ void us_internal_ssl_detach(struct us_socket_t *s) {
     s->ssl_shutdown_pending = 0;
     s->ssl_close_pending = 0;
     s->ssl_deferred_close = 0;
+    s->ssl_deferred_close_code = 0;
     s->ssl_defer_handshake_write = 0;
     s->ssl_handshake_corked = 0;
   }
@@ -1760,8 +1762,17 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
     ssl_discard_spill(s);
     s->ssl_fatal_error = 1;
   }
-  int shutdown_done = (code != LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET) ? ssl_handle_shutdown(s) : 1;
+  if ((code == LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN || code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN) &&
+      !reason && !s->ssl_deferred_close && !s->ssl_fatal_error && !us_socket_is_closed(s)) {
+    if (s->ssl_has_spill && !ssl_flush_spill(s)) {
+      s->ssl_deferred_close = 1;
+      s->ssl_deferred_close_code = (unsigned char)code;
+      return s;
+    }
+  }
+  int shutdown_done = (code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN) ? ssl_handle_shutdown(s) : 1;
   if (s->ssl_deferred_close) {
+    s->ssl_deferred_close_code = (unsigned char)code;
     return s;
   }
   if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN || shutdown_done) {
@@ -1770,6 +1781,11 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
   return s;
 }
 #define ssl_close us_internal_ssl_close
+
+static struct us_socket_t *ssl_dispatch_read(struct us_socket_t *s, char *buf, int len) {
+  if (s->ssl_deferred_close && s->ssl_deferred_close_code == LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN) return s;
+  return us_dispatch_data(s, buf, len);
+}
 
 static void ssl_update_handshake(struct us_socket_t *s) {
     if (!s->ssl || s->ssl_detach_pending || s->ssl_fatal_error || s->ssl_handshake_state != HANDSHAKE_PENDING) return;
@@ -1959,8 +1975,10 @@ struct us_socket_t *us_internal_ssl_on_writable(struct us_socket_t *s) {
     return s;
   }
   if (s->ssl_deferred_close) {
+    int deferred_code = s->ssl_deferred_close_code;
     s->ssl_deferred_close = 0;
-    if (us_internal_ssl_close(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL) != s || ssl_gone(s)) return s;
+    s->ssl_deferred_close_code = 0;
+    if (us_internal_ssl_close(s, deferred_code, NULL) != s || ssl_gone(s)) return s;
     return s;
   }
   if (s->ssl_shutdown_pending) {
@@ -2048,7 +2066,7 @@ restart:
           if (ssl_gone(s)) return NULL;
           int already_sent_shutdown = (SSL_get_shutdown(s_ssl(s)) & SSL_SENT_SHUTDOWN) != 0;
           if (read) {
-            s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
+            s = ssl_dispatch_read(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
             read = 0;
             if (!s || ssl_gone(s)) return NULL;
           }
@@ -2078,9 +2096,10 @@ restart:
             ssl_discard_spill(s);
           }
           if (read) {
-            s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
+            s = ssl_dispatch_read(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
             if (!s || ssl_gone(s)) return NULL;
           }
+          if (s->ssl_deferred_close) return s;
           if (!(SSL_get_shutdown(s_ssl(s)) & SSL_SENT_SHUTDOWN) && s->ssl_handshake_state == HANDSHAKE_COMPLETED) {
             return us_dispatch_end(s);
           }
@@ -2114,7 +2133,7 @@ restart:
                      (ERR_GET_REASON(ssl_err) == SSL_R_HTTP_REQUEST ||
                       ERR_GET_REASON(ssl_err) == SSL_R_WRONG_VERSION_NUMBER)) {
             if (read) {
-              s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
+              s = ssl_dispatch_read(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
               read = 0;
               if (!s || ssl_gone(s)) return NULL;
             }
@@ -2129,7 +2148,7 @@ restart:
           } else if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
                      ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
             if (read) {
-              s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
+              s = ssl_dispatch_read(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
               read = 0;
               if (!s || ssl_gone(s)) return NULL;
             }
@@ -2173,7 +2192,7 @@ restart:
         }
         if (!read) break;
 
-        s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
+        s = ssl_dispatch_read(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
         if (!s || ssl_gone(s)) return NULL;
         break;
       }
@@ -2204,7 +2223,7 @@ restart:
       char *saved_input = loop_ssl_data->ssl_read_input;
       unsigned int saved_length = loop_ssl_data->ssl_read_input_length;
       unsigned int saved_offset = loop_ssl_data->ssl_read_input_offset;
-      s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
+      s = ssl_dispatch_read(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
       if (!s || ssl_gone(s)) return NULL;
       loop_ssl_data->ssl_read_input = saved_input;
       loop_ssl_data->ssl_read_input_length = saved_length;

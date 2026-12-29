@@ -4209,3 +4209,5 @@
 - **W699 (`2026-12-29`)**: 落盘并构建 W699（1m43s，一次通过）：`FetchTasklet.cp` 响应体流/缓冲 `poll_ref.ref` → `fetch-leak.test.ts` 27/7→**33/1**；`JSEventTarget.cpp` opaque-root + `JSEventListener.cpp` → `web-globals.test.js` 70/4→**71/3**；`P.cp` `no_macros` 守卫 → 消除 `bun-pm-diff.test.ts` 段错误；`Timer.cp`/`VirtualMachine.cp` `program_timer_count`；`TarballStream.cp` 错误详情与断连处理。
 
 - **W700 (`2026-12-29`)**: 落盘并构建 W700（1m48s）：`ProcessObjectInternals.ts` 移除 `if (!draining)` 守卫解除嵌套 `waitForPromise` `nextTick` 死锁 → `fetch-gzip.test.ts` 由 35 死锁跃升至 **132 pass**；`import_record.cp`/`parseStmt.cp`/`Parser.cp` 实现 `is_source_phase` 与 `keepsImportStatement`/`assignsCommonJSExports` → `build-error.test.ts` 9/10→**18/1**（已回退 `BunPlugin.cpp` `Bun__onDidAppendPlugin` 回归）。
+
+- **W701 (`2026-12-29`)**: 落盘并构建 W701（1m59s）：`packages/bun-usockets/src/internal/internal.h` + `crypto/openssl.c` 补齐 `ssl_deferred_close_code`、`ssl_dispatch_read` 与 `SSL_ERROR_ZERO_RETURN` 保护 → `tls-close-notify-backpressure.test.ts` 11/4→**14/1**；`src/js/node/worker_threads.ts` 补齐 `#resolveOnExit` 与 `terminate()` 边界修复。

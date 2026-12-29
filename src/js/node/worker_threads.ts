@@ -229,6 +229,7 @@ class Worker extends EventEmitter {
   // this is used by terminate();
   // either is the exit code if exited, a promise resolving to the exit code, or undefined if we haven't sent .terminate() yet
   #onExitPromise: Promise<number> | number | undefined = undefined;
+  #resolveOnExit: ((code: number) => void) | undefined = undefined;
   #urlToRevoke = "";
 
   constructor(filename: string, options: NodeWorkerOptions = {}) {
@@ -344,28 +345,25 @@ class Worker extends EventEmitter {
   }
 
   terminate(callback: unknown) {
+    const onExitPromise = this.#onExitPromise;
     if (typeof callback === "function") {
       process.emitWarning(
         "Passing a callback to worker.terminate() is deprecated. It returns a Promise instead.",
         "DeprecationWarning",
         "DEP0132",
       );
-      this.#worker.addEventListener("close", event => callback(null, event.code), { once: true });
+      if (typeof onExitPromise !== "number") {
+        this.once("exit", (exitCode: number) => callback(null, exitCode));
+      }
     }
 
-    const onExitPromise = this.#onExitPromise;
-    if (onExitPromise) {
-      return $isPromise(onExitPromise) ? onExitPromise : Promise.$resolve(onExitPromise);
+    if (onExitPromise !== undefined) {
+      return $isPromise(onExitPromise) ? onExitPromise : Promise.$resolve(undefined);
     }
 
-    const { resolve, promise } = Promise.withResolvers();
-    this.#worker.addEventListener(
-      "close",
-      event => {
-        resolve(event.code);
-      },
-      { once: true },
-    );
+    const { resolve, promise } = Promise.withResolvers<number>();
+    this.#resolveOnExit = resolve;
+    this.#worker.ref();
     this.#worker.terminate();
 
     return (this.#onExitPromise = promise);
@@ -382,7 +380,13 @@ class Worker extends EventEmitter {
 
   #onClose(e) {
     this.#onExitPromise = e.code;
-    this.emit("exit", e.code);
+    try {
+      this.emit("exit", e.code);
+    } finally {
+      const resolve = this.#resolveOnExit;
+      this.#resolveOnExit = undefined;
+      resolve?.(e.code);
+    }
   }
 
   #onError(event: ErrorEvent) {
