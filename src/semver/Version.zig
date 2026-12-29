@@ -422,7 +422,7 @@ _ = try writer.print(Output.prettyFmt("<d>{d}.{d}.{d}", true), .{ self.version.m
                         _ = &i;
                         for (cp_iter_slice(pre)) |c| {
                             _ = &c;
-                            if ((((!set_color) and (i < other_pre.len)) and (c != other_pre[@as(usize, @intCast(i))]))) {
+                            if (((!set_color) and ((i >= other_pre.len) or (c != other_pre[@as(usize, @intCast(i))])))) {
                                 set_color = true;
                                 _ = try writer.writeAll(Output.prettyFmt("<r><b><red>", true));
                             }
@@ -448,7 +448,7 @@ _ = try writer.print(Output.prettyFmt("<d>{d}.{d}.{d}", true), .{ self.version.m
                         _ = &i;
                         for (cp_iter_slice(build)) |c| {
                             _ = &c;
-                            if ((((!set_color) and (i < other_build.len)) and (c != other_build[@as(usize, @intCast(i))]))) {
+                            if (((!set_color) and ((i >= other_build.len) or (c != other_build[@as(usize, @intCast(i))])))) {
                                 set_color = true;
                                 _ = try writer.writeAll(Output.prettyFmt("<r><b><red>", true));
                             }
@@ -463,7 +463,7 @@ _ = try writer.print(Output.prettyFmt("<d>{d}.{d}.{d}", true), .{ self.version.m
                         if ((!set_color)) {
                             _ = try writer.print(Output.prettyFmt("<r><b><red>+{f}", true), .{ self.version.tag.build.fmt(self.buf) });
                         } else {
-                            _ = try writer.print("+{f}", .{ self.version.tag.build.fmt(self.other_buf) });
+                            _ = try writer.print("+{f}", .{ self.version.tag.build.fmt(self.buf) });
                         }
                     }
                 }

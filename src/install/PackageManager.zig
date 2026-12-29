@@ -1551,6 +1551,10 @@ pub fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCred
                         target.default_registry.?.url = dr.url;
                     }
                     if (Options.hasCompleteCredentials(dr)) {
+                        target.default_registry.?.token = "";
+                        target.default_registry.?.auth = "";
+                        target.default_registry.?.username = "";
+                        target.default_registry.?.password = "";
                         if ((dr.token.len > 0)) {
                             target.default_registry.?.token = dr.token;
                         }
@@ -1582,6 +1586,10 @@ pub fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCred
                             entry.url = v.url;
                         }
                         if (Options.hasCompleteCredentials(v)) {
+                            entry.token = "";
+                            entry.auth = "";
+                            entry.username = "";
+                            entry.password = "";
                             if ((v.token.len > 0)) {
                                 entry.token = v.token;
                             }

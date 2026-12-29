@@ -1103,20 +1103,21 @@ pub fn coerceNpmrcBool(expr: Expr, allocator: std.mem.Allocator) ?bool {
             if (((std.mem.eql(u8, s, "false") or std.mem.eql(u8, s, "null")) or std.mem.eql(u8, s, "undefined"))) {
                 break :brk false;
             }
-            if ((std.mem.startsWith(u8, s, "0x") or std.mem.startsWith(u8, s, "0X"))) {
-                if (((std.fmt.parseInt(u64, s[2..], 16)) catch null)) |v| {
+            const u = (if (((s[0] == 45) or (s[0] == 43))) s[1..] else s);
+            if ((std.mem.startsWith(u8, u, "0x") or std.mem.startsWith(u8, u, "0X"))) {
+                if (((std.fmt.parseInt(u64, u[2..], 16)) catch null)) |v| {
                     _ = &v;
                     break :brk (v != 0);
                 }
             } else {
-                if ((std.mem.startsWith(u8, s, "0o") or std.mem.startsWith(u8, s, "0O"))) {
-                    if (((std.fmt.parseInt(u64, s[2..], 8)) catch null)) |v| {
+                if ((std.mem.startsWith(u8, u, "0o") or std.mem.startsWith(u8, u, "0O"))) {
+                    if (((std.fmt.parseInt(u64, u[2..], 8)) catch null)) |v| {
                         _ = &v;
                         break :brk (v != 0);
                     }
                 } else {
-                    if ((std.mem.startsWith(u8, s, "0b") or std.mem.startsWith(u8, s, "0B"))) {
-                        if (((std.fmt.parseInt(u64, s[2..], 2)) catch null)) |v| {
+                    if ((std.mem.startsWith(u8, u, "0b") or std.mem.startsWith(u8, u, "0B"))) {
+                        if (((std.fmt.parseInt(u64, u[2..], 2)) catch null)) |v| {
                             _ = &v;
                             break :brk (v != 0);
                         }

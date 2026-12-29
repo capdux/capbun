@@ -436,7 +436,8 @@ pub fn hasTarballUrlCredentials(self: Options) bool {
 pub fn scopeForTarballURL(self: *const Options, url_str: []const u8, default_scope: *const Npm.Registry.Scope) ?*const Npm.Registry.Scope {
         const target_url = URL.parse(url_str);
         const is_https = ((url_str.len >= 8) and std.ascii.eqlIgnoreCase(url_str[0..8], "https://"));
-        const same_host = bun.ini.hostsMatch(target_url.href, target_url.host, default_scope.url.href, default_scope.url.host);
+        const default_is_https = ((default_scope.url.href.len >= 8) and std.ascii.eqlIgnoreCase(default_scope.url.href[0..8], "https://"));
+        const same_host = (((!default_is_https) or is_https) and bun.ini.hostsMatch(target_url.href, target_url.host, default_scope.url.href, default_scope.url.host));
         if (((!is_https) and (!same_host))) {
             return null;
         }

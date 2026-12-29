@@ -359,7 +359,7 @@ pub struct VersionDiffFormatter<IntType> {
                 let first = true;
                 let i: usize = 0;
                 for (c of pre) {
-                    if (!set_color && i < other_pre.len && c != other_pre[i]) {
+                    if (!set_color && (i >= other_pre.len || c != other_pre[i])) {
                         set_color = true;
                         writer.writeAll(Output.prettyFmt("<r><b><red>", true))?;
                     }
@@ -384,7 +384,7 @@ pub struct VersionDiffFormatter<IntType> {
                 let first = true;
                 let i: usize = 0;
                 for (c of build) {
-                    if (!set_color && i < other_build.len && c != other_build[i]) {
+                    if (!set_color && (i >= other_build.len || c != other_build[i])) {
                         set_color = true;
                         writer.writeAll(Output.prettyFmt("<r><b><red>", true))?;
                     }
@@ -399,7 +399,7 @@ pub struct VersionDiffFormatter<IntType> {
                 if (!set_color) {
                     writer.print(Output.prettyFmt("<r><b><red>+{f}", true), .{_.version.tag.build.fmt(_.buf)})?;
                 } else {
-                    writer.print("+{f}", .{_.version.tag.build.fmt(_.other_buf)})?;
+                    writer.print("+{f}", .{_.version.tag.build.fmt(_.buf)})?;
                 }
             }
         }

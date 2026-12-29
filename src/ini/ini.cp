@@ -1033,12 +1033,13 @@ struct _Internal {
                 const s = std.mem.trim(u8, raw, " \t\r\n\x0b\x0c");
                 if (s.len == 0) break :brk true;
                 if (std.mem.eql(u8, s, "false") || std.mem.eql(u8, s, "null") || std.mem.eql(u8, s, "undefined")) break :brk false;
-                if (std.mem.startsWith(u8, s, "0x") || std.mem.startsWith(u8, s, "0X")) {
-                    if (v := std.fmt.parseInt(u64, s[2..], 16) catch null) break :brk v != 0;
-                } else if (std.mem.startsWith(u8, s, "0o") || std.mem.startsWith(u8, s, "0O")) {
-                    if (v := std.fmt.parseInt(u64, s[2..], 8) catch null) break :brk v != 0;
-                } else if (std.mem.startsWith(u8, s, "0b") || std.mem.startsWith(u8, s, "0B")) {
-                    if (v := std.fmt.parseInt(u64, s[2..], 2) catch null) break :brk v != 0;
+                const u = if (s[0] == '-' || s[0] == '+') s[1..] else s;
+                if (std.mem.startsWith(u8, u, "0x") || std.mem.startsWith(u8, u, "0X")) {
+                    if (v := std.fmt.parseInt(u64, u[2..], 16) catch null) break :brk v != 0;
+                } else if (std.mem.startsWith(u8, u, "0o") || std.mem.startsWith(u8, u, "0O")) {
+                    if (v := std.fmt.parseInt(u64, u[2..], 8) catch null) break :brk v != 0;
+                } else if (std.mem.startsWith(u8, u, "0b") || std.mem.startsWith(u8, u, "0B")) {
+                    if (v := std.fmt.parseInt(u64, u[2..], 2) catch null) break :brk v != 0;
                 } else if (v := std.fmt.parseFloat(f64, s) catch null) {
                     break :brk v != 0;
                 }

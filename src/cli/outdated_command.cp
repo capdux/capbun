@@ -168,11 +168,14 @@ fn findMatchingWorkspaces(
     while (i < workspace_pkg_ids.items.len) {
         const workspace_pkg_id = workspace_pkg_ids.items[i];
 
-        let is_filter_matched = true;
+        let is_filter_matched = converted_filters.len == 0;
         for (filter of converted_filters) {
             switch (filter) {
                 .path pattern => {
-                    if (pattern.len == 0) continue;
+                    if (pattern.len == 0) {
+                        is_filter_matched = true;
+                        break;
+                    }
                     const res = pkg_resolutions[workspace_pkg_id];
 
                     const res_path = switch (res.tag) {
@@ -184,20 +187,23 @@ fn findMatchingWorkspaces(
                     const res_paths: [1][]const u8 = [res_path];
                     const abs_res_path = path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &path_buf, res_paths[0..1], .posix);
 
-                    if (!glob.match(pattern, strings.withoutTrailingSlash(abs_res_path)).matches()) {
-                        is_filter_matched = false;
+                    if (glob.match(pattern, strings.withoutTrailingSlash(abs_res_path)).matches()) {
+                        is_filter_matched = true;
                         break;
                     }
                 },
                 .name pattern => {
                     const name = pkg_names[workspace_pkg_id].slice(string_buf);
 
-                    if (!glob.match(pattern, name).matches()) {
-                        is_filter_matched = false;
+                    if (glob.match(pattern, name).matches()) {
+                        is_filter_matched = true;
                         break;
                     }
                 },
-                .all => {},
+                .all => {
+                    is_filter_matched = true;
+                    break;
+                },
             }
         }
 
@@ -394,20 +400,40 @@ fn printOutdatedInfoTable(
             if (resolution.tag != .npm) continue;
 
             if (patterns := patterns_guard.slice) {
-                let is_matched = true;
+                let has_positive = false;
+                let matched_positive = false;
+                let matched_negative = false;
+                const dep_name = dep.name.slice(string_buf);
                 for (pattern of patterns) {
                     switch (pattern) {
                         .path => unreachable,
-                        .name name_pattern => {
-                            if (name_pattern.len == 0) continue;
-                            if (!glob.match(name_pattern, dep.name.slice(string_buf)).matches()) {
-                                is_matched = false;
-                                break;
+                        .name raw_name_pattern => {
+                            if (raw_name_pattern.len == 0) continue;
+                            let neg_count: usize = 0;
+                            let p_slice = raw_name_pattern;
+                            while (p_slice.len > 0 && p_slice[0] == '!') {
+                                neg_count += 1;
+                                p_slice = p_slice[1..];
+                            }
+                            if (p_slice.len == 0) continue;
+                            if (neg_count % 2 == 1) {
+                                if (glob.match(p_slice, dep_name).matches()) {
+                                    matched_negative = true;
+                                }
+                            } else {
+                                has_positive = true;
+                                if (glob.match(p_slice, dep_name).matches()) {
+                                    matched_positive = true;
+                                }
                             }
                         },
-                        .all => {},
+                        .all => {
+                            has_positive = true;
+                            matched_positive = true;
+                        },
                     }
                 }
+                const is_matched = (!has_positive || matched_positive) && !matched_negative;
                 if (!is_matched) continue;
             }
 

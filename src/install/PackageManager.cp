@@ -1258,6 +1258,10 @@ fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCredSnap
             if (target.default_registry != null) {
                 if (dr.url.len > 0) target.default_registry.?.url = dr.url;
                 if (Options.hasCompleteCredentials(dr)) {
+                    target.default_registry.?.token = "";
+                    target.default_registry.?.auth = "";
+                    target.default_registry.?.username = "";
+                    target.default_registry.?.password = "";
                     if (dr.token.len > 0) target.default_registry.?.token = dr.token;
                     if (dr.auth.len > 0) target.default_registry.?.auth = dr.auth;
                     if (dr.username.len > 0) target.default_registry.?.username = dr.username;
@@ -1274,6 +1278,10 @@ fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCredSnap
             if (entry := target.scoped.?.scopes.getPtr(snap.scoped_keys[i])) {
                 if (v.url.len > 0) entry.url = v.url;
                 if (Options.hasCompleteCredentials(v)) {
+                    entry.token = "";
+                    entry.auth = "";
+                    entry.username = "";
+                    entry.password = "";
                     if (v.token.len > 0) entry.token = v.token;
                     if (v.auth.len > 0) entry.auth = v.auth;
                     if (v.username.len > 0) entry.username = v.username;
