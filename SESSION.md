@@ -4418,3 +4418,7 @@
 ## 2026-12-30 W756 (+14 FULL PASS -> 2,727)
 - `test/aot/` (`hardened-*` 8/10 + `trim-*` 6/16) 零构建收割：**+14 FULL PASS**（命中率 22.6%！）。
 - 修复 `parseFn.cp` (`popAndDiscardScope(ifStmtScopeIndex)`) 与 `resolve_path.cp` (`top_level_dir` 入口快照防数据竞争)。
+
+## 2026-12-30 W757 (2 CRASH fixed -> CRASH 2 -> 1)
+- `test/bundler/transpiler/transpiler.test.js`: `FAIL rc=132` → **`355 pass / 317 fail` (693 tests, 43.94s)**（零崩溃）。
+- `test/bundler/bun-build-api.test.ts`: `CRASH rc=139` → **零崩溃**（越过 2,238 行）。
