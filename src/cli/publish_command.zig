@@ -384,6 +384,10 @@ pub fn exec(ctx: Command.Context) !void {
             _ = Output.prettyln((("<r><b>bun publish <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), .{});
             _ = Output.flush();
             const cli = try PackageManager.CommandLineArguments.parse(ctx.allocator, .publish);
+            if ((cli.publish_config.provenance == true)) {
+                _ = Output.errGeneric("--provenance is not supported yet: bun publish cannot generate provenance statements", .{});
+                _ = Global.crash();
+            }
             const init_res = (blk_catch_0: { break :blk_catch_0 ((PackageManager.init(ctx, cli, .publish)) catch |e| { _ = &e; if ((!cli.silent)) {
                 if ((e == error.MissingPackageJSON)) {
                     _ = Output.errGeneric("missing package.json, nothing to publish", .{});
@@ -560,6 +564,12 @@ pub fn checkPackageVersionExists(allocator: std.mem.Allocator, package_name: []c
             var req = http.AsyncHTTP.initSync(allocator, .GET, package_url, headers.entries, headers.content.ptr.?[0..headers.content.len], (&response_buf), "", null, null, .follow);
             _ = &req;
             const res = (blk_catch_15: { break :blk_catch_15 ((req.sendSync()) catch |__ce_15| { _ = &__ce_15; return false; }); });
+            if (res.headers.getIfOtherIsAbsent("npm-notice", "x-local-cache")) |notice| {
+                _ = &notice;
+                _ = Output.printError("\n", .{});
+                _ = Output.note("{s}", .{ notice });
+                _ = Output.flush();
+            }
             if ((res.status_code != 200)) {
                 return false;
             }
@@ -678,6 +688,13 @@ pub fn publish(comptime directory_publish: bool, ctx: *const Context(directory_p
                         _ = Output.note("{s}", .{ notice });
                         _ = Output.flush();
                     }
+                }
+            } else {
+                if (res.headers.getIfOtherIsAbsent("npm-notice", "x-local-cache")) |notice| {
+                    _ = &notice;
+                    _ = Output.printError("\n", .{});
+                    _ = Output.note("{s}", .{ notice });
+                    _ = Output.flush();
                 }
             }
     }

@@ -206,6 +206,9 @@ const publish_params: []const ParamType = &(shared_params ++ [
     clap.parseParam("--auth-type <STR>                      Specify the type of one-time password authentication (default is 'web')") catch unreachable,
     clap.parseParam("--gzip-level <STR>                     Specify a custom compression level for gzip. Default is 9.") catch unreachable,
     clap.parseParam("--tolerate-republish                   Don't exit with code 1 when republishing over an existing version number") catch unreachable,
+    clap.parseParam("--provenance <STR>?                    Generate provenance statements (not supported)") catch unreachable,
+    clap.parseParam("--provenance-file <STR>                Path to a provenance statement file (not supported)") catch unreachable,
+    clap.parseParam("--no-provenance                        Disable provenance statements") catch unreachable,
 ]);
 
 const why_params: []const ParamType = &(shared_params ++ [
@@ -1048,6 +1051,24 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
         }
 
         cli.tolerate_republish = args.flag("--tolerate-republish");
+
+        if (args.option("--provenance-file") != null) {
+            cli.publish_config.provenance = true;
+        }
+        if (prov := args.option("--provenance")) {
+            const is_falsy = prov.len == 0 ||
+                strings.eqlComptime(prov, "false") ||
+                strings.eqlComptime(prov, "0") ||
+                strings.eqlComptime(prov, "null");
+            if (!is_falsy) {
+                cli.publish_config.provenance = true;
+            } else if (cli.publish_config.provenance == null) {
+                cli.publish_config.provenance = false;
+            }
+        }
+        if (args.flag("--no-provenance") && cli.publish_config.provenance == null) {
+            cli.publish_config.provenance = false;
+        }
     }
 
     // link and unlink default to not saving, all others default to

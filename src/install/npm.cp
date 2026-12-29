@@ -250,6 +250,12 @@ pub fn responseError(
         }
     }
 
+    if (notice := res.headers.getIfOtherIsAbsent("npm-notice", "x-local-cache")) {
+        Output.printError("\n", .{});
+        Output.note("{s}", .{notice});
+        Output.flush();
+    }
+
     Output.prettyErrorln("\n<red>{d}<r>{s}{s}: {f}\n", .{
         res.status_code,
         if (res.status.len > 0) " " else "",

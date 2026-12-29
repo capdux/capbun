@@ -79,6 +79,7 @@ pub struct PublishConfig {
     otp: string = "",
     auth_type: AuthType? = null,
     tolerate_republish: bool = false,
+    provenance: bool? = null,
 }
 
 pub struct Update {

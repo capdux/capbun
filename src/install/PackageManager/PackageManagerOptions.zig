@@ -154,6 +154,7 @@ pub const PublishConfig = struct {
     otp: []const u8 = "",
     auth_type: ?AuthType = null,
     tolerate_republish: bool = false,
+    provenance: ?bool = null,
 };
 
 pub const Update = struct {

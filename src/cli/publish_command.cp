@@ -369,6 +369,10 @@ pub struct PublishCommand {
         Output.flush();
 
         const cli = PackageManager.CommandLineArguments.parse(ctx.allocator, .publish)?;
+        if (cli.publish_config.provenance == true) {
+            Output.errGeneric("--provenance is not supported yet: bun publish cannot generate provenance statements", {});
+            Global.crash();
+        }
 
         const init_res = PackageManager.init(ctx, cli, .publish) catch e => {
             if (!cli.silent) {
@@ -575,6 +579,11 @@ pub struct PublishCommand {
         );
 
         const res = req.sendSync() catch return false;
+        if (notice := res.headers.getIfOtherIsAbsent("npm-notice", "x-local-cache")) {
+            Output.printError("\n", .{});
+            Output.note("{s}", .{notice});
+            Output.flush();
+        }
         if (res.status_code != 200) return false;
 
         // Parse the response to check if this specific version exists
@@ -783,6 +792,12 @@ pub struct PublishCommand {
                         Output.note("{s}", .{notice});
                         Output.flush();
                     }
+                }
+            } else {
+                if (notice := res.headers.getIfOtherIsAbsent("npm-notice", "x-local-cache")) {
+                    Output.printError("\n", .{});
+                    Output.note("{s}", .{notice});
+                    Output.flush();
                 }
             }
         }

@@ -553,6 +553,23 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
                 }
             }
             cli.tolerate_republish = args.flag("--tolerate-republish");
+            if ((args.option("--provenance-file") != null)) {
+                cli.publish_config.provenance = true;
+            }
+            if (args.option("--provenance")) |prov| {
+                _ = &prov;
+                const is_falsy = ((((prov.len == 0) or strings.eqlComptime(prov, "false")) or strings.eqlComptime(prov, "0")) or strings.eqlComptime(prov, "null"));
+                if ((!is_falsy)) {
+                    cli.publish_config.provenance = true;
+                } else {
+                    if ((cli.publish_config.provenance == null)) {
+                        cli.publish_config.provenance = false;
+                    }
+                }
+            }
+            if ((args.flag("--no-provenance") and (cli.publish_config.provenance == null))) {
+                cli.publish_config.provenance = false;
+            }
         }
         if (comptime ((subcommand == .link) or (subcommand == .unlink))) {
             cli.no_save = (!args.flag("--save"));
@@ -809,7 +826,7 @@ const outdated_params: []const ParamType = (&(shared_params ++ .{ ((clap.parsePa
 const audit_params: []const ParamType = (&.{ ((clap.parseParam("<POS> ...                              Check installed packages for vulnerabilities")) catch unreachable), ((clap.parseParam("--json                                 Output in JSON format")) catch unreachable), ((clap.parseParam("--audit-level <STR>                    Only print advisories with severity greater than or equal to <level> (low, moderate, high, critical)")) catch unreachable), ((clap.parseParam("--ignore <STR>...                      Ignore advisories by GHSA or numeric advisory ID (repeatable)")) catch unreachable), ((clap.parseParam("-L, --latest                           Also apply fixes your declared ranges exclude, rewriting package.json")) catch unreachable) });
 const info_params: []const ParamType = (&(shared_params ++ .{ ((clap.parseParam("<POS> ...                              Package name or path to package.json")) catch unreachable), ((clap.parseParam("--json                                 Output in JSON format")) catch unreachable) }));
 const pack_params: []const ParamType = (&(shared_params ++ .{ ((clap.parseParam("--destination <STR>                    The directory the tarball will be saved in")) catch unreachable), ((clap.parseParam("--filename <STR>                       The filename of the tarball")) catch unreachable), ((clap.parseParam("--gzip-level <STR>                     Specify a custom compression level for gzip. Default is 9.")) catch unreachable), ((clap.parseParam("<POS> ...                              ")) catch unreachable) }));
-const publish_params: []const ParamType = (&(shared_params ++ .{ ((clap.parseParam("<POS> ...                              Package tarball to publish")) catch unreachable), ((clap.parseParam("--access <STR>                         Set access level for scoped packages")) catch unreachable), ((clap.parseParam("--tag <STR>                            Tag the release. Default is \"latest\"")) catch unreachable), ((clap.parseParam("--otp <STR>                            Provide a one-time password for authentication")) catch unreachable), ((clap.parseParam("--auth-type <STR>                      Specify the type of one-time password authentication (default is 'web')")) catch unreachable), ((clap.parseParam("--gzip-level <STR>                     Specify a custom compression level for gzip. Default is 9.")) catch unreachable), ((clap.parseParam("--tolerate-republish                   Don't exit with code 1 when republishing over an existing version number")) catch unreachable) }));
+const publish_params: []const ParamType = (&(shared_params ++ .{ ((clap.parseParam("<POS> ...                              Package tarball to publish")) catch unreachable), ((clap.parseParam("--access <STR>                         Set access level for scoped packages")) catch unreachable), ((clap.parseParam("--tag <STR>                            Tag the release. Default is \"latest\"")) catch unreachable), ((clap.parseParam("--otp <STR>                            Provide a one-time password for authentication")) catch unreachable), ((clap.parseParam("--auth-type <STR>                      Specify the type of one-time password authentication (default is 'web')")) catch unreachable), ((clap.parseParam("--gzip-level <STR>                     Specify a custom compression level for gzip. Default is 9.")) catch unreachable), ((clap.parseParam("--tolerate-republish                   Don't exit with code 1 when republishing over an existing version number")) catch unreachable), ((clap.parseParam("--provenance <STR>?                    Generate provenance statements (not supported)")) catch unreachable), ((clap.parseParam("--provenance-file <STR>                Path to a provenance statement file (not supported)")) catch unreachable), ((clap.parseParam("--no-provenance                        Disable provenance statements")) catch unreachable) }));
 const why_params: []const ParamType = (&(shared_params ++ .{ ((clap.parseParam("<POS> ...                              Package name to explain why it's installed")) catch unreachable), ((clap.parseParam("--top                                  Show only the top dependency tree instead of nested ones")) catch unreachable), ((clap.parseParam("--depth <NUM>                          Maximum depth of the dependency tree to display")) catch unreachable) }));
 const dedupe_params: []const ParamType = (&(shared_params ++ .{ ((clap.parseParam("--check                                Check for duplicates without modifying bun.lock or node_modules (exits 1 if duplicates exist)")) catch unreachable), ((clap.parseParam("<POS> ...")) catch unreachable) }));
 const prune_params: []const ParamType = (&(shared_params ++ .{ ((clap.parseParam("--filter <STR>...                      Keep dependencies of unselected workspaces")) catch unreachable), ((clap.parseParam("<POS> ...")) catch unreachable) }));

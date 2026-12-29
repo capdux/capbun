@@ -2778,6 +2778,12 @@ pub fn responseError(allocator: std.mem.Allocator, req: *const http.AsyncHTTP, r
                 }
             }
         }
+        if (res.headers.getIfOtherIsAbsent("npm-notice", "x-local-cache")) |notice| {
+            _ = &notice;
+            _ = Output.printError("\n", .{});
+            _ = Output.note("{s}", .{ notice });
+            _ = Output.flush();
+        }
         _ = Output.prettyErrorln("\n<red>{d}<r>{s}{s}: {f}\n", .{ res.status_code, (if ((res.status.len > 0)) " " else ""), res.status, bun.fmt.redactedNpmUrl(req.url.href) });
         if (((res.status_code == 404) and (pkg_id != null))) {
             const pair = pkg_id.?;
