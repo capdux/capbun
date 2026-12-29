@@ -4276,3 +4276,8 @@
 - `packages/bun-usockets/src/{libusockets.h,socket.c}` + `src/http/{HTTPContext,http}.{cp,zig}`（实现 `us_socket_close_fin_then_reset` 并接入 `terminateSocketAfterFin`/`closeAndFail`）→ `fetch-abort-stream-body.test.ts` 中 19/19 `how a fetch that gives up closes its connection` 子测试全部转绿。
 - `packages/bun-usockets/src/crypto/root_certs.cpp` + `src/bun.{cp,zig}` + `src/js/node/tls.ts` + `src/cli/Arguments.{cp,zig}`（统一接入 `Bun__defaultCASources()` 与 `base_params_` CA 选项）→ `test-use-system-ca.test.ts` **40/32→50/22**（+10 pass）。
 - `src/bundler/bundle_v2.{cp,zig}`（`file_map_result.path_pair.primary = path_primary`）→ `bundler_files.test.ts` **36/13→37/12**；`src/js/thirdparty/node-fetch.ts`（`withMembers`）→ `node-fetch.test.js` **79/9→83/5**（+4 pass）。当前 **`PASS: 2,526`**。
+
+### 2026-12-29 W716 fetch-leak + proxy-stress-concurrent + node-net-server + 2 AOT harvests (+4 FULL PASS → 2,530)
+- `src/http/http.{cp,zig}`（移除 `response_buffer` 重复 `content_length` 预分配并统一 `body_receive_mode != null` 流式刷新）→ **`test/js/web/fetch/fetch-leak.test.ts` 34/0 FULL PASS**（33/1→34/0）。
+- `src/http/HTTPThread.{cp,zig}` + `src/http/ProxyTunnel.{cp,zig}`（抽取 `sslContextFor` 复用 `custom_ssl_context_map` 缓存 `SSL_CTX`）→ **`test/js/bun/http/proxy-stress-concurrent.test.ts` 45/0 FULL PASS**（37/8→45/0）。
+- `src/js/node/_http_server.ts`（`lastHost` 作用域提升）、`packages/bun-usockets/src/bsd.c`（透传 `error` 指针）、`src/js/node/net.ts`（无条件 `emit("close")`）→ `node-net-server.test.ts` **54/6→59/1**；另零编译解冻 **`shifts-added-to-themselves.test.ts` 5/0**、**`a-written-program-brings-the-options-of-its-build.test.ts` PASS**。当前 **`PASS: 2,530`**（距 3,000 还差 **470**）。

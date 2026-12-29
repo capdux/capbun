@@ -3058,12 +3058,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             // we can ignore the body data in redirects
             if (!_.state.flags.is_redirect_pending) {
-                if (buffer.list.items.len == 0) {
-                    if (content_length != null && !_.signals.get(.response_body_streaming) && !_.signals.isUnclaimed() && _.state.encoding == .identity && content_length.? > 0 && content_length.? < preallocate_max) {
-                        buffer.list.ensureTotalCapacityPrecise(buffer.allocator, content_length.?) catch {};
-                    } else if (incoming_data.len < preallocate_max) {
-                        buffer.list.ensureTotalCapacityPrecise(buffer.allocator, incoming_data.len) catch {};
-                    }
+                if (buffer.list.items.len == 0 && incoming_data.len < preallocate_max) {
+                    buffer.list.ensureTotalCapacityPrecise(buffer.allocator, incoming_data.len) catch {};
                 }
 
                 * = buffer.write(remainder)?;
@@ -3079,7 +3075,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             // done or streaming
             const is_done = content_length != null && _.state.total_body_received >= content_length.?;
-            if (is_done || _.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) {
+            if (is_done || _.signals.get(.response_body_streaming) || _.signals.body_receive_mode != null) {
                 const is_final_chunk = is_done;
                 const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
                 const processed = _.state.processBodyBuffer(buffer.*, is_final_chunk, max_out, _.signals.isUnclaimed())?;
@@ -3138,7 +3134,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             switch (pret) {
                 // Invalid HTTP response body
                 -1 => {
-                    if (!_.state.encoding.isCompressed() && (_.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) && buffer.list.items.len > 0) {
+                    if (!_.state.encoding.isCompressed() && (_.signals.get(.response_body_streaming) || _.signals.body_receive_mode != null) && buffer.list.items.len > 0) {
                         _.state.flags.is_libdeflate_fast_path_disabled = true;
                         const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
                         * = _.state.processBodyBuffer(buffer, false, max_out, _.signals.isUnclaimed()) catch {};
@@ -3153,7 +3149,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         progress.context.maybeRefresh();
                     }
                     // streaming chunks
-                    if (_.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) {
+                    if (_.signals.get(.response_body_streaming) || _.signals.body_receive_mode != null) {
                         // If we're streaming, we cannot use the libdeflate fast path
                         _.state.flags.is_libdeflate_fast_path_disabled = true;
                         const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
@@ -3230,7 +3226,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             switch (pret) {
                 // Invalid HTTP response body
                 -1 => {
-                    if (!_.state.encoding.isCompressed() && (_.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) && buffer.len > 0) {
+                    if (!_.state.encoding.isCompressed() && (_.signals.get(.response_body_streaming) || _.signals.body_receive_mode != null) && buffer.len > 0) {
                         const body_buffer = _.state.getBodyBuffer();
                         body_buffer.appendSliceExact(buffer) catch {};
                         _.state.flags.is_libdeflate_fast_path_disabled = true;
@@ -3250,7 +3246,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     body_buffer.appendSliceExact(buffer)?;
 
                     // streaming chunks
-                    if (_.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) {
+                    if (_.signals.get(.response_body_streaming) || _.signals.body_receive_mode != null) {
                         // If we're streaming, we cannot use the libdeflate fast path
                         _.state.flags.is_libdeflate_fast_path_disabled = true;
 

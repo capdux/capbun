@@ -1343,6 +1343,7 @@ Server.prototype.listen = function () {
     this.once("listening", onListen);
   }
 
+  let lastHost = host;
   try {
     // listenInCluster
 
@@ -1351,7 +1352,6 @@ Server.prototype.listen = function () {
     }
     const isPrimary = cluster ? cluster.isPrimary : Bun.env.NODE_UNIQUE_ID == null;
 
-    let lastHost = host;
     const listenHere = (reuse: boolean) => {
       if (host || socketPath) {
         server[kRealListen](tls, port, host, socketPath, reuse, onListen);

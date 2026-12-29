@@ -319,45 +319,51 @@ export @root @value struct HTTPThread {
         return &_.http_context;
     }
 
+    pub fn sslContextFor(*_, client: *bun.http.HTTPClient): (*HTTPContextTLS)! {
+        if (tls := client.tls_props) {
+            if (tls.get().requires_custom_request_ctx) {
+                const requested_config = tls.get();
+                _.evictStaleSslContexts();
+
+                if (entry := custom_ssl_context_map.getPtr(requested_config)) {
+                    entry.last_used_ns = _.timer.read();
+                    client.setCustomSslCtx(entry.ctx);
+                    return entry.ctx;
+                }
+
+                let custom_context = unsafe { bun.default_allocator.create(HTTPContextTLS)? };
+                custom_context.* = .{
+                    .ref_count = .init(),
+                    .pending_sockets = HTTPContextTLS.PooledSocketHiveAllocator.empty,
+                };
+                custom_context.initWithClientConfig(client) catch (e) {
+                    unsafe { bun.default_allocator.destroy(custom_context); }
+                    if (e == error.InvalidCRL) return error.InvalidCRL;
+                    return error.FailedToOpenSocket;
+                };
+
+                const now = _.timer.read();
+                bun.handleOom(custom_ssl_context_map.put(requested_config, .{
+                    .ctx = custom_context,
+                    .last_used_ns = now,
+                    .config_ref = tls.clone(),
+                }));
+
+                if (custom_ssl_context_map.count() > ssl_context_cache_max_size) {
+                    HTTPThread.evictOldestSslContext();
+                }
+
+                client.setCustomSslCtx(custom_context);
+                return custom_context;
+            }
+        }
+        return &_.https_context;
+    }
+
     pub fn connect(*_, comptime is_ssl: bool, client: *bun.http.HTTPClient): (NewHTTPContext(is_ssl).HTTPSocket?)! {
         if (is_ssl) {
-            if (tls := client.tls_props) {
-                if (tls.get().requires_custom_request_ctx) {
-                    const requested_config = tls.get();
-                    _.evictStaleSslContexts();
-
-                    if (entry := custom_ssl_context_map.getPtr(requested_config)) {
-                        entry.last_used_ns = _.timer.read();
-                        client.setCustomSslCtx(entry.ctx);
-                        return HTTPThread.dial(is_ssl, entry.ctx, client);
-                    }
-
-                    let custom_context = unsafe { bun.default_allocator.create(HTTPContextTLS)? };
-                    custom_context.* = .{
-                        .ref_count = .init(),
-                        .pending_sockets = HTTPContextTLS.PooledSocketHiveAllocator.empty,
-                    };
-                    custom_context.initWithClientConfig(client) catch (e) {
-                        unsafe { bun.default_allocator.destroy(custom_context); }
-                        if (e == error.InvalidCRL) return error.InvalidCRL;
-                        return error.FailedToOpenSocket;
-                    };
-
-                    const now = _.timer.read();
-                    bun.handleOom(custom_ssl_context_map.put(requested_config, .{
-                        .ctx = custom_context,
-                        .last_used_ns = now,
-                        .config_ref = tls.clone(),
-                    }));
-
-                    if (custom_ssl_context_map.count() > ssl_context_cache_max_size) {
-                        HTTPThread.evictOldestSslContext();
-                    }
-
-                    client.setCustomSslCtx(custom_context);
-                    return HTTPThread.dial(is_ssl, custom_context, client);
-                }
-            }
+            const ctx = _.sslContextFor(client)?;
+            return HTTPThread.dial(is_ssl, ctx, client);
         }
 
         return HTTPThread.dial(is_ssl, _.context(is_ssl), client);

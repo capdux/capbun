@@ -554,17 +554,19 @@ _ = client.closeAndFail(err, false, socket);
 }
 
 pub fn start(client: *HTTPClient, comptime is_ssl: bool, socket: anytype, ssl_options: anytype, start_payload: []const u8) void {
+    _ = ssl_options;
         _ = live_tunnels.fetchAdd(1, .monotonic);
         var proxy_tunnel = bun.new(ProxyTunnel, .{ .ref_count = RefCount.init() });
         _ = &proxy_tunnel;
         const handlers: ProxyTunnelWrapper.Handlers = .{ .onOpen = ProxyTunnel.onOpen, .onData = ProxyTunnel.onData, .onHandshake = ProxyTunnel.onHandshake, .onClose = ProxyTunnel.onClose, .onSSLError = ProxyTunnel.onSSLError, .write = ProxyTunnel.writeEncrypted, .ctx = client };
-        const wrapper_res = (if ((client.tls_props == null)) brk: {
-        const ctx = client.getSslCtx(true).sslCtx();
+        const wrapper_res = brk: {
+        const http_ctx = (blk_catch_5: { break :blk_catch_5 ((bun.http.http_thread.sslContextFor(client)) catch |e| { _ = &e; break :brk e; }); });
+        const ctx = http_ctx.sslCtx();
         _ = bun.BoringSSL.c.SSL_CTX_up_ref(ctx);
-        break :brk (blk_catch_5: { break :blk_catch_5 ((ProxyTunnelWrapper.initWithCTX(ctx, true, handlers)) catch |e| { _ = &e; _ = bun.BoringSSL.c.SSL_CTX_free(ctx);
+        break :brk (blk_catch_6: { break :blk_catch_6 ((ProxyTunnelWrapper.initWithCTX(ctx, true, handlers)) catch |e| { _ = &e; _ = bun.BoringSSL.c.SSL_CTX_free(ctx);
         break :brk e; }); });
-} else ProxyTunnelWrapper.init(ssl_options.forClientVerification(), true, handlers));
-        proxy_tunnel.wrapper = (blk_catch_6: { break :blk_catch_6 ((wrapper_res) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+};
+        proxy_tunnel.wrapper = (blk_catch_7: { break :blk_catch_7 ((wrapper_res) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         _ = proxy_tunnel.detachAndDeref();

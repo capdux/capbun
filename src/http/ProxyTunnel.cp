@@ -446,14 +446,17 @@ export @root @value struct ProxyTunnel {
             write: ProxyTunnel.writeEncrypted,
             ctx: client,
         };
-        const wrapper_res = if (client.tls_props == null) brk: {
-            const ctx = client.getSslCtx(true).sslCtx();
+        const wrapper_res = brk: {
+            const http_ctx = bun.http.http_thread.sslContextFor(client) catch (e) {
+                break :brk e;
+            };
+            const ctx = http_ctx.sslCtx();
             * = bun.BoringSSL.c.SSL_CTX_up_ref(ctx);
             break :brk ProxyTunnelWrapper.initWithCTX(ctx, true, handlers) catch (e) {
                 bun.BoringSSL.c.SSL_CTX_free(ctx);
                 break :brk e;
             };
-        } else ProxyTunnelWrapper.init(ssl_options.forClientVerification(), true, handlers);
+        };
         proxy_tunnel.wrapper = wrapper_res catch (e) {
             if (e == error.OutOfMemory) {
                 bun.outOfMemory();

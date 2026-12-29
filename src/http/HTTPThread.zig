@@ -391,41 +391,47 @@ pub fn context(self: *HTTPThread, comptime is_ssl: bool) if (is_ssl) *HTTPContex
         return (&self.http_context);
 }
 
-pub fn connect(self: *HTTPThread, comptime is_ssl: bool, client: *bun.http.HTTPClient) !?NewHTTPContext(is_ssl).HTTPSocket {
-        if (is_ssl) {
-            if (client.tls_props) |tls| {
-                _ = &tls;
-                if (tls.get().requires_custom_request_ctx) {
-                    const requested_config = tls.get();
-                    _ = self.evictStaleSslContexts();
-                    if (custom_ssl_context_map.getPtr(requested_config)) |entry| {
-                        _ = &entry;
-                        entry.last_used_ns = self.timer.read();
-                        _ = client.setCustomSslCtx(entry.ctx);
-                        return HTTPThread.dial(is_ssl, entry.ctx, client);
-                    }
-                    var custom_context = (blk_u_4: {
-                    break :blk_u_4 try bun.default_allocator.create(HTTPContextTLS);
+pub fn sslContextFor(self: *HTTPThread, client: *bun.http.HTTPClient) !*HTTPContextTLS {
+        if (client.tls_props) |tls| {
+            _ = &tls;
+            if (tls.get().requires_custom_request_ctx) {
+                const requested_config = tls.get();
+                _ = self.evictStaleSslContexts();
+                if (custom_ssl_context_map.getPtr(requested_config)) |entry| {
+                    _ = &entry;
+                    entry.last_used_ns = self.timer.read();
+                    _ = client.setCustomSslCtx(entry.ctx);
+                    return entry.ctx;
+                }
+                var custom_context = (blk_u_4: {
+                break :blk_u_4 try bun.default_allocator.create(HTTPContextTLS);
 
 });
-                    _ = &custom_context;
-                    custom_context.* = .{ .ref_count = .init(), .pending_sockets = HTTPContextTLS.PooledSocketHiveAllocator.empty };
-                    if (custom_context.initWithClientConfig(client)) |_| {} else |e| { _ = &e; {
-                        _ = bun.default_allocator.destroy(custom_context);
-                    }
-                    if ((e == error.InvalidCRL)) {
-                        return error.InvalidCRL;
-                    }
-                    return error.FailedToOpenSocket; }
-                    const now = self.timer.read();
-                    _ = bun.handleOom(custom_ssl_context_map.put(requested_config, .{ .ctx = custom_context, .last_used_ns = now, .config_ref = tls.clone() }));
-                    if ((custom_ssl_context_map.count() > ssl_context_cache_max_size)) {
-                        _ = HTTPThread.evictOldestSslContext();
-                    }
-                    _ = client.setCustomSslCtx(custom_context);
-                    return HTTPThread.dial(is_ssl, custom_context, client);
+                _ = &custom_context;
+                custom_context.* = .{ .ref_count = .init(), .pending_sockets = HTTPContextTLS.PooledSocketHiveAllocator.empty };
+                if (custom_context.initWithClientConfig(client)) |_| {} else |e| { _ = &e; {
+                    _ = bun.default_allocator.destroy(custom_context);
                 }
+                if ((e == error.InvalidCRL)) {
+                    return error.InvalidCRL;
+                }
+                return error.FailedToOpenSocket; }
+                const now = self.timer.read();
+                _ = bun.handleOom(custom_ssl_context_map.put(requested_config, .{ .ctx = custom_context, .last_used_ns = now, .config_ref = tls.clone() }));
+                if ((custom_ssl_context_map.count() > ssl_context_cache_max_size)) {
+                    _ = HTTPThread.evictOldestSslContext();
+                }
+                _ = client.setCustomSslCtx(custom_context);
+                return custom_context;
             }
+        }
+        return (&self.https_context);
+}
+
+pub fn connect(self: *HTTPThread, comptime is_ssl: bool, client: *bun.http.HTTPClient) !?NewHTTPContext(is_ssl).HTTPSocket {
+        if (is_ssl) {
+            const ctx = try self.sslContextFor(client);
+            return HTTPThread.dial(is_ssl, ctx, client);
         }
         return HTTPThread.dial(is_ssl, self.context(is_ssl), client);
 }

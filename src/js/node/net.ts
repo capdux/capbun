@@ -3501,15 +3501,11 @@ function closeSocketHandle(self, isException, isCleanupPending = false) {
         self._sockname = null;
       }
     };
-    if (isException || self.listenerCount("close") > 0) {
-      setImmediate(() => {
-        $debug("emit close", isCleanupPending);
-        self.emit("close", isException);
-        cleanup();
-      });
-    } else {
+    setImmediate(() => {
+      $debug("emit close", isCleanupPending);
+      self.emit("close", isException);
       cleanup();
-    }
+    });
   }
 }
 
