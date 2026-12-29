@@ -4193,3 +4193,5 @@
 - **W691 (`2026-12-29`)**: 落盘并构建 W691（1m41s）：AOT 异步函数全链路补丁（`wire_records.cp` `FUNCTION_FLAG_IS_ASYNC` + `ast_lower.cp` 20 处覆盖 `async function`/`async (...) =>`/`async x =>`/`async method`/`export [default] async function`/顶层 `await` + `compile.cp` + `test_command.cp` 透传内部错误），消除 `kind=36 (Await)` 引擎阻断。
 
 - **W692 (`2026-12-29`)**: 落盘并构建 W692（1m41s）：`packages/bun-usockets/src/quic.c`（`us_quic_packets_out` 丢弃非背压错误并向 lsquic 透传 `EMSGSIZE`）→ **`fetch-http3-syscall-fault.test.ts` 2/0 FULL PASS**；`src/http/h2_client/{dispatch,ClientSession}.cp`（HTTP/2 异常报文校验、`SETTINGS_HEADER_TABLE_SIZE` 上限、`stripPadding`、Content-Length 溢出防护）→ `fetch-http2-adversarial.test.ts` 56/9 → **63/2**。`test/stats.db` `PASS` 升至 **2,403**。
+
+- **W693 (`2026-12-29`)**: 落盘并构建 W693（1m39s）：BoringSSL 应用 `ip-name-constraints.patch` 与 `psk-cipher-aliases.patch` → **`node-tls-cert.test.ts` 94/0 FULL PASS**；`ast_lower.cp` + `compile.cp` 完成 Blocker #3（每模块幂等 `init_fn_id`、哈希隔离槽、相对 `import`/`export`/`require("./...")`/`import("./...")`）。`test/stats.db` `PASS` 升至 **2,404**。

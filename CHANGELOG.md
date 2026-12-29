@@ -5073,3 +5073,5 @@
 - **W691**: `src/aot/emit/wire_records.cp`、`src/aot/emit/ast_lower.cp`、`src/aot/compile.cp`、`src/cli/test_command.cp`（AOT 全异步函数与 `FUNCTION_FLAG_IS_ASYNC` 支持）。
 
 - **W692**: `packages/bun-usockets/src/quic.c`（`fetch-http3-syscall-fault` 2/0 满绿）；`src/http/h2_client/dispatch.cp`、`src/http/h2_client/ClientSession.cp`（`fetch-http2-adversarial` 63/2）。
+
+- **W693**: `vendor/boringssl/crypto/x509/v3_ncons.cc`、`vendor/boringssl/ssl/ssl_cipher.cc`（`node-tls-cert` 94/0 满绿）；`src/aot/emit/ast_lower.cp`、`src/aot/compile.cp`（Blocker #3 相对模块导入/导出与幂等 `init_fn_id`）。

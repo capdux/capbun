@@ -1428,7 +1428,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
     return move out;
 }
 
-fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32) {
+fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32, dep_fn_remap: []const u32) {
     const none = wire_records.NONE;
     let pos: usize = 0;
     while (pos < code.len) {
@@ -1607,7 +1607,15 @@ fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32
                 },
                 wire_records.OPCODE_CALL_DIRECT => {
                     if (pos + 4 > code.len) return;
-                    if (code[pos + 2] != none) code[pos + 2] += fn_base;
+                    const raw_fn = code[pos + 2];
+                    if (raw_fn != none) {
+                        if ((raw_fn & 0x8000_0000) != 0) {
+                            const dep_idx = @as(usize, raw_fn & 0x7fff_ffff);
+                            code[pos + 2] = if (dep_idx < dep_fn_remap.len) dep_fn_remap[dep_idx] else none;
+                        } else {
+                            code[pos + 2] = raw_fn + fn_base;
+                        }
+                    }
                     const argc = @as(usize, code[pos + 3]);
                     if (pos + 4 + argc > code.len) return;
                     pos += 4 + argc;
@@ -1768,6 +1776,15 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
             }
             if (!prev_is_dot && (std.mem.eql(u8, word, "import") || std.mem.eql(u8, word, "export"))) {
                 let j = skipWsAndComments(source, i);
+                if (std.mem.eql(u8, word, "import") && j < source.len && source[j] == '(') {
+                    const q_pos = skipWsAndComments(source, j + 1);
+                    if (end_q := scanQuotedString(source, q_pos)) {
+                        const spec = source[q_pos + 1 .. end_q];
+                        if (isRelativeSpec(spec)) specs.append(spec)?;
+                        i = end_q + 1;
+                        continue;
+                    }
+                }
                 if (std.mem.eql(u8, word, "import") && j < source.len && (source[j] == '"' || source[j] == '\'')) {
                     if (end_q := scanQuotedString(source, j)) {
                         const spec = source[j + 1 .. end_q];
@@ -1842,33 +1859,7 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
 }
 
 fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec: []const u8): ([]u8)? {
-    const base_dir = std.fs.path.dirname(base_file) ?? ".";
-    const parts: [2][]const u8 = [ base_dir, spec ];
-    const resolved = std.fs.path.resolve(allocator, parts[0..2]) catch return null;
-
-    const direct_src = ast_lower.readEntrySource(allocator, resolved);
-    if (direct_src.len > 0) {
-        allocator.free(direct_src);
-        return resolved;
-    }
-
-    if (std.fs.path.extension(resolved).len == 0) {
-        const exts: [4][]const u8 = [ ".js", ".ts", ".mjs", ".cjs" ];
-        for (ext of exts) {
-            const cand_parts: [2][]const u8 = [ resolved, ext ];
-            const candidate = std.mem.concat(allocator, u8, cand_parts[0..2]) catch continue;
-            const cand_src = ast_lower.readEntrySource(allocator, candidate);
-            if (cand_src.len > 0) {
-                allocator.free(cand_src);
-                allocator.free(resolved);
-                return candidate;
-            }
-            allocator.free(candidate);
-        }
-    }
-
-    allocator.free(resolved);
-    return null;
+    return ast_lower.resolveRelativePath(allocator, base_file, spec);
 }
 
 fn discoverModulesDFS(
@@ -2075,6 +2066,18 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         sections.pushRecords(.PropertyKeys, pk.words[0..wire_records.PROPERTY_KEY_WORDS], 1)?;
     }
 
+    let path_to_init_fn = std.StringHashMap(u32).init(allocator);
+    defer path_to_init_fn.deinit();
+    {
+        let pre_fn_base: u32 = 0;
+        let pmi: usize = 0;
+        while (pmi < mod_count) : (pmi += 1) {
+            const pl = &output.program.modules.items[pmi].lowered.?;
+            path_to_init_fn.put(output.program.modules.items[pmi].path.items, pre_fn_base + pl.init_fn_id)?;
+            pre_fn_base += @as(u32, @intCast(1 + pl.functions.items.len));
+        }
+    }
+
     const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
     let fn_base: u32 = 0;
     let code_base: u32 = 0;
@@ -2099,7 +2102,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             mod_idx,
             0,
             1,
-            code_base,
+            code_base + lowered.module_code_start,
             lowered.module_code_count,
             lowered.module_block_count,
             lowered.module_value_count,
@@ -2131,7 +2134,13 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         }
 
         if (lowered.code.items.len > 0) {
-            let needs_reloc = fn_base != 0 || mod_idx != 0;
+            let dep_fn_remap = allocator.alloc(u32, lowered.dep_paths.items.len)?;
+            defer allocator.free(dep_fn_remap);
+            let di: usize = 0;
+            while (di < lowered.dep_paths.items.len) : (di += 1) {
+                dep_fn_remap[di] = path_to_init_fn.get(lowered.dep_paths.items[di]) ?? wire_records.NONE;
+            }
+            let needs_reloc = fn_base != 0 || mod_idx != 0 || lowered.dep_paths.items.len > 0;
             if (!needs_reloc) {
                 let si: usize = 0;
                 while (si < s_remap.len) : (si += 1) {
@@ -2156,7 +2165,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 const mod_code = allocator.alloc(u32, lowered.code.items.len)?;
                 defer allocator.free(mod_code);
                 @memcpy(mod_code, lowered.code.items);
-                relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx);
+                relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx, dep_fn_remap);
                 sections.pushRecords(.Code, mod_code, mod_code.len)?;
             }
         }

@@ -1545,7 +1545,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
         return (blk: { __out_moved = true; break :blk out; });
 }
 
-pub fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32) void {
+pub fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32, dep_fn_remap: []const u32) void {
         const none = wire_records.NONE;
         var pos: usize = 0;
         _ = &pos;
@@ -1756,8 +1756,14 @@ wire_records.OPCODE_CALL_DIRECT => {
 if (((pos + 4) > code.len)) {
                     return;
                 }
-                if ((code[@as(usize, @intCast((pos + 2)))] != none)) {
-                    code[cp_cast_int(usize, (pos + 2))] = (code[@as(usize, @intCast((pos + 2)))] + fn_base);
+                const raw_fn = code[@as(usize, @intCast((pos + 2)))];
+                if ((raw_fn != none)) {
+                    if (((raw_fn & 2147483648) != 0)) {
+                        const dep_idx = (if (comptime @typeInfo(@TypeOf((raw_fn & 2147483647))) == .@"enum") cp_cast_int(usize, @intFromEnum((raw_fn & 2147483647))) else if (comptime @typeInfo(@TypeOf((raw_fn & 2147483647))) == .pointer and @typeInfo(@TypeOf((raw_fn & 2147483647))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((raw_fn & 2147483647))) else cp_cast_int(usize, (raw_fn & 2147483647)));
+                        code[cp_cast_int(usize, (pos + 2))] = (if ((dep_idx < dep_fn_remap.len)) dep_fn_remap[@as(usize, @intCast(dep_idx))] else none);
+                    } else {
+                        code[cp_cast_int(usize, (pos + 2))] = (raw_fn + fn_base);
+                    }
                 }
                 const argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 3)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 3)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]));
                 if ((((pos + 4) + argc) > code.len)) {
@@ -1966,6 +1972,18 @@ pub fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8) !st
                 if (((!prev_is_dot) and (std.mem.eql(u8, word, "import") or std.mem.eql(u8, word, "export")))) {
                     var j = skipWsAndComments(source, i);
                     _ = &j;
+                    if (((std.mem.eql(u8, word, "import") and (j < source.len)) and (source[@as(usize, @intCast(j))] == 40))) {
+                        const q_pos = skipWsAndComments(source, (j + 1));
+                        if (scanQuotedString(source, q_pos)) |end_q| {
+                            _ = &end_q;
+                            const spec = source[(q_pos + 1)..end_q];
+                            if (isRelativeSpec(spec)) {
+                                _ = try specs.append(spec);
+                            }
+                            i = (end_q + 1);
+                            continue;
+                        }
+                    }
                     if (((std.mem.eql(u8, word, "import") and (j < source.len)) and ((source[@as(usize, @intCast(j))] == 34) or (source[@as(usize, @intCast(j))] == 39)))) {
                         if (scanQuotedString(source, j)) |end_q| {
                             _ = &end_q;
@@ -2052,31 +2070,7 @@ pub fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8) !st
 }
 
 pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec: []const u8) ?[]u8 {
-        const base_dir = ((std.fs.path.dirname(base_file)) orelse (@as([]const u8, ".")));
-        const parts: [2][]const u8 = [2][]const u8{ base_dir, spec };
-        const resolved = (blk_catch_54: { break :blk_catch_54 ((std.fs.path.resolve(allocator, parts[0..2])) catch |__ce_54| { _ = &__ce_54; return null; }); });
-        const direct_src = ast_lower.readEntrySource(allocator, resolved);
-        if ((direct_src.len > 0)) {
-            _ = allocator.free(direct_src);
-            return resolved;
-        }
-        if ((std.fs.path.extension(resolved).len == 0)) {
-            const exts: [4][]const u8 = [4][]const u8{ ".js", ".ts", ".mjs", ".cjs" };
-            for (cp_iter_slice(exts)) |ext| {
-                _ = &ext;
-                const cand_parts: [2][]const u8 = [2][]const u8{ resolved, ext };
-                const candidate = (blk_catch_55: { break :blk_catch_55 ((std.mem.concat(allocator, u8, cand_parts[0..2])) catch |__ce_55| { _ = &__ce_55; continue; }); });
-                const cand_src = ast_lower.readEntrySource(allocator, candidate);
-                if ((cand_src.len > 0)) {
-                    _ = allocator.free(cand_src);
-                    _ = allocator.free(resolved);
-                    return candidate;
-                }
-                _ = allocator.free(candidate);
-            }
-        }
-        _ = allocator.free(resolved);
-        return null;
+        return ast_lower.resolveRelativePath(allocator, base_file, spec);
 }
 
 pub fn discoverModulesDFS(allocator: std.mem.Allocator, entry_paths: []const []const u8, all_paths: *std.array_list.Managed([]const u8), all_sources: *std.array_list.Managed([]const u8), owned_paths: *std.array_list.Managed([]u8)) void {
@@ -2090,8 +2084,8 @@ pub fn discoverModulesDFS(allocator: std.mem.Allocator, entry_paths: []const []c
         while ((ei < entry_paths.len)) : (ei = (ei + 1)) {
             const ep = entry_paths[@as(usize, @intCast(ei))];
             if ((ep.len == 0)) {
-                if (all_paths.append(ep)) |_| {} else |__ce_56| { _ = &__ce_56;  }
-                if (all_sources.append("")) |_| {} else |__ce_57| { _ = &__ce_57;  }
+                if (all_paths.append(ep)) |_| {} else |__ce_54| { _ = &__ce_54;  }
+                if (all_sources.append("")) |_| {} else |__ce_55| { _ = &__ce_55;  }
                 continue;
             }
             _ = discoverVisitDFS(allocator, ep, (&visited), all_paths, all_sources, owned_paths);
@@ -2103,7 +2097,7 @@ pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, vis
             return;
         }
         const empty_void: void = undefined;
-        if (visited.put(file_path, empty_void)) |_| {} else |__ce_58| { _ = &__ce_58; return; }
+        if (visited.put(file_path, empty_void)) |_| {} else |__ce_56| { _ = &__ce_56; return; }
         const src = ast_lower.readEntrySource(allocator, file_path);
         if ((src.len > 0)) {
             if (((scanRelativeImports(allocator, src)) catch null)) |specs_res| {
@@ -2121,15 +2115,15 @@ pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, vis
                             _ = allocator.free(resolved);
                             continue;
                         }
-                        if (owned_paths.append(resolved)) |_| {} else |__ce_60| { _ = &__ce_60; _ = allocator.free(resolved);
+                        if (owned_paths.append(resolved)) |_| {} else |__ce_58| { _ = &__ce_58; _ = allocator.free(resolved);
                         continue; }
                         _ = discoverVisitDFS(allocator, resolved, visited, all_paths, all_sources, owned_paths);
                     }
                 }
             }
         }
-        if (all_paths.append(file_path)) |_| {} else |__ce_61| { _ = &__ce_61;  }
-        if (all_sources.append(src)) |_| {} else |__ce_62| { _ = &__ce_62; if ((src.len > 0)) {
+        if (all_paths.append(file_path)) |_| {} else |__ce_59| { _ = &__ce_59;  }
+        if (all_sources.append(src)) |_| {} else |__ce_60| { _ = &__ce_60; if ((src.len > 0)) {
             _ = allocator.free(src);
         } }
 }
@@ -2282,6 +2276,22 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             const pk = wire_records.PropertyKeyRecord.text(g_sid);
             _ = try sections.pushRecords(.PropertyKeys, pk.words[0..wire_records.PROPERTY_KEY_WORDS], 1);
         }
+        var path_to_init_fn = std.StringHashMap(u32).init(allocator);
+        _ = &path_to_init_fn;
+        defer {
+        _ = path_to_init_fn.deinit();
+        }
+        {
+            var pre_fn_base: u32 = 0;
+            _ = &pre_fn_base;
+            var pmi: usize = 0;
+            _ = &pmi;
+            while ((pmi < mod_count)) : (pmi = (pmi + 1)) {
+                const pl = (&output.program.modules.items[@as(usize, @intCast(pmi))].lowered.?);
+                _ = try path_to_init_fn.put(output.program.modules.items[@as(usize, @intCast(pmi))].path.items, (pre_fn_base + pl.init_fn_id));
+                pre_fn_base = (pre_fn_base + @as(u32, @intCast((1 + pl.functions.items.len))));
+            }
+        }
         const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
         var fn_base: u32 = 0;
         _ = &fn_base;
@@ -2302,7 +2312,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             const mod_str_id: u32 = (if ((s_remap.len > 0)) s_remap[0] else 0);
             const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1);
             _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
-            const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, code_base, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
+            const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, (code_base + lowered.module_code_start), lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
             _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
             for (lowered.functions.items) |fdef| {
                 _ = &fdef;
@@ -2311,7 +2321,17 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
             }
             if ((lowered.code.items.len > 0)) {
-                var needs_reloc = ((fn_base != 0) or (mod_idx != 0));
+                var dep_fn_remap = try allocator.alloc(u32, lowered.dep_paths.items.len);
+                _ = &dep_fn_remap;
+                defer {
+                _ = allocator.free(dep_fn_remap);
+                }
+                var di: usize = 0;
+                _ = &di;
+                while ((di < lowered.dep_paths.items.len)) : (di = (di + 1)) {
+                    dep_fn_remap[cp_cast_int(usize, di)] = ((path_to_init_fn.get(lowered.dep_paths.items[@as(usize, @intCast(di))])) orelse (wire_records.NONE));
+                }
+                var needs_reloc = (((fn_base != 0) or (mod_idx != 0)) or (lowered.dep_paths.items.len > 0));
                 _ = &needs_reloc;
                 if ((!needs_reloc)) {
                     var si: usize = 0;
@@ -2341,7 +2361,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                     _ = allocator.free(mod_code);
                     }
                     _ = @memcpy(mod_code, lowered.code.items);
-                    _ = relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx);
+                    _ = relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx, dep_fn_remap);
                     _ = try sections.pushRecords(.Code, mod_code, mod_code.len);
                 }
             }
@@ -2544,28 +2564,28 @@ pub fn linkProgram(allocator: std.mem.Allocator, options: *const Options, log: *
         const prog = output.program;
         output.program = Program.init(allocator);
         _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
-        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_85: { __summary_moved = true; break :blk_mv_85 (blk: { __summary_moved = true; break :blk summary; }); }) } };
+        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_84: { __summary_moved = true; break :blk_mv_84 (blk: { __summary_moved = true; break :blk summary; }); }) } };
 }
 
 pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log) CompileOutcome {
         _ = &log;
-        const request = EngineRequest{ .options = (blk_u_86: {
-        break :blk_u_86 options.aot;
+        const request = EngineRequest{ .options = (blk_u_85: {
+        break :blk_u_85 options.aot;
 
-}), .identity = (blk_u_87: {
-        break :blk_u_87 options.executable_identity;
+}), .identity = (blk_u_86: {
+        break :blk_u_86 options.executable_identity;
 
-}), .image_form = (blk_u_88: {
-        break :blk_u_88 options.image_form;
+}), .image_form = (blk_u_87: {
+        break :blk_u_87 options.image_form;
 
-}), .thread_count = (blk_u_89: {
-        break :blk_u_89 options.threadCount();
+}), .thread_count = (blk_u_88: {
+        break :blk_u_88 options.threadCount();
 
-}), .lists_inlined_strings = (blk_u_90: {
-        break :blk_u_90 options.lists_modules;
+}), .lists_inlined_strings = (blk_u_89: {
+        break :blk_u_89 options.lists_modules;
 
 }) };
-        var engine_options = (blk_catch_63: { break :blk_catch_63 ((EngineOptions.create(allocator, request)) catch |__ce_63| { _ = &__ce_63; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
+        var engine_options = (blk_catch_61: { break :blk_catch_61 ((EngineOptions.create(allocator, request)) catch |__ce_61| { _ = &__ce_61; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
         _ = &engine_options;
         var build = Build.init(allocator, options, engine_options.limitValues());
         _ = &build;
@@ -2574,8 +2594,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__build_moved) { __build_moved = true; build.__cp_deinit(); } break :blk {}; });
         }
-        const aot_ptr = (blk_u_91: {
-        break :blk_u_91 options.aot;
+        const aot_ptr = (blk_u_90: {
+        break :blk_u_90 options.aot;
 
 });
         var hands_beside = true;
@@ -2596,10 +2616,10 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(stage) };
         }
-        var added_names = (blk_catch_64: { break :blk_catch_64 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_64| { _ = &__ce_64; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
+        var added_names = (blk_catch_62: { break :blk_catch_62 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_62| { _ = &__ce_62; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
         return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) }; }); });
         _ = &added_names;
-        var bytes = (blk_catch_65: { break :blk_catch_65 ((build.emitProgram((&output))) catch |__ce_65| { _ = &__ce_65; for (added_names.items) |*an| {
+        var bytes = (blk_catch_63: { break :blk_catch_63 ((build.emitProgram((&output))) catch |__ce_63| { _ = &__ce_63; for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
         }
@@ -2612,8 +2632,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__bytes_moved) { __bytes_moved = true; bytes.__cp_deinit(); } break :blk {}; });
         }
-        if ((blk_u_93: {
-        break :blk_u_93 aot_ptr.checks_only;
+        if ((blk_u_92: {
+        break :blk_u_92 aot_ptr.checks_only;
 
 })) {
             _ = engine_options.checkOnly();
@@ -2634,13 +2654,13 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = (blk_catch_66: { break :blk_catch_66 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_95: {
-        break :blk_u_95 (&engine_options.record);
+        var eng = (blk_catch_64: { break :blk_catch_64 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_94: {
+        break :blk_u_94 (&engine_options.record);
 
-}), "")) catch |__ce_66| { _ = &__ce_66; var msg = std.array_list.Managed(u8).init(allocator);
+}), "")) catch |__ce_64| { _ = &__ce_64; var msg = std.array_list.Managed(u8).init(allocator);
         _ = &msg;
-        if (msg.appendSlice("engine compilation failed")) |_| {} else |__ce_67| { _ = &__ce_67;  }
-        if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_68| { _ = &__ce_68;  }
+        if (msg.appendSlice("engine compilation failed")) |_| {} else |__ce_65| { _ = &__ce_65;  }
+        if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_66| { _ = &__ce_66;  }
         for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
@@ -2653,8 +2673,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         if (((engine_options.makesImage() and (eng.image() == null)) and (!build.diagnostics.hasErrors()))) {
             var msg = std.array_list.Managed(u8).init(allocator);
             _ = &msg;
-            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_69| { _ = &__ce_69;  }
-            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_70| { _ = &__ce_70;  }
+            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_67| { _ = &__ce_67;  }
+            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_68| { _ = &__ce_68;  }
         }
         const has_errors = build.diagnostics.hasErrors();
         const is_internal = build.diagnostics.hasInternalErrors();
@@ -2682,10 +2702,10 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         _ = &imps;
         for (build.importers.items) |imp| {
             _ = &imp;
-            if (imps.append(imp)) |_| {} else |__ce_71| { _ = &__ce_71;  }
+            if (imps.append(imp)) |_| {} else |__ce_69| { _ = &__ce_69;  }
         }
         _ = build.importers.clearRetainingCapacity();
-        var comp = Compilation{ .engine = eng, .summary = (blk_mv_98: { __summary_moved = true; break :blk_mv_98 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_99: { __workers_moved = true; break :blk_mv_99 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
+        var comp = Compilation{ .engine = eng, .summary = (blk_mv_97: { __summary_moved = true; break :blk_mv_97 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_98: { __workers_moved = true; break :blk_mv_98 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
         _ = &comp;
         var __comp_moved = false; _ = &__comp_moved;
         defer if (!__comp_moved) { __comp_moved = true; const __T = @TypeOf(comp); if (@typeInfo(__T) == .optional) { if (comp) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { comp.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = comp; _drop_val.__cp_deinit(); } };
@@ -2693,5 +2713,5 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__comp_moved) { __comp_moved = true; comp.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = is_internal, .statistics = stats_copy, .has_compilation = true } };
         }
-        return CompileOutcome{ .Ok = (blk_mv_100: { __comp_moved = true; break :blk_mv_100 (blk: { __comp_moved = true; break :blk comp; }); }) };
+        return CompileOutcome{ .Ok = (blk_mv_99: { __comp_moved = true; break :blk_mv_99 (blk: { __comp_moved = true; break :blk comp; }); }) };
 }
