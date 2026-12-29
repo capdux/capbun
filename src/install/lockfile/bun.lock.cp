@@ -383,7 +383,7 @@ pub struct Stringifier {
                     for (override_dep of lockfile.overrides.map.values()) {
                         const n = override_dep.name.slice(buf);
                         if (grp := groups.getPtr(n)) {
-                            grp.append(allocator, .{ ".", override_dep.version.literal })?;
+                            grp.insert(allocator, 0, .{ ".", override_dep.version.literal })?;
                         } else {
                             writeIndent(writer, indent)?;
                             writer.print("{f}: {f},\n", .{ override_dep.name.fmtJson(buf, {}), override_dep.version.literal.fmtJson(buf, {}) })?;

@@ -135,6 +135,8 @@ fn warnSelectorError(
         target_name_hash: PackageNameHash,
         target_version: Semver.Version?,
     ): Dependency.Version? {
+        let best_dep: Dependency.Version? = null;
+        let best_score: u8 = 0;
         if (_.scoped.items.len > 0) {
             for (rule of _.scoped.items) {
                 if (rule.target_name_hash != target_name_hash) {
@@ -152,10 +154,19 @@ fn warnSelectorError(
                 if (!rangeMatches(allocator, rule.target_range, buf, target_version)) {
                     continue;
                 }
-                return rule.dep.version;
+                let score: u8 = 0;
+                if (rule.parent_name_hash != null) {
+                    score += 2;
+                    if (!rule.parent_range.isEmpty()) score += 2;
+                }
+                if (!rule.target_range.isEmpty()) score += 1;
+                if (score >= best_score) {
+                    best_score = score;
+                    best_dep = rule.dep.version;
+                }
             }
         }
-        return _.get(target_name_hash);
+        return best_dep ?? _.get(target_name_hash);
     }
 
     fn addRule(
@@ -441,12 +452,12 @@ fn warnSelectorError(
                 if (selector.target.range.len > 0) {
                     const range_str = builder.append(String, selector.target.range);
                     const range_sliced = range_str.sliced(lockfile.buffers.string_bytes.items);
-                    let parsed_range = Semver.Query.parse(lockfile.allocator, range_sliced.slice, range_sliced) catch e => {
-                        if (e == error.OutOfMemory) return e;
+                    let parsed_range = Semver.Query.parse(lockfile.allocator, range_sliced.slice, range_sliced)?;
+                    defer parsed_range.deinit();
+                    if (parsed_range.isEmpty() && parsed_range.hasSkipped()) {
                         log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, selector.target.name })?;
                         continue;
-                    };
-                    parsed_range.deinit();
+                    }
                 }
                 for (child_prop of value_expr.data.e_object.properties.slice()) {
                     const child_key = child_prop.key.?;

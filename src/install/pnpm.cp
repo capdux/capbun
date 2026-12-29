@@ -1401,13 +1401,16 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
     let needs_update = false;
     let moved_overrides = false;
     let moved_patched_deps = false;
+    let copied_pnpm_overrides = false;
+    let copied_ws_overrides = false;
+    let copied_ws_workspaces = false;
 
     if (pnpm_prop := json.asProperty("pnpm")) {
         if (pnpm_prop.expr.data == .e_object) {
             const pnpm_obj = pnpm_prop.expr.data.e_object;
 
             if (overrides_field := pnpm_obj.get("overrides")) {
-                if (overrides_field.data == .e_object) {
+                if (overrides_field.data == .e_object && overrides_field.data.e_object.properties.len > 0) {
                     if (existing_prop := json.asProperty("overrides")) {
                         if (existing_prop.expr.data == .e_object) {
                             const existing_overrides = existing_prop.expr.data.e_object;
@@ -1421,6 +1424,7 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
                         json.data.e_object.put(allocator, "overrides", overrides_field)?;
                     }
                     moved_overrides = true;
+                    copied_pnpm_overrides = true;
                     needs_update = true;
                 }
             }
@@ -1631,6 +1635,7 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
             if (ws_props.len > 0) {
                 const workspace_obj = Expr.init(E.Object, .{ properties: ws_props }, .Empty);
                 json.data.e_object.put(allocator, "workspaces", workspace_obj)?;
+                copied_ws_workspaces = true;
                 needs_update = true;
             }
         }
@@ -1638,7 +1643,7 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
 
     // Handle overrides from pnpm-workspace.yaml
     if (ws_overrides := workspace_overrides_obj) {
-        if (ws_overrides.data == .e_object) {
+        if (ws_overrides.data == .e_object && ws_overrides.data.e_object.properties.len > 0) {
             if (existing_prop := json.asProperty("overrides")) {
                 if (existing_prop.expr.data == .e_object) {
                     const existing_overrides = existing_prop.expr.data.e_object;
@@ -1651,6 +1656,7 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
             } else {
                 json.data.e_object.put(allocator, "overrides", ws_overrides)?;
             }
+            copied_ws_overrides = true;
             needs_update = true;
         }
     }
@@ -1708,5 +1714,19 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
         let write_file_res = bun.sys.File.openat(dir, "package.json", bun.O.WRONLY | bun.O.TRUNC, 0).unwrap() catch return;
         const _guard_write_file_res = CloseGuard<bun.sys.File>{ ptr: &write_file_res };
         * = write_file_res.write(root_pkg_json.source.contents).unwrap() catch return;
+
+        if (manager.options.log_level != .silent) {
+            if (copied_pnpm_overrides) {
+                bun.Output.prettyErrorln("<d>copied pnpm.overrides to overrides in package.json<r>", .{});
+            }
+            if (copied_ws_workspaces && copied_ws_overrides) {
+                bun.Output.prettyErrorln("<d>copied pnpm-workspace.yaml to workspaces, copied pnpm-workspace.yaml overrides to overrides in package.json<r>", .{});
+            } else if (copied_ws_workspaces) {
+                bun.Output.prettyErrorln("<d>copied pnpm-workspace.yaml to workspaces in package.json<r>", .{});
+            } else if (copied_ws_overrides) {
+                bun.Output.prettyErrorln("<d>copied pnpm-workspace.yaml overrides to overrides in package.json<r>", .{});
+            }
+            bun.Output.flush();
+        }
     }
 }

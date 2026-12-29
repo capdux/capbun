@@ -5000,3 +5000,4 @@
 - [W623] `src/install/lockfile/bun.lock.cp` (`.zig`), `src/install/PackageInstaller.cp` (`.zig`), `src/install/bin.cp` (`.zig`), `src/cli/link_command.cp` (`.zig`), `test/stats.db`.
 - [W624] `src/install/PackageManager/updatePackageJSONAndInstall.cp` (`.zig`), `src/install/lockfile/bun.lock.cp` (`.zig`), `test/stats.db`.
 - [W625] `src/install/lockfile/Package.cp` (`.zig`), `src/install/lockfile/OverrideMap.cp` (`.zig`), `src/install/PackageManager/install_with_manager.cp` (`.zig`), `src/install/lockfile/bun.lock.cp` (`.zig`), `src/install/bin.cp` (`.zig`), `test/stats.db`.
+- [W626] `src/install/lockfile/bun.lock.cp` (`.zig`), `src/install/lockfile/OverrideMap.cp` (`.zig`), `src/install/PackageManager/install_with_manager.cp` (`.zig`), `src/install/migration.cp` (`.zig`), `src/install/pnpm.cp` (`.zig`), `test/stats.db`.

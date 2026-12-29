@@ -118,7 +118,7 @@ pub fn detectAndLoadOtherLockfile(
             } };
         };
 
-        if (migrate_result == .ok) {
+        if (migrate_result == .ok && manager.options.log_level != .silent) {
             Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);
             Output.prettyError(" ", .{});
             Output.prettyErrorln("<d>migrated lockfile from <r><green>package-lock.json<r>", .{});
@@ -142,7 +142,7 @@ pub fn detectAndLoadOtherLockfile(
             } };
         };
 
-        if (migrate_result == .ok) {
+        if (migrate_result == .ok && manager.options.log_level != .silent) {
             Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);
             Output.prettyError(" ", .{});
             Output.prettyErrorln("<d>migrated lockfile from <r><green>yarn.lock<r>", .{});
@@ -204,7 +204,7 @@ pub fn detectAndLoadOtherLockfile(
             } };
         };
 
-        if (migrate_result == .ok) {
+        if (migrate_result == .ok && manager.options.log_level != .silent) {
             Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);
             Output.prettyError(" ", .{});
             Output.prettyErrorln("<d>migrated lockfile from <r><green>pnpm-lock.yaml<r>", .{});

@@ -454,7 +454,7 @@ else => {
                 _ = &name_info;
                 const name = name_info[0];
                 const name_hash = String.Builder.stringHash(name);
-                (if (@typeInfo(@TypeOf(root_pkg)) == .@"enum" or @typeInfo(@TypeOf(root_pkg)) == .@"union") @tagName(root_pkg) else if (@typeInfo(@TypeOf(root_pkg)) == .pointer and @typeInfo(@TypeOf(root_pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(root_pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(root_pkg)).pointer.child) == .@"union")) @tagName(root_pkg.*) else root_pkg.name) = try string_buf.appendWithHash(name, name_hash);
+                root_pkg.name = try string_buf.appendWithHash(name, name_hash);
                 root_pkg.name_hash = name_hash;
             }
             const importer_versions = try importer_dep_res_versions.getOrPut(".");
@@ -503,7 +503,7 @@ else => {
                 const workspace_root = workspace_pkg_json.root;
                 const name = ((workspace_root.get("name")).?.asString(allocator)).?;
                 const name_hash = String.Builder.stringHash(name);
-                (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name) = try string_buf.appendWithHash(name, name_hash);
+                pkg.name = try string_buf.appendWithHash(name, name_hash);
                 pkg.name_hash = name_hash;
                 const importer_versions = try importer_dep_res_versions.getOrPut(path);
                 if (importer_versions.found_existing) {
@@ -718,7 +718,7 @@ else => {
                 if ((res.tag == .npm)) {
                     const scope = manager.scopeForPackageName(name_str);
                     const url = try ExtractTarball.buildURL(scope.url.href, strings.StringOrTinyString.init(name.slice(string_buf.bytes.items)), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.version, string_buf.bytes.items);
-                    (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.url = try string_buf.append(url);
+                    res.value.npm.url = try string_buf.append(url);
                 }
                 var pkg = Lockfile.Package{ .name = name, .name_hash = name_hash };
                 _ = &pkg;
@@ -1289,13 +1289,19 @@ pub fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageMa
         _ = &moved_overrides;
         var moved_patched_deps = false;
         _ = &moved_patched_deps;
+        var copied_pnpm_overrides = false;
+        _ = &copied_pnpm_overrides;
+        var copied_ws_overrides = false;
+        _ = &copied_ws_overrides;
+        var copied_ws_workspaces = false;
+        _ = &copied_ws_workspaces;
         if (json.asProperty("pnpm")) |pnpm_prop| {
             _ = &pnpm_prop;
             if ((pnpm_prop.expr.data == .e_object)) {
                 const pnpm_obj = pnpm_prop.expr.data.e_object;
                 if (pnpm_obj.get("overrides")) |overrides_field| {
                     _ = &overrides_field;
-                    if ((overrides_field.data == .e_object)) {
+                    if (((overrides_field.data == .e_object) and (overrides_field.data.e_object.properties.len > 0))) {
                         if (json.asProperty("overrides")) |existing_prop| {
                             _ = &existing_prop;
                             if ((existing_prop.expr.data == .e_object)) {
@@ -1313,6 +1319,7 @@ pub fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageMa
                             _ = try json.data.e_object.put(allocator, "overrides", overrides_field);
                         }
                         moved_overrides = true;
+                        copied_pnpm_overrides = true;
                         needs_update = true;
                     }
                 }
@@ -1550,6 +1557,7 @@ _ = read_pnpm_workspace_yaml: {
                         if ((ws_props.len > 0)) {
                             const workspace_obj = Expr.init(E.Object, .{ .properties = ws_props }, .Empty);
                             _ = try json.data.e_object.put(allocator, "workspaces", workspace_obj);
+                            copied_ws_workspaces = true;
                             needs_update = true;
                         }
                     }
@@ -1558,7 +1566,7 @@ _ = read_pnpm_workspace_yaml: {
         }
         if (workspace_overrides_obj) |ws_overrides| {
             _ = &ws_overrides;
-            if ((ws_overrides.data == .e_object)) {
+            if (((ws_overrides.data == .e_object) and (ws_overrides.data.e_object.properties.len > 0))) {
                 if (json.asProperty("overrides")) |existing_prop| {
                     _ = &existing_prop;
                     if ((existing_prop.expr.data == .e_object)) {
@@ -1575,6 +1583,7 @@ _ = read_pnpm_workspace_yaml: {
                 } else {
                     _ = try json.data.e_object.put(allocator, "overrides", ws_overrides);
                 }
+                copied_ws_overrides = true;
                 needs_update = true;
             }
         }
@@ -1641,5 +1650,22 @@ _ = read_pnpm_workspace_yaml: {
             var ___guard_write_file_res_moved = false; _ = &___guard_write_file_res_moved;
             defer if (!___guard_write_file_res_moved) { ___guard_write_file_res_moved = true; const __T = @TypeOf(_guard_write_file_res); if (@typeInfo(__T) == .optional) { if (_guard_write_file_res) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_write_file_res.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_write_file_res; _drop_val.__cp_deinit(); } };
             if (write_file_res.write(root_pkg_json.source.contents).unwrap()) |_| {} else |__ce_11| { _ = &__ce_11; return; }
+            if ((manager.options.log_level != .silent)) {
+                if (copied_pnpm_overrides) {
+                    _ = bun.Output.prettyErrorln("<d>copied pnpm.overrides to overrides in package.json<r>", .{});
+                }
+                if ((copied_ws_workspaces and copied_ws_overrides)) {
+                    _ = bun.Output.prettyErrorln("<d>copied pnpm-workspace.yaml to workspaces, copied pnpm-workspace.yaml overrides to overrides in package.json<r>", .{});
+                } else {
+                    if (copied_ws_workspaces) {
+                        _ = bun.Output.prettyErrorln("<d>copied pnpm-workspace.yaml to workspaces in package.json<r>", .{});
+                    } else {
+                        if (copied_ws_overrides) {
+                            _ = bun.Output.prettyErrorln("<d>copied pnpm-workspace.yaml overrides to overrides in package.json<r>", .{});
+                        }
+                    }
+                }
+                _ = bun.Output.flush();
+            }
         }
 }

@@ -134,6 +134,10 @@ pub fn get(self: OverrideMap, name_hash: PackageNameHash) ?Dependency.Version {
 }
 
 pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, parent_name_hash: ?PackageNameHash, parent_version: ?Semver.Version, target_name_hash: PackageNameHash, target_version: ?Semver.Version) ?Dependency.Version {
+        var best_dep: ?Dependency.Version = null;
+        _ = &best_dep;
+        var best_score: u8 = 0;
+        _ = &best_score;
         if ((self.scoped.items.len > 0)) {
             for (self.scoped.items) |rule| {
                 _ = &rule;
@@ -153,10 +157,24 @@ pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, paren
                 if ((!rangeMatches(allocator, rule.target_range, buf, target_version))) {
                     continue;
                 }
-                return rule.dep.version;
+                var score: u8 = 0;
+                _ = &score;
+                if ((rule.parent_name_hash != null)) {
+                    score = (score + 2);
+                    if ((!rule.parent_range.isEmpty())) {
+                        score = (score + 2);
+                    }
+                }
+                if ((!rule.target_range.isEmpty())) {
+                    score = (score + 1);
+                }
+                if ((score >= best_score)) {
+                    best_score = score;
+                    best_dep = rule.dep.version;
+                }
             }
         }
-        return self.get(target_name_hash);
+        return ((best_dep) orelse (self.get(target_name_hash)));
 }
 
 pub fn addRule(self: *OverrideMap, allocator: Allocator, selector: override_selector.Selector, dep: Dependency, builder: *Lockfile.StringBuilder) !void {
@@ -390,13 +408,15 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                     if ((selector.target.range.len > 0)) {
                         const range_str = builder.append(String, selector.target.range);
                         const range_sliced = range_str.sliced(lockfile.buffers.string_bytes.items);
-                        var parsed_range = (blk_catch_5: { break :blk_catch_5 ((Semver.Query.parse(lockfile.allocator, range_sliced.slice, range_sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
-                            return e;
-                        }
-                        _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name) });
-                        continue; }); });
+                        var parsed_range = try Semver.Query.parse(lockfile.allocator, range_sliced.slice, range_sliced);
                         _ = &parsed_range;
+                        defer {
                         _ = parsed_range.deinit();
+                        }
+                        if ((parsed_range.isEmpty() and parsed_range.hasSkipped())) {
+                            _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name) });
+                            continue;
+                        }
                     }
                     for (cp_iter_slice(value_expr.data.e_object.properties.slice())) |child_prop| {
                         _ = &child_prop;
@@ -419,7 +439,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                         var child_sel = selector;
                         _ = &child_sel;
                         if ((!strings.eqlComptime(ck, "."))) {
-                            const target_seg = (blk_catch_6: { break :blk_catch_6 ((override_selector.parsePackageSegment(ck)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck, false);
+                            const target_seg = (blk_catch_5: { break :blk_catch_5 ((override_selector.parsePackageSegment(ck)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck, false);
                             continue; }); });
                             child_sel = override_selector.Selector{ .parent = selector.target, .target = target_seg };
                         }
@@ -437,7 +457,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
 
 pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *Lockfile, root_package: *Lockfile.Package, source: *const logger.Source, log: *logger.Log, expr: Expr, builder: *Lockfile.StringBuilder, has_workspaces: bool) !void {
         if ((expr.data != .e_object)) {
-            if (log.addErrorFmt(source, expr.loc, lockfile.allocator, "\"resolutions\" expects a map of package names to versions, e.g.\n  \"resolutions\": {{\n    \"react\": \"18.2.0\"\n  }}", .{})) |_| {} else |__ce_7| { _ = &__ce_7;  }
+            if (log.addErrorFmt(source, expr.loc, lockfile.allocator, "\"resolutions\" expects a map of package names to versions, e.g.\n  \"resolutions\": {{\n    \"react\": \"18.2.0\"\n  }}", .{})) |_| {} else |__ce_6| { _ = &__ce_6;  }
             return error.InvalidPackageJSON;
         }
         self.from_resolutions = true;
@@ -458,7 +478,7 @@ pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid resolution value for \"{s}\"", .{ k });
                 continue;
             }
-            const selector = (blk_catch_8: { break :blk_catch_8 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, true);
+            const selector = (blk_catch_7: { break :blk_catch_7 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, true);
             continue; }); });
             const version_str = value.data.e_string.data;
             if (strings.hasPrefixComptime(version_str, "patch:")) {
@@ -593,7 +613,7 @@ pub fn rangeMatches(allocator: Allocator, range: String, buf: []const u8, versio
         }
         const ver = ((version) orelse { return false; });
         const sliced = range.sliced(buf);
-        const group = (blk_catch_9: { break :blk_catch_9 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const group = (blk_catch_8: { break :blk_catch_8 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         return false; }); });

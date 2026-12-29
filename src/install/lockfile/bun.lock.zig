@@ -462,7 +462,7 @@ _ = try temp_writer.print("{f}", .{ res.fmt(buf, .posix) });
                             const n = (if (@typeInfo(@TypeOf(override_dep)) == .@"enum" or @typeInfo(@TypeOf(override_dep)) == .@"union") @tagName(override_dep) else if (@typeInfo(@TypeOf(override_dep)) == .pointer and @typeInfo(@TypeOf(override_dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(override_dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(override_dep)).pointer.child) == .@"union")) @tagName(override_dep.*) else override_dep.name).slice(buf);
                             if (groups.getPtr(n)) |grp| {
                                 _ = &grp;
-                                _ = try grp.append(allocator, .{ ".", override_dep.version.literal });
+                                _ = try grp.insert(allocator, 0, .{ ".", override_dep.version.literal });
                             } else {
                                 _ = try writeIndent(writer, indent);
                                 _ = try writer.print("{f}: {f},\n", .{ (if (@typeInfo(@TypeOf(override_dep)) == .@"enum" or @typeInfo(@TypeOf(override_dep)) == .@"union") @tagName(override_dep) else if (@typeInfo(@TypeOf(override_dep)) == .pointer and @typeInfo(@TypeOf(override_dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(override_dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(override_dep)).pointer.child) == .@"union")) @tagName(override_dep.*) else override_dep.name).fmtJson(buf, .{}), override_dep.version.literal.fmtJson(buf, .{}) });

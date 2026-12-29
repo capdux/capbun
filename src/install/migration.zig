@@ -186,7 +186,7 @@ pub fn detectAndLoadOtherLockfile(lockfile: *Lockfile, dir: bun.FD, manager: *In
             _ = Global.exit(1);
         }
         return LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = "package-lock.json", .format = .text } }; }); });
-        if ((migrate_result == .ok)) {
+        if (((migrate_result == .ok) and (manager.options.log_level != .silent))) {
             _ = Output.printElapsed((@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms));
             _ = Output.prettyError(" ", .{});
             _ = Output.prettyErrorln("<d>migrated lockfile from <r><green>package-lock.json<r>", .{});
@@ -204,7 +204,7 @@ pub fn detectAndLoadOtherLockfile(lockfile: *Lockfile, dir: bun.FD, manager: *In
         defer if (!__lockfile_file_guard_moved) { __lockfile_file_guard_moved = true; const __T = @TypeOf(lockfile_file_guard); if (@typeInfo(__T) == .optional) { if (lockfile_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { lockfile_file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = lockfile_file_guard; _drop_val.__cp_deinit(); } };
         const data = (blk_catch_7: { break :blk_catch_7 ((lockfile_file.readToEnd(allocator).unwrap()) catch |__ce_7| { _ = &__ce_7; break :yarn; }); });
         const migrate_result = (blk_catch_8: { break :blk_catch_8 ((yarn_mod.migrateYarnLockfile(lockfile, manager, allocator, log, data, dir)) catch |e| { _ = &e; return LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = "yarn.lock", .format = .text } }; }); });
-        if ((migrate_result == .ok)) {
+        if (((migrate_result == .ok) and (manager.options.log_level != .silent))) {
             _ = Output.printElapsed((@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms));
             _ = Output.prettyError(" ", .{});
             _ = Output.prettyErrorln("<d>migrated lockfile from <r><green>yarn.lock<r>", .{});
@@ -254,7 +254,7 @@ pub fn detectAndLoadOtherLockfile(lockfile: *Lockfile, dir: bun.FD, manager: *In
         }
         _ = log.reset();
         return LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = "pnpm-lock.yaml", .format = .text } }; }); });
-        if ((migrate_result == .ok)) {
+        if (((migrate_result == .ok) and (manager.options.log_level != .silent))) {
             _ = Output.printElapsed((@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms));
             _ = Output.prettyError(" ", .{});
             _ = Output.prettyErrorln("<d>migrated lockfile from <r><green>pnpm-lock.yaml<r>", .{});

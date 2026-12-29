@@ -730,7 +730,9 @@ pub fn installWithManager(
     }
 
     const had_errors_before_cleaning_lockfile = manager.log.hasErrors();
-    manager.log.print(Output.errorWriter())?;
+    if (log_level != .silent || had_errors_before_cleaning_lockfile) {
+        manager.log.print(Output.errorWriter())?;
+    }
     manager.log.reset();
 
     if (bare_update) {
@@ -1042,7 +1044,7 @@ pub fn installWithManager(
 
     // It's unnecessary work to re-save the lockfile if there are no changes
     const should_save_lockfile =
-        (load_result == .ok && (load_result.ok.format == .binary && save_format == .text)) ||
+        (load_result == .ok && (load_result.ok.format == .binary && save_format == .text && !manager.options.enable.frozen_lockfile)) ||
 
         // check `save_lockfile` after checking if loaded from binary and save format is text
         // because `save_lockfile` is set to false for `--frozen-lockfile`

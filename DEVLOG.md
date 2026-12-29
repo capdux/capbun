@@ -3732,3 +3732,4 @@
 - [W623] `PackageInstaller.cp` `BinLinkSortCtx` 将 `.workspace` 视为 direct、native binlink 不吞 `EEXIST`、`--silent` 计入 `manager.log.errors`；`bin.cp` 对被覆盖的 bin 仍执行 `chmod` 与 shebang 规范化；`link_command.cp` 统一 `ENAMETOOLONG` 文案；`bun.lock.cp` 回填 `bins[0] = pkg.bin`。
 - [W624] `updatePackageJSONAndInstall.cp` 移除 `updates.len > 0 && ` 使无参数 `bun update -r`/`--filter` 进入 `updateFilteredWorkspacesAndInstall`；`bun.lock.cp` 提前设置 `root_pkg.resolution = .root` 消除重复 `packages[2]`。
 - [W625] `bin.cp` 移除 `createSymlink` 内 W450 `realpath`（`reg` +8 PASS）；`Package.cp`/`OverrideMap.cp` 先解析 `catalogs` 再校验 `catalog:` 规则；`install_with_manager.cp` `catalogs_changed` 重排 `catalog:` override 依赖；`bun.lock.cp` 对 walk-fallback 行输出 `lockfileVersion: 1`。
+- [W626] `bun.lock.cp` 将 `"."` 插入分组首位；`OverrideMap.cp` `getScoped` 改为特异性评分并修复 `"banana"` 父范围校验；`install_with_manager.cp` 补齐 `--silent` 抑制警告与 `--frozen-lockfile` 禁止重存；`migration.cp` 静默抑制迁移日志；`pnpm.cp` 跳过空 overrides 并输出 `copied pnpm.overrides...` 日志。
