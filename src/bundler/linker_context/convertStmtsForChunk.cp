@@ -228,19 +228,20 @@ pub fn convertStmtsForChunk(
                             const flag = flags[record.source_index.get()];
                             const wrapper_ref = c.graph.ast.items(.wrapper_ref)[record.source_index.get()];
                             if (flag.wrap == .esm && wrapper_ref.isValid()) {
-                                stmts.inside_wrapper_prefix.appendNonDependency(
-                                    Stmt.alloc(S.SExpr, .{
-                                        value: Expr.init(E.Call, .{
-                                            target: Expr.init(
-                                                E.Identifier,
-                                                E.Identifier{
-                                                    ref: wrapper_ref,
-                                                },
-                                                stmt.loc,
-                                            ),
-                                        }, stmt.loc),
-                                    }, stmt.loc),
-                                )?;
+                                const init_call = Expr.init(E.Call, .{
+                                    target: Expr.init(
+                                        E.Identifier,
+                                        E.Identifier{
+                                            ref: wrapper_ref,
+                                        },
+                                        stmt.loc,
+                                    ),
+                                }, stmt.loc);
+                                if (flag.is_async_or_has_async_dependency) {
+                                    stmts.inside_wrapper_prefix.appendAsyncDependency(init_call, c.promise_all_runtime_ref)?;
+                                } else {
+                                    stmts.inside_wrapper_prefix.appendSyncDependency(init_call)?;
+                                }
                             }
                         }
 

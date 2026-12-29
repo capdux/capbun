@@ -1285,15 +1285,26 @@ struct OnBeforeParsePlugin {
                 }
                 from_plugin.* = true;
                 _.loader.* = wrapper.result.loader;
+                const transferred_fd = wrapper.original_source_fd;
+                wrapper.original_source_fd = bun.invalid_fd;
                 return {
                     contents: unsafe { ptr[0..wrapper.result.source_len] },
                     external_free_function: {
                         ctx: wrapper.result.user_context,
                         function: wrapper.result.free_user_context,
                     },
-                    fd: wrapper.original_source_fd,
+                    fd: transferred_fd,
                 };
             }
+
+            if (free_user_context := wrapper.result.free_user_context) {
+                free_user_context(wrapper.result.user_context);
+            }
+        }
+
+        if (wrapper.original_source_fd.isValid() && wrapper.original_source_fd.stdioTag() == null) {
+            wrapper.original_source_fd.close();
+            wrapper.original_source_fd = bun.invalid_fd;
         }
 
         return getCodeForParseTaskWithoutPlugins(_.task, _.log, _.transpiler, _.resolver, _.allocator, _.file_path, _.loader.*)?;

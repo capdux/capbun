@@ -221,8 +221,63 @@ function handleSocketAfterProxy(err, req) {
   }
 }
 
-Agent.prototype.addRequest = function addRequest(_req, _options, _port /* legacy */, _localAddress /* legacy */) {
-  $debug("WARN: Agent.addRequest is a no-op");
+Agent.prototype.addRequest = function addRequest(req, options, port /* legacy */, localAddress /* legacy */) {
+  if (typeof options === "string") {
+    options = {
+      __proto__: null,
+      host: options,
+      port,
+      localAddress,
+    };
+  }
+
+  options = { __proto__: null, ...options, ...this.options };
+  const socketPath = options.socketPath;
+  if (socketPath) options.path = socketPath;
+
+  normalizeServerName(options, req);
+
+  const name = this.getName(options);
+  this.sockets[name] ||= [];
+
+  const freeSockets = this.freeSockets[name];
+  let socket;
+  if (freeSockets) {
+    while (freeSockets.length && freeSockets[0].destroyed) {
+      freeSockets.shift();
+    }
+    socket = this.scheduling === "fifo" ? freeSockets.shift() : freeSockets.pop();
+    if (!freeSockets.length) delete this.freeSockets[name];
+  }
+
+  const freeLen = freeSockets ? freeSockets.length : 0;
+  const sockLen = freeLen + this.sockets[name].length;
+
+  if (socket) {
+    this.reuseSocket(socket, req);
+    setRequestSocket(this, req, socket);
+    this.sockets[name].push(socket);
+  } else if (sockLen < this.maxSockets && this.totalSocketCount < this.maxTotalSockets) {
+    $debug("call onSocket", sockLen, freeLen);
+    try {
+      this.createSocket(req, options, (err, socket) => {
+        if (err) {
+          if (this.sockets[name]?.length === 0) delete this.sockets[name];
+          req.onSocket(null, err);
+          return;
+        }
+        setRequestSocket(this, req, socket);
+      });
+    } catch (err) {
+      if (this.sockets[name]?.length === 0) delete this.sockets[name];
+      throw err;
+    }
+  } else {
+    $debug("wait for socket");
+    this.requests[name] ||= [];
+    req[kRequestOptions] = options;
+    this.requests[name].push(req);
+  }
 };
 
 Agent.prototype.createSocket = function createSocket(req, options, cb) {

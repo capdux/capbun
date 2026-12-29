@@ -202,7 +202,12 @@ if (s.alias) |alias| {
                     const flag = flags[@as(usize, @intCast(record.source_index.get()))];
                     const wrapper_ref = c.graph.ast.items(.wrapper_ref)[@as(usize, @intCast(record.source_index.get()))];
                     if (((flag.wrap == .esm) and wrapper_ref.isValid())) {
-                        _ = try stmts.inside_wrapper_prefix.appendNonDependency(Stmt.alloc(S.SExpr, .{ .value = Expr.init(E.Call, .{ .target = Expr.init(E.Identifier, E.Identifier{ .ref = wrapper_ref }, stmt.loc) }, stmt.loc) }, stmt.loc));
+                        const init_call = Expr.init(E.Call, .{ .target = Expr.init(E.Identifier, E.Identifier{ .ref = wrapper_ref }, stmt.loc) }, stmt.loc);
+                        if (flag.is_async_or_has_async_dependency) {
+                            _ = try stmts.inside_wrapper_prefix.appendAsyncDependency(init_call, c.promise_all_runtime_ref);
+                        } else {
+                            _ = try stmts.inside_wrapper_prefix.appendSyncDependency(init_call);
+                        }
                     }
                 }
                 if ((record.flags.calls_runtime_re_export_fn and has_namespace_object)) {
@@ -302,7 +307,7 @@ stmt = Stmt.alloc(S.Local, S.Local{ .decls = try G.Decl.List.fromSlice(allocator
 },
 .s_function => |s2| {
 stmt = Stmt.alloc(S.Function, S.Function{ .func = s2.func }, stmt2.loc);
-                (if (@typeInfo(@TypeOf(stmt.data.s_function.func)) == .@"enum" or @typeInfo(@TypeOf(stmt.data.s_function.func)) == .@"union") @tagName(stmt.data.s_function.func) else if (@typeInfo(@TypeOf(stmt.data.s_function.func)) == .pointer and @typeInfo(@TypeOf(stmt.data.s_function.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(stmt.data.s_function.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(stmt.data.s_function.func)).pointer.child) == .@"union")) @tagName(stmt.data.s_function.func.*) else stmt.data.s_function.func.name) = s.default_name;
+                stmt.data.s_function.func.name = s.default_name;
 },
 .s_class => |s2| {
 stmt = Stmt.alloc(S.Class, S.Class{ .class = s2.class, .is_export = false }, stmt2.loc);

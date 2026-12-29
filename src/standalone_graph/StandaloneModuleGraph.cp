@@ -200,6 +200,30 @@ struct PE {
 }
 
 struct ELF {
+    const MADV_POPULATE_READ: c_int = 22;
+
+    static fn isPagePastEof(addr: usize): bool {
+        if (comptime !Environment.isLinux) return false;
+        const page_sz: usize = std.heap.pageSize();
+        const page_addr = addr & ~(page_sz - 1);
+        unsafe {
+            const rc = std.c.madvise(@ptrFromInt(page_addr), page_sz, MADV_POPULATE_READ);
+            return rc != 0 && std.c._errno().* == @intFromEnum(std.c.E.FAULT);
+        }
+    }
+
+    static fn exitTruncated(): noreturn {
+        const exe_opt: ([]const u8)? = bun.selfExePath() catch null;
+        if (exe := exe_opt) {
+            Output.errGeneric("'{s}' is truncated. Part of its embedded program is missing.", [exe]);
+        } else {
+            Output.errGeneric("This executable is truncated. Part of its embedded program is missing.", []);
+        }
+        Output.note("The download or copy was probably interrupted. Download or install it again.", []);
+        Output.flush();
+        bun.Global.exit(1);
+    }
+
     pub static fn getData(): ([]const u8)? {
         unsafe {
             const vaddr_ptr_opt = Bun__getStandaloneModuleGraphELFVaddr();
@@ -207,6 +231,52 @@ struct ELF {
             const vaddr_ptr = vaddr_ptr_opt.?;
             const vaddr = std.mem.bytesToValue(u64, vaddr_ptr[0..8]);
             if (vaddr == 0) return null;
+
+            let load_bias: usize = 0;
+            let mapped_end_opt: usize? = null;
+            if (comptime Environment.isLinux) {
+                const phdr_addr: usize = std.c.getauxval(std.elf.AT_PHDR);
+                const phnum: usize = std.c.getauxval(std.elf.AT_PHNUM);
+                if (phdr_addr != 0 && phnum > 0) {
+                    const phdrs: [*]const std.elf.Elf64_Phdr! = @ptrFromInt(phdr_addr);
+                    const headers = phdrs[0..phnum];
+                    for (hdr of headers) {
+                        if (hdr.p_type == std.elf.PT_PHDR) {
+                            load_bias = phdr_addr -% @as(usize, @intCast(hdr.p_vaddr));
+                            break;
+                        }
+                    }
+                    const target_addr: usize = @as(usize, @intCast(vaddr)) +% load_bias;
+                    for (hdr of headers) {
+                        if (hdr.p_type != std.elf.PT_LOAD) continue;
+                        const seg_start: usize = load_bias +% @as(usize, @intCast(hdr.p_vaddr));
+                        const seg_end: usize = seg_start +% @as(usize, @intCast(hdr.p_memsz));
+                        if (mapped_end_opt == null) {
+                            if (target_addr >= seg_start && target_addr < seg_end) {
+                                mapped_end_opt = seg_end;
+                            }
+                        } else if (mapped_end_opt.? == seg_start) {
+                            mapped_end_opt = seg_end;
+                        }
+                    }
+                    if (mapped_end_opt == null) return null;
+                    const mapped_end = mapped_end_opt.?;
+                    if (mapped_end - target_addr < 8) return null;
+                    const payload_capacity = (mapped_end - target_addr) - 8;
+                    if (isPagePastEof(target_addr)) {
+                        exitTruncated();
+                    }
+                    const target: [*]const u8! = @ptrFromInt(target_addr);
+                    const payload_len = std.mem.readInt(u64, target[0..8], .little);
+                    if (payload_len < 8 || payload_len > payload_capacity) return null;
+                    const payload_len_usize: usize = @intCast(payload_len);
+                    if (isPagePastEof(target_addr + 8 + payload_len_usize - 1)) {
+                        exitTruncated();
+                    }
+                    return target[8..][0..payload_len_usize];
+                }
+            }
+
             const target: [*]const u8! = @ptrFromInt(vaddr);
             const payload_len = std.mem.readInt(u64, target[0..8], .little);
             if (payload_len < 8) return null;

@@ -591,11 +591,21 @@ pub fn run(self: *OnBeforeParsePlugin, plugin: *jsc.API.JSBundler.Plugin, from_p
                     }
                     from_plugin.* = true;
                     self.loader.* = wrapper.result.loader;
+                    const transferred_fd = wrapper.original_source_fd;
+                    wrapper.original_source_fd = bun.invalid_fd;
                     return .{ .contents = (blk_u_7: {
                     break :blk_u_7 ptr[0..wrapper.result.source_len];
 
-}), .external_free_function = .{ .ctx = wrapper.result.user_context, .function = wrapper.result.free_user_context }, .fd = wrapper.original_source_fd };
+}), .external_free_function = .{ .ctx = wrapper.result.user_context, .function = wrapper.result.free_user_context }, .fd = transferred_fd };
                 }
+                if (wrapper.result.free_user_context) |free_user_context| {
+                    _ = &free_user_context;
+                    _ = free_user_context(wrapper.result.user_context);
+                }
+            }
+            if ((wrapper.original_source_fd.isValid() and (wrapper.original_source_fd.stdioTag() == null))) {
+                _ = wrapper.original_source_fd.close();
+                wrapper.original_source_fd = bun.invalid_fd;
             }
             return try getCodeForParseTaskWithoutPlugins(self.task, self.log, self.transpiler, self.resolver, self.allocator, self.file_path, self.loader.*);
     }
