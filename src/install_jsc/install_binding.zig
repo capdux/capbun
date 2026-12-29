@@ -171,8 +171,7 @@ pub fn jsParseLockfile(globalObject: *JSGlobalObject, callFrame: *jsc.CallFrame)
             if ((globalObject.bunVM().transpiler.resolver.env_loader == null)) {
                 globalObject.bunVM().transpiler.resolver.env_loader = globalObject.bunVM().transpiler.env;
             }
-            const manager = globalObject.bunVM().transpiler.resolver.getPackageManager();
-            const load_result: Lockfile.LoadResult = lockfile.loadFromDir(.fromStdDir(dir), manager, allocator, (blk_u_3: {
+            const load_result: Lockfile.LoadResult = lockfile.loadFromDir(.fromStdDir(dir), null, allocator, (blk_u_3: {
             break :blk_u_3 (&log);
 
 }), true);

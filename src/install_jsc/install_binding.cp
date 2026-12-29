@@ -44,9 +44,7 @@ pub struct bun_install_js_bindings {
             globalObject.bunVM().transpiler.resolver.env_loader = globalObject.bunVM().transpiler.env;
         }
 
-        const manager = globalObject.bunVM().transpiler.resolver.getPackageManager();
-
-        const load_result: Lockfile.LoadResult = lockfile.loadFromDir(.fromStdDir(dir), manager, allocator, unsafe { &log }, true);
+        const load_result: Lockfile.LoadResult = lockfile.loadFromDir(.fromStdDir(dir), null, allocator, unsafe { &log }, true);
 
         switch (load_result) {
             .err => |e| {

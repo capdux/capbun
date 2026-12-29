@@ -197,6 +197,27 @@ pub fn sort(self: *WorkspaceMap, sort_ctx: anytype) void {
         _ = self.map.sort(sort_ctx);
 }
 
+pub fn normalizeWorkspacePattern(buf: []u8, pat: []const u8) []const u8 {
+        if (comptime Environment.isWindows) {
+            return pat;
+        }
+        if (((strings.indexOfChar(pat, 92) == null) or (pat.len > buf.len))) {
+            return pat;
+        }
+        var i: usize = 0;
+        _ = &i;
+        while ((i < pat.len)) : (i = (i + 1)) {
+            if ((((pat[@as(usize, @intCast(i))] == 92) and ((i + 1) < pat.len)) and isGlobMetaChar(pat[@as(usize, @intCast((i + 1)))]))) {
+                buf[cp_cast_int(usize, i)] = 92;
+                buf[cp_cast_int(usize, (i + 1))] = pat[@as(usize, @intCast((i + 1)))];
+                i = (i + 1);
+            } else {
+                buf[cp_cast_int(usize, i)] = (if ((pat[@as(usize, @intCast(i))] == 92)) 47 else pat[@as(usize, @intCast(i))]);
+            }
+        }
+        return buf[0..pat.len];
+}
+
 pub fn deinit(self: *WorkspaceMap) void {
         for (self.map.values()) |value| {
             _ = &value;
@@ -241,10 +262,58 @@ pub fn ignoredWorkspacePaths(path: []const u8) bool {
         return false;
 }
 
+pub fn isGlobMetaChar(ch: u8) bool {
+        return (switch (ch) {
+'*', '?', '[', ']', '!', '.', '{', '}', '(', ')' => true,
+else => false,
+});
+}
+
+pub fn hasNonEmptyObjectField(root: JSAst.Expr, field: []const u8) bool {
+        if (root.get(field)) |expr| {
+            _ = &expr;
+            switch (expr.data) {
+.e_object => |obj| {
+return (obj.properties.len > 0);
+},
+else => {
+return false;
+},
+}
+        }
+        return false;
+}
+
+pub fn workspaceHasDependencies(root: JSAst.Expr) bool {
+        return (((hasNonEmptyObjectField(root, "dependencies") or hasNonEmptyObjectField(root, "devDependencies")) or hasNonEmptyObjectField(root, "peerDependencies")) or hasNonEmptyObjectField(root, "optionalDependencies"));
+}
+
 pub fn processWorkspaceName(allocator: std.mem.Allocator, json_cache: *PackageManager.WorkspacePackageJSONCache, abs_package_json_path: [:0]const u8, log: *logger.Log) !Entry {
         const workspace_json = try json_cache.getWithPath(allocator, log, abs_package_json_path, .{ .init_reset_store = false, .guess_indentation = true }).unwrap();
-        const name_expr = ((workspace_json.root.get("name")) orelse { return error.MissingPackageName; });
-        const name = ((try name_expr.asStringCloned(allocator)) orelse { return error.MissingPackageName; });
+        const name_expr_opt = workspace_json.root.get("name");
+        if ((name_expr_opt == null)) {
+            if (workspaceHasDependencies(workspace_json.root)) {
+                return error.MissingPackageName;
+            }
+            return Entry{ .name = "", .version = null };
+        }
+        const name_opt = try name_expr_opt.?.asStringCloned(allocator);
+        if ((name_opt == null)) {
+            if (workspaceHasDependencies(workspace_json.root)) {
+                return error.MissingPackageName;
+            }
+            return Entry{ .name = "", .version = null };
+        }
+        const name = name_opt.?;
+        if ((name.len == 0)) {
+            {
+                _ = allocator.free(name);
+            }
+            if (workspaceHasDependencies(workspace_json.root)) {
+                return error.MissingPackageName;
+            }
+            return Entry{ .name = "", .version = null };
+        }
         const entry = Entry{ .name = name, .version = brk: {
         if (workspace_json.root.get("version")) |version_expr| {
             _ = &version_expr;
@@ -273,7 +342,11 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
         if ((arr.items.len == 0)) {
             return 0;
         }
-        const orig_msgs_len = log.msgs.items.len;
+        const orig_errors = log.errors;
+        var warned_no_name = DeinitGuard(std.AutoHashMap(u64, void)){ .val = std.AutoHashMap(u64, void).init(allocator) };
+        _ = &warned_no_name;
+        var __warned_no_name_moved = false; _ = &__warned_no_name_moved;
+        defer if (!__warned_no_name_moved) { __warned_no_name_moved = true; const __T = @TypeOf(warned_no_name); if (@typeInfo(__T) == .optional) { if (warned_no_name) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { warned_no_name.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = warned_no_name; _drop_val.__cp_deinit(); } };
         var workspace_globs = DeinitGuard(std.array_list.Managed(string)){ .val = std.array_list.Managed(string).init(allocator) };
         _ = &workspace_globs;
         var __workspace_globs_moved = false; _ = &__workspace_globs_moved;
@@ -337,7 +410,11 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                 if (log.addErrorFmt(source, item.loc, allocator, "Workspace not found \"{s}\"", .{ input_path })) |_| {} else |__ce_5| { _ = &__ce_5;  }
             } else {
                 if ((e == error.MissingPackageName)) {
-                    if (log.addErrorFmt(source, loc, allocator, "Missing \"name\" from package.json in {s}", .{ input_path })) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                    const abs_dir = strings.withoutTrailingSlash(bun.path.dirname(abs_package_json_path, .auto));
+                    const gop = bun.handleOom(warned_no_name.val.getOrPut(std.hash.Wyhash.hash(0, abs_dir)));
+                    if ((!gop.found_existing)) {
+                        if (log.addWarningFmt(source, loc, allocator, "skipping workspace \"{s}\": package.json has no \"name\"", .{ input_path })) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                    }
                 } else {
                     if (log.addErrorFmt(source, loc, allocator, "{s} reading package.json for workspace package \"{s}\" from \"{s}\"", .{ @errorName(e), input_path, (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir })) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 }
@@ -376,10 +453,13 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                 const __end_5 = workspace_globs.val.items.len;
                 while (i < __end_5) : (i += 1) {
                     const idx: usize = @intCast(i);
-                    const user_pattern = workspace_globs.val.items[@as(usize, @intCast(idx))];
-                    if (((user_pattern.len > 0) and (user_pattern[0] == 33))) {
+                    const raw_user_pattern = workspace_globs.val.items[@as(usize, @intCast(idx))];
+                    if (((raw_user_pattern.len > 0) and (raw_user_pattern[0] == 33))) {
                         continue;
                     }
+                    var pat_norm_buf: bun.PathBuffer = undefined;
+                    _ = &pat_norm_buf;
+                    const user_pattern = WorkspaceMap.normalizeWorkspacePattern(pat_norm_buf[0..], raw_user_pattern);
                     var arena_reset = ArenaResetGuard{ .arena = (blk_u_6: {
                     break :blk_u_6 (&arena_alloc.val);
 
@@ -458,7 +538,9 @@ return addGlobError(log, source, loc, allocator, user_pattern, cwd, e);
                                 if (((next_pattern.len <= 1) or (next_pattern[0] != 33))) {
                                     continue;
                                 }
-                                var neg = strings.withoutTrailingSlash(next_pattern[1..]);
+                                var neg_norm_buf: bun.PathBuffer = undefined;
+                                _ = &neg_norm_buf;
+                                var neg = strings.withoutTrailingSlash(WorkspaceMap.normalizeWorkspacePattern(neg_norm_buf[0..], next_pattern[1..]));
                                 _ = &neg;
                                 while ((((neg.len >= 2) and (neg[0] == 46)) and (neg[1] == 47))) {
                                     neg = neg[2..];
@@ -491,8 +573,12 @@ return addGlobError(log, source, loc, allocator, user_pattern, cwd, e);
                             continue;
                         } else {
                             if ((e == error.MissingPackageName)) {
-                                const entry_base: []const u8 = Path.basename(matched_path);
-                                if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "Missing \"name\" from package.json in {s}/{s}", .{ entry_dir, entry_base })) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                                const abs_dir = strings.withoutTrailingSlash(abs_workspace_dir_path);
+                                const gop = bun.handleOom(warned_no_name.val.getOrPut(std.hash.Wyhash.hash(0, abs_dir)));
+                                if ((!gop.found_existing)) {
+                                    const entry_base: []const u8 = Path.basename(matched_path);
+                                    if (log.addWarningFmt(source, logger.Loc.Empty, allocator, "skipping workspace \"{s}/{s}\": package.json has no \"name\"", .{ entry_dir, entry_base })) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                                }
                             } else {
                                 if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "{s} reading package.json for workspace package \"{s}\"", .{ @errorName(e), entry_dir })) |_| {} else |__ce_11| { _ = &__ce_11;  }
                             }
@@ -525,7 +611,7 @@ return addGlobError(log, source, loc, allocator, user_pattern, cwd, e);
                 }
             }
         }
-        if ((orig_msgs_len != log.msgs.items.len)) {
+        if ((orig_errors != log.errors)) {
             return error.InstallFailed;
         }
         _ = workspace_names.sort(WorkspaceSortContext{ .values = workspace_names.values() });

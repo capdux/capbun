@@ -1312,10 +1312,12 @@ fn isWorkspaceMemberDir(allocator: std.mem.Allocator, ws_root_dir: []const u8, m
         for (item of json_array.items.slice()) {
             if (pat_raw := item.asString(allocator)) {
                 if (pat_raw.len == 0 || (pat_raw.len == 1 && pat_raw[0] == '.') || strings.eqlComptime(pat_raw, "./") || strings.eqlComptime(pat_raw, ".\\")) continue;
+                let pat_buf: bun.PathBuffer = undefined;
                 if (bun.glob.detectGlobSyntax(pat_raw)) {
                     const is_neg = strings.startsWithChar(pat_raw, '!');
                     const raw_body = if (is_neg) pat_raw[1..] else pat_raw;
-                    const norm_body = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(raw_body, &norm_buf, true, .auto, false));
+                    const norm_pat = Package.WorkspaceMap.normalizeWorkspacePattern(pat_buf[0..], raw_body);
+                    const norm_body = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(norm_pat, &norm_buf, true, .auto, false));
                     if (is_neg) {
                         if (bun.glob.match(norm_body, rel) == .match) {
                             glob_negated = true;
@@ -1330,7 +1332,8 @@ fn isWorkspaceMemberDir(allocator: std.mem.Allocator, ws_root_dir: []const u8, m
                         }
                     }
                 } else {
-                    const norm_pat = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(pat_raw, &norm_buf, true, .auto, false));
+                    const norm_raw = Package.WorkspaceMap.normalizeWorkspacePattern(pat_buf[0..], pat_raw);
+                    const norm_pat = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(norm_raw, &norm_buf, true, .auto, false));
                     if (strings.eqlLong(norm_pat, rel, true)) {
                         literal_matched = true;
                     }

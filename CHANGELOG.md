@@ -4960,3 +4960,4 @@
 - W573b+W574: `src/cli/pm_pkg_command.{cp,zig}` (`bun-pm-pkg` 77/61 -> 98/40); `src/install/PackageManager.{cp,zig}` (`config-precedence` 76/73 -> 79/70).
 - W575: `src/install/PackageManager.{cp,zig}`, `src/js_parser/ast/lowerDecorators.{cp,zig}`, `src/ini/ini.{cp,zig}`, `src/install/PackageManager/PackageManagerOptions.{cp,zig}` (`npmrc` 414/212 -> 426/200, `run-autoinstall` 294/4 -> 296/2).
 - W576: `src/test_runner/expect.{cp,zig}`, `src/jsc/bindings/bindings.cpp`, `src/install/PackageManager/PackageJSONEditor.{cp,zig}` (`expect` 471/6 -> 474/3, `bun-install-registry` 271/221 -> 275/217).
+- W577: `src/install/lockfile/Package/WorkspaceMap.{cp,zig}`, `src/install/PackageManager.{cp,zig}`, `src/install_jsc/install_binding.{cp,zig}`, `src/install/lockfile/bun.lock.{cp,zig}` (`bun-install-registry` 275/217 -> 284/208, `bun-workspaces` 195/190 -> 199/186; reverted CSS NestedDeclarationsRule).

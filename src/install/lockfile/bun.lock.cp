@@ -2006,11 +2006,13 @@ pub fn parseIntoBinaryLockfile(
                         pkg.@"meta".integrity = Integrity{};
                     }
                     if (@intFromEnum(lockfile_version) >= @intFromEnum(Version.v2) && !pkg.@"meta".integrity.tag.isSupported()) {
-                        const res_url = res.value.npm.url.slice(string_buf.bytes.items);
-                        const configured_registry = if (mgr := manager) mgr.scopeForPackageName(name_str).url.href else Npm.Registry.default_url;
-                        if (!urlIsUnderRegistry(res_url, configured_registry) && !urlIsUnderRegistry(res_url, Npm.Registry.default_url)) {
-                            log.addError(source, integrity_expr.loc, "Missing integrity hash for npm package resolved to a tarball URL outside the configured registry")?;
-                            return error.InvalidPackageInfo;
+                        if (mgr := manager) {
+                            const res_url = res.value.npm.url.slice(string_buf.bytes.items);
+                            const configured_registry = mgr.scopeForPackageName(name_str).url.href;
+                            if (!urlIsUnderRegistry(res_url, configured_registry) && !urlIsUnderRegistry(res_url, Npm.Registry.default_url)) {
+                                log.addError(source, integrity_expr.loc, "Missing integrity hash for npm package resolved to a tarball URL outside the configured registry")?;
+                                return error.InvalidPackageInfo;
+                            }
                         }
                     }
                 },

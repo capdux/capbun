@@ -125,6 +125,22 @@ pub struct ArenaResetGuard {
         _.map.sort(sort_ctx);
     }
 
+    pub static fn normalizeWorkspacePattern(buf: []u8, pat: []const u8): []const u8 {
+        if (comptime Environment.isWindows) return pat;
+        if (strings.indexOfChar(pat, '\\') == null || pat.len > buf.len) return pat;
+        let i: usize = 0;
+        while (i < pat.len) : (i += 1) {
+            if (pat[i] == '\\' && i + 1 < pat.len && isGlobMetaChar(pat[i + 1])) {
+                buf[i] = '\\';
+                buf[i + 1] = pat[i + 1];
+                i += 1;
+            } else {
+                buf[i] = if (pat[i] == '\\') '/' else pat[i];
+            }
+        }
+        return buf[0..pat.len];
+    }
+
     pub fn deinit(*_) {
         for (value of _.map.values()) {
             unsafe { _.map.allocator.free(value.name); }
@@ -138,6 +154,30 @@ pub struct ArenaResetGuard {
     }
 }
 
+fn isGlobMetaChar(ch: u8): bool {
+    return switch (ch) {
+        '*', '?', '[', ']', '!', '.', '{', '}', '(', ')' => true,
+        else => false,
+    };
+}
+
+fn hasNonEmptyObjectField(root: JSAst.Expr, field: string): bool {
+    if (expr := root.get(field)) {
+        switch (expr.data) {
+            .e_object => |obj| return obj.properties.len > 0,
+            else => return false,
+        }
+    }
+    return false;
+}
+
+fn workspaceHasDependencies(root: JSAst.Expr): bool {
+    return hasNonEmptyObjectField(root, "dependencies") ||
+        hasNonEmptyObjectField(root, "devDependencies") ||
+        hasNonEmptyObjectField(root, "peerDependencies") ||
+        hasNonEmptyObjectField(root, "optionalDependencies");
+}
+
 fn processWorkspaceName(
     allocator: std.mem.Allocator,
     json_cache: *PackageManager.WorkspacePackageJSONCache,
@@ -149,8 +189,22 @@ fn processWorkspaceName(
         guess_indentation: true,
     }).unwrap()?;
 
-    const name_expr = workspace_json.root.get("name") ?? return error.MissingPackageName;
-    const name = name_expr.asStringCloned(allocator)? ?? return error.MissingPackageName;
+    const name_expr_opt = workspace_json.root.get("name");
+    if (name_expr_opt == null) {
+        if (workspaceHasDependencies(workspace_json.root)) return error.MissingPackageName;
+        return Entry{ name: "", version: null };
+    }
+    const name_opt = name_expr_opt.?.asStringCloned(allocator)?;
+    if (name_opt == null) {
+        if (workspaceHasDependencies(workspace_json.root)) return error.MissingPackageName;
+        return Entry{ name: "", version: null };
+    }
+    const name = name_opt.?;
+    if (name.len == 0) {
+        unsafe { allocator.free(name); }
+        if (workspaceHasDependencies(workspace_json.root)) return error.MissingPackageName;
+        return Entry{ name: "", version: null };
+    }
 
     const entry = Entry{
         name: name,
@@ -207,7 +261,10 @@ pub fn processNamesArray(
 ): u32! {
     if (arr.items.len == 0) return 0;
 
-    const orig_msgs_len = log.msgs.items.len;
+    const orig_errors = log.errors;
+    let warned_no_name = DeinitGuard<std.AutoHashMap(u64, void)>{
+        val: std.AutoHashMap(u64, void).init(allocator),
+    };
 
     let workspace_globs = DeinitGuard<std.array_list.Managed(string)>{
         val: std.array_list.Managed(string).init(allocator),
@@ -286,13 +343,17 @@ pub fn processNamesArray(
                     [input_path],
                 ) catch {};
             } else if (e == error.MissingPackageName) {
-                log.addErrorFmt(
-                    source,
-                    loc,
-                    allocator,
-                    "Missing \"name\" from package.json in {s}",
-                    [input_path],
-                ) catch {};
+                const abs_dir = strings.withoutTrailingSlash(bun.path.dirname(abs_package_json_path, .auto));
+                const gop = bun.handleOom(warned_no_name.val.getOrPut(std.hash.Wyhash.hash(0, abs_dir)));
+                if (!gop.found_existing) {
+                    log.addWarningFmt(
+                        source,
+                        loc,
+                        allocator,
+                        "skipping workspace \"{s}\": package.json has no \"name\"",
+                        [input_path],
+                    ) catch {};
+                }
             } else {
                 log.addErrorFmt(
                     source,
@@ -340,8 +401,10 @@ pub fn processNamesArray(
         };
         for (i of 0..workspace_globs.val.items.len) {
             const idx: usize = @intCast(i);
-            const user_pattern = workspace_globs.val.items[idx];
-            if (user_pattern.len > 0 && user_pattern[0] == '!') continue;
+            const raw_user_pattern = workspace_globs.val.items[idx];
+            if (raw_user_pattern.len > 0 && raw_user_pattern[0] == '!') continue;
+            let pat_norm_buf: bun.PathBuffer = undefined;
+            const user_pattern = WorkspaceMap.normalizeWorkspacePattern(pat_norm_buf[0..], raw_user_pattern);
             let arena_reset = ArenaResetGuard{
                 arena: unsafe { &arena_alloc.val },
             };
@@ -402,7 +465,8 @@ pub fn processNamesArray(
                     // check if it's negated by any glob pattern
                     for (next_pattern of workspace_globs.val.items) {
                         if (next_pattern.len <= 1 || next_pattern[0] != '!') continue;
-                        let neg = strings.withoutTrailingSlash(next_pattern[1..]);
+                        let neg_norm_buf: bun.PathBuffer = undefined;
+                        let neg = strings.withoutTrailingSlash(WorkspaceMap.normalizeWorkspacePattern(neg_norm_buf[0..], next_pattern[1..]));
                         while (neg.len >= 2 && neg[0] == '.' && neg[1] == '/') neg = neg[2..];
                         neg = strings.withoutTrailingSlash(neg);
                         if (neg.len == 0) continue;
@@ -446,14 +510,18 @@ pub fn processNamesArray(
                     if (e == error.FileNotFound || e == error.PermissionDenied) {
                         continue;
                     } else if (e == error.MissingPackageName) {
-                        const entry_base: []const u8 = Path.basename(matched_path);
-                        log.addErrorFmt(
-                            source,
-                            logger.Loc.Empty,
-                            allocator,
-                            "Missing \"name\" from package.json in {s}/{s}",
-                            [ entry_dir, entry_base ],
-                        ) catch {};
+                        const abs_dir = strings.withoutTrailingSlash(abs_workspace_dir_path);
+                        const gop = bun.handleOom(warned_no_name.val.getOrPut(std.hash.Wyhash.hash(0, abs_dir)));
+                        if (!gop.found_existing) {
+                            const entry_base: []const u8 = Path.basename(matched_path);
+                            log.addWarningFmt(
+                                source,
+                                logger.Loc.Empty,
+                                allocator,
+                                "skipping workspace \"{s}/{s}\": package.json has no \"name\"",
+                                [ entry_dir, entry_base ],
+                            ) catch {};
+                        }
                     } else {
                         log.addErrorFmt(
                             source,
@@ -497,7 +565,7 @@ pub fn processNamesArray(
         }
     }
 
-    if (orig_msgs_len != log.msgs.items.len) return error.InstallFailed;
+    if (orig_errors != log.errors) return error.InstallFailed;
 
     workspace_names.sort(WorkspaceSortContext{
         values: workspace_names.values(),
