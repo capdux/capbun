@@ -3766,3 +3766,4 @@
 - W664: **`bun-install-link-path.test.ts` 51/0 FULL PASS** (from 18/33 = +33 PASS).
 - W665: `bun-patch.test.ts` 94/147 (+5, 0 regressions on `bun-install-patch` 53/0).
 - W666: `bun-add.test.ts` 178/46 (+1, 0 regressions on `security-provider` 102/0).
+- W669: `bun-update-transitive.test.ts` 95/231 (+10). Pivoting to Strategy A: batch-flip 110 low-fail (1..5) suites (5-8 suites per build) + unfreeze `bun check` (261 files).

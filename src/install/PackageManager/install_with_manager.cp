@@ -317,7 +317,7 @@ pub fn installWithManager(
                 )?;
 
                 had_any_diffs = manager.summary.hasDiffs();
-                if (had_any_diffs || named_update) {
+                if (had_any_diffs || named_update || bare_update) {
                     direct_deps_before = bun.install.update_transitive.DirectDependencies.snapshot(manager.allocator, manager.lockfile);
                 }
 
@@ -778,11 +778,17 @@ pub fn installWithManager(
         transitive.redirectDependents(manager.lockfile);
     } else if (named_update) {
         bun.install.update_transitive.redirectMovedEdges(manager.lockfile, named_moved.items);
+    } else if (had_any_diffs) {
+        direct_deps_before.redirectDependents(manager.lockfile, loaded_package_count);
     }
     if (manager.subcommand != .dedupe) {
         bun.install.dedupe.collapseAppended(manager, loaded_package_count);
     }
     bun.install.update_transitive.printKeptPatched(manager);
+    if (manager.kept_patched_text.len > 0 && log_level != .silent && !manager.options.dry_run) {
+        Output.writer().writeAll(manager.kept_patched_text) catch {};
+        Output.flush();
+    }
     transitive.printPlan(manager, &direct_deps_before, named_moved.items);
 
     if (manager.lockfile.packages.len > 0) {

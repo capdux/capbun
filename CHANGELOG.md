@@ -5034,3 +5034,4 @@
 - W664: `src/install/PackageManager/PackageManagerEnqueue.cp:1213` (`Dependency "{s}" has an unsafe folder path`), `src/install/isolated_install/Installer.cp:1432` (`ENAMETOOLONG: link path for package {s} is too long`).
 - W665: `src/patch/patch.cp:1520` (allow git warning stderr on exit 0/1), `src/install/PackageManager/patchPackage.cp` (remove patch on unmodified commit, reject binary diffs, peer-hash store fallback), `updatePackageJSONAndInstall.cp` (`removeEntry` on `stuff.remove`).
 - W666: `src/install/PackageManager/PackageJSONEditor.cp:83` (`editTrustedDependencies` loop index), `src/install/lockfile/printer/tree_printer.cp:488` (check resolved package name for npm alias printing).
+- W669: `src/install/PackageManager/install_with_manager.cp` (`bare_update` `direct_deps_before` snapshot, `redirectDependents` on `had_any_diffs`, flush `manager.kept_patched_text`).

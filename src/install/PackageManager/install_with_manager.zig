@@ -441,7 +441,7 @@ if ((ctx.log.errors > 0)) {
         _ = @memset(mapping, invalid_package_id);
         manager.summary = try Package.Diff.generate(manager, manager.allocator, manager.log, manager.lockfile, (&lockfile), (&root), (&maybe_root), (if (manager.to_update) manager.update_requests else null), mapping);
         had_any_diffs = manager.summary.hasDiffs();
-        if ((had_any_diffs or named_update)) {
+        if (((had_any_diffs or named_update) or bare_update)) {
             direct_deps_before = bun.install.update_transitive.DirectDependencies.snapshot(manager.allocator, manager.lockfile);
         }
         if ((!had_any_diffs)) {
@@ -889,12 +889,20 @@ if ((ctx.log.errors > 0)) {
         } else {
             if (named_update) {
                 _ = bun.install.update_transitive.redirectMovedEdges(manager.lockfile, named_moved.items);
+            } else {
+                if (had_any_diffs) {
+                    _ = direct_deps_before.redirectDependents(manager.lockfile, loaded_package_count);
+                }
             }
         }
         if ((manager.subcommand != .dedupe)) {
             _ = bun.install.dedupe.collapseAppended(manager, loaded_package_count);
         }
         _ = bun.install.update_transitive.printKeptPatched(manager);
+        if ((((manager.kept_patched_text.len > 0) and (log_level != .silent)) and (!manager.options.dry_run))) {
+            if (Output.writer().writeAll(manager.kept_patched_text)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+            _ = Output.flush();
+        }
         _ = transitive.printPlan(manager, (&direct_deps_before), named_moved.items);
         if ((manager.lockfile.packages.len > 0)) {
             _ = package_json_write_back.foldResolvedPositionals(manager);
@@ -940,7 +948,7 @@ else => false,
 });
                 if (is_subcommand_to_run_scanner) {
                     const force_scan_all = (((load_result != .ok) or (load_result.ok.migrated != .none)) or (!had_node_modules));
-                    if ((blk_catch_4: { break :blk_catch_4 ((security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd, force_scan_all)) catch |e| { _ = &e; if ((e == error.SecurityScannerInWorkspace)) {
+                    if ((blk_catch_5: { break :blk_catch_5 ((security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd, force_scan_all)) catch |e| { _ = &e; if ((e == error.SecurityScannerInWorkspace)) {
                         _ = Output.errGeneric("security scanner cannot be a dependency of a workspace package. It must be a direct dependency of the root package.", .{});
                     } else {
                         if ((e == error.SecurityScannerRetryFailed)) {
@@ -969,7 +977,7 @@ else => false,
                             }
                         }
                     }
-                    break :blk_catch_4 Global.exit(1); }); })) |results| {
+                    break :blk_catch_5 Global.exit(1); }); })) |results| {
                         _ = &results;
                         var results_mut = results;
                         _ = &results_mut;
@@ -1061,7 +1069,7 @@ else => false,
                     break :frozen_lockfile;
                 }
             } else {
-                if ((!(blk_catch_7: { break :blk_catch_7 ((manager.lockfile.hasMetaHashChanged((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), packages_len_before_install)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 false; }); }))) {
+                if ((!(blk_catch_8: { break :blk_catch_8 ((manager.lockfile.hasMetaHashChanged((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), packages_len_before_install)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 false; }); }))) {
                     break :frozen_lockfile;
                 }
             }

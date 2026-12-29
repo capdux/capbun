@@ -4109,3 +4109,4 @@
 - [W664] **`bun-install-link-path.test.ts` `48/3` → `51/0 FULL PASS`** (`rc=0`, **714ms**, **375 expect()**, 较 `18/33` 累计 **+33 PASS**)，0 回退。
 - [W665] **`bun-patch.test.ts` `89/152` → `94/147`** (**+5 PASS**, 1.54s)，`bun-install-patch` **`53/0 FULL PASS`** 保持，0 回退。
 - [W666] **`bun-add.test.ts` `177/47` → `178/46`** (**+1 PASS**, 3.77s, 79.5%, 较 `144/80` 累计 **+34 PASS**)，`security-provider` **`102/0 FULL PASS`** 保持，0 回退。
+- [W669] `bun-update-transitive.test.ts` `85/241` → **`95/231`** (**+10 PASS**, 2.79s)，0 回退；即日起切换策略 A（打包横扫 110 个 `1~5` 失败套件 + 并行推进 `bun check` 261 冻结文件解冻）。
