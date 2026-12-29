@@ -3737,69 +3737,80 @@ JSC::Identifier GlobalObject::moduleLoaderResolve(JSGlobalObject* jsGlobalObject
         keyZ = Bun::toStringRef(globalObject, key);
     }
     BunString referrerZ = referrer && !referrer.isUndefinedOrNull() && referrer.isString() ? Bun::toStringRef(globalObject, referrer) : BunStringEmpty;
+    auto& vm = globalObject->vm();
+    WTF::String keyString = keyZ.toWTFString();
+    WTF::String referrerString = referrerZ.toWTFString();
+    bool moduleMocksRun = !globalObject->onLoadPlugins.runningModuleMocks.isEmpty();
+    if (!keyString.isEmpty() && !keyString[0] && Bun::moduleMockImportsByKey(globalObject, referrerString)) [[unlikely]] {
+        keyZ.deref();
+        referrerZ.deref();
+        return Identifier::fromString(vm, moduleMocksRun ? Bun::keyOfImportWhileModuleMocksRun(globalObject, keyString.substring(1), referrerString, true) : keyString.substring(1));
+    }
 
-    if (globalObject->onLoadPlugins.hasVirtualModules()) {
-        if (auto resolvedString = globalObject->onLoadPlugins.resolveVirtualModule(keyZ.toWTFString(), referrerZ.toWTFString())) {
-            return Identifier::fromString(globalObject->vm(), resolvedString.value());
+    bool hasModuleMocks = globalObject->onLoadPlugins.hasVirtualModules();
+    WTF::String resolved;
+    if (hasModuleMocks) {
+        if (auto resolvedString = globalObject->onLoadPlugins.resolveVirtualModule(keyString, referrerString)) {
+            resolved = resolvedString.value();
         }
     } else {
         ASSERT(!globalObject->onLoadPlugins.mustDoExpensiveRelativeLookup);
     }
 
-    // The new C++ loader calls resolve() on keys that moduleLoaderImportModule
-    // already resolved through plugin onResolve. If the key already carries a
-    // plugin namespace that has an onLoad handler, it is a fully-resolved
-    // virtual key — return it unchanged so we don't fall through to the
-    // filesystem resolver and fail with "Cannot find module".
-    //
-    // FIXME(module-loader): this short-circuit ignores the plugin's filter
-    // and bypasses any onResolve handler for static imports written directly
-    // as "ns:..." in source. The proper fix is for moduleLoaderImportModule
-    // to mark keys it already resolved so we can skip only those.
-    if (!globalObject->onLoadPlugins.namespaces.isEmpty()) {
-        auto keyStr = keyZ.toWTFString();
-        if (auto colon = keyStr.find(':'); colon != WTF::notFound && !(colon == 1 && isASCIIAlpha(keyStr[0]))) {
-            // colon == 1 with a leading ASCII letter is a Windows drive
-            // ("C:\\..."), never a plugin namespace.
-            auto ns = keyStr.left(colon);
+    if (resolved.isNull() && !globalObject->onLoadPlugins.namespaces.isEmpty()) {
+        if (auto colon = keyString.find(':'); colon != WTF::notFound && !(colon == 1 && isASCIIAlpha(keyString[0]))) {
+            auto ns = keyString.left(colon);
             for (const auto& registered : globalObject->onLoadPlugins.namespaces) {
                 if (registered == ns) {
                     keyZ.deref();
                     referrerZ.deref();
-                    return Identifier::fromString(globalObject->vm(), keyStr);
+                    return Identifier::fromString(vm, keyString);
                 }
             }
         }
     }
 
-    BunString queryString = { BunStringTag::Empty, nullptr };
-    Zig__GlobalObject__resolve(&res, globalObject, &keyZ, &referrerZ, &queryString);
-    keyZ.deref();
-    referrerZ.deref();
-
-    if (res.success) {
-        JSC::Identifier result;
+    if (resolved.isNull()) {
+        BunString queryString = { BunStringTag::Empty, nullptr };
+        Zig__GlobalObject__resolve(&res, globalObject, &keyZ, &referrerZ, &queryString);
+        keyZ.deref();
+        referrerZ.deref();
+        if (!res.success) {
+            auto scope = DECLARE_THROW_SCOPE(vm);
+            throwException(scope, res.result.err, globalObject);
+            return vm.propertyNames->emptyIdentifier;
+        }
         if (!queryString.isEmpty()) {
-            result = JSC::Identifier::fromString(globalObject->vm(), makeString(res.result.value.toWTFString(BunString::ZeroCopy), queryString.toWTFString(BunString::ZeroCopy)));
+            resolved = makeString(res.result.value.toWTFString(BunString::ZeroCopy), queryString.toWTFString(BunString::ZeroCopy));
             res.result.value.deref();
             queryString.deref();
         } else {
-            result = Identifier::fromString(globalObject->vm(), res.result.value.toWTFString(BunString::ZeroCopy));
+            resolved = res.result.value.toWTFString(BunString::ZeroCopy);
             res.result.value.deref();
         }
-#if ENABLE(AOT)
-        if (Bun::hasCompiledModules()) [[unlikely]] {
-            auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
-            Bun::willResolveImport(globalObject, result.string(), referrer);
-            RETURN_IF_EXCEPTION(scope, globalObject->vm().propertyNames->emptyIdentifier);
-        }
-#endif
-        return result;
     } else {
-        auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
-        throwException(scope, res.result.err, globalObject);
-        return globalObject->vm().propertyNames->emptyIdentifier;
+        keyZ.deref();
+        referrerZ.deref();
     }
+
+    if (hasModuleMocks) [[unlikely]]
+        resolved = Bun::packageImportKey(globalObject, resolved, referrerString, true);
+    if (moduleMocksRun) [[unlikely]]
+        resolved = Bun::keyOfImportWhileModuleMocksRun(globalObject, resolved, referrerString, true);
+    JSC::Identifier result = Identifier::fromString(vm, resolved);
+    if (hasModuleMocks) [[unlikely]] {
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        Bun::evictModuleThatNothingFetches(globalObject, result);
+        RETURN_IF_EXCEPTION(scope, vm.propertyNames->emptyIdentifier);
+    }
+#if ENABLE(AOT)
+    if (Bun::hasCompiledModules()) [[unlikely]] {
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        Bun::willResolveImport(globalObject, result.string(), referrer);
+        RETURN_IF_EXCEPTION(scope, vm.propertyNames->emptyIdentifier);
+    }
+#endif
+    return result;
 }
 
 JSC::JSPromise* GlobalObject::moduleLoaderImportModule(JSGlobalObject* jsGlobalObject,
@@ -4220,6 +4231,20 @@ GlobalObject::PromiseFunctions GlobalObject::promiseHandlerID(Zig::FFIFunction h
         return GlobalObject::PromiseFunctions::jsFunctionOnLoadObjectResultResolve;
     } else if (handler == jsFunctionOnLoadObjectResultReject) {
         return GlobalObject::PromiseFunctions::jsFunctionOnLoadObjectResultReject;
+    } else if (handler == jsFunctionMockModuleFactoryResolve) {
+        return GlobalObject::PromiseFunctions::jsFunctionMockModuleFactoryResolve;
+    } else if (handler == jsFunctionMockModuleFactoryReject) {
+        return GlobalObject::PromiseFunctions::jsFunctionMockModuleFactoryReject;
+#if ENABLE(AOT)
+    } else if (handler == jsFunctionCompiledFactorySettled) {
+        return GlobalObject::PromiseFunctions::jsFunctionCompiledFactorySettled;
+    } else if (handler == jsFunctionCompiledFactoryFailed) {
+        return GlobalObject::PromiseFunctions::jsFunctionCompiledFactoryFailed;
+    } else if (handler == jsFunctionDecideFailureRetention) {
+        return GlobalObject::PromiseFunctions::jsFunctionDecideFailureRetention;
+    } else if (handler == jsFunctionSettleReplacedFactory) {
+        return GlobalObject::PromiseFunctions::jsFunctionSettleReplacedFactory;
+#endif
     } else if (handler == Bun__TestScope__Describe2__bunTestThen) {
         return GlobalObject::PromiseFunctions::Bun__TestScope__Describe2__bunTestThen;
     } else if (handler == Bun__TestScope__Describe2__bunTestCatch) {

@@ -226,20 +226,10 @@ JSC_DECLARE_HOST_FUNCTION(functionImportMeta__resolve);
 namespace Bun {
 using namespace JSC;
 
-// Default stubs for bun test Mock/HMR and module export helpers not yet wired in this branch.
-static bool hasMockOverFileOfPreload(Zig::GlobalObject*, const String&) { return false; }
-static void willDeleteEntryOfModuleMock(Zig::GlobalObject*, const String&) {}
-static void didDeleteModuleMockKey(Zig::GlobalObject*, const String&) {}
-static bool hasRegisteredModuleMock(Zig::GlobalObject*, const String&) { return false; }
+// Default stubs for module export helpers not yet wired in this branch.
 static void didStartDynamicImport(Zig::GlobalObject*, JSC::JSPromise*, const String&) {}
-static bool canRequireMockOriginalAt(Zig::GlobalObject*, const String&) { return false; }
-static String packageImportKey(Zig::GlobalObject*, const String& key, const String&, bool) { return key; }
-static bool isSpyMock(Zig::GlobalObject*, const String&) { return false; }
-static bool isRequiringModuleMock(Zig::GlobalObject*, const String&) { return false; }
-static bool hasSynchronousMockFactory(Zig::GlobalObject*, const String&, bool) { return false; }
 static JSC::JSObject* appendInternalModuleExports(Zig::GlobalObject*, JSC::JSObject*, Vector<JSC::Identifier, 4>&, JSC::MarkedArgumentBuffer&) { return nullptr; }
 static JSC::JSObject* appendNativeModuleExports(Zig::GlobalObject*, uint32_t, Vector<JSC::Identifier, 4>&, JSC::MarkedArgumentBuffer&) { return nullptr; }
-static JSC::JSObject* createAsyncModuleRequiredError(JSC::JSGlobalObject* realm, const String& path) { return JSC::createError(realm, makeString("ERR_REQUIRE_ASYNC_MODULE: "_s, path)); }
 
 #if OS(WINDOWS)
 static constexpr bool hostHasTwoSeparators = true;
@@ -330,7 +320,7 @@ void recordFileRunFromSource(JSGlobalObject*, const String& path, ASCIILiteral w
 // A module from `build.module()`, or an onResolve filter that matches. A mock is in the same table but is no function.
 static bool isGivenByPlugin(Zig::GlobalObject* global, const String& name)
 {
-    auto* modules = global->onLoadPlugins.virtualModules;
+    auto* modules = global->onLoadPlugins.virtualModules.get();
     auto given = modules ? modules->get(name) : JSC::Strong<JSC::JSObject>();
     return given && given->isCallable();
 }
@@ -340,7 +330,7 @@ static bool hasResolvePlugins(JSGlobalObject* globalObject)
     auto* global = uncheckedDowncast<Zig::GlobalObject>(globalObject);
     if (!global->onResolvePlugins.isEmpty())
         return true;
-    auto* modules = global->onLoadPlugins.virtualModules;
+    auto* modules = global->onLoadPlugins.virtualModules.get();
     if (!modules)
         return false;
     for (auto& given : modules->values()) {
@@ -912,7 +902,7 @@ JSValue requireCompiledModuleForTestRunner(Zig::GlobalObject* globalObject, cons
     auto& vm = getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
     auto module = findModuleForPath(key);
-    auto* virtualModules = globalObject->onLoadPlugins.virtualModules;
+    auto* virtualModules = globalObject->onLoadPlugins.virtualModules.get();
     if (!module || (virtualModules && virtualModules->contains(key)) || rejectsRequester(globalObject, *module, AOT::LoadKind::Require))
         return {};
     auto requirer = AOT::evaluatedBy(globalObject, *module) == AOT::LoadedBy::Nobody ? findModuleForPath(from) : std::nullopt;
@@ -1253,7 +1243,7 @@ void didDeleteRequireCacheEntry(Zig::GlobalObject* globalObject, const String& k
     if (module && ranDuringWaitingMock(globalObject, *module))
         RELEASE_AND_RETURN(scope, AOT::didDeletePendingMockEntry(globalObject, *module));
     // Under a mock the original has its own key and outlives the entry. If the end of the mock moved it back under this key, it goes with the entry.
-    auto* mocks = globalObject->onLoadPlugins.virtualModules;
+    auto* mocks = globalObject->onLoadPlugins.virtualModules.get();
     if (module && AOT::isEvicted(globalObject, *module) && AOT::wasOriginalRestoredToOwnKey(globalObject, *module) && !(mocks && mocks->contains(key)))
         AOT::clearRetainedOriginalExports(globalObject, *module);
     evictFromProgram(globalObject, key, [](JSGlobalObject* realm, AOT::ModuleID module) {

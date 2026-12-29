@@ -19,6 +19,9 @@ class AbstractModuleRecord;
 
 namespace Bun {
 class JSModuleGraph;
+}
+namespace Bun {
+class JSModuleGraph;
 
 using namespace JSC;
 
@@ -116,7 +119,7 @@ public:
         const WTF::String& key,
         ResolvedSource resolvedSource);
 
-    static JSObject* createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString);
+    static JSObject* createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString, Bun::JSModuleGraph* = nullptr);
 
     void toSyntheticSource(JSC::JSGlobalObject* globalObject,
         const JSC::Identifier& moduleKey,
@@ -130,6 +133,7 @@ public:
     void setExportsObject(JSC::JSValue exportsObject);
     JSValue idOrDot() { return m_id.get(); }
     JSValue filename() { return m_filename.get(); }
+    JSValue parentFilename() const { return m_parent ? m_parent->filename() : jsUndefined(); }
 
     bool load(JSC::VM& vm, Zig::GlobalObject* globalObject);
 

@@ -2811,6 +2811,7 @@ pub struct TestCommand {
             // need to wake up so autoTick() doesn't wait for 16-100ms after loading the entrypoint
             vm.wakeup();
             vm.global.clearPendingModuleMocks();
+            JSMock__didBeginTestFile(vm.global);
             let promise = vm.loadEntryPointForTestRunner(file_path)?;
             // Only count the file once, not once per repeat
             if (repeat_index == 0) {
@@ -2820,6 +2821,7 @@ pub struct TestCommand {
             switch (promise.status()) {
                 .rejected => {
                     vm.global.clearPendingModuleMocks();
+                    JSMock__undoModuleMocksOfTestFile(vm.global, true);
                     vm.unhandledRejection(vm.global, promise.result(vm.global.vm()), promise.toJS());
                     reporter.summary().fail += 1;
 
@@ -2850,6 +2852,7 @@ pub struct TestCommand {
                     vm.eventLoop().autoTick();
                 }
             }
+            JSMock__clearPendingVitestPatches(vm.global);
             vm.global.clearPendingModuleMocks();
 
             blk: {
@@ -2893,6 +2896,12 @@ pub struct TestCommand {
             }
 
             vm.global.handleRejectedPromises();
+            if (JSMock__hasHeldImports(vm.global)) {
+                JSMock__releaseHeldImports(vm.global);
+                vm.eventLoop().tick();
+            }
+            vm.global.clearPendingModuleMocks();
+            JSMock__undoModuleMocksOfTestFile(vm.global, true);
 
             if (Output.is_github_action) {
                 Output.prettyErrorln("<r>\n::endgroup::\n", {});
@@ -3087,6 +3096,14 @@ const CodeCoverageReport = coverage.Report;
 const jsc = bun.jsc;
 const jest = jsc.Jest;
 const Snapshots = jsc.Snapshot.Snapshots;
+
+@c {
+    fn JSMock__didBeginTestFile(globalObject: *jsc.JSGlobalObject);
+    fn JSMock__clearPendingVitestPatches(globalObject: *jsc.JSGlobalObject);
+    fn JSMock__hasHeldImports(globalObject: *jsc.JSGlobalObject): bool;
+    fn JSMock__releaseHeldImports(globalObject: *jsc.JSGlobalObject);
+    fn JSMock__undoModuleMocksOfTestFile(globalObject: *jsc.JSGlobalObject, next_load_shares_modules: bool);
+}
 
 const TestRunner = jsc.Jest.TestRunner;
 const Test = TestRunner.Test;

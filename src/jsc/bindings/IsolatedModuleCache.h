@@ -67,6 +67,8 @@ public:
 
     static void evict(JSC::VM&, const WTF::String& key);
     static void clear(JSC::VM&);
+    static void didUnloadModule(JSC::VM& vm, const WTF::String& key) { evict(vm, key); }
+    static void didUnloadAllModules(JSC::VM& vm) { clear(vm); }
 };
 
 // bun:internal-for-testing — returns the cached provider's sourceType name

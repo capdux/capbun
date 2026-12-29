@@ -1150,6 +1150,19 @@ pub fn resolve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bu
     return jsc.toJSHostCall(global, @src(), doResolveWithArgs, .{ global, specifier_str, source.*, is_esm, true, is_user_require_resolve });
 }
 
+@export @c fn Bun__resolveSyncWithSourceIfExists(global: *JSGlobalObject, specifier: JSValue, source: *bun.String, is_esm: bool): jsc.JSValue {
+    const specifier_str = specifier.toBunString(global) catch return jsc.JSValue.zero;
+    const _specifier_g = DerefGuard<bun.String>{ val: specifier_str };
+    if (specifier_str.length() == 0) {
+        return .js_undefined;
+    }
+    const res = doResolveWithArgs(global, specifier_str, source.*, is_esm, true, false) catch {
+        global.clearException();
+        return .js_undefined;
+    };
+    return res;
+}
+
 pub fn indexOfLine(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments_ = callframe.arguments_old(2);
     const arguments = arguments_.slice();

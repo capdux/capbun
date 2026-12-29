@@ -3809,3 +3809,5 @@
 - **W693**: 为 BoringSSL 补齐 RFC 5280 `nc_ip`（`GEN_IPADD`）与 PSK 密码套件别名使 `node-tls-cert.test.ts` 94/0 全绿；为 AOT 编译器落地每模块幂等 `init_fn_id` + `0x8000_0000 | dep_idx` 跨模块 `CALL_DIRECT` 重定位架构。
 
 - **W694**: 修复 `ModuleRecord.sourceText` 缺失 `MODULE_FLAG_HAS_TOP_LEVEL_AWAIT`（`w[3]`）与 `FunctionWireRecord.moduleBody` 缺失 `FUNCTION_SYNTAX_HAS_LIVE_AWAIT`（`w[9]`）导致的 `kind=25` 校验失败，移除 `emitNewDictionary()` 后多余 `emitFinishObject()` 消除 `kind=53`，`Bun__AOT__evaluateEntryModule` 切换至 `JSC::AOT::importModule` 支持异步与懒加载相对模块。
+
+- **W695**: 完整移植上游 Bun 1.5 `BunPlugin.h/.cpp`（含全部 23 个 `Zig::*` AOT mock 钩子与 `JSMock__putModuleMockFunctions`）并接入 `test_command.cp` 单文件生命周期（`didBeginTestFile` / `undoModuleMocksOfTestFile`）与 `Bun__resolveSyncWithSourceIfExists`；修复 `fetchCommonJSModule` 未判 `isNumber()` 导致的 `plugins.test.ts` 空指针崩溃；为 `Bun__AOT__evaluateEntryModule` 增加 `vm.drainMicrotasks()`。

@@ -432,6 +432,14 @@ public:
         Bun__HTMLRewriterBufferOutputSink__onRejectInputStream,
         Bun__HTTPRequestContext__onDiscardResponseResolve,
         Bun__HTTPRequestContext__onDiscardResponseReject,
+        jsFunctionMockModuleFactoryResolve,
+        jsFunctionMockModuleFactoryReject,
+#if ENABLE(AOT)
+        jsFunctionCompiledFactorySettled,
+        jsFunctionCompiledFactoryFailed,
+        jsFunctionDecideFailureRetention,
+        jsFunctionSettleReplacedFactory,
+#endif
     };
     static constexpr size_t promiseFunctionsSize = 46;
 

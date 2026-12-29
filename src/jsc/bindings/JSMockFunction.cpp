@@ -1047,6 +1047,7 @@ template<typename Visitor> void JSMockModule::visit(Visitor& visitor)
 #undef VISIT_JSMOCKMODULE_GC_MEMBER
     visitor.append(activeSpies);
     visitor.append(activeMocks);
+    visitor.append(dynamicImports);
 }
 
 template void JSMockModule::visit(JSC::AbstractSlotVisitor&);
@@ -2750,29 +2751,19 @@ static JSMockFunction* createMockObjectFunction(JSC::VM& vm, Zig::GlobalObject* 
     return mockFn;
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+namespace Bun {
+JSC::JSValue mockObject(Zig::GlobalObject* globalObject, JSC::JSValue rootVal, bool spy, bool leaveOriginalAlone)
 {
-    auto& vm = JSC::getVM(lexicalGlobalObject);
-    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
-
-    if (callframe->argumentCount() < 1)
-        return JSValue::encode(jsUndefined());
-
-    JSValue rootVal = callframe->argument(0);
-    bool spy = false;
-    if (callframe->argumentCount() > 1 && callframe->argument(1).isObject()) {
-        JSValue spyOpt = callframe->argument(1).get(globalObject, Identifier::fromString(vm, "spy"_s));
-        RETURN_IF_EXCEPTION(scope, {});
-        spy = spyOpt.toBoolean(globalObject);
-    }
+    (void)leaveOriginalAlone;
 
     if (!rootVal.isObject())
-        return JSValue::encode(rootVal);
+        return rootVal;
 
     JSObject* rootObj = rootVal.getObject();
     if (shouldKeepAsIs(vm, globalObject, rootObj))
-        return JSValue::encode(rootVal);
+        return rootVal;
     RETURN_IF_EXCEPTION(scope, {});
 
     JSMap* seen = JSMap::create(vm, globalObject->mapStructure());
@@ -2912,7 +2903,28 @@ BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockObject, (JSC::JSGlobalObject * lexicalGlo
         }
     }
 
-    return JSValue::encode(result);
+    return result;
+}
+} // namespace Bun
+
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (callframe->argumentCount() < 1)
+        return JSValue::encode(jsUndefined());
+
+    JSValue rootVal = callframe->argument(0);
+    bool spy = false;
+    if (callframe->argumentCount() > 1 && callframe->argument(1).isObject()) {
+        JSValue spyOpt = callframe->argument(1).get(globalObject, Identifier::fromString(vm, "spy"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        spy = spyOpt.toBoolean(globalObject);
+    }
+
+    RELEASE_AND_RETURN(scope, JSValue::encode(Bun::mockObject(globalObject, rootVal, spy, false)));
 }
 
 #undef CHECK_IS_MOCK_FUNCTION

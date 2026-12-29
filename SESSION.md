@@ -4197,3 +4197,5 @@
 - **W693 (`2026-12-29`)**: 落盘并构建 W693（1m39s）：BoringSSL 应用 `ip-name-constraints.patch` 与 `psk-cipher-aliases.patch` → **`node-tls-cert.test.ts` 94/0 FULL PASS**；`ast_lower.cp` + `compile.cp` 完成 Blocker #3（每模块幂等 `init_fn_id`、哈希隔离槽、相对 `import`/`export`/`require("./...")`/`import("./...")`）。`test/stats.db` `PASS` 升至 **2,404**。
 
 - **W694 (`2026-12-29`)**: 落盘并构建 W694（增量 21s）：`ast_lower.cp` 移除对 `emitNewDictionary()` 的多余 `emitFinishObject`（清零 `kind=53`）；`wire_records.cp` + `compile.cp` 补齐 `MODULE_FLAG_HAS_TOP_LEVEL_AWAIT` / `FUNCTION_SYNTAX_HAS_LIVE_AWAIT` 与单模块 `module_code_start`（清零 `kind=25`）；`BunAOTRuntime.cpp` 改用 `JSC::AOT::importModule` 驱动异步/懒加载主入口。5 个代表性异步/相对模块 AOT 套件全部通过校验并实际运行（`a-built-in-that-the-build-has-folded-by-stays-locked-in-a-test-run` 0/14→1/13）。
+
+- **W695 (`2026-12-29`)**: 落盘并构建 W695（增量 20s）：全量移植 Bun 1.5 `BunPlugin.h/.cpp`（10,533 行）与 16 个 `vi.*`/`jest.*`/`mock.module` 方法（`jest.cp`、`test_command.cp`、`BunObject.cp`、`ModuleLoader.cpp`、`ZigGlobalObject.cpp`、`JSMockFunction.{h,cpp}`、`BunCompiledModules.cpp`、`BunAOTCompatStubs.cpp`）；修复 `ModuleLoader.cpp` `plugins.test.ts` 0x0 段错误（97 pass 无崩溃）；`BunAOTRuntime.cpp` 补 `vm.drainMicrotasks()`。

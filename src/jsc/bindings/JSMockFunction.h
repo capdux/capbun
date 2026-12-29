@@ -7,10 +7,16 @@
 namespace WebCore {
 }
 
+namespace Zig {
+class GlobalObject;
+}
+
 namespace Bun {
 
 using namespace JSC;
 using namespace WebCore;
+
+JSC::JSValue mockObject(Zig::GlobalObject*, JSC::JSValue exports, bool spy, bool leaveOriginalAlone = false);
 
 class JSMockFunction;
 
@@ -45,6 +51,8 @@ public:
     // This is useful for iterating through every non-GC'd mock function
     // This list includes activeSpies
     JSC::WriteBarrier<JSC::Unknown> activeMocks;
+
+    JSC::WriteBarrier<JSC::Unknown> dynamicImports;
 
     // Called by Zig::GlobalObject::visitChildren
     template<typename Visitor>

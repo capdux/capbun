@@ -1714,7 +1714,7 @@ std::optional<JSC::SourceCode> createCommonJSModule(
         keepExistingRequireMapEntry ? JSC::Strong<JSCommonJSModule>(vm, moduleObject) : JSC::Strong<JSCommonJSModule>());
 }
 
-JSObject* JSCommonJSModule::createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString)
+JSObject* JSCommonJSModule::createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString, Bun::JSModuleGraph*)
 {
     ASSERT(!pathString.startsWith("file://"_s));
 

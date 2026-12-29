@@ -369,6 +369,22 @@ static JSValue handleVirtualModuleResult(
 {
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::JSObject* moduleMock = wasModuleMock ? virtualModuleResult.getObject() : nullptr;
+    if (wasModuleMock && moduleMock) {
+        if (commonJSModule && Bun::canRequireOriginalOfModuleMock(globalObject, moduleMock)) {
+            JSValue exports = Bun::requireOriginalOfModuleMock(globalObject, moduleMock);
+            RETURN_IF_EXCEPTION(scope, {});
+            commonJSModule->setExportsObject(exports);
+            commonJSModule->hasEvaluated = true;
+            JSC__JSMap__remove(globalObject->requireMap(), globalObject, JSValue::encode(commonJSModule->filename()));
+            RETURN_IF_EXCEPTION(scope, {});
+            return commonJSModule;
+        }
+        JSC::JSPromise* pending = Bun::runModuleMock(globalObject, moduleMock, specifier->toWTFString(BunString::ZeroCopy), !allowPromise || commonJSModule);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (pending)
+            virtualModuleResult = pending;
+    }
     auto onLoadResult = handleOnLoadResult(globalObject, virtualModuleResult, specifier, wasModuleMock);
     RETURN_IF_EXCEPTION(scope, {});
     ResolvedSourceCodeHolder sourceCodeHolder(res);
@@ -427,14 +443,15 @@ static JSValue handleVirtualModuleResult(
 
     case OnLoadResultTypeObject: {
         JSC::JSObject* object = onLoadResult.value.object.getObject();
-        if (commonJSModule) {
+        JSC::JSObject* exportsObject = wasModuleMock ? Bun::resultOfModuleMock(object) : object;
+        if (commonJSModule && exportsObject) {
             const auto& __esModuleIdentifier = vm.propertyNames->__esModule;
-            auto esModuleValue = object->getIfPropertyExists(globalObject, __esModuleIdentifier);
+            auto esModuleValue = exportsObject->getIfPropertyExists(globalObject, __esModuleIdentifier);
             if (scope.exception()) [[unlikely]] {
                 RELEASE_AND_RETURN(scope, reject(scope.exception()));
             }
             if (esModuleValue && esModuleValue.toBoolean(globalObject)) {
-                auto defaultValue = object->getIfPropertyExists(globalObject, vm.propertyNames->defaultKeyword);
+                auto defaultValue = exportsObject->getIfPropertyExists(globalObject, vm.propertyNames->defaultKeyword);
                 if (scope.exception()) [[unlikely]] {
                     RELEASE_AND_RETURN(scope, reject(scope.exception()));
                 }
@@ -444,6 +461,16 @@ static JSValue handleVirtualModuleResult(
                     return commonJSModule;
                 }
             }
+            if (wasModuleMock) {
+                commonJSModule->setExportsObject(exportsObject);
+                commonJSModule->hasEvaluated = true;
+                return commonJSModule;
+            }
+        }
+
+        if (wasModuleMock) {
+            JSSourceCode* source = Bun::sourceCodeOfModuleMock(globalObject, object, specifier->toWTFString(), typeAttribute ? typeAttribute->toWTFString() : String());
+            RELEASE_AND_RETURN(scope, rejectOrResolve(source));
         }
 
         RELEASE_AND_RETURN(scope, rejectOrResolve(createObjectModuleSourceCode(vm, object, specifier->toWTFString(BunString::ZeroCopy))));
@@ -457,6 +484,8 @@ static JSValue handleVirtualModuleResult(
         auto specifierString = specifier->toWTFString(BunString::ZeroCopy);
         auto referrerString = referrer->toWTFString(BunString::ZeroCopy);
         PendingVirtualModuleResult* pendingModule = PendingVirtualModuleResult::create(globalObject, specifierString, referrerString, wasModuleMock);
+        if (moduleMock)
+            pendingModule->internalField(PendingVirtualModuleResult::ModuleMock).set(vm, pendingModule, moduleMock);
         JSC::JSPromise* internalPromise = pendingModule->internalPromise();
         MarkedArgumentBuffer arguments;
         arguments.append(promise);
@@ -624,6 +653,22 @@ JSValue fetchBuiltinModuleWithoutResolution(
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
     BunString referrer = BunStringEmpty;
+    BunString original;
+    if (globalObject->onLoadPlugins.hasVirtualModules() && isBunTest) [[unlikely]] {
+        if (auto builtin = Bun::builtinModuleOfOriginalKey(specifier->toWTFString(BunString::ZeroCopy))) {
+            original = Bun::toStringRef(*builtin);
+            specifier = &original;
+        } else if (JSValue moduleMock = Bun::findModuleMock(globalObject, specifier); moduleMock && !Bun::hasModuleMockUnsettledAsyncFactory(moduleMock.getObject())) {
+            JSC::JSPromise* pending = Bun::runModuleMock(globalObject, moduleMock.getObject(), specifier->toWTFString(BunString::ZeroCopy), true);
+            RETURN_IF_EXCEPTION(scope, {});
+            JSC::JSObject* result = pending ? nullptr : Bun::resultOfModuleMock(moduleMock.getObject());
+            if (!result) {
+                JSC::throwException(globalObject, scope, JSC::createError(globalObject, makeString("ERR_REQUIRE_ASYNC_MODULE: "_s, specifier->toWTFString(BunString::ZeroCopy))));
+                return {};
+            }
+            return result;
+        }
+    }
     if (Bun__fetchBuiltinModule(bunVM, globalObject, specifier, &referrer, res)) {
         if (!res->success) {
             return {};
@@ -865,15 +910,16 @@ JSValue fetchCommonJSModule(
     // When "bun test" is enabled, allow users to override builtin modules
     // This is important for being able to trivially mock things like the filesystem.
     if (isBunTest) {
-        JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, &specifier, wasModuleMock);
+        Zig::BunPlugin::OnLoad::Matches onLoadMatches;
+        JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, &specifier, wasModuleMock, onLoadMatches);
         RETURN_IF_EXCEPTION(scope, {});
         if (virtualModuleResult) {
             JSValue promiseOrCommonJSModule = handleVirtualModuleResult<true>(globalObject, virtualModuleResult, res, &specifier, referrer, wasModuleMock, target, specifierValue.isString() ? JSC::asString(specifierValue) : nullptr, typeAttribute);
             RETURN_IF_EXCEPTION(scope, {});
 
             // If we assigned module.exports to the virtual module, we're done here.
-            if (promiseOrCommonJSModule == target) {
-                RELEASE_AND_RETURN(scope, target);
+            if (promiseOrCommonJSModule == target || promiseOrCommonJSModule.isNumber()) {
+                RELEASE_AND_RETURN(scope, promiseOrCommonJSModule);
             }
             JSPromise* promise = uncheckedDowncast<JSPromise>(promiseOrCommonJSModule);
             switch (promise->status()) {
@@ -927,15 +973,16 @@ JSValue fetchCommonJSModule(
 
     // When "bun test" is NOT enabled, disable users from overriding builtin modules
     if (!isBunTest) {
-        JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, &specifier, wasModuleMock);
+        Zig::BunPlugin::OnLoad::Matches onLoadMatches;
+        JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, &specifier, wasModuleMock, onLoadMatches);
         RETURN_IF_EXCEPTION(scope, {});
         if (virtualModuleResult) {
             JSValue promiseOrCommonJSModule = handleVirtualModuleResult<true>(globalObject, virtualModuleResult, res, &specifier, referrer, wasModuleMock, target, specifierValue.isString() ? JSC::asString(specifierValue) : nullptr, typeAttribute);
             RETURN_IF_EXCEPTION(scope, {});
 
             // If we assigned module.exports to the virtual module, we're done here.
-            if (promiseOrCommonJSModule == target) {
-                RELEASE_AND_RETURN(scope, target);
+            if (promiseOrCommonJSModule == target || promiseOrCommonJSModule.isNumber()) {
+                RELEASE_AND_RETURN(scope, promiseOrCommonJSModule);
             }
             JSPromise* promise = uncheckedDowncast<JSPromise>(promiseOrCommonJSModule);
             switch (promise->status()) {
@@ -1165,7 +1212,8 @@ static JSValue fetchESMSourceCode(
     // When "bun test" is enabled, allow users to override builtin modules
     // This is important for being able to trivially mock things like the filesystem.
     if (isBunTest && !pluginContents) {
-        JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, specifier, wasModuleMock);
+        Zig::BunPlugin::OnLoad::Matches onLoadMatches;
+        JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, specifier, wasModuleMock, onLoadMatches);
         RETURN_IF_EXCEPTION(scope, {});
         if (virtualModuleResult) {
             RELEASE_AND_RETURN(scope, handleVirtualModuleResult<allowPromise>(globalObject, virtualModuleResult, res, specifier, referrer, wasModuleMock, nullptr, specifierJS, typeAttribute));
@@ -1245,7 +1293,8 @@ static JSValue fetchESMSourceCode(
 
     // When "bun test" is NOT enabled, disable users from overriding builtin modules
     if (!isBunTest && !pluginContents) {
-        JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, specifier, wasModuleMock);
+        Zig::BunPlugin::OnLoad::Matches onLoadMatches;
+        JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, specifier, wasModuleMock, onLoadMatches);
         RETURN_IF_EXCEPTION(scope, {});
         if (virtualModuleResult) {
             RELEASE_AND_RETURN(scope, handleVirtualModuleResult<allowPromise>(globalObject, virtualModuleResult, res, specifier, referrer, wasModuleMock, nullptr, specifierJS, typeAttribute));
@@ -1425,6 +1474,11 @@ BUN_DEFINE_HOST_FUNCTION(jsFunctionOnLoadObjectResultResolve, (JSC::JSGlobalObje
     auto scope = DECLARE_THROW_SCOPE(vm);
 
     bool wasModuleMock = pendingModule->wasModuleMock;
+    JSC::JSValue moduleMock = pendingModule->internalField(PendingVirtualModuleResult::ModuleMock).get();
+    pendingModule->internalField(PendingVirtualModuleResult::ModuleMock).set(vm, pendingModule, JSC::jsUndefined());
+    if (wasModuleMock && moduleMock && moduleMock.isObject()) {
+        objectResult = moduleMock;
+    }
 
     JSC::JSValue result = handleVirtualModuleResult<false>(static_cast<Zig::GlobalObject*>(globalObject), objectResult, &res, &specifier, &referrer, wasModuleMock, nullptr, specifierString.isString() ? JSC::asString(specifierString) : nullptr);
     if (!scope.exception() && !res.success) [[unlikely]] {

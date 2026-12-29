@@ -5077,3 +5077,5 @@
 - **W693**: `vendor/boringssl/crypto/x509/v3_ncons.cc`、`vendor/boringssl/ssl/ssl_cipher.cc`（`node-tls-cert` 94/0 满绿）；`src/aot/emit/ast_lower.cp`、`src/aot/compile.cp`（Blocker #3 相对模块导入/导出与幂等 `init_fn_id`）。
 
 - **W694**: `src/aot/emit/ast_lower.cp`、`src/aot/emit/wire_records.cp`、`src/aot/compile.cp`、`src/jsc/bindings/BunAOTRuntime.cpp`（AOT 顶层 `await` 校验标志 + `JSC::AOT::importModule` 主入口驱动 + `emitNewDictionary` 修正）。
+
+- **W695**: `src/jsc/bindings/BunPlugin.{h,cpp}`、`src/jsc/bindings/ModuleLoader.{h,cpp}`、`src/jsc/bindings/ZigGlobalObject.{h,cpp}`、`src/jsc/bindings/JSMockFunction.{h,cpp}`、`src/jsc/bindings/BunCompiledModules.cpp`、`src/jsc/bindings/BunAOTCompatStubs.cpp`、`src/jsc/bindings/JSCommonJSModule.{h,cpp}`、`src/jsc/bindings/ImportMetaObject.h`、`src/jsc/bindings/NodeAsyncHooks.h`、`src/jsc/bindings/IsolatedModuleCache.h`、`src/jsc/bindings/BunAOTRuntime.cpp`、`src/runtime/api/BunObject.cp`、`src/test_runner/jest.cp`、`src/cli/test_command.cp`（Blocker #2 `vi.doMock`/`jest.doMock`/`mock.module` 1.5 全量移植 + `plugins.test.ts` 段错误修复 + AOT 微任务排空）。

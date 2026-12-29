@@ -2657,6 +2657,7 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 _ = bun.jsc.Jest.bun_test.debug.group.log("loadEntryPointForTestRunner(\"{f}\")", .{ std.zig.fmtString(file_path) });
                 _ = vm.wakeup();
                 _ = vm.global.clearPendingModuleMocks();
+                _ = JSMock__didBeginTestFile(vm.global);
                 var promise = try vm.loadEntryPointForTestRunner(file_path);
                 _ = &promise;
                 if ((repeat_index == 0)) {
@@ -2665,6 +2666,7 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 switch (promise.status()) {
 .rejected => {
 _ = vm.global.clearPendingModuleMocks();
+                _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
                 _ = vm.unhandledRejection(vm.global, promise.result(vm.global.vm()), promise.toJS());
                 reporter.summary().fail = (reporter.summary().fail + 1);
                 if ((reporter.jest.bail == reporter.summary().fail)) {
@@ -2697,6 +2699,7 @@ else => {
                         _ = vm.eventLoop().autoTick();
                     }
                 }
+                _ = JSMock__clearPendingVitestPatches(vm.global);
                 _ = vm.global.clearPendingModuleMocks();
                 _ = blk: {
                 const buntest_opt = bun_test_root.cloneActiveFile();
@@ -2737,6 +2740,12 @@ else => {
 
 };
                 _ = vm.global.handleRejectedPromises();
+                if (JSMock__hasHeldImports(vm.global)) {
+                    _ = JSMock__releaseHeldImports(vm.global);
+                    _ = vm.eventLoop().tick();
+                }
+                _ = vm.global.clearPendingModuleMocks();
+                _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
                 if (Output.is_github_action) {
                     _ = Output.prettyErrorln("<r>\n::endgroup::\n", .{});
                     _ = Output.flush();
@@ -3055,3 +3064,13 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         _ = Output.flush();
         _ = Global.exit(1);
 }
+
+extern "c" fn JSMock__didBeginTestFile(globalObject: *jsc.JSGlobalObject) callconv(.c) void;
+
+extern "c" fn JSMock__clearPendingVitestPatches(globalObject: *jsc.JSGlobalObject) callconv(.c) void;
+
+extern "c" fn JSMock__hasHeldImports(globalObject: *jsc.JSGlobalObject) callconv(.c) bool;
+
+extern "c" fn JSMock__releaseHeldImports(globalObject: *jsc.JSGlobalObject) callconv(.c) void;
+
+extern "c" fn JSMock__undoModuleMocksOfTestFile(globalObject: *jsc.JSGlobalObject, next_load_shares_modules: bool) callconv(.c) void;

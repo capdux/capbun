@@ -50,9 +50,15 @@ struct OnLoadResult {
 
 extern "C" bool isBunTest;
 
-class PendingVirtualModuleResult : public JSC::JSInternalFieldObjectImpl<3> {
+inline JSC::JSObject* createAsyncModuleRequiredError(JSC::JSGlobalObject* realm, const WTF::String& path)
+{
+    return JSC::createError(realm, makeString("ERR_REQUIRE_ASYNC_MODULE: "_s, path));
+}
+
+class PendingVirtualModuleResult : public JSC::JSInternalFieldObjectImpl<4> {
 public:
-    using Base = JSC::JSInternalFieldObjectImpl<3>;
+    using Base = JSC::JSInternalFieldObjectImpl<4>;
+    static constexpr unsigned ModuleMock = 3;
 
     template<typename, JSC::SubspaceAccess mode> static JSC::GCClient::IsoSubspace* subspaceFor(JSC::VM& vm)
     {
@@ -76,6 +82,7 @@ public:
     static std::array<JSValue, numberOfInternalFields> initialValues()
     {
         return { {
+            jsUndefined(),
             jsUndefined(),
             jsUndefined(),
             jsUndefined(),

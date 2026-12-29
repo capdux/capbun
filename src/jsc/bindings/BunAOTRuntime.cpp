@@ -309,6 +309,13 @@ extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject,
         Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
         return false;
     }
+    vm.drainMicrotasks();
+    if (auto* ex = scope.exception()) {
+        auto val = ex->value();
+        (void)scope.tryClearException();
+        Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
+        return false;
+    }
     if (promise && promise->status() == JSC::JSPromise::Status::Rejected) {
         Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(promise->result()));
         return false;
