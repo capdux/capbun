@@ -3779,3 +3779,5 @@
 - **W678**: 移除 `Bun__AOT__useImage` 中提前调用 `JSC::initialize()` 的非上游代码，将 `runsCompiledCode` 透传进 `JSCInitialize` 在 `JSC::initialize` 回调内设置 `Options::useAOT()` 并初始化 `CellCage`，彻底消除 `bun test --aot` 二进程 `0xFFFFFFFFF00001F0` 段错误；补齐 BoringSSL `kPKCS1SigPrefixes` 7 项 RFC 3447/NIST 摘要前缀与 `ncrypto` `mgf1_digest` 使 `crypto-rsa.test.js` 45/0 满绿。
 
 - **W679**: 打通 `--aot-symbols` 端到端符号注入链路（`build_command.cp` → `embed.cp` → `executable_file.appendElfSymbols`），配合 `CheckCommand` 帮助菜单使 `test/aot/cli/option-words.test.ts` 41/0 全绿解冻。
+
+- **W680**: 在 `pretty_format.cp` 增加 `writer.end > 1_000_000` 截断保护并移除 `bindings.cpp` `JSC__JSValue__getNameProperty` 对普通对象 `.name` 的误读，`diffexample.test.ts` 由 TIMEOUT 转为 9/0 满绿；`openssl.c` 放行 `HANDSHAKE_RENEGOTIATION_PENDING` writable 回调使 `fetch.tls.test.ts` 升至 67/1。

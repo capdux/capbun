@@ -5559,19 +5559,6 @@ void JSC__JSValue__getNameProperty(JSC::EncodedJSValue JSValue0, JSC::JSGlobalOb
         }
     }
 
-    JSC::JSValue nameProp = obj->getIfPropertyExists(arg1, vm.propertyNames->name);
-    if (scope.exception()) {
-        (void)scope.tryClearException();
-    } else if (nameProp && nameProp.isString()) {
-        auto str = nameProp.toWTFString(arg1);
-        if (scope.exception()) {
-            (void)scope.tryClearException();
-        } else if (!str.isEmpty()) {
-            *arg2 = Zig::toZigString(str);
-            return;
-        }
-    }
-
     if (JSC::JSFunction* function = dynamicDowncast<JSC::JSFunction>(obj)) {
 
         WTF::String actualName = function->name(vm);

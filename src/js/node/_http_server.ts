@@ -2656,6 +2656,12 @@ function applyKeepAliveHeader(response, statusCode) {
 }
 
 function materializeDeferredHeaders(response) {
+  const headerNames = response._headerNames;
+  if (headerNames) {
+    for (const k in headerNames) {
+      headerNames[k] = `${headerNames[k]}`;
+    }
+  }
   const rawNames = response[rawHeaderNamesSymbol];
   if (rawNames) {
     for (const k in rawNames) {

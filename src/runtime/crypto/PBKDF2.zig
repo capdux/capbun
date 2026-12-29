@@ -435,16 +435,44 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
                                         if ((bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha3-256", true) or bun.strings.eqlCaseInsensitiveASCII(name, "id-rsassa-pkcs1-v1_5-with-sha3-256", true))) {
                                             algorithm = .@"sha3-256";
                                         } else {
-                                            if (bun.strings.eqlCaseInsensitiveASCII(name, "sha224withrsaencryption", true)) {
-                                                algorithm = .sha224;
+                                            if ((bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha3-224", true) or bun.strings.eqlCaseInsensitiveASCII(name, "id-rsassa-pkcs1-v1_5-with-sha3-224", true))) {
+                                                algorithm = .@"sha3-224";
                                             } else {
-                                                if (bun.strings.eqlCaseInsensitiveASCII(name, "sha384withrsaencryption", true)) {
-                                                    algorithm = .sha384;
+                                                if ((bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha3-384", true) or bun.strings.eqlCaseInsensitiveASCII(name, "id-rsassa-pkcs1-v1_5-with-sha3-384", true))) {
+                                                    algorithm = .@"sha3-384";
                                                 } else {
-                                                    if (bun.strings.eqlCaseInsensitiveASCII(name, "sha512withrsaencryption", true)) {
-                                                        algorithm = .sha512;
+                                                    if ((bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha3-512", true) or bun.strings.eqlCaseInsensitiveASCII(name, "id-rsassa-pkcs1-v1_5-with-sha3-512", true))) {
+                                                        algorithm = .@"sha3-512";
                                                     } else {
-                                                        return globalThis.ERR(.CRYPTO_INVALID_DIGEST, "Invalid digest: {s}", .{ name }).throw();
+                                                        if (((bun.strings.eqlCaseInsensitiveASCII(name, "sha224withrsaencryption", true) or bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha224", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "sha2-224", true))) {
+                                                            algorithm = .sha224;
+                                                        } else {
+                                                            if (((bun.strings.eqlCaseInsensitiveASCII(name, "sha384withrsaencryption", true) or bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha384", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "sha2-384", true))) {
+                                                                algorithm = .sha384;
+                                                            } else {
+                                                                if (((bun.strings.eqlCaseInsensitiveASCII(name, "sha512withrsaencryption", true) or bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha512", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "sha2-512", true))) {
+                                                                    algorithm = .sha512;
+                                                                } else {
+                                                                    if (((bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha512/224", true) or bun.strings.eqlCaseInsensitiveASCII(name, "sha2-512/224", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "sha512-224withrsaencryption", true))) {
+                                                                        algorithm = .@"sha512-224";
+                                                                    } else {
+                                                                        if (bun.strings.eqlCaseInsensitiveASCII(name, "blake2b-512", true)) {
+                                                                            algorithm = .blake2b512;
+                                                                        } else {
+                                                                            if (bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha1", true)) {
+                                                                                algorithm = .sha1;
+                                                                            } else {
+                                                                                if (bun.strings.eqlCaseInsensitiveASCII(name, "rmd160", true)) {
+                                                                                    algorithm = .ripemd160;
+                                                                                } else {
+                                                                                    return globalThis.ERR(.CRYPTO_INVALID_DIGEST, "Invalid digest: {s}", .{ name }).throw();
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }

@@ -1977,7 +1977,7 @@ struct us_socket_t *us_internal_ssl_on_writable(struct us_socket_t *s) {
   }
   if (us_internal_ssl_is_shut_down(s)) return s;
 
-  if (s->ssl_handshake_state == HANDSHAKE_COMPLETED) {
+  if (s->ssl_handshake_state != HANDSHAKE_PENDING) {
     s = us_dispatch_writable(s);
   }
   return s;

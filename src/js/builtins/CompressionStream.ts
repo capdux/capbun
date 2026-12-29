@@ -128,6 +128,7 @@ export function initializeCompressionStream(this, format) {
     const controller = $getByIdDirectPrivate(transform, "controller");
     let inOff = 0;
     let inLen = input ? input.byteLength : 0;
+    const stepCap = collectAll ? outChunkSize : Math.max(outChunkSize, inLen);
     const collected = collectAll ? [] : null;
     if (readableAborted) {
       closeHandle();
@@ -140,15 +141,15 @@ export function initializeCompressionStream(this, format) {
         closeHandle();
         return;
       }
-      const outBuf = new Uint8Array(outChunkSize);
-      const { availOutAfter, availInAfter } = await writeStep(flag, input, inOff, inLen, outBuf, outChunkSize);
+      const outBuf = new Uint8Array(stepCap);
+      const { availOutAfter, availInAfter } = await writeStep(flag, input, inOff, inLen, outBuf, stepCap);
       if (isCancelledOrErrored()) {
         closeHandle();
         return;
       }
-      const have = outChunkSize - availOutAfter;
+      const have = stepCap - availOutAfter;
       if (have > 0) {
-        const piece = have === outChunkSize ? outBuf : outBuf.subarray(0, have);
+        const piece = have === stepCap ? outBuf : outBuf.subarray(0, have);
         if (collected) {
           collected.push(piece);
         } else {

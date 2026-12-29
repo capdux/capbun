@@ -2307,6 +2307,14 @@ else => {
     }
 
 pub fn format(self: *PrettyFormatter, result: Tag.Result, comptime Writer: type, writer: *std.Io.Writer, value: JSValue, globalThis: *JSGlobalObject, comptime enable_ansi_colors: bool) bun.JSError!void {
+            const is_primitive = (switch (result.tag) {
+.Undefined, .Null, .Boolean, .Integer, .Double, .BigInt, .Symbol, .String, .StringPossiblyFormatted => true,
+else => false,
+});
+            if (((!is_primitive) and (writer.end > 1000000))) {
+                if (writer.writeAll((if ((result.tag == .Array)) "[Array]" else "[Object]"))) |_| {} else |__ce_82| { _ = &__ce_82;  }
+                return;
+            }
             const prevGlobalThis = self.globalThis;
             defer {
             self.globalThis = prevGlobalThis;

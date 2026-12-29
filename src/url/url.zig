@@ -491,27 +491,26 @@ else => {
     }
 
 pub fn parseProtocol(url: *URL, str: []const u8) ?u31 {
-            if ((str.len < "://".len)) {
+            if ((str.len < 2)) {
                 return null;
             }
-            var i: usize = 0;
+            if ((!std.ascii.isAlphabetic(str[0]))) {
+                return null;
+            }
+            var i: usize = 1;
             _ = &i;
             while ((i < str.len)) : (i = (i + 1)) {
-                switch (str[@as(usize, @intCast(i))]) {
-'/', '?', '%' => {
-return null;
-},
-':' => {
-if (((((i + 3) <= str.len) and (str[@as(usize, @intCast((i + 1)))] == 47)) and (str[@as(usize, @intCast((i + 2)))] == 47))) {
+                const c = str[@as(usize, @intCast(i))];
+                if ((c == 58)) {
                     url.protocol = str[0..i];
-                    return @intCast((i + 3));
+                    if (((((i + 3) <= str.len) and (str[@as(usize, @intCast((i + 1)))] == 47)) and (str[@as(usize, @intCast((i + 2)))] == 47))) {
+                        return @intCast((i + 3));
+                    }
+                    return null;
                 }
-                return null;
-},
-else => {
-
-},
-}
+                if ((!(((std.ascii.isAlphanumeric(c) or (c == 43)) or (c == 45)) or (c == 46)))) {
+                    return null;
+                }
             }
             return null;
     }

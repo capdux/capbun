@@ -5047,3 +5047,5 @@
 - **W678**: `BunAOTCompatStubs.cpp`、`BunAOTRuntime.cpp`、`ZigGlobalObject.cpp`、`src/jsc/jsc.cp`、`src/aot/embed.cp`、`src/cli/test_command.cp`、`src/cli/cli.cp`（AOT 初始化顺序与原子状态）；`events.ts`、`readable.ts`、`ReadableStream.cpp`、`native-readable.ts`、`webstreams_adapters.ts`（Stream 转移与 `kShapeMode`）；`crypto.ts`、`PBKDF2.cp`、`vendor/boringssl/crypto/fipsmodule/rsa/rsa.cc.inc`、`ncrypto.{h,cpp}`、`JSCipher.cpp`（RSA PKCS#1 v1.5 7 项摘要前缀 + `mgf1Hash`）；`css/context.cp`（`downlevelDir`）；`_http_client.ts`（`fakeSocketSymbol`）。
 
 - **W679**: `CommandTag.cp`、`cli.cp`（`CheckCommand` + `bun check --help`）；`executable_file.cp`、`embed.cp`、`build_command.cp`、`JSBundleCompletionTask.cp`（`--aot-symbols` ELF 符号注入）；`crypto.ts`（62 项 `kDigestNames`）；`CommonJS.ts`（`bun:test` 直通 `Bun.jest`）；`_http_outgoing.ts`、`_http_server.ts`（延迟头与 `rawHeaderNames` 序列化）。
+
+- **W680**: `pretty_format.cp`、`bindings.cpp`（`diffexample` 9/0 满绿）；`CompressionStream.ts`、`DecompressionStream.ts`（`stepCap`）；`packages/bun-usockets/src/crypto/openssl.c`（TLS renegotiation writable 分发）；`url.cp`、`undici.js`；`PBKDF2.cp`；`_http_incoming.ts`、`_http_server.ts`。

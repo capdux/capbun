@@ -2242,6 +2242,14 @@ pub struct PrettyFormatter {
     }
 
     fn format(*_, result: Tag.Result, comptime Writer: type, writer: *std.Io.Writer, value: JSValue, globalThis: *JSGlobalObject, comptime enable_ansi_colors: bool): bun.JSError!void {
+        const is_primitive = switch (result.tag) {
+            .Undefined, .Null, .Boolean, .Integer, .Double, .BigInt, .Symbol, .String, .StringPossiblyFormatted => true,
+            else => false,
+        };
+        if (!is_primitive && writer.end > 1_000_000) {
+            writer.writeAll(if (result.tag == .Array) "[Array]" else "[Object]") catch {};
+            return;
+        }
         const prevGlobalThis = _.globalThis;
         defer _.globalThis = prevGlobalThis;
         _.globalThis = globalThis;
