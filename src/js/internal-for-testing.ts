@@ -55,6 +55,9 @@ export const sslCtxLiveCount = $newZigFunction("SecureContext.zig", "jsLiveCount
 
 export const proxyInternals = {
   tunnelLiveCount: $newZigFunction("ProxyTunnel.zig", "jsTunnelLiveCount", 0),
+  noProxyMatches: $newZigFunction("ProxyTunnel.zig", "jsNoProxyMatches", 3),
+  proxyFor: $newZigFunction("ProxyTunnel.zig", "jsProxyFor", 2),
+  parseURL: $newZigFunction("ProxyTunnel.zig", "jsParseURL", 1),
 };
 
 export const escapeRegExp = $newZigFunction("escapeRegExp.zig", "jsEscapeRegExp", 1);

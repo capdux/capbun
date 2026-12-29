@@ -4369,3 +4369,8 @@
   - `test/aot/` 批量收割：+8 FULL PASS（`an-async-mock-of-a-package-that-was-only-required`, `import-of-a-mocked-file-that-imports-a-mocked-file`, `import-phases-in-a-trimmed-executable`, `import-read-cost-stays-flat`, `mocks-over-failing-module-{5,8,11}`, `perf/evaluated-text-reads-names-above-functions`）
   - `test/js/web/fetch/fetch.test.ts`: `7/1 TIMEOUT` → **`396/12` (18.91s)**；`test/cli/test/bun-test.test.ts`: `20/2 TIMEOUT` → **`134/158` (16.92s)**；`in-process-cron.test.ts`: `17/0 TIMEOUT` → **`34/6` (37.38s)**；`fetch-gzip.test.ts`: `35/0 TIMEOUT` → **`136/87` (40.49s)**。
   - 修复 `ZigGlobalObject.h` `promiseFunctionsSize` 越界 (`46 -> 52 -> 54`)、`data_url.cp` 切片释放长度不匹配、以及 c-ares DNS teardown 防 UAF。
+
+## 2026-12-30 W743 (+2 FULL PASS -> 2,643)
+- `test/aot/` 零构建收割 `mock-*` + `what-*`：+2 FULL PASS（`mock-behind-load.test.ts`, `mock-ends-for-require.test.ts`）。
+- `test/js/bun/http/proxy.test.ts`: `SyntaxError: proxyInternals` → **`68 pass / 40 fail / 1 skip` (13.64s)**（补齐 `internal-for-testing.ts` + `ProxyTunnel.cp` 导出与 `env_loader.cp` 完整纯 CP `NO_PROXY`/CIDR/IPv4-mapped IPv6/`ALL_PROXY` 实现）。
+- `src/install/PackageManager/runTasks.cp`: 修正 `Output.flush()` 顺序及 manifest 重试日志 `in {d}ms...`。

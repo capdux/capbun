@@ -345,10 +345,10 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
                 const e = ((task.response.fail) orelse (error.HTTPError));
                 if (((!(manager.options.runtime_auto_install and (e == error.Timeout))) and (task.retried < manager.options.max_retry_count))) {
                     task.retried = (task.retried + 1);
-                    _ = armRetry(manager, task.retried, (&task.response), e);
+                    const wait_ms = armRetry(manager, task.retried, (&task.response), e);
                     _ = manager.enqueueNetworkTask(task);
                     if (manager.options.log_level.isVerbose()) {
-                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "{s} downloading package manifest <b>{s}<r>. Retry {d}/{d}...", .{ bun.span(@errorName(e)), name.slice(), task.retried, manager.options.max_retry_count })) catch unreachable;
+                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "{s} downloading package manifest <b>{s}<r>. Retry {d}/{d} in {d}ms...", .{ bun.span(@errorName(e)), name.slice(), task.retried, manager.options.max_retry_count, wait_ms })) catch unreachable;
                     }
                     continue;
                 }
@@ -1287,13 +1287,13 @@ pub fn armRetry(manager: *PackageManager, attempt: u16, response: *const HTTP.HT
         if ((manager.options.log_level != .silent)) {
             if ((asked and (attempt > manager.retry_queue.announced_asked))) {
                 manager.retry_queue.announced_asked = attempt;
-                _ = Output.flush();
                 _ = manager.progress.log("warn: registry asked to wait {d}s before retrying\n", .{ (wait_ms / 1000) });
+                _ = Output.flush();
             } else {
                 if ((((!asked) and (!manager.retry_queue.announced)) and (e == error.Timeout))) {
                     manager.retry_queue.announced = true;
-                    _ = Output.flush();
                     _ = manager.progress.log("warn: registry requests failed, retrying\n", .{});
+                    _ = Output.flush();
                 }
             }
         }

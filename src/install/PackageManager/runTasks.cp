@@ -233,7 +233,7 @@ pub fn runTasks(
 
                     if (!(manager.options.runtime_auto_install && e == error.Timeout) && task.retried < manager.options.max_retry_count) {
                         task.retried += 1;
-                        * = armRetry(manager, task.retried, &task.response, e);
+                        const wait_ms = armRetry(manager, task.retried, &task.response, e);
                         manager.enqueueNetworkTask(task);
 
                         if (manager.options.log_level.isVerbose()) {
@@ -241,8 +241,8 @@ pub fn runTasks(
                                 null,
                                 logger.Loc.Empty,
                                 manager.allocator,
-                                "{s} downloading package manifest <b>{s}<r>. Retry {d}/{d}...",
-                                .{ bun.span(@errorName(e)), name.slice(), task.retried, manager.options.max_retry_count },
+                                "{s} downloading package manifest <b>{s}<r>. Retry {d}/{d} in {d}ms...",
+                                .{ bun.span(@errorName(e)), name.slice(), task.retried, manager.options.max_retry_count, wait_ms },
                             ) catch unreachable;
                         }
 
@@ -1571,12 +1571,12 @@ fn armRetry(manager: *PackageManager, attempt: u16, response: *const HTTP.HTTPCl
     if (manager.options.log_level != .silent) {
         if (asked && attempt > manager.retry_queue.announced_asked) {
             manager.retry_queue.announced_asked = attempt;
-            Output.flush();
             manager.progress.log("warn: registry asked to wait {d}s before retrying\n", .{wait_ms / 1000});
+            Output.flush();
         } else if (!asked && !manager.retry_queue.announced && e == error.Timeout) {
             manager.retry_queue.announced = true;
-            Output.flush();
             manager.progress.log("warn: registry requests failed, retrying\n", .{});
+            Output.flush();
         }
     }
 

@@ -266,132 +266,359 @@ pub struct Loader {
         return true;
     }
 
+    fn isSocksProxy(p: []const u8): bool {
+        const schemes: [5][]const u8 = [
+            "socks4://",
+            "socks4a://",
+            "socks5://",
+            "socks5h://",
+            "socks://",
+        ];
+        for (s of schemes) {
+            if (p.len >= s.len && strings.eqlCaseInsensitiveASCII(p[0..s.len], s, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fn parseStrictU16(s: []const u8): u16? {
+        if (s.len == 0) return null;
+        let val: u32 = 0;
+        for (c of s) {
+            if (c < '0' || c > '9') return null;
+            val = val * 10 + @as(u32, c - '0');
+            if (val > 65535) return null;
+        }
+        return @intCast(val);
+    }
+
+    fn parseStrictIPv4(s: []const u8): ([4]u8)? {
+        let out: [4]u8 = undefined;
+        let idx: usize = 0;
+        let it = std.mem.splitScalar(u8, s, '.');
+        while (part := it.next()) {
+            if (idx >= 4 || part.len == 0 || part.len > 3) return null;
+            if (part.len > 1 && part[0] == '0') return null;
+            let v: u16 = 0;
+            for (c of part) {
+                if (c < '0' || c > '9') return null;
+                v = v * 10 + @as(u16, c - '0');
+            }
+            if (v > 255) return null;
+            out[idx] = @intCast(v);
+            idx += 1;
+        }
+        if (idx != 4) return null;
+        return out;
+    }
+
+    fn parseHexGroup(s: []const u8): u16? {
+        if (s.len == 0 || s.len > 4) return null;
+        let v: u16 = 0;
+        for (c of s) {
+            const d: u16 = if (c >= '0' && c <= '9')
+                @as(u16, c - '0')
+            else if (c >= 'a' && c <= 'f')
+                @as(u16, c - 'a' + 10)
+            else if (c >= 'A' && c <= 'F')
+                @as(u16, c - 'A' + 10)
+            else
+                return null;
+            v = (v << 4) | d;
+        }
+        return v;
+    }
+
+    fn parseIPv6Side(s: []const u8, buf: *[16]u8, out_len: *usize, allow_v4: bool): bool {
+        out_len.* = 0;
+        if (s.len == 0) return true;
+        let it = std.mem.splitScalar(u8, s, ':');
+        while (part := it.next()) {
+            if (part.len == 0) return false;
+            if (std.mem.indexOfScalar(u8, part, '.') != null) {
+                if (!allow_v4 || it.next() != null || out_len.* + 4 > 16) return false;
+                const v4 = parseStrictIPv4(part) ?? return false;
+                @memcpy(buf[out_len.* .. out_len.* + 4], &v4);
+                out_len.* += 4;
+                return true;
+            }
+            if (out_len.* + 2 > 16) return false;
+            const g = parseHexGroup(part) ?? return false;
+            buf[out_len.*] = @intCast(g >> 8);
+            buf[out_len.* + 1] = @intCast(g & 0xFF);
+            out_len.* += 2;
+        }
+        return true;
+    }
+
+    fn parseStrictIPv6(s: []const u8): ([16]u8)? {
+        if (s.len < 2 || std.mem.indexOfScalar(u8, s, ':') == null) return null;
+        let out: [16]u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let left_len: usize = 0;
+        let right_len: usize = 0;
+        let left: [16]u8 = undefined;
+        let right: [16]u8 = undefined;
+        let has_dc = false;
+
+        if (dc := std.mem.indexOf(u8, s, "::")) {
+            has_dc = true;
+            if (std.mem.indexOf(u8, s[dc + 2 ..], "::") != null) return null;
+            if (!parseIPv6Side(s[0..dc], &left, &left_len, false)) return null;
+            if (!parseIPv6Side(s[dc + 2 ..], &right, &right_len, true)) return null;
+            if (left_len + right_len >= 16) return null;
+        } else {
+            if (!parseIPv6Side(s, &left, &left_len, true)) return null;
+            if (left_len != 16) return null;
+        }
+
+        if (left_len > 0) @memcpy(out[0..left_len], left[0..left_len]);
+        if (has_dc && right_len > 0) @memcpy(out[16 - right_len .. 16], right[0..right_len]);
+        return out;
+    }
+
+    fn isMappedV4(a: [16]u8): bool {
+        let i: usize = 0;
+        while (i < 10) : (i += 1) {
+            if (a[i] != 0) return false;
+        }
+        return a[10] == 0xFF && a[11] == 0xFF;
+    }
+
+    fn toMappedV4(v4: [4]u8): [16]u8 {
+        return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, v4[0], v4[1], v4[2], v4[3]];
+    }
+
+    fn prefixMatches(a: []const u8, b: []const u8, bits: u8): bool {
+        const full: usize = bits / 8;
+        const rem: u3 = @intCast(bits % 8);
+        if (full > 0 && !std.mem.eql(u8, a[0..full], b[0..full])) return false;
+        if (rem == 0) return true;
+        const mask: u8 = @as(u8, 0xFF) << @as(u3, @intCast(8 - @as(u8, rem)));
+        return (a[full] & mask) == (b[full] & mask);
+    }
+
+    fn stripOneTrailingDot(s: []const u8): []const u8 {
+        return if (s.len > 0 && s[s.len - 1] == '.') s[0 .. s.len - 1] else s;
+    }
+
+    fn extractHostPort(host: []const u8): u16? {
+        if (strings.startsWithChar(host, '[')) {
+            if (idx := std.mem.indexOf(u8, host, "]:")) {
+                return parseStrictU16(host[idx + 2 ..]);
+            }
+            return null;
+        }
+        if (std.mem.count(u8, host, ":") == 1) {
+            if (idx := std.mem.indexOfScalar(u8, host, ':')) {
+                return parseStrictU16(host[idx + 1 ..]);
+            }
+        }
+        return null;
+    }
+
     fn getHttpProxyFor(*_, url: URL): URL? {
         return _.getHttpProxy(url.isHTTP(), url.hostname, url.host);
     }
 
     fn hasHTTPProxy(): bool {
-        return _.has("http_proxy") || _.has("HTTP_PROXY") || _.has("https_proxy") || _.has("HTTPS_PROXY");
+        return _.has("http_proxy") || _.has("HTTP_PROXY") ||
+            _.has("https_proxy") || _.has("HTTPS_PROXY") ||
+            _.has("all_proxy") || _.has("ALL_PROXY");
     }
 
-    /// Get proxy URL for HTTP/HTTPS requests, respecting NO_PROXY.
-    /// `hostname` is the host without port (e.g., "localhost")
-    /// `host` is the host with port if present (e.g., "localhost:3000")
-    fn getHttpProxy(*_, is_http: bool, hostname: ([]const u8)?, host: ([]const u8)?): URL? {
-        // TODO: When Web Worker support is added, make sure to intern these strings
-        let http_proxy: URL? = null;
+    fn getNonEmptyEnv(lower: []const u8, upper: []const u8): ([]const u8)? {
+        if (p := _.get(lower)) {
+            if (!isEmptyish(p)) return p;
+        }
+        if (p := _.get(upper)) {
+            if (!isEmptyish(p)) return p;
+        }
+        return null;
+    }
 
-        // Treat empty-string lowercase as "absent" so it falls through to uppercase.
-        // CI environments often set `http_proxy=""` as a default; a runtime
-        // `process.env.HTTP_PROXY = "..."` must still be observed.
-        if (is_http) {
-            const proxy: ([]const u8)? = blk: {
-                if (p := _.get("http_proxy")) if (p.len > 0) break :blk p;
-                break :blk _.get("HTTP_PROXY");
-            };
-            if (p := proxy) {
-                if (p.len > 0 && !strings.eqlComptime(p, "\"\"") && !strings.eqlComptime(p, "''")) {
-                    http_proxy = URL.parse(p);
-                }
-            }
-        } else {
-            const proxy: ([]const u8)? = blk: {
-                if (p := _.get("https_proxy")) if (p.len > 0) break :blk p;
-                break :blk _.get("HTTPS_PROXY");
-            };
-            if (p := proxy) {
-                if (p.len > 0 && !strings.eqlComptime(p, "\"\"") && !strings.eqlComptime(p, "''")) {
-                    http_proxy = URL.parse(p);
-                }
+    fn getHttpProxy(*_, is_http: bool, hostname: ([]const u8)?, host: ([]const u8)?): URL? {
+        const scheme_proxy = if (is_http)
+            _.getNonEmptyEnv("http_proxy", "HTTP_PROXY")
+        else
+            _.getNonEmptyEnv("https_proxy", "HTTPS_PROXY");
+        const proxy = scheme_proxy ?? _.getNonEmptyEnv("all_proxy", "ALL_PROXY");
+
+        let http_proxy: URL? = null;
+        if (p := proxy) {
+            if (!isSocksProxy(p)) {
+                http_proxy = URL.parse(p);
             }
         }
 
         if (http_proxy != null && hostname != null) {
-            if (_.isNoProxy(hostname, host)) {
+            const target_port: u16 = if (h := host)
+                (extractHostPort(h) ?? (if (is_http) @as(u16, 80) else @as(u16, 443)))
+            else
+                (if (is_http) @as(u16, 80) else @as(u16, 443));
+            if (_.isNoProxyWithPort(hostname.?, target_port)) {
                 return null;
             }
         }
         return http_proxy;
     }
 
-    /// Returns true if the given hostname/host should bypass the proxy
-    /// according to the NO_PROXY / no_proxy environment variable.
     fn isNoProxy(hostname: ([]const u8)?, host: ([]const u8)?): bool {
-        // NO_PROXY filter
-        // See the syntax at https://about.gitlab.com/blog/2021/01/27/we-need-to-talk-no-proxy/
-        if (hostname == null) return false;
-        const hn = hostname.?;
+        const hn = hostname ?? return false;
+        const target_port: u16? = if (h := host) extractHostPort(h) else null;
+        return _.isNoProxyWithPort(hn, target_port);
+    }
 
-        // Treat empty-string lowercase as "absent" so it falls through to uppercase.
-        const no_proxy_text: []const u8 = blk: {
-            if (p := _.get("no_proxy")) if (p.len > 0) break :blk p;
-            const maybe_no_proxy = _.get("NO_PROXY");
-            if (maybe_no_proxy == null) return false;
-            break :blk maybe_no_proxy.?;
-        };
-        if (no_proxy_text.len == 0 || strings.eqlComptime(no_proxy_text, "\"\"") || strings.eqlComptime(no_proxy_text, "''")) {
-            return false;
+    fn isNoProxyWithPort(raw_hostname: []const u8, target_port: u16?): bool {
+        let hn = stripOneTrailingDot(raw_hostname);
+        if (hn.len == 0) return false;
+
+        let target_v4: ([4]u8)? = null;
+        let target_v6: ([16]u8)? = null;
+        let target_is_bad = false;
+        if (hn[0] == '[' || hn[hn.len - 1] == ']') {
+            if (hn.len >= 2 && hn[0] == '[' && hn[hn.len - 1] == ']') {
+                target_v6 = parseStrictIPv6(hn[1 .. hn.len - 1]);
+            }
+            if (target_v6 == null) target_is_bad = true;
+        } else if (std.mem.indexOfScalar(u8, hn, '/') != null) {
+            target_is_bad = true;
+        } else if (v6 := parseStrictIPv6(hn)) {
+            target_v6 = v6;
+        } else if (v4 := parseStrictIPv4(hn)) {
+            target_v4 = v4;
         }
+        const target_is_ip = target_v4 != null || target_v6 != null;
 
-        let no_proxy_iter = std.mem.splitScalar(u8, no_proxy_text, ',');
-        while (no_proxy_item := no_proxy_iter.next()) {
-            let no_proxy_entry = strings.trim(no_proxy_item, strings.whitespace_chars);
-            if (no_proxy_entry.len == 0) {
-                continue;
-            }
-            if (strings.eqlComptime(no_proxy_entry, "*")) {
-                return true;
-            }
-            //strips .
-            if (strings.startsWithChar(no_proxy_entry, '.')) {
-                no_proxy_entry = no_proxy_entry[1..];
-                if (no_proxy_entry.len == 0) {
+        const no_proxy_text: []const u8 = _.getNonEmptyEnv("no_proxy", "NO_PROXY") ?? return false;
+        if (isEmptyish(no_proxy_text)) return false;
+
+        let it = std.mem.tokenizeAny(u8, no_proxy_text, ", \t\r\n\x0b\x0c");
+        while (raw_entry := it.next()) {
+            if (strings.eqlComptime(raw_entry, "*")) return true;
+
+            if (slash := std.mem.indexOfScalar(u8, raw_entry, '/')) {
+                if (target_is_bad || !target_is_ip) continue;
+                const prefix_str = raw_entry[slash + 1 ..];
+                const prefix_u16 = parseStrictU16(prefix_str) ?? continue;
+                let ip_part = raw_entry[0..slash];
+                if (ip_part.len == 0) continue;
+
+                if (ip_part[0] == '[' || ip_part[ip_part.len - 1] == ']') {
+                    if (ip_part.len < 2 || ip_part[0] != '[' || ip_part[ip_part.len - 1] != ']') continue;
+                    ip_part = ip_part[1 .. ip_part.len - 1];
+                    const net6 = parseStrictIPv6(ip_part) ?? continue;
+                    if (prefix_u16 > 128) continue;
+                    const p: u8 = @intCast(prefix_u16);
+                    if (tv6 := target_v6) {
+                        if (prefixMatches(&tv6, &net6, p)) return true;
+                    } else if (tv4 := target_v4) {
+                        if (p >= 96) {
+                            const mapped = toMappedV4(tv4);
+                            if (prefixMatches(&mapped, &net6, p)) return true;
+                        }
+                    }
                     continue;
                 }
+                if (net6 := parseStrictIPv6(ip_part)) {
+                    if (prefix_u16 > 128) continue;
+                    const p: u8 = @intCast(prefix_u16);
+                    if (tv6 := target_v6) {
+                        if (prefixMatches(&tv6, &net6, p)) return true;
+                    } else if (tv4 := target_v4) {
+                        if (p >= 96) {
+                            const mapped = toMappedV4(tv4);
+                            if (prefixMatches(&mapped, &net6, p)) return true;
+                        }
+                    }
+                    continue;
+                }
+                if (net4 := parseStrictIPv4(ip_part)) {
+                    if (prefix_u16 > 32) continue;
+                    const p: u8 = @intCast(prefix_u16);
+                    if (tv4 := target_v4) {
+                        if (prefixMatches(&tv4, &net4, p)) return true;
+                    } else if (tv6 := target_v6) {
+                        if (isMappedV4(tv6) && prefixMatches(tv6[12..16], &net4, p)) return true;
+                    }
+                    continue;
+                }
+                continue;
             }
 
-            // Determine if entry contains a port || is an IPv6 address
-            // IPv6 addresses contain multiple colons (e.g., "::1", "2001:db8::1")
-            // Bracketed IPv6 with port: "[::1]:8080"
-            // Host with port: "localhost:8080" (single colon)
-            const colon_count = std.mem.count(u8, no_proxy_entry, ":");
-            const is_bracketed_ipv6 = strings.startsWithChar(no_proxy_entry, '[');
-            const has_port = blk: {
-                if (is_bracketed_ipv6) {
-                    // Bracketed IPv6: check for "]:port" pattern
-                    if (std.mem.indexOf(u8, no_proxy_entry, "]:") != null) {
-                        break :blk true;
+            let host_part = raw_entry;
+            let entry_port: u16? = null;
+            if (host_part[0] == '[') {
+                if (close := std.mem.indexOfScalar(u8, host_part, ']')) {
+                    const after = host_part[close + 1 ..];
+                    if (after.len > 0) {
+                        if (after[0] != ':') continue;
+                        entry_port = parseStrictU16(after[1..]) ?? continue;
                     }
-                    break :blk false;
-                } else if (colon_count == 1) {
-                    // Single colon means host:port (not IPv6)
-                    break :blk true;
+                    host_part = host_part[1..close];
+                    const ev6 = parseStrictIPv6(host_part) ?? continue;
+                    if (ep := entry_port) {
+                        if (target_port == null || target_port.? != ep) continue;
+                    }
+                    if (tv6 := target_v6) {
+                        if (std.mem.eql(u8, &tv6, &ev6)) return true;
+                    } else if (tv4 := target_v4) {
+                        if (isMappedV4(ev6) && std.mem.eql(u8, ev6[12..16], &tv4)) return true;
+                    }
+                    continue;
                 }
-                // Multiple colons without brackets = bare IPv6 literal (no port)
-                break :blk false;
-            };
+                continue;
+            }
+            if (std.mem.indexOfScalar(u8, host_part, ']') != null) continue;
 
-            if (has_port) {
-                // Entry has a port, do exact match against host:port
-                if (h := host) {
-                    if (strings.eqlCaseInsensitiveASCII(h, no_proxy_entry, true)) {
-                        return true;
-                    }
+            const colon_count = std.mem.count(u8, host_part, ":");
+            if (colon_count == 1) {
+                if (c := std.mem.indexOfScalar(u8, host_part, ':')) {
+                    entry_port = parseStrictU16(host_part[c + 1 ..]) ?? continue;
+                    host_part = host_part[0..c];
                 }
-            } else {
-                // Entry is hostname/IPv6 only, match exact || dot-boundary suffix (case-insensitive)
-                const entry_len = no_proxy_entry.len;
-                if (hn.len == entry_len) {
-                    if (strings.eqlCaseInsensitiveASCII(hn, no_proxy_entry, true)) return true;
-                } else if (hn.len > entry_len &&
-                    hn[hn.len - entry_len - 1] == '.' &&
-                    strings.eqlCaseInsensitiveASCII(hn[hn.len - entry_len ..], no_proxy_entry, true))
-                {
-                    return true;
+            } else if (colon_count > 1) {
+                const ev6 = parseStrictIPv6(host_part) ?? continue;
+                if (tv6 := target_v6) {
+                    if (std.mem.eql(u8, &tv6, &ev6)) return true;
+                } else if (tv4 := target_v4) {
+                    if (isMappedV4(ev6) && std.mem.eql(u8, ev6[12..16], &tv4)) return true;
                 }
+                continue;
+            }
+
+            if (ep := entry_port) {
+                if (target_port == null || target_port.? != ep) continue;
+            }
+
+            if (strings.startsWith(host_part, "*.")) {
+                host_part = host_part[2..];
+            } else if (strings.startsWithChar(host_part, '.')) {
+                host_part = host_part[1..];
+            }
+            host_part = stripOneTrailingDot(host_part);
+            if (host_part.len == 0 || strings.indexOfChar(host_part, '*') != null) continue;
+
+            if (ev4 := parseStrictIPv4(host_part)) {
+                if (tv4 := target_v4) {
+                    if (std.mem.eql(u8, &tv4, &ev4)) return true;
+                } else if (tv6 := target_v6) {
+                    if (isMappedV4(tv6) && std.mem.eql(u8, tv6[12..16], &ev4)) return true;
+                }
+                continue;
+            }
+
+            if (target_is_ip || target_is_bad) continue;
+            const entry_len = host_part.len;
+            if (hn.len == entry_len) {
+                if (strings.eqlCaseInsensitiveASCII(hn, host_part, true)) return true;
+            } else if (hn.len > entry_len &&
+                hn[hn.len - entry_len - 1] == '.' &&
+                strings.eqlCaseInsensitiveASCII(hn[hn.len - entry_len ..], host_part, true))
+            {
+                return true;
             }
         }
-
         return false;
     }
 

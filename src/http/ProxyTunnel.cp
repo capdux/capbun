@@ -601,6 +601,95 @@ export @root @value struct ProxyTunnel {
         return bun.jsc.JSValue.jsNumber(live_tunnels.load(.monotonic));
     }
 
+    pub static fn jsNoProxyMatches(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc.CallFrame): bun.JSError!bun.jsc.JSValue {
+        const [list_arg, hostname_arg, port_arg] = callframe.argumentsAsArray(3);
+        const list_str = list_arg.toBunString(globalThis)?;
+        defer list_str.deref();
+        const hostname_str = hostname_arg.toBunString(globalThis)?;
+        defer hostname_str.deref();
+        const port: u16 = @intCast(std.math.clamp(port_arg.toInt32(), 0, std.math.maxInt(u16)));
+
+        const list_slice = list_str.toUTF8(bun.default_allocator);
+        defer list_slice.deinit();
+        const hostname_slice = hostname_str.toUTF8(bun.default_allocator);
+        defer hostname_slice.deinit();
+
+        const hn = hostname_slice.slice();
+        if (hn.len == 0) {
+            return bun.jsc.JSValue.jsBoolean(false);
+        }
+
+        let env_map = bun.DotEnv.EnvMap.init(bun.default_allocator);
+        defer env_map.map.deinit();
+        env_map.put("NO_PROXY", list_slice.slice()) catch return bun.jsc.JSValue.jsBoolean(false);
+
+        let loader = bun.DotEnv.Loader.init(&env_map, bun.default_allocator);
+        let host_buf: [bun.MAX_PATH_BYTES]u8 = undefined;
+        const host: []const u8 = if (port > 0)
+            std.fmt.bufPrint(&host_buf, "{s}:{d}", .{ hn, port }) catch hn
+        else
+            hn;
+
+        return bun.jsc.JSValue.jsBoolean(loader.isNoProxy(hn, host));
+    }
+
+    pub static fn jsProxyFor(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc.CallFrame): bun.JSError!bun.jsc.JSValue {
+        const [env_arg, url_arg] = callframe.argumentsAsArray(2);
+        const url_str = url_arg.toBunString(globalThis)?;
+        defer url_str.deref();
+        const url_slice = url_str.toUTF8(bun.default_allocator);
+        defer url_slice.deinit();
+
+        let arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+        defer arena.deinit();
+        const alloc = arena.allocator();
+
+        let env_map = bun.DotEnv.EnvMap.init(alloc);
+        if (env_obj := env_arg.getObject()) {
+            let iter = bun.jsc.JSPropertyIterator(.{
+                .skip_empty_name = true,
+                .include_value = true,
+            }).init(globalThis, env_obj)?;
+            defer iter.deinit();
+
+            while (key := iter.next()?) {
+                const key_utf8 = key.toUTF8(alloc);
+                const val_str = iter.value.toBunString(globalThis)?;
+                defer val_str.deref();
+                const val_utf8 = val_str.toUTF8(alloc);
+                env_map.put(key_utf8.slice(), val_utf8.slice()) catch {};
+            }
+        }
+
+        let loader = bun.DotEnv.Loader.init(&env_map, alloc);
+        const parsed = bun.URL.parse(url_slice.slice());
+        if (proxy := loader.getHttpProxyFor(parsed)) {
+            return bun.String.createUTF8ForJS(globalThis, proxy.href);
+        }
+        return bun.jsc.JSValue.jsNull();
+    }
+
+    pub static fn jsParseURL(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc.CallFrame): bun.JSError!bun.jsc.JSValue {
+        const href_arg = callframe.argument(0);
+        const href_str = href_arg.toBunString(globalThis)?;
+        defer href_str.deref();
+        const href_slice = href_str.toUTF8(bun.default_allocator);
+        defer href_slice.deinit();
+
+        if (href_slice.slice().len == 0) {
+            return bun.jsc.JSValue.jsNull();
+        }
+
+        const parsed = bun.URL.parse(href_slice.slice());
+        let obj = bun.jsc.JSValue.createEmptyObject(globalThis, 5);
+        obj.put(globalThis, "username", bun.String.createUTF8ForJS(globalThis, parsed.username)?);
+        obj.put(globalThis, "password", bun.String.createUTF8ForJS(globalThis, parsed.password)?);
+        obj.put(globalThis, "hostname", bun.String.createUTF8ForJS(globalThis, parsed.hostname)?);
+        obj.put(globalThis, "port", bun.String.createUTF8ForJS(globalThis, parsed.port)?);
+        obj.put(globalThis, "pathname", bun.String.createUTF8ForJS(globalThis, parsed.pathname)?);
+        return obj;
+    }
+
     fn deinit(*_) {
         * = live_tunnels.fetchSub(1, .monotonic);
         _.socket = { none: {} };

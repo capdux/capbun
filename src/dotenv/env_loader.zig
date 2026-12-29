@@ -81,6 +81,34 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -380,52 +408,259 @@ pub fn getTLSRejectUnauthorized(self: *Loader) bool {
             return true;
     }
 
+pub fn isSocksProxy(self: Loader, p: []const u8) bool {
+        _ = self;
+            const schemes: [5][]const u8 = [5][]const u8{ "socks4://", "socks4a://", "socks5://", "socks5h://", "socks://" };
+            for (cp_iter_slice(schemes)) |s| {
+                _ = &s;
+                if (((p.len >= s.len) and strings.eqlCaseInsensitiveASCII(p[0..s.len], s, true))) {
+                    return true;
+                }
+            }
+            return false;
+    }
+
+pub fn parseStrictU16(self: Loader, s: []const u8) ?u16 {
+        _ = self;
+            if ((s.len == 0)) {
+                return null;
+            }
+            var val: u32 = 0;
+            _ = &val;
+            for (cp_iter_slice(s)) |c| {
+                _ = &c;
+                if (((c < 48) or (c > 57))) {
+                    return null;
+                }
+                val = ((val * 10) + (if (comptime @typeInfo(@TypeOf((c - 48))) == .@"enum") cp_cast_int(u32, @intFromEnum((c - 48))) else if (comptime @typeInfo(@TypeOf((c - 48))) == .pointer and @typeInfo(@TypeOf((c - 48))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((c - 48))) else cp_cast_int(u32, (c - 48))));
+                if ((val > 65535)) {
+                    return null;
+                }
+            }
+            return @intCast(val);
+    }
+
+pub fn parseStrictIPv4(self: Loader, s: []const u8) ?[4]u8 {
+        _ = self;
+            var out: [4]u8 = undefined;
+            _ = &out;
+            var idx: usize = 0;
+            _ = &idx;
+            var it = std.mem.splitScalar(u8, s, 46);
+            _ = &it;
+            while (it.next()) |part| {
+                if ((((idx >= 4) or (part.len == 0)) or (part.len > 3))) {
+                    return null;
+                }
+                if (((part.len > 1) and (part[0] == 48))) {
+                    return null;
+                }
+                var v: u16 = 0;
+                _ = &v;
+                for (cp_iter_slice(part)) |c| {
+                    _ = &c;
+                    if (((c < 48) or (c > 57))) {
+                        return null;
+                    }
+                    v = ((v * 10) + (if (comptime @typeInfo(@TypeOf((c - 48))) == .@"enum") cp_cast_int(u16, @intFromEnum((c - 48))) else if (comptime @typeInfo(@TypeOf((c - 48))) == .pointer and @typeInfo(@TypeOf((c - 48))).pointer.size != .slice) cp_cast_int(u16, @intFromPtr((c - 48))) else cp_cast_int(u16, (c - 48))));
+                }
+                if ((v > 255)) {
+                    return null;
+                }
+                out[cp_cast_int(usize, idx)] = @intCast(v);
+                idx = (idx + 1);
+            }
+            if ((idx != 4)) {
+                return null;
+            }
+            return out;
+    }
+
+pub fn parseHexGroup(self: Loader, s: []const u8) ?u16 {
+        _ = self;
+            if (((s.len == 0) or (s.len > 4))) {
+                return null;
+            }
+            var v: u16 = 0;
+            _ = &v;
+            for (cp_iter_slice(s)) |c| {
+                _ = &c;
+                const d: u16 = (if (((c >= 48) and (c <= 57))) (if (comptime @typeInfo(@TypeOf((c - 48))) == .@"enum") cp_cast_int(u16, @intFromEnum((c - 48))) else if (comptime @typeInfo(@TypeOf((c - 48))) == .pointer and @typeInfo(@TypeOf((c - 48))).pointer.size != .slice) cp_cast_int(u16, @intFromPtr((c - 48))) else cp_cast_int(u16, (c - 48))) else (if (((c >= 97) and (c <= 102))) (if (comptime @typeInfo(@TypeOf(((c - 97) + 10))) == .@"enum") cp_cast_int(u16, @intFromEnum(((c - 97) + 10))) else if (comptime @typeInfo(@TypeOf(((c - 97) + 10))) == .pointer and @typeInfo(@TypeOf(((c - 97) + 10))).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(((c - 97) + 10))) else cp_cast_int(u16, ((c - 97) + 10))) else (if (((c >= 65) and (c <= 70))) (if (comptime @typeInfo(@TypeOf(((c - 65) + 10))) == .@"enum") cp_cast_int(u16, @intFromEnum(((c - 65) + 10))) else if (comptime @typeInfo(@TypeOf(((c - 65) + 10))) == .pointer and @typeInfo(@TypeOf(((c - 65) + 10))).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(((c - 65) + 10))) else cp_cast_int(u16, ((c - 65) + 10))) else return null)));
+                v = (cp_shl(v, 4) | d);
+            }
+            return v;
+    }
+
+pub fn parseIPv6Side(self: Loader, s: []const u8, buf: *[16]u8, out_len: *usize, allow_v4: bool) bool {
+            out_len.* = 0;
+            if ((s.len == 0)) {
+                return true;
+            }
+            var it = std.mem.splitScalar(u8, s, 58);
+            _ = &it;
+            while (it.next()) |part| {
+                if ((part.len == 0)) {
+                    return false;
+                }
+                if ((std.mem.indexOfScalar(u8, part, 46) != null)) {
+                    if ((((!allow_v4) or (it.next() != null)) or ((out_len.* + 4) > 16))) {
+                        return false;
+                    }
+                    const v4 = ((self.parseStrictIPv4(part)) orelse { return false; });
+                    _ = @memcpy(buf[out_len.*..(out_len.* + 4)], (&v4));
+                    out_len.* = (out_len.* + 4);
+                    return true;
+                }
+                if (((out_len.* + 2) > 16)) {
+                    return false;
+                }
+                const g = ((self.parseHexGroup(part)) orelse { return false; });
+                buf[cp_cast_int(usize, out_len.*)] = @intCast(cp_shr(g, 8));
+                buf[cp_cast_int(usize, (out_len.* + 1))] = @intCast((g & 255));
+                out_len.* = (out_len.* + 2);
+            }
+            return true;
+    }
+
+pub fn parseStrictIPv6(self: Loader, s: []const u8) ?[16]u8 {
+            if (((s.len < 2) or (std.mem.indexOfScalar(u8, s, 58) == null))) {
+                return null;
+            }
+            var out: [16]u8 = [16]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+            _ = &out;
+            var left_len: usize = 0;
+            _ = &left_len;
+            var right_len: usize = 0;
+            _ = &right_len;
+            var left: [16]u8 = undefined;
+            _ = &left;
+            var right: [16]u8 = undefined;
+            _ = &right;
+            var has_dc = false;
+            _ = &has_dc;
+            if (std.mem.indexOf(u8, s, "::")) |dc| {
+                _ = &dc;
+                has_dc = true;
+                if ((std.mem.indexOf(u8, s[(dc + 2)..], "::") != null)) {
+                    return null;
+                }
+                if ((!self.parseIPv6Side(s[0..dc], (&left), (&left_len), false))) {
+                    return null;
+                }
+                if ((!self.parseIPv6Side(s[(dc + 2)..], (&right), (&right_len), true))) {
+                    return null;
+                }
+                if (((left_len + right_len) >= 16)) {
+                    return null;
+                }
+            } else {
+                if ((!self.parseIPv6Side(s, (&left), (&left_len), true))) {
+                    return null;
+                }
+                if ((left_len != 16)) {
+                    return null;
+                }
+            }
+            if ((left_len > 0)) {
+                _ = @memcpy(out[0..left_len], left[0..left_len]);
+            }
+            if ((has_dc and (right_len > 0))) {
+                _ = @memcpy(out[(16 - right_len)..16], right[0..right_len]);
+            }
+            return out;
+    }
+
+pub fn isMappedV4(self: Loader, a: [16]u8) bool {
+        _ = self;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < 10)) : (i = (i + 1)) {
+                if ((a[@as(usize, @intCast(i))] != 0)) {
+                    return false;
+                }
+            }
+            return ((a[10] == 255) and (a[11] == 255));
+    }
+
+pub fn toMappedV4(self: Loader, v4: [4]u8) [16]u8 {
+        _ = self;
+            return [16]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, v4[0], v4[1], v4[2], v4[3] };
+    }
+
+pub fn prefixMatches(self: Loader, a: []const u8, b: []const u8, bits: u8) bool {
+        _ = self;
+            const full: usize = (bits / 8);
+            const rem: u3 = @intCast((bits % 8));
+            if (((full > 0) and (!std.mem.eql(u8, a[0..full], b[0..full])))) {
+                return false;
+            }
+            if ((rem == 0)) {
+                return true;
+            }
+            const mask: u8 = cp_shl((if (comptime @typeInfo(@TypeOf(255)) == .@"enum") cp_cast_int(u8, @intFromEnum(255)) else if (comptime @typeInfo(@TypeOf(255)) == .pointer and @typeInfo(@TypeOf(255)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(255)) else cp_cast_int(u8, 255)), @as(u3, @intCast((8 - (if (comptime @typeInfo(@TypeOf(rem)) == .@"enum") cp_cast_int(u8, @intFromEnum(rem)) else if (comptime @typeInfo(@TypeOf(rem)) == .pointer and @typeInfo(@TypeOf(rem)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(rem)) else cp_cast_int(u8, rem))))));
+            return ((a[@as(usize, @intCast(full))] & mask) == (b[@as(usize, @intCast(full))] & mask));
+    }
+
+pub fn stripOneTrailingDot(self: *const Loader, s: []const u8) []const u8 {
+        _ = self;
+            return (if (((s.len > 0) and (s[@as(usize, @intCast((s.len - 1)))] == 46))) s[0..(s.len - 1)] else s);
+    }
+
+pub fn extractHostPort(self: Loader, host: []const u8) ?u16 {
+            if (strings.startsWithChar(host, 91)) {
+                if (std.mem.indexOf(u8, host, "]:")) |idx| {
+                    _ = &idx;
+                    return self.parseStrictU16(host[(idx + 2)..]);
+                }
+                return null;
+            }
+            if ((std.mem.count(u8, host, ":") == 1)) {
+                if (std.mem.indexOfScalar(u8, host, 58)) |idx| {
+                    _ = &idx;
+                    return self.parseStrictU16(host[(idx + 1)..]);
+                }
+            }
+            return null;
+    }
+
 pub fn getHttpProxyFor(self: *Loader, url: URL) ?URL {
             return self.getHttpProxy(url.isHTTP(), url.hostname, url.host);
     }
 
 pub fn hasHTTPProxy(self: Loader) bool {
-            return (((self.has("http_proxy") or self.has("HTTP_PROXY")) or self.has("https_proxy")) or self.has("HTTPS_PROXY"));
+            return (((((self.has("http_proxy") or self.has("HTTP_PROXY")) or self.has("https_proxy")) or self.has("HTTPS_PROXY")) or self.has("all_proxy")) or self.has("ALL_PROXY"));
+    }
+
+pub fn getNonEmptyEnv(self: *const Loader, lower: []const u8, upper: []const u8) ?[]const u8 {
+            if (self.get(lower)) |p| {
+                _ = &p;
+                if ((!isEmptyish(p))) {
+                    return p;
+                }
+            }
+            if (self.get(upper)) |p| {
+                _ = &p;
+                if ((!isEmptyish(p))) {
+                    return p;
+                }
+            }
+            return null;
     }
 
 pub fn getHttpProxy(self: *Loader, is_http: bool, hostname: ?[]const u8, host: ?[]const u8) ?URL {
+            const scheme_proxy = (if (is_http) self.getNonEmptyEnv("http_proxy", "HTTP_PROXY") else self.getNonEmptyEnv("https_proxy", "HTTPS_PROXY"));
+            const proxy = ((scheme_proxy) orelse (self.getNonEmptyEnv("all_proxy", "ALL_PROXY")));
             var http_proxy: ?URL = null;
             _ = &http_proxy;
-            if (is_http) {
-                const proxy: ?[]const u8 = blk: {
-                if (self.get("http_proxy")) |p| {
-                    _ = &p;
-                    if ((p.len > 0)) {
-                        break :blk p;
-                    }
-                }
-                break :blk self.get("HTTP_PROXY");
-};
-                if (proxy) |p| {
-                    _ = &p;
-                    if ((((p.len > 0) and (!strings.eqlComptime(p, "\"\""))) and (!strings.eqlComptime(p, "''")))) {
-                        http_proxy = URL.parse(p);
-                    }
-                }
-            } else {
-                const proxy: ?[]const u8 = blk: {
-                if (self.get("https_proxy")) |p| {
-                    _ = &p;
-                    if ((p.len > 0)) {
-                        break :blk p;
-                    }
-                }
-                break :blk self.get("HTTPS_PROXY");
-};
-                if (proxy) |p| {
-                    _ = &p;
-                    if ((((p.len > 0) and (!strings.eqlComptime(p, "\"\""))) and (!strings.eqlComptime(p, "''")))) {
-                        http_proxy = URL.parse(p);
-                    }
+            if (proxy) |p| {
+                _ = &p;
+                if ((!self.isSocksProxy(p))) {
+                    http_proxy = URL.parse(p);
                 }
             }
             if (((http_proxy != null) and (hostname != null))) {
-                if (self.isNoProxy((hostname.?), host)) {
+                const target_port: u16 = (if (host) |h| ((self.extractHostPort(h)) orelse ((if (is_http) (if (comptime @typeInfo(@TypeOf(80)) == .@"enum") cp_cast_int(u16, @intFromEnum(80)) else if (comptime @typeInfo(@TypeOf(80)) == .pointer and @typeInfo(@TypeOf(80)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(80)) else cp_cast_int(u16, 80)) else (if (comptime @typeInfo(@TypeOf(443)) == .@"enum") cp_cast_int(u16, @intFromEnum(443)) else if (comptime @typeInfo(@TypeOf(443)) == .pointer and @typeInfo(@TypeOf(443)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(443)) else cp_cast_int(u16, 443))))) else (if (is_http) (if (comptime @typeInfo(@TypeOf(80)) == .@"enum") cp_cast_int(u16, @intFromEnum(80)) else if (comptime @typeInfo(@TypeOf(80)) == .pointer and @typeInfo(@TypeOf(80)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(80)) else cp_cast_int(u16, 80)) else (if (comptime @typeInfo(@TypeOf(443)) == .@"enum") cp_cast_int(u16, @intFromEnum(443)) else if (comptime @typeInfo(@TypeOf(443)) == .pointer and @typeInfo(@TypeOf(443)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(443)) else cp_cast_int(u16, 443))));
+                if (self.isNoProxyWithPort(hostname.?, target_port)) {
                     return null;
                 }
             }
@@ -433,75 +668,256 @@ pub fn getHttpProxy(self: *Loader, is_http: bool, hostname: ?[]const u8, host: ?
     }
 
 pub fn isNoProxy(self: Loader, hostname: ?[]const u8, host: ?[]const u8) bool {
-            if ((hostname == null)) {
+            const hn = ((hostname) orelse { return false; });
+            const target_port: ?u16 = (if (host) |h| self.extractHostPort(h) else null);
+            return self.isNoProxyWithPort(hn, target_port);
+    }
+
+pub fn isNoProxyWithPort(self: Loader, raw_hostname: []const u8, target_port: ?u16) bool {
+            var hn = self.stripOneTrailingDot(raw_hostname);
+            _ = &hn;
+            if ((hn.len == 0)) {
                 return false;
             }
-            const hn = hostname.?;
-            const no_proxy_text: []const u8 = blk: {
-            if (self.get("no_proxy")) |p| {
-                _ = &p;
-                if ((p.len > 0)) {
-                    break :blk p;
+            var target_v4: ?[4]u8 = null;
+            _ = &target_v4;
+            var target_v6: ?[16]u8 = null;
+            _ = &target_v6;
+            var target_is_bad = false;
+            _ = &target_is_bad;
+            if (((hn[0] == 91) or (hn[@as(usize, @intCast((hn.len - 1)))] == 93))) {
+                if ((((hn.len >= 2) and (hn[0] == 91)) and (hn[@as(usize, @intCast((hn.len - 1)))] == 93))) {
+                    target_v6 = self.parseStrictIPv6(hn[1..(hn.len - 1)]);
+                }
+                if ((target_v6 == null)) {
+                    target_is_bad = true;
+                }
+            } else {
+                if ((std.mem.indexOfScalar(u8, hn, 47) != null)) {
+                    target_is_bad = true;
+                } else {
+                    if (self.parseStrictIPv6(hn)) |v6| {
+                        _ = &v6;
+                        target_v6 = v6;
+                    } else {
+                        if (self.parseStrictIPv4(hn)) |v4| {
+                            _ = &v4;
+                            target_v4 = v4;
+                        }
+                    }
                 }
             }
-            const maybe_no_proxy = self.get("NO_PROXY");
-            if ((maybe_no_proxy == null)) {
+            const target_is_ip = ((target_v4 != null) or (target_v6 != null));
+            const no_proxy_text: []const u8 = ((self.getNonEmptyEnv("no_proxy", "NO_PROXY")) orelse { return false; });
+            if (isEmptyish(no_proxy_text)) {
                 return false;
             }
-            break :blk maybe_no_proxy.?;
-};
-            if ((((no_proxy_text.len == 0) or strings.eqlComptime(no_proxy_text, "\"\"")) or strings.eqlComptime(no_proxy_text, "''"))) {
-                return false;
-            }
-            var no_proxy_iter = std.mem.splitScalar(u8, no_proxy_text, 44);
-            _ = &no_proxy_iter;
-            while (no_proxy_iter.next()) |no_proxy_item| {
-                var no_proxy_entry = strings.trim(no_proxy_item, strings.whitespace_chars);
-                _ = &no_proxy_entry;
-                if ((no_proxy_entry.len == 0)) {
-                    continue;
-                }
-                if (strings.eqlComptime(no_proxy_entry, "*")) {
+            var it = std.mem.tokenizeAny(u8, no_proxy_text, ", \t\r\n\x0b\x0c");
+            _ = &it;
+            while (it.next()) |raw_entry| {
+                if (strings.eqlComptime(raw_entry, "*")) {
                     return true;
                 }
-                if (strings.startsWithChar(no_proxy_entry, 46)) {
-                    no_proxy_entry = no_proxy_entry[1..];
-                    if ((no_proxy_entry.len == 0)) {
+                if (std.mem.indexOfScalar(u8, raw_entry, 47)) |slash| {
+                    _ = &slash;
+                    if ((target_is_bad or (!target_is_ip))) {
+                        continue;
+                    }
+                    const prefix_str = raw_entry[(slash + 1)..];
+                    const prefix_u16 = ((self.parseStrictU16(prefix_str)) orelse continue);
+                    var ip_part = raw_entry[0..slash];
+                    _ = &ip_part;
+                    if ((ip_part.len == 0)) {
+                        continue;
+                    }
+                    if (((ip_part[0] == 91) or (ip_part[@as(usize, @intCast((ip_part.len - 1)))] == 93))) {
+                        if ((((ip_part.len < 2) or (ip_part[0] != 91)) or (ip_part[@as(usize, @intCast((ip_part.len - 1)))] != 93))) {
+                            continue;
+                        }
+                        ip_part = ip_part[1..(ip_part.len - 1)];
+                        const net6 = ((self.parseStrictIPv6(ip_part)) orelse continue);
+                        if ((prefix_u16 > 128)) {
+                            continue;
+                        }
+                        const p: u8 = @intCast(prefix_u16);
+                        if (target_v6) |tv6| {
+                            _ = &tv6;
+                            if (self.prefixMatches((&tv6), (&net6), p)) {
+                                return true;
+                            }
+                        } else {
+                            if (target_v4) |tv4| {
+                                _ = &tv4;
+                                if ((p >= 96)) {
+                                    const mapped = self.toMappedV4(tv4);
+                                    if (self.prefixMatches((&mapped), (&net6), p)) {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if (self.parseStrictIPv6(ip_part)) |net6| {
+                        _ = &net6;
+                        if ((prefix_u16 > 128)) {
+                            continue;
+                        }
+                        const p: u8 = @intCast(prefix_u16);
+                        if (target_v6) |tv6| {
+                            _ = &tv6;
+                            if (self.prefixMatches((&tv6), (&net6), p)) {
+                                return true;
+                            }
+                        } else {
+                            if (target_v4) |tv4| {
+                                _ = &tv4;
+                                if ((p >= 96)) {
+                                    const mapped = self.toMappedV4(tv4);
+                                    if (self.prefixMatches((&mapped), (&net6), p)) {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if (self.parseStrictIPv4(ip_part)) |net4| {
+                        _ = &net4;
+                        if ((prefix_u16 > 32)) {
+                            continue;
+                        }
+                        const p: u8 = @intCast(prefix_u16);
+                        if (target_v4) |tv4| {
+                            _ = &tv4;
+                            if (self.prefixMatches((&tv4), (&net4), p)) {
+                                return true;
+                            }
+                        } else {
+                            if (target_v6) |tv6| {
+                                _ = &tv6;
+                                if ((self.isMappedV4(tv6) and self.prefixMatches(tv6[12..16], (&net4), p))) {
+                                    return true;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    continue;
+                }
+                var host_part = raw_entry;
+                _ = &host_part;
+                var entry_port: ?u16 = null;
+                _ = &entry_port;
+                if ((host_part[0] == 91)) {
+                    if (std.mem.indexOfScalar(u8, host_part, 93)) |close| {
+                        _ = &close;
+                        const after = host_part[(close + 1)..];
+                        if ((after.len > 0)) {
+                            if ((after[0] != 58)) {
+                                continue;
+                            }
+                            entry_port = ((self.parseStrictU16(after[1..])) orelse continue);
+                        }
+                        host_part = host_part[1..close];
+                        const ev6 = ((self.parseStrictIPv6(host_part)) orelse continue);
+                        if (entry_port) |ep| {
+                            _ = &ep;
+                            if (((target_port == null) or (target_port.? != ep))) {
+                                continue;
+                            }
+                        }
+                        if (target_v6) |tv6| {
+                            _ = &tv6;
+                            if (std.mem.eql(u8, (&tv6), (&ev6))) {
+                                return true;
+                            }
+                        } else {
+                            if (target_v4) |tv4| {
+                                _ = &tv4;
+                                if ((self.isMappedV4(ev6) and std.mem.eql(u8, ev6[12..16], (&tv4)))) {
+                                    return true;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    continue;
+                }
+                if ((std.mem.indexOfScalar(u8, host_part, 93) != null)) {
+                    continue;
+                }
+                const colon_count = std.mem.count(u8, host_part, ":");
+                if ((colon_count == 1)) {
+                    if (std.mem.indexOfScalar(u8, host_part, 58)) |c| {
+                        _ = &c;
+                        entry_port = ((self.parseStrictU16(host_part[(c + 1)..])) orelse continue);
+                        host_part = host_part[0..c];
+                    }
+                } else {
+                    if ((colon_count > 1)) {
+                        const ev6 = ((self.parseStrictIPv6(host_part)) orelse continue);
+                        if (target_v6) |tv6| {
+                            _ = &tv6;
+                            if (std.mem.eql(u8, (&tv6), (&ev6))) {
+                                return true;
+                            }
+                        } else {
+                            if (target_v4) |tv4| {
+                                _ = &tv4;
+                                if ((self.isMappedV4(ev6) and std.mem.eql(u8, ev6[12..16], (&tv4)))) {
+                                    return true;
+                                }
+                            }
+                        }
                         continue;
                     }
                 }
-                const colon_count = std.mem.count(u8, no_proxy_entry, ":");
-                const is_bracketed_ipv6 = strings.startsWithChar(no_proxy_entry, 91);
-                const has_port = blk: {
-                if (is_bracketed_ipv6) {
-                    if ((std.mem.indexOf(u8, no_proxy_entry, "]:") != null)) {
-                        break :blk true;
-                    }
-                    break :blk false;
-                } else {
-                    if ((colon_count == 1)) {
-                        break :blk true;
+                if (entry_port) |ep| {
+                    _ = &ep;
+                    if (((target_port == null) or (target_port.? != ep))) {
+                        continue;
                     }
                 }
-                break :blk false;
-};
-                if (has_port) {
-                    if (host) |h| {
-                        _ = &h;
-                        if (strings.eqlCaseInsensitiveASCII(h, no_proxy_entry, true)) {
-                            return true;
-                        }
-                    }
+                if (strings.startsWith(host_part, "*.")) {
+                    host_part = host_part[2..];
                 } else {
-                    const entry_len = no_proxy_entry.len;
-                    if ((hn.len == entry_len)) {
-                        if (strings.eqlCaseInsensitiveASCII(hn, no_proxy_entry, true)) {
+                    if (strings.startsWithChar(host_part, 46)) {
+                        host_part = host_part[1..];
+                    }
+                }
+                host_part = self.stripOneTrailingDot(host_part);
+                if (((host_part.len == 0) or (strings.indexOfChar(host_part, 42) != null))) {
+                    continue;
+                }
+                if (self.parseStrictIPv4(host_part)) |ev4| {
+                    _ = &ev4;
+                    if (target_v4) |tv4| {
+                        _ = &tv4;
+                        if (std.mem.eql(u8, (&tv4), (&ev4))) {
                             return true;
                         }
                     } else {
-                        if ((((hn.len > entry_len) and (hn[@as(usize, @intCast(((hn.len - entry_len) - 1)))] == 46)) and strings.eqlCaseInsensitiveASCII(hn[(hn.len - entry_len)..], no_proxy_entry, true))) {
-                            return true;
+                        if (target_v6) |tv6| {
+                            _ = &tv6;
+                            if ((self.isMappedV4(tv6) and std.mem.eql(u8, tv6[12..16], (&ev4)))) {
+                                return true;
+                            }
                         }
+                    }
+                    continue;
+                }
+                if ((target_is_ip or target_is_bad)) {
+                    continue;
+                }
+                const entry_len = host_part.len;
+                if ((hn.len == entry_len)) {
+                    if (strings.eqlCaseInsensitiveASCII(hn, host_part, true)) {
+                        return true;
+                    }
+                } else {
+                    if ((((hn.len > entry_len) and (hn[@as(usize, @intCast(((hn.len - entry_len) - 1)))] == 46)) and strings.eqlCaseInsensitiveASCII(hn[(hn.len - entry_len)..], host_part, true))) {
+                        return true;
                     }
                 }
             }
@@ -528,23 +944,23 @@ pub fn loadCCachePathImpl(self: *Loader, fs: *Fs.FileSystem) !void {
             if ((ccache_path.len > 0)) {
                 const cxx_gop = try self.map.getOrPutWithoutValue("CMAKE_CXX_COMPILER_LAUNCHER");
                 if ((!cxx_gop.found_existing)) {
-                    cxx_gop.key_ptr.* = try (blk_u_0: {
-                    break :blk_u_0 self.allocator.dupe(u8, cxx_gop.key_ptr.*);
+                    cxx_gop.key_ptr.* = try (blk_u_4: {
+                    break :blk_u_4 self.allocator.dupe(u8, cxx_gop.key_ptr.*);
 
 });
-                    cxx_gop.value_ptr.* = .{ .value = try (blk_u_1: {
-                    break :blk_u_1 self.allocator.dupe(u8, ccache_path);
+                    cxx_gop.value_ptr.* = .{ .value = try (blk_u_5: {
+                    break :blk_u_5 self.allocator.dupe(u8, ccache_path);
 
 }), .conditional = false };
                 }
                 const c_gop = try self.map.getOrPutWithoutValue("CMAKE_C_COMPILER_LAUNCHER");
                 if ((!c_gop.found_existing)) {
-                    c_gop.key_ptr.* = try (blk_u_2: {
-                    break :blk_u_2 self.allocator.dupe(u8, c_gop.key_ptr.*);
+                    c_gop.key_ptr.* = try (blk_u_6: {
+                    break :blk_u_6 self.allocator.dupe(u8, c_gop.key_ptr.*);
 
 });
-                    c_gop.value_ptr.* = .{ .value = try (blk_u_3: {
-                    break :blk_u_3 self.allocator.dupe(u8, ccache_path);
+                    c_gop.value_ptr.* = .{ .value = try (blk_u_7: {
+                    break :blk_u_7 self.allocator.dupe(u8, ccache_path);
 
 }), .conditional = false };
                 }
@@ -630,8 +1046,8 @@ pub fn copyForDefine(self: *Loader, comptime JSONStore: type, to_json: *JSONStor
             _ = &iter;
             var key_count: usize = 0;
             _ = &key_count;
-            var string_map_hashes = try (blk_u_4: {
-            break :blk_u_4 allocator.alloc(u64, framework_defaults.keys.len);
+            var string_map_hashes = try (blk_u_8: {
+            break :blk_u_8 allocator.alloc(u64, framework_defaults.keys.len);
 
 });
             _ = &string_map_hashes;
@@ -680,15 +1096,15 @@ pub fn copyForDefine(self: *Loader, comptime JSONStore: type, to_json: *JSONStor
                 }
                 if ((key_buf_len > 0)) {
                     _ = iter.reset();
-                    key_buf = try (blk_u_6: {
-                    break :blk_u_6 allocator.alloc(u8, (key_buf_len + (key_count * "process.env.".len)));
+                    key_buf = try (blk_u_10: {
+                    break :blk_u_10 allocator.alloc(u8, (key_buf_len + (key_count * "process.env.".len)));
 
 });
                     var key_writer = std.Io.Writer.fixed(key_buf);
                     _ = &key_writer;
                     const js_ast = bun.ast;
-                    var e_strings = try (blk_u_7: {
-                    break :blk_u_7 allocator.alloc(js_ast.E.String, (e_strings_to_allocate * 2));
+                    var e_strings = try (blk_u_11: {
+                    break :blk_u_11 allocator.alloc(js_ast.E.String, (e_strings_to_allocate * 2));
 
 });
                     _ = &e_strings;
@@ -710,8 +1126,8 @@ pub fn copyForDefine(self: *Loader, comptime JSONStore: type, to_json: *JSONStor
                                 var str_data: []u8 = empty_u8[0..0];
                                 _ = &str_data;
                                 if ((value.len > 0)) {
-                                    str_data = try (blk_u_8: {
-                                    break :blk_u_8 allocator.dupe(u8, value);
+                                    str_data = try (blk_u_12: {
+                                    break :blk_u_12 allocator.dupe(u8, value);
 
 });
                                 }
@@ -727,8 +1143,8 @@ pub fn copyForDefine(self: *Loader, comptime JSONStore: type, to_json: *JSONStor
                                     var str_data: []u8 = empty_u8[0..0];
                                     _ = &str_data;
                                     if ((value.len > 0)) {
-                                        str_data = try (blk_u_9: {
-                                        break :blk_u_9 allocator.dupe(u8, value);
+                                        str_data = try (blk_u_13: {
+                                        break :blk_u_13 allocator.dupe(u8, value);
 
 });
                                     }
@@ -748,8 +1164,8 @@ pub fn copyForDefine(self: *Loader, comptime JSONStore: type, to_json: *JSONStor
                             var str_data: []u8 = empty_u8[0..0];
                             _ = &str_data;
                             if ((value.len > 0)) {
-                                str_data = try (blk_u_10: {
-                                break :blk_u_10 allocator.dupe(u8, value);
+                                str_data = try (blk_u_14: {
+                                break :blk_u_14 allocator.dupe(u8, value);
 
 });
                             }
@@ -1041,8 +1457,8 @@ const err_val = e.getErrno();
             }
             break :brk stat.size;
 };
-            var buf = try (blk_u_14: {
-            break :blk_u_14 self.allocator.alloc(u8, (end + 1));
+            var buf = try (blk_u_18: {
+            break :blk_u_18 self.allocator.alloc(u8, (end + 1));
 
 });
             _ = &buf;
@@ -1107,8 +1523,8 @@ pub fn loadEnvFileDynamic(self: *Loader, file_path: []const u8, comptime overrid
                     _ = try self.custom_files_loaded.put(file_path, logger.Source.initPathString(file_path, ""));
                     return;
                 }
-                buf = try (blk_u_15: {
-                break :blk_u_15 self.allocator.alloc(u8, (regular_end + 1));
+                buf = try (blk_u_19: {
+                break :blk_u_19 self.allocator.alloc(u8, (regular_end + 1));
 
 });
                 var _buf_guard = ErrFreeU8SliceGuard{ .slice = buf, .allocator = self.allocator };
@@ -1500,8 +1916,8 @@ pub fn _parse(self: *Parser, allocator: std.mem.Allocator, map: *EnvMap, comptim
                         }
                     }
                 }
-                entry.value_ptr.* = .{ .value = try (blk_u_16: {
-                break :blk_u_16 allocator.dupe(u8, value);
+                entry.value_ptr.* = .{ .value = try (blk_u_20: {
+                break :blk_u_20 allocator.dupe(u8, value);
 
 }), .conditional = false };
             }
@@ -1517,8 +1933,8 @@ pub fn _parse(self: *Parser, allocator: std.mem.Allocator, map: *EnvMap, comptim
                             {
                                 _ = allocator.free((if (@typeInfo(@TypeOf(entry.value_ptr)) == .@"enum") @intFromEnum(entry.value_ptr) else entry.value_ptr.value));
                             }
-                            entry.value_ptr.* = .{ .value = try (blk_u_17: {
-                            break :blk_u_17 allocator.dupe(u8, value);
+                            entry.value_ptr.* = .{ .value = try (blk_u_21: {
+                            break :blk_u_21 allocator.dupe(u8, value);
 
 }), .conditional = false };
                         }
@@ -1561,8 +1977,8 @@ pub fn createNullDelimitedEnvMap(self: *EnvMap, arena: std.mem.Allocator) !NullD
             var env_map = (&self.map);
             _ = &env_map;
             const envp_count = env_map.count();
-            var envp_buf = try (blk_u_18: {
-            break :blk_u_18 arena.allocSentinel(OptCStrPtr, envp_count, null);
+            var envp_buf = try (blk_u_22: {
+            break :blk_u_22 arena.allocSentinel(OptCStrPtr, envp_count, null);
 
 });
             _ = &envp_buf;
@@ -1572,8 +1988,8 @@ pub fn createNullDelimitedEnvMap(self: *EnvMap, arena: std.mem.Allocator) !NullD
                 var i: usize = 0;
                 _ = &i;
                 while (it.next()) |pair| : (i = (i + 1)) {
-                    var env_buf = try (blk_u_19: {
-                    break :blk_u_19 arena.allocSentinel(u8, ((pair.key_ptr.len + (if (@typeInfo(@TypeOf(pair.value_ptr)) == .@"enum") @intFromEnum(pair.value_ptr) else pair.value_ptr.value).len) + 1), 0);
+                    var env_buf = try (blk_u_23: {
+                    break :blk_u_23 arena.allocSentinel(u8, ((pair.key_ptr.len + (if (@typeInfo(@TypeOf(pair.value_ptr)) == .@"enum") @intFromEnum(pair.value_ptr) else pair.value_ptr.value).len) + 1), 0);
 
 });
                     _ = &env_buf;
@@ -1610,8 +2026,8 @@ pub fn writeWindowsEnvBlock(self: *EnvMap, allocator: std.mem.Allocator) ![]u16 
                     capacity = (capacity + (((pair.key_ptr.len + 1) + (if (@typeInfo(@TypeOf(pair.value_ptr)) == .@"enum") @intFromEnum(pair.value_ptr) else pair.value_ptr.value).len) + 1));
                 }
             }
-            var result = try (blk_u_20: {
-            break :blk_u_20 allocator.alloc(u16, capacity);
+            var result = try (blk_u_24: {
+            break :blk_u_24 allocator.alloc(u16, capacity);
 
 });
             _ = &result;
@@ -1664,13 +2080,13 @@ pub fn putAssumeCapacity(self: *EnvMap, key: []const u8, value: []const u8) void
 
 pub inline fn putAllocKeyAndValue(self: *EnvMap, allocator: std.mem.Allocator, key: []const u8, value: []const u8) !void {
             const gop = try self.map.getOrPut(key);
-            gop.value_ptr.* = .{ .value = try (blk_u_21: {
-            break :blk_u_21 allocator.dupe(u8, value);
+            gop.value_ptr.* = .{ .value = try (blk_u_25: {
+            break :blk_u_25 allocator.dupe(u8, value);
 
 }), .conditional = false };
             if ((!gop.found_existing)) {
-                gop.key_ptr.* = try (blk_u_22: {
-                break :blk_u_22 allocator.dupe(u8, key);
+                gop.key_ptr.* = try (blk_u_26: {
+                break :blk_u_26 allocator.dupe(u8, key);
 
 });
             }
@@ -1680,16 +2096,16 @@ pub inline fn putAllocKey(self: *EnvMap, allocator: std.mem.Allocator, key: []co
             const gop = try self.map.getOrPut(key);
             gop.value_ptr.* = .{ .value = value, .conditional = false };
             if ((!gop.found_existing)) {
-                gop.key_ptr.* = try (blk_u_23: {
-                break :blk_u_23 allocator.dupe(u8, key);
+                gop.key_ptr.* = try (blk_u_27: {
+                break :blk_u_27 allocator.dupe(u8, key);
 
 });
             }
     }
 
 pub inline fn putAllocValue(self: *EnvMap, allocator: std.mem.Allocator, key: []const u8, value: []const u8) !void {
-            _ = try self.map.put(key, .{ .value = try (blk_u_24: {
-            break :blk_u_24 allocator.dupe(u8, value);
+            _ = try self.map.put(key, .{ .value = try (blk_u_28: {
+            break :blk_u_28 allocator.dupe(u8, value);
 
 }), .conditional = false });
     }

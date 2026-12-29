@@ -5140,3 +5140,8 @@
 - `src/runtime/dns_jsc/dns.{cp,zig}`, `src/jsc/rare_data.{cp,zig}`, `src/jsc/web_worker.{cp,zig}`: c-ares DNS teardown anti-UAF.
 - `src/resolver/data_url.{cp,zig}`: `realloc` decoded slice to match `OptSliceFreeGuard` length.
 - `src/test_runner/pretty_format.{cp,zig}`: set `fmt_self.failed = true` in `PropertyIterator.forEach` catch blocks.
+
+### W743 (2026-12-30, +2 FULL PASS -> 2,643)
+- `src/js/internal-for-testing.ts`, `src/http/ProxyTunnel.{cp,zig}`: export `noProxyMatches`, `proxyFor`, `parseURL`.
+- `src/dotenv/env_loader.{cp,zig}`: pure-CP `NO_PROXY` whitespace/strict IPv4/IPv6/CIDR/mapped-IPv4, `ALL_PROXY` fallback, `socks*://` rejection, default-port normalization.
+- `src/install/PackageManager/runTasks.{cp,zig}`: flush after retry warning log and include `in {d}ms...` in manifest retry warning.
