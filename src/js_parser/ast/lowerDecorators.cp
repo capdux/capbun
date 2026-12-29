@@ -851,7 +851,29 @@ pub fn LowerDecorators(
                     }
                 },
                 .e_template => |e| {
-                    if (e.tag != null) rewritePrivateAccessesInExpr(p, &e.tag.?, map);
+                    if (e.tag != null) {
+                        if (info := matchPrivateInfo(e.tag.?, map)) {
+                            const l = e.tag.?.loc;
+                            rewritePrivateAccessesInExpr(p, &e.tag.?.data.e_index.target, map);
+                            const obj = e.tag.?.data.e_index.target;
+                            let obj_tmp: Ref? = null;
+                            let obj_setup: Expr? = null;
+                            if (obj.data != .e_this && obj.data != .e_identifier) {
+                                const tmp = newTempSym(p, "_a", l);
+                                obj_tmp = tmp;
+                                obj_setup = assignTo(p, tmp, obj, l);
+                            }
+                            const fn_expr = privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l);
+                            const bind_dot = p.newExpr(E.Dot{ target: fn_expr, name: "bind", name_loc: l }, l);
+                            const bind_args = bun.handleOom(p.allocator.alloc(Expr, 1));
+                            bind_args[0] = clonePrivateObj(p, obj, obj_tmp, l);
+                            let bound = p.newExpr(E.Call{ target: bind_dot, args: ExprNodeList.fromOwnedSlice(bind_args) }, l);
+                            if (setup := obj_setup) bound = Expr.joinWithComma(setup, bound, p.allocator);
+                            e.tag.? = bound;
+                        } else {
+                            rewritePrivateAccessesInExpr(p, &e.tag.?, map);
+                        }
+                    }
                     for (*part of e.parts) rewritePrivateAccessesInExpr(p, &part.value, map);
                 },
                 .e_class => |e| rewritePrivateAccessesInClass(p, e, map),

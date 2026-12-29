@@ -1107,7 +1107,34 @@ for (cp_mut_slice(&e.properties.slice())) |*prop| {
 },
 .e_template => |e| {
 if ((e.tag != null)) {
-                _ = rewritePrivateAccessesInExpr(p, (&e.tag.?), map);
+                if (matchPrivateInfo(e.tag.?, map)) |info| {
+                    _ = &info;
+                    const l = e.tag.?.loc;
+                    _ = rewritePrivateAccessesInExpr(p, (&e.tag.?.data.e_index.target), map);
+                    const obj = e.tag.?.data.e_index.target;
+                    var obj_tmp: ?Ref = null;
+                    _ = &obj_tmp;
+                    var obj_setup: ?Expr = null;
+                    _ = &obj_setup;
+                    if (((obj.data != .e_this) and (obj.data != .e_identifier))) {
+                        const tmp = newTempSym(p, "_a", l);
+                        obj_tmp = tmp;
+                        obj_setup = assignTo(p, tmp, obj, l);
+                    }
+                    const fn_expr = privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l);
+                    const bind_dot = p.newExpr(E.Dot{ .target = fn_expr, .name = "bind", .name_loc = l }, l);
+                    const bind_args = bun.handleOom(p.allocator.alloc(Expr, 1));
+                    bind_args[cp_cast_int(usize, 0)] = clonePrivateObj(p, obj, obj_tmp, l);
+                    var bound = p.newExpr(E.Call{ .target = bind_dot, .args = ExprNodeList.fromOwnedSlice(bind_args) }, l);
+                    _ = &bound;
+                    if (obj_setup) |setup| {
+                        _ = &setup;
+                        bound = Expr.joinWithComma(setup, bound, p.allocator);
+                    }
+                    e.tag.? = bound;
+                } else {
+                    _ = rewritePrivateAccessesInExpr(p, (&e.tag.?), map);
+                }
             }
             for (cp_mut_slice(&e.parts)) |*part| {
                 _ = &part;

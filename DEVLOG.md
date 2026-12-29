@@ -3657,3 +3657,4 @@
 - [W522] Double-minus fix lifted `color.test.ts` to 1152/2 (99.83%) and `css.test.ts` to 2214/312. `es-decorators.test.ts` matrix fixture cleared `new C()` and immediately exposed `_m_fn = _m_src` running in `prefix_stmts` before the `static {}` block captures `this.prototype["@#m"]`.
 - [W523] Fixing `_m_fn = _m_src` timing pushed the `es-decorators.test.ts` matrix fixture from line 148 to line 6512 (+6,364 lines). Only `ReferenceError: _r is not defined` (missing `var` declarations for `_a`/`_b`/`_r`/`_t` temp refs) blocked `decoratedPrivateTargets`.
 - [W524] Cleared `ReferenceError: _r is not defined` at line 6512 of `es-decorators.test.ts` matrix fixture. Next runtime error is line 6573 (`this.own` is `undefined` inside wrapped `#method`).
+- [W525] Tagged template `this.#method\`\`` now preserves `this` binding via `.bind(obj)`. Next on the exact same line (2527) is optional-chain private call `none?.#method().length`.
