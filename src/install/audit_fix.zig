@@ -720,7 +720,7 @@ pub fn pinFor(allocator: Allocator, lockfile: *const Lockfile, dep_id: usize, de
             const parent_version: ?Semver.Version = (if ((parent_res.tag == .npm)) (if (@typeInfo(@TypeOf(parent_res)) == .@"enum") @intFromEnum(parent_res) else parent_res.value).npm.version else null);
             const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
             const target_query: ?*const Semver.Query.Group = (if ((dep.version.tag == .npm)) (&dep.version.value.npm.version) else null);
-            if ((lockfile.overrides.getScoped(allocator, buf, parent_name_hash, parent_version, dep.name_hash, target_version, target_query) != null)) {
+            if ((lockfile.overrides.getScoped(allocator, buf, parent_name_hash, parent_version, dep.name_hash, target_version, target_query, dep.version) != null)) {
                 return null;
             }
         }

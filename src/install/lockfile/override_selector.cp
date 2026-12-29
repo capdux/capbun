@@ -40,7 +40,7 @@ pub fn parsePackageSegment(segment: string): PackageSelector ! SelectorError {
     if (isBareScope(name)) {
         return error.InvalidName;
     }
-    const range = strings.withoutPrefixComptime(maybe_range ?? "", "npm:");
+    const range = maybe_range ?? "";
     if (range.len == 0 && segment.len > name.len) {
         return error.EmptyRange;
     }
@@ -133,7 +133,7 @@ fn parseYarnPath(key: string): Selector ! SelectorError {
             continue;
         }
         let end = start + token.len;
-        if (strings.startsWithChar(token, '@')) {
+        if (strings.startsWithChar(token, '@') || strings.containsComptime(token, "@npm:@")) {
             const name_start = next ?? return error.InvalidName;
             const tn2 = nextToken(key, name_start);
             const name = tn2.token;

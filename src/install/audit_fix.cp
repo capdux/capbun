@@ -378,6 +378,7 @@ fn pinFor(
             dep.name_hash,
             target_version,
             target_query,
+            dep.version,
         ) != null) {
             return null;
         }

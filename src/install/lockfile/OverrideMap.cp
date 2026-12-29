@@ -182,10 +182,36 @@ fn targetRangeMatches(
     buf: string,
     version: Semver.Version?,
     target_query: (*const Semver.Query.Group)?,
+    target_dep_version: Dependency.Version?,
 ): bool {
     if (range.isEmpty()) return true;
     const sliced = range.sliced(buf);
     const trimmed = std.mem.trim(u8, sliced.slice, " \t\r\n");
+    if (strings.hasPrefixComptime(trimmed, "npm:")) {
+        const dv = target_dep_version ?? return false;
+        if (dv.tag != .npm || !dv.value.npm.is_alias) return false;
+        const alias_spec = trimmed["npm:".len..];
+        const split = Dependency.splitNameAndMaybeVersion(alias_spec);
+        const alias_name = split[0];
+        if (!std.mem.eql(u8, alias_name, dv.value.npm.name.slice(buf))) return false;
+        const alias_range = split[1] ?? "";
+        if (alias_range.len == 0) return true;
+        const alias_sliced = Semver.SlicedString.init(alias_range, alias_range);
+        const group = Semver.Query.parse(allocator, alias_range, alias_sliced) catch e => {
+            if (e == error.OutOfMemory) bun.outOfMemory();
+            return false;
+        };
+        return overrideRangesIntersect(&group, buf, &dv.value.npm.version, buf);
+    }
+    if (strings.hasPrefixComptime(trimmed, "catalog:")) {
+        const dv = target_dep_version ?? return false;
+        if (dv.tag != .catalog) return false;
+        const r_cat = trimmed["catalog:".len..];
+        const d_cat = dv.value.catalog.slice(buf);
+        const nr = if (r_cat.len == 0) "default" else r_cat;
+        const nd = if (d_cat.len == 0) "default" else d_cat;
+        return std.mem.eql(u8, nr, nd);
+    }
     if (isEmptyWildcardAlternative(trimmed)) return false;
     // Strip empty-wildcard alternatives like `<x || 1` -> `1` before parsing.
     let parse_slice = sliced.slice;
@@ -309,12 +335,17 @@ fn warnSelectorError(
         target_name_hash: PackageNameHash,
         target_version: Semver.Version?,
         target_query: (*const Semver.Query.Group)?,
+        target_dep_version: Dependency.Version?,
     ): Dependency.Version? {
+        const is_npm_alias = if (dv := target_dep_version) (dv.tag == .npm && dv.value.npm.is_alias) else false;
         let best_dep: Dependency.Version? = null;
         let best_score: u8 = 0;
         if (_.scoped.items.len > 0) {
             for (rule of _.scoped.items) {
                 if (rule.target_name_hash != target_name_hash) {
+                    continue;
+                }
+                if (is_npm_alias && rule.target_range.isEmpty()) {
                     continue;
                 }
                 if (rule_parent := rule.parent_name_hash) {
@@ -326,7 +357,7 @@ fn warnSelectorError(
                         continue;
                     }
                 }
-                if (!targetRangeMatches(allocator, rule.target_range, buf, target_version, target_query)) {
+                if (!targetRangeMatches(allocator, rule.target_range, buf, target_version, target_query, target_dep_version)) {
                     continue;
                 }
                 let score: u8 = 0;
@@ -341,6 +372,7 @@ fn warnSelectorError(
                 }
             }
         }
+        if (is_npm_alias) return best_dep;
         return best_dep ?? _.get(target_name_hash);
     }
 

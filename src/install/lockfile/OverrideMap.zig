@@ -133,7 +133,8 @@ pub fn get(self: OverrideMap, name_hash: PackageNameHash) ?Dependency.Version {
         return null;
 }
 
-pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, parent_name_hash: ?PackageNameHash, parent_version: ?Semver.Version, target_name_hash: PackageNameHash, target_version: ?Semver.Version, target_query: ?*const Semver.Query.Group) ?Dependency.Version {
+pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, parent_name_hash: ?PackageNameHash, parent_version: ?Semver.Version, target_name_hash: PackageNameHash, target_version: ?Semver.Version, target_query: ?*const Semver.Query.Group, target_dep_version: ?Dependency.Version) ?Dependency.Version {
+        const is_npm_alias = (if (target_dep_version) |dv| ((dv.tag == .npm) and (if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.is_alias) else false);
         var best_dep: ?Dependency.Version = null;
         _ = &best_dep;
         var best_score: u8 = 0;
@@ -142,6 +143,9 @@ pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, paren
             for (self.scoped.items) |rule| {
                 _ = &rule;
                 if ((rule.target_name_hash != target_name_hash)) {
+                    continue;
+                }
+                if ((is_npm_alias and rule.target_range.isEmpty())) {
                     continue;
                 }
                 if (rule.parent_name_hash) |rule_parent| {
@@ -154,7 +158,7 @@ pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, paren
                         continue;
                     }
                 }
-                if ((!targetRangeMatches(allocator, rule.target_range, buf, target_version, target_query))) {
+                if ((!targetRangeMatches(allocator, rule.target_range, buf, target_version, target_query, target_dep_version))) {
                     continue;
                 }
                 var score: u8 = 0;
@@ -173,6 +177,9 @@ pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, paren
                     best_dep = rule.dep.version;
                 }
             }
+        }
+        if (is_npm_alias) {
+            return best_dep;
         }
         return ((best_dep) orelse (self.get(target_name_hash)));
 }
@@ -796,12 +803,45 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
         return false;
 }
 
-pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, version: ?Semver.Version, target_query: ?*const Semver.Query.Group) bool {
+pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, version: ?Semver.Version, target_query: ?*const Semver.Query.Group, target_dep_version: ?Dependency.Version) bool {
         if (range.isEmpty()) {
             return true;
         }
         const sliced = range.sliced(buf);
         const trimmed = std.mem.trim(u8, sliced.slice, " \t\r\n");
+        if (strings.hasPrefixComptime(trimmed, "npm:")) {
+            const dv = ((target_dep_version) orelse { return false; });
+            if (((dv.tag != .npm) or (!(if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.is_alias))) {
+                return false;
+            }
+            const alias_spec = trimmed["npm:".len..];
+            const split = Dependency.splitNameAndMaybeVersion(alias_spec);
+            const alias_name = split[0];
+            if ((!std.mem.eql(u8, alias_name, (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.*) else (if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.name).slice(buf)))) {
+                return false;
+            }
+            const alias_range = ((split[1]) orelse (@as([]const u8, "")));
+            if ((alias_range.len == 0)) {
+                return true;
+            }
+            const alias_sliced = Semver.SlicedString.init(alias_range, alias_range);
+            const group = (blk_catch_8: { break :blk_catch_8 ((Semver.Query.parse(allocator, alias_range, alias_sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                _ = bun.outOfMemory();
+            }
+            return false; }); });
+            return overrideRangesIntersect((&group), buf, (&dv.value.npm.version), buf);
+        }
+        if (strings.hasPrefixComptime(trimmed, "catalog:")) {
+            const dv = ((target_dep_version) orelse { return false; });
+            if ((dv.tag != .catalog)) {
+                return false;
+            }
+            const r_cat = trimmed["catalog:".len..];
+            const d_cat = (if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).catalog.slice(buf);
+            const nr = (if ((r_cat.len == 0)) "default" else r_cat);
+            const nd = (if ((d_cat.len == 0)) "default" else d_cat);
+            return std.mem.eql(u8, nr, nd);
+        }
         if (isEmptyWildcardAlternative(trimmed)) {
             return false;
         }
@@ -820,16 +860,16 @@ pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, 
                     continue;
                 }
                 if ((filtered_buf.items.len > 0)) {
-                    if (filtered_buf.appendSlice(allocator, " || ")) |_| {} else |__ce_8| { _ = &__ce_8; return false; }
+                    if (filtered_buf.appendSlice(allocator, " || ")) |_| {} else |__ce_9| { _ = &__ce_9; return false; }
                 }
-                if (filtered_buf.appendSlice(allocator, std.mem.trim(u8, part, " \t\r\n"))) |_| {} else |__ce_9| { _ = &__ce_9; return false; }
+                if (filtered_buf.appendSlice(allocator, std.mem.trim(u8, part, " \t\r\n"))) |_| {} else |__ce_10| { _ = &__ce_10; return false; }
             }
             if ((filtered_buf.items.len == 0)) {
                 return false;
             }
             parse_slice = filtered_buf.items;
         }
-        const group = (blk_catch_10: { break :blk_catch_10 ((Semver.Query.parse(allocator, parse_slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const group = (blk_catch_11: { break :blk_catch_11 ((Semver.Query.parse(allocator, parse_slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         return false; }); });
@@ -853,7 +893,7 @@ pub fn rangeMatches(allocator: Allocator, range: String, buf: []const u8, versio
         }
         const ver = ((version) orelse { return false; });
         const sliced = range.sliced(buf);
-        const group = (blk_catch_11: { break :blk_catch_11 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const group = (blk_catch_12: { break :blk_catch_12 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         return false; }); });

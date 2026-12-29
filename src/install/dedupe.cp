@@ -933,6 +933,7 @@ pub fn effectiveVersion(
             dep.name_hash,
             target_version,
             target_query,
+            dep.version,
         ) ?? dep.version);
 
     if (version.tag == .catalog) {

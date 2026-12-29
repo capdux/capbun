@@ -500,9 +500,10 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
             }
         }
 
-        // allow overriding all dependencies unless the dependency is coming directly from an alias, "npm:<this dep>" or
-        // if it's a workspaceOnly dependency
-        if (!dependency.behavior.isWorkspace() && (dependency.version.tag != .npm || !dependency.version.value.npm.is_alias)) {
+        // allow overriding all dependencies unless it's a workspaceOnly dependency
+        if (!dependency.behavior.isWorkspace()) {
+            const is_npm_alias = dependency.version.tag == .npm && dependency.version.value.npm.is_alias;
+            const lookup_hash = if (is_npm_alias) dependency.name_hash else name_hash;
             let parent_name_hash: PackageNameHash? = null;
             let parent_version: Semver.Version? = null;
             if (declarer := mgr.lockfile.getParentPkgOfDependency(id)) {
@@ -525,12 +526,17 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                 mgr.lockfile.buffers.string_bytes.items,
                 parent_name_hash,
                 parent_version,
-                name_hash,
+                lookup_hash,
                 target_version,
                 target_query,
+                dependency.version,
             )) {
                 if (!(mgr.options.runtime_auto_install && (new_override.tag == .folder || new_override.tag == .symlink))) {
                     debug("override: {s} -> {s}", .{ mgr.lockfile.str(&dependency.version.literal), mgr.lockfile.str(&new_override.literal) });
+                    if (is_npm_alias) {
+                        name = dependency.name;
+                        name_hash = dependency.name_hash;
+                    }
 
                     const name_pair = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, new_override);
                     name = name_pair[0];
@@ -1789,6 +1795,7 @@ fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID): bool 
         dep.name_hash,
         target_version,
         target_query,
+        dep.version,
     ) != null;
 }
 

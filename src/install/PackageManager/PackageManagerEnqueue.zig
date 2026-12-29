@@ -505,7 +505,9 @@ else => dependency.name_hash,
                 }
             }
         }
-        if (((!dependency.behavior.isWorkspace()) and ((dependency.version.tag != .npm) or (!(if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias)))) {
+        if ((!dependency.behavior.isWorkspace())) {
+            const is_npm_alias = ((dependency.version.tag == .npm) and (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias);
+            const lookup_hash = (if (is_npm_alias) dependency.name_hash else name_hash);
             var parent_name_hash: ?PackageNameHash = null;
             _ = &parent_name_hash;
             var parent_version: ?Semver.Version = null;
@@ -520,10 +522,14 @@ else => dependency.name_hash,
             }
             const target_version: ?Semver.Version = (if ((dependency.version.tag == .npm)) (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version.getExactVersion() else null);
             const target_query: ?*const Semver.Query.Group = (if ((dependency.version.tag == .npm)) (&dependency.version.value.npm.version) else null);
-            if (mgr.lockfile.overrides.getScoped(mgr.allocator, mgr.lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, name_hash, target_version, target_query)) |new_override| {
+            if (mgr.lockfile.overrides.getScoped(mgr.allocator, mgr.lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, lookup_hash, target_version, target_query, dependency.version)) |new_override| {
                 _ = &new_override;
                 if ((!(mgr.options.runtime_auto_install and ((new_override.tag == .folder) or (new_override.tag == .symlink))))) {
                     _ = debug("override: {s} -> {s}", .{ mgr.lockfile.str((&dependency.version.literal)), mgr.lockfile.str((&new_override.literal)) });
+                    if (is_npm_alias) {
+                        name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name);
+                        name_hash = dependency.name_hash;
+                    }
                     const name_pair = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, new_override);
                     name = name_pair[0];
                     name_hash = name_pair[1];
@@ -1264,7 +1270,7 @@ pub fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID) bo
         }
         const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
         const target_query: ?*const Semver.Query.Group = (if ((dep.version.tag == .npm)) (&dep.version.value.npm.version) else null);
-        return (lockfile.overrides.getScoped(lockfile.allocator, lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, dep.name_hash, target_version, target_query) != null);
+        return (lockfile.overrides.getScoped(lockfile.allocator, lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, dep.name_hash, target_version, target_query, dep.version) != null);
 }
 
 pub fn mayNameLocalTarball(lockfile: *const Lockfile, declarer: PackageID) bool {
