@@ -739,7 +739,7 @@ pub fn decode(reader: anytype) !JsException {
 return out;
 },
 1 => {
-(if (@typeInfo(@TypeOf(out)) == .@"enum" or @typeInfo(@TypeOf(out)) == .@"union") @tagName(out) else if (@typeInfo(@TypeOf(out)) == .pointer and @typeInfo(@TypeOf(out)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(out)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(out)).pointer.child) == .@"union")) @tagName(out.*) else out.name) = try reader.readValue(ConstBytes);
+out.name = try reader.readValue(ConstBytes);
 },
 2 => {
 out.message = try reader.readValue(ConstBytes);
@@ -801,7 +801,7 @@ pub fn decode(reader: anytype) !Problems {
             var out = std.mem.zeroes(Problems);
             _ = &out;
             out.code = try reader.readValue(u16);
-            (if (@typeInfo(@TypeOf(out)) == .@"enum" or @typeInfo(@TypeOf(out)) == .@"union") @tagName(out) else if (@typeInfo(@TypeOf(out)) == .pointer and @typeInfo(@TypeOf(out)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(out)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(out)).pointer.child) == .@"union")) @tagName(out.*) else out.name) = try reader.readValue(ConstBytes);
+            out.name = try reader.readValue(ConstBytes);
             out.exceptions = try reader.readArray(JsException);
             out.build = try reader.readValue(Log);
             return out;
@@ -994,7 +994,7 @@ pub const JavascriptBundledPackage = struct {
 pub fn decode(reader: anytype) !JavascriptBundledPackage {
             var out = std.mem.zeroes(JavascriptBundledPackage);
             _ = &out;
-            (if (@typeInfo(@TypeOf(out)) == .@"enum" or @typeInfo(@TypeOf(out)) == .@"union") @tagName(out) else if (@typeInfo(@TypeOf(out)) == .pointer and @typeInfo(@TypeOf(out)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(out)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(out)).pointer.child) == .@"union")) @tagName(out.*) else out.name) = try reader.readValue(StringPointer);
+            out.name = try reader.readValue(StringPointer);
             out.version = try reader.readValue(StringPointer);
             out.hash = try reader.readValue(u32);
             out.modules_offset = try reader.readValue(u32);
@@ -2573,7 +2573,7 @@ pub fn fromUrl(allocator: std.mem.Allocator, str: []const u8) OOM!NpmRegistry {
             } else {
                 if ((url.username.len > 0)) {
                     const username = (blk_catch_4: { break :blk_catch_4 ((PercentEncoding.decodeAlloc(allocator, url.username)) catch |e| { _ = &e; break :blk_catch_4 (__sw_blk_7: { const __disc_7 = e; _ = &__disc_7; if ((!cp_has_ok_val(__disc_7) and !cp_is_null_val(__disc_7))) { const __err_v_7 = cp_unwrap_err_val(__disc_7); _ = &__err_v_7; if (cp_match_tag(__err_v_7, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_7 cp_val(url.username); }  unreachable; }); }); });
-                    if (bun.strings.containsAny(username, "\r\n\x00")) {
+                    if ((std.mem.indexOfAny(u8, username, "\r\n\x00") != null)) {
                         registry.username = username;
                     } else {
                         const user = try std.fmt.allocPrint(allocator, "{s}:", .{ username });

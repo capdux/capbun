@@ -2179,7 +2179,7 @@ pub struct NpmRegistry {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => url.username,
             };
-            if (bun.strings.containsAny(username, "\r\n\x00")) {
+            if (std.mem.indexOfAny(u8, username, "\r\n\x00") != null) {
                 registry.username = username;
             } else {
                 const user = std.fmt.allocPrint(allocator, "{s}:", .{username})?;

@@ -4024,3 +4024,4 @@
   - `src/install/lockfile/Package/WorkspaceMap.cp` + `src/install/resolvers/folder_resolver.cp` + `src/install/PackageManager/PackageManagerEnqueue.cp`：POSIX 反斜杠归一化 + `fs-root` 安全报错文案 → **`bun-workspaces.test.ts` `189/196 → 195/190` (+6)**
   - `src/install/PackageInstaller.cp` + `src/install/PackageManager.cp`：`"failed to link"` 小写 + `Output.errGeneric` CA 报错 → **`bun-install-registry.test.ts` `266/226 → 271/221` (+5)**
   - `src/install/PackageManager/PackageManagerDirectories.cp` + `src/resolver/resolver.cp`：空环境变量跳过 + `file:` `rel` 反斜杠归一化
+- W567：`src/options_types/schema.cp:2182` 将 `bun.strings.containsAny(username, "\r\n\x00")` 替换为 `std.mem.indexOfAny(u8, username, "\r\n\x00") != null` → **`npmrc.test.ts` `413/213 → 414/212` (+1，自 `293/333` 累计 +121！)**
