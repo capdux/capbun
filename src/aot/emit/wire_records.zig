@@ -129,12 +129,13 @@ pub fn untyped() DeclaredTypeRecord {
 pub const ModuleRecord = struct {
     words: [37]u32,
 
-pub fn sourceText(path_string_id: u32, display_path_string_id: u32, body_fn: u32, line_starts_first: u32, line_starts_count: u32) ModuleRecord {
+pub fn sourceText(path_string_id: u32, display_path_string_id: u32, body_fn: u32, line_starts_first: u32, line_starts_count: u32, has_top_level_await: bool) ModuleRecord {
             var w: [37]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
             _ = &w;
             w[cp_cast_int(usize, 0)] = path_string_id;
             w[cp_cast_int(usize, 1)] = display_path_string_id;
             w[cp_cast_int(usize, 2)] = MODULE_KIND_SOURCE_TEXT;
+            w[cp_cast_int(usize, 3)] = (if (has_top_level_await) MODULE_FLAG_HAS_TOP_LEVEL_AWAIT else 0);
             w[cp_cast_int(usize, 7)] = NONE;
             w[cp_cast_int(usize, 8)] = NONE;
             w[cp_cast_int(usize, 9)] = NONE;
@@ -158,6 +159,7 @@ pub fn moduleBody(module_index: u32, results_first: u32, results_count: u32, cod
             w[cp_cast_int(usize, 5)] = FUNCTION_KIND_MODULE;
             w[cp_cast_int(usize, 6)] = FUNCTION_ROLE_SOURCE;
             w[cp_cast_int(usize, 7)] = (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0);
+            w[cp_cast_int(usize, 9)] = (if (is_async) FUNCTION_SYNTAX_HAS_LIVE_AWAIT else 0);
             w[cp_cast_int(usize, 10)] = NONE;
             w[cp_cast_int(usize, 13)] = TYPE_ANYTHING;
             w[cp_cast_int(usize, 14)] = NONE;
@@ -222,6 +224,8 @@ pub const FUNCTION_KIND_PLAIN: u32 = 0;
 pub const FUNCTION_KIND_MODULE: u32 = 8;
 pub const FUNCTION_ROLE_SOURCE: u32 = 0;
 pub const FUNCTION_FLAG_IS_ASYNC: u32 = cp_shl(1, 0);
+pub const MODULE_FLAG_HAS_TOP_LEVEL_AWAIT: u32 = cp_shl(1, 0);
+pub const FUNCTION_SYNTAX_HAS_LIVE_AWAIT: u32 = cp_shl(1, 0);
 pub const FUNCTION_FLAG_HAS_THIS: u32 = cp_shl(1, 4);
 pub const REGEXP_FLAG_HAS_INDICES: u32 = cp_shl(1, 0);
 pub const REGEXP_FLAG_GLOBAL: u32 = cp_shl(1, 1);

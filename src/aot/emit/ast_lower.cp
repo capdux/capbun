@@ -5784,14 +5784,12 @@ pub const LoweredModule = struct {
         const true_val = _.emitBoolean(true)?;
         * = _.emitPropSet(g_init, done_pk, 0, true_val)?;
 
-        const raw_exp_dict = _.emitNewDictionary()?;
-        const exports_obj = _.emitFinishObject(raw_exp_dict)?;
+        const exports_obj = _.emitNewDictionary()?;
         * = _.emitPropSet(g_init, exp_pk, 0, exports_obj)?;
 
-        const raw_mod_dict = _.emitNewDictionary()?;
+        const cjs_mod_obj = _.emitNewDictionary()?;
         const exports_pk = _.internPropKey("exports")?;
-        * = _.emitPropSet(raw_mod_dict, exports_pk, 0, exports_obj)?;
-        const cjs_mod_obj = _.emitFinishObject(raw_mod_dict)?;
+        * = _.emitPropSet(cjs_mod_obj, exports_pk, 0, exports_obj)?;
 
         _.mod_exports_val = exports_obj;
         _.cjs_module_val = cjs_mod_obj;

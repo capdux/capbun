@@ -1368,7 +1368,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
         byte_off += path_len;
 
         const mod_idx = @as(u32, @intCast(mi));
-        const mod_rec = wire_records.ModuleRecord.sourceText(mod_idx, mod_idx, mod_idx, 0, 1);
+        const mod_rec = wire_records.ModuleRecord.sourceText(mod_idx, mod_idx, mod_idx, 0, 1, false);
         sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
 
         const code_start = mod_idx * @as(u32, @intCast(wire_records.MINIMAL_BODY_CODE_WORDS));
@@ -2095,7 +2095,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         }
 
         const mod_str_id: u32 = if (s_remap.len > 0) s_remap[0] else 0;
-        const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1);
+        const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1, lowered.module_is_async);
         sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
 
         const fn_rec = wire_records.FunctionWireRecord.moduleBody(
@@ -2271,13 +2271,13 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     }
 
     // Module[0], Function[0] (module body), Function[1..] (user functions), Code, Entry[0]
-    const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1);
+    const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1, lowered.module_is_async);
     sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
     const fn_rec = wire_records.FunctionWireRecord.moduleBody(
         0,
         0,
         1,
-        0,
+        lowered.module_code_start,
         lowered.module_code_count,
         lowered.module_block_count,
         lowered.module_value_count,

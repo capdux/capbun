@@ -16,6 +16,8 @@ pub const FUNCTION_KIND_PLAIN: u32 = 0;
 pub const FUNCTION_KIND_MODULE: u32 = 8;
 pub const FUNCTION_ROLE_SOURCE: u32 = 0;
 pub const FUNCTION_FLAG_IS_ASYNC: u32 = 1 << 0;
+pub const MODULE_FLAG_HAS_TOP_LEVEL_AWAIT: u32 = 1 << 0;
+pub const FUNCTION_SYNTAX_HAS_LIVE_AWAIT: u32 = 1 << 0;
 pub const FUNCTION_FLAG_HAS_THIS: u32 = 1 << 4;
 
 pub const REGEXP_FLAG_HAS_INDICES: u32 = 1 << 0;
@@ -193,11 +195,13 @@ pub struct ModuleRecord {
         body_fn: u32,
         line_starts_first: u32,
         line_starts_count: u32,
+        has_top_level_await: bool,
     ): ModuleRecord {
         let w: [37]u32 = @splat(@as(u32, 0));
         w[0] = path_string_id;
         w[1] = display_path_string_id;
         w[2] = MODULE_KIND_SOURCE_TEXT;
+        w[3] = if (has_top_level_await) MODULE_FLAG_HAS_TOP_LEVEL_AWAIT else 0; // flags (byte 12)
         w[7] = NONE;  // typeAttribute (byte 28)
         w[8] = NONE;  // runtimeModule (byte 32)
         w[9] = NONE;  // referrer (byte 36)
@@ -229,6 +233,7 @@ pub struct FunctionWireRecord {
         w[5] = FUNCTION_KIND_MODULE; // kind (byte 20)
         w[6] = FUNCTION_ROLE_SOURCE; // role (byte 24)
         w[7] = if (is_async) FUNCTION_FLAG_IS_ASYNC else 0; // flags (byte 28)
+        w[9] = if (is_async) FUNCTION_SYNTAX_HAS_LIVE_AWAIT else 0; // syntaxFlags (byte 36)
         w[10] = NONE;                // enclosingRuntimeFunction (byte 40)
         w[13] = TYPE_ANYTHING;       // thisType.ty (byte 52, non-optional TypeId)
         w[14] = NONE;                // thisType.site (byte 56)

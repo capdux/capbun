@@ -13,6 +13,7 @@
 #include <JavaScriptCore/AOTRuntimeDescription.h>
 #include <JavaScriptCore/InitializeThreading.h>
 #include <JavaScriptCore/JSGlobalObject.h>
+#include <JavaScriptCore/JSPromise.h>
 #include <JavaScriptCore/MarkedBlockCage.h>
 #include <JavaScriptCore/Options.h>
 #include <JavaScriptCore/WasmStreamingParser.h>
@@ -301,16 +302,16 @@ extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject,
     JSC::AOT::ModuleID mainModuleID = (moduleIndex == 0 && modules.size() > 1)
         ? modules.last()
         : JSC::AOT::ModuleID(moduleIndex);
-    for (auto id : modules) {
-        JSC::AOT::evaluateModuleSynchronously(globalObject, id);
-        if (auto* ex = scope.exception()) {
-            auto val = ex->value();
-            (void)scope.tryClearException();
-            Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
-            return false;
-        }
-        if (id == mainModuleID)
-            break;
+    auto* promise = JSC::AOT::importModule(globalObject, mainModuleID, std::nullopt);
+    if (auto* ex = scope.exception()) {
+        auto val = ex->value();
+        (void)scope.tryClearException();
+        Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
+        return false;
+    }
+    if (promise && promise->status() == JSC::JSPromise::Status::Rejected) {
+        Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(promise->result()));
+        return false;
     }
     Bun::didEvaluateMainModule(globalObject, mainModuleID);
     if (auto* ex = scope.exception()) {

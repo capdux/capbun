@@ -1492,7 +1492,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
             _ = try sections.pushRecords(.Strings, str_words[0..4], 1);
             byte_off = (byte_off + path_len);
             const mod_idx = @as(u32, @intCast(mi));
-            const mod_rec = wire_records.ModuleRecord.sourceText(mod_idx, mod_idx, mod_idx, 0, 1);
+            const mod_rec = wire_records.ModuleRecord.sourceText(mod_idx, mod_idx, mod_idx, 0, 1, false);
             _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
             const code_start = (mod_idx * @as(u32, @intCast(wire_records.MINIMAL_BODY_CODE_WORDS)));
             const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, code_start, @as(u32, @intCast(wire_records.MINIMAL_BODY_CODE_WORDS)), 1, 1, false);
@@ -2310,7 +2310,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 _ = try sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1);
             }
             const mod_str_id: u32 = (if ((s_remap.len > 0)) s_remap[0] else 0);
-            const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1);
+            const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1, lowered.module_is_async);
             _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
             const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, (code_base + lowered.module_code_start), lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
             _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
@@ -2471,9 +2471,9 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
             const pk = wire_records.PropertyKeyRecord.text(sid);
             _ = try sections.pushRecords(.PropertyKeys, pk.words[0..wire_records.PROPERTY_KEY_WORDS], 1);
         }
-        const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1);
+        const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1, lowered.module_is_async);
         _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
-        const fn_rec = wire_records.FunctionWireRecord.moduleBody(0, 0, 1, 0, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
+        const fn_rec = wire_records.FunctionWireRecord.moduleBody(0, 0, 1, lowered.module_code_start, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
         _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
         for (lowered.functions.items) |fdef| {
             _ = &fdef;

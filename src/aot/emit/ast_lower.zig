@@ -6480,13 +6480,11 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             _ = self.setCurrentBlock(run_blk);
             const true_val = try self.emitBoolean(true);
             _ = try self.emitPropSet(g_init, done_pk, 0, true_val);
-            const raw_exp_dict = try self.emitNewDictionary();
-            const exports_obj = try self.emitFinishObject(raw_exp_dict);
+            const exports_obj = try self.emitNewDictionary();
             _ = try self.emitPropSet(g_init, exp_pk, 0, exports_obj);
-            const raw_mod_dict = try self.emitNewDictionary();
+            const cjs_mod_obj = try self.emitNewDictionary();
             const exports_pk = try self.internPropKey("exports");
-            _ = try self.emitPropSet(raw_mod_dict, exports_pk, 0, exports_obj);
-            const cjs_mod_obj = try self.emitFinishObject(raw_mod_dict);
+            _ = try self.emitPropSet(cjs_mod_obj, exports_pk, 0, exports_obj);
             self.mod_exports_val = exports_obj;
             self.cjs_module_val = cjs_mod_obj;
             _ = try self.bindModuleVar("exports", exports_obj);

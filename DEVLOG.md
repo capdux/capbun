@@ -3807,3 +3807,5 @@
 - **W692**: `us_quic_packets_out` 正确处理 `EMSGSIZE` 与非背压发送错误使 `fetch-http3-syscall-fault.test.ts` 2/0 满绿；H2 客户端 `dispatch.cp`/`ClientSession.cp` 补齐 101 拒绝、`ENABLE_PUSH`/`SETTINGS` 边界、`HEADERS` PRIORITY 长度校验、padding 剥离及 `data_bytes_received > cl` 防护，`fetch-http2-adversarial.test.ts` 推进至 63/2。
 
 - **W693**: 为 BoringSSL 补齐 RFC 5280 `nc_ip`（`GEN_IPADD`）与 PSK 密码套件别名使 `node-tls-cert.test.ts` 94/0 全绿；为 AOT 编译器落地每模块幂等 `init_fn_id` + `0x8000_0000 | dep_idx` 跨模块 `CALL_DIRECT` 重定位架构。
+
+- **W694**: 修复 `ModuleRecord.sourceText` 缺失 `MODULE_FLAG_HAS_TOP_LEVEL_AWAIT`（`w[3]`）与 `FunctionWireRecord.moduleBody` 缺失 `FUNCTION_SYNTAX_HAS_LIVE_AWAIT`（`w[9]`）导致的 `kind=25` 校验失败，移除 `emitNewDictionary()` 后多余 `emitFinishObject()` 消除 `kind=53`，`Bun__AOT__evaluateEntryModule` 切换至 `JSC::AOT::importModule` 支持异步与懒加载相对模块。
