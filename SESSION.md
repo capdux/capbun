@@ -4355,3 +4355,7 @@
 ### 2026-12-30 W735 `npmrc` `isWorkspaceDeclaredPath` (624/2!) + `test_command` preload order + non-relative `import` in `runs_tests`
 - `src/install/PackageManager/PackageManagerEnqueue.{cp,zig}`（补齐 `isWorkspaceDeclaredPath` 与 `.root`/`.workspace`/`.folder` 扫描）→ **`test/cli/install/npmrc.test.ts` 621/5 → 624/2**（631 用例中仅剩 2 个未实现的 `packageExtensions`）。
 - `src/cli/test_command.{cp,zig}`（`compileAndExecAotTests` 中将 `ctx.preloads` 提前至 `test_files` 之前）+ `src/aot/emit/ast_lower.{cp,zig}`（`_.runs_tests` 下非相对 `import` 共享 `emitAwait(emitImportDynamic)` + `bindImportLive`）。当前 **`PASS: 2,630`**。
+
+### 2026-12-30 W736 `FUNCTION_SYNTAX_MAY_IMPORT_OWN_ORIGINAL` (`1<<4`) + `HAS_LIVE_AWAIT` (`w[9]`) + `barrel_imports` `visited_star`
+- `src/aot/emit/{wire_records,ast_lower}.{cp,zig}` + `src/aot/compile.{cp,zig}`（在 `FunctionWireRecord.plainWithRest` `w[9]` 写入 `FUNCTION_SYNTAX_HAS_LIVE_AWAIT` 与 `FUNCTION_SYNTAX_MAY_IMPORT_OWN_ORIGINAL`）→ **`test-runs-in-folders-2` 达 `185 pass / 28 fail`（`27.94s`，1,055 expect() calls）**，且 `test-runs-in-folders-1` 中 `a-barrel-over-a-mock-*` 失败项已清零。
+- `src/bundler/barrel_imports.{cp,zig}`（BFS 局部 `visited_star` 循环守卫 + 去掉两处全量 `barrels_to_resolve.put`）→ `bundler_barrel` 稳定 `61/9`。当前 **`PASS: 2,630`**。

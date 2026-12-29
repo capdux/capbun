@@ -138,6 +138,7 @@ pub const FuncDef = struct {
     ctor_fields_count: u32,
     is_async: bool = false,
     has_rest: bool = false,
+    may_import_own_original: bool = false,
     captures_first: u32 = 0,
     captures_count: u32 = 0,
 };
@@ -8188,6 +8189,12 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 self.functions.items[@as(usize, @intCast(fi))].value_count = self.next_val;
                 if (self.cur_fn_has_await) {
                     self.functions.items[@as(usize, @intCast(fi))].is_async = true;
+                }
+                if (((body_end >= body_pos) and (body_end <= self.source.len))) {
+                    const fn_src = self.source[body_pos..body_end];
+                    if ((((std.mem.indexOf(u8, fn_src, "importOriginal") != null) or (std.mem.indexOf(u8, fn_src, "importActual") != null)) or (std.mem.indexOf(u8, fn_src, "requireActual") != null))) {
+                        self.functions.items[@as(usize, @intCast(fi))].may_import_own_original = true;
+                    }
                 }
             }
             self.cur_fn_has_await = false;

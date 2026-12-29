@@ -671,6 +671,12 @@ pub fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(Bar
         _ = &barrels_to_resolve_guard;
         var __barrels_to_resolve_guard_moved = false; _ = &__barrels_to_resolve_guard_moved;
         defer if (!__barrels_to_resolve_guard_moved) { __barrels_to_resolve_guard_moved = true; const __T = @TypeOf(barrels_to_resolve_guard); if (@typeInfo(__T) == .optional) { if (barrels_to_resolve_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { barrels_to_resolve_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = barrels_to_resolve_guard; _drop_val.__cp_deinit(); } };
+        var visited_star: std.AutoArrayHashMapUnmanaged(u32, void) = .{};
+        _ = &visited_star;
+        var visited_star_guard = DeinitWithAllocGuard(@TypeOf(visited_star)){ .ptr = (&visited_star), .alloc = barrels_to_resolve_alloc };
+        _ = &visited_star_guard;
+        var __visited_star_guard_moved = false; _ = &__visited_star_guard_moved;
+        defer if (!__visited_star_guard_moved) { __visited_star_guard_moved = true; const __T = @TypeOf(visited_star_guard); if (@typeInfo(__T) == .optional) { if (visited_star_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { visited_star_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = visited_star_guard; _drop_val.__cp_deinit(); } };
         var newly_scheduled: i32 = 0;
         _ = &newly_scheduled;
         var qi: usize = 0;
@@ -678,10 +684,20 @@ pub fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(Bar
         while ((qi < queue.items.len)) : (qi = (qi + 1)) {
             const item = queue.items[@as(usize, @intCast(qi))];
             const barrel_idx = item.barrel_source_index;
-            if ((qi >= initial_queue_len)) {
-                const already = try seedRequestedExport(client, barrel_idx, item.is_star, item.alias, null);
-                if (already) {
+            if (item.is_star) {
+                if ((qi >= initial_queue_len)) {
+                    _ = try seedRequestedExport(client, barrel_idx, true, item.alias, null);
+                }
+                const vs = try visited_star.getOrPut(barrels_to_resolve_alloc, barrel_idx);
+                if (vs.found_existing) {
                     continue;
+                }
+            } else {
+                if ((qi >= initial_queue_len)) {
+                    const already = try seedRequestedExport(client, barrel_idx, false, item.alias, null);
+                    if (already) {
+                        continue;
+                    }
                 }
             }
             if ((barrel_idx >= client.graph.ast.len)) {
@@ -711,7 +727,7 @@ pub fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(Bar
                         continue;
                     }
                     const srec = barrel_ir.slice()[@as(usize, @intCast(star_idx))];
-                    if ((((!srec.flags.is_internal) and (!srec.flags.is_unused)) and srec.source_index.isValid())) {
+                    if (((((!srec.flags.is_internal) and (!srec.flags.is_unused)) and srec.source_index.isValid()) and (!visited_star.contains(srec.source_index.get())))) {
                         _ = try queue.append(BarrelWorkItem{ .barrel_source_index = srec.source_index.get(), .alias = "", .is_star = true });
                     }
                 }
@@ -724,7 +740,7 @@ pub fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(Bar
                         _ = &imp;
                         if ((imp.import_record_index < barrel_ir.len)) {
                             const rrec = barrel_ir.slice()[@as(usize, @intCast(imp.import_record_index))];
-                            if ((((!rrec.flags.is_internal) and (!rrec.flags.is_unused)) and rrec.source_index.isValid())) {
+                            if (((((!rrec.flags.is_internal) and (!rrec.flags.is_unused)) and rrec.source_index.isValid()) and (!visited_star.contains(rrec.source_index.get())))) {
                                 _ = try queue.append(BarrelWorkItem{ .barrel_source_index = rrec.source_index.get(), .alias = "", .is_star = true });
                             }
                         }
@@ -760,10 +776,6 @@ pub fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(Bar
                         newly_scheduled = (newly_scheduled + resolveBarrelRecords(client, barrel_idx, (&barrels_to_resolve), one[0..1]));
                         barrel_ir = (&client.graph.ast.slice().items(.import_records)[@as(usize, @intCast(barrel_idx))]);
                         rec = barrel_ir.slice()[@as(usize, @intCast(resolution.import_record_index))];
-                    } else {
-                        if (went_live) {
-                            _ = try barrels_to_resolve.put(barrels_to_resolve_alloc, barrel_idx, undefined);
-                        }
                     }
                     if (rec.source_index.isValid()) {
                         _ = try queue.append(BarrelWorkItem{ .barrel_source_index = rec.source_index.get(), .alias = propagate_alias, .is_star = resolution.alias_is_star });
@@ -802,10 +814,6 @@ pub fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(Bar
                         newly_scheduled = (newly_scheduled + resolveBarrelRecords(client, barrel_idx, (&barrels_to_resolve), one[0..1]));
                         barrel_ir = (&client.graph.ast.slice().items(.import_records)[@as(usize, @intCast(barrel_idx))]);
                         star_rec = barrel_ir.slice()[@as(usize, @intCast(star_idx))];
-                    } else {
-                        if (went_live) {
-                            _ = try barrels_to_resolve.put(barrels_to_resolve_alloc, barrel_idx, undefined);
-                        }
                     }
                     if (star_rec.source_index.isValid()) {
                         _ = try queue.append(BarrelWorkItem{ .barrel_source_index = star_rec.source_index.get(), .alias = alias, .is_star = false });

@@ -2195,6 +2195,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 fdef.value_count,
                 fdef.is_async,
                 fdef.has_rest,
+                fdef.may_import_own_original,
             );
             sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
         }
@@ -2376,6 +2377,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
             fdef.value_count,
             fdef.is_async,
             fdef.has_rest,
+            fdef.may_import_own_original,
         );
         sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
     }

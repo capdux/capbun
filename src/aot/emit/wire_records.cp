@@ -33,6 +33,7 @@ pub const MODULE_FLAGS_REQUIRE_CACHE: u32 =
     MODULE_FLAG_MAY_BE_EVICTED | MODULE_FLAG_IS_LISTED_IN_CACHE |
     MODULE_FLAG_IS_EXPOSED_BY_REQUIRE_CACHE | MODULE_FLAG_IS_RELOADABLE;
 pub const FUNCTION_SYNTAX_HAS_LIVE_AWAIT: u32 = 1 << 0;
+pub const FUNCTION_SYNTAX_MAY_IMPORT_OWN_ORIGINAL: u32 = 1 << 4;
 pub const FUNCTION_FLAG_HAS_THIS: u32 = 1 << 4;
 
 pub const REGEXP_FLAG_HAS_INDICES: u32 = 1 << 0;
@@ -330,6 +331,7 @@ pub struct FunctionWireRecord {
             value_count,
             is_async,
             false,
+            false,
         );
     }
 
@@ -348,6 +350,7 @@ pub struct FunctionWireRecord {
         value_count: u32,
         is_async: bool,
         has_rest: bool,
+        may_import_own_original: bool,
     ): FunctionWireRecord {
         let w: [30]u32 = @splat(@as(u32, 0));
         w[0] = name_string_id;       // name (byte 0)
@@ -356,6 +359,7 @@ pub struct FunctionWireRecord {
         w[6] = FUNCTION_ROLE_SOURCE; // role (byte 24)
         w[7] = FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0) | (if (has_rest) FUNCTION_FLAG_HAS_REST_PARAMETER else 0); // flags (byte 28)
         w[8] = if (has_rest && params_count > 0) params_count - 1 else params_count; // length (byte 32)
+        w[9] = (if (is_async) FUNCTION_SYNTAX_HAS_LIVE_AWAIT else 0) | (if (may_import_own_original) FUNCTION_SYNTAX_MAY_IMPORT_OWN_ORIGINAL else 0); // syntaxFlags (byte 36)
         w[10] = NONE;                // enclosingRuntimeFunction (byte 40)
         w[11] = captures_first;      // captures.first (byte 44)
         w[12] = captures_count;      // captures.count (byte 48)

@@ -55,6 +55,7 @@ pub const FuncDef = struct {
     ctor_fields_count: u32,
     is_async: bool = false,
     has_rest: bool = false,
+    may_import_own_original: bool = false,
     captures_first: u32 = 0,
     captures_count: u32 = 0,
 };
@@ -7382,6 +7383,15 @@ pub const LoweredModule = struct {
             _.functions.items[fi].value_count = _.next_val;
             if (_.cur_fn_has_await) {
                 _.functions.items[fi].is_async = true;
+            }
+            if (body_end >= body_pos && body_end <= _.source.len) {
+                const fn_src = _.source[body_pos..body_end];
+                if (std.mem.indexOf(u8, fn_src, "importOriginal") != null ||
+                    std.mem.indexOf(u8, fn_src, "importActual") != null ||
+                    std.mem.indexOf(u8, fn_src, "requireActual") != null)
+                {
+                    _.functions.items[fi].may_import_own_original = true;
+                }
             }
         }
 

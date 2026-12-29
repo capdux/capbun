@@ -192,10 +192,10 @@ pub fn moduleBody(module_index: u32, results_first: u32, results_count: u32, cod
     }
 
 pub fn plain(name_string_id: u32, module_index: u32, captures_first: u32, captures_count: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool) FunctionWireRecord {
-            return FunctionWireRecord.plainWithRest(name_string_id, module_index, captures_first, captures_count, params_first, params_count, results_first, results_count, code_start, code_count, block_count, value_count, is_async, false);
+            return FunctionWireRecord.plainWithRest(name_string_id, module_index, captures_first, captures_count, params_first, params_count, results_first, results_count, code_start, code_count, block_count, value_count, is_async, false, false);
     }
 
-pub fn plainWithRest(name_string_id: u32, module_index: u32, captures_first: u32, captures_count: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool, has_rest: bool) FunctionWireRecord {
+pub fn plainWithRest(name_string_id: u32, module_index: u32, captures_first: u32, captures_count: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool, has_rest: bool, may_import_own_original: bool) FunctionWireRecord {
             var w: [30]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
             _ = &w;
             w[cp_cast_int(usize, 0)] = name_string_id;
@@ -204,6 +204,7 @@ pub fn plainWithRest(name_string_id: u32, module_index: u32, captures_first: u32
             w[cp_cast_int(usize, 6)] = FUNCTION_ROLE_SOURCE;
             w[cp_cast_int(usize, 7)] = ((FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0)) | (if (has_rest) FUNCTION_FLAG_HAS_REST_PARAMETER else 0));
             w[cp_cast_int(usize, 8)] = (if ((has_rest and (params_count > 0))) (params_count - 1) else params_count);
+            w[cp_cast_int(usize, 9)] = ((if (is_async) FUNCTION_SYNTAX_HAS_LIVE_AWAIT else 0) | (if (may_import_own_original) FUNCTION_SYNTAX_MAY_IMPORT_OWN_ORIGINAL else 0));
             w[cp_cast_int(usize, 10)] = NONE;
             w[cp_cast_int(usize, 11)] = captures_first;
             w[cp_cast_int(usize, 12)] = captures_count;
@@ -260,6 +261,7 @@ pub const MODULE_FLAG_IS_RELOADABLE: u32 = cp_shl(1, 30);
 pub const MODULE_FLAGS_TEST_RUN: u32 = ((((((MODULE_FLAG_MAY_BE_MOCKED | MODULE_FLAG_MAY_BE_EVICTED) | MODULE_FLAG_IS_LISTED_IN_CACHE) | MODULE_FLAG_MAY_BE_REEVALUATED) | MODULE_FLAG_IS_EXPOSED_BY_REQUIRE_CACHE) | MODULE_FLAG_IS_EXPOSED_BY_TEST_RUNNER) | MODULE_FLAG_IS_RELOADABLE);
 pub const MODULE_FLAGS_REQUIRE_CACHE: u32 = (((MODULE_FLAG_MAY_BE_EVICTED | MODULE_FLAG_IS_LISTED_IN_CACHE) | MODULE_FLAG_IS_EXPOSED_BY_REQUIRE_CACHE) | MODULE_FLAG_IS_RELOADABLE);
 pub const FUNCTION_SYNTAX_HAS_LIVE_AWAIT: u32 = cp_shl(1, 0);
+pub const FUNCTION_SYNTAX_MAY_IMPORT_OWN_ORIGINAL: u32 = cp_shl(1, 4);
 pub const FUNCTION_FLAG_HAS_THIS: u32 = cp_shl(1, 4);
 pub const REGEXP_FLAG_HAS_INDICES: u32 = cp_shl(1, 0);
 pub const REGEXP_FLAG_GLOBAL: u32 = cp_shl(1, 1);
