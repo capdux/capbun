@@ -3665,3 +3665,4 @@
 - [W530] Block-scoping `varDecl`/`varDecl2` cleared `classesInLoop` (`line 6723 -> 6821`).
 - [W531] Cleared `accessorStorageNames` and jumped +274 lines to `privateUpdates` line 7095 (BigInt `++`/`--` failing on unary `+`).
 - [W532] Cleared `privateUpdates` (`line 7095 -> 7166`). Next is `rewriteStmts` skipping `decl.binding` defaults (`const { x = this.q } = {}`) in extracted `static {}` blocks.
+- [W533] Cleared `staticScopes` (`line 7166 -> 7202`). Next is `namedExprNested`: extracted `static {}` block needs `replace_ref` for `Named` -> `class_name_ref`.

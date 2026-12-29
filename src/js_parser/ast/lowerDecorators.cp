@@ -374,6 +374,27 @@ pub fn LowerDecorators(
             return false;
         }
 
+        static fn rewriteBinding(p: *P, binding: *js_ast.Binding, kind: RewriteKind) {
+            switch (binding.data) {
+                .b_array => |arr| {
+                    for (*item of arr.items) {
+                        if (item.default_value != null) rewriteExpr(p, &item.default_value.?, kind);
+                        rewriteBinding(p, &item.binding, kind);
+                    }
+                },
+                .b_object => |obj| {
+                    for (*prop of obj.properties) {
+                        if (prop.flags.contains(.is_computed)) {
+                            rewriteExpr(p, &prop.key, kind);
+                        }
+                        if (prop.default_value != null) rewriteExpr(p, &prop.default_value.?, kind);
+                        rewriteBinding(p, &prop.value, kind);
+                    }
+                },
+                else => {},
+            }
+        }
+
         static fn rewriteStmts(p: *P, stmts: []Stmt, kind: RewriteKind) {
             for (*cur_stmt of stmts) {
                 switch (cur_stmt.data) {
@@ -387,6 +408,7 @@ pub fn LowerDecorators(
                     },
                     .s_local => |local| {
                         for (*decl of local.decls.slice()) {
+                            rewriteBinding(p, &decl.binding, kind);
                             if (decl.value != null) rewriteExpr(p, &decl.value.?, kind);
                         }
                     },
