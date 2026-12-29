@@ -3161,7 +3161,7 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
         );
         break;
       } catch (err: any) {
-        if (!hostDefaulted || err?.code === "EADDRINUSE") throw err;
+        if (!hostDefaulted || err?.syscall !== "listen" || err.code === "EADDRINUSE") throw err;
         hostDefaulted = false;
         hostname = "0.0.0.0";
       }

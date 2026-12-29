@@ -254,7 +254,7 @@ pub struct BarrelWorkItem {
 
 /// Resolve, process, and patch import records for a single barrel.
 /// Used to inline-resolve deferred records whose source_index is still invalid.
-fn resolveBarrelRecords(client: *BundleV2, barrel_idx: u32, barrels_to_resolve: *std.AutoArrayHashMapUnmanaged(u32, void)): i32 {
+fn resolveBarrelRecords(client: *BundleV2, barrel_idx: u32, barrels_to_resolve: *std.AutoArrayHashMapUnmanaged(u32, void), only_indices: ([]const u32)?): i32 {
     const graph_ast = client.graph.ast.slice();
     const barrel_ir = &graph_ast.items(.import_records)[barrel_idx];
     const target = graph_ast.items(.target)[barrel_idx];
@@ -263,6 +263,7 @@ fn resolveBarrelRecords(client: *BundleV2, barrel_idx: u32, barrels_to_resolve: 
         source: &client.graph.input_files.items(.source)[barrel_idx],
         loader: client.graph.input_files.items(.loader)[barrel_idx],
         target: target,
+        only_indices: only_indices,
     });
     const resolve_queue_guard = DeinitGuard<@TypeOf(resolve_result.resolve_queue)>{ ptr: &resolve_result.resolve_queue };
     const scheduled = client.processResolveQueue(resolve_result.resolve_queue, target, barrel_idx);
@@ -275,7 +276,9 @@ fn resolveBarrelRecords(client: *BundleV2, barrel_idx: u32, barrels_to_resolve: 
         target: target,
         force_save: true,
     });
-    * = barrels_to_resolve.swapRemove(barrel_idx);
+    if (only_indices == null) {
+        * = barrels_to_resolve.swapRemove(barrel_idx);
+    }
     return scheduled;
 }
 
@@ -594,8 +597,9 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelW
             const propagate_alias = resolution.original_alias ?? alias;
             if (resolution.import_record_index < barrel_ir.len) {
                 let rec = barrel_ir.slice()[resolution.import_record_index];
-                if (!rec.source_index.isValid()) {
-                    newly_scheduled += resolveBarrelRecords(client, barrel_idx, &barrels_to_resolve);
+                if (!rec.source_index.isValid() && went_live) {
+                    const one: [1]u32 = [resolution.import_record_index];
+                    newly_scheduled += resolveBarrelRecords(client, barrel_idx, &barrels_to_resolve, one[0..1]);
                     barrel_ir = &client.graph.ast.slice().items(.import_records)[barrel_idx];
                     rec = barrel_ir.slice()[resolution.import_record_index];
                 }
@@ -620,12 +624,14 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelW
         } else {
             for (star_idx of graph_ast_snapshot.items(.export_star_import_records)[barrel_idx]) {
                 if (star_idx >= barrel_ir.len) continue;
-                if (unDeferRecord(barrel_ir, star_idx)) {
+                const went_live = unDeferRecord(barrel_ir, star_idx);
+                if (went_live) {
                     barrels_to_resolve.put(barrels_to_resolve_alloc, barrel_idx, undefined)?;
                 }
                 let star_rec = barrel_ir.slice()[star_idx];
-                if (!star_rec.source_index.isValid()) {
-                    newly_scheduled += resolveBarrelRecords(client, barrel_idx, &barrels_to_resolve);
+                if (!star_rec.source_index.isValid() && went_live) {
+                    const one: [1]u32 = [star_idx];
+                    newly_scheduled += resolveBarrelRecords(client, barrel_idx, &barrels_to_resolve, one[0..1]);
                     barrel_ir = &client.graph.ast.slice().items(.import_records)[barrel_idx];
                     star_rec = barrel_ir.slice()[star_idx];
                 }
@@ -639,7 +645,7 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelW
     // Re-resolve any remaining un-deferred records through the normal resolution path.
     while (barrels_to_resolve.count() > 0) {
         const barrel_source_index = barrels_to_resolve.keys()[0];
-        newly_scheduled += resolveBarrelRecords(client, barrel_source_index, &barrels_to_resolve);
+        newly_scheduled += resolveBarrelRecords(client, barrel_source_index, &barrels_to_resolve, null);
     }
 
     return newly_scheduled;

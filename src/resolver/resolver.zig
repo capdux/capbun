@@ -278,6 +278,7 @@ pub const bun = @import("bun");
 pub const SideEffects = enum {
     has_side_effects,
     no_side_effects__package_json,
+    no_side_effects__package_json_array,
     no_side_effects__empty_ast,
     no_side_effects__pure_data,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -1434,9 +1435,9 @@ pub fn finalizeResult(r: *ThisResolver, result: *Result, kind: ast.ImportKind) !
                     result.primary_side_effects_data = (switch (existing.side_effects) {
 .unspecified => .has_side_effects,
 .false => .no_side_effects__package_json,
-.map => |map| (if (map.contains(bun.StringHashMapUnowned.Key.init(path.text))) .has_side_effects else .no_side_effects__package_json),
-.glob => (if (existing.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json),
-.mixed => (if (existing.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json),
+.map => |map| (if (map.contains(bun.StringHashMapUnowned.Key.init(path.text))) .has_side_effects else .no_side_effects__package_json_array),
+.glob => (if (existing.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json_array),
+.mixed => (if (existing.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json_array),
 });
                     if ((((if (@typeInfo(@TypeOf(existing)) == .@"enum" or @typeInfo(@TypeOf(existing)) == .@"union") @tagName(existing) else if (@typeInfo(@TypeOf(existing)) == .pointer and @typeInfo(@TypeOf(existing)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(existing)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(existing)).pointer.child) == .@"union")) @tagName(existing.*) else existing.name).len == 0) or r.care_about_bin_folder)) {
                         result.package_json = null;
@@ -1449,9 +1450,9 @@ pub fn finalizeResult(r: *ThisResolver, result: *Result, kind: ast.ImportKind) !
                         result.primary_side_effects_data = (switch (package_json.side_effects) {
 .unspecified => .has_side_effects,
 .false => .no_side_effects__package_json,
-.map => |map| (if (map.contains(bun.StringHashMapUnowned.Key.init(path.text))) .has_side_effects else .no_side_effects__package_json),
-.glob => (if (package_json.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json),
-.mixed => (if (package_json.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json),
+.map => |map| (if (map.contains(bun.StringHashMapUnowned.Key.init(path.text))) .has_side_effects else .no_side_effects__package_json_array),
+.glob => (if (package_json.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json_array),
+.mixed => (if (package_json.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json_array),
 });
                     }
                 }

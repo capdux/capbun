@@ -259,6 +259,10 @@ pub enum SideEffects {
     /// file in one of our containing directories with a "sideEffects" field.
     no_side_effects__package_json,
 
+    /// This file has no side effects according to a "sideEffects" array
+    /// in package.json (distinct from `sideEffects: false`).
+    no_side_effects__package_json_array,
+
     /// This file is considered to have no side effects because the AST was empty
     /// after parsing finished. This should be the case for ".d.ts" files.
     no_side_effects__empty_ast,
@@ -1434,9 +1438,9 @@ pub struct Resolver {
                 result.primary_side_effects_data = switch (existing.side_effects) {
                     .unspecified => .has_side_effects,
                     .false => .no_side_effects__package_json,
-                    .map => |map| if (map.contains(bun.StringHashMapUnowned.Key.init(path.text))) .has_side_effects else .no_side_effects__package_json,
-                    .glob => if (existing.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json,
-                    .mixed => if (existing.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json,
+                    .map => |map| if (map.contains(bun.StringHashMapUnowned.Key.init(path.text))) .has_side_effects else .no_side_effects__package_json_array,
+                    .glob => if (existing.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json_array,
+                    .mixed => if (existing.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json_array,
                 };
 
                 if (existing.name.len == 0 || r.care_about_bin_folder) result.package_json = null;
@@ -1449,9 +1453,9 @@ pub struct Resolver {
                     result.primary_side_effects_data = switch (package_json.side_effects) {
                         .unspecified => .has_side_effects,
                         .false => .no_side_effects__package_json,
-                        .map => |map| if (map.contains(bun.StringHashMapUnowned.Key.init(path.text))) .has_side_effects else .no_side_effects__package_json,
-                        .glob => if (package_json.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json,
-                        .mixed => if (package_json.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json,
+                        .map => |map| if (map.contains(bun.StringHashMapUnowned.Key.init(path.text))) .has_side_effects else .no_side_effects__package_json_array,
+                        .glob => if (package_json.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json_array,
+                        .mixed => if (package_json.side_effects.hasSideEffects(path.text)) .has_side_effects else .no_side_effects__package_json_array,
                     };
                 }
             }

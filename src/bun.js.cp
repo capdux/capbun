@@ -57,6 +57,9 @@ pub struct Run {
         };
 
         let vm = run.vm;
+        if (graph_ptr.runtime_options.jit_policy > 1.0) {
+            vm.jsc_vm.setStartupJITDeferralScale(@as(f64, graph_ptr.runtime_options.jit_policy));
+        }
         let b = &vm.transpiler;
         vm.preload = ctx.preloads;
         vm.argv = ctx.passthrough;

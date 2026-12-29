@@ -724,12 +724,17 @@ pub const StandaloneFlags = packed struct {
     _padding: u17 = 0,
 };
 
+pub const RuntimeOptions = extern struct {
+    jit_policy: f32 = 1.0,
+};
+
 pub const StandaloneOffsets = extern struct {
     byte_count: usize = 0,
     modules_ptr: bun.StringPointer = .{},
     entry_point_id: u32 = 0,
     compile_exec_argv_ptr: bun.StringPointer = .{},
     flags: StandaloneFlags = .{},
+    jit_policy: f32 = 1.0,
 };
 
 pub const StandaloneModuleGraph = struct {
@@ -738,6 +743,7 @@ pub const StandaloneModuleGraph = struct {
     entry_point_id: u32 = 0,
     compile_exec_argv: []const u8 = "",
     flags: StandaloneFlags = .{},
+    runtime_options: RuntimeOptions = .{},
 
 pub fn get() ?*StandaloneModuleGraph {
             return g_instance;
@@ -934,7 +940,8 @@ pub fn fromBytes(allocator: std.mem.Allocator, raw_bytes: []u8, offsets: Standal
                 _ = modules.putAssumeCapacity(sliceToZ(raw_bytes, (if (@typeInfo(@TypeOf(module)) == .@"enum" or @typeInfo(@TypeOf(module)) == .@"union") @tagName(module) else if (@typeInfo(@TypeOf(module)) == .pointer and @typeInfo(@TypeOf(module)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(module)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(module)).pointer.child) == .@"union")) @tagName(module.*) else module.name)), StandaloneFile{ .name = sliceToZ(raw_bytes, (if (@typeInfo(@TypeOf(module)) == .@"enum" or @typeInfo(@TypeOf(module)) == .@"union") @tagName(module) else if (@typeInfo(@TypeOf(module)) == .pointer and @typeInfo(@TypeOf(module)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(module)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(module)).pointer.child) == .@"union")) @tagName(module.*) else module.name)), .loader = module.loader, .encoding = module.encoding, .contents = sliceToZ(raw_bytes, module.contents), .sourcemap = sm, .bytecode = (if ((module.bytecode.length > 0)) sliceToMut(raw_bytes, module.bytecode) else empty_mut), .module_info = (if ((module.module_info.length > 0)) sliceToMut(raw_bytes, module.module_info) else empty_mut), .bytecode_origin_path = (if ((module.bytecode_origin_path.length > 0)) sliceToZ(raw_bytes, module.bytecode_origin_path) else ""), .module_format = module.module_format, .side = module.side });
             }
             _ = modules.lockPointers();
-            return StandaloneModuleGraph{ .bytes = raw_bytes[0..offsets.byte_count], .files = modules, .entry_point_id = offsets.entry_point_id, .compile_exec_argv = sliceToZ(raw_bytes, offsets.compile_exec_argv_ptr), .flags = offsets.flags };
+            const jit_policy: f32 = (if ((std.math.isFinite(offsets.jit_policy) and (offsets.jit_policy >= 1.0))) offsets.jit_policy else 1.0);
+            return StandaloneModuleGraph{ .bytes = raw_bytes[0..offsets.byte_count], .files = modules, .entry_point_id = offsets.entry_point_id, .compile_exec_argv = sliceToZ(raw_bytes, offsets.compile_exec_argv_ptr), .flags = offsets.flags, .runtime_options = .{ .jit_policy = jit_policy } };
     }
 
 pub fn sliceTo(bytes: []const u8, ptr: bun.StringPointer) []const u8 {
@@ -959,7 +966,7 @@ pub fn sliceToZ(bytes: []const u8, ptr: bun.StringPointer) [:0]const u8 {
             return bytes[ptr.offset..][0..ptr.length :0];
     }
 
-pub fn toBytes(allocator: std.mem.Allocator, prefix: []const u8, output_files: []const bun.options.OutputFile, output_format: bun.options.Format, compile_exec_argv: []const u8, flags: StandaloneFlags) ![]u8 {
+pub fn toBytes(allocator: std.mem.Allocator, prefix: []const u8, output_files: []const bun.options.OutputFile, output_format: bun.options.Format, compile_exec_argv: []const u8, flags: StandaloneFlags, runtime_options: RuntimeOptions) ![]u8 {
             var serialize_trace = bun.perf.trace("StandaloneModuleGraph.serialize");
             _ = &serialize_trace;
             var _guard_trace = EndGuard(@TypeOf(serialize_trace)){ .ptr = (&serialize_trace) };
@@ -1160,7 +1167,7 @@ else => .none,
                 }
                 _ = modules.appendAssumeCapacity(module);
             }
-            const offsets = StandaloneOffsets{ .entry_point_id = @truncate(entry_point_id.?), .modules_ptr = string_builder.appendCount(std.mem.sliceAsBytes(modules.items)), .compile_exec_argv_ptr = string_builder.appendCountZ(compile_exec_argv), .byte_count = string_builder.len, .flags = flags };
+            const offsets = StandaloneOffsets{ .entry_point_id = @truncate(entry_point_id.?), .modules_ptr = string_builder.appendCount(std.mem.sliceAsBytes(modules.items)), .compile_exec_argv_ptr = string_builder.appendCountZ(compile_exec_argv), .byte_count = string_builder.len, .flags = flags, .jit_policy = runtime_options.jit_policy };
             _ = string_builder.append(std.mem.asBytes((&offsets)));
             _ = string_builder.append(trailer);
             var output_bytes: []u8 = undefined;
@@ -1676,8 +1683,8 @@ pub fn download(allocator: std.mem.Allocator, target: *const CompileTarget, env:
 });
     }
 
-pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, output_files: []const bun.options.OutputFile, root_dir: std.fs.Dir, module_prefix: []const u8, outfile: []const u8, env: *bun.DotEnv.Loader, output_format: bun.options.Format, windows_options: bun.options.WindowsOptions, compile_exec_argv: []const u8, self_exe_path: ?[]const u8, flags: StandaloneFlags) !StandaloneCompileResult {
-            const bytes = (blk_catch_24: { break :blk_catch_24 ((toBytes(allocator, module_prefix, output_files, output_format, compile_exec_argv, flags)) catch |e| { _ = &e; return StandaloneCompileResult.failFmt("failed to generate module graph bytes: {s}", .{ @errorName(e) }); }); });
+pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, output_files: []const bun.options.OutputFile, root_dir: std.fs.Dir, module_prefix: []const u8, outfile: []const u8, env: *bun.DotEnv.Loader, output_format: bun.options.Format, windows_options: bun.options.WindowsOptions, compile_exec_argv: []const u8, self_exe_path: ?[]const u8, flags: StandaloneFlags, runtime_options: RuntimeOptions) !StandaloneCompileResult {
+            const bytes = (blk_catch_24: { break :blk_catch_24 ((toBytes(allocator, module_prefix, output_files, output_format, compile_exec_argv, flags, runtime_options)) catch |e| { _ = &e; return StandaloneCompileResult.failFmt("failed to generate module graph bytes: {s}", .{ @errorName(e) }); }); });
             if ((bytes.len == 0)) {
                 return StandaloneCompileResult.fail(.no_output_files);
             }

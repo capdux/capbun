@@ -648,6 +648,7 @@ pub struct JSBundleCompletionTask {
                 disable_autoload_tsconfig: !compile_options.autoload_tsconfig,
                 disable_autoload_package_json: !compile_options.autoload_package_json,
             },
+            { jit_policy: compile_options.jit_policy },
         ) catch e => {
             return bun.StandaloneModuleGraph.CompileResult.failFmt("{s}", [@errorName(e)]);
         };

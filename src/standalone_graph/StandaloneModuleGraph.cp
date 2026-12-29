@@ -489,12 +489,17 @@ pub @packed struct StandaloneFlags {
     _padding: u17 = 0,
 }
 
+pub @c struct RuntimeOptions {
+    jit_policy: f32 = 1.0,
+}
+
 pub @c struct StandaloneOffsets {
     byte_count: usize = 0,
     modules_ptr: bun.StringPointer = {},
     entry_point_id: u32 = 0,
     compile_exec_argv_ptr: bun.StringPointer = {},
     flags: StandaloneFlags = {},
+    jit_policy: f32 = 1.0,
 }
 
 pub enum CompileResultReason {
@@ -566,6 +571,7 @@ pub struct StandaloneModuleGraph {
     entry_point_id: u32 = 0,
     compile_exec_argv: []const u8 = "",
     flags: StandaloneFlags = {},
+    runtime_options: RuntimeOptions = {},
 
     pub const base_path = base_path_val;
     pub const base_public_path = base_public_path_val;
@@ -780,12 +786,18 @@ pub struct StandaloneModuleGraph {
 
         modules.lockPointers();
 
+        const jit_policy: f32 = if (std.math.isFinite(offsets.jit_policy) && offsets.jit_policy >= 1.0)
+            offsets.jit_policy
+        else
+            1.0;
+
         return StandaloneModuleGraph{
             bytes: raw_bytes[0..offsets.byte_count],
             files: modules,
             entry_point_id: offsets.entry_point_id,
             compile_exec_argv: sliceToZ(raw_bytes, offsets.compile_exec_argv_ptr),
             flags: offsets.flags,
+            runtime_options: { jit_policy: jit_policy },
         };
     }
 
@@ -815,6 +827,7 @@ pub struct StandaloneModuleGraph {
         output_format: bun.options.Format,
         compile_exec_argv: []const u8,
         flags: StandaloneFlags,
+        runtime_options: RuntimeOptions,
     ): ([]u8)! {
         let serialize_trace = bun.perf.trace("StandaloneModuleGraph.serialize");
         const _guard_trace = EndGuard<@TypeOf(serialize_trace)>{ ptr: &serialize_trace };
@@ -1018,6 +1031,7 @@ pub struct StandaloneModuleGraph {
             compile_exec_argv_ptr: string_builder.appendCountZ(compile_exec_argv),
             byte_count: string_builder.len,
             flags: flags,
+            jit_policy: runtime_options.jit_policy,
         };
 
         * = string_builder.append(std.mem.asBytes(&offsets));
@@ -1572,8 +1586,9 @@ pub struct StandaloneModuleGraph {
         compile_exec_argv: []const u8,
         self_exe_path: ([]const u8)?,
         flags: StandaloneFlags,
+        runtime_options: RuntimeOptions,
     ): StandaloneCompileResult! {
-        const bytes = toBytes(allocator, module_prefix, output_files, output_format, compile_exec_argv, flags) catch e => {
+        const bytes = toBytes(allocator, module_prefix, output_files, output_format, compile_exec_argv, flags, runtime_options) catch e => {
             return StandaloneCompileResult.failFmt("failed to generate module graph bytes: {s}", [@errorName(e)]);
         };
         if (bytes.len == 0) return StandaloneCompileResult.fail(.no_output_files);

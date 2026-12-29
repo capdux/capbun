@@ -4339,3 +4339,8 @@
 ### 2026-12-30 W730 `ast_lower` `emitCall` `NONE` guard + `trySkipCallTypeArgs` + `compile.cp` `name_sid` + `embed.cp` verbose order
 - `src/aot/emit/ast_lower.{cp,zig}`（`emitCall` 兜底 `this_val == NONE` → `emitUndefined()`、`new Promise<T>(...)` 新增 `trySkipCallTypeArgs`）→ `everyday-awaiting-programs-1 -t counted-down--a-timer` **0/1 → 1/0 PASS**。
 - `src/aot/compile.{cp,zig}`（越界 `name_sid` 回退 `wire_records.NONE`）+ `src/aot/embed.{cp,zig}`（`applyVerboseFromEnv` 移至 `Bun__AOT__useImage` 之前）+ `src/js_parser/ast/visitExpr.{cp,zig}`（`bundler_drop` 19/4，`ComputedKeyEndsThePath`/`BoundFunctionDoesNothing` 待精修）。
+
+### 2026-12-30 W731+W732 `jit-policy` FULL PASS + `bundler_barrel` Cluster A+C (+1 FULL PASS → 2,629)
+- `src/options_types/Context.{cp,zig}` + `src/cli/Arguments.{cp,zig}`（`--compile-jit-policy` + 保留 `>= 1` 输出）+ `src/runtime/api/JSBundler.{cp,zig}`（`compile.jitPolicy`）+ `src/standalone_graph/StandaloneModuleGraph.{cp,zig}`（`RuntimeOptions.jit_policy` 序列化/反序列化）+ `src/cli/build_command.{cp,zig}` + `src/bundler_jsc/JSBundleCompletionTask.{cp,zig}` + `src/bun.js.{cp,zig}`（独立构建启动调用 `setStartupJITDeferralScale`）→ **`test/js/bun/compile/jit-policy.test.ts` 1/5 → 6/0 FULL PASS**（`1.80s`）。
+- `src/resolver/resolver.{cp,zig}`（新增 `no_side_effects__package_json_array`）+ `src/bundler/bundle_v2.{cp,zig}`（`only_indices`）+ `src/bundler/barrel_imports.{cp,zig}`（按 `went_live` 过滤并仅重解新增索引）→ `bundler_barrel.test.ts` **56/14 → 60/10**（+4 pass）。
+- `src/js/node/net.ts` + `src/js/node/_http_server.ts`（补齐 `err?.syscall !== "listen"` 守卫）。当前 **`PASS: 2,629`**（距 3,000 还差 **371**）。

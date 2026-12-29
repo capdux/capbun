@@ -246,6 +246,7 @@ pub const build_only_params = [
     clap.parseParam("--compile-autoload-package-json  Enable autoloading of package.json at runtime in standalone executable (default: false)") catch unreachable,
     clap.parseParam("--no-compile-autoload-package-json Disable autoloading of package.json at runtime in standalone executable") catch unreachable,
     clap.parseParam("--compile-executable-path <STR>  Path to a Bun executable to use for cross-compilation instead of downloading") catch unreachable,
+    clap.parseParam("--compile-jit-policy <STR>       JIT tier-up threshold scale the executable starts with (default 1 = normal; see Bun.unsafe.setJITPolicy)") catch unreachable,
     clap.parseParam("--aot                            (EXPERIMENTAL) Compile JavaScript and TypeScript to machine code at build time. Requires --compile") catch unreachable,
     clap.parseParam("--aot-allow-code-from-disk       Allow AOT executable to load code from disk") catch unreachable,
     clap.parseParam("--aot-harden <STR>               With --aot: enable AOT hardening (proof-checks, bounds-checks)") catch unreachable,
@@ -2057,6 +2058,23 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 Global.crash();
             }
             ctx.bundler_options.compile_executable_path = path;
+        }
+        if (jit_policy := args.option("--compile-jit-policy")) {
+            if (!ctx.bundler_options.compile) {
+                Output.errGeneric("--compile-jit-policy requires --compile", {});
+                Global.crash();
+            }
+            const scale = std.fmt.parseFloat(f32, jit_policy) catch {
+                Output.errorWriter().print("error: Invalid value for --compile-jit-policy: \"{s}\". Must be a number >= 1\n", .{jit_policy}) catch {};
+                Output.flush();
+                Global.exit(1);
+            };
+            if (!std.math.isFinite(scale) || scale < 1.0) {
+                Output.errorWriter().print("error: Invalid value for --compile-jit-policy: \"{s}\". Must be a number >= 1\n", .{jit_policy}) catch {};
+                Output.flush();
+                Global.exit(1);
+            }
+            ctx.bundler_options.compile_jit_policy = scale;
         }
 
         if (args.flag("--windows-hide-console")) {

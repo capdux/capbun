@@ -980,6 +980,7 @@ pub struct BuildCommand {
                         disable_autoload_tsconfig: !ctx.bundler_options.compile_autoload_tsconfig,
                         disable_autoload_package_json: !ctx.bundler_options.compile_autoload_package_json,
                     },
+                    { jit_policy: ctx.bundler_options.compile_jit_policy },
                 ) catch e => {
                     Output.printErrorln("failed to create executable: {s}", .{@errorName(e)});
                     Global.exit(1);

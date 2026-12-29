@@ -1360,7 +1360,7 @@ Server.prototype.listen = function () {
         try {
           server[kRealListen](tls, port, "::", socketPath, reuse, onListen);
         } catch (err: any) {
-          if (err?.code === "EADDRINUSE") throw err;
+          if (err?.syscall !== "listen" || err.code === "EADDRINUSE") throw err;
           lastHost = "0.0.0.0";
           server[kRealListen](tls, port, "0.0.0.0", socketPath, reuse, onListen);
         }

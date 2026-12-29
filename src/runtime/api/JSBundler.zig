@@ -520,6 +520,7 @@ pub const BundlerCompileOptions = struct {
     autoload_bunfig: bool = true,
     autoload_tsconfig: bool = false,
     autoload_package_json: bool = false,
+    jit_policy: f32 = 1.0,
     aot: bool = false,
     trim: bool = false,
     trim_locales: OwnedString = OwnedString.initEmpty(bun.default_allocator),
@@ -725,6 +726,20 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, config: jsc.JSValue, allocator: s
             if (try object.getBooleanLoose(globalThis, "autoloadPackageJson")) |autoload_package_json| {
                 _ = &autoload_package_json;
                 opts_guard.opts.autoload_package_json = autoload_package_json;
+            }
+            if (try object.getOwn(globalThis, "jitPolicy")) |jit_policy_val| {
+                _ = &jit_policy_val;
+                if ((!jit_policy_val.isUndefined())) {
+                    if ((!jit_policy_val.isNumber())) {
+                        return globalThis.ERR(.INVALID_ARG_TYPE, "compile.jitPolicy must be a number", .{}).throw();
+                    }
+                    const number = jit_policy_val.asNumber();
+                    const scale: f32 = @floatCast(number);
+                    if (((!std.math.isFinite(scale)) or (scale < 1.0))) {
+                        return globalThis.ERR(.OUT_OF_RANGE, "The value of \"compile.jitPolicy\" is out of range. It must be a finite number >= 1. Received {d}", .{ number }).throw();
+                    }
+                    opts_guard.opts.jit_policy = scale;
+                }
             }
             if (try object.getBooleanLoose(globalThis, "aot")) |aot_flag| {
                 _ = &aot_flag;

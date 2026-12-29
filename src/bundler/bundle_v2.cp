@@ -398,6 +398,7 @@ pub struct ResolveImportRecordCtx_ {
     source: *const Logger.Source,
     loader: Loader,
     target: options.Target,
+    only_indices: ([]const u32)? = null,
 }
 
 pub struct ResolveImportRecordResult_ {
@@ -3464,6 +3465,16 @@ pub struct BundleV2 {
                 import_record.source_index.isValid())
             {
                 continue;
+            }
+            if (allowed := ctx.only_indices) {
+                let match = false;
+                for (idx of allowed) {
+                    if (idx == i) {
+                        match = true;
+                        break;
+                    }
+                }
+                if (!match) continue;
             }
 
             if (fw := _.framework) if (fw.server_components != null) {
