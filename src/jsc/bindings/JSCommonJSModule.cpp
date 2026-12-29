@@ -82,6 +82,9 @@
 
 #include "ErrorCode.h"
 #include "WebCoreJSBuiltins.h"
+#if ENABLE(AOT)
+#include "BunCompiledModules.h"
+#endif
 
 extern "C" bool Bun__isBunMain(JSC::JSGlobalObject* global, const BunString*);
 
@@ -1331,6 +1334,17 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionRequireCommonJS, (JSGlobalObject * lexicalGlo
             }
         }
     }
+
+#if ENABLE(AOT)
+    if (Bun::hasCompiledModules()) [[unlikely]] {
+        String requesterPath = Bun::requesterForRequire(child, referrer);
+        JSC::AOT::ModuleRequesterScope requesterScope(globalObject, requesterPath);
+        JSObject* loader = Bun::loaderOfCompiledESModule(globalObject, specifier, !typeAttribute.isEmpty());
+        REQUIRE_CJS_RETURN_IF_EXCEPTION;
+        if (loader)
+            callframe->setCallee(loader);
+    }
+#endif
 
     // Load the module
     JSValue fetchResult = Bun::fetchCommonJSModule(

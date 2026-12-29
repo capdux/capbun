@@ -5049,3 +5049,5 @@
 - **W679**: `CommandTag.cp`、`cli.cp`（`CheckCommand` + `bun check --help`）；`executable_file.cp`、`embed.cp`、`build_command.cp`、`JSBundleCompletionTask.cp`（`--aot-symbols` ELF 符号注入）；`crypto.ts`（62 项 `kDigestNames`）；`CommonJS.ts`（`bun:test` 直通 `Bun.jest`）；`_http_outgoing.ts`、`_http_server.ts`（延迟头与 `rawHeaderNames` 序列化）。
 
 - **W680**: `pretty_format.cp`、`bindings.cpp`（`diffexample` 9/0 满绿）；`CompressionStream.ts`、`DecompressionStream.ts`（`stepCap`）；`packages/bun-usockets/src/crypto/openssl.c`（TLS renegotiation writable 分发）；`url.cp`、`undici.js`；`PBKDF2.cp`；`_http_incoming.ts`、`_http_server.ts`。
+
+- **W681**: `ZigGlobalObject.cpp`、`ModuleLoader.cpp`、`JSCommonJSModule.cpp`（接入 `BunCompiledModules` 全套 ESM/dynamic import/CJS/require(esm) AOT 加载钩子）。

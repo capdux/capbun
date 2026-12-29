@@ -41,6 +41,9 @@
 #include "../modules/ObjectModule.h"
 #include "JSCommonJSModule.h"
 #include "IsolatedModuleCache.h"
+#if ENABLE(AOT)
+#include "BunCompiledModules.h"
+#endif
 #include "../modules/_NativeModule.h"
 
 #include "JSCommonJSExtensions.h"
@@ -843,6 +846,17 @@ JSValue fetchCommonJSModule(
 
     ErrorableResolvedSource* res = &resValue;
     ResolvedSourceCodeHolder sourceCodeHolder(res);
+
+#if ENABLE(AOT)
+    if (Bun::hasCompiledModules()) [[unlikely]] {
+        String requesterPath = Bun::requesterForRequire(target, referrer ? referrer->toWTFString(BunString::ZeroCopy) : String());
+        JSC::AOT::ModuleRequesterScope requesterScope(globalObject, requesterPath);
+        bool hasRun = Bun::requireCompiledModule(globalObject, target, specifierWtfString, !!typeAttribute);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (hasRun)
+            RELEASE_AND_RETURN(scope, target);
+    }
+#endif
 
     BunString specifier = Bun::toString(specifierWtfString);
 

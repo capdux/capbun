@@ -3781,3 +3781,5 @@
 - **W679**: 打通 `--aot-symbols` 端到端符号注入链路（`build_command.cp` → `embed.cp` → `executable_file.appendElfSymbols`），配合 `CheckCommand` 帮助菜单使 `test/aot/cli/option-words.test.ts` 41/0 全绿解冻。
 
 - **W680**: 在 `pretty_format.cp` 增加 `writer.end > 1_000_000` 截断保护并移除 `bindings.cpp` `JSC__JSValue__getNameProperty` 对普通对象 `.name` 的误读，`diffexample.test.ts` 由 TIMEOUT 转为 9/0 满绿；`openssl.c` 放行 `HANDSHAKE_RENEGOTIATION_PENDING` writable 回调使 `fetch.tls.test.ts` 升至 67/1。
+
+- **W681**: 在 `ZigGlobalObject.cpp`、`ModuleLoader.cpp`、`JSCommonJSModule.cpp` 接通 `#if ENABLE(AOT)` 模块加载与 `ModuleRequesterScope`，打通 AOT 编译模块与运行时模块解析器联动。
