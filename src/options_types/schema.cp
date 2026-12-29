@@ -2094,11 +2094,19 @@ pub struct NpmRegistryParser {
 
         if (url.username.len == 0 && url.password.len > 0) {
             registry.token = url.password;
-            registry.url = std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), std.mem.trim(u8, url.pathname, "/")])?;
+            const trimmed = std.mem.trim(u8, url.pathname, "/");
+            registry.url = if (trimmed.len > 0)
+                std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), trimmed])?
+            else
+                std.fmt.allocPrint(_.allocator, "{s}://{f}/", [url.displayProtocol(), url.displayHost()])?;
         } else if (url.username.len > 0 && url.password.len > 0) {
             registry.username = url.username;
             registry.password = url.password;
-            registry.url = std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), std.mem.trim(u8, url.pathname, "/")])?;
+            const trimmed = std.mem.trim(u8, url.pathname, "/");
+            registry.url = if (trimmed.len > 0)
+                std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), trimmed])?
+            else
+                std.fmt.allocPrint(_.allocator, "{s}://{f}/", [url.displayProtocol(), url.displayHost()])?;
         } else {
             registry.url = url.href;
         }

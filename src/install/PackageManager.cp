@@ -948,22 +948,44 @@ fn isSharedDirectory(dir: []const u8): bool {
     const bunfig_snap = snapshotAndResolveBunfig(ctx.allocator, bunfig_install, env, true);
     let npmrc_install = clearBunfigCredentialsForNpmrc(ctx.allocator, bunfig_install);
 
-    if (data_dir := bun.env_var.XDG_CONFIG_HOME.get() ?? bun.env_var.HOME.get()) {
-        let buf: bun.PathBuffer = undefined;
-        const parts: [1]string = .{ "./.npmrc" };
-        const npmrc_paths: [2][:0]const u8 = .{
-            Path.joinAbsStringBufZ(
-                data_dir,
-                &buf,
-                &parts,
-                .auto,
-            ),
-            ".npmrc",
-        };
-        bun.ini.loadNpmrcConfig(ctx.allocator, &npmrc_install, env, true, &npmrc_paths);
+    let host_creds = std.array_list.Managed(bun.ini.HostCredential).init(ctx.allocator);
+    defer host_creds.deinit();
+    let user_npmrc_buf: bun.PathBuffer = undefined;
+    let user_npmrc_path: ([:0]const u8)? = null;
+    if (uc := env.get("NPM_CONFIG_USERCONFIG")) {
+        if (uc.len > 0) {
+            user_npmrc_path = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "{s}", .{uc}, 0));
+        }
+    } else if (uc2 := env.get("npm_config_userconfig")) {
+        if (uc2.len > 0) {
+            user_npmrc_path = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "{s}", .{uc2}, 0));
+        }
+    }
+    if (user_npmrc_path == null) {
+        if (xdg := bun.env_var.XDG_CONFIG_HOME.get()) {
+            if (xdg.len > 0) {
+                const parts: [1]string = .{ "./.npmrc" };
+                const cand = Path.joinAbsStringBufZ(xdg, &user_npmrc_buf, &parts, .auto);
+                if (bun.sys.existsZ(cand)) {
+                    user_npmrc_path = cand;
+                }
+            }
+        }
+    }
+    if (user_npmrc_path == null) {
+        if (home := bun.env_var.HOME.get()) {
+            if (home.len > 0) {
+                const parts: [1]string = .{ "./.npmrc" };
+                user_npmrc_path = Path.joinAbsStringBufZ(home, &user_npmrc_buf, &parts, .auto);
+            }
+        }
+    }
+    if (up := user_npmrc_path) {
+        const npmrc_paths: [2][:0]const u8 = .{ up, ".npmrc" };
+        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, .discard, &npmrc_paths, &host_creds);
     } else {
         const default_npmrc: [1][:0]const u8 = .{ ".npmrc" };
-        bun.ini.loadNpmrcConfig(ctx.allocator, &npmrc_install, env, true, &default_npmrc);
+        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, .discard, &default_npmrc, &host_creds);
     }
     restoreBunfigCredentials(&npmrc_install, &bunfig_snap);
     bunfig_install.default_registry = npmrc_install.default_registry;
@@ -1074,6 +1096,40 @@ fn isSharedDirectory(dir: []const u8): bool {
         ctx.install,
         subcommand,
     )?;
+
+    if (host_creds.items.len > 0) {
+        let host_scopes = bun.handleOom(unsafe { ctx.allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len) });
+        let empty_map = DotEnv.Map.init(ctx.allocator);
+        let empty_env = DotEnv.Loader.init(&empty_map, ctx.allocator);
+        for (i of 0..host_creds.items.len) {
+            const hc = host_creds.items[i];
+            let hc_url = hc.url;
+            if (hc_url.len >= 2 && hc_url[0] == '/' && hc_url[1] == '/') {
+                const rest = hc_url[2..];
+                if ((rest.len >= 7 && std.ascii.eqlIgnoreCase(rest[0..7], "http://")) ||
+                    (rest.len >= 8 && std.ascii.eqlIgnoreCase(rest[0..8], "https://")))
+                {
+                    hc_url = rest;
+                }
+            }
+            const url_with_proto = if ((hc_url.len >= 7 && std.ascii.eqlIgnoreCase(hc_url[0..7], "http://")) ||
+                (hc_url.len >= 8 && std.ascii.eqlIgnoreCase(hc_url[0..8], "https://")))
+                hc_url
+            else if (strings.hasPrefixComptime(hc_url, "//"))
+                bun.handleOom(std.fmt.allocPrint(ctx.allocator, "https:{s}", .{hc_url}))
+            else
+                bun.handleOom(std.fmt.allocPrint(ctx.allocator, "https://{s}", .{hc_url}));
+            host_scopes[i] = bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{
+                url: url_with_proto,
+                token: hc.token,
+                username: hc.username,
+                password: hc.password,
+                auth: hc.auth,
+                email: "",
+            }, ctx.allocator, &empty_env) catch e => bun.handleOom(e);
+        }
+        manager.options.npmrc_hosts = host_scopes;
+    }
 
     let ca: []stringZ = [];
     if (manager.options.ca.len > 0) {

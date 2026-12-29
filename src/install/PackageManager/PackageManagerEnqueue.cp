@@ -150,7 +150,7 @@ pub fn enqueueTarballForDownload(
         dependency_id,
         mgr.lockfile.packages.get(package_id),
         patch_name_and_version_hash,
-        .no_authorization,
+        .allow_authorization,
     ) catch e => {
         * = mgr.task_queue.remove(task_id);
         return e;
@@ -1119,7 +1119,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                     resolution: res,
                 },
                 null,
-                .no_authorization,
+                .allow_authorization,
             )?) {
                 mgr.enqueueNetworkTask(network_task);
             }
@@ -1358,7 +1358,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                             resolution: res,
                         },
                         null,
-                        .no_authorization,
+                        .allow_authorization,
                     )?) {
                         mgr.enqueueNetworkTask(network_task);
                     }
