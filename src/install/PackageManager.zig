@@ -1390,7 +1390,6 @@ else => null,
                 }
             }
         }
-        _ = try manager.options.load(ctx.allocator, ctx.log, env, cli, ctx.install, subcommand);
         if ((host_creds.items.len > 0)) {
             var host_scopes = bun.handleOom((blk_u_16: {
             break :blk_u_16 ctx.allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len);
@@ -1421,6 +1420,7 @@ else => null,
             }
             manager.options.npmrc_hosts = host_scopes;
         }
+        _ = try manager.options.load(ctx.allocator, ctx.log, env, cli, ctx.install, subcommand);
         var ca: []stringZ = &.{};
         _ = &ca;
         if ((manager.options.ca.len > 0)) {
@@ -2174,12 +2174,6 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         _ = restoreBunfigCredentials((&npmrc_install), (&bunfig_snap));
         runtime_install.default_registry = npmrc_install.default_registry;
         runtime_install.scoped = npmrc_install.scoped;
-        var runtime_cli = cli;
-        _ = &runtime_cli;
-        if (cfg_prefer_offline) {
-            runtime_cli.prefer_offline = true;
-        }
-        if (manager.options.load(allocator, log, env, runtime_cli, (&runtime_install), .install)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         if ((host_creds.items.len > 0)) {
             var host_scopes = bun.handleOom((blk_u_37: {
             break :blk_u_37 allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len);
@@ -2197,11 +2191,17 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
                 while (i < __end_38) : (i += 1) {
                     const hc = host_creds.items[@as(usize, @intCast(i))];
                     const url_with_proto = (if ((strings.hasPrefixComptime(hc.url, "http://") or strings.hasPrefixComptime(hc.url, "https://"))) hc.url else (if (strings.hasPrefixComptime(hc.url, "//")) bun.handleOom(std.fmt.allocPrint(allocator, "https:{s}", .{ hc.url })) else bun.handleOom(std.fmt.allocPrint(allocator, "https://{s}", .{ hc.url }))));
-                    host_scopes[cp_cast_int(usize, i)] = (blk_catch_31: { break :blk_catch_31 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_31 bun.handleOom(e); }); });
+                    host_scopes[cp_cast_int(usize, i)] = (blk_catch_30: { break :blk_catch_30 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_30 bun.handleOom(e); }); });
                 }
             }
             manager.options.npmrc_hosts = host_scopes;
         }
+        var runtime_cli = cli;
+        _ = &runtime_cli;
+        if (cfg_prefer_offline) {
+            runtime_cli.prefer_offline = true;
+        }
+        if (manager.options.load(allocator, log, env, runtime_cli, (&runtime_install), .install)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         manager.timestamp_for_manifest_cache_control = (@as(u32, @truncate(@as(u64, @intCast(@max(std.time.timestamp(), 0))))) -| std.time.s_per_day);
         const lock_dir = ((Fs.FileSystem.instance.fs.readDirectory(project_root, null, 0, true)) catch null);
         const has_lock = (if (lock_dir) |ld| ((std.meta.activeTag(ld.*) != .@"err") and (ld.entries.hasComptimeQuery("bun.lock") or ld.entries.hasComptimeQuery("bun.lockb"))) else (root_dir.entries.hasComptimeQuery("bun.lock") or root_dir.entries.hasComptimeQuery("bun.lockb")));

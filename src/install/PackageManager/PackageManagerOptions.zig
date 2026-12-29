@@ -483,8 +483,11 @@ pub fn scopeForTarballURL(self: *const Options, url_str: []const u8, default_sco
         return null;
 }
 
-pub fn resolveRegistryOverride(self: *Options, registry_url: []const u8, source_label: []const u8, allocator: std.mem.Allocator, env: *DotEnv.Loader) bun.OOM!void {
-        if ((!(strings.startsWith(registry_url, "https://") or strings.startsWith(registry_url, "http://")))) {
+pub fn resolveRegistryOverride(self: *Options, raw_registry_url: []const u8, source_label: []const u8, allocator: std.mem.Allocator, env: *DotEnv.Loader) bun.OOM!void {
+        const registry_url = std.mem.trim(u8, raw_registry_url, " \t\r\n");
+        const is_https_prefix = ((registry_url.len >= 8) and std.ascii.eqlIgnoreCase(registry_url[0..8], "https://"));
+        const is_http_prefix = ((registry_url.len >= 7) and std.ascii.eqlIgnoreCase(registry_url[0..7], "http://"));
+        if (((!is_https_prefix) and (!is_http_prefix))) {
             _ = Output.errGeneric("Invalid registry URL in {s}: expected http:// or https://", .{ source_label });
             _ = bun.Global.exit(1);
         }
@@ -495,9 +498,9 @@ pub fn resolveRegistryOverride(self: *Options, registry_url: []const u8, source_
         var next_scope = try Npm.Registry.Scope.fromAPI("", api_registry, allocator, env);
         _ = &next_scope;
         if (((next_scope.token.len == 0) and (next_scope.auth.len == 0))) {
-            const target_is_https = ((next_scope.url.href.len >= 8) and std.ascii.eqlIgnoreCase(next_scope.url.href[0..8], "https://"));
+            const target_is_https = is_https_prefix;
             const prev_is_https = ((prev_scope.url.href.len >= 8) and std.ascii.eqlIgnoreCase(prev_scope.url.href[0..8], "https://"));
-            const same_host = (((!prev_is_https) or target_is_https) and bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, prev_scope.url.href, prev_scope.url.host));
+            const same_host = ((((!prev_is_https) or target_is_https) and bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, prev_scope.url.href, prev_scope.url.host)) and bun.ini.isSegmentAncestorPath(strings.withoutTrailingSlash(prev_scope.url.pathname), next_scope.url.pathname));
             var best: ?*const Npm.Registry.Scope = null;
             _ = &best;
             var best_path_len: usize = 0;

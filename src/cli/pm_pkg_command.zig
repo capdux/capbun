@@ -281,9 +281,8 @@ pub fn execGet(ctx: Command.Context, pm: *PackageManager, args: []const []const 
             defer {
             _ = results.deinit();
             }
-            for (cp_iter_slice(args)) |raw_key| {
-                _ = &raw_key;
-                const key = try normalizeKeyUtf8(ctx.allocator, raw_key);
+            for (cp_iter_slice(args)) |key| {
+                _ = &key;
                 var segs = (blk_catch_2: { break :blk_catch_2 ((parseKeyPath(ctx.allocator, key)) catch |e| { _ = &e; if ((e == error.InvalidPath)) {
                     if ((strings.indexOf(key, "[]") != null)) {
                         _ = Output.errGeneric("Empty brackets are not valid syntax for retrieving values.", .{});
@@ -601,7 +600,8 @@ pub fn normalizeKeyUtf8(allocator: std.mem.Allocator, raw: []const u8) ![]const 
 
 pub fn collectKeyPath(allocator: std.mem.Allocator, container: js_ast.Expr, full_key: []const u8, prefix: []const u8, path: []const PathSeg, expanded: bool, results: *bun.StringArrayHashMap(js_ast.Expr)) !void {
             if ((path.len == 0)) {
-                _ = try results.put(prefix, container);
+                const display_key = try normalizeKeyUtf8(allocator, prefix);
+                _ = try results.put(display_key, container);
                 return;
             }
             const seg = path[0];

@@ -3707,3 +3707,4 @@
 - W589: Pushed `bun pm pkg` to 97.8% (135/3) via strict EOF check in `json.cp`, JSON `/` operator error in `lexer.cp`, `is_json` + `\u000B` in `js_printer.cp`, and `expanded` / `temp_log.msgs` fixes in `pm_pkg_command.cp`.
 - W590: Enabled `--frozen-lockfile` root-package-by-name resolution, restored `$ENV_VAR` newline error prefix, stripped trailing slash before embedded credential extraction + `@` scope labels, and tightened versionless workspace range checks while allowing `^`/`~` on prerelease workspaces.
 - W591: Preserved lone surrogates & raw non-UTF-8 bytes in JSON mode + `-Infinity` diagnostic (99.3% on `bun-pm-pkg`); fixed `packages\*` glob & filter normalization and `--omit=dev` lockfile saving (`bun-workspaces` 250+).
+- W592: Completed `bun-pm-pkg.test.ts` FULL PASS (138/0, 3 todo) by preserving raw key lookup and lossy UTF-8 display only; moved `npmrc_hosts` initialization ahead of `options.load()` and hardened `resolveRegistryOverride`.

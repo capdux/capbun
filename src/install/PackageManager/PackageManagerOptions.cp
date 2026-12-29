@@ -404,12 +404,15 @@ pub union(enum) PatchFeatures {
 
     fn resolveRegistryOverride(
         *_,
-        registry_url: string,
+        raw_registry_url: string,
         source_label: string,
         allocator: std.mem.Allocator,
         env: *DotEnv.Loader,
     ): bun.OOM!void {
-        if (!(strings.startsWith(registry_url, "https://") || strings.startsWith(registry_url, "http://"))) {
+        const registry_url = std.mem.trim(u8, raw_registry_url, " \t\r\n");
+        const is_https_prefix = registry_url.len >= 8 && std.ascii.eqlIgnoreCase(registry_url[0..8], "https://");
+        const is_http_prefix = registry_url.len >= 7 && std.ascii.eqlIgnoreCase(registry_url[0..7], "http://");
+        if (!is_https_prefix && !is_http_prefix) {
             Output.errGeneric("Invalid registry URL in {s}: expected http:// or https://", .{source_label});
             bun.Global.exit(1);
         }
@@ -421,10 +424,11 @@ pub union(enum) PatchFeatures {
         let next_scope = Npm.Registry.Scope.fromAPI("", api_registry, allocator, env)?;
 
         if (next_scope.token.len == 0 && next_scope.auth.len == 0) {
-            const target_is_https = next_scope.url.href.len >= 8 && std.ascii.eqlIgnoreCase(next_scope.url.href[0..8], "https://");
+            const target_is_https = is_https_prefix;
             const prev_is_https = prev_scope.url.href.len >= 8 && std.ascii.eqlIgnoreCase(prev_scope.url.href[0..8], "https://");
             const same_host = (!prev_is_https || target_is_https) &&
-                bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, prev_scope.url.href, prev_scope.url.host);
+                bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, prev_scope.url.href, prev_scope.url.host) &&
+                bun.ini.isSegmentAncestorPath(strings.withoutTrailingSlash(prev_scope.url.pathname), next_scope.url.pathname);
 
             let best: (*const Npm.Registry.Scope)? = null;
             let best_path_len: usize = 0;

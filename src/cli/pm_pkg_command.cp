@@ -206,8 +206,7 @@ pub struct PmPkgCommand {
         let results = bun.StringArrayHashMap(js_ast.Expr).init(ctx.allocator);
         defer results.deinit();
 
-        for (raw_key of args) {
-            const key = normalizeKeyUtf8(ctx.allocator, raw_key)?;
+        for (key of args) {
             let segs = parseKeyPath(ctx.allocator, key) catch e => {
                 if (e == error.InvalidPath) {
                     if (strings.indexOf(key, "[]") != null) {
@@ -504,7 +503,8 @@ pub struct PmPkgCommand {
         results: *bun.StringArrayHashMap(js_ast.Expr),
     )! {
         if (path.len == 0) {
-            results.put(prefix, container)?;
+            const display_key = normalizeKeyUtf8(allocator, prefix)?;
+            results.put(display_key, container)?;
             return;
         }
         const seg = path[0];

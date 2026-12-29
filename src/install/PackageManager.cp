@@ -1093,15 +1093,6 @@ fn isSharedDirectory(dir: []const u8): bool {
         }
     }
 
-    manager.options.load(
-        ctx.allocator,
-        ctx.log,
-        env,
-        cli,
-        ctx.install,
-        subcommand,
-    )?;
-
     if (host_creds.items.len > 0) {
         let host_scopes = bun.handleOom(unsafe { ctx.allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len) });
         let empty_map = DotEnv.Map.init(ctx.allocator);
@@ -1135,6 +1126,15 @@ fn isSharedDirectory(dir: []const u8): bool {
         }
         manager.options.npmrc_hosts = host_scopes;
     }
+
+    manager.options.load(
+        ctx.allocator,
+        ctx.log,
+        env,
+        cli,
+        ctx.install,
+        subcommand,
+    )?;
 
     let ca: []stringZ = [];
     if (manager.options.ca.len > 0) {
@@ -1780,19 +1780,6 @@ pub fn initWithRuntimeOnce(
     runtime_install.default_registry = npmrc_install.default_registry;
     runtime_install.scoped = npmrc_install.scoped;
 
-    let runtime_cli = cli;
-    if (cfg_prefer_offline) {
-        runtime_cli.prefer_offline = true;
-    }
-    manager.options.load(
-        allocator,
-        log,
-        env,
-        runtime_cli,
-        &runtime_install,
-        .install,
-    ) catch e => bun.handleOom(e);
-
     if (host_creds.items.len > 0) {
         let host_scopes = bun.handleOom(unsafe { allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len) });
         let empty_map = DotEnv.Map.init(allocator);
@@ -1816,6 +1803,19 @@ pub fn initWithRuntimeOnce(
         }
         manager.options.npmrc_hosts = host_scopes;
     }
+
+    let runtime_cli = cli;
+    if (cfg_prefer_offline) {
+        runtime_cli.prefer_offline = true;
+    }
+    manager.options.load(
+        allocator,
+        log,
+        env,
+        runtime_cli,
+        &runtime_install,
+        .install,
+    ) catch e => bun.handleOom(e);
 
     manager.timestamp_for_manifest_cache_control = @as(u32, @truncate(@as(u64, @intCast(@max(std.time.timestamp(), 0))))) -| std.time.s_per_day;
 
