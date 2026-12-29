@@ -175,6 +175,13 @@ pub const PmPackageJson = struct {
     indentation: JSPrinter.Options.Indentation,
 };
 
+pub const PathSeg = struct {
+    name: []const u8,
+    bracketed: bool,
+    append: bool,
+    prefix_end: usize,
+};
+
 pub const PmPkgCommand = struct {
 
 pub fn exec(ctx: Command.Context, pm: *PackageManager, positionals: []const []const u8, cwd: []const u8) !void {
@@ -376,6 +383,9 @@ pub fn execSet(ctx: Command.Context, pm: *PackageManager, args: []const []const 
                     _ = Output.note("--json parses each value as JSON. To store the text as a string, drop --json.", .{});
                     _ = Global.exit(1);
                 }
+                if ((e == error.InvalidSetPath)) {
+                    _ = Global.exit(1);
+                }
                 return e; }
                 modified = true;
             }
@@ -422,6 +432,10 @@ pub fn execDelete(ctx: Command.Context, pm: *PackageManager, args: []const []con
                     }
                 } else {
                     const e = del_err.?;
+                    if ((e == error.EmptyBrackets)) {
+                        _ = Output.errGeneric("Empty brackets are not valid syntax for deleting values.", .{});
+                        _ = Global.exit(1);
+                    }
                     if ((e != error.NotFound)) {
                         return e;
                     }
@@ -650,145 +664,178 @@ pub fn traverseKeyPath(root: js_ast.Expr, key: []const u8) !js_ast.Expr {
             return current;
     }
 
-pub fn parseKeyPath(allocator: std.mem.Allocator, key: []const u8) !std.array_list.Managed(string) {
-            var path_parts = std.array_list.Managed(string).init(allocator);
-            _ = &path_parts;
-            var _parts_guard = DeinitGuard(std.array_list.Managed(string)){ .ptr = (&path_parts) };
-            _ = &_parts_guard;
-            var ___parts_guard_moved = false; _ = &___parts_guard_moved;
-            defer if (!___parts_guard_moved) { ___parts_guard_moved = true; const __T = @TypeOf(_parts_guard); if (@typeInfo(__T) == .optional) { if (_parts_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _parts_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _parts_guard; _drop_val.__cp_deinit(); } };
-            var parts = std.mem.tokenizeScalar(u8, key, 46);
-            _ = &parts;
-            while (parts.next()) |part| {
-                if (strings.indexOf(part, "[")) |first_bracket| {
-                    _ = &first_bracket;
-                    var remaining_part = part;
-                    _ = &remaining_part;
-                    if ((first_bracket > 0)) {
-                        const prop_name = part[0..first_bracket];
-                        _ = try path_parts.append(prop_name);
-                        remaining_part = part[first_bracket..];
-                    }
-                    while (strings.indexOf(remaining_part, "[")) |bracket_start| {
-                        const bracket_end_opt = strings.indexOf(remaining_part[bracket_start..], "]");
-                        if ((bracket_end_opt == null)) {
-                            return error.InvalidPath;
-                        }
-                        const bracket_end = bracket_end_opt.?;
-                        const actual_bracket_end = (bracket_start + bracket_end);
-                        const index_str = remaining_part[(bracket_start + 1)..actual_bracket_end];
-                        if ((index_str.len == 0)) {
-                            return error.InvalidPath;
-                        }
-                        _ = try path_parts.append(index_str);
-                        remaining_part = remaining_part[(actual_bracket_end + 1)..];
-                        if ((remaining_part.len == 0)) {
-                            break;
-                        }
-                    }
-                } else {
-                    _ = try path_parts.append(part);
+pub fn parseArrayIndex(s: []const u8) ?usize {
+            if ((s.len == 0)) {
+                return null;
+            }
+            for (cp_iter_slice(s)) |ch| {
+                _ = &ch;
+                if (((ch < 48) or (ch > 57))) {
+                    return null;
                 }
             }
-            _parts_guard.ptr = null;
-            return path_parts;
+            return ((std.fmt.parseInt(usize, s, 10)) catch null);
+    }
+
+pub fn segWantsArray(seg: PathSeg) bool {
+            return (seg.append or (seg.bracketed and (parseArrayIndex(seg.name) != null)));
+    }
+
+pub fn parseKeyPath(allocator: std.mem.Allocator, key: []const u8) !std.array_list.Managed(PathSeg) {
+            var segs = std.array_list.Managed(PathSeg).init(allocator);
+            _ = &segs;
+            var _segs_guard = DeinitGuard(std.array_list.Managed(PathSeg)){ .ptr = (&segs) };
+            _ = &_segs_guard;
+            var ___segs_guard_moved = false; _ = &___segs_guard_moved;
+            defer if (!___segs_guard_moved) { ___segs_guard_moved = true; const __T = @TypeOf(_segs_guard); if (@typeInfo(__T) == .optional) { if (_segs_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _segs_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _segs_guard; _drop_val.__cp_deinit(); } };
+            var i: usize = 0;
+            _ = &i;
+            while ((i < key.len)) {
+                if ((key[@as(usize, @intCast(i))] == 46)) {
+                    i = (i + 1);
+                    continue;
+                }
+                if ((key[@as(usize, @intCast(i))] == 91)) {
+                    const start = (i + 1);
+                    const rel_end_opt = strings.indexOfChar(key[start..], 93);
+                    if ((rel_end_opt == null)) {
+                        return error.InvalidPath;
+                    }
+                    const end = (start + rel_end_opt.?);
+                    const inner = key[start..end];
+                    _ = try segs.append(PathSeg{ .name = inner, .bracketed = true, .append = (inner.len == 0), .prefix_end = (end + 1) });
+                    i = (end + 1);
+                    continue;
+                }
+                const start = i;
+                while ((((i < key.len) and (key[@as(usize, @intCast(i))] != 46)) and (key[@as(usize, @intCast(i))] != 91))) : (i = (i + 1)) {
+                }
+                _ = try segs.append(PathSeg{ .name = key[start..i], .bracketed = false, .append = false, .prefix_end = i });
+            }
+            _segs_guard.ptr = null;
+            return segs;
     }
 
 pub fn setValue(allocator: std.mem.Allocator, root: *js_ast.Expr, key: []const u8, value: []const u8, parse_json: bool) !void {
             if ((root.data != .e_object)) {
                 return error.InvalidRoot;
             }
-            if ((strings.indexOf(key, "[") == null)) {
-                var parts = std.mem.tokenizeScalar(u8, key, 46);
-                _ = &parts;
-                var path_parts = std.array_list.Managed(string).init(allocator);
-                _ = &path_parts;
-                var _parts_guard = DeinitGuard(std.array_list.Managed(string)){ .ptr = (&path_parts) };
-                _ = &_parts_guard;
-                var ___parts_guard_moved = false; _ = &___parts_guard_moved;
-                defer if (!___parts_guard_moved) { ___parts_guard_moved = true; const __T = @TypeOf(_parts_guard); if (@typeInfo(__T) == .optional) { if (_parts_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _parts_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _parts_guard; _drop_val.__cp_deinit(); } };
-                while (parts.next()) |part| {
-                    _ = try path_parts.append(part);
-                }
-                if ((path_parts.items.len == 0)) {
-                    return error.EmptyKey;
-                }
-                if ((path_parts.items.len == 1)) {
-                    const expr = try parseValue(allocator, value, parse_json);
-                    _ = try root.data.e_object.put(allocator, path_parts.items[0], expr);
-                    return;
-                }
-                _ = try setNestedSimple(allocator, root, path_parts.items, value, parse_json);
-                return;
-            }
-            var path_parts = (blk_catch_8: { break :blk_catch_8 ((parseKeyPath(allocator, key)) catch |e| { _ = &e; return e; }); });
-            _ = &path_parts;
-            var _parts_guard = DeinitGuard(std.array_list.Managed(string)){ .ptr = (&path_parts) };
-            _ = &_parts_guard;
-            var ___parts_guard_moved = false; _ = &___parts_guard_moved;
-            defer if (!___parts_guard_moved) { ___parts_guard_moved = true; const __T = @TypeOf(_parts_guard); if (@typeInfo(__T) == .optional) { if (_parts_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _parts_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _parts_guard; _drop_val.__cp_deinit(); } };
-            if ((path_parts.items.len == 0)) {
+            var segs = try parseKeyPath(allocator, key);
+            _ = &segs;
+            var _segs_guard = DeinitGuard(std.array_list.Managed(PathSeg)){ .ptr = (&segs) };
+            _ = &_segs_guard;
+            var ___segs_guard_moved = false; _ = &___segs_guard_moved;
+            defer if (!___segs_guard_moved) { ___segs_guard_moved = true; const __T = @TypeOf(_segs_guard); if (@typeInfo(__T) == .optional) { if (_segs_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _segs_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _segs_guard; _drop_val.__cp_deinit(); } };
+            if ((segs.items.len == 0)) {
                 return error.EmptyKey;
             }
-            if ((path_parts.items.len == 1)) {
-                const expr = try parseValue(allocator, value, parse_json);
-                _ = try root.data.e_object.put(allocator, path_parts.items[0], expr);
-                return;
-            }
-            _ = try setNested(allocator, root, path_parts.items, value, parse_json);
+            _ = try setNested(allocator, root, key, key[0..0], segs.items, value, parse_json);
     }
 
-pub fn setNestedSimple(allocator: std.mem.Allocator, root: *js_ast.Expr, path: []const []const u8, value: []const u8, parse_json: bool) !void {
-            if ((path.len == 0)) {
-                return;
-            }
-            const current_key = path[0];
-            const remaining_path = path[1..];
-            if ((remaining_path.len == 0)) {
-                const expr = try parseValue(allocator, value, parse_json);
-                _ = try root.data.e_object.put(allocator, current_key, expr);
-                return;
-            }
-            var nested_obj = root.get(current_key);
-            _ = &nested_obj;
-            if (((nested_obj == null) or (nested_obj.?.data != .e_object))) {
-                const new_obj = js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty);
-                _ = try root.data.e_object.put(allocator, current_key, new_obj);
-                nested_obj = root.get(current_key);
-            }
-            if ((nested_obj.?.data != .e_object)) {
-                return error.ExpectedObject;
-            }
-            var nested = nested_obj.?;
-            _ = &nested;
-            _ = try setNestedSimple(allocator, (&nested), remaining_path, value, parse_json);
-            _ = try root.data.e_object.put(allocator, current_key, nested);
-    }
+pub fn setNested(allocator: std.mem.Allocator, container: *js_ast.Expr, full_key: []const u8, parent_prefix: []const u8, path: []const PathSeg, value: []const u8, parse_json: bool) !void {
+            const seg = path[0];
+            const rest = path[1..];
+            const cur_prefix = full_key[0..seg.prefix_end];
+            if ((container.data == .e_array)) {
+                var arr = container.data.e_array;
+                _ = &arr;
+                if (seg.append) {
+                    if ((rest.len == 0)) {
+                        const expr = try parseValue(allocator, value, parse_json);
+                        _ = try arr.items.append(allocator, expr);
+                        return;
+                    }
+                    const child = (if (segWantsArray(rest[0])) js_ast.Expr.init(js_ast.E.Array, js_ast.E.Array{  }, logger.Loc.Empty) else js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty));
+                    _ = try arr.items.append(allocator, child);
+                    const idx = (arr.items.len - 1);
+                    _ = try setNested(allocator, (blk_u_7: {
+                    break :blk_u_7 (&arr.items.ptr[@as(usize, @intCast(idx))]);
 
-pub fn setNested(allocator: std.mem.Allocator, root: *js_ast.Expr, path: [][]const u8, value: []const u8, parse_json: bool) !void {
-            if ((path.len == 0)) {
+}), full_key, cur_prefix, rest, value, parse_json);
+                    return;
+                }
+                const idx_opt = parseArrayIndex(seg.name);
+                if ((idx_opt == null)) {
+                    _ = Output.errGeneric("\"{s}\": \"{s}\" is an array, so \"{s}\" must be an index or []", .{ full_key, parent_prefix, seg.name });
+                    return error.InvalidSetPath;
+                }
+                const idx = idx_opt.?;
+                if ((idx > arr.items.len)) {
+                    _ = Output.errGeneric("\"{s}\": index {d} is out of range for \"{s}\" (length {d})", .{ full_key, idx, parent_prefix, arr.items.len });
+                    _ = Output.note("{s}[] appends to the end of the array", .{ parent_prefix });
+                    return error.InvalidSetPath;
+                }
+                if ((rest.len == 0)) {
+                    const expr = try parseValue(allocator, value, parse_json);
+                    if ((idx == arr.items.len)) {
+                        _ = try arr.items.append(allocator, expr);
+                    } else {
+                        {
+                            arr.items.ptr[cp_cast_int(usize, idx)] = expr;
+                        }
+                    }
+                    return;
+                }
+                if ((idx == arr.items.len)) {
+                    const child = (if (segWantsArray(rest[0])) js_ast.Expr.init(js_ast.E.Array, js_ast.E.Array{  }, logger.Loc.Empty) else js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty));
+                    _ = try arr.items.append(allocator, child);
+                } else {
+                    if (((blk_u_8: {
+                    break :blk_u_8 arr.items.ptr[@as(usize, @intCast(idx))].data;
+
+}) == .e_null)) {
+                        {
+                            arr.items.ptr[cp_cast_int(usize, idx)] = (if (segWantsArray(rest[0])) js_ast.Expr.init(js_ast.E.Array, js_ast.E.Array{  }, logger.Loc.Empty) else js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty));
+                        }
+                    } else {
+                        if ((((blk_u_9: {
+                        break :blk_u_9 arr.items.ptr[@as(usize, @intCast(idx))].data;
+
+}) != .e_object) and ((blk_u_10: {
+                        break :blk_u_10 arr.items.ptr[@as(usize, @intCast(idx))].data;
+
+}) != .e_array))) {
+                            _ = Output.errGeneric("\"{s}\": \"{s}\" already exists and is not an object or array", .{ full_key, cur_prefix });
+                            return error.InvalidSetPath;
+                        }
+                    }
+                }
+                _ = try setNested(allocator, (blk_u_11: {
+                break :blk_u_11 (&arr.items.ptr[@as(usize, @intCast(idx))]);
+
+}), full_key, cur_prefix, rest, value, parse_json);
                 return;
             }
-            const current_key = path[0];
-            const remaining_path = path[1..];
-            if ((remaining_path.len == 0)) {
-                const expr = try parseValue(allocator, value, parse_json);
-                _ = try root.data.e_object.put(allocator, current_key, expr);
+            if ((container.data == .e_object)) {
+                if (seg.append) {
+                    _ = Output.errGeneric("\"{s}\": cannot append to \"{s}\" because it is not an array", .{ full_key, parent_prefix });
+                    return error.InvalidSetPath;
+                }
+                if ((rest.len == 0)) {
+                    const expr = try parseValue(allocator, value, parse_json);
+                    _ = try container.data.e_object.put(allocator, seg.name, expr);
+                    return;
+                }
+                var next_opt = container.get(seg.name);
+                _ = &next_opt;
+                if (((next_opt == null) or (next_opt.?.data == .e_null))) {
+                    const child = (if (segWantsArray(rest[0])) js_ast.Expr.init(js_ast.E.Array, js_ast.E.Array{  }, logger.Loc.Empty) else js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty));
+                    _ = try container.data.e_object.put(allocator, seg.name, child);
+                    next_opt = container.get(seg.name);
+                } else {
+                    if (((next_opt.?.data != .e_object) and (next_opt.?.data != .e_array))) {
+                        _ = Output.errGeneric("\"{s}\": \"{s}\" already exists and is not an object or array", .{ full_key, cur_prefix });
+                        return error.InvalidSetPath;
+                    }
+                }
+                var nested = next_opt.?;
+                _ = &nested;
+                _ = try setNested(allocator, (&nested), full_key, cur_prefix, rest, value, parse_json);
+                _ = try container.data.e_object.put(allocator, seg.name, nested);
                 return;
             }
-            var nested_obj = root.get(current_key);
-            _ = &nested_obj;
-            if (((nested_obj == null) or (nested_obj.?.data != .e_object))) {
-                const new_obj = js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty);
-                _ = try root.data.e_object.put(allocator, current_key, new_obj);
-                nested_obj = root.get(current_key);
-            }
-            if ((nested_obj.?.data != .e_object)) {
-                return error.ExpectedObject;
-            }
-            var nested = nested_obj.?;
-            _ = &nested;
-            _ = try setNested(allocator, (&nested), remaining_path, value, parse_json);
+            _ = Output.errGeneric("\"{s}\": \"{s}\" already exists and is not an object or array", .{ full_key, parent_prefix });
+            return error.InvalidSetPath;
     }
 
 pub fn invalidJsonMessage(allocator: std.mem.Allocator, value: []const u8) []const u8 {
@@ -823,54 +870,68 @@ pub fn deleteValue(allocator: std.mem.Allocator, root: *js_ast.Expr, key: []cons
             if ((root.data != .e_object)) {
                 return error.InvalidRoot;
             }
-            var parts = std.mem.tokenizeScalar(u8, key, 46);
-            _ = &parts;
-            var path_parts = std.array_list.Managed(string).init(allocator);
-            _ = &path_parts;
-            var _parts_guard = DeinitGuard(std.array_list.Managed(string)){ .ptr = (&path_parts) };
-            _ = &_parts_guard;
-            var ___parts_guard_moved = false; _ = &___parts_guard_moved;
-            defer if (!___parts_guard_moved) { ___parts_guard_moved = true; const __T = @TypeOf(_parts_guard); if (@typeInfo(__T) == .optional) { if (_parts_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _parts_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _parts_guard; _drop_val.__cp_deinit(); } };
-            while (parts.next()) |part| {
-                _ = try path_parts.append(part);
-            }
-            if ((path_parts.items.len == 0)) {
+            var segs = try parseKeyPath(allocator, key);
+            _ = &segs;
+            var _segs_guard = DeinitGuard(std.array_list.Managed(PathSeg)){ .ptr = (&segs) };
+            _ = &_segs_guard;
+            var ___segs_guard_moved = false; _ = &___segs_guard_moved;
+            defer if (!___segs_guard_moved) { ___segs_guard_moved = true; const __T = @TypeOf(_segs_guard); if (@typeInfo(__T) == .optional) { if (_segs_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _segs_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _segs_guard; _drop_val.__cp_deinit(); } };
+            if ((segs.items.len == 0)) {
                 return false;
             }
-            if ((path_parts.items.len == 1)) {
-                const exists = (root.get(path_parts.items[0]) != null);
-                if (exists) {
-                    return removeProperty(allocator, root, path_parts.items[0]);
+            for (segs.items) |seg| {
+                _ = &seg;
+                if (seg.append) {
+                    return error.EmptyBrackets;
                 }
-                return false;
             }
-            return deleteNested(allocator, root, path_parts.items);
+            return deleteNested(allocator, root, segs.items);
     }
 
-pub fn deleteNested(allocator: std.mem.Allocator, root: *js_ast.Expr, path: []const []const u8) !bool {
+pub fn deleteNested(allocator: std.mem.Allocator, container: *js_ast.Expr, path: []const PathSeg) !bool {
             if ((path.len == 0)) {
                 return false;
             }
-            const current_key = path[0];
-            const remaining_path = path[1..];
-            if ((remaining_path.len == 0)) {
-                const exists = (root.get(current_key) != null);
-                if (exists) {
-                    return removeProperty(allocator, root, current_key);
+            const seg = path[0];
+            const rest = path[1..];
+            if ((container.data == .e_array)) {
+                const idx_opt = parseArrayIndex(seg.name);
+                if ((idx_opt == null)) {
+                    return false;
                 }
-                return false;
+                const idx = idx_opt.?;
+                if ((idx >= container.data.e_array.items.len)) {
+                    return false;
+                }
+                if ((rest.len == 0)) {
+                    _ = container.data.e_array.items.orderedRemove(idx);
+                    return true;
+                }
+                return deleteNested(allocator, (blk_u_13: {
+                break :blk_u_13 (&container.data.e_array.items.ptr[@as(usize, @intCast(idx))]);
+
+}), rest);
             }
-            const nested_obj = root.get(current_key);
-            if (((nested_obj == null) or (nested_obj.?.data != .e_object))) {
-                return false;
+            if ((container.data == .e_object)) {
+                if ((rest.len == 0)) {
+                    if ((container.get(seg.name) != null)) {
+                        return removeProperty(allocator, container, seg.name);
+                    }
+                    return false;
+                }
+                const next_opt = container.get(seg.name);
+                if ((next_opt == null)) {
+                    return false;
+                }
+                var nested = next_opt.?;
+                _ = &nested;
+                const deleted = try deleteNested(allocator, (&nested), rest);
+                if (deleted) {
+                    _ = try container.data.e_object.put(allocator, seg.name, nested);
+                }
+                return deleted;
             }
-            var nested = nested_obj.?;
-            _ = &nested;
-            const deleted = try deleteNested(allocator, (&nested), remaining_path);
-            if (deleted) {
-                _ = try root.data.e_object.put(allocator, current_key, nested);
-            }
-            return deleted;
+            return false;
     }
 
 pub fn removeProperty(allocator: std.mem.Allocator, obj: *js_ast.Expr, key: []const u8) !bool {

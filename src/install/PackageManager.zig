@@ -882,14 +882,14 @@ pub fn httpThreadOnInitError(e: HTTP.InitError, opts: HTTP.HTTPThread.InitOpts) 
             if ((!bun.sys.existsZ(normalized))) {
                 _ = Output.errGeneric("could not find the CA file '{s}'", .{ opts.abs_ca_file_name });
             } else {
-                _ = Output.errGeneric("invalid CA file: '{s}'", .{ opts.abs_ca_file_name });
+                _ = Output.errGeneric("could not load the CA file '{s}': it can't be read, or it holds no valid PEM certificate", .{ opts.abs_ca_file_name });
             }
         } else {
             if ((e == error.InvalidCAFile)) {
-                _ = Output.errGeneric("invalid CA file: '{s}'", .{ opts.abs_ca_file_name });
+                _ = Output.errGeneric("could not load the CA file '{s}': it can't be read, or it holds no valid PEM certificate", .{ opts.abs_ca_file_name });
             } else {
                 if ((e == error.InvalidCA)) {
-                    _ = Output.errGeneric("the CA is invalid", .{});
+                    _ = Output.errGeneric("the \"ca\" setting holds no valid certificate", .{});
                 } else {
                     if ((e == error.FailedToOpenSocket)) {
                         _ = Output.errGeneric("failed to start HTTP client thread", .{});

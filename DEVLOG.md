@@ -3700,3 +3700,4 @@
 - W582: Fixed `VersionDiffFormatter` build-tag buffer & length highlighting; `outdated_command.cp` OR+negation filtering; `restoreBunfigCredentials` stale-credential clearing; `scopeForTarballURL` scheme check; `coerceNpmrcBool` signed radix prefixes.
 - W583: Stripped slash-form embedded registry credentials in `schema.cp`; unified env/CLI registry overrides via `resolveRegistryOverride` (scheme validation + host-scoped credential re-selection); completed tilde expansion in `openGlobalBinDir` and `fetchCacheDirectoryPath`.
 - W584: Versionless workspace wildcard matching in `Package.cp`; root-project traversal guard in `folder_resolver.cp`; config-dir-relative path resolution in `bunfig.cp` and `ini.cp` (plus `ca`/`cafile` mutual clearing).
+- W585: Unified `PathSeg` scanner for `bun pm pkg` (`set` arrays/brackets/validation/atomicity + `delete` empty-bracket rejection); aligned CA error messages in `PackageManager.cp`.
