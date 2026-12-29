@@ -4394,3 +4394,6 @@
 
 ## 2026-12-30 W749 (+7 FULL PASS -> 2,669)
 - `test/aot/a-*` (offset 180..264) 零构建收割：+7 FULL PASS（`a-require-beside-an-unsettled-mock-of-what-a-preload-hook-ran-is-told`, `a-row-filled-once-by-a-definition-keeps-what-it-is-held-to`, `a-test-file-binds-to-what-the-loader-holds`, `a-trimmed-executable-keeps-what-its-own-build-asks-for`, `a-value-that-the-host-computes-is-held-against-its-row`, `a-weak-map-given-new-keys-for-ever-stays-small`, `a-wider-record-arrives-where-a-narrower-one-is-written`）。
+
+## 2026-12-30 W750 (+7 FULL PASS -> 2,676)
+- `test/aot/` 根目录独立套件 (0..80) 零构建收割：+7 FULL PASS（`address-sanitizer-sees-wtf-allocations`, `array-moves-across-realms`, `bun-plugin-in-a-trimmed-executable`, `bundler-in-a-trimmed-executable`, `cells-lie-apart-by-kind`, `compiled-run-is-no-standalone-executable`, `counts-pinned-by-programs`）。
