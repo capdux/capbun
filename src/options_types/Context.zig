@@ -176,6 +176,7 @@ pub const TestOptions = struct {
     test_filter_regex: ?*anyopaque = null,
     max_concurrency: u32 = 20,
     isolate: bool = false,
+    isolate_modules: bool = false,
     parallel: u32 = 0,
     parallel_delay_ms: ?u32 = null,
     test_worker: bool = false,

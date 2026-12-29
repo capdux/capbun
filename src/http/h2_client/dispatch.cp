@@ -330,6 +330,10 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
         },
         .HTTP_FRAME_DATA => {
             session.conn_unacked_bytes += header.length;
+            if (session.conn_unacked_bytes > bun.http.H2.local_initial_window_size) {
+                session.fatal_error = error.HTTP2FlowControlError;
+                return;
+            }
             const stream_id: u31 = @intCast(header.streamIdentifier);
             if (stream_id == 0 || isIdleStream(session, stream_id)) {
                 session.fatal_error = error.HTTP2ProtocolError;
@@ -358,6 +362,11 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     return;
                 }
                 stream.unacked_bytes += header.length;
+                if (stream.unacked_bytes > bun.http.H2.local_initial_window_size) {
+                    stream.rst(.FLOW_CONTROL_ERROR);
+                    stream.fatal_error = error.HTTP2FlowControlError;
+                    return;
+                }
                 if ((header.flags & @intFromEnum(wire.DataFrameFlags.END_STREAM)) != 0) {
                     stream.recvEndStream();
                 }

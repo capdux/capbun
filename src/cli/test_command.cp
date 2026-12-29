@@ -1885,7 +1885,7 @@ pub struct TestCommand {
             loader.* = DotEnv.Loader.init(map, ctx.allocator);
             break :brk loader;
         };
-        bun.jsc.initializeWithOptions(false, ctx.test_options.isolate, is_aot_second_process);
+        bun.jsc.initializeWithOptions(false, ctx.test_options.isolate && !ctx.test_options.isolate_modules, is_aot_second_process);
         if (aot_fd := ctx.test_options.aot_graph_fd) {
             if (!aot_embed.activateFromFd(@intCast(aot_fd), !ctx.bundler_options.aot_refuse_code_from_disk)) {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> failed to activate AOT test image from fd {d}", .{aot_fd});
@@ -2010,6 +2010,7 @@ pub struct TestCommand {
 
         if (ctx.test_options.isolate) {
             vm.test_isolation_enabled = true;
+            vm.test_isolation_shares_global = ctx.test_options.isolate_modules;
             vm.auto_killer.enabled = true;
         }
 

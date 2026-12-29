@@ -347,7 +347,7 @@ pub const test_only_params = [
     clap.parseParam("--max-concurrency <NUMBER>        Maximum number of concurrent tests to execute at once. Default is 20.") catch unreachable,
     clap.parseParam("--path-ignore-patterns <STR>...   Glob patterns for test file paths to ignore.") catch unreachable,
     clap.parseParam("--changed <STR>?                 Only run test files affected by changed files according to git. Optionally pass a commit or branch to compare against.") catch unreachable,
-    clap.parseParam("--isolate                        Run each test file in a fresh global object. Leaked handles from one file cannot affect another.") catch unreachable,
+    clap.parseParam("--isolate <STR>?                 Run each test file in a fresh global object. Leaked handles from one file cannot affect another. \"modules\": keep the global object and load each file's modules afresh.") catch unreachable,
     clap.parseParam("--no-isolate                     With --parallel: let each worker keep one global and module registry across the files it runs (faster; files can see each other's leftovers).") catch unreachable,
     clap.parseParam("--parallel <NUMBER>?             Run test files in parallel using N worker processes. Implies --isolate. Defaults to CPU core count.") catch unreachable,
     clap.parseParam("--parallel-delay <NUMBER>        Milliseconds the first --parallel worker must be busy before spawning the rest. 0 spawns all immediately. Default 5.") catch unreachable,
@@ -908,7 +908,18 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         ctx.test_options.concurrent = args.flag("--concurrent");
         ctx.test_options.randomize = args.flag("--randomize");
         const no_isolate = args.flag("--no-isolate");
-        ctx.test_options.isolate = args.flag("--isolate") && !no_isolate;
+        const isolate_opt = args.option("--isolate");
+        ctx.test_options.isolate = isolate_opt != null && !no_isolate;
+        if (val := isolate_opt) {
+            if (val.len == 0 || strings.eqlComptime(val, "global")) {
+                ctx.test_options.isolate_modules = false;
+            } else if (strings.eqlComptime(val, "modules")) {
+                ctx.test_options.isolate_modules = !no_isolate;
+            } else {
+                Output.prettyErrorln("<red>error<r>: --isolate expects \"global\" or \"modules\", received \"{s}\"", .{val});
+                Global.exit(1);
+            }
+        }
         ctx.test_options.test_worker = args.flag("--test-worker");
 
         if (fd_str := args.option("--aot-graph-fd")) {

@@ -378,23 +378,26 @@ export struct URL {
     }
 
     static fn parseProtocol(url: *URL, str: string): u31? {
-        if (str.len < 2) return null;
-        if (!std.ascii.isAlphabetic(str[0])) return null;
-        let i: usize = 1;
+        if (str.len < "://".len) return null;
+        let i: usize = 0;
         while (i < str.len) : (i += 1) {
-            const c = str[i];
-            if (c == ':') {
-                url.protocol = str[0..i];
-                if (i + 3 <= str.len && str[i + 1] == '/' && str[i + 2] == '/') {
-                    return @intCast(i + 3);
-                }
-                return null;
-            }
-            if (!(std.ascii.isAlphanumeric(c) || c == '+' || c == '-' || c == '.')) {
-                return null;
+            switch (str[i]) {
+                '/', '?', '%' => {
+                    return null;
+                },
+                ':' => {
+                    if (i + 3 <= str.len && str[i + 1] == '/' && str[i + 2] == '/') {
+                        url.protocol = str[0..i];
+                        if (url.protocol.len == 0 || !std.ascii.isAlphabetic(url.protocol[0])) return null;
+                        for (b of url.protocol[1..]) {
+                            if (!(std.ascii.isAlphanumeric(b) || b == '+' || b == '-' || b == '.')) return null;
+                        }
+                        return @intCast(i + 3);
+                    }
+                },
+                else => {},
             }
         }
-
         return null;
     }
 

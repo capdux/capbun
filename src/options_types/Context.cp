@@ -205,6 +205,7 @@ export struct TestOptions {
     /// `bun test --isolate`: run each test file in a fresh global object on
     /// the same VM, force-closing leaked handles between files.
     isolate: bool = false;
+    isolate_modules: bool = false;
     /// `bun test --parallel[=N]`: run test files across N worker
     /// processes. 0 means not requested. Implies `isolate` in workers.
     parallel: u32 = 0;

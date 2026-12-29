@@ -256,13 +256,17 @@ export @root struct ClientSession {
         };
         const request = client.buildRequest(client.bodyLenForSend());
         encode.writeRequest(_, client, stream, request) catch (e) {
-            _.encoder_poisoned = true;
+            if (e != error.UnableToEncode) {
+                _.encoder_poisoned = true;
+            }
             _.streams.swapRemove(stream.id);
             stream.deinit();
             client.h2 = null;
             client.failFromH2(e);
-            for (c of _.pending_attach.items) c.retryAfterH2Coalesce();
-            _.pending_attach.clearRetainingCapacity();
+            if (_.encoder_poisoned) {
+                for (c of _.pending_attach.items) c.retryAfterH2Coalesce();
+                _.pending_attach.clearRetainingCapacity();
+            }
             _.flush() catch {};
             return;
         };

@@ -1462,6 +1462,49 @@ pub fn generateReactRefreshImportHmr(p: *P, parts: *ListManaged(js_ast.Part), im
             _ = try parts.append(.{ .stmts = stmts, .declared_symbols = declared_symbols, .import_record_indices = try bun.BabyList(u32).fromSlice(allocator, (&.{ import_record_index })), .tag = .runtime });
     }
 
+pub fn exprEndsInCall(expr: Expr) bool {
+            switch (expr.data) {
+.e_call, .e_require_string, .e_require_resolve_string => {
+return true;
+},
+.e_template => |t| {
+return (t.tag != null);
+},
+.e_binary => |bin| {
+if (((((bin.op == .bin_comma) or (bin.op == .bin_logical_and)) or (bin.op == .bin_logical_or)) or (bin.op == .bin_nullish_coalescing))) {
+                return exprEndsInCall(bin.right);
+            }
+            return false;
+},
+.e_if => |e| {
+return (exprEndsInCall(e.yes) or exprEndsInCall(e.no));
+},
+else => {
+return false;
+},
+}
+    }
+
+pub fn exprUsesRefInTailPosition(expr: Expr, sym_ref: Ref) bool {
+            switch (expr.data) {
+.e_identifier => |id| {
+return id.ref.eql(sym_ref);
+},
+.e_binary => |bin| {
+if (((((bin.op == .bin_comma) or (bin.op == .bin_logical_and)) or (bin.op == .bin_logical_or)) or (bin.op == .bin_nullish_coalescing))) {
+                return exprUsesRefInTailPosition(bin.right, sym_ref);
+            }
+            return false;
+},
+.e_if => |e| {
+return (exprUsesRefInTailPosition(e.yes, sym_ref) or exprUsesRefInTailPosition(e.no, sym_ref));
+},
+else => {
+return false;
+},
+}
+    }
+
 pub fn substituteSingleUseSymbolInStmt(p: *P, stmt: Stmt, sym_ref: Ref, replacement: Expr) bool {
             const expr: *Expr = brk: {
             switch (stmt.data) {
@@ -1472,8 +1515,11 @@ break :brk (&exp.value);
 break :brk (&throw.value);
 },
 .s_return => |ret| {
-if (((if (@typeInfo(@TypeOf(ret)) == .@"enum") @intFromEnum(ret) else ret.value) != null)) {
-                break :brk (&ret.value.?);
+if ((if (@typeInfo(@TypeOf(ret)) == .@"enum") @intFromEnum(ret) else ret.value)) |val| {
+                _ = &val;
+                if (((!exprEndsInCall(replacement)) or (!exprUsesRefInTailPosition(val, sym_ref)))) {
+                    break :brk (&ret.value.?);
+                }
             }
 },
 .s_if => |if_stmt| {

@@ -494,6 +494,7 @@ test_isolation_generation: u32 = 0,
 /// When true, listening sockets and subprocesses are tracked so they can
 /// be force-closed between test files. Set by `bun test --isolate`.
 test_isolation_enabled: bool = false,
+test_isolation_shares_global: bool = false,
 test_isolation_saved_cwd: ([:0]const u8)? = null,
 test_isolation_time_zone: ([]const u8)? = null,
 test_isolation_proxy_env: jsc.RareData.ProxyEnvSnapshot? = null,
@@ -3023,6 +3024,7 @@ pub fn reloadEntryPoint(client: *VirtualMachine, entry_path: []const u8): !*JSIn
     fn NodeModuleModule__callOverriddenRunMain(global: *JSGlobalObject, argv1: JSValue): JSValue;
     fn Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(global: *JSGlobalObject);
     fn Zig__GlobalObject__retireForTestIsolation(global: *JSGlobalObject);
+    fn Zig__GlobalObject__retireDerivedRealmsForTestIsolation(global: *JSGlobalObject);
 }
 
 @export @c fn Bun__VM__useIsolationSourceProviderCache(vm: *VirtualMachine): bool {
@@ -3272,8 +3274,11 @@ fn undoProcessEnvSideEffects(client: *VirtualMachine) {
 /// gcUnprotect'd; its module graph becomes collectable on the next GC.
 pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
     bun.debugAssert(client.test_isolation_enabled);
+    const shares_global = client.test_isolation_shares_global;
 
-    Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(client.global);
+    if (!shares_global) {
+        Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(client.global);
+    }
 
     if (cwd := client.test_isolation_saved_cwd) {
         client.test_isolation_saved_cwd = null;
@@ -3296,7 +3301,9 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
         rare.listening_sockets_for_watch_mode_lock.lock();
         rare.listening_sockets_for_watch_mode.clearRetainingCapacity();
         rare.listening_sockets_for_watch_mode_lock.unlock();
-        rare.node_quic_callbacks.deinit();
+        if (!shares_global) {
+            rare.node_quic_callbacks.deinit();
+        }
     }
     client.eventLoop().drainMicrotasks() catch {};
 
@@ -3307,7 +3314,11 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
         client.timer.fake_timers.deactivate(client.global);
     }
 
-    Zig__GlobalObject__retireForTestIsolation(client.global);
+    if (shares_global) {
+        Zig__GlobalObject__retireDerivedRealmsForTestIsolation(client.global);
+    } else {
+        Zig__GlobalObject__retireForTestIsolation(client.global);
+    }
     client.timer.cancelAllForTestIsolation(client);
     if (rare := client.rare_data) {
         rare.closeAllUDPSocketsForIsolation();
@@ -3339,6 +3350,10 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
     client.plugin_runner = null;
     client.commonjs_custom_extensions.clearRetainingCapacity();
     client.has_mutated_built_in_extensions = 0;
+
+    if (shares_global) {
+        return;
+    }
 
     const old_global = client.global;
     const new_global = JSGlobalObject.createForTestIsolation(old_global, client.console);

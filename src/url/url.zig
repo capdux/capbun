@@ -491,26 +491,35 @@ else => {
     }
 
 pub fn parseProtocol(url: *URL, str: []const u8) ?u31 {
-            if ((str.len < 2)) {
+            if ((str.len < "://".len)) {
                 return null;
             }
-            if ((!std.ascii.isAlphabetic(str[0]))) {
-                return null;
-            }
-            var i: usize = 1;
+            var i: usize = 0;
             _ = &i;
             while ((i < str.len)) : (i = (i + 1)) {
-                const c = str[@as(usize, @intCast(i))];
-                if ((c == 58)) {
+                switch (str[@as(usize, @intCast(i))]) {
+'/', '?', '%' => {
+return null;
+},
+':' => {
+if (((((i + 3) <= str.len) and (str[@as(usize, @intCast((i + 1)))] == 47)) and (str[@as(usize, @intCast((i + 2)))] == 47))) {
                     url.protocol = str[0..i];
-                    if (((((i + 3) <= str.len) and (str[@as(usize, @intCast((i + 1)))] == 47)) and (str[@as(usize, @intCast((i + 2)))] == 47))) {
-                        return @intCast((i + 3));
+                    if (((url.protocol.len == 0) or (!std.ascii.isAlphabetic(url.protocol[0])))) {
+                        return null;
                     }
-                    return null;
+                    for (cp_iter_slice(url.protocol[1..])) |b| {
+                        _ = &b;
+                        if ((!(((std.ascii.isAlphanumeric(b) or (b == 43)) or (b == 45)) or (b == 46)))) {
+                            return null;
+                        }
+                    }
+                    return @intCast((i + 3));
                 }
-                if ((!(((std.ascii.isAlphanumeric(c) or (c == 43)) or (c == 45)) or (c == 46)))) {
-                    return null;
-                }
+},
+else => {
+
+},
+}
             }
             return null;
     }

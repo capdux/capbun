@@ -290,16 +290,20 @@ pub fn attach(self: *ClientSession, client: *HTTPClient) void {
         _ = client.failFromH2(e);
         return; }
         const request = client.buildRequest(client.bodyLenForSend());
-        if (encode.writeRequest(self, client, stream, request)) |_| {} else |e| { _ = &e; self.encoder_poisoned = true;
+        if (encode.writeRequest(self, client, stream, request)) |_| {} else |e| { _ = &e; if ((e != error.UnableToEncode)) {
+            self.encoder_poisoned = true;
+        }
         _ = self.streams.swapRemove(stream.id);
         _ = stream.deinit();
         client.h2 = null;
         _ = client.failFromH2(e);
-        for (self.pending_attach.items) |c| {
-            _ = &c;
-            _ = c.retryAfterH2Coalesce();
+        if (self.encoder_poisoned) {
+            for (self.pending_attach.items) |c| {
+                _ = &c;
+                _ = c.retryAfterH2Coalesce();
+            }
+            _ = self.pending_attach.clearRetainingCapacity();
         }
-        _ = self.pending_attach.clearRetainingCapacity();
         if (self.flush()) |_| {} else |__ce_2| { _ = &__ce_2;  }
         return; }
         if ((client.verbose != .none)) {

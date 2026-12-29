@@ -3811,3 +3811,5 @@
 - **W694**: 修复 `ModuleRecord.sourceText` 缺失 `MODULE_FLAG_HAS_TOP_LEVEL_AWAIT`（`w[3]`）与 `FunctionWireRecord.moduleBody` 缺失 `FUNCTION_SYNTAX_HAS_LIVE_AWAIT`（`w[9]`）导致的 `kind=25` 校验失败，移除 `emitNewDictionary()` 后多余 `emitFinishObject()` 消除 `kind=53`，`Bun__AOT__evaluateEntryModule` 切换至 `JSC::AOT::importModule` 支持异步与懒加载相对模块。
 
 - **W695**: 完整移植上游 Bun 1.5 `BunPlugin.h/.cpp`（含全部 23 个 `Zig::*` AOT mock 钩子与 `JSMock__putModuleMockFunctions`）并接入 `test_command.cp` 单文件生命周期（`didBeginTestFile` / `undoModuleMocksOfTestFile`）与 `Bun__resolveSyncWithSourceIfExists`；修复 `fetchCommonJSModule` 未判 `isNumber()` 导致的 `plugins.test.ts` 空指针崩溃；为 `Bun__AOT__evaluateEntryModule` 增加 `vm.drainMicrotasks()`。
+
+- **W696**: 修正 `URL.parseProtocol` 仅匹配 `://` 使无协议 `host:port/path` 走 HTTP（`fetch-args` 132/0）；`moduleLoaderImportModule` 传入 `loader->asyncEvaluationOrderForKey(referrerKey)` 解除顶层 `await` 环死锁（`bun-server` 100/0）；实现 `--isolate=modules` 保留主全局对象同时退休 `node:vm` 衍生域（`fetch.tls` 68/0）；`ClientSession` 仅对非 `UnableToEncode` 置毒编码器（`fetch-http2-adversarial` 64/1）；`P.substituteSingleUseSymbolInStmt` 禁止把非尾调用内联至 `return` 尾位置（`capture-stack-trace` 112/1）。

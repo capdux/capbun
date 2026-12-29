@@ -1870,7 +1870,7 @@ pub fn exec(ctx: Command.Context) !void {
             break :brk loader;
 };
             _ = &env_loader;
-            _ = bun.jsc.initializeWithOptions(false, ctx.test_options.isolate, is_aot_second_process);
+            _ = bun.jsc.initializeWithOptions(false, (ctx.test_options.isolate and (!ctx.test_options.isolate_modules)), is_aot_second_process);
             if (ctx.test_options.aot_graph_fd) |aot_fd| {
                 _ = &aot_fd;
                 if ((!aot_embed.activateFromFd(@intCast(aot_fd), (!ctx.bundler_options.aot_refuse_code_from_disk)))) {
@@ -1955,6 +1955,7 @@ pub fn exec(ctx: Command.Context) !void {
             jsc.VirtualMachine.is_main_thread_vm = true;
             if (ctx.test_options.isolate) {
                 vm.test_isolation_enabled = true;
+                vm.test_isolation_shares_global = ctx.test_options.isolate_modules;
                 vm.auto_killer.enabled = true;
             }
             if (ctx.test_options.coverage.enabled) {
