@@ -263,7 +263,8 @@ void ScriptExecutionContext::postTask(Function<void(ScriptExecutionContext&)>&& 
 // Executes the task on context's thread after yielding.
 void ScriptExecutionContext::postTaskAfterYield(Function<void(ScriptExecutionContext&)>&& lambda)
 {
-    postTask(WTF::move(lambda));
+    auto* task = new EventLoopTask(WTF::move(lambda));
+    static_cast<Zig::GlobalObject*>(m_globalObject)->queueTaskAfterYield(task);
 }
 // Executes the task on context's thread asynchronously.
 void ScriptExecutionContext::postTask(EventLoopTask* task)

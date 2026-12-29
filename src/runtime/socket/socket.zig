@@ -745,13 +745,13 @@ pub fn getSNIExDataIndex() c_int {
 }
 
 pub fn matchSNIHostname(pattern: []const u8, hostname: []const u8) bool {
-        if (std.ascii.eqlIgnoreCase(pattern, hostname)) {
+        if (std.mem.eql(u8, pattern, hostname)) {
             return true;
         }
         if ((((pattern.len > 2) and (pattern[0] == 42)) and (pattern[1] == 46))) {
             if (std.mem.indexOfScalar(u8, hostname, 46)) |dot_idx| {
                 _ = &dot_idx;
-                return std.ascii.eqlIgnoreCase(pattern[1..], hostname[dot_idx..]);
+                return std.mem.eql(u8, pattern[1..], hostname[dot_idx..]);
             }
         }
         return false;
@@ -793,6 +793,8 @@ pub fn selectSNICallback(ssl: ?*BoringSSL.SSL, _: [*c]c_int, _: ?*anyopaque) cal
         }
         var selected_ctx: ?*BoringSSL.SSL_CTX = null;
         _ = &selected_ctx;
+        var selected_sc: ?*SecureContext = null;
+        _ = &selected_sc;
         var borrowed = false;
         _ = &borrowed;
         if (this_ptr.sni_callback.get()) |cb| {
@@ -810,13 +812,14 @@ pub fn selectSNICallback(ssl: ?*BoringSSL.SSL, _: [*c]c_int, _: ?*anyopaque) cal
                 if ((!result.isUndefinedOrNull())) {
                     if (SecureContext.fromJS(result)) |sc| {
                         _ = &sc;
+                        selected_sc = sc;
                         selected_ctx = sc.borrow();
                         borrowed = true;
                     }
                 }
             }
         }
-        if ((selected_ctx == null)) {
+        if (((selected_ctx == null) and (!this_ptr.sni_callback.has()))) {
             for (this_ptr.sni_contexts.items) |entry| {
                 _ = &entry;
                 if (matchSNIHostname(entry.hostname, servername)) {
@@ -843,6 +846,17 @@ pub fn selectSNICallback(ssl: ?*BoringSSL.SSL, _: [*c]c_int, _: ?*anyopaque) cal
             _ = BoringSSL.SSL_CTX_set_alpn_select_cb(new_ctx, selectALPNCallback, null);
         }
         _ = BoringSSL.SSL_set_SSL_CTX(ssl_ptr, new_ctx);
+        if (selected_sc) |sc| {
+            _ = &sc;
+            if (sc.ciphers) |c| {
+                _ = &c;
+                _ = BoringSSL.SSL_set_cipher_list(ssl_ptr, c.ptr);
+            }
+            if (sc.sigalgs) |sg| {
+                _ = &sg;
+                _ = BoringSSL.SSL_set1_sigalgs_list(ssl_ptr, sg.ptr);
+            }
+        }
         if (borrowed) {
             _ = BoringSSL.SSL_CTX_free(new_ctx);
         }
@@ -941,6 +955,20 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
                             _ = &self_val;
                             if ((!self_val.isUndefinedOrNull())) {
                                 this_arg = self_val;
+                            } else {
+                                if (((data_val.get(g, "destroy")) catch null)) |destroy_val| {
+                                    _ = &destroy_val;
+                                    if (destroy_val.isCallable()) {
+                                        this_arg = data_val;
+                                    }
+                                }
+                            }
+                        } else {
+                            if (((data_val.get(g, "destroy")) catch null)) |destroy_val| {
+                                _ = &destroy_val;
+                                if (destroy_val.isCallable()) {
+                                    this_arg = data_val;
+                                }
                             }
                         }
                     }
@@ -949,7 +977,7 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
                     this_arg = js_val;
                 }
             }
-            const result = (blk_catch_14: { break :blk_catch_14 ((cb.call(g, this_arg, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
+            const result = (blk_catch_16: { break :blk_catch_16 ((cb.call(g, this_arg, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
@@ -960,7 +988,7 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             if ((!result.isString())) {
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
             }
-            var sel = (blk_catch_15: { break :blk_catch_15 ((result.toSlice(g, bun.default_allocator)) catch |__ce_15| { _ = &__ce_15; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+            var sel = (blk_catch_17: { break :blk_catch_17 ((result.toSlice(g, bun.default_allocator)) catch |__ce_17| { _ = &__ce_17; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             _ = &sel;
             var _guard_sel = DeinitGuard(@TypeOf(sel)){ .ptr = (blk_u_5: {
             break :blk_u_5 (&sel);
@@ -3379,11 +3407,11 @@ pub fn hasCustomCheckServerIdentity(globalObject: *jsc.JSGlobalObject, opts: JSV
         if ((!opts.isObject())) {
             return false;
         }
-        const tls_val = (((blk_catch_16: { break :blk_catch_16 ((opts.getTruthy(globalObject, "tls")) catch |__ce_16| { _ = &__ce_16; return false; }); })) orelse { return false; });
+        const tls_val = (((blk_catch_18: { break :blk_catch_18 ((opts.getTruthy(globalObject, "tls")) catch |__ce_18| { _ = &__ce_18; return false; }); })) orelse { return false; });
         if ((!tls_val.isObject())) {
             return false;
         }
-        const csi = (((blk_catch_17: { break :blk_catch_17 ((tls_val.getTruthy(globalObject, "checkServerIdentity")) catch |__ce_17| { _ = &__ce_17; return false; }); })) orelse { return false; });
+        const csi = (((blk_catch_19: { break :blk_catch_19 ((tls_val.getTruthy(globalObject, "checkServerIdentity")) catch |__ce_19| { _ = &__ce_19; return false; }); })) orelse { return false; });
         return csi.isCallable();
 }
 

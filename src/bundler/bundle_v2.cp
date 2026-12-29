@@ -1097,9 +1097,13 @@ pub struct BundleV2 {
                 out_source_index = record_for_loader.source_index;
             }
         } else {
-        const entry = bun.handleOom(_.pathToSourceIndexMap(target).getOrPut(_.allocator(), path.text));
+        const key_loader = keyLoaderForPath(path, record_for_loader.loader, &transpiler.options.loaders);
+        const entry = bun.handleOom(_.pathToSourceIndexMap(target).getOrPutKeyed(_.allocator(), path, key_loader));
         if (!entry.found_existing) {
             path.* = bun.handleOom(_.pathWithPrettyInitialized(path.*, target));
+            if (kl := key_loader) {
+                path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path.pretty, @tagName(kl) ]));
+            }
             entry.key_ptr.* = path.text;
             const idx = _.enqueueParseTask(
                 &resolve_result,
@@ -1110,6 +1114,8 @@ pub struct BundleV2 {
                 loader,
                 import_record.original_target,
             ) catch oom_err => bun.handleOom(oom_err);
+            _.graph.input_files.items(.key_loader)[idx] = key_loader;
+            if (key_loader != null) _.graph.has_any_key_loaders = true;
             entry.value_ptr.* = idx;
             out_source_index = Index.init(idx);
 
@@ -3990,11 +3996,12 @@ pub struct BundleV2 {
                 }
                 break :brk resolved_loader;
             };
+            const key_loader = keyLoaderForPath(path, import_record.loader, &transpiler.options.loaders);
             import_record.loader = import_record_loader;
 
             const is_html_entrypoint = import_record_loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
 
-            if (id := _.pathToSourceIndexMap(target).get(path.text)) {
+            if (id := _.pathToSourceIndexMap(target).getKeyed(path, key_loader)) {
                 if (_.transpiler.options.dev_server != null && loader != .html) {
                     import_record.path = _.graph.input_files.items(.source)[id].path;
                 } else {
@@ -4007,16 +4014,23 @@ pub struct BundleV2 {
                 import_record.kind = .html_manifest;
             }
 
-            const resolve_entry = resolve_queue.getOrPut(path.text) catch oom_err => bun.handleOom(oom_err);
+            const resolve_key = if (kl := key_loader)
+                bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path.text, @tagName(kl) ]))
+            else
+                path.text;
+            const resolve_entry = resolve_queue.getOrPut(resolve_key) catch oom_err => bun.handleOom(oom_err);
             if (resolve_entry.found_existing) {
                 import_record.path = resolve_entry.value_ptr.*.path;
                 continue;
             }
 
             path.* = bun.handleOom(_.pathWithPrettyInitialized(path.*, target));
+            if (kl := key_loader) {
+                path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path.pretty, @tagName(kl) ]));
+            }
 
             import_record.path = path.*;
-            resolve_entry.key_ptr.* = path.text;
+            resolve_entry.key_ptr.* = resolve_key;
             debug("created ParseTask: {s}", [ path.text]);
             const resolve_task = bun.handleOom(unsafe { bun.default_allocator.create(ParseTask) });
             resolve_task.* = ParseTask.init(&resolve_result, Index.invalid, _);
@@ -4034,6 +4048,7 @@ pub struct BundleV2 {
             };
 
             resolve_task.loader = import_record_loader;
+            resolve_task.key_loader = key_loader;
             resolve_task.tree_shaking = transpiler.options.tree_shaking;
             resolve_entry.value_ptr.* = resolve_task;
             if (resolve_result.path_pair.secondary != null) {

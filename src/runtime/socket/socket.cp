@@ -36,10 +36,10 @@ fn getSNIExDataIndex(): c_int {
 }
 
 fn matchSNIHostname(pattern: []const u8, hostname: []const u8): bool {
-    if (std.ascii.eqlIgnoreCase(pattern, hostname)) return true;
+    if (std.mem.eql(u8, pattern, hostname)) return true;
     if (pattern.len > 2 && pattern[0] == '*' && pattern[1] == '.') {
         if (dot_idx := std.mem.indexOfScalar(u8, hostname, '.')) {
-            return std.ascii.eqlIgnoreCase(pattern[1..], hostname[dot_idx..]);
+            return std.mem.eql(u8, pattern[1..], hostname[dot_idx..]);
         }
     }
     return false;
@@ -68,6 +68,7 @@ pub fn selectSNICallback(ssl: (*BoringSSL.SSL)?, _: [*c]c_int, _: *!?): c_int {
     if (servername.len == 0) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
 
     let selected_ctx: (*BoringSSL.SSL_CTX)? = null;
+    let selected_sc: (*SecureContext)? = null;
     let borrowed = false;
 
     if (cb := this_ptr.sni_callback.get()) {
@@ -82,6 +83,7 @@ pub fn selectSNICallback(ssl: (*BoringSSL.SSL)?, _: [*c]c_int, _: *!?): c_int {
             if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
             if (!result.isUndefinedOrNull()) {
                 if (sc := SecureContext.fromJS(result)) {
+                    selected_sc = sc;
                     selected_ctx = sc.borrow();
                     borrowed = true;
                 }
@@ -89,7 +91,7 @@ pub fn selectSNICallback(ssl: (*BoringSSL.SSL)?, _: [*c]c_int, _: *!?): c_int {
         }
     }
 
-    if (selected_ctx == null) {
+    if (selected_ctx == null && !this_ptr.sni_callback.has()) {
         for (entry of this_ptr.sni_contexts.items) {
             if (matchSNIHostname(entry.hostname, servername)) {
                 selected_ctx = entry.ctx;
@@ -114,6 +116,14 @@ pub fn selectSNICallback(ssl: (*BoringSSL.SSL)?, _: [*c]c_int, _: *!?): c_int {
         BoringSSL.SSL_CTX_set_alpn_select_cb(new_ctx, selectALPNCallback, null);
     }
     * = BoringSSL.SSL_set_SSL_CTX(ssl_ptr, new_ctx);
+    if (sc := selected_sc) {
+        if (c := sc.ciphers) {
+            * = BoringSSL.SSL_set_cipher_list(ssl_ptr, c.ptr);
+        }
+        if (sg := sc.sigalgs) {
+            * = BoringSSL.SSL_set1_sigalgs_list(ssl_ptr, sg.ptr);
+        }
+    }
     if (borrowed) {
         BoringSSL.SSL_CTX_free(new_ctx);
     }
@@ -178,7 +188,13 @@ pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen:
             if (data_val := TLSSocket.js.dataGetCached(js_val)) {
                 if (data_val.isObject()) {
                     if (self_val := data_val.get(g, "self") catch null) {
-                        if (!self_val.isUndefinedOrNull()) this_arg = self_val;
+                        if (!self_val.isUndefinedOrNull()) {
+                            this_arg = self_val;
+                        } else if (destroy_val := data_val.get(g, "destroy") catch null) {
+                            if (destroy_val.isCallable()) this_arg = data_val;
+                        }
+                    } else if (destroy_val := data_val.get(g, "destroy") catch null) {
+                        if (destroy_val.isCallable()) this_arg = data_val;
                     }
                 }
             }

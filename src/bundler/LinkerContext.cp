@@ -471,6 +471,7 @@ pub struct LinkerContext {
 
     pub fn isExternalDynamicImport(*_, record: *const ImportRecord, source_index: u32): bool {
         return _.graph.code_splitting &&
+            record.source_index.isValid() &&
             (record.kind == .dynamic || (_.options.target.isBun() && record.kind == .require)) &&
             _.graph.files.items(.entry_point_kind)[record.source_index.get()].isEntryPoint() &&
             record.source_index.get() != source_index;

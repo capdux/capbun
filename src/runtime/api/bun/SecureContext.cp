@@ -31,6 +31,15 @@ fn extractEcdhCurve(global: *jsc.JSGlobalObject, opts: jsc.JSValue): bun.JSError
     return utf8;
 }
 
+fn dupOptCstr(opt: ([*:0]const u8)?): ([:0]u8)? {
+    const p = opt ?? return null;
+    unsafe {
+        const s = std.mem.span(p);
+        if (s.len == 0) return null;
+        return bun.default_allocator.dupeZ(u8, s) catch null;
+    }
+}
+
 fn createWithDigestAndCurve(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.BunSocketContextOptions, d: [32]u8, ecdh_curve: ([:0]const u8)?, use_cache: bool): bun.JSError!*SecureContext {
     let e: uws.create_bun_socket_error_t = .none;
     const is_cached = use_cache && ecdh_curve == null;
@@ -59,7 +68,16 @@ fn createWithDigestAndCurve(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketCon
         hasher.final(&final_digest);
     }
     * = BoringSSL.SSL_CTX_set_session_id_context(ctx, &final_digest, final_digest.len);
-    return bun.new(SecureContext, { ctx: ctx, digest: final_digest, extra_memory: ctx_opts.approxCertBytes() + ssl_ctx_base_cost, shared: use_cache });
+    const owned_ciphers = dupOptCstr(ctx_opts.ssl_ciphers);
+    const owned_sigalgs = dupOptCstr(ctx_opts.sigalgs);
+    return bun.new(SecureContext, {
+        ctx: ctx,
+        digest: final_digest,
+        extra_memory: ctx_opts.approxCertBytes() + ssl_ctx_base_cost,
+        shared: use_cache,
+        ciphers: owned_ciphers,
+        sigalgs: owned_sigalgs,
+    });
 }
 fn createWithDigest(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.BunSocketContextOptions, d: [32]u8): bun.JSError!*SecureContext {
     return createWithDigestAndCurve(global, ctx_opts, d, null, true);
@@ -69,6 +87,8 @@ fn createWithDigest(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.Bun
     digest: [32]u8,
     extra_memory: usize,
     shared: bool = false,
+    ciphers: ([:0]u8)? = null,
+    sigalgs: ([:0]u8)? = null,
 
     pub static fn constructor(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!*SecureContext {
         const args = callframe.arguments();
@@ -160,6 +180,8 @@ fn createWithDigest(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.Bun
     }
 
     @c pub fn finalize(*_) {
+        if (c := _.ciphers) unsafe { bun.default_allocator.free(c); }
+        if (sg := _.sigalgs) unsafe { bun.default_allocator.free(sg); }
         BoringSSL.SSL_CTX_free(_.ctx);
         bun.destroy(_);
     }

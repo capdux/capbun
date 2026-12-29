@@ -404,7 +404,7 @@ else => {
     }
 
 pub fn tryRewriteAwaitImportDestructuring(self: *@This(), stmt: *js_ast.Stmt, l: *js_ast.S.Local) bool {
-            if (((l.kind != .k_const) or (l.decls.len != 1))) {
+            if ((((l.kind != .k_const) and (l.kind != .k_var)) or (l.decls.len != 1))) {
                 return false;
             }
             const decl = l.decls.slice()[0];
@@ -493,6 +493,34 @@ pub fn tryRewriteAwaitImportDestructuring(self: *@This(), stmt: *js_ast.Stmt, l:
                 }
             }
             stmt.data = .{ .s_expr = js_ast.Stmt.Data.Store.append(js_ast.S.SExpr, .{ .value = init_val }) };
+            const target_exports_ref = self.client.graph.ast.items(.exports_ref)[@as(usize, @intCast(target_id))];
+            if (target_exports_ref.isValid()) {
+                if (self.symbol_uses.getPtr(target_exports_ref)) |u| {
+                    _ = &u;
+                    if ((u.count_estimate > 1)) {
+                        u.count_estimate = (u.count_estimate - 1);
+                    } else {
+                        _ = self.symbol_uses.swapRemove(target_exports_ref);
+                    }
+                }
+                var still_used = false;
+                _ = &still_used;
+                const src_parts = self.client.graph.ast.items(.parts)[@as(usize, @intCast(self.source_id))].slice();
+                var pi: u32 = 1;
+                _ = &pi;
+                while ((pi < src_parts.len)) : (pi = (pi + 1)) {
+                    if (src_parts[@as(usize, @intCast(pi))].symbol_uses.get(target_exports_ref)) |__cp_v_u2| {
+                        _ = &__cp_v_u2;
+                        if ((__cp_v_u2.count_estimate > 0)) {
+                            still_used = true;
+                            break;
+                        }
+                    }
+                }
+                if ((!still_used)) {
+                    _ = self.imports_to_bind[@as(usize, @intCast(self.source_id))].swapRemove(target_exports_ref);
+                }
+            }
             return true;
     }
 

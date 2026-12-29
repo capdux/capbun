@@ -104,6 +104,12 @@ pub fn Bun__Process__send_(globalObject: *JSGlobalObject, callFrame: *jsc.CallFr
     global.bunVM().eventLoop().enqueueTask(jsc.Task.init(task));
 }
 
+@export @c fn Bun__queueTaskAfterYield(global: *JSGlobalObject, task: *jsc.CppTask) {
+    jsc.markBinding(@src());
+
+    global.bunVM().eventLoop().enqueueTaskAfterYield(jsc.Task.init(task));
+}
+
 @callconv("c") pub export fn Bun__reportUnhandledError(globalObject: *JSGlobalObject, value: JSValue): JSValue {
     jsc.markBinding(@src());
 

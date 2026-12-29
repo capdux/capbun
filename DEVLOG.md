@@ -3879,3 +3879,5 @@
 ### W786 (2026-12-30)
 - **`node-fetch.test.js` 全绿**：`openssl.c` 中 `SSL_RECEIVED_SHUTDOWN` 优先级高于 `ERR_LIB_SSL` 导致全部 3 个 TLS agent 测试报 `ECONNRESET` 而非 `EPROTO`；调整分支顺序并让 `webStreamFromOldStyleStream` 先 `Readable.toWeb(passthrough)` 再 `pipe()` 后 `88/0` 581ms 全绿。
 - **`close-drain` 消除 2 个 5s 超时**：`HttpParser.h` 按 RFC 9112 §2.2 无条件跳过前导空 CRLF 行 + `_http_server.ts:2501` 避免在无请求/无 `ondata` 时暂停底层 socket，推进至 `45/24` (17.67s)。
+
+- W787: `vendor/brotli` v1.1.0 lacked `-17 BLOCK_SWITCH` guard in 3 `ProcessCommandsInternal` sites causing `index=513` infinite loop. `StandaloneModuleGraph.fromBytes` last-write-wins let `.file` overwrite `.text` on identical virtual path. `FetchTasklet.onBodyReceived` cached `current_response` across re-entrant stream error callbacks causing ASan `use-after-poison`. `selectALPNCallback` needed callable `destroy` check on `data_val` for `TLSSocket`. `inlineNamespacePropertyAccesses` allowed `.k_var` for top-level `await import()` destructuring.

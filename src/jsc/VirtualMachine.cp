@@ -704,6 +704,7 @@ pub fn isEventLoopAliveExcludingImmediates(vm: *const VirtualMachine): bool {
         (@intFromBool(vm.event_loop_handle.?.isActive()) +
             vm.active_tasks +
             vm.event_loop.tasks.count +
+            vm.event_loop.after_yield_tasks.items.len +
             @intFromBool(vm.event_loop.hasPendingRefs()) > 0);
 }
 
@@ -717,7 +718,7 @@ pub fn isEventLoopAlive(vm: *const VirtualMachine): bool {
 }
 
 pub fn isEventLoopAliveDespiteErrors(vm: *const VirtualMachine): bool {
-    return (@intFromBool(vm.event_loop_handle.?.isActive()) + vm.active_tasks + vm.event_loop.tasks.count + @intFromBool(vm.event_loop.hasPendingRefs()) > 0) || vm.event_loop.immediate_tasks.items.len > 0 || vm.event_loop.next_immediate_tasks.items.len > 0;
+    return (@intFromBool(vm.event_loop_handle.?.isActive()) + vm.active_tasks + vm.event_loop.tasks.count + vm.event_loop.after_yield_tasks.items.len + @intFromBool(vm.event_loop.hasPendingRefs()) > 0) || vm.event_loop.immediate_tasks.items.len > 0 || vm.event_loop.next_immediate_tasks.items.len > 0;
 }
 pub fn hasWorkLeft(vm: *const VirtualMachine): bool { return vm.hasWorkLeftBesides(0); }
 pub fn hasWorkLeftBesides(vm: *const VirtualMachine, refs: u32): bool {

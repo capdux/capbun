@@ -780,10 +780,11 @@ function TLSSocket(socket?, options?) {
           requestCert: this._requestCert,
           rejectUnauthorized: this._rejectUnauthorized,
           ALPNProtocols: alpnBuf,
-          ALPNCallback: this.ALPNCallback,
+          ALPNCallback: this.ALPNCallback ? this.ALPNCallback.bind(this) : undefined,
           SNICallback: wrappedSNICallback,
           contexts: contextsEntries,
-          ciphers: this.ciphers,
+          ciphers: this.ciphers ?? options.ciphers,
+          sigalgs: this.sigalgs ?? options.sigalgs,
           secureContext: this[ksecureContext]?.context ?? options.secureContext?.context ?? options.secureContext,
         },
         {
@@ -1275,6 +1276,7 @@ function Server(options, secureConnectionListener): void {
       ALPNCallback: this.ALPNCallback,
       SNICallback: this._SNICallback,
       ciphers: this.ciphers,
+      sigalgs: this.sigalgs,
       secureContext: this._secureContext,
       contexts: contexts,
       clientRenegotiationLimit: CLIENT_RENEG_LIMIT,
@@ -1393,6 +1395,14 @@ function Server(options, secureConnectionListener): void {
         }
       }
 
+      if (options.sigalgs !== undefined) {
+        validateString(options.sigalgs, "options.sigalgs");
+        if (options.sigalgs === "") {
+          throw $ERR_INVALID_ARG_VALUE("options.sigalgs", options.sigalgs);
+        }
+        this.sigalgs = options.sigalgs;
+      }
+
       if (options.ecdhCurve !== undefined) {
         if (typeof options.ecdhCurve !== "string") {
           throw $ERR_INVALID_ARG_TYPE("options.ecdhCurve", "string", options.ecdhCurve);
@@ -1417,6 +1427,8 @@ function Server(options, secureConnectionListener): void {
         options.key ||
         options.cert ||
         options.ca ||
+        options.ciphers !== undefined ||
+        options.sigalgs !== undefined ||
         options.ecdhCurve !== undefined ||
         tlsExports.DEFAULT_ECDH_CURVE !== "auto" ||
         !$isUndefinedOrNull(options.privateKeyIdentifier)
@@ -1457,6 +1469,7 @@ function Server(options, secureConnectionListener): void {
         clientRenegotiationWindow: CLIENT_RENEG_WINDOW,
         contexts: contexts,
         ciphers: this.ciphers,
+        sigalgs: this.sigalgs,
         secureContext: this._secureContext?.context,
       },
       TLSSocket,

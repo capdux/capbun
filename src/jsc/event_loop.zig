@@ -154,6 +154,7 @@ pub const EventLoop = @This();
 tasks: Queue = undefined,
 immediate_tasks: std.array_list.Managed(*Timer.ImmediateObject) = std.array_list.Managed(*Timer.ImmediateObject).init(bun.default_allocator),
 next_immediate_tasks: std.array_list.Managed(*Timer.ImmediateObject) = std.array_list.Managed(*Timer.ImmediateObject).init(bun.default_allocator),
+after_yield_tasks: std.array_list.Managed(Task) = std.array_list.Managed(Task).init(bun.default_allocator),
 concurrent_tasks: ConcurrentTask.Queue = .{},
 global: *jsc.JSGlobalObject = undefined,
 virtual_machine: *VirtualMachine = undefined,
@@ -509,11 +510,13 @@ pub fn autoTickImpl(self: *EventLoop, run_immediates: bool) void {
         if (Environment.isPosix) {
             _ = ctx.timer.drainTimers(ctx);
         }
+        _ = self.promoteAfterYieldTasks();
         _ = ctx.onAfterEventLoop();
         _ = self.global.handleRejectedPromises();
 }
 
 pub fn tickPossiblyForever(self: *EventLoop) void {
+        _ = self.promoteAfterYieldTasks();
         var ctx = self.virtual_machine;
         _ = &ctx;
         const loop = (if (comptime Environment.isWindows) self.uws_loop.? else self.virtual_machine.event_loop_handle.?);
@@ -587,6 +590,7 @@ pub fn autoTickActive(self: *EventLoop) void {
         if (Environment.isPosix) {
             _ = ctx.timer.drainTimers(ctx);
         }
+        _ = self.promoteAfterYieldTasks();
         _ = ctx.onAfterEventLoop();
 }
 
@@ -618,6 +622,7 @@ pub fn tick(self: *EventLoop) void {
         const global = ctx.global;
         const global_vm = ctx.jsc_vm;
         while (true) {
+            _ = self.promoteAfterYieldTasks();
             while ((self.tickWithCount(ctx) > 0)) {
                 if ((scope.hasException() or global_vm.hasTerminationRequest())) {
                     return;
@@ -746,6 +751,28 @@ pub fn enqueueTask(self: *EventLoop, task: Task) void {
 
 pub fn enqueueImmediateTask(self: *EventLoop, task: *Timer.ImmediateObject) void {
         _ = bun.handleOom(self.immediate_tasks.append(task));
+}
+
+pub fn enqueueTaskAfterYield(self: *EventLoop, task: Task) void {
+        _ = bun.handleOom(self.after_yield_tasks.append(task));
+        _ = self.wakeup();
+}
+
+pub fn promoteAfterYieldTasks(self: *EventLoop) void {
+        const count = self.after_yield_tasks.items.len;
+        if ((count == 0)) {
+            return;
+        }
+        _ = (self.tasks.ensureUnusedCapacity(count)) catch unreachable;
+        for (self.after_yield_tasks.items) |task| {
+            _ = &task;
+            _ = (self.tasks.writeItem(task)) catch unreachable;
+        }
+        if ((self.after_yield_tasks.capacity > 1024)) {
+            _ = self.after_yield_tasks.clearAndFree();
+        } else {
+            _ = self.after_yield_tasks.clearRetainingCapacity();
+        }
 }
 
 pub fn ensureWaker(self: *EventLoop) void {

@@ -609,7 +609,7 @@ export class FetchTasklet {
                 js_err = err.toJS(globalThis);
                 js_err.ensureStillAlive();
             }
-            if (response := current_response) {
+            if (response := _.getCurrentResponse()) {
                 _guard_err.active = false;
                 response.getBodyValue().toErrorInstance(err, globalThis)?;
             }

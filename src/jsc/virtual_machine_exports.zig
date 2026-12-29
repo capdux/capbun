@@ -215,6 +215,11 @@ pub export fn Bun__queueTask(global: *JSGlobalObject, task: *jsc.CppTask) callco
         _ = global.bunVM().eventLoop().enqueueTask(jsc.Task.init(task));
 }
 
+pub export fn Bun__queueTaskAfterYield(global: *JSGlobalObject, task: *jsc.CppTask) callconv(.c) void {
+        _ = jsc.markBinding(@src());
+        _ = global.bunVM().eventLoop().enqueueTaskAfterYield(jsc.Task.init(task));
+}
+
 pub export fn Bun__reportUnhandledError(globalObject: *JSGlobalObject, value: JSValue) callconv(.c) JSValue {
         _ = jsc.markBinding(@src());
         if ((!value.isTerminationException())) {

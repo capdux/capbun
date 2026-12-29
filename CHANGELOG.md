@@ -5194,3 +5194,5 @@
 - `src/js/thirdparty/node-fetch.ts`: attach `Readable.toWeb(passthrough)` before `source.pipe(passthrough)` and eagerly listen for early errors in `lazyWebStreamFromOldStyleStream`.
 - `src/js/node/_http_server.ts`: clear `socket[kRequest]` in `advancePipeline`, wait for `res.once("close")` in `handle.onfinished`, guard `socket.server?.keepAliveTimeout`, and avoid pausing idle un-upgraded sockets without `ondata` (`node-http-server-close-drain.test.ts` 27/7 → 45/24).
 - `packages/bun-uws/src/HttpParser.h`: skip leading empty CRLF lines unconditionally per RFC 9112 §2.2.
+
+- W787: `vendor/brotli` BLOCK_SWITCH fix (`unbrotli` 49/0), `StandaloneModuleGraph`/`bundle_v2` `key_loader` (`bundler_compile_embedded` 27/0), `FetchTasklet` re-entrant UAF fix (`fetch-abort-stream-body` RC=132 eliminated), `LinkerContext` `isValid()` guard (`sync-builtin-esm-exports` SIGSEGV eliminated), `_http_server.ts` `kOnInternalClose` + `isIdleExternalSocket`, `event_loop`/`VirtualMachine`/`Worker` `postTaskAfterYield`, `SecureContext`/`socket`/`Listener`/`tls.ts` SNI ciphers/sigalgs + ALPN `this_arg` + `matchSNIHostname`, `h2_frame_parser` `ping()` length check.

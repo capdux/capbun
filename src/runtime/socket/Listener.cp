@@ -1187,6 +1187,14 @@ pub fn jsResolveSNI(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun
         syncSniVerifyState(default_ctx, ctx);
         BoringSSL.SSL_CTX_set_alpn_select_cb(ctx, api.socket.selectALPNCallback, null);
         raw_s.resolveSNI(ctx, false);
+        if (ssl_ptr := raw_s.ssl()) {
+            if (c := sc.ciphers) {
+                * = BoringSSL.SSL_set_cipher_list(ssl_ptr, c.ptr);
+            }
+            if (sg := sc.sigalgs) {
+                * = BoringSSL.SSL_set1_sigalgs_list(ssl_ptr, sg.ptr);
+            }
+        }
         BoringSSL.SSL_CTX_free(ctx);
     } else {
         raw_s.resolveSNI(null, false);

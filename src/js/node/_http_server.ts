@@ -539,11 +539,14 @@ function isUpgradedSocket(socket) {
 }
 
 function isIdleExternalSocket(socket) {
+  const res = socket._httpMessage;
+  const req = socket[kRequest];
+  const incoming = socket.parser?.incoming;
   return (
-    !socket._httpMessage &&
-    !socket[kRequest] &&
+    (!res || res.finished) &&
+    (!req || req.complete) &&
     !(socket[kPipelineQueue]?.length > 0) &&
-    !socket.parser?.incoming
+    (!incoming || incoming.complete)
   );
 }
 
@@ -940,10 +943,10 @@ function attachExternalSocketParser(
         options?.onRequestEnd?.(socket);
       };
       const advancePipeline = () => {
-        if (socket[kRequest] === queuedReq) {
+        if (socket[kRequest] === queuedReq && queuedReq.complete) {
           socket[kRequest] = null;
         }
-        if (socket.parser?.incoming === queuedReq) {
+        if (socket.parser?.incoming === queuedReq && queuedReq.complete) {
           socket.parser.incoming = null;
         }
         if (socket._httpMessage === res) {
@@ -1016,6 +1019,12 @@ function attachExternalSocketParser(
     activeReq = null;
     if (stream) {
       stream.complete = true;
+      if (parser.incoming === stream) {
+        parser.incoming = null;
+      }
+      if (socket[kRequest] === stream) {
+        socket[kRequest] = null;
+      }
       if (parser._headers.length) {
         if (typeof stream._addHeaderLines === "function") {
           stream._addHeaderLines(parser._headers, parser._headers.length);
@@ -1066,6 +1075,7 @@ function attachExternalSocketParser(
 
   let externalSocketEnded = false;
   const externalPipelineQueue = [];
+  socket[kPipelineQueue] = externalPipelineQueue;
 
   function onEnd() {
     if (closed) return;
@@ -1669,7 +1679,8 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
         for (const socket of connections) {
           if (Boolean(socket?.[kIsNodeHTTPServerSocket]) && socket[kBunServer] === bunServer && !socket.destroyed) {
             pending++;
-            socket.once("close", onSocketClose);
+            const waiters = (socket[kOnInternalClose] ??= []);
+            waiters.push(onSocketClose);
           }
         }
         if (pending > 0) return;
@@ -1900,6 +1911,7 @@ const kEnableStreaming = Symbol("kEnableStreaming");
 const kDestroySoon = Symbol("kDestroySoon");
 const kHeadersAutoFlush = Symbol("kHeadersAutoFlush");
 const kBunServer = Symbol("kBunServer");
+const kOnInternalClose = Symbol("kOnInternalClose");
 const NodeHTTPServerSocket = class Socket extends Duplex {
   bytesRead = 0;
   connecting = false;
@@ -1907,6 +1919,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   [kBytesWritten] = 0;
   [kHandle];
   [kBunServer];
+  [kOnInternalClose] = null;
   server: Server;
   _httpMessage;
   _secureEstablished = false;
@@ -2034,6 +2047,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       this.server?.[kConnections]?.delete(this);
       this[kHandle] = null;
       this[kBunServer] = undefined;
+      this.#notifyInternalClose();
       const err = new ErrnoException(UV_ECANCELED, "write");
       (pending as Function)(err);
       if (!this.destroyed) {
@@ -2048,6 +2062,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this.server?.[kConnections]?.delete(this);
     this[kHandle] = null;
     this[kBunServer] = undefined;
+    this.#notifyInternalClose();
 
     const message = this._httpMessage;
     const req = message?.req;
@@ -2173,10 +2188,20 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     return this;
   }
 
+  #notifyInternalClose() {
+    const waiters = this[kOnInternalClose];
+    if (!waiters) return;
+    this[kOnInternalClose] = null;
+    for (let i = 0; i < waiters.length; i++) {
+      waiters[i]();
+    }
+  }
+
   _destroy(err, callback) {
     clearTimeout(this[kTimeout]);
     this[kTimeout] = null;
     this.server?.[kConnections]?.delete(this);
+    this.#notifyInternalClose();
     const handle = this[kHandle];
     if (!handle) {
       if ($isCallable(callback)) callback(err);

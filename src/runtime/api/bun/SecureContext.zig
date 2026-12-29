@@ -75,6 +75,8 @@ ctx: *BoringSSL.SSL_CTX,
 digest: [32]u8,
 extra_memory: usize,
 shared: bool = false,
+ciphers: ?[:0]u8 = null,
+sigalgs: ?[:0]u8 = null,
 
 pub fn constructor(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!*SecureContext {
         const args = callframe.arguments();
@@ -209,6 +211,18 @@ pub fn borrow(self: *SecureContext) *BoringSSL.SSL_CTX {
 }
 
 pub fn finalize(self: *SecureContext) callconv(.c) void {
+        if (self.ciphers) |c| {
+            _ = &c;
+            {
+                _ = bun.default_allocator.free(c);
+            }
+        }
+        if (self.sigalgs) |sg| {
+            _ = &sg;
+            {
+                _ = bun.default_allocator.free(sg);
+            }
+        }
         _ = BoringSSL.SSL_CTX_free(self.ctx);
         _ = bun.destroy(self);
 }
@@ -254,6 +268,17 @@ pub fn extractEcdhCurve(global: *jsc.JSGlobalObject, opts: jsc.JSValue) bun.JSEr
         return utf8;
 }
 
+pub fn dupOptCstr(opt: ?[*:0]const u8) ?[:0]u8 {
+        const p = ((opt) orelse { return null; });
+        {
+            const s = std.mem.span(p);
+            if ((s.len == 0)) {
+                return null;
+            }
+            return ((bun.default_allocator.dupeZ(u8, s)) catch null);
+        }
+}
+
 pub fn createWithDigestAndCurve(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.BunSocketContextOptions, d: [32]u8, ecdh_curve: ?[:0]const u8, use_cache: bool) bun.JSError!*SecureContext {
         var e: uws.create_bun_socket_error_t = .none;
         _ = &e;
@@ -288,7 +313,9 @@ pub fn createWithDigestAndCurve(global: *jsc.JSGlobalObject, ctx_opts: uws.Socke
             _ = hasher.final((&final_digest));
         }
         _ = BoringSSL.SSL_CTX_set_session_id_context(ctx, (&final_digest), final_digest.len);
-        return bun.new(SecureContext, .{ .ctx = ctx, .digest = final_digest, .extra_memory = (ctx_opts.approxCertBytes() + ssl_ctx_base_cost), .shared = use_cache });
+        const owned_ciphers = dupOptCstr(ctx_opts.ssl_ciphers);
+        const owned_sigalgs = dupOptCstr(ctx_opts.sigalgs);
+        return bun.new(SecureContext, .{ .ctx = ctx, .digest = final_digest, .extra_memory = (ctx_opts.approxCertBytes() + ssl_ctx_base_cost), .shared = use_cache, .ciphers = owned_ciphers, .sigalgs = owned_sigalgs });
 }
 
 pub fn createWithDigest(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.BunSocketContextOptions, d: [32]u8) bun.JSError!*SecureContext {

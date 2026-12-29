@@ -236,7 +236,7 @@ const NsPropInliner = struct {
     }
 
     fn tryRewriteAwaitImportDestructuring(*_, stmt: *js_ast.Stmt, l: *js_ast.S.Local): bool {
-        if (l.kind != .k_const || l.decls.len != 1) return false;
+        if ((l.kind != .k_const && l.kind != .k_var) || l.decls.len != 1) return false;
         const decl = l.decls.slice()[0];
         if (decl.binding.data != .b_object || decl.value == null) return false;
         const init_val = decl.value.?;
@@ -291,6 +291,30 @@ const NsPropInliner = struct {
             }
         }
         stmt.data = .{ .s_expr = js_ast.Stmt.Data.Store.append(js_ast.S.SExpr, .{ .value = init_val }) };
+        const target_exports_ref = _.client.graph.ast.items(.exports_ref)[target_id];
+        if (target_exports_ref.isValid()) {
+            if (u := _.symbol_uses.getPtr(target_exports_ref)) {
+                if (u.count_estimate > 1) {
+                    u.count_estimate -= 1;
+                } else {
+                    * = _.symbol_uses.swapRemove(target_exports_ref);
+                }
+            }
+            let still_used = false;
+            const src_parts = _.client.graph.ast.items(.parts)[_.source_id].slice();
+            let pi: u32 = 1;
+            while (pi < src_parts.len) : (pi += 1) {
+                if (u2 := src_parts[pi].symbol_uses.get(target_exports_ref)) {
+                    if (u2.count_estimate > 0) {
+                        still_used = true;
+                        break;
+                    }
+                }
+            }
+            if (!still_used) {
+                * = _.imports_to_bind[_.source_id].swapRemove(target_exports_ref);
+            }
+        }
         return true;
     }
 

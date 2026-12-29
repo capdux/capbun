@@ -562,7 +562,7 @@ pub fn pathWithPrettyInitialized(self: *LinkerContext, path: Fs.Path) !Fs.Path {
     }
 
 pub fn isExternalDynamicImport(self: *LinkerContext, record: *const ImportRecord, source_index: u32) bool {
-            return (((self.graph.code_splitting and ((record.kind == .dynamic) or (self.options.target.isBun() and (record.kind == .require)))) and self.graph.files.items(.entry_point_kind)[@as(usize, @intCast(record.source_index.get()))].isEntryPoint()) and (record.source_index.get() != source_index));
+            return ((((self.graph.code_splitting and record.source_index.isValid()) and ((record.kind == .dynamic) or (self.options.target.isBun() and (record.kind == .require)))) and self.graph.files.items(.entry_point_kind)[@as(usize, @intCast(record.source_index.get()))].isEntryPoint()) and (record.source_index.get() != source_index));
     }
 
 pub fn wrappedScript(self: *LinkerContext, record: *const ImportRecord) ?u32 {

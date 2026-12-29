@@ -4443,3 +4443,7 @@
 - **FULL PASS**：`test/js/node/http/node-fetch.test.js` (**88 pass / 0 fail, 581ms**)。
 - **关键进展**：`node-http-server-close-drain.test.ts` `TIMEOUT (27/7)` → **`45 pass / 24 fail`** (17.67s，消除 `pause()` 与空 CRLF 两个 5s 超时)。
 - **统计库同步**：`PASS: 2,737` | `FAIL: 244` | `TIMEOUT: 79` | `FROZEN_WEBKIT: 1,292` | `FROZEN_UNIMPLEMENTED: 462` | `FROZEN_DEP: 16` | `FROZEN_ENV: 3` | `CRASH: 0`。
+
+## W787 (2026-12-30) — PASS: 2,737 → 2,739 (+2 FULL PASS, TIMEOUT: 79 → 76, FAIL: 244 → 245)
+- Full PASS: `test/js/node/zlib/fuzzed/unbrotli.test.ts` (TIMEOUT → 49/0), `test/bundler/bundler_compile_embedded.test.ts` (25/2 → 27/0).
+- Major progress: `node-http-server-close-drain.test.ts` (45/24 → 50/19), `worker.test.ts` (TIMEOUT 29/1 → 37/8), `sync-builtin-esm-exports.test.ts` (35/2 SIGSEGV → 36/1), `fetch-abort-stream-body.test.ts` (RC=132 ASan use-after-poison → 92/5), `node-tls-server.test.ts` (destroying socket 0/1 → 1/0, addContext `a user SNICallback replaces the entries` TLSv1.2/1.3 PASS), `node-http2.test.js` (`arguments that reach the native session unchecked` ping() 2/0 PASS).

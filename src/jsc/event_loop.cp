@@ -80,6 +80,7 @@ pub struct EventLoopEnterGuard {
     /// setImmediate() gets its own two task queues
     immediate_tasks: std.array_list.Managed(*Timer.ImmediateObject) = std.array_list.Managed(*Timer.ImmediateObject).init(bun.default_allocator),
     next_immediate_tasks: std.array_list.Managed(*Timer.ImmediateObject) = std.array_list.Managed(*Timer.ImmediateObject).init(bun.default_allocator),
+    after_yield_tasks: std.array_list.Managed(Task) = std.array_list.Managed(Task).init(bun.default_allocator),
 
     concurrent_tasks: ConcurrentTask.Queue = {},
     global: *jsc.JSGlobalObject = undefined,
@@ -423,11 +424,13 @@ pub struct EventLoopEnterGuard {
             ctx.timer.drainTimers(ctx);
         }
 
+        _.promoteAfterYieldTasks();
         ctx.onAfterEventLoop();
         _.global.handleRejectedPromises();
     }
 
     fn tickPossiblyForever(*_) {
+        _.promoteAfterYieldTasks();
         let ctx = _.virtual_machine;
         const loop = if (comptime Environment.isWindows) _.uws_loop.? else _.virtual_machine.event_loop_handle.?;
 
@@ -502,6 +505,7 @@ pub struct EventLoopEnterGuard {
             ctx.timer.drainTimers(ctx);
         }
 
+        _.promoteAfterYieldTasks();
         ctx.onAfterEventLoop();
     }
 
@@ -529,6 +533,7 @@ pub struct EventLoopEnterGuard {
         const global_vm = ctx.jsc_vm;
 
         while (true) {
+            _.promoteAfterYieldTasks();
             while (_.tickWithCount(ctx) > 0) {
                 if (scope.hasException() || global_vm.hasTerminationRequest()) return;
                 _.tickConcurrent();
@@ -642,6 +647,25 @@ pub struct EventLoopEnterGuard {
 
     fn enqueueImmediateTask(*_, task: *Timer.ImmediateObject) {
         bun.handleOom(_.immediate_tasks.append(task));
+    }
+
+    fn enqueueTaskAfterYield(*_, task: Task) {
+        bun.handleOom(_.after_yield_tasks.append(task));
+        _.wakeup();
+    }
+
+    fn promoteAfterYieldTasks(*_) {
+        const count = _.after_yield_tasks.items.len;
+        if (count == 0) return;
+        _.tasks.ensureUnusedCapacity(count) catch unreachable;
+        for (task of _.after_yield_tasks.items) {
+            _.tasks.writeItem(task) catch unreachable;
+        }
+        if (_.after_yield_tasks.capacity > 1024) {
+            _.after_yield_tasks.clearAndFree();
+        } else {
+            _.after_yield_tasks.clearRetainingCapacity();
+        }
     }
 
     fn ensureWaker(*_) {

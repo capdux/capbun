@@ -1062,11 +1062,20 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                     out_source_index = record_for_loader.source_index;
                 }
             } else {
-                const entry = bun.handleOom(self.pathToSourceIndexMap(target).getOrPut(self.allocator(), path.text));
+                const key_loader = self.keyLoaderForPath(path, record_for_loader.loader, (&transpiler.options.loaders));
+                const entry = bun.handleOom(self.pathToSourceIndexMap(target).getOrPutKeyed(self.allocator(), path, key_loader));
                 if ((!entry.found_existing)) {
                     path.* = bun.handleOom(self.pathWithPrettyInitialized(path.*, target));
+                    if (key_loader) |kl| {
+                        _ = &kl;
+                        path.pretty = bun.handleOom(std.fmt.allocPrint(self.allocator(), "{s} with {{ type: '{s}' }}", .{ path.pretty, @tagName(kl) }));
+                    }
                     entry.key_ptr.* = path.text;
                     const idx = (blk_catch_20: { break :blk_catch_20 ((self.enqueueParseTask((&resolve_result), (&.{ .path = path.*, .contents = "" }), loader, import_record.original_target)) catch |oom_err| { _ = &oom_err; break :blk_catch_20 @as(Index.Int, bun.handleOom(oom_err)); }); });
+                    self.graph.input_files.items(.key_loader)[cp_cast_int(usize, idx)] = key_loader;
+                    if ((key_loader != null)) {
+                        self.graph.has_any_key_loaders = true;
+                    }
                     entry.value_ptr.* = idx;
                     out_source_index = Index.init(idx);
                     if ((resolve_result.path_pair.secondary != null)) {
@@ -3087,9 +3096,10 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 }
                 break :brk resolved_loader;
 };
+                const key_loader = self.keyLoaderForPath(path, (import_record.*).loader, (&transpiler.options.loaders));
                 (import_record.*).loader = import_record_loader;
                 const is_html_entrypoint = (((import_record_loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
-                if (self.pathToSourceIndexMap(target).get(path.text)) |id| {
+                if (self.pathToSourceIndexMap(target).getKeyed(path, key_loader)) |id| {
                     _ = &id;
                     if (((self.transpiler.options.dev_server != null) and (loader != .html))) {
                         (import_record.*).path = self.graph.input_files.items(.source)[@as(usize, @intCast(id))].path;
@@ -3101,14 +3111,19 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 if (is_html_entrypoint) {
                     (import_record.*).kind = .html_manifest;
                 }
-                const resolve_entry = (blk_catch_93: { break :blk_catch_93 ((resolve_queue.getOrPut(path.text)) catch |oom_err| { _ = &oom_err; break :blk_catch_93 bun.handleOom(oom_err); }); });
+                const resolve_key = (if (key_loader) |kl| bun.handleOom(std.fmt.allocPrint(self.allocator(), "{s} with {{ type: '{s}' }}", .{ path.text, @tagName(if (comptime @typeInfo(@TypeOf(kl)) == .pointer) kl.* else kl) })) else path.text);
+                const resolve_entry = (blk_catch_93: { break :blk_catch_93 ((resolve_queue.getOrPut(resolve_key)) catch |oom_err| { _ = &oom_err; break :blk_catch_93 bun.handleOom(oom_err); }); });
                 if (resolve_entry.found_existing) {
                     (import_record.*).path = resolve_entry.value_ptr.*.path;
                     continue;
                 }
                 path.* = bun.handleOom(self.pathWithPrettyInitialized(path.*, target));
+                if (key_loader) |kl| {
+                    _ = &kl;
+                    path.pretty = bun.handleOom(std.fmt.allocPrint(self.allocator(), "{s} with {{ type: '{s}' }}", .{ path.pretty, @tagName(kl) }));
+                }
                 (import_record.*).path = path.*;
-                resolve_entry.key_ptr.* = path.text;
+                resolve_entry.key_ptr.* = resolve_key;
                 _ = debug("created ParseTask: {s}", .{ path.text });
                 const resolve_task = bun.handleOom((blk_u_88: {
                 break :blk_u_88 bun.default_allocator.create(ParseTask);
@@ -3123,6 +3138,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
 .unspecified => transpiler.options.jsx.development,
 });
                 resolve_task.loader = import_record_loader;
+                resolve_task.key_loader = key_loader;
                 resolve_task.tree_shaking = transpiler.options.tree_shaking;
                 resolve_entry.value_ptr.* = resolve_task;
                 if ((resolve_result.path_pair.secondary != null)) {

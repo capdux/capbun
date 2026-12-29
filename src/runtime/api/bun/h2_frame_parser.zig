@@ -3210,6 +3210,10 @@ pub fn ping(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callframe: 
             if (args_list.ptr[0].asArrayBuffer(globalObject)) |array_buffer| {
                 _ = &array_buffer;
                 const slice = array_buffer.slice();
+                if ((slice.len != 8)) {
+                    const exception = globalObject.toTypeError(.HTTP2_PING_LENGTH, "HTTP2 ping payload must be 8 bytes", .{});
+                    return globalObject.throwValue(exception);
+                }
                 _ = self.sendPing(false, slice);
                 return JSValue.js_undefined;
             }

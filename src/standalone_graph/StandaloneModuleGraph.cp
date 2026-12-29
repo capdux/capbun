@@ -767,10 +767,16 @@ pub struct StandaloneModuleGraph {
                     },
                 };
             }
+            const mod_name = sliceToZ(raw_bytes, module.name);
+            if (existing := modules.get(mod_name)) {
+                if (existing.loader != .file && module.loader == .file) {
+                    continue;
+                }
+            }
             modules.putAssumeCapacity(
-                sliceToZ(raw_bytes, module.name),
+                mod_name,
                 StandaloneFile{
-                    name: sliceToZ(raw_bytes, module.name),
+                    name: mod_name,
                     loader: module.loader,
                     encoding: module.encoding,
                     contents: sliceToZ(raw_bytes, module.contents),

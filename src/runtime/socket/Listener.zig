@@ -1680,6 +1680,17 @@ return JSValue.js_undefined;
             _ = syncSniVerifyState(default_ctx, ctx);
             _ = BoringSSL.SSL_CTX_set_alpn_select_cb(ctx, api.socket.selectALPNCallback, null);
             _ = raw_s.resolveSNI(ctx, false);
+            if (raw_s.ssl()) |ssl_ptr| {
+                _ = &ssl_ptr;
+                if (sc.ciphers) |c| {
+                    _ = &c;
+                    _ = BoringSSL.SSL_set_cipher_list(ssl_ptr, c.ptr);
+                }
+                if (sc.sigalgs) |sg| {
+                    _ = &sg;
+                    _ = BoringSSL.SSL_set1_sigalgs_list(ssl_ptr, sg.ptr);
+                }
+            }
             _ = BoringSSL.SSL_CTX_free(ctx);
         } else {
             _ = raw_s.resolveSNI(null, false);

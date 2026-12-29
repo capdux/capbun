@@ -966,7 +966,7 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                     js_err = err.toJS(globalThis);
                     _ = js_err.ensureStillAlive();
                 }
-                if (current_response) |response| {
+                if (self.getCurrentResponse()) |response| {
                     _ = &response;
                     _guard_err.active = false;
                     _ = try response.getBodyValue().toErrorInstance(err, globalThis);
