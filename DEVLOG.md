@@ -3659,3 +3659,4 @@
 - [W524] Cleared `ReferenceError: _r is not defined` at line 6512 of `es-decorators.test.ts` matrix fixture. Next runtime error is line 6573 (`this.own` is `undefined` inside wrapped `#method`).
 - [W525] Tagged template `this.#method\`\`` now preserves `this` binding via `.bind(obj)`. Next on the exact same line (2527) is optional-chain private call `none?.#method().length`.
 - [W526] Lowered optional-chain private calls (`none?.#method()`, `this.#method?.()`) and accesses (`none?.#x`). Only the `.continuation` lifting on outer `.e_dot`/`.e_index`/`.e_call` remains for `none?.#method().length`.
+- [W527] `decoratedPrivateCalls` now passes 100%. Next fixture section (`nestedSuperCall`, line 6645) hits `super()` inside `try`/`if`/`const { a } = super()`.

@@ -1094,6 +1094,11 @@ if (((((e.op == .un_pre_inc) or (e.op == .un_pre_dec)) or (e.op == .un_post_inc)
 },
 .e_dot => |e| {
 _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
+            if ((((e.optional_chain == .continuation) and (e.target.data == .e_if)) and (e.target.data.e_if.yes.data == .e_undefined))) {
+                const if_node = e.target.data.e_if;
+                const inner_dot = p.newExpr(E.Dot{ .target = if_node.no, .name = (if (@typeInfo(@TypeOf(e)) == .@"enum" or @typeInfo(@TypeOf(e)) == .@"union") @tagName(e) else if (@typeInfo(@TypeOf(e)) == .pointer and @typeInfo(@TypeOf(e)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(e)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(e)).pointer.child) == .@"union")) @tagName(e.*) else e.name), .name_loc = e.name_loc }, expr.loc);
+                expr.* = p.newExpr(E.If{ .test_ = if_node.test_, .yes = if_node.yes, .no = inner_dot }, expr.loc);
+            }
 },
 .e_spread => |e| {
 _ = rewritePrivateAccessesInExpr(p, (&e.value), map);

@@ -867,7 +867,14 @@ pub fn LowerDecorators(
                     }
                     rewritePrivateAccessesInExpr(p, &e.value, map);
                 },
-                .e_dot => |e| rewritePrivateAccessesInExpr(p, &e.target, map),
+                .e_dot => |e| {
+                    rewritePrivateAccessesInExpr(p, &e.target, map);
+                    if (e.optional_chain == .continuation && e.target.data == .e_if && e.target.data.e_if.yes.data == .e_undefined) {
+                        const if_node = e.target.data.e_if;
+                        const inner_dot = p.newExpr(E.Dot{ target: if_node.no, name: e.name, name_loc: e.name_loc }, expr.loc);
+                        expr.* = p.newExpr(E.If{ test_: if_node.test_, yes: if_node.yes, no: inner_dot }, expr.loc);
+                    }
+                },
                 .e_spread => |e| rewritePrivateAccessesInExpr(p, &e.value, map),
                 .e_if => |e| {
                     rewritePrivateAccessesInExpr(p, &e.test_, map);

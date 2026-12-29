@@ -4930,3 +4930,4 @@
 - [W524] `src/js_parser/ast/lowerDecorators.cp`: declare Phase 5 rewrite temp refs (`_a`, `_b`, `_r`, `_t`) in `prefix_stmts` via `g_rewrite_temps` / `newTempSym`.
 - [W525] `src/js_parser/ast/lowerDecorators.cp`: bind `this` on tagged-template private member tags (`.e_template`).
 - [W526] `src/js_parser/ast/lowerDecorators.cp`: handle `optional_chain != null` on private `.e_index` and `.e_call` expressions.
+- [W527] `src/js_parser/ast/lowerDecorators.cp`: lift `.continuation` `.e_dot` accesses inside the `no` branch of lowered optional-chain `E.If` nodes.
