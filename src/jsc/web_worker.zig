@@ -753,6 +753,7 @@ pub fn shutdown(self: *WebWorker) noreturn {
                 _ = &rare;
                 _ = rare.stopAllServersForIsolation();
                 _ = rare.closeAllSocketGroups(target_vm);
+                _ = rare.closeGlobalDNSForTeardown();
             }
             if (target_vm.handle) |h| {
                 _ = &h;

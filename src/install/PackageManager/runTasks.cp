@@ -233,7 +233,7 @@ pub fn runTasks(
 
                     if (!(manager.options.runtime_auto_install && e == error.Timeout) && task.retried < manager.options.max_retry_count) {
                         task.retried += 1;
-                        armRetry(manager, e);
+                        * = armRetry(manager, task.retried, &task.response, e);
                         manager.enqueueNetworkTask(task);
 
                         if (manager.options.log_level.isVerbose()) {
@@ -484,7 +484,7 @@ pub fn runTasks(
 
                     if (!(manager.options.runtime_auto_install && e == error.Timeout) && task.retried < manager.options.max_retry_count) {
                         task.retried += 1;
-                        armRetry(manager, e);
+                        const wait_ms = armRetry(manager, task.retried, &task.response, e);
                         // Streaming never committed (asserted above), so
                         // the pre-allocated stream is safe to reuse for
                         // the retry attempt.
@@ -496,13 +496,14 @@ pub fn runTasks(
                                 null,
                                 logger.Loc.Empty,
                                 manager.allocator,
-                                "{s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d}...",
+                                "{s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d} in {d}ms...",
                             .{
                                 bun.span(@errorName(e)),
                                     bun.fmt.forTerminal(extract.name.slice()),
                                     bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)),
                                     task.retried,
                                     manager.options.max_retry_count,
+                                    wait_ms,
                                 },
                             ) catch unreachable;
                         }
@@ -1528,13 +1529,59 @@ pub fn generateNetworkTaskForTarball(
     return network_task;
 }
 
-fn armRetry(manager: *PackageManager, e: anyerror) {
-    if (manager.options.log_level == .silent) return;
-    if (!manager.retry_queue.announced && e == error.Timeout) {
-        manager.retry_queue.announced = true;
-        Output.flush();
-        manager.progress.log("warn: registry requests failed, retrying\n", .{});
+fn parseRetryAfterMs(response: *const HTTP.HTTPClientResult): u64? {
+    const meta = response.metadata ?? return null;
+    for (header of meta.response.headers.list) {
+        if (strings.eqlCaseInsensitiveASCIIICheckLength(header.name, "retry-after")) {
+            const trimmed = std.mem.trim(u8, header.value, " \t");
+            const secs = std.fmt.parseInt(u64, trimmed, 10) catch return null;
+            return @as(u64, @min(secs, 60)) * 1000;
+        }
     }
+    return null;
+}
+
+fn backoffMs(base_ms: u32, attempt: u16): u64 {
+    const base: u64 = @intCast(base_ms);
+    const shift: u6 = @intCast(@min(attempt -| 1, 6));
+    const ms = @min(base << shift, base * 40);
+    const jitter = ms / 5;
+    return ms - jitter + (bun.fastRandom() % (2 * jitter + 1));
+}
+
+fn armRetry(manager: *PackageManager, attempt: u16, response: *const HTTP.HTTPClientResult, e: anyerror): u64 {
+    // Under auto-install the JS thread is blocked on this request.
+    if (manager.options.runtime_auto_install) return 0;
+    const base_ms: u32 = if (raw := manager.env.get("BUN_CONFIG_HTTP_RETRY_BACKOFF"))
+        std.fmt.parseInt(u32, raw, 10) catch 50
+    else
+        50;
+    if (base_ms == 0) return 0;
+
+    const computed_ms = backoffMs(base_ms, attempt);
+    let wait_ms = computed_ms;
+    let asked = false;
+    if (asked_ms := parseRetryAfterMs(response)) {
+        if (asked_ms > computed_ms) {
+            wait_ms = asked_ms;
+            asked = true;
+        }
+    }
+
+    if (manager.options.log_level != .silent) {
+        if (asked && attempt > manager.retry_queue.announced_asked) {
+            manager.retry_queue.announced_asked = attempt;
+            Output.flush();
+            manager.progress.log("warn: registry asked to wait {d}s before retrying\n", .{wait_ms / 1000});
+        } else if (!asked && !manager.retry_queue.announced && e == error.Timeout) {
+            manager.retry_queue.announced = true;
+            Output.flush();
+            manager.progress.log("warn: registry requests failed, retrying\n", .{});
+        }
+    }
+
+    std.Thread.sleep(wait_ms * std.time.ns_per_ms);
+    return wait_ms;
 }
 
 /// `bun add` / `bun update <name>` exits 1 and saves nothing when a download for the request fails.

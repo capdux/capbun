@@ -7746,7 +7746,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             defer {
             _ = hoisted_ends.deinit();
             }
-            if ((self.runs_tests and ((((std.mem.indexOf(u8, self.source, "vi.mock(") != null) or (std.mem.indexOf(u8, self.source, "jest.mock(") != null)) or (std.mem.indexOf(u8, self.source, "vi.unmock(") != null)) or (std.mem.indexOf(u8, self.source, "jest.unmock(") != null)))) {
+            if ((self.runs_tests and (((((std.mem.indexOf(u8, self.source, "vi.mock(") != null) or (std.mem.indexOf(u8, self.source, "jest.mock(") != null)) or (std.mem.indexOf(u8, self.source, "vi.unmock(") != null)) or (std.mem.indexOf(u8, self.source, "jest.unmock(") != null)) or (std.mem.indexOf(u8, self.source, "mock.module(") != null)))) {
                 var scan_pos: usize = 0;
                 _ = &scan_pos;
                 while ((scan_pos < self.source.len)) {
@@ -7757,9 +7757,39 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                         break;
                     }
                     if (self.peekKeyword("import")) {
-                        const line_end = ((std.mem.indexOfScalarPos(u8, self.source, h_start, 10)) orelse (self.source.len));
-                        const line_slice = self.source[h_start..line_end];
-                        if (((std.mem.indexOf(u8, line_slice, "\"bun:test\"") != null) or (std.mem.indexOf(u8, line_slice, "'bun:test'") != null))) {
+                        var stmt_end = h_start;
+                        _ = &stmt_end;
+                        var imp_depth: usize = 0;
+                        _ = &imp_depth;
+                        while ((stmt_end < self.source.len)) : (stmt_end = (stmt_end + 1)) {
+                            const ch = self.source[@as(usize, @intCast(stmt_end))];
+                            if ((ch == 123)) {
+                                imp_depth = (imp_depth + 1);
+                            } else {
+                                if (((ch == 125) and (imp_depth > 0))) {
+                                    imp_depth = (imp_depth - 1);
+                                } else {
+                                    if (((imp_depth == 0) and (ch == 59))) {
+                                        stmt_end = (stmt_end + 1);
+                                        break;
+                                    } else {
+                                        if (((imp_depth == 0) and (ch == 10))) {
+                                            const cur = self.source[h_start..stmt_end];
+                                            if (((std.mem.indexOf(u8, cur, "\"bun:test\"") != null) or (std.mem.indexOf(u8, cur, "'bun:test'") != null))) {
+                                                stmt_end = (stmt_end + 1);
+                                                break;
+                                            }
+                                            if (((std.mem.indexOf(u8, cur, " from ") != null) and ((std.mem.indexOfScalar(u8, cur, 34) != null) or (std.mem.indexOfScalar(u8, cur, 39) != null)))) {
+                                                stmt_end = (stmt_end + 1);
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        const stmt_slice = self.source[h_start..stmt_end];
+                        if (((std.mem.indexOf(u8, stmt_slice, "\"bun:test\"") != null) or (std.mem.indexOf(u8, stmt_slice, "'bun:test'") != null))) {
                             _ = try self.parseStatement();
                             _ = try hoisted_starts.append(h_start);
                             _ = try hoisted_ends.append(self.pos);
@@ -7821,7 +7851,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                         break;
                     }
                     const rem = self.source[h_start..];
-                    const is_hoist_mock = (((std.mem.startsWith(u8, rem, "vi.mock(") or std.mem.startsWith(u8, rem, "jest.mock(")) or std.mem.startsWith(u8, rem, "vi.unmock(")) or std.mem.startsWith(u8, rem, "jest.unmock("));
+                    const is_hoist_mock = ((((std.mem.startsWith(u8, rem, "vi.mock(") or std.mem.startsWith(u8, rem, "jest.mock(")) or std.mem.startsWith(u8, rem, "vi.unmock(")) or std.mem.startsWith(u8, rem, "jest.unmock(")) or std.mem.startsWith(u8, rem, "mock.module("));
                     if (is_hoist_mock) {
                         _ = try self.parseStatement();
                         _ = try hoisted_starts.append(h_start);
@@ -7914,6 +7944,9 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             self.functions.items[@as(usize, @intCast(init_fi))].value_count = self.next_val;
             self.functions.items[@as(usize, @intCast(init_fi))].is_async = self.cur_fn_has_await;
             self.module_is_async = self.cur_fn_has_await;
+            if ((self.runs_tests and ((((std.mem.indexOf(u8, self.source, "importOriginal") != null) or (std.mem.indexOf(u8, self.source, "importActual") != null)) or (std.mem.indexOf(u8, self.source, "importMock") != null)) or (std.mem.indexOf(u8, self.source, "requireActual") != null)))) {
+                self.functions.items[@as(usize, @intCast(init_fi))].may_import_own_original = true;
+            }
             _ = self.clearBlocks();
             _ = self.locals.clearRetainingCapacity();
             _ = self.loop_stack.clearRetainingCapacity();
@@ -8192,7 +8225,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 }
                 if (((body_end >= body_pos) and (body_end <= self.source.len))) {
                     const fn_src = self.source[body_pos..body_end];
-                    if ((((std.mem.indexOf(u8, fn_src, "importOriginal") != null) or (std.mem.indexOf(u8, fn_src, "importActual") != null)) or (std.mem.indexOf(u8, fn_src, "requireActual") != null))) {
+                    if ((((((std.mem.indexOf(u8, fn_src, "importOriginal") != null) or (std.mem.indexOf(u8, fn_src, "importActual") != null)) or (std.mem.indexOf(u8, fn_src, "importMock") != null)) or (std.mem.indexOf(u8, fn_src, "requireActual") != null)) or (self.runs_tests and (std.mem.indexOf(u8, fn_src, "original(") != null)))) {
                         self.functions.items[@as(usize, @intCast(fi))].may_import_own_original = true;
                     }
                 }

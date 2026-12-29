@@ -1008,6 +1008,11 @@ pub fn deinit(self: *RareData) void {
         _ = self.cron_jobs.deinit();
         _ = self.cron_os_jobs.deinit();
         _ = self.ssl_ctx_cache.deinit();
+        if (self.global_dns_data) |data| {
+            _ = &data;
+            self.global_dns_data = null;
+            _ = data.deinit();
+        }
         inline for (socket_group_fields) |f| {
             _ = @field(self, f).deinit();
         }
@@ -1015,6 +1020,13 @@ pub fn deinit(self: *RareData) void {
             _ = &loop;
             _ = &loop;
             _ = self.@"#spawn_sync_event_loop".deinit();
+        }
+}
+
+pub fn closeGlobalDNSForTeardown(self: *RareData) void {
+        if (self.global_dns_data) |data| {
+            _ = &data;
+            _ = data.resolver.closeForTeardown();
         }
 }
 

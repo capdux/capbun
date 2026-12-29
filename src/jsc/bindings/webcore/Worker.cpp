@@ -525,8 +525,14 @@ bool Worker::dispatchErrorWithValue(Zig::GlobalObject* workerGlobalObject, JSVal
 
 bool Worker::dispatchExit(int32_t exitCode)
 {
-    if (m_terminateRequested.load() && m_state.load() < State::Closing && exitCode == 0)
-        exitCode = 1;
+    bool terminatedBeforeClosing = false;
+    State prevState = m_state.load();
+    while (prevState < State::Closing && !m_state.compare_exchange_weak(prevState, State::Closing)) { }
+    if (prevState < State::Closing && m_terminateRequested.load()) {
+        terminatedBeforeClosing = true;
+        if (exitCode == 0)
+            exitCode = 1;
+    }
     // Runs on the worker thread after its JSC VM has been torn down. Post the
     // close event to the parent; that task additionally releases parent_poll_ref
     // and drops the worker-thread-held ref (both parent-thread-only operations).
@@ -538,9 +544,8 @@ bool Worker::dispatchExit(int32_t exitCode)
     // teardown implies process shutdown (or at least that nothing observes the
     // leak), so this is bounded. The proper fix is for a worker to stop+join
     // its sub-workers before tearing down its own context.
-    return postTaskToParent([exitCode, protectedThis = Ref { *this }](ScriptExecutionContext& context) {
-        bool wasAlreadyClosing = protectedThis->m_state.exchange(State::Closing) >= State::Closing;
-        if (wasAlreadyClosing || !protectedThis->m_terminateRequested.load()) {
+    return postTaskToParent([exitCode, terminatedBeforeClosing, protectedThis = Ref { *this }](ScriptExecutionContext& context) {
+        if (!terminatedBeforeClosing) {
             bool hasPendingToParent = false;
             {
                 Locker locker { protectedThis->m_toParent.lock };

@@ -4359,3 +4359,13 @@
 ### 2026-12-30 W736 `FUNCTION_SYNTAX_MAY_IMPORT_OWN_ORIGINAL` (`1<<4`) + `HAS_LIVE_AWAIT` (`w[9]`) + `barrel_imports` `visited_star`
 - `src/aot/emit/{wire_records,ast_lower}.{cp,zig}` + `src/aot/compile.{cp,zig}`（在 `FunctionWireRecord.plainWithRest` `w[9]` 写入 `FUNCTION_SYNTAX_HAS_LIVE_AWAIT` 与 `FUNCTION_SYNTAX_MAY_IMPORT_OWN_ORIGINAL`）→ **`test-runs-in-folders-2` 达 `185 pass / 28 fail`（`27.94s`，1,055 expect() calls）**，且 `test-runs-in-folders-1` 中 `a-barrel-over-a-mock-*` 失败项已清零。
 - `src/bundler/barrel_imports.{cp,zig}`（BFS 局部 `visited_star` 循环守卫 + 去掉两处全量 `barrels_to_resolve.put`）→ `bundler_barrel` 稳定 `61/9`。当前 **`PASS: 2,630`**。
+
+## 2026-12-30 W737-W742 (+11 FULL PASS -> 2,641)
+- **指令**：看门狗重启后恢复会话，重开 2 路子智能体，保持 `systemd-run --scope --slice=agy.slice` 内存防护，冲刺 3,000 PASS。
+- **关键结果**：
+  - `test/cli/run/preload-test.test.js`: `8/7 TIMEOUT` → **`15 pass / 0 fail / 3 todo` (458ms)**
+  - `test/bundler/bundler_drop.test.ts`: `19/4` → **`23 pass / 0 fail` (721ms)**
+  - `test/js/node/worker_threads/terminate-in-a-message-listener-of-a-worker-that-ends-by-itself.test.ts`: `1/1 TIMEOUT` → **`7 pass / 0 fail` (1,115ms)**
+  - `test/aot/` 批量收割：+8 FULL PASS（`an-async-mock-of-a-package-that-was-only-required`, `import-of-a-mocked-file-that-imports-a-mocked-file`, `import-phases-in-a-trimmed-executable`, `import-read-cost-stays-flat`, `mocks-over-failing-module-{5,8,11}`, `perf/evaluated-text-reads-names-above-functions`）
+  - `test/js/web/fetch/fetch.test.ts`: `7/1 TIMEOUT` → **`396/12` (18.91s)**；`test/cli/test/bun-test.test.ts`: `20/2 TIMEOUT` → **`134/158` (16.92s)**；`in-process-cron.test.ts`: `17/0 TIMEOUT` → **`34/6` (37.38s)**；`fetch-gzip.test.ts`: `35/0 TIMEOUT` → **`136/87` (40.49s)**。
+  - 修复 `ZigGlobalObject.h` `promiseFunctionsSize` 越界 (`46 -> 52 -> 54`)、`data_url.cp` 切片释放长度不匹配、以及 c-ares DNS teardown 防 UAF。

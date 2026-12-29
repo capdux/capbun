@@ -412,6 +412,8 @@ public:
         Bun__BodyValueBufferer__onResolveStream,
         Bun__onResolveEntryPointResult,
         Bun__onRejectEntryPointResult,
+        Bun__onResolvePreload,
+        Bun__onRejectPreload,
         Bun__NodeHTTPRequest__onResolve,
         Bun__NodeHTTPRequest__onReject,
         Bun__FileStreamWrapper__onRejectRequestStream,
@@ -441,7 +443,7 @@ public:
         jsFunctionSettleReplacedFactory,
 #endif
     };
-    static constexpr size_t promiseFunctionsSize = 46;
+    static constexpr size_t promiseFunctionsSize = 54;
 
     static PromiseFunctions promiseHandlerID(SYSV_ABI EncodedJSValue (*handler)(JSC::JSGlobalObject* arg0, JSC::CallFrame* arg1));
 

@@ -1202,9 +1202,24 @@ bool NodeVMGlobalObject::getOwnPropertySlot(JSObject* cell, JSGlobalObject* glob
         }
 
         if (!notContextified) {
-            bool result = contextifiedObject->getPropertySlot(globalObject, propertyName, slot);
-            RETURN_IF_EXCEPTION(scope, false);
-            if (result) return true;
+            if (slot.internalMethodType() == JSC::PropertySlot::InternalMethodType::Get) {
+                PropertySlot contextifiedSlot(contextifiedObject, PropertySlot::InternalMethodType::Get);
+                bool result = contextifiedObject->getPropertySlot(globalObject, propertyName, contextifiedSlot);
+                RETURN_IF_EXCEPTION(scope, false);
+                if (result) {
+                    JSValue value = contextifiedSlot.getValue(globalObject, propertyName);
+                    RETURN_IF_EXCEPTION(scope, false);
+                    if (value == contextifiedObject)
+                        value = thisObject->globalThis();
+                    slot.disableCaching();
+                    slot.setValue(contextifiedObject, 0, value);
+                    return true;
+                }
+            } else {
+                bool result = contextifiedObject->methodTable()->getOwnPropertySlot(contextifiedObject, globalObject, propertyName, slot);
+                RETURN_IF_EXCEPTION(scope, false);
+                if (result) return true;
+            }
         }
 
     try_from_global:
@@ -1545,7 +1560,7 @@ void NodeVMGlobalObject::getOwnPropertyNames(JSObject* cell, JSGlobalObject* glo
     auto* thisObject = uncheckedDowncast<NodeVMGlobalObject>(cell);
 
     if (thisObject->m_sandbox) {
-        thisObject->m_sandbox->getOwnPropertyNames(thisObject->m_sandbox.get(), globalObject, propertyNames, mode);
+        thisObject->m_sandbox->methodTable()->getOwnPropertyNames(thisObject->m_sandbox.get(), globalObject, propertyNames, mode);
         RETURN_IF_EXCEPTION(scope, );
     }
 

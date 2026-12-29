@@ -5,6 +5,7 @@
 #include "ImportMetaObject.h"
 #include "BunProcess.h"
 #include "ZigGlobalObject.h"
+#include "BunCompiledModules.h"
 #include "ActiveDOMObject.h"
 #include "ExtendedDOMClientIsoSubspaces.h"
 #include "ExtendedDOMIsoSubspaces.h"
@@ -740,6 +741,8 @@ void ImportMetaObject::finishCreation(VM& vm)
         auto* object = Bun::JSCommonJSModule::createBoundRequireFunction(init.vm, meta->globalObject(), path);
         RETURN_IF_EXCEPTION(scope, );
         ASSERT(object);
+        if (meta->isOfCompiledModule)
+            Bun::didCreateRequireOfCompiledModule(object);
         init.set(uncheckedDowncast<JSFunction>(object));
     });
     this->urlProperty.initLater([](const JSC::LazyProperty<JSC::JSObject, JSC::JSString>::Initializer& init) {

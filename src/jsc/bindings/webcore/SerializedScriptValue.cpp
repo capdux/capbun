@@ -5985,9 +5985,18 @@ static ExceptionOr<std::unique_ptr<ArrayBufferContentsArray>> transferArrayBuffe
             continue;
         visited.add(arrayBuffers[arrayBufferIndex].get());
 
-        bool result = arrayBuffers[arrayBufferIndex]->transferTo(vm, contents->at(arrayBufferIndex));
-        if (!result)
+        auto& arrayBuffer = arrayBuffers[arrayBufferIndex];
+        bool result = arrayBuffer->transferTo(vm, contents->at(arrayBufferIndex));
+        if (!result) {
+            if (!arrayBuffer->isShared() && !arrayBuffer->isWasmMemory() && !arrayBuffer->isDetachable() && !arrayBuffer->isDetached()) {
+                auto span = std::span<const uint8_t> { static_cast<const uint8_t*>(arrayBuffer->data()), arrayBuffer->byteLength() };
+                if (auto copied = JSC::ArrayBufferContents::fromSpan(span)) {
+                    contents->at(arrayBufferIndex) = WTF::move(*copied);
+                    continue;
+                }
+            }
             return Exception { TypeError };
+        }
     }
 
     return contents;

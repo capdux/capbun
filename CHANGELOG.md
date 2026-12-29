@@ -5125,3 +5125,18 @@
 - **W733+W734**: `src/runtime/server/server.{cp,zig}`, `src/resolver/resolver.{cp,zig}`, `src/options_types/import_record.{cp,zig}`, `src/bundler/{barrel_imports,bundle_v2}.{cp,zig}`, `src/aot/emit/ast_lower.{cp,zig}`, `src/install/PackageManager/PackageManagerEnqueue.{cp,zig}`, `src/js/node/{net,_http_server}.ts`, `test/stats.db` — **+1 FULL PASS (2,630)** (`node-net-server` **60/0**; `bundler_browser` **20/11**; `bundler_barrel` **61/9**).
 - **W735**: `src/install/PackageManager/PackageManagerEnqueue.{cp,zig}`, `src/cli/test_command.{cp,zig}`, `src/aot/emit/ast_lower.{cp,zig}`, `test/stats.db` — `npmrc` `isWorkspaceDeclaredPath` (**624/2**, only 2 unimpl `packageExtensions` left), `test_command` preload order, `ast_lower` non-relative `import` in `runs_tests`.
 - **W736**: `src/aot/emit/{wire_records,ast_lower}.{cp,zig}`, `src/aot/compile.{cp,zig}`, `src/bundler/barrel_imports.{cp,zig}` — `MAY_IMPORT_OWN_ORIGINAL` + `HAS_LIVE_AWAIT` in `w[9]` (`test-runs-in-folders-2` **185/28** in 27.9s; `a-barrel-over-a-mock-*` cleared in `-1`), `barrel_imports` `visited_star`.
+
+### W737-W742 (2026-12-30, +11 FULL PASS -> 2,641)
+- `src/aot/compile.{cp,zig}`: merge `mod_extra_flags` with bitwise OR.
+- `src/aot/emit/ast_lower.{cp,zig}`: AOT Rocket #10/#10B (`original(`, `importMock`, top-level `init_fi`, multi-line `bun:test` Pass 1 + ASI fix, `mock.module(` hoisting).
+- `src/bundler/barrel_imports.{cp,zig}`, `src/bundler/bundle_v2.{cp,zig}`: `export *` seeding/BFS, `is_star` propagation, `require`/`import` `.all` fallback, `pending_items` accounting.
+- `src/install/PackageManager/runTasks.{cp,zig}`: `parseRetryAfterMs`, `backoffMs`, `armRetry` returning `wait_ms` for tarball retry log.
+- `src/js_parser/ast/visitExpr.{cp,zig}`: UTF-16 string index drop, `Symbol.asyncIterator` global guard, `is_direct_bind_drop`.
+- `src/jsc/VirtualMachine.{cp,zig}`, `src/jsc/bindings/{headers.h,ZigGlobalObject.h,ZigGlobalObject.cpp}`: async preload chaining via `then2` + `log.toJS`, fix `promiseFunctionsSize` OOB (`46 -> 54`).
+- `src/jsc/bindings/{ImportMetaObject.h,ImportMetaObject.cpp}`: `isOfCompiledModule` + `didCreateRequireOfCompiledModule`.
+- `src/jsc/bindings/NodeVM.cpp`: per-method `getOwnPropertySlot` + `getOwnPropertyNames`.
+- `src/jsc/bindings/webcore/SerializedScriptValue.cpp`: copy Bun-pinned `ArrayBuffer` via `fromSpan`.
+- `src/jsc/bindings/webcore/Worker.cpp`: atomic CAS `State::Closing` in `dispatchExit`.
+- `src/runtime/dns_jsc/dns.{cp,zig}`, `src/jsc/rare_data.{cp,zig}`, `src/jsc/web_worker.{cp,zig}`: c-ares DNS teardown anti-UAF.
+- `src/resolver/data_url.{cp,zig}`: `realloc` decoded slice to match `OptSliceFreeGuard` length.
+- `src/test_runner/pretty_format.{cp,zig}`: set `fmt_self.failed = true` in `PropertyIterator.forEach` catch blocks.

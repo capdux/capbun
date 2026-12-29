@@ -626,7 +626,26 @@ fn VisitExprVisitors(
                 return p.visitExprInOut(dot, expr_in);
             }
 
-            const is_static_index = e_.index.data == .e_string && e_.index.data.e_string.isUTF8();
+            const is_string_index = e_.index.data == .e_string;
+            const is_static_index = is_string_index && e_.index.data.e_string.isUTF8();
+            if (is_static_index) {
+                const idx_name = e_.index.data.e_string.slice(p.allocator);
+                if (parts := p.define.dots.get(idx_name)) {
+                    for (*define of parts) {
+                        if (p.isDotDefineMatchTop(expr, define.parts)) {
+                            if (expr_in.assign_target == .none) {
+                                if (!define.data.valueless()) {
+                                    return p.valueForDefine(expr.loc, expr_in.assign_target, is_delete_target, &define.data);
+                                }
+                                if (define.data.method_call_must_be_replaced_with_undefined() && expr_in.property_access_for_method_call_maybe_should_replace_with_undefined) {
+                                    p.method_call_must_be_replaced_with_undefined = true;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
             const is_call_apply_bind = is_call_target && is_static_index &&
                 (strings.eqlComptime(e_.index.data.e_string.slice(p.allocator), "call") ||
                     strings.eqlComptime(e_.index.data.e_string.slice(p.allocator), "apply") ||
@@ -640,7 +659,7 @@ fn VisitExprVisitors(
             const target_visited = p.visitExprInOut(e_.target, ExprIn{
                 has_chain_parent: e_.optional_chain == .continuation,
                 is_property_access_target: !is_delete_target,
-                property_access_for_method_call_maybe_should_replace_with_undefined: expr_in.property_access_for_method_call_maybe_should_replace_with_undefined && (is_call_target || is_static_index),
+                property_access_for_method_call_maybe_should_replace_with_undefined: expr_in.property_access_for_method_call_maybe_should_replace_with_undefined && (is_call_target || is_string_index),
             });
             e_.target = target_visited;
 
@@ -675,6 +694,17 @@ fn VisitExprVisitors(
                 else => {
                     const index = p.visitExpr(e_.index);
                     e_.index = index;
+
+                    if (p.method_call_must_be_replaced_with_undefined && !is_string_index) {
+                        if (parts := p.define.dots.get("asyncIterator")) {
+                            for (*define of parts) {
+                                if (p.isDotDefineMatchTop(e_.index, define.parts)) {
+                                    p.method_call_must_be_replaced_with_undefined = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
 
                     const unwrapped = e_.index.unwrapInlined();
                     if (unwrapped.data == .e_string &&
@@ -1434,7 +1464,18 @@ fn VisitExprVisitors(
                         .e_index idx => idx.index.data == .e_string && idx.index.data.e_string.isUTF8() && strings.eqlComptime(idx.index.data.e_string.slice(p.allocator), "bind"),
                         else => false,
                     };
+                    let is_direct_bind_drop = false;
                     if (is_bind_drop) {
+                        if (parts := p.define.dots.get("bind")) {
+                            for (*define of parts) {
+                                if (p.isDotDefineMatchTop(e_.target, define.parts)) {
+                                    is_direct_bind_drop = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (is_bind_drop && !is_direct_bind_drop) {
                         return p.newExpr(E.Arrow{ args: [], body: G.FnBody{ loc: expr.loc, stmts: [] } }, expr.loc);
                     }
                     return { data: { e_undefined: {} }, loc: expr.loc };

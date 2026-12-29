@@ -181,8 +181,13 @@ pub struct PercentEncoding {
         }
 
         if (some := ret) {
+            if (ret_index < some.len) {
+                const shrunk = unsafe { allocator.realloc(some, ret_index) }?;
+                ret_guard.slice = null;
+                return shrunk;
+            }
             ret_guard.slice = null;
-            return some[0..ret_index];
+            return some;
         }
         return null;
     }

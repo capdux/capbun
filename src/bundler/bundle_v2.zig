@@ -896,12 +896,18 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                         const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
                         record.source_index = Index.init(idx);
                         record.path = self.graph.input_files.items(.source)[@as(usize, @intCast(idx))].path;
-                        _ = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, idx));
+                        const newly_scheduled_1 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, idx));
+                        if ((newly_scheduled_1 > 0)) {
+                            self.graph.pending_items = (self.graph.pending_items + @as(u32, @intCast(newly_scheduled_1)));
+                        }
                     } else {
                         const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
                         record.source_index = Index.init(entry.value_ptr.*);
                         record.path = self.graph.input_files.items(.source)[@as(usize, @intCast(entry.value_ptr.*))].path;
-                        _ = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, entry.value_ptr.*));
+                        const newly_scheduled_2 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, entry.value_ptr.*));
+                        if ((newly_scheduled_2 > 0)) {
+                            self.graph.pending_items = (self.graph.pending_items + @as(u32, @intCast(newly_scheduled_2)));
+                        }
                     }
                     return;
                 }
@@ -1059,7 +1065,10 @@ else => .bake_server_components_ssr,
                 const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
                 record.source_index = source_index;
                 record.path = self.graph.input_files.items(.source)[@as(usize, @intCast(source_index.get()))].path;
-                _ = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, source_index.get()));
+                const newly_scheduled_3 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, source_index.get()));
+                if ((newly_scheduled_3 > 0)) {
+                    self.graph.pending_items = (self.graph.pending_items + @as(u32, @intCast(newly_scheduled_3)));
+                }
             }
     }
 
@@ -2137,7 +2146,10 @@ var out_source_index: ?Index = null;
                         if (resolved_html_entrypoint) {
                             import_record.kind = .html_manifest;
                         }
-                        _ = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(bundle, resolve.import_record.importer_source_index, resolve.import_record.import_record_index, source_index.get()));
+                        const newly_scheduled_4 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(bundle, resolve.import_record.importer_source_index, resolve.import_record.import_record_index, source_index.get()));
+                        if ((newly_scheduled_4 > 0)) {
+                            bundle.graph.pending_items = (bundle.graph.pending_items + @as(u32, @intCast(newly_scheduled_4)));
+                        }
                     }
                 }
             }

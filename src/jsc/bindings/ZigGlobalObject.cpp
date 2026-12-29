@@ -4199,7 +4199,10 @@ JSC::JSObject* GlobalObject::moduleLoaderCreateImportMetaProperties(JSGlobalObje
     JSModuleRecord* record,
     RefPtr<JSC::ScriptFetcher>)
 {
-    return Zig::ImportMetaObject::create(globalObject, key);
+    auto* meta = Zig::ImportMetaObject::create(globalObject, key);
+    if (record && Bun::isRecordOfCompiledModule(record))
+        meta->isOfCompiledModule = true;
+    return meta;
 }
 
 extern "C" bool WebWorker__isEntryModule(void*, EncodedJSValue);
@@ -4408,6 +4411,10 @@ GlobalObject::PromiseFunctions GlobalObject::promiseHandlerID(Zig::FFIFunction h
         return GlobalObject::PromiseFunctions::Bun__onResolveEntryPointResult;
     } else if (handler == Bun__onRejectEntryPointResult) {
         return GlobalObject::PromiseFunctions::Bun__onRejectEntryPointResult;
+    } else if (handler == Bun__onResolvePreload) {
+        return GlobalObject::PromiseFunctions::Bun__onResolvePreload;
+    } else if (handler == Bun__onRejectPreload) {
+        return GlobalObject::PromiseFunctions::Bun__onRejectPreload;
     } else if (handler == Bun__NodeHTTPRequest__onResolve) {
         return GlobalObject::PromiseFunctions::Bun__NodeHTTPRequest__onResolve;
     } else if (handler == Bun__NodeHTTPRequest__onReject) {

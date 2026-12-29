@@ -2084,7 +2084,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             }
         }
     }
-    const mod_extra_flags: u32 = if (any_runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else if (any_require_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0;
+    const mod_extra_flags: u32 = (if (any_runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (any_require_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0);
 
     const bytes_total = dedup_bytes.items.len;
     const str_count = dedup_strings.items.len;

@@ -1414,7 +1414,10 @@ pub fn globalExit(client: *VirtualMachine): noreturn {
         // Mirrors web_worker.zig — without this, every still-open Bun.connect
         // / postgres / etc. socket is an LSAN leak under
         // BUN_DESTRUCT_VM_ON_EXIT.
-        if (rare := client.rare_data) rare.closeAllSocketGroups(client);
+        if (rare := client.rare_data) {
+            rare.closeAllSocketGroups(client);
+            rare.closeGlobalDNSForTeardown();
+        }
         if (h := client.handle) {
             h.closeAndWait(client, serviceDuringTeardown);
         }
@@ -2840,108 +2843,224 @@ pub fn clearEntryPoint(client: *VirtualMachine): bun.JSError!void {
     client.global.deleteModuleRegistryEntry(&str)?;
 }
 
-fn loadPreloads(client: *VirtualMachine): !(*JSInternalPromise)? {
-    client.is_in_preload = true;
-    const _preload_guard = BoolFieldResetGuard{ ptr: unsafe { &client.is_in_preload }, val: false };
+enum AfterPreloads: u8 {
+    entry_point = 0,
+    test_runner = 1,
+}
 
-    for (preload of client.preload) {
-        const import_specifier: []const u8 = if (alias := jsc.ModuleLoader.HardcodedModule.Alias.get(preload, .bun, {}))
-            alias.path
-        else if (strings.hasPrefixComptime(preload, "node:")) {
-            client.log.addErrorFmt(
-                null,
-                logger.Loc.Empty,
-                client.allocator,
-                "No such built-in module: {s}",
-                .{preload},
-            ) catch unreachable;
-            return error.ModuleNotFound;
-        } else blk: {
-            const normalized_src = normalizeSource(preload);
-            let preload_slash_buf: bun.PathBuffer = undefined;
-            const preload_to_resolve: []const u8 = if (comptime !Environment.isWindows) brk_norm: {
-                if (!strings.hasPrefixComptime(normalized_src, "data:") && (normalized_src.len == 0 || normalized_src[0] != '#') && std.mem.indexOfScalar(u8, normalized_src, '\\') != null && normalized_src.len <= preload_slash_buf.len) {
-                    bun.copy(u8, preload_slash_buf[0..normalized_src.len], normalized_src);
-                    std.mem.replaceScalar(u8, preload_slash_buf[0..normalized_src.len], '\\', '/');
-                    break :brk_norm preload_slash_buf[0..normalized_src.len];
-                }
-                break :brk_norm normalized_src;
-            } else normalized_src;
-            let result = switch (client.transpiler.resolver.resolveAndAutoInstall(
-                client.transpiler.fs.top_level_dir,
-                preload_to_resolve,
-                .stmt,
-                if (client.standalone_module_graph == null) .read_only else .disable,
-            )) {
-                .success r => r,
-                .failure e => {
-                    client.log.addErrorFmt(
-                        null,
-                        logger.Loc.Empty,
-                        client.allocator,
-                        "{s} resolving preload {f}",
-                        .{
-                            @errorName(e),
-                            bun.fmt.formatJSONStringLatin1(preload),
-                        },
-                    ) catch unreachable;
-                    return e;
-                },
-                .pending, .not_found => {
-                    client.log.addErrorFmt(
-                        null,
-                        logger.Loc.Empty,
-                        client.allocator,
-                        "preload not found: {f}",
-                        .{
-                            bun.fmt.formatJSONStringLatin1(preload),
-                        },
-                    ) catch unreachable;
-                    return error.ModuleNotFound;
-                },
-            };
-            break :blk result.path().?.text;
+fn endPreloads(client: *VirtualMachine) {
+    client.is_in_preload = false;
+}
+
+fn importPreload(client: *VirtualMachine, preload: []const u8, top_level_dir: []const u8): !*JSInternalPromise {
+    const import_specifier: []const u8 = if (alias := jsc.ModuleLoader.HardcodedModule.Alias.get(preload, .bun, {}))
+        alias.path
+    else if (strings.hasPrefixComptime(preload, "node:")) {
+        client.log.addErrorFmt(
+            null,
+            logger.Loc.Empty,
+            client.allocator,
+            "No such built-in module: {s}",
+            .{preload},
+        ) catch unreachable;
+        return error.ModuleNotFound;
+    } else blk: {
+        const normalized_src = normalizeSource(preload);
+        let preload_slash_buf: bun.PathBuffer = undefined;
+        const preload_to_resolve: []const u8 = if (comptime !Environment.isWindows) brk_norm: {
+            if (!strings.hasPrefixComptime(normalized_src, "data:") && (normalized_src.len == 0 || normalized_src[0] != '#') && std.mem.indexOfScalar(u8, normalized_src, '\\') != null && normalized_src.len <= preload_slash_buf.len) {
+                bun.copy(u8, preload_slash_buf[0..normalized_src.len], normalized_src);
+                std.mem.replaceScalar(u8, preload_slash_buf[0..normalized_src.len], '\\', '/');
+                break :brk_norm preload_slash_buf[0..normalized_src.len];
+            }
+            break :brk_norm normalized_src;
+        } else normalized_src;
+        let result = switch (client.transpiler.resolver.resolveAndAutoInstall(
+            top_level_dir,
+            preload_to_resolve,
+            .stmt,
+            if (client.standalone_module_graph == null) .read_only else .disable,
+        )) {
+            .success r => r,
+            .failure e => {
+                client.log.addErrorFmt(
+                    null,
+                    logger.Loc.Empty,
+                    client.allocator,
+                    "{s} resolving preload {f}",
+                    .{
+                        @errorName(e),
+                        bun.fmt.formatJSONStringLatin1(preload),
+                    },
+                ) catch unreachable;
+                return e;
+            },
+            .pending, .not_found => {
+                client.log.addErrorFmt(
+                    null,
+                    logger.Loc.Empty,
+                    client.allocator,
+                    "preload not found: {f}",
+                    .{
+                        bun.fmt.formatJSONStringLatin1(preload),
+                    },
+                ) catch unreachable;
+                return error.ModuleNotFound;
+            },
         };
-        let promise = JSModuleLoader.@"import"(client.global, &String.fromBytes(import_specifier))?;
+        break :blk result.path().?.text;
+    };
+    return JSModuleLoader.@"import"(client.global, &String.fromBytes(import_specifier));
+}
 
+fn loadAfterPreloads(client: *VirtualMachine, then: AfterPreloads, entry_file_name: []const u8): !*JSInternalPromise {
+    if (then == .test_runner) {
+        const promise_opt = JSModuleLoader.loadAndEvaluateModule(client.global, &String.fromBytes(client.main));
+        if (promise_opt == null) return error.JSError;
+        const promise = promise_opt.?;
         client.setPendingInternalPromise(promise);
-
-        // pending_internal_promise can change if hot module reloading is enabled
-        if (client.isWatcherEnabled()) {
-            client.eventLoop().performGC();
-            switch (client.pendingInternalPromise().?.status()) {
-                .pending => {
-                    while (client.pendingInternalPromise().?.status() == .pending) {
-                        client.eventLoop().tick();
-
-                        if (client.pendingInternalPromise().?.status() == .pending) {
-                            client.eventLoop().autoTick();
-                        }
-                    }
-                },
-                else => {},
-            }
-        } else {
-            client.eventLoop().performGC();
-            while (promise.status() == .pending) {
-                client.eventLoop().tick();
-                if (promise.status() == .pending) {
-                    client.eventLoop().autoTick();
-                }
-            }
-        }
-
-        if (promise.status() == .rejected)
-            return promise;
+        return promise;
     }
 
-    // Under --isolate each test file gets a fresh global, so preloads must
-    // re-execute for every file. Otherwise, only load preloads once.
+    if (client.has_patched_run_main) {
+        @branchHint(.cold);
+        client.setPendingInternalPromise(null);
+        const argv1 = bun.String.createUTF8ForJS(client.global, entry_file_name)?;
+        let caught_err: JSValue? = null;
+        const ret_opt: JSValue? = jsc.fromJSHostCall(client.global, @src(), NodeModuleModule__callOverriddenRunMain, .{ client.global, argv1 }) catch e => brk: {
+            caught_err = client.global.takeException(e);
+            break :brk null;
+        };
+        const promise: *JSInternalPromise = if (ret := ret_opt) brk: {
+            if (stored := client.pendingInternalPromise()) return stored;
+            break :brk JSInternalPromise.resolvedPromise(client.global, ret);
+        } else brk: {
+            if (stored := client.pendingInternalPromise()) return stored;
+            const rejected = jsc.JSPromise.rejectedPromise(client.global, caught_err.?);
+            rejected.setHandled();
+            break :brk unsafe { @ptrCast(rejected) };
+        };
+        client.setPendingInternalPromise(promise);
+        return promise;
+    }
+
+    const promise = if (!client.main_is_html_entrypoint) blk: {
+        const p = JSModuleLoader.loadAndEvaluateModule(client.global, &String.init(entry_file_name));
+        if (p == null) return error.JSError;
+        break :blk p.?;
+    } else
+        jsc.fromJSHostCallGeneric(client.global, @src(), Bun__loadHTMLEntryPoint, .{client.global})?;
+
+    client.setPendingInternalPromise(promise);
+    return promise;
+}
+
+fn currentLoad(client: *const VirtualMachine, load: JSValue): (*JSInternalPromise)? {
+    if (current := client.pendingInternalPromise()) {
+        if (current.toJS() == load) {
+            return current;
+        }
+    }
+    return null;
+}
+
+fn startPreload(
+    client: *VirtualMachine,
+    load: *JSInternalPromise,
+    preload: []const u8,
+    next_index: usize,
+    top_level_dir: []const u8,
+    then: AfterPreloads,
+    entry_file_name: []const u8,
+)! {
+    const global = client.global;
+    const pending_items: [5]JSValue = [
+        load.toJS(),
+        JSValue.jsNumber(@as(f64, @floatFromInt(next_index))),
+        jsc.ArrayBuffer.createUint8Array(global, top_level_dir)?,
+        JSValue.jsNumber(@as(f64, @floatFromInt(@intFromEnum(then)))),
+        jsc.ArrayBuffer.createUint8Array(global, entry_file_name)?,
+    ];
+    const pending = jsc.JSArray.create(global, pending_items[0..5])?;
+    const import_promise = client.importPreload(preload, top_level_dir)?;
+    import_promise.toJS().then2(global, pending, Bun__onResolvePreload, Bun__onRejectPreload)?;
+}
+
+fn continueLoad(
+    client: *VirtualMachine,
+    load: *JSInternalPromise,
+    index: usize,
+    top_level_dir: []const u8,
+    then: AfterPreloads,
+    entry_file_name: []const u8,
+): !*JSInternalPromise {
+    if (index < client.preload.len) {
+        const preload = client.preload[index];
+        client.startPreload(load, preload, index + 1, top_level_dir, then, entry_file_name) catch e => {
+            client.endPreloads();
+            return e;
+        };
+        client.setPendingInternalPromise(load);
+        return load;
+    }
+
+    client.endPreloads();
+
     if (!client.test_isolation_enabled && !(client.hot_reload_deferred && client.hot_reload_counter != 0)) {
         client.preload.len = 0;
     }
 
-    return null;
+    return client.loadAfterPreloads(then, entry_file_name);
+}
+
+fn loadPreloads(client: *VirtualMachine, then: AfterPreloads, entry_file_name: []const u8): !*JSInternalPromise {
+    client.is_in_preload = true;
+    const load = JSInternalPromise.create(client.global);
+    load.setHandled();
+    return client.continueLoad(load, 0, client.transpiler.fs.top_level_dir, then, entry_file_name);
+}
+
+@callconv(jsc.conv)
+@export pub fn Bun__onResolvePreload(global: *JSGlobalObject, callframe: *jsc.CallFrame): JSValue {
+    const args = callframe.argumentsAsArray(2);
+    const pending = args[1];
+    const client = global.bunVM();
+    const load = currentLoad(client, pending.getDirectIndex(global, 0)) ?? return .js_undefined;
+    const index: usize = @intFromFloat(pending.getDirectIndex(global, 1).asNumber());
+    const top_level_dir = pending.getDirectIndex(global, 2).asArrayBuffer(global).?.byteSlice();
+    const then: AfterPreloads = @enumFromInt(@as(u8, @intFromFloat(pending.getDirectIndex(global, 3).asNumber())));
+    const entry_file_name = pending.getDirectIndex(global, 4).asArrayBuffer(global).?.byteSlice();
+    const next = client.continueLoad(load, index, top_level_dir, then, entry_file_name) catch e => {
+        client.endPreloads();
+        let err_val: JSValue = global.tryTakeException() ?? .zero;
+        if (err_val == .zero) {
+            if (client.log.hasErrors()) {
+                const fallback_err = bun.String.createUTF8ForJS(global, @errorName(e)) catch .js_undefined;
+                err_val = client.log.toJS(global, client.allocator, "Failed to load") catch fallback_err;
+                client.log.reset();
+            } else {
+                err_val = bun.String.createUTF8ForJS(global, @errorName(e)) catch .js_undefined;
+            }
+        }
+        load.reject(global, err_val) catch {};
+        return .js_undefined;
+    };
+    if (next != load) {
+        load.resolve(global, next.toJS()) catch {};
+    }
+    return .js_undefined;
+}
+
+@callconv(jsc.conv)
+@export pub fn Bun__onRejectPreload(global: *JSGlobalObject, callframe: *jsc.CallFrame): JSValue {
+    const args = callframe.argumentsAsArray(2);
+    const err_val = args[0];
+    const pending = args[1];
+    const client = global.bunVM();
+    const load = currentLoad(client, pending.getDirectIndex(global, 0)) ?? return .js_undefined;
+    client.endPreloads();
+    load.reject(global, err_val) catch {};
+    return .js_undefined;
 }
 
 pub fn ensureDebugger(client: *VirtualMachine, block_until_connected: bool)! {
@@ -2977,39 +3096,7 @@ pub fn reloadEntryPoint(client: *VirtualMachine, entry_path: []const u8): !*JSIn
 
     if (!client.transpiler.options.disable_transpilation) {
         if (client.preload.len > 0) {
-            if (promise := client.loadPreloads()?) {
-                client.setPendingInternalPromise(promise);
-                return promise;
-            }
-
-            // Check if Module.runMain was patched
-            if (client.has_patched_run_main) {
-                @branchHint(.cold);
-                client.setPendingInternalPromise(null);
-                const argv1 = bun.String.createUTF8ForJS(client.global, main_file_name)?;
-                let caught_err: JSValue? = null;
-                const ret_opt: JSValue? = jsc.fromJSHostCall(client.global, @src(), NodeModuleModule__callOverriddenRunMain, .{ client.global, argv1 }) catch e => brk: {
-                    caught_err = client.global.takeException(e);
-                    break :brk null;
-                };
-                const promise: *JSInternalPromise = if (ret := ret_opt) brk: {
-                    // If the override stored a promise itself, use that; otherwise
-                    // wrap its return value.
-                    if (stored := client.pendingInternalPromise()) return stored;
-                    break :brk JSInternalPromise.resolvedPromise(client.global, ret);
-                } else brk: {
-                    // Nobody else looks at a promise the override stored, so that stays
-                    // the entry point's, and this one is left to the rejection tracker.
-                    if (stored := client.pendingInternalPromise()) return stored;
-                    // Whoever loads the entry point reports its promise, so, like the
-                    // loader's, it is not for the rejection tracker as well.
-                    const rejected = jsc.JSPromise.rejectedPromise(client.global, caught_err.?);
-                    rejected.setHandled();
-                    break :brk unsafe { @ptrCast(rejected) };
-                };
-                client.setPendingInternalPromise(promise);
-                return promise;
-            }
+            return client.loadPreloads(.entry_point, main_file_name);
         }
 
         const promise = if (!client.main_is_html_entrypoint) blk: {
@@ -3080,12 +3167,8 @@ pub fn reloadEntryPointForTestRunner(client: *VirtualMachine, entry_path: []cons
 
     client.ensureDebugger(true)?;
 
-    if (!client.transpiler.options.disable_transpilation) {
-        if (promise := client.loadPreloads()?) {
-            client.setPendingInternalPromise(promise);
-
-            return promise;
-        }
+    if (!client.transpiler.options.disable_transpilation && client.preload.len > 0) {
+        return client.loadPreloads(.test_runner, client.main);
     }
 
     const promise_opt = JSModuleLoader.loadAndEvaluateModule(client.global, &String.fromBytes(client.main));

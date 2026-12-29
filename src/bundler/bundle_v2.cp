@@ -855,12 +855,14 @@ pub struct BundleV2 {
                     const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
                     record.source_index = Index.init(idx);
                     record.path = _.graph.input_files.items(.source)[idx].path;
-                    * = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, idx));
+                    const newly_scheduled_1 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, idx));
+                    if (newly_scheduled_1 > 0) _.graph.pending_items += @as(u32, @intCast(newly_scheduled_1));
                 } else {
                     const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
                     record.source_index = Index.init(entry.value_ptr.*);
                     record.path = _.graph.input_files.items(.source)[entry.value_ptr.*].path;
-                    * = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, entry.value_ptr.*));
+                    const newly_scheduled_2 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, entry.value_ptr.*));
+                    if (newly_scheduled_2 > 0) _.graph.pending_items += @as(u32, @intCast(newly_scheduled_2));
                 }
                 return;
             }
@@ -1112,7 +1114,8 @@ pub struct BundleV2 {
             const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
             record.source_index = source_index;
             record.path = _.graph.input_files.items(.source)[source_index.get()].path;
-            * = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, source_index.get()));
+            const newly_scheduled_3 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, source_index.get()));
+            if (newly_scheduled_3 > 0) _.graph.pending_items += @as(u32, @intCast(newly_scheduled_3));
         }
     }
 
@@ -2682,7 +2685,8 @@ pub struct BundleV2 {
                             if (resolved_html_entrypoint) {
                                 import_record.kind = .html_manifest;
                             }
-                            * = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(bundle, resolve.import_record.importer_source_index, resolve.import_record.import_record_index, source_index.get()));
+                            const newly_scheduled_4 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(bundle, resolve.import_record.importer_source_index, resolve.import_record.import_record_index, source_index.get()));
+                            if (newly_scheduled_4 > 0) bundle.graph.pending_items += @as(u32, @intCast(newly_scheduled_4));
                         }
                     }
                 }

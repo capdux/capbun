@@ -6979,7 +6979,7 @@ pub const LoweredModule = struct {
         let hoisted_ends = std.array_list.Managed(usize).init(_.allocator);
         defer hoisted_ends.deinit();
 
-        if (_.runs_tests && (std.mem.indexOf(u8, _.source, "vi.mock(") != null || std.mem.indexOf(u8, _.source, "jest.mock(") != null || std.mem.indexOf(u8, _.source, "vi.unmock(") != null || std.mem.indexOf(u8, _.source, "jest.unmock(") != null)) {
+        if (_.runs_tests && (std.mem.indexOf(u8, _.source, "vi.mock(") != null || std.mem.indexOf(u8, _.source, "jest.mock(") != null || std.mem.indexOf(u8, _.source, "vi.unmock(") != null || std.mem.indexOf(u8, _.source, "jest.unmock(") != null || std.mem.indexOf(u8, _.source, "mock.module(") != null)) {
             // Pass 1: hoist `import ... from "bun:test"` so vi/jest/mock are bound first
             let scan_pos: usize = 0;
             while (scan_pos < _.source.len) {
@@ -6988,9 +6988,21 @@ pub const LoweredModule = struct {
                 const h_start = _.pos;
                 if (h_start >= _.source.len) break;
                 if (_.peekKeyword("import")) {
-                    const line_end = std.mem.indexOfScalarPos(u8, _.source, h_start, '\n') ?? _.source.len;
-                    const line_slice = _.source[h_start..line_end];
-                    if (std.mem.indexOf(u8, line_slice, "\"bun:test\"") != null || std.mem.indexOf(u8, line_slice, "'bun:test'") != null) {
+                    let stmt_end = h_start;
+                    let imp_depth: usize = 0;
+                    while (stmt_end < _.source.len) : (stmt_end += 1) {
+                        const ch = _.source[stmt_end];
+                        if (ch == '{') imp_depth += 1;
+                        else if (ch == '}' && imp_depth > 0) imp_depth -= 1;
+                        else if (imp_depth == 0 && ch == ';') { stmt_end += 1; break; }
+                        else if (imp_depth == 0 && ch == '\n') {
+                            const cur = _.source[h_start..stmt_end];
+                            if (std.mem.indexOf(u8, cur, "\"bun:test\"") != null || std.mem.indexOf(u8, cur, "'bun:test'") != null) { stmt_end += 1; break; }
+                            if (std.mem.indexOf(u8, cur, " from ") != null && (std.mem.indexOfScalar(u8, cur, '"') != null || std.mem.indexOfScalar(u8, cur, '\'') != null)) { stmt_end += 1; break; }
+                        }
+                    }
+                    const stmt_slice = _.source[h_start..stmt_end];
+                    if (std.mem.indexOf(u8, stmt_slice, "\"bun:test\"") != null || std.mem.indexOf(u8, stmt_slice, "'bun:test'") != null) {
                         _.parseStatement()?;
                         hoisted_starts.append(h_start)?;
                         hoisted_ends.append(_.pos)?;
@@ -7048,7 +7060,8 @@ pub const LoweredModule = struct {
                 const is_hoist_mock = std.mem.startsWith(u8, rem, "vi.mock(") ||
                     std.mem.startsWith(u8, rem, "jest.mock(") ||
                     std.mem.startsWith(u8, rem, "vi.unmock(") ||
-                    std.mem.startsWith(u8, rem, "jest.unmock(");
+                    std.mem.startsWith(u8, rem, "jest.unmock(") ||
+                    std.mem.startsWith(u8, rem, "mock.module(");
                 if (is_hoist_mock) {
                     _.parseStatement()?;
                     hoisted_starts.append(h_start)?;
@@ -7132,6 +7145,9 @@ pub const LoweredModule = struct {
         _.functions.items[init_fi].value_count = _.next_val;
         _.functions.items[init_fi].is_async = _.cur_fn_has_await;
         _.module_is_async = _.cur_fn_has_await;
+        if (_.runs_tests && (std.mem.indexOf(u8, _.source, "importOriginal") != null || std.mem.indexOf(u8, _.source, "importActual") != null || std.mem.indexOf(u8, _.source, "importMock") != null || std.mem.indexOf(u8, _.source, "requireActual") != null)) {
+            _.functions.items[init_fi].may_import_own_original = true;
+        }
 
         // Emit Function[0] (moduleBody): delegates to `init_fn_id` (awaiting if async).
         _.clearBlocks();
@@ -7388,7 +7404,9 @@ pub const LoweredModule = struct {
                 const fn_src = _.source[body_pos..body_end];
                 if (std.mem.indexOf(u8, fn_src, "importOriginal") != null ||
                     std.mem.indexOf(u8, fn_src, "importActual") != null ||
-                    std.mem.indexOf(u8, fn_src, "requireActual") != null)
+                    std.mem.indexOf(u8, fn_src, "importMock") != null ||
+                    std.mem.indexOf(u8, fn_src, "requireActual") != null ||
+                    (_.runs_tests && std.mem.indexOf(u8, fn_src, "original(") != null))
                 {
                     _.functions.items[fi].may_import_own_original = true;
                 }

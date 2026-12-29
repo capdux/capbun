@@ -1016,14 +1016,17 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key_: [*c]ZigS
             const WW = PrettyFormatter.WrappedWriter(Writer);
             var writer = WW{ .ctx = writer_, .failed = false };
             _ = &writer;
-            const tag = (blk_catch_4: { break :blk_catch_4 ((Tag.get(value, globalThis)) catch |__ce_4| { _ = &__ce_4; return; }); });
+            const tag = (blk_catch_4: { break :blk_catch_4 ((Tag.get(value, globalThis)) catch |__ce_4| { _ = &__ce_4; fmt_self.failed = true;
+            return; }); });
             if (tag.cell.isHidden()) {
                 return;
             }
             if ((ctx.i == 0)) {
-                if (ctx.handleFirstProperty(globalThis, ctx.parent)) |_| {} else |__ce_5| { _ = &__ce_5; return; }
+                if (ctx.handleFirstProperty(globalThis, ctx.parent)) |_| {} else |__ce_5| { _ = &__ce_5; fmt_self.failed = true;
+                return; }
             } else {
-                if (fmt_self.printComma(Writer, writer_, enable_ansi_colors)) |_| {} else |__ce_6| { _ = &__ce_6; return; }
+                if (fmt_self.printComma(Writer, writer_, enable_ansi_colors)) |_| {} else |__ce_6| { _ = &__ce_6; fmt_self.failed = true;
+                return; }
             }
             defer {
             ctx.i = (ctx.i + 1);
@@ -1031,7 +1034,8 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key_: [*c]ZigS
             if ((ctx.i > 0)) {
                 if (((ctx.always_newline or fmt_self.always_newline_scope) or fmt_self.goodTimeForANewLine())) {
                     _ = writer.writeAll("\n");
-                    if (fmt_self.writeIndent(Writer, writer_)) |_| {} else |__ce_7| { _ = &__ce_7; return; }
+                    if (fmt_self.writeIndent(Writer, writer_)) |_| {} else |__ce_7| { _ = &__ce_7; fmt_self.failed = true;
+                    return; }
                     _ = fmt_self.resetLine();
                 } else {
                     fmt_self.estimated_line_length = (fmt_self.estimated_line_length + 1);

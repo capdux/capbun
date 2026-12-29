@@ -85,6 +85,34 @@ fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const
 fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -317,7 +345,7 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
                 const e = ((task.response.fail) orelse (error.HTTPError));
                 if (((!(manager.options.runtime_auto_install and (e == error.Timeout))) and (task.retried < manager.options.max_retry_count))) {
                     task.retried = (task.retried + 1);
-                    _ = armRetry(manager, e);
+                    _ = armRetry(manager, task.retried, (&task.response), e);
                     _ = manager.enqueueNetworkTask(task);
                     if (manager.options.log_level.isVerbose()) {
                         _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "{s} downloading package manifest <b>{s}<r>. Retry {d}/{d}...", .{ bun.span(@errorName(e)), name.slice(), task.retried, manager.options.max_retry_count })) catch unreachable;
@@ -499,11 +527,11 @@ _ = bun.debugAssert((!task.streaming_committed));
                 const e = ((task.response.fail) orelse (error.TarballFailedToDownload));
                 if (((!(manager.options.runtime_auto_install and (e == error.Timeout))) and (task.retried < manager.options.max_retry_count))) {
                     task.retried = (task.retried + 1);
-                    _ = armRetry(manager, e);
+                    const wait_ms = armRetry(manager, task.retried, (&task.response), e);
                     _ = task.resetStreamingForRetry();
                     _ = manager.enqueueNetworkTask(task);
                     if (manager.options.log_level.isVerbose()) {
-                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "{s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d}...", .{ bun.span(@errorName(e)), bun.fmt.forTerminal((if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else if (@typeInfo(@TypeOf(extract)) == .pointer and @typeInfo(@TypeOf(extract)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(extract)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(extract)).pointer.child) == .@"union")) @tagName(extract.*) else extract.name).slice()), bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)), task.retried, manager.options.max_retry_count })) catch unreachable;
+                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "{s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d} in {d}ms...", .{ bun.span(@errorName(e)), bun.fmt.forTerminal((if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else if (@typeInfo(@TypeOf(extract)) == .pointer and @typeInfo(@TypeOf(extract)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(extract)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(extract)).pointer.child) == .@"union")) @tagName(extract.*) else extract.name).slice()), bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)), task.retried, manager.options.max_retry_count, wait_ms })) catch unreachable;
                     }
                     continue;
                 }
@@ -1215,15 +1243,62 @@ pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, 
         return network_task;
 }
 
-pub fn armRetry(manager: *PackageManager, e: anyerror) void {
-        if ((manager.options.log_level == .silent)) {
-            return;
+pub fn parseRetryAfterMs(response: *const HTTP.HTTPClientResult) ?u64 {
+        const meta = ((response.metadata) orelse { return null; });
+        for (cp_iter_slice(meta.response.headers.list)) |header| {
+            _ = &header;
+            if (strings.eqlCaseInsensitiveASCIIICheckLength((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name), "retry-after")) {
+                const trimmed = std.mem.trim(u8, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), " \t");
+                const secs = (blk_catch_31: { break :blk_catch_31 ((std.fmt.parseInt(u64, trimmed, 10)) catch |__ce_31| { _ = &__ce_31; return null; }); });
+                return ((if (comptime @typeInfo(@TypeOf(@min(secs, 60))) == .@"enum") cp_cast_int(u64, @intFromEnum(@min(secs, 60))) else if (comptime @typeInfo(@TypeOf(@min(secs, 60))) == .pointer and @typeInfo(@TypeOf(@min(secs, 60))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(@min(secs, 60))) else cp_cast_int(u64, @min(secs, 60))) * 1000);
+            }
         }
-        if (((!manager.retry_queue.announced) and (e == error.Timeout))) {
-            manager.retry_queue.announced = true;
-            _ = Output.flush();
-            _ = manager.progress.log("warn: registry requests failed, retrying\n", .{});
+        return null;
+}
+
+pub fn backoffMs(base_ms: u32, attempt: u16) u64 {
+        const base: u64 = @intCast(base_ms);
+        const shift: u6 = @intCast(@min((attempt -| 1), 6));
+        const ms = @min(cp_shl(base, shift), (base * 40));
+        const jitter = (ms / 5);
+        return ((ms - jitter) + (blk_mod_9: { const __ml_9 = bun.fastRandom(); const __mr_9 = ((2 * jitter) + 1); const __mT_9 = @TypeOf(__ml_9); break :blk_mod_9 if (comptime (@typeInfo(__mT_9) == .int and @typeInfo(__mT_9).int.signedness == .signed) or @typeInfo(__mT_9) == .float) @rem(__ml_9, __mr_9) else (__ml_9 % __mr_9); }));
+}
+
+pub fn armRetry(manager: *PackageManager, attempt: u16, response: *const HTTP.HTTPClientResult, e: anyerror) u64 {
+        if (manager.options.runtime_auto_install) {
+            return 0;
         }
+        const base_ms: u32 = (if (manager.env.get("BUN_CONFIG_HTTP_RETRY_BACKOFF")) |raw| (blk_catch_32: { break :blk_catch_32 ((std.fmt.parseInt(u32, raw, 10)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 50; }); }) else 50);
+        if ((base_ms == 0)) {
+            return 0;
+        }
+        const computed_ms = backoffMs(base_ms, attempt);
+        var wait_ms = computed_ms;
+        _ = &wait_ms;
+        var asked = false;
+        _ = &asked;
+        if (parseRetryAfterMs(response)) |asked_ms| {
+            _ = &asked_ms;
+            if ((asked_ms > computed_ms)) {
+                wait_ms = asked_ms;
+                asked = true;
+            }
+        }
+        if ((manager.options.log_level != .silent)) {
+            if ((asked and (attempt > manager.retry_queue.announced_asked))) {
+                manager.retry_queue.announced_asked = attempt;
+                _ = Output.flush();
+                _ = manager.progress.log("warn: registry asked to wait {d}s before retrying\n", .{ (wait_ms / 1000) });
+            } else {
+                if ((((!asked) and (!manager.retry_queue.announced)) and (e == error.Timeout))) {
+                    manager.retry_queue.announced = true;
+                    _ = Output.flush();
+                    _ = manager.progress.log("warn: registry requests failed, retrying\n", .{});
+                }
+            }
+        }
+        _ = std.Thread.sleep((wait_ms * std.time.ns_per_ms));
+        return wait_ms;
 }
 
 pub fn failUpdateRequests(manager: *PackageManager, task_id: Task.Id, package_name: []const u8, tarball_dependency_id: ?DependencyID) void {

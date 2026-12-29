@@ -1021,20 +1021,32 @@ pub struct PrettyFormatter {
                     failed: false,
                 };
 
-                const tag = Tag.get(value, globalThis) catch return;
+                const tag = Tag.get(value, globalThis) catch {
+                    fmt_self.failed = true;
+                    return;
+                };
 
                 if (tag.cell.isHidden()) return;
                 if (ctx.i == 0) {
-                    ctx.handleFirstProperty(globalThis, ctx.parent) catch return;
+                    ctx.handleFirstProperty(globalThis, ctx.parent) catch {
+                        fmt_self.failed = true;
+                        return;
+                    };
                 } else {
-                    fmt_self.printComma(Writer, writer_, enable_ansi_colors) catch return;
+                    fmt_self.printComma(Writer, writer_, enable_ansi_colors) catch {
+                        fmt_self.failed = true;
+                        return;
+                    };
                 }
 
                 defer ctx.i += 1;
                 if (ctx.i > 0) {
                     if (ctx.always_newline || fmt_self.always_newline_scope || fmt_self.goodTimeForANewLine()) {
                         writer.writeAll("\n");
-                        fmt_self.writeIndent(Writer, writer_) catch return;
+                        fmt_self.writeIndent(Writer, writer_) catch {
+                            fmt_self.failed = true;
+                            return;
+                        };
                         fmt_self.resetLine();
                     } else {
                         fmt_self.estimated_line_length += 1;

@@ -408,8 +408,11 @@ pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Resul
             if ((ni.import_record_index >= file_import_records.len)) {
                 continue;
             }
-            _ = try named_ir_indices.put(named_ir_indices_alloc, ni.import_record_index, undefined);
             const ir = file_import_records.slice()[@as(usize, @intCast(ni.import_record_index))];
+            if (((ir.kind == .require) or (ir.kind == .dynamic))) {
+                continue;
+            }
+            _ = try named_ir_indices.put(named_ir_indices_alloc, ni.import_record_index, undefined);
             const resolved_path_text = (if (ir.flags.is_unused) ((dedup_fallback.get(ir.path.text)) orelse (ir.path.text)) else ir.path.text);
             var target: u32 = 0;
             _ = &target;
@@ -547,6 +550,38 @@ pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Resul
                 _ = try queue.append(BarrelWorkItem{ .barrel_source_index = target, .alias = "", .is_star = true });
             }
         }
+        const star_records = client.graph.ast.slice().items(.export_star_import_records)[@as(usize, @intCast(result.source.index.get()))];
+        for (cp_iter_slice(star_records)) |star_idx| {
+            _ = &star_idx;
+            if ((star_idx >= file_import_records.len)) {
+                continue;
+            }
+            const ir = file_import_records.slice()[@as(usize, @intCast(star_idx))];
+            if (ir.flags.is_internal) {
+                continue;
+            }
+            var target: u32 = 0;
+            _ = &target;
+            if (ir.source_index.isValid()) {
+                target = ir.source_index.get();
+            } else {
+                if (path_to_source_index_map) |map| {
+                    _ = &map;
+                    if (map.getPath((&ir.path))) |t| {
+                        _ = &t;
+                        target = t;
+                    } else {
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
+            }
+            const already = try seedRequestedExport(client, target, true, null, null);
+            if ((!already)) {
+                _ = try queue.append(BarrelWorkItem{ .barrel_source_index = target, .alias = "", .is_star = true });
+            }
+        }
         const this_source_index = result.source.index.get();
         if (client.requested_exports.get(this_source_index)) |existing| {
             _ = &existing;
@@ -619,13 +654,6 @@ pub fn onAsyncImportRecordResolved(client: *BundleV2, importer_source_index: u32
         if ((import_record_index >= import_records.len)) {
             return 0;
         }
-        for (cp_iter_slice(graph_ast.items(.export_star_import_records)[@as(usize, @intCast(importer_source_index))])) |s_idx| {
-            _ = &s_idx;
-            if ((s_idx == import_record_index)) {
-                client.graph.input_files.items(.flags)[@as(usize, @intCast(target_source_index))].is_export_star_target = true;
-                break;
-            }
-        }
         var queue_stack = std.heap.stackFallback(1024, client.allocator());
         _ = &queue_stack;
         const queue_alloc = queue_stack.get();
@@ -635,25 +663,38 @@ pub fn onAsyncImportRecordResolved(client: *BundleV2, importer_source_index: u32
         _ = &queue_guard;
         var __queue_guard_moved = false; _ = &__queue_guard_moved;
         defer if (!__queue_guard_moved) { __queue_guard_moved = true; const __T = @TypeOf(queue_guard); if (@typeInfo(__T) == .optional) { if (queue_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { queue_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = queue_guard; _drop_val.__cp_deinit(); } };
-        var has_named = false;
-        _ = &has_named;
-        const ir = import_records.slice()[@as(usize, @intCast(import_record_index))];
-        var ni_iter = graph_ast.items(.named_imports)[@as(usize, @intCast(importer_source_index))].iterator();
-        _ = &ni_iter;
-        while (ni_iter.next()) |ni_entry| {
-            const ni = ni_entry.value_ptr;
-            if ((ni.import_record_index != import_record_index)) {
-                continue;
-            }
-            has_named = true;
-            _ = try seedRequestedExport(client, target_source_index, ni.alias_is_star, ni.alias, ir.path.text);
-            if ((ni.alias_is_star or (ni.alias != null))) {
-                _ = try queue.append(.{ .barrel_source_index = target_source_index, .alias = ((ni.alias) orelse (@as([]const u8, ""))), .is_star = ni.alias_is_star });
+        for (cp_iter_slice(graph_ast.items(.export_star_import_records)[@as(usize, @intCast(importer_source_index))])) |s_idx| {
+            _ = &s_idx;
+            if ((s_idx == import_record_index)) {
+                client.graph.input_files.items(.flags)[@as(usize, @intCast(target_source_index))].is_export_star_target = true;
+                _ = try seedRequestedExport(client, target_source_index, true, null, null);
+                _ = try queue.append(.{ .barrel_source_index = target_source_index, .alias = "", .is_star = true });
+                break;
             }
         }
-        if (((((!has_named) and (!ir.flags.is_internal)) and (!ir.flags.was_originally_bare_import)) and ((ir.kind == .require) or (ir.kind == .dynamic)))) {
-            _ = try seedRequestedExport(client, target_source_index, true, null, null);
-            _ = try queue.append(.{ .barrel_source_index = target_source_index, .alias = "", .is_star = true });
+        if ((queue.items.len == 0)) {
+            var has_named = false;
+            _ = &has_named;
+            const ir = import_records.slice()[@as(usize, @intCast(import_record_index))];
+            if (((ir.kind != .require) and (ir.kind != .dynamic))) {
+                var ni_iter = graph_ast.items(.named_imports)[@as(usize, @intCast(importer_source_index))].iterator();
+                _ = &ni_iter;
+                while (ni_iter.next()) |ni_entry| {
+                    const ni = ni_entry.value_ptr;
+                    if ((ni.import_record_index != import_record_index)) {
+                        continue;
+                    }
+                    has_named = true;
+                    _ = try seedRequestedExport(client, target_source_index, ni.alias_is_star, ni.alias, ir.path.text);
+                    if ((ni.alias_is_star or (ni.alias != null))) {
+                        _ = try queue.append(.{ .barrel_source_index = target_source_index, .alias = ((ni.alias) orelse (@as([]const u8, ""))), .is_star = ni.alias_is_star });
+                    }
+                }
+            }
+            if (((((!has_named) and (!ir.flags.is_internal)) and (!ir.flags.was_originally_bare_import)) and ((ir.kind == .require) or (ir.kind == .dynamic)))) {
+                _ = try seedRequestedExport(client, target_source_index, true, null, null);
+                _ = try queue.append(.{ .barrel_source_index = target_source_index, .alias = "", .is_star = true });
+            }
         }
         if ((queue.items.len == 0)) {
             return 0;
@@ -740,8 +781,17 @@ pub fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(Bar
                         _ = &imp;
                         if ((imp.import_record_index < barrel_ir.len)) {
                             const rrec = barrel_ir.slice()[@as(usize, @intCast(imp.import_record_index))];
-                            if (((((!rrec.flags.is_internal) and (!rrec.flags.is_unused)) and rrec.source_index.isValid()) and (!visited_star.contains(rrec.source_index.get())))) {
-                                _ = try queue.append(BarrelWorkItem{ .barrel_source_index = rrec.source_index.get(), .alias = "", .is_star = true });
+                            if ((((!rrec.flags.is_internal) and (!rrec.flags.is_unused)) and rrec.source_index.isValid())) {
+                                if (imp.alias_is_star) {
+                                    if ((!visited_star.contains(rrec.source_index.get()))) {
+                                        _ = try queue.append(BarrelWorkItem{ .barrel_source_index = rrec.source_index.get(), .alias = "", .is_star = true });
+                                    }
+                                } else {
+                                    if (imp.alias) |imp_alias| {
+                                        _ = &imp_alias;
+                                        _ = try queue.append(BarrelWorkItem{ .barrel_source_index = rrec.source_index.get(), .alias = imp_alias, .is_star = false });
+                                    }
+                                }
                             }
                         }
                     }
@@ -801,8 +851,11 @@ pub fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(Bar
                     }
                 }
             } else {
-                for (cp_iter_slice(graph_ast_snapshot.items(.export_star_import_records)[@as(usize, @intCast(barrel_idx))])) |star_idx| {
-                    _ = &star_idx;
+                const star_len = client.graph.ast.slice().items(.export_star_import_records)[@as(usize, @intCast(barrel_idx))].len;
+                var star_i: usize = 0;
+                _ = &star_i;
+                while ((star_i < star_len)) : (star_i = (star_i + 1)) {
+                    const star_idx = client.graph.ast.slice().items(.export_star_import_records)[@as(usize, @intCast(barrel_idx))][@as(usize, @intCast(star_i))];
                     if ((star_idx >= barrel_ir.len)) {
                         continue;
                     }

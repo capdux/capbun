@@ -565,7 +565,28 @@ pub fn e_index(p: *P, expr: Expr, expr_in: ExprIn) Expr {
                 }
                 return p.visitExprInOut(dot, expr_in);
             }
-            const is_static_index = ((e_.index.data == .e_string) and e_.index.data.e_string.isUTF8());
+            const is_string_index = (e_.index.data == .e_string);
+            const is_static_index = (is_string_index and e_.index.data.e_string.isUTF8());
+            if (is_static_index) {
+                const idx_name = e_.index.data.e_string.slice(p.allocator);
+                if (p.define.dots.get(idx_name)) |parts| {
+                    _ = &parts;
+                    for (cp_mut_slice(&parts)) |*define| {
+                        _ = &define;
+                        if (p.isDotDefineMatchTop(expr, (define.*).parts)) {
+                            if ((expr_in.assign_target == .none)) {
+                                if ((!(define.*).data.valueless())) {
+                                    return p.valueForDefine(expr.loc, expr_in.assign_target, is_delete_target, (&(define.*).data));
+                                }
+                                if (((define.*).data.method_call_must_be_replaced_with_undefined() and expr_in.property_access_for_method_call_maybe_should_replace_with_undefined)) {
+                                    p.method_call_must_be_replaced_with_undefined = true;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
             const is_call_apply_bind = ((is_call_target and is_static_index) and ((strings.eqlComptime(e_.index.data.e_string.slice(p.allocator), "call") or strings.eqlComptime(e_.index.data.e_string.slice(p.allocator), "apply")) or strings.eqlComptime(e_.index.data.e_string.slice(p.allocator), "bind")));
             const saved_call_target = p.call_target;
             if (is_call_apply_bind) {
@@ -574,7 +595,7 @@ pub fn e_index(p: *P, expr: Expr, expr_in: ExprIn) Expr {
             defer {
             p.call_target = saved_call_target;
             }
-            const target_visited = p.visitExprInOut(e_.target, ExprIn{ .has_chain_parent = (e_.optional_chain == .continuation), .is_property_access_target = (!is_delete_target), .property_access_for_method_call_maybe_should_replace_with_undefined = (expr_in.property_access_for_method_call_maybe_should_replace_with_undefined and (is_call_target or is_static_index)) });
+            const target_visited = p.visitExprInOut(e_.target, ExprIn{ .has_chain_parent = (e_.optional_chain == .continuation), .is_property_access_target = (!is_delete_target), .property_access_for_method_call_maybe_should_replace_with_undefined = (expr_in.property_access_for_method_call_maybe_should_replace_with_undefined and (is_call_target or is_string_index)) });
             e_.target = target_visited;
             switch (e_.index.data) {
 .e_private_identifier => |_private| {
@@ -610,6 +631,18 @@ var priv_id = _private;
 else => {
 const index = p.visitExpr(e_.index);
             e_.index = index;
+            if ((p.method_call_must_be_replaced_with_undefined and (!is_string_index))) {
+                if (p.define.dots.get("asyncIterator")) |parts| {
+                    _ = &parts;
+                    for (cp_mut_slice(&parts)) |*define| {
+                        _ = &define;
+                        if (p.isDotDefineMatchTop(e_.index, (define.*).parts)) {
+                            p.method_call_must_be_replaced_with_undefined = false;
+                            break;
+                        }
+                    }
+                }
+            }
             const unwrapped = e_.index.unwrapInlined();
             if (((unwrapped.data == .e_string) and unwrapped.data.e_string.isUTF8())) {
                 _ = unwrapped.data.e_string.resolveRopeIfNeeded(p.allocator);
@@ -1136,8 +1169,8 @@ method_call_should_be_replaced_with_undefined = false;
                 {
                     var i: usize = 0;
                     _ = &i;
-                    const __end_9 = e_.args.len;
-                    while (i < __end_9) : (i += 1) {
+                    const __end_11 = e_.args.len;
+                    while (i < __end_11) : (i += 1) {
                         e_.args.ptr[cp_cast_int(usize, i)] = p.visitExpr(e_.args.ptr[@as(usize, @intCast(i))]);
                     }
                 }
@@ -1148,7 +1181,21 @@ method_call_should_be_replaced_with_undefined = false;
 .e_index => |idx| (((idx.index.data == .e_string) and idx.index.data.e_string.isUTF8()) and strings.eqlComptime(idx.index.data.e_string.slice(p.allocator), "bind")),
 else => false,
 });
+                    var is_direct_bind_drop = false;
+                    _ = &is_direct_bind_drop;
                     if (is_bind_drop) {
+                        if (p.define.dots.get("bind")) |parts| {
+                            _ = &parts;
+                            for (cp_mut_slice(&parts)) |*define| {
+                                _ = &define;
+                                if (p.isDotDefineMatchTop(e_.target, (define.*).parts)) {
+                                    is_direct_bind_drop = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if ((is_bind_drop and (!is_direct_bind_drop))) {
                         return p.newExpr(E.Arrow{ .args = &.{}, .body = G.FnBody{ .loc = expr.loc, .stmts = &.{} } }, expr.loc);
                     }
                     return .{ .data = .{ .e_undefined = .{} }, .loc = expr.loc };
@@ -1342,8 +1389,8 @@ pub fn e_new(p: *P, expr: Expr, unused_in: ExprIn) Expr {
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_10 = e_.args.len;
-                while (i < __end_10) : (i += 1) {
+                const __end_13 = e_.args.len;
+                while (i < __end_13) : (i += 1) {
                     e_.args.ptr[cp_cast_int(usize, i)] = p.visitExpr(e_.args.ptr[@as(usize, @intCast(i))]);
                 }
             }

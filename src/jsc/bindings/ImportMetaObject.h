@@ -76,6 +76,7 @@ public:
     static JSValue getPrototype(JSObject*, JSC::JSGlobalObject* globalObject);
 
     WTF::String url;
+    bool isOfCompiledModule = false;
     LazyProperty<JSObject, JSCell> requireProperty;
     LazyProperty<JSObject, JSString> dirProperty;
     LazyProperty<JSObject, JSString> urlProperty;

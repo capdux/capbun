@@ -216,8 +216,16 @@ pub fn _decode(allocator: Allocator, path: []const u8, strict: bool) EncodeError
             }
             if (ret) |some| {
                 _ = &some;
+                if ((ret_index < some.len)) {
+                    const shrunk = try (blk_u_1: {
+                    break :blk_u_1 allocator.realloc(some, ret_index);
+
+});
+                    ret_guard.slice = null;
+                    return shrunk;
+                }
                 ret_guard.slice = null;
-                return some[0..ret_index];
+                return some;
             }
             return null;
     }
@@ -279,8 +287,8 @@ pub fn decodeData(self: *const DataURL, allocator: Allocator) ![]u8 {
             const percent_decoded: []const u8 = ((percent_decoded_owned) orelse (self.data));
             if (self.is_base64) {
                 const len = bun.base64.decodeLen(percent_decoded);
-                const buf = try (blk_u_1: {
-                break :blk_u_1 allocator.alloc(u8, len);
+                const buf = try (blk_u_2: {
+                break :blk_u_2 allocator.alloc(u8, len);
 
 });
                 var buf_guard = OptSliceFreeGuard{ .allocator = allocator, .slice = buf };
@@ -294,8 +302,8 @@ pub fn decodeData(self: *const DataURL, allocator: Allocator) ![]u8 {
                 buf_guard.slice = null;
                 return buf;
             }
-            return try (blk_u_2: {
-            break :blk_u_2 allocator.dupe(u8, percent_decoded);
+            return try (blk_u_3: {
+            break :blk_u_3 allocator.dupe(u8, percent_decoded);
 
 });
     }
@@ -306,8 +314,8 @@ pub fn encodeStringAsShortestDataURL(allocator: Allocator, mime_type: []const u8
             _ = use_base64: {
             var counter = CountingBuf{  };
             _ = &counter;
-            const success = ((encodeStringAsPercentEscapedDataURL((blk_u_3: {
-            break :blk_u_3 (&counter);
+            const success = ((encodeStringAsPercentEscapedDataURL((blk_u_4: {
+            break :blk_u_4 (&counter);
 
 }), mime_type, text)) catch unreachable);
             if ((!success)) {
@@ -318,15 +326,15 @@ pub fn encodeStringAsShortestDataURL(allocator: Allocator, mime_type: []const u8
             }
             var buf = std.array_list.Managed(u8).init(allocator);
             _ = &buf;
-            var buf_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_4: {
-            break :blk_u_4 (&buf);
+            var buf_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_5: {
+            break :blk_u_5 (&buf);
 
 }) };
             _ = &buf_guard;
             var __buf_guard_moved = false; _ = &__buf_guard_moved;
             defer if (!__buf_guard_moved) { __buf_guard_moved = true; const __T = @TypeOf(buf_guard); if (@typeInfo(__T) == .optional) { if (buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = buf_guard; _drop_val.__cp_deinit(); } };
-            const success2 = ((encodeStringAsPercentEscapedDataURL((blk_u_5: {
-            break :blk_u_5 (&buf);
+            const success2 = ((encodeStringAsPercentEscapedDataURL((blk_u_6: {
+            break :blk_u_6 (&buf);
 
 }), mime_type, text)) catch unreachable);
             if ((!success2)) {
@@ -341,8 +349,8 @@ pub fn encodeStringAsShortestDataURL(allocator: Allocator, mime_type: []const u8
 pub fn encodeAsBase64DataURL(allocator: Allocator, mime_type: []const u8, bytes: []const u8) []u8 {
             const prefix_len = (("data:".len + mime_type.len) + ";base64,".len);
             const encoded_len = bun.base64.encodeLen(bytes);
-            const out = bun.handleOom((blk_u_6: {
-            break :blk_u_6 allocator.alloc(u8, (prefix_len + encoded_len));
+            const out = bun.handleOom((blk_u_7: {
+            break :blk_u_7 allocator.alloc(u8, (prefix_len + encoded_len));
 
 }));
             _ = bun.copy(u8, out[0.."data:".len], "data:");
@@ -360,8 +368,8 @@ pub fn encodeSvgAsDataURL(allocator: Allocator, svg: []const u8) []u8 {
             const text = trimJsWhitespace(svg);
             var url = std.array_list.Managed(u8).init(allocator);
             _ = &url;
-            var url_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_7: {
-            break :blk_u_7 (&url);
+            var url_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_8: {
+            break :blk_u_8 (&url);
 
 }) };
             _ = &url_guard;

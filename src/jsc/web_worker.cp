@@ -864,6 +864,7 @@ pub struct LiveWorkers {
             if (rare := target_vm.rare_data) {
                 rare.stopAllServersForIsolation();
                 rare.closeAllSocketGroups(target_vm);
+                rare.closeGlobalDNSForTeardown();
             }
             if (h := target_vm.handle) {
                 h.closeAndWait(target_vm, jsc.VirtualMachine.serviceDuringTeardown);

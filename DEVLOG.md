@@ -3857,3 +3857,9 @@
 - **W733+W734**: `server.cp:2619` 补齐 `AFNOSUPPORT || PROTONOSUPPORT` 消除 `Bun.serve` 将 IPv6 不可用误报为 `EADDRINUSE`（`node-net-server` **59/1→60/0 FULL PASS**）；`resolver.cp` 前移 `external` 检查并归一化反斜杠（`bundler_browser` **18/13→20/11**）；`import_record.cp` 新增 `is_barrel_deferred` 独立标记配合 `is_star` 传播（`bundler_barrel` **60/10→61/9**）；`ast_lower.cp` 将 `import.meta.require(spec)` lowering 为 `OPCODE_REQUIRE_DYNAMIC`。
 - **W735**: `PackageManagerEnqueue.cp` 补齐 `isWorkspaceDeclaredPath` 与 `.root`/`.workspace`/`.folder` 扫描（`npmrc` **621/5→624/2**）；`test_command.cp` 将 `ctx.preloads` 提前至 `test_files` 之前；`ast_lower.cp` 在 `_.runs_tests` 下让非相对 `import` 共享 `emitAwait(emitImportDynamic)` + `bindImportLive`。
 - **W736**: 对齐 WebKit `AOTSchemaDeclaredEnums.h:168-171`，在 `wire_records.cp`/`ast_lower.cp`/`compile.cp` 的 `FunctionWireRecord.plainWithRest` `w[9]` 写入 `FUNCTION_SYNTAX_MAY_IMPORT_OWN_ORIGINAL (1<<4)` 与 `FUNCTION_SYNTAX_HAS_LIVE_AWAIT (1<<0)`（`test-runs-in-folders-2` **185/28**）；`barrel_imports.cp` 新增 BFS 局部 `visited_star`。
+
+### W737-W742 (2026-12-30)
+- **关键内存安全修复**：`ZigGlobalObject.h:444` `promiseFunctionsSize` 从 `46` 修正至 `54`（消除 `m_thenables` 越界写）；`data_url.cp:183` 解码后 `realloc` 匹配释放切片长度；`dns.cp` / `rare_data.cp` / `web_worker.cp` / `VirtualMachine.cp` 补齐 c-ares teardown。
+- **异步 Preload 链式化**：使用 `then2`（非 `thenWithValue`）与 `load.resolve(global, next.toJS())`（非 `pipeFrom`），`Bun__onResolvePreload` 优先用 `client.log.toJS` 拒绝（对齐 `bun-ref`），使 `preload-test.test.js` 达到 `15/0`。
+- **零 `P.cp` 改动解决 `BoundFunctionDoesNothing`**：在 `visitExpr.cp` 内直接判定 `is_direct_bind_drop`，避免触发 `P.cp` 既有 `cpc` 前导声明冲突，使 `bundler_drop.test.ts` 达到 `23/0`。
+- **止损确认**：`serve-pending-promise-abort-leak.test.ts` (39/1) 与 `bun-serve-html-build-holds-server.test.ts` (6/2) 仅依赖未实现的 `Bun.serve({ http2: true })`。

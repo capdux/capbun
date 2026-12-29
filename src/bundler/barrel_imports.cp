@@ -339,8 +339,9 @@ pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Resul
     while (ni_entry := ni_iter.next()) {
         const ni = ni_entry.value_ptr;
         if (ni.import_record_index >= file_import_records.len) continue;
-        named_ir_indices.put(named_ir_indices_alloc, ni.import_record_index, undefined)?;
         const ir = file_import_records.slice()[ni.import_record_index];
+        if (ir.kind == .require || ir.kind == .dynamic) continue;
+        named_ir_indices.put(named_ir_indices_alloc, ni.import_record_index, undefined)?;
         // In dev server mode, source_index may not be patched — resolve via
         // path map as a read-only fallback. Do NOT write back to the import
         // record — the dev server intentionally leaves source_indices unset
@@ -467,6 +468,30 @@ pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Resul
         }
     }
 
+    // `export * from` re-exports every name of the target: request it in full.
+    const star_records = client.graph.ast.slice().items(.export_star_import_records)[result.source.index.get()];
+    for (star_idx of star_records) {
+        if (star_idx >= file_import_records.len) continue;
+        const ir = file_import_records.slice()[star_idx];
+        if (ir.flags.is_internal) continue;
+        let target: u32 = 0;
+        if (ir.source_index.isValid()) {
+            target = ir.source_index.get();
+        } else if (map := path_to_source_index_map) {
+            if (t := map.getPath(&ir.path)) {
+                target = t;
+            } else {
+                continue;
+            }
+        } else {
+            continue;
+        }
+        const already = seedRequestedExport(client, target, true, null, null)?;
+        if (!already) {
+            queue.append(BarrelWorkItem{ barrel_source_index: target, alias: "", is_star: true })?;
+        }
+    }
+
     const this_source_index = result.source.index.get();
     if (existing := client.requested_exports.get(this_source_index)) {
         switch (existing) {
@@ -514,26 +539,35 @@ pub fn onAsyncImportRecordResolved(client: *BundleV2, importer_source_index: u32
     const graph_ast = client.graph.ast.slice();
     const import_records = graph_ast.items(.import_records)[importer_source_index];
     if (import_record_index >= import_records.len) return 0;
-    for (s_idx of graph_ast.items(.export_star_import_records)[importer_source_index]) {
-        if (s_idx == import_record_index) { client.graph.input_files.items(.flags)[target_source_index].is_export_star_target = true; break; }
-    }
     let queue_stack = std.heap.stackFallback(1024, client.allocator());
     const queue_alloc = queue_stack.get();
     let queue = std.array_list.Managed(BarrelWorkItem).init(queue_alloc);
     const queue_guard = DeinitGuard<@TypeOf(queue)>{ ptr: &queue };
-    let has_named = false;
-    const ir = import_records.slice()[import_record_index];
-    let ni_iter = graph_ast.items(.named_imports)[importer_source_index].iterator();
-    while (ni_entry := ni_iter.next()) {
-        const ni = ni_entry.value_ptr;
-        if (ni.import_record_index != import_record_index) continue;
-        has_named = true;
-        * = seedRequestedExport(client, target_source_index, ni.alias_is_star, ni.alias, ir.path.text)?;
-        if (ni.alias_is_star || ni.alias != null) queue.append(.{ barrel_source_index: target_source_index, alias: ni.alias ?? "", is_star: ni.alias_is_star })?;
+    for (s_idx of graph_ast.items(.export_star_import_records)[importer_source_index]) {
+        if (s_idx == import_record_index) {
+            client.graph.input_files.items(.flags)[target_source_index].is_export_star_target = true;
+            * = seedRequestedExport(client, target_source_index, true, null, null)?;
+            queue.append(.{ barrel_source_index: target_source_index, alias: "", is_star: true })?;
+            break;
+        }
     }
-    if (!has_named && !ir.flags.is_internal && !ir.flags.was_originally_bare_import && (ir.kind == .require || ir.kind == .dynamic)) {
-        * = seedRequestedExport(client, target_source_index, true, null, null)?;
-        queue.append(.{ barrel_source_index: target_source_index, alias: "", is_star: true })?;
+    if (queue.items.len == 0) {
+        let has_named = false;
+        const ir = import_records.slice()[import_record_index];
+        if (ir.kind != .require && ir.kind != .dynamic) {
+            let ni_iter = graph_ast.items(.named_imports)[importer_source_index].iterator();
+            while (ni_entry := ni_iter.next()) {
+                const ni = ni_entry.value_ptr;
+                if (ni.import_record_index != import_record_index) continue;
+                has_named = true;
+                * = seedRequestedExport(client, target_source_index, ni.alias_is_star, ni.alias, ir.path.text)?;
+                if (ni.alias_is_star || ni.alias != null) queue.append(.{ barrel_source_index: target_source_index, alias: ni.alias ?? "", is_star: ni.alias_is_star })?;
+            }
+        }
+        if (!has_named && !ir.flags.is_internal && !ir.flags.was_originally_bare_import && (ir.kind == .require || ir.kind == .dynamic)) {
+            * = seedRequestedExport(client, target_source_index, true, null, null)?;
+            queue.append(.{ barrel_source_index: target_source_index, alias: "", is_star: true })?;
+        }
     }
     if (queue.items.len == 0) return 0;
     return runBarrelUnDeferBFS(client, &queue, queue.items.len);
@@ -606,8 +640,14 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelW
                 if (imp := ni_map.get(ne_entry.value_ptr.ref)) {
                     if (imp.import_record_index < barrel_ir.len) {
                         const rrec = barrel_ir.slice()[imp.import_record_index];
-                        if (!rrec.flags.is_internal && !rrec.flags.is_unused && rrec.source_index.isValid() && !visited_star.contains(rrec.source_index.get())) {
-                            queue.append(BarrelWorkItem{ barrel_source_index: rrec.source_index.get(), alias: "", is_star: true })?;
+                        if (!rrec.flags.is_internal && !rrec.flags.is_unused && rrec.source_index.isValid()) {
+                            if (imp.alias_is_star) {
+                                if (!visited_star.contains(rrec.source_index.get())) {
+                                    queue.append(BarrelWorkItem{ barrel_source_index: rrec.source_index.get(), alias: "", is_star: true })?;
+                                }
+                            } else if (imp_alias := imp.alias) {
+                                queue.append(BarrelWorkItem{ barrel_source_index: rrec.source_index.get(), alias: imp_alias, is_star: false })?;
+                            }
                         }
                     }
                 }
@@ -660,7 +700,10 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelW
                 }
             }
         } else {
-            for (star_idx of graph_ast_snapshot.items(.export_star_import_records)[barrel_idx]) {
+            const star_len = client.graph.ast.slice().items(.export_star_import_records)[barrel_idx].len;
+            let star_i: usize = 0;
+            while (star_i < star_len) : (star_i += 1) {
+                const star_idx = client.graph.ast.slice().items(.export_star_import_records)[barrel_idx][star_i];
                 if (star_idx >= barrel_ir.len) continue;
                 const went_live = unDeferRecord(barrel_ir, star_idx);
                 let star_rec = barrel_ir.slice()[star_idx];

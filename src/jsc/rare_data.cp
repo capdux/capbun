@@ -981,12 +981,22 @@ pub enum StdinFdType: i32 {
         _.cron_jobs.deinit();
         _.cron_os_jobs.deinit();
         _.ssl_ctx_cache.deinit();
+        if (data := _.global_dns_data) {
+            _.global_dns_data = null;
+            data.deinit();
+        }
         inline for (f of socket_group_fields) {
             @field(_, f).deinit();
         }
         if (loop := _.@"#spawn_sync_event_loop".get()) {
             * = loop;
             _.@"#spawn_sync_event_loop".deinit();
+        }
+    }
+
+    pub fn closeGlobalDNSForTeardown(*_) {
+        if (data := _.global_dns_data) {
+            data.resolver.closeForTeardown();
         }
     }
 
