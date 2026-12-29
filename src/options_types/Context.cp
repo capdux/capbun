@@ -71,8 +71,8 @@ struct BundlerOptions_ {
     aot_references: string? = null;
     aot_cpu: string? = null;
     aot_order: string? = null;
-    aot_record_order: string? = null;
-    aot_harden: bool = false;
+    aot_record_order: bool = false;
+    aot_harden: string? = null;
     aot_huge_heap: bool = false;
     aot_symbols: bool = false;
     aot_erase_types: bool = false;
@@ -82,6 +82,7 @@ struct BundlerOptions_ {
     compile_function_source: bool = true;
     compile_in_place: bool = false;
     compile_runtime: bool = true;
+    compile_inspector: bool = false;
     obfuscate: bool = false;
     trim: bool = false;
     trim_locales: string? = null;

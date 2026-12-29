@@ -33,6 +33,7 @@ comptime {
     @export(&allowRejectionHandledWarning, { name: "Bun__VM__allowRejectionHandledWarning" });
     @export(&shouldLookForServer, { name: "Bun__VM__shouldLookForServer" });
     @export(&didLookForServer, { name: "Bun__VM__didLookForServer" });
+    @export(&entryRootKey, { name: "Bun__VM__entryRootKey" });
 }
 
 pub enum ErrorOrigin: u8 { uncaught_exception, unhandled_rejection }
@@ -732,6 +733,11 @@ pub fn runsMacros(client: *const VirtualMachine): bool { return client.macro_mod
 pub fn entryPointIsCommonjs(client: *const VirtualMachine): bool { return client.entry_point_result.cjs_set_value; }
 @callconv("c") pub fn shouldLookForServer(client: *const VirtualMachine): bool { return !client.did_look_for_server && !client.is_shutting_down; }
 @callconv("c") pub fn didLookForServer(client: *VirtualMachine) { client.did_look_for_server = true; }
+@callconv("c") pub fn entryRootKey(client: *const VirtualMachine): bun.String {
+    if (client.entry_point.generated) return bun.String.init(main_file_name);
+    if (client.main.len == 0) return bun.String.empty;
+    return bun.String.fromBytes(client.main);
+}
 pub fn tlsDefaultsVersion(client: *const VirtualMachine): u64 { return if (rare := client.rare_data) @intFromBool(rare.default_tls_ciphers != null) else 0; }
 pub fn tlsClientDefaultsSet(client: *const VirtualMachine): bool { return if (rare := client.rare_data) rare.default_tls_ciphers != null else false; }
 

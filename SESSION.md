@@ -4114,3 +4114,9 @@
 ### 2026-12-29 W670 合并交付（`late-modules-read-by-name` FULL PASS + AOT Phase 1 端到端跑通）
 - 变更：`src/js/node/util.ts`（懒加载 `inspect`/`format`/`formatWithOptions`/`stripVTControlCharacters`、`styleText` `options`/`shouldColorize`、补齐 `getSystemErrorMessage`/`convertProcessSignalToExitCode`/`setTraceSigInt`）、`src/js/node/http2.ts`（`Http2Stream[kInspect]`）、`src/js/node/diagnostics_channel.ts`（`WeakReference`/`WeakRefMap`）、`src/js/builtins/ProcessObjectInternals.ts`（`updateRef`/`stream_endEmitted`）、`src/test_runner/{expect.cp,expect/toHaveBeenCalledWith.cp,jest.classes.ts}`（`toHaveBeenCalledExactlyOnceWith`）、`src/cli/build_command.cp`（默认 `use_4stage=true`）与 `src/cli/cli.cp`（AOT 入口求值后事件循环排空）。
 - 实测：`test/js/node/late-modules-read-by-name.test.ts` **`1/0 FULL PASS`**（`PASS` 升至 **2,336**）；`bun build --compile --aot` 端到端生成并执行独立 AOT 二进制，成功输出 `sync: 3`，并在 `setTimeout` 处精准命中 `BunAOTHostBindings.cpp` 缺失 `Timeout` 类注册，验证了 Track 1/2 解冻路径。
+
+### 2026-12-29 W671 AOT Track 1 + Track 2 全量接线（`Bun.build({ compile: { aot, trim } })` + `BunAOTHostBindings.cpp` 启用）
+- 变更：
+  - **Track 1（CLI + JS API）**：`src/options_types/Context.cp`、`src/cli/Arguments.cp`、`src/cli/build_command.cp`、`src/runtime/api/JSBundler.cp`、`src/bundler/BundleThread.cp`、`src/bundler_jsc/JSBundleCompletionTask.cp` — 接入 `Bun.build({ compile: { aot, trim, ... } })` 4 阶段 AOT 管线、修正 `--aot-harden <STR>` / `--aot-record-order` / `--compile-inspector` / `--trim-locales` 语义，支持 `--no-compile-runtime` 原始产物写入与 `--aot-order` 传递。
+  - **Track 2（运行时与宿主绑定）**：`src/runtime/webcore/encoding.cp`（导出 `Bun__encoding__encodeLatin1` / `UTF16`）、`src/jsc/VirtualMachine.cp`（导出 `Bun__VM__entryRootKey`）、`src/jsc/bindings/BunAOTCompatStubs.cpp`（移除 `s_minimalHostBindings` 桩，实装 6 项 C++ 模块解析/内建/主模块钩子）、`src/codegen/builtins/index.ts` + `scripts/build/bun.ts`（过滤并正式编译链接 `BunAOTHostBindings.cpp`）。
+- 实测：`build:release` 0 报错通过；CLI `bun build --compile --aot` 与 JS API `Bun.build({ compile: { aot: true } })` 均端到端输出独立可执行文件并执行 `sync: 3`。

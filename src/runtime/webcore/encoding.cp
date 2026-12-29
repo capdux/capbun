@@ -110,6 +110,47 @@ pub struct Types {
     return JSValue.createBuffer(globalObject, slice);
 }
 
+@c pub struct AOTBytes {
+    ptr: ([*]const u8!)? = null,
+    len: usize = 0,
+}
+
+pub type AppendBytesFn = *const fn (*!?, AOTBytes) callconv(.c) void;
+
+@export @c fn Bun__encoding__encodeLatin1(input: [*]const u8, len: usize, encoding: u8, sink: *!?, append: AppendBytesFn) {
+    const slice = switch (@as(Encoding, @enumFromInt(encoding))) {
+        .hex => constructFromU8(input, len, default_allocator, .hex),
+        .ascii => constructFromU8(input, len, default_allocator, .ascii),
+        .latin1 => constructFromU8(input, len, default_allocator, .latin1),
+        .base64url => constructFromU8(input, len, default_allocator, .base64url),
+        .utf16le => constructFromU8(input, len, default_allocator, .utf16le),
+        .ucs2 => constructFromU8(input, len, default_allocator, .utf16le),
+        .utf8 => constructFromU8(input, len, default_allocator, .utf8),
+        .base64 => constructFromU8(input, len, default_allocator, .base64),
+        else => unreachable,
+    };
+    const _guard = OwnedBytesGuard{ bytes: slice, allocator: default_allocator };
+    const bytes = if (slice.len == 0) AOTBytes{ ptr: null, len: 0 } else AOTBytes{ ptr: slice.ptr, len: slice.len };
+    append(sink, bytes);
+}
+
+@export @c fn Bun__encoding__encodeUTF16(input: [*]const u16, len: usize, encoding: u8, sink: *!?, append: AppendBytesFn) {
+    const slice = switch (@as(Encoding, @enumFromInt(encoding))) {
+        .base64 => constructFromU16(input, len, default_allocator, .base64),
+        .hex => constructFromU16(input, len, default_allocator, .hex),
+        .base64url => constructFromU16(input, len, default_allocator, .base64url),
+        .utf16le => constructFromU16(input, len, default_allocator, .utf16le),
+        .ucs2 => constructFromU16(input, len, default_allocator, .utf16le),
+        .utf8 => constructFromU16(input, len, default_allocator, .utf8),
+        .ascii => constructFromU16(input, len, default_allocator, .ascii),
+        .latin1 => constructFromU16(input, len, default_allocator, .latin1),
+        else => unreachable,
+    };
+    const _guard = OwnedBytesGuard{ bytes: slice, allocator: default_allocator };
+    const bytes = if (slice.len == 0) AOTBytes{ ptr: null, len: 0 } else AOTBytes{ ptr: slice.ptr, len: slice.len };
+    append(sink, bytes);
+}
+
 @export @c fn Bun__encoding__toStringUTF8(input: [*]const u8, len: usize, globalObject: *JSGlobalObject): JSValue {
     const n = len;
     return toStringComptime(unsafe { input[0..n] }, globalObject, .utf8) catch return .zero;

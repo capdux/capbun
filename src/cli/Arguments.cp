@@ -237,17 +237,18 @@ pub const build_only_params = [
     clap.parseParam("--compile-executable-path <STR>  Path to a Bun executable to use for cross-compilation instead of downloading") catch unreachable,
     clap.parseParam("--aot                            (EXPERIMENTAL) Compile JavaScript and TypeScript to machine code at build time. Requires --compile") catch unreachable,
     clap.parseParam("--aot-allow-code-from-disk       Allow AOT executable to load code from disk") catch unreachable,
-    clap.parseParam("--aot-harden                     Enable AOT hardening") catch unreachable,
+    clap.parseParam("--aot-harden <STR>               With --aot: enable AOT hardening (proof-checks, bounds-checks)") catch unreachable,
     clap.parseParam("--aot-huge-heap                  Build AOT executable with wide references (huge heap)") catch unreachable,
     clap.parseParam("--aot-order <STR>                Use recorded AOT order file") catch unreachable,
     clap.parseParam("--aot-program-file <STR>         Run a standalone AOT program file") catch unreachable,
-    clap.parseParam("--aot-record-order <STR>         Record AOT execution order to a file") catch unreachable,
+    clap.parseParam("--aot-record-order               With --aot: build an executable that writes an order file when it runs (BUN_AOT_ORDER_OUT)") catch unreachable,
     clap.parseParam("--trim                           (EXPERIMENTAL) Trim unused runtime features from compiled executable") catch unreachable,
-    clap.parseParam("--trim-locales <STR>             Keep only specified locales when trimming") catch unreachable,
+    clap.parseParam("--trim-locales <STR>             Keep only specified locales when trimming (implies --trim)") catch unreachable,
     clap.parseParam("--explain <STR>?                 Explain AOT decisions (text, json, guards, guards-json, trim, allocations, forms, statistics)") catch unreachable,
     clap.parseParam("--compile-in-place               Update executable in place when compiling with --aot") catch unreachable,
     clap.parseParam("--no-compile-function-source     With --aot: don't embed function source code. fn.toString() returns [native code]") catch unreachable,
     clap.parseParam("--no-compile-runtime             With --aot: write only the compiled program without bundling the Bun runtime") catch unreachable,
+    clap.parseParam("--compile-inspector              With --aot: let a debugger attach to the executable (BUN_INSPECT, --inspect)") catch unreachable,
     clap.parseParam("--obfuscate                      With --aot: obfuscate compiled output and drop function names") catch unreachable,
     clap.parseParam("--development                    Enable development mode") catch unreachable,
     clap.parseParam("--no-builtin-modules             Omit builtin modules during AOT compilation") catch unreachable,
@@ -1693,6 +1694,11 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             ctx.bundler_options.trim = true;
         }
         if (tl := args.option("--trim-locales")) {
+            if (!ctx.bundler_options.compile) {
+                Output.errGeneric("--trim-locales requires --compile", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.trim = true;
             ctx.bundler_options.trim_locales = tl;
         }
 
@@ -1731,6 +1737,13 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             }
             ctx.bundler_options.compile_runtime = false;
         }
+        if (args.flag("--compile-inspector")) {
+            if (!ctx.bundler_options.aot) {
+                Output.errGeneric("--compile-inspector requires --aot", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.compile_inspector = true;
+        }
         if (args.flag("--obfuscate")) {
             if (!ctx.bundler_options.aot) {
                 Output.errGeneric("--obfuscate requires --aot", {});
@@ -1767,12 +1780,12 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         }
 
         if (!ctx.bundler_options.compile_runtime) {
-            if (ctx.bundler_options.trim) {
-                Output.errGeneric("Cannot use --trim with --no-compile-runtime, which writes no executable", {});
-                Global.exit(1);
-            }
             if (ctx.bundler_options.trim_locales != null) {
                 Output.errGeneric("Cannot use --trim-locales with --no-compile-runtime, which writes no executable", {});
+                Global.exit(1);
+            }
+            if (ctx.bundler_options.trim) {
+                Output.errGeneric("Cannot use --trim with --no-compile-runtime, which writes no executable", {});
                 Global.exit(1);
             }
             if (args.option("--compile-executable-path") != null) {
@@ -1800,9 +1813,6 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (aot_order := args.option("--aot-order")) {
             ctx.bundler_options.aot_order = aot_order;
         }
-        if (aot_record_order := args.option("--aot-record-order")) {
-            ctx.bundler_options.aot_record_order = aot_record_order;
-        }
         if (aot_prog := args.option("--aot-program-file")) {
             ctx.bundler_options.aot_program_file = aot_prog;
         }
@@ -1821,7 +1831,10 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             }
             ctx.bundler_options.aot_threads = parsed;
         }
-        ctx.bundler_options.aot_harden = args.flag("--aot-harden");
+        if (aot_harden := args.option("--aot-harden")) {
+            ctx.bundler_options.aot_harden = aot_harden;
+        }
+        ctx.bundler_options.aot_record_order = args.flag("--aot-record-order");
         ctx.bundler_options.aot_symbols = args.flag("--aot-symbols");
         ctx.bundler_options.aot_allow_code_from_disk = args.flag("--aot-allow-code-from-disk");
         ctx.bundler_options.aot_refuse_code_from_disk = args.flag("--aot-refuse-code-from-disk");

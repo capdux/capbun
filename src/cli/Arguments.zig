@@ -149,7 +149,7 @@ pub const auto_params = (((auto_only_params ++ runtime_params_) ++ transpiler_pa
 pub const run_only_params = (.{ ((clap.parseParam("--silent                          Don't print the script command")) catch unreachable), ((clap.parseParam("--elide-lines <NUMBER>            Number of lines of script output shown when using --filter (default: 0, show all lines)")) catch unreachable) } ++ auto_or_run_params);
 pub const run_params = (((run_only_params ++ runtime_params_) ++ transpiler_params_) ++ base_params_);
 pub const bunx_commands = (.{ ((clap.parseParam("-b, --bun                         Force a script or package to use Bun's runtime instead of Node.js (via symlinking node)")) catch unreachable) } ++ auto_only_params);
-pub const build_only_params = (.{ ((clap.parseParam("--production                     Set NODE_ENV=production and enable minification")) catch unreachable), ((clap.parseParam("--compile                        Generate a standalone Bun executable containing your bundled code. Implies --production")) catch unreachable), ((clap.parseParam("--compile-exec-argv <STR>       Prepend arguments to the standalone executable's execArgv")) catch unreachable), ((clap.parseParam("--compile-autoload-dotenv        Enable autoloading of .env files in standalone executable (default: true)")) catch unreachable), ((clap.parseParam("--no-compile-autoload-dotenv     Disable autoloading of .env files in standalone executable")) catch unreachable), ((clap.parseParam("--compile-autoload-bunfig        Enable autoloading of bunfig.toml in standalone executable (default: true)")) catch unreachable), ((clap.parseParam("--no-compile-autoload-bunfig     Disable autoloading of bunfig.toml in standalone executable")) catch unreachable), ((clap.parseParam("--compile-autoload-tsconfig      Enable autoloading of tsconfig.json at runtime in standalone executable (default: false)")) catch unreachable), ((clap.parseParam("--no-compile-autoload-tsconfig   Disable autoloading of tsconfig.json at runtime in standalone executable")) catch unreachable), ((clap.parseParam("--compile-autoload-package-json  Enable autoloading of package.json at runtime in standalone executable (default: false)")) catch unreachable), ((clap.parseParam("--no-compile-autoload-package-json Disable autoloading of package.json at runtime in standalone executable")) catch unreachable), ((clap.parseParam("--compile-executable-path <STR>  Path to a Bun executable to use for cross-compilation instead of downloading")) catch unreachable), ((clap.parseParam("--aot                            (EXPERIMENTAL) Compile JavaScript and TypeScript to machine code at build time. Requires --compile")) catch unreachable), ((clap.parseParam("--aot-allow-code-from-disk       Allow AOT executable to load code from disk")) catch unreachable), ((clap.parseParam("--aot-harden                     Enable AOT hardening")) catch unreachable), ((clap.parseParam("--aot-huge-heap                  Build AOT executable with wide references (huge heap)")) catch unreachable), ((clap.parseParam("--aot-order <STR>                Use recorded AOT order file")) catch unreachable), ((clap.parseParam("--aot-program-file <STR>         Run a standalone AOT program file")) catch unreachable), ((clap.parseParam("--aot-record-order <STR>         Record AOT execution order to a file")) catch unreachable), ((clap.parseParam("--trim                           (EXPERIMENTAL) Trim unused runtime features from compiled executable")) catch unreachable), ((clap.parseParam("--trim-locales <STR>             Keep only specified locales when trimming")) catch unreachable), ((clap.parseParam("--explain <STR>?                 Explain AOT decisions (text, json, guards, guards-json, trim, allocations, forms, statistics)")) catch unreachable), ((clap.parseParam("--compile-in-place               Update executable in place when compiling with --aot")) catch unreachable), ((clap.parseParam("--no-compile-function-source     With --aot: don't embed function source code. fn.toString() returns [native code]")) catch unreachable), ((clap.parseParam("--no-compile-runtime             With --aot: write only the compiled program without bundling the Bun runtime")) catch unreachable), ((clap.parseParam("--obfuscate                      With --aot: obfuscate compiled output and drop function names")) catch unreachable), ((clap.parseParam("--development                    Enable development mode")) catch unreachable), ((clap.parseParam("--no-builtin-modules             Omit builtin modules during AOT compilation")) catch unreachable), ((clap.parseParam("--bytecode                       Use a bytecode cache")) catch unreachable), ((clap.parseParam("--bytecode-depth <NUMBER>        How many levels of nested functions to compile to bytecode")) catch unreachable), ((clap.parseParam("--watch                          Automatically restart the process on file change")) catch unreachable), ((clap.parseParam("--no-clear-screen                Disable clearing the terminal screen on reload when --watch is enabled")) catch unreachable), ((clap.parseParam("--target <STR>                   The intended execution environment for the bundle. \"browser\", \"bun\" or \"node\"")) catch unreachable), ((clap.parseParam("--outdir <STR>                   Default to \"dist\" if multiple files")) catch unreachable), ((clap.parseParam("--outfile <STR>                  Write to a file")) catch unreachable), ((clap.parseParam("--metafile <STR>?                Write a JSON file with metadata about the build")) catch unreachable), ((clap.parseParam("--metafile-md <STR>?             Write a markdown file with a visualization of the module graph (LLM-friendly)")) catch unreachable), ((clap.parseParam("--sourcemap <STR>?               Build with sourcemaps - 'linked', 'inline', 'external', or 'none'")) catch unreachable), ((clap.parseParam("--banner <STR>                   Add a banner to the bundled output such as \"use client\"; for a bundle being used with RSCs")) catch unreachable), ((clap.parseParam("--footer <STR>                   Add a footer to the bundled output such as // built with bun!")) catch unreachable), ((clap.parseParam("--format <STR>                   Specifies the module format to build to. \"esm\", \"cjs\" and \"iife\" are supported. Defaults to \"esm\", or \"cjs\" with --bytecode.")) catch unreachable), ((clap.parseParam("--root <STR>                     Root directory used for multiple entry points")) catch unreachable), ((clap.parseParam("--splitting                      Enable code splitting")) catch unreachable), ((clap.parseParam("--public-path <STR>              A prefix to be appended to any import paths in bundled code")) catch unreachable), ((clap.parseParam("-e, --external <STR>...          Exclude module from transpilation (can use * wildcards). ex: -e react")) catch unreachable), ((clap.parseParam("--allow-unresolved <STR>...      Allow unresolved dynamic import()/require() specifiers matching these glob patterns. Use '<empty>' for opaque specifiers. Default is '*' (allow all).")) catch unreachable), ((clap.parseParam("--reject-unresolved              Fail the build on any dynamic import()/require() specifier that cannot be resolved at build time.")) catch unreachable), ((clap.parseParam("--packages <STR>                 Add dependencies to bundle or keep them external. \"external\", \"bundle\" is supported. Defaults to \"bundle\".")) catch unreachable), ((clap.parseParam("--entry-naming <STR>             Customize entry point filenames. Defaults to \"[dir]/[name].[ext]\"")) catch unreachable), ((clap.parseParam("--chunk-naming <STR>             Customize chunk filenames. Defaults to \"[name]-[hash].[ext]\"")) catch unreachable), ((clap.parseParam("--asset-naming <STR>             Customize asset filenames. Defaults to \"[name]-[hash].[ext]\"")) catch unreachable), ((clap.parseParam("--react-fast-refresh             Enable React Fast Refresh transform (does not emit hot-module code, use this for testing)")) catch unreachable), ((clap.parseParam("--no-bundle                      Transpile file only, do not bundle")) catch unreachable), ((clap.parseParam("--emit-dce-annotations           Re-emit DCE annotations in bundles. Enabled by default unless --minify-whitespace is passed.")) catch unreachable), ((clap.parseParam("--minify                         Enable all minification flags")) catch unreachable), ((clap.parseParam("--minify-syntax                  Minify syntax and inline data")) catch unreachable), ((clap.parseParam("--minify-whitespace              Minify whitespace")) catch unreachable), ((clap.parseParam("--minify-identifiers             Minify identifiers")) catch unreachable), ((clap.parseParam("--keep-names                     Preserve original function and class names when minifying")) catch unreachable), ((clap.parseParam("--css-chunking                   Chunk CSS files together to reduce duplicated CSS loaded in a browser. Only has an effect when multiple entrypoints import CSS")) catch unreachable), ((clap.parseParam("--css-target <STR>...            The oldest browsers to compile CSS for, like \"chrome120,safari17\". \"esnext\" compiles nothing away")) catch unreachable), ((clap.parseParam("--deprecated-namespace-object-setters     Make bundled module namespace objects include setters (deprecated)")) catch unreachable), ((clap.parseParam("--no-deprecated-namespace-object-setters  Make bundled module namespace objects getter-only (default)")) catch unreachable), ((clap.parseParam("--dump-environment-variables")) catch unreachable), ((clap.parseParam("--conditions <STR>...            Pass custom conditions to resolve")) catch unreachable), ((clap.parseParam("--app                            (EXPERIMENTAL) Build a web app for production using Bun Bake.")) catch unreachable), ((clap.parseParam("--server-components              (EXPERIMENTAL) Enable server components")) catch unreachable), ((clap.parseParam("--env <inline|prefix*|disable>   Inline environment variables into the bundle as process.env.${name}. Defaults to 'disable'. To inline environment variables matching a prefix, use my prefix like 'FOO_PUBLIC_*'.")) catch unreachable), ((clap.parseParam("--windows-hide-console           When using --compile targeting Windows, prevent a Command prompt from opening alongside the executable")) catch unreachable), ((clap.parseParam("--windows-icon <STR>             When using --compile targeting Windows, assign an executable icon")) catch unreachable), ((clap.parseParam("--windows-title <STR>            When using --compile targeting Windows, set the executable product name")) catch unreachable), ((clap.parseParam("--windows-publisher <STR>        When using --compile targeting Windows, set the executable company name")) catch unreachable), ((clap.parseParam("--windows-version <STR>          When using --compile targeting Windows, set the executable version (e.g. 1.2.3.4)")) catch unreachable), ((clap.parseParam("--windows-description <STR>      When using --compile targeting Windows, set the executable description")) catch unreachable), ((clap.parseParam("--windows-copyright <STR>        When using --compile targeting Windows, set the executable copyright")) catch unreachable) } ++ (if (FeatureFlags.bake_debugging_features) .{ ((clap.parseParam("--debug-dump-server-files        When --app is set, dump all server files to disk even when building statically")) catch unreachable), ((clap.parseParam("--debug-no-minify                When --app is set, do not minify anything")) catch unreachable) } else empty_params));
+pub const build_only_params = (.{ ((clap.parseParam("--production                     Set NODE_ENV=production and enable minification")) catch unreachable), ((clap.parseParam("--compile                        Generate a standalone Bun executable containing your bundled code. Implies --production")) catch unreachable), ((clap.parseParam("--compile-exec-argv <STR>       Prepend arguments to the standalone executable's execArgv")) catch unreachable), ((clap.parseParam("--compile-autoload-dotenv        Enable autoloading of .env files in standalone executable (default: true)")) catch unreachable), ((clap.parseParam("--no-compile-autoload-dotenv     Disable autoloading of .env files in standalone executable")) catch unreachable), ((clap.parseParam("--compile-autoload-bunfig        Enable autoloading of bunfig.toml in standalone executable (default: true)")) catch unreachable), ((clap.parseParam("--no-compile-autoload-bunfig     Disable autoloading of bunfig.toml in standalone executable")) catch unreachable), ((clap.parseParam("--compile-autoload-tsconfig      Enable autoloading of tsconfig.json at runtime in standalone executable (default: false)")) catch unreachable), ((clap.parseParam("--no-compile-autoload-tsconfig   Disable autoloading of tsconfig.json at runtime in standalone executable")) catch unreachable), ((clap.parseParam("--compile-autoload-package-json  Enable autoloading of package.json at runtime in standalone executable (default: false)")) catch unreachable), ((clap.parseParam("--no-compile-autoload-package-json Disable autoloading of package.json at runtime in standalone executable")) catch unreachable), ((clap.parseParam("--compile-executable-path <STR>  Path to a Bun executable to use for cross-compilation instead of downloading")) catch unreachable), ((clap.parseParam("--aot                            (EXPERIMENTAL) Compile JavaScript and TypeScript to machine code at build time. Requires --compile")) catch unreachable), ((clap.parseParam("--aot-allow-code-from-disk       Allow AOT executable to load code from disk")) catch unreachable), ((clap.parseParam("--aot-harden <STR>               With --aot: enable AOT hardening (proof-checks, bounds-checks)")) catch unreachable), ((clap.parseParam("--aot-huge-heap                  Build AOT executable with wide references (huge heap)")) catch unreachable), ((clap.parseParam("--aot-order <STR>                Use recorded AOT order file")) catch unreachable), ((clap.parseParam("--aot-program-file <STR>         Run a standalone AOT program file")) catch unreachable), ((clap.parseParam("--aot-record-order               With --aot: build an executable that writes an order file when it runs (BUN_AOT_ORDER_OUT)")) catch unreachable), ((clap.parseParam("--trim                           (EXPERIMENTAL) Trim unused runtime features from compiled executable")) catch unreachable), ((clap.parseParam("--trim-locales <STR>             Keep only specified locales when trimming (implies --trim)")) catch unreachable), ((clap.parseParam("--explain <STR>?                 Explain AOT decisions (text, json, guards, guards-json, trim, allocations, forms, statistics)")) catch unreachable), ((clap.parseParam("--compile-in-place               Update executable in place when compiling with --aot")) catch unreachable), ((clap.parseParam("--no-compile-function-source     With --aot: don't embed function source code. fn.toString() returns [native code]")) catch unreachable), ((clap.parseParam("--no-compile-runtime             With --aot: write only the compiled program without bundling the Bun runtime")) catch unreachable), ((clap.parseParam("--compile-inspector              With --aot: let a debugger attach to the executable (BUN_INSPECT, --inspect)")) catch unreachable), ((clap.parseParam("--obfuscate                      With --aot: obfuscate compiled output and drop function names")) catch unreachable), ((clap.parseParam("--development                    Enable development mode")) catch unreachable), ((clap.parseParam("--no-builtin-modules             Omit builtin modules during AOT compilation")) catch unreachable), ((clap.parseParam("--bytecode                       Use a bytecode cache")) catch unreachable), ((clap.parseParam("--bytecode-depth <NUMBER>        How many levels of nested functions to compile to bytecode")) catch unreachable), ((clap.parseParam("--watch                          Automatically restart the process on file change")) catch unreachable), ((clap.parseParam("--no-clear-screen                Disable clearing the terminal screen on reload when --watch is enabled")) catch unreachable), ((clap.parseParam("--target <STR>                   The intended execution environment for the bundle. \"browser\", \"bun\" or \"node\"")) catch unreachable), ((clap.parseParam("--outdir <STR>                   Default to \"dist\" if multiple files")) catch unreachable), ((clap.parseParam("--outfile <STR>                  Write to a file")) catch unreachable), ((clap.parseParam("--metafile <STR>?                Write a JSON file with metadata about the build")) catch unreachable), ((clap.parseParam("--metafile-md <STR>?             Write a markdown file with a visualization of the module graph (LLM-friendly)")) catch unreachable), ((clap.parseParam("--sourcemap <STR>?               Build with sourcemaps - 'linked', 'inline', 'external', or 'none'")) catch unreachable), ((clap.parseParam("--banner <STR>                   Add a banner to the bundled output such as \"use client\"; for a bundle being used with RSCs")) catch unreachable), ((clap.parseParam("--footer <STR>                   Add a footer to the bundled output such as // built with bun!")) catch unreachable), ((clap.parseParam("--format <STR>                   Specifies the module format to build to. \"esm\", \"cjs\" and \"iife\" are supported. Defaults to \"esm\", or \"cjs\" with --bytecode.")) catch unreachable), ((clap.parseParam("--root <STR>                     Root directory used for multiple entry points")) catch unreachable), ((clap.parseParam("--splitting                      Enable code splitting")) catch unreachable), ((clap.parseParam("--public-path <STR>              A prefix to be appended to any import paths in bundled code")) catch unreachable), ((clap.parseParam("-e, --external <STR>...          Exclude module from transpilation (can use * wildcards). ex: -e react")) catch unreachable), ((clap.parseParam("--allow-unresolved <STR>...      Allow unresolved dynamic import()/require() specifiers matching these glob patterns. Use '<empty>' for opaque specifiers. Default is '*' (allow all).")) catch unreachable), ((clap.parseParam("--reject-unresolved              Fail the build on any dynamic import()/require() specifier that cannot be resolved at build time.")) catch unreachable), ((clap.parseParam("--packages <STR>                 Add dependencies to bundle or keep them external. \"external\", \"bundle\" is supported. Defaults to \"bundle\".")) catch unreachable), ((clap.parseParam("--entry-naming <STR>             Customize entry point filenames. Defaults to \"[dir]/[name].[ext]\"")) catch unreachable), ((clap.parseParam("--chunk-naming <STR>             Customize chunk filenames. Defaults to \"[name]-[hash].[ext]\"")) catch unreachable), ((clap.parseParam("--asset-naming <STR>             Customize asset filenames. Defaults to \"[name]-[hash].[ext]\"")) catch unreachable), ((clap.parseParam("--react-fast-refresh             Enable React Fast Refresh transform (does not emit hot-module code, use this for testing)")) catch unreachable), ((clap.parseParam("--no-bundle                      Transpile file only, do not bundle")) catch unreachable), ((clap.parseParam("--emit-dce-annotations           Re-emit DCE annotations in bundles. Enabled by default unless --minify-whitespace is passed.")) catch unreachable), ((clap.parseParam("--minify                         Enable all minification flags")) catch unreachable), ((clap.parseParam("--minify-syntax                  Minify syntax and inline data")) catch unreachable), ((clap.parseParam("--minify-whitespace              Minify whitespace")) catch unreachable), ((clap.parseParam("--minify-identifiers             Minify identifiers")) catch unreachable), ((clap.parseParam("--keep-names                     Preserve original function and class names when minifying")) catch unreachable), ((clap.parseParam("--css-chunking                   Chunk CSS files together to reduce duplicated CSS loaded in a browser. Only has an effect when multiple entrypoints import CSS")) catch unreachable), ((clap.parseParam("--css-target <STR>...            The oldest browsers to compile CSS for, like \"chrome120,safari17\". \"esnext\" compiles nothing away")) catch unreachable), ((clap.parseParam("--deprecated-namespace-object-setters     Make bundled module namespace objects include setters (deprecated)")) catch unreachable), ((clap.parseParam("--no-deprecated-namespace-object-setters  Make bundled module namespace objects getter-only (default)")) catch unreachable), ((clap.parseParam("--dump-environment-variables")) catch unreachable), ((clap.parseParam("--conditions <STR>...            Pass custom conditions to resolve")) catch unreachable), ((clap.parseParam("--app                            (EXPERIMENTAL) Build a web app for production using Bun Bake.")) catch unreachable), ((clap.parseParam("--server-components              (EXPERIMENTAL) Enable server components")) catch unreachable), ((clap.parseParam("--env <inline|prefix*|disable>   Inline environment variables into the bundle as process.env.${name}. Defaults to 'disable'. To inline environment variables matching a prefix, use my prefix like 'FOO_PUBLIC_*'.")) catch unreachable), ((clap.parseParam("--windows-hide-console           When using --compile targeting Windows, prevent a Command prompt from opening alongside the executable")) catch unreachable), ((clap.parseParam("--windows-icon <STR>             When using --compile targeting Windows, assign an executable icon")) catch unreachable), ((clap.parseParam("--windows-title <STR>            When using --compile targeting Windows, set the executable product name")) catch unreachable), ((clap.parseParam("--windows-publisher <STR>        When using --compile targeting Windows, set the executable company name")) catch unreachable), ((clap.parseParam("--windows-version <STR>          When using --compile targeting Windows, set the executable version (e.g. 1.2.3.4)")) catch unreachable), ((clap.parseParam("--windows-description <STR>      When using --compile targeting Windows, set the executable description")) catch unreachable), ((clap.parseParam("--windows-copyright <STR>        When using --compile targeting Windows, set the executable copyright")) catch unreachable) } ++ (if (FeatureFlags.bake_debugging_features) .{ ((clap.parseParam("--debug-dump-server-files        When --app is set, dump all server files to disk even when building statically")) catch unreachable), ((clap.parseParam("--debug-no-minify                When --app is set, do not minify anything")) catch unreachable) } else empty_params));
 pub const compile_only_params = .{ ((clap.parseParam("--no-aot                         Bundle with the Bun runtime instead of compiling with AOT")) catch unreachable), ((clap.parseParam("--no-script                      Run bun compile command instead of package.json compile script")) catch unreachable) };
 pub const hidden_aot_params = .{ ((clap.parseParam("--aot-testing <STR>              AOT testing mode (e.g. NoExecutable)")) catch unreachable), ((clap.parseParam("--aot-check <STR>                AOT engine verification checks (e.g. Validate)")) catch unreachable), ((clap.parseParam("--aot-threads <STR>              Number of threads for AOT compilation")) catch unreachable), ((clap.parseParam("--aot-references <STR>           AOT reference width (narrow or wide)")) catch unreachable), ((clap.parseParam("--aot-cpu <STR>                  Target CPU for AOT compilation")) catch unreachable), ((clap.parseParam("--aot-out <STR>                  Write AOT wire program bytes to a file")) catch unreachable), ((clap.parseParam("--aot-symbols                    Emit AOT symbol information")) catch unreachable), ((clap.parseParam("--aot-erase-types                Erase TypeScript types during AOT compilation")) catch unreachable), ((clap.parseParam("--aot-refuse-code-from-disk      Refuse loading code from disk in AOT executable")) catch unreachable) };
 pub const build_params = ((((build_only_params ++ compile_only_params) ++ hidden_aot_params) ++ transpiler_params_) ++ base_params_);
@@ -216,7 +216,7 @@ pub fn noop_resolver(input: []const u8) ![]const u8 {
 }
 
 pub fn fileReadError(e: anyerror, stderr: anytype, filename: []const u8, kind: []const u8) noreturn {
-        if (stderr.writer().print("Error reading file \"{s}\" for {s}: {s}", .{ filename, kind, @errorName(e) })) |_| {} else |__ce_221| { _ = &__ce_221;  }
+        if (stderr.writer().print("Error reading file \"{s}\" for {s}: {s}", .{ filename, kind, @errorName(e) })) |_| {} else |__ce_222| { _ = &__ce_222;  }
         _ = std.process.exit(1);
 }
 
@@ -322,7 +322,7 @@ return unreadableConfig(auto_loaded, e, config_path);
                 }
             }
             if ((!is_silent)) {
-                if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_223| { _ = &__ce_223;  }
+                if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_224| { _ = &__ce_224;  }
             }
             _ = ctx.log.msgs.clearRetainingCapacity();
             ctx.log.warnings = 0;
@@ -399,7 +399,7 @@ pub fn loadConfig(allocator: std.mem.Allocator, user_config_path_: ?[]const u8, 
                 if (getHomeConfigPath((&config_buf))) |path| {
                     _ = &path;
                     if (loadBunfigImpl(allocator, true, path, ctx, (comptime cmd), true)) |_| {} else |e| { _ = &e; if (ctx.log.hasAny()) {
-                        if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_225| { _ = &__ce_225;  }
+                        if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_226| { _ = &__ce_226;  }
                     }
                     if (ctx.log.hasAny()) {
                         _ = Output.printError("\n", .{});
@@ -432,7 +432,7 @@ pub fn loadConfig(allocator: std.mem.Allocator, user_config_path_: ?[]const u8, 
             if ((ctx.args.absolute_working_dir == null)) {
                 var secondbuf: bun.PathBuffer = undefined;
                 _ = &secondbuf;
-                const cwd = (blk_catch_226: { break :blk_catch_226 ((bun.getcwd((&secondbuf))) catch |__ce_226| { _ = &__ce_226; return; }); });
+                const cwd = (blk_catch_227: { break :blk_catch_227 ((bun.getcwd((&secondbuf))) catch |__ce_227| { _ = &__ce_227; return; }); });
                 ctx.args.absolute_working_dir = try allocator.dupeZ(u8, cwd);
             }
             config_path_opt = joinConfigPath(ctx.args.absolute_working_dir.?, config_path_, (&config_buf));
@@ -442,7 +442,7 @@ pub fn loadConfig(allocator: std.mem.Allocator, user_config_path_: ?[]const u8, 
         }
         const config_path = config_path_opt.?;
         if (loadConfigPath(allocator, auto_loaded, config_path, ctx, (comptime cmd))) |_| {} else |e| { _ = &e; if (ctx.log.hasAny()) {
-            if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_228| { _ = &__ce_228;  }
+            if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_229| { _ = &__ce_229;  }
         }
         if (ctx.log.hasAny()) {
             _ = Output.printError("\n", .{});
@@ -459,7 +459,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         var diag = clap.Diagnostic{  };
         _ = &diag;
         const params_to_parse = (comptime cmd.params());
-        var args = (blk_catch_229: { break :blk_catch_229 ((clap.parse(clap.Help, params_to_parse, .{ .diagnostic = (&diag), .allocator = allocator, .stop_after_positional_at = (switch (cmd) {
+        var args = (blk_catch_230: { break :blk_catch_230 ((clap.parse(clap.Help, params_to_parse, .{ .diagnostic = (&diag), .allocator = allocator, .stop_after_positional_at = (switch (cmd) {
 .RunCommand => 2,
 .AutoCommand, .RunAsNodeCommand => 1,
 else => 0,
@@ -475,9 +475,9 @@ else => 0,
                 _ = Global.exit(1);
             }
         }
-        if (diag.report(Output.errorWriter(), e)) |_| {} else |__ce_230| { _ = &__ce_230;  }
+        if (diag.report(Output.errorWriter(), e)) |_| {} else |__ce_231| { _ = &__ce_231;  }
         _ = cmd.printHelp(false);
-        break :blk_catch_229 Global.exit(1); }); });
+        break :blk_catch_230 Global.exit(1); }); });
         _ = &args;
         const print_help = args.flag("--help");
         if (print_help) {
@@ -549,8 +549,8 @@ else => 0,
             if (args.option("--elide-lines")) |elide_lines| {
                 _ = &elide_lines;
                 if ((elide_lines.len > 0)) {
-                    ctx.bundler_options.elide_lines = (blk_catch_233: { break :blk_catch_233 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_233| { _ = &__ce_233; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
-                    break :blk_catch_233 Global.exit(1); }); });
+                    ctx.bundler_options.elide_lines = (blk_catch_234: { break :blk_catch_234 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_234| { _ = &__ce_234; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
+                    break :blk_catch_234 Global.exit(1); }); });
                 }
             }
         }
@@ -558,16 +558,16 @@ else => 0,
             if (args.option("--timeout")) |timeout_ms| {
                 _ = &timeout_ms;
                 if ((timeout_ms.len > 0)) {
-                    ctx.test_options.default_timeout_ms = (blk_catch_234: { break :blk_catch_234 ((std.fmt.parseInt(u32, timeout_ms, 10)) catch |__ce_234| { _ = &__ce_234; _ = Output.prettyErrorln("<r><red>error<r>: Invalid timeout: \"{s}\"", .{ timeout_ms });
+                    ctx.test_options.default_timeout_ms = (blk_catch_235: { break :blk_catch_235 ((std.fmt.parseInt(u32, timeout_ms, 10)) catch |__ce_235| { _ = &__ce_235; _ = Output.prettyErrorln("<r><red>error<r>: Invalid timeout: \"{s}\"", .{ timeout_ms });
                     _ = Output.flush();
-                    break :blk_catch_234 Global.exit(1); }); });
+                    break :blk_catch_235 Global.exit(1); }); });
                 }
             }
             if (args.option("--max-concurrency")) |max_concurrency| {
                 _ = &max_concurrency;
                 if ((max_concurrency.len > 0)) {
-                    ctx.test_options.max_concurrency = (blk_catch_235: { break :blk_catch_235 ((std.fmt.parseInt(u32, max_concurrency, 10)) catch |__ce_235| { _ = &__ce_235; _ = Output.prettyErrorln("<r><red>error<r>: Invalid max-concurrency: \"{s}\"", .{ max_concurrency });
-                    break :blk_catch_235 Global.exit(1); }); });
+                    ctx.test_options.max_concurrency = (blk_catch_236: { break :blk_catch_236 ((std.fmt.parseInt(u32, max_concurrency, 10)) catch |__ce_236| { _ = &__ce_236; _ = Output.prettyErrorln("<r><red>error<r>: Invalid max-concurrency: \"{s}\"", .{ max_concurrency });
+                    break :blk_catch_236 Global.exit(1); }); });
                 }
             }
             if ((!ctx.test_options.coverage.enabled)) {
@@ -628,9 +628,9 @@ else => 0,
             if (args.option("--bail")) |bail| {
                 _ = &bail;
                 if ((bail.len > 0)) {
-                    ctx.test_options.bail = (blk_catch_236: { break :blk_catch_236 ((std.fmt.parseInt(u32, bail, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --bail expects a number: {s}", .{ @errorName(e) });
+                    ctx.test_options.bail = (blk_catch_237: { break :blk_catch_237 ((std.fmt.parseInt(u32, bail, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --bail expects a number: {s}", .{ @errorName(e) });
                     _ = Output.flush();
-                    break :blk_catch_236 Global.exit(1); }); });
+                    break :blk_catch_237 Global.exit(1); }); });
                     if ((ctx.test_options.bail == 0)) {
                         _ = Output.prettyErrorln("<r><red>error<r>: --bail expects a number greater than 0", .{});
                         _ = Output.flush();
@@ -643,15 +643,15 @@ else => 0,
             if (args.option("--rerun-each")) |repeat_count| {
                 _ = &repeat_count;
                 if ((repeat_count.len > 0)) {
-                    ctx.test_options.repeat_count = (blk_catch_237: { break :blk_catch_237 ((std.fmt.parseInt(u32, repeat_count, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --rerun-each expects a number: {s}", .{ @errorName(e) });
-                    break :blk_catch_237 Global.exit(1); }); });
+                    ctx.test_options.repeat_count = (blk_catch_238: { break :blk_catch_238 ((std.fmt.parseInt(u32, repeat_count, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --rerun-each expects a number: {s}", .{ @errorName(e) });
+                    break :blk_catch_238 Global.exit(1); }); });
                 }
             }
             if (args.option("--retry")) |retry_count| {
                 _ = &retry_count;
                 if ((retry_count.len > 0)) {
-                    ctx.test_options.retry = (blk_catch_238: { break :blk_catch_238 ((std.fmt.parseInt(u32, retry_count, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --retry expects a number: {s}", .{ @errorName(e) });
-                    break :blk_catch_238 Global.exit(1); }); });
+                    ctx.test_options.retry = (blk_catch_239: { break :blk_catch_239 ((std.fmt.parseInt(u32, retry_count, 10)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: --retry expects a number: {s}", .{ @errorName(e) });
+                    break :blk_catch_239 Global.exit(1); }); });
                 }
             }
             if (((ctx.test_options.retry != 0) and (ctx.test_options.repeat_count != 0))) {
@@ -661,8 +661,8 @@ else => 0,
             if (args.option("--test-name-pattern")) |namePattern| {
                 _ = &namePattern;
                 ctx.test_options.test_filter_pattern = namePattern;
-                const regex = (blk_catch_239: { break :blk_catch_239 ((RegularExpression.init(bun.String.fromBytes(namePattern), RegularExpression.Flags.none)) catch |__ce_239| { _ = &__ce_239; _ = Output.prettyErrorln("<r><red>error<r>: --test-name-pattern expects a valid regular expression but received {f}", .{ bun.fmt.QuotedFormatter{ .text = namePattern } });
-                break :blk_catch_239 Global.exit(1); }); });
+                const regex = (blk_catch_240: { break :blk_catch_240 ((RegularExpression.init(bun.String.fromBytes(namePattern), RegularExpression.Flags.none)) catch |__ce_240| { _ = &__ce_240; _ = Output.prettyErrorln("<r><red>error<r>: --test-name-pattern expects a valid regular expression but received {f}", .{ bun.fmt.QuotedFormatter{ .text = namePattern } });
+                break :blk_catch_240 Global.exit(1); }); });
                 {
                     ctx.test_options.test_filter_regex = @ptrCast(regex);
                 }
@@ -681,10 +681,10 @@ else => 0,
                 const sep = sep_opt.?;
                 const index_str = shard[0..sep];
                 const count_str = shard[(sep + 1)..];
-                const index = (blk_catch_240: { break :blk_catch_240 ((std.fmt.parseInt(u32, index_str, 10)) catch |__ce_240| { _ = &__ce_240; _ = Output.prettyErrorln("<r><red>error<r>: --shard index must be a positive integer, got \"{s}\"", .{ index_str });
-                break :blk_catch_240 Global.exit(1); }); });
-                const count = (blk_catch_241: { break :blk_catch_241 ((std.fmt.parseInt(u32, count_str, 10)) catch |__ce_241| { _ = &__ce_241; _ = Output.prettyErrorln("<r><red>error<r>: --shard count must be a positive integer, got \"{s}\"", .{ count_str });
+                const index = (blk_catch_241: { break :blk_catch_241 ((std.fmt.parseInt(u32, index_str, 10)) catch |__ce_241| { _ = &__ce_241; _ = Output.prettyErrorln("<r><red>error<r>: --shard index must be a positive integer, got \"{s}\"", .{ index_str });
                 break :blk_catch_241 Global.exit(1); }); });
+                const count = (blk_catch_242: { break :blk_catch_242 ((std.fmt.parseInt(u32, count_str, 10)) catch |__ce_242| { _ = &__ce_242; _ = Output.prettyErrorln("<r><red>error<r>: --shard count must be a positive integer, got \"{s}\"", .{ count_str });
+                break :blk_catch_242 Global.exit(1); }); });
                 if ((count == 0)) {
                     _ = Output.prettyErrorln("<r><red>error<r>: --shard count must be greater than 0", .{});
                     _ = Global.exit(1);
@@ -715,7 +715,7 @@ else => 0,
                         }
                     }
                     if ((!dup)) {
-                        if (list.append(p)) |_| {} else |__ce_242| { _ = &__ce_242; _ = bun.outOfMemory(); }
+                        if (list.append(p)) |_| {} else |__ce_243| { _ = &__ce_243; _ = bun.outOfMemory(); }
                     }
                 }
                 ctx.test_options.timings_files = list.items;
@@ -735,7 +735,7 @@ else => 0,
                         _ = Output.prettyErrorln("<r><red>error<r>: --files-from expects a file path", .{});
                         _ = Global.exit(1);
                     }
-                    if (list.append(p)) |_| {} else |__ce_243| { _ = &__ce_243; _ = bun.outOfMemory(); }
+                    if (list.append(p)) |_| {} else |__ce_244| { _ = &__ce_244; _ = bun.outOfMemory(); }
                 }
                 ctx.test_options.files_from = list.items;
             }
@@ -750,8 +750,8 @@ else => 0,
             ctx.test_options.test_worker = args.flag("--test-worker");
             if (args.option("--parallel")) |parallel_str| {
                 _ = &parallel_str;
-                const parsed: u32 = (if ((parallel_str.len > 0)) (blk_catch_244: { break :blk_catch_244 ((std.fmt.parseInt(u32, parallel_str, 10)) catch |__ce_244| { _ = &__ce_244; _ = Output.prettyErrorln("<red>error<r>: --parallel expects a positive integer, received \"{s}\"", .{ parallel_str });
-                break :blk_catch_244 Global.exit(1); }); }) else @max(bun.getThreadCount(), 1));
+                const parsed: u32 = (if ((parallel_str.len > 0)) (blk_catch_245: { break :blk_catch_245 ((std.fmt.parseInt(u32, parallel_str, 10)) catch |__ce_245| { _ = &__ce_245; _ = Output.prettyErrorln("<red>error<r>: --parallel expects a positive integer, received \"{s}\"", .{ parallel_str });
+                break :blk_catch_245 Global.exit(1); }); }) else @max(bun.getThreadCount(), 1));
                 if ((parsed == 0)) {
                     _ = Output.prettyErrorln("<red>error<r>: --parallel expects a positive integer, received \"0\"", .{});
                     _ = Global.exit(1);
@@ -761,14 +761,14 @@ else => 0,
             }
             if (args.option("--parallel-delay")) |delay_str| {
                 _ = &delay_str;
-                ctx.test_options.parallel_delay_ms = (blk_catch_245: { break :blk_catch_245 ((std.fmt.parseInt(u32, delay_str, 10)) catch |__ce_245| { _ = &__ce_245; _ = Output.prettyErrorln("<red>error<r>: --parallel-delay expects a non-negative integer (milliseconds), received \"{s}\"", .{ delay_str });
-                break :blk_catch_245 Global.exit(1); }); });
+                ctx.test_options.parallel_delay_ms = (blk_catch_246: { break :blk_catch_246 ((std.fmt.parseInt(u32, delay_str, 10)) catch |__ce_246| { _ = &__ce_246; _ = Output.prettyErrorln("<red>error<r>: --parallel-delay expects a non-negative integer (milliseconds), received \"{s}\"", .{ delay_str });
+                break :blk_catch_246 Global.exit(1); }); });
             }
             if (args.option("--seed")) |seed_str| {
                 _ = &seed_str;
                 ctx.test_options.randomize = true;
-                ctx.test_options.seed = (blk_catch_246: { break :blk_catch_246 ((std.fmt.parseInt(u32, seed_str, 10)) catch |__ce_246| { _ = &__ce_246; _ = Output.prettyErrorln("<red>error<r>: Invalid seed value: {s}", .{ seed_str });
-                break :blk_catch_246 std.process.exit(1); }); });
+                ctx.test_options.seed = (blk_catch_247: { break :blk_catch_247 ((std.fmt.parseInt(u32, seed_str, 10)) catch |__ce_247| { _ = &__ce_247; _ = Output.prettyErrorln("<red>error<r>: Invalid seed value: {s}", .{ seed_str });
+                break :blk_catch_247 std.process.exit(1); }); });
             }
         }
         ctx.args.absolute_working_dir = cwd;
@@ -805,7 +805,7 @@ else => 0,
                             use_loose = true;
                         }
                     } else {
-                        const buf = (blk_catch_247: { break :blk_catch_247 ((allocator.alloc(u8, ((cwd.len + ts.len) + 4))) catch |__ce_247| { _ = &__ce_247; break :blk_catch_247 bun.outOfMemory(); }); });
+                        const buf = (blk_catch_248: { break :blk_catch_248 ((allocator.alloc(u8, ((cwd.len + ts.len) + 4))) catch |__ce_248| { _ = &__ce_248; break :blk_catch_248 bun.outOfMemory(); }); });
                         const joined_loose = resolve_path.joinAbsStringBuf(cwd, buf, (&ts_arr), .loose);
                         if (bun.sys.exists(joined_loose)) {
                             opts.tsconfig_override = joined_loose;
@@ -819,7 +819,7 @@ else => 0,
                     _ = &joined;
                     opts.tsconfig_override = joined;
                 } else {
-                    const buf = (blk_catch_248: { break :blk_catch_248 ((allocator.alloc(u8, ((cwd.len + ts.len) + 4))) catch |__ce_248| { _ = &__ce_248; break :blk_catch_248 bun.outOfMemory(); }); });
+                    const buf = (blk_catch_249: { break :blk_catch_249 ((allocator.alloc(u8, ((cwd.len + ts.len) + 4))) catch |__ce_249| { _ = &__ce_249; break :blk_catch_249 bun.outOfMemory(); }); });
                     opts.tsconfig_override = resolve_path.joinAbsStringBuf(cwd, buf, (&ts_arr), .auto);
                 }
             }
@@ -918,15 +918,15 @@ else => 0,
                     ctx.runtime_options.eval.script = port_str;
                     ctx.runtime_options.eval.eval_and_print = true;
                 } else {
-                    opts.port = (blk_catch_250: { break :blk_catch_250 ((std.fmt.parseInt(u16, port_str, 10)) catch |__ce_250| { _ = &__ce_250; _ = Output.errFmt(bun.fmt.outOfRange(port_str, .{ .field_name = "--port", .min = 0, .max = std.math.maxInt(u16) }));
+                    opts.port = (blk_catch_251: { break :blk_catch_251 ((std.fmt.parseInt(u16, port_str, 10)) catch |__ce_251| { _ = &__ce_251; _ = Output.errFmt(bun.fmt.outOfRange(port_str, .{ .field_name = "--port", .min = 0, .max = std.math.maxInt(u16) }));
                     _ = Output.note("To evaluate TypeScript here, use 'bun --print'", .{});
-                    break :blk_catch_250 Global.exit(1); }); });
+                    break :blk_catch_251 Global.exit(1); }); });
                 }
             }
             if (args.option("--max-http-header-size")) |size_str| {
                 _ = &size_str;
-                const size = (blk_catch_251: { break :blk_catch_251 ((std.fmt.parseInt(usize, size_str, 10)) catch |__ce_251| { _ = &__ce_251; _ = Output.errGeneric("Invalid value for --max-http-header-size: \"{s}\". Must be a positive integer\n", .{ size_str });
-                break :blk_catch_251 Global.exit(1); }); });
+                const size = (blk_catch_252: { break :blk_catch_252 ((std.fmt.parseInt(usize, size_str, 10)) catch |__ce_252| { _ = &__ce_252; _ = Output.errGeneric("Invalid value for --max-http-header-size: \"{s}\". Must be a positive integer\n", .{ size_str });
+                break :blk_catch_252 Global.exit(1); }); });
                 if ((size == 0)) {
                     bun.http.max_http_header_size = ((1024 * 1024) * 1024);
                 } else {
@@ -1026,8 +1026,8 @@ else => 0,
             }
             if (args.option("--console-depth")) |depth_str| {
                 _ = &depth_str;
-                const depth = (blk_catch_253: { break :blk_catch_253 ((std.fmt.parseInt(u16, depth_str, 10)) catch |__ce_253| { _ = &__ce_253; _ = Output.errGeneric("Invalid value for --console-depth: \"{s}\". Must be a positive integer\n", .{ depth_str });
-                break :blk_catch_253 Global.exit(1); }); });
+                const depth = (blk_catch_254: { break :blk_catch_254 ((std.fmt.parseInt(u16, depth_str, 10)) catch |__ce_254| { _ = &__ce_254; _ = Output.errGeneric("Invalid value for --console-depth: \"{s}\". Must be a positive integer\n", .{ depth_str });
+                break :blk_catch_254 Global.exit(1); }); });
                 ctx.runtime_options.console_depth = (if ((depth == 0)) std.math.maxInt(u16) else depth);
             }
             if (args.option("--dns-result-order")) |order| {
@@ -1125,7 +1125,7 @@ else => 0,
                 ctx.runtime_options.cpu_prof.json_format = cpu_prof_flag;
                 if (args.option("--cpu-prof-interval")) |interval_str| {
                     _ = &interval_str;
-                    ctx.runtime_options.cpu_prof.interval = (blk_catch_254: { break :blk_catch_254 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_254| { _ = &__ce_254; break :blk_catch_254 1000; }); });
+                    ctx.runtime_options.cpu_prof.interval = (blk_catch_255: { break :blk_catch_255 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_255| { _ = &__ce_255; break :blk_catch_255 1000; }); });
                 }
             } else {
                 if (args.option("--cpu-prof-name")) |_| {
@@ -1154,7 +1154,7 @@ else => 0,
                 }
                 if (args.option("--heap-prof-interval")) |interval_str| {
                     _ = &interval_str;
-                    ctx.runtime_options.heap_prof.interval = (blk_catch_255: { break :blk_catch_255 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_255| { _ = &__ce_255; break :blk_catch_255 524288; }); });
+                    ctx.runtime_options.heap_prof.interval = (blk_catch_256: { break :blk_catch_256 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_256| { _ = &__ce_256; break :blk_catch_256 524288; }); });
                 }
             } else {
                 if ((heap_prof_v8 or heap_prof_md)) {
@@ -1170,7 +1170,7 @@ else => 0,
                     }
                     if (args.option("--heap-prof-interval")) |interval_str| {
                         _ = &interval_str;
-                        ctx.runtime_options.heap_prof.interval = (blk_catch_256: { break :blk_catch_256 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_256| { _ = &__ce_256; break :blk_catch_256 524288; }); });
+                        ctx.runtime_options.heap_prof.interval = (blk_catch_257: { break :blk_catch_257 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_257| { _ = &__ce_257; break :blk_catch_257 524288; }); });
                     }
                 } else {
                     const exe = (if ((bun.argv.len > 0)) bun.argv[0] else "bun");
@@ -1221,7 +1221,7 @@ else => 0,
                     _ = &it;
                     while (it.next()) |part| {
                         if ((part.len > 0)) {
-                            if (disabled_warnings.append(bun.default_allocator, part)) |_| {} else |__ce_257| { _ = &__ce_257; _ = bun.outOfMemory(); }
+                            if (disabled_warnings.append(bun.default_allocator, part)) |_| {} else |__ce_258| { _ = &__ce_258; _ = bun.outOfMemory(); }
                         }
                     }
                 }
@@ -1271,8 +1271,8 @@ else => 0,
             ctx.bundler_options.bytecode = args.flag("--bytecode");
             if (args.option("--bytecode-depth")) |depth_str| {
                 _ = &depth_str;
-                ctx.bundler_options.bytecode_depth = (blk_catch_258: { break :blk_catch_258 ((std.fmt.parseInt(u32, depth_str, 10)) catch |__ce_258| { _ = &__ce_258; _ = Output.errGeneric("Invalid value for --bytecode-depth: \"{s}\". Must be a non-negative integer\n", .{ depth_str });
-                break :blk_catch_258 Global.exit(1); }); });
+                ctx.bundler_options.bytecode_depth = (blk_catch_259: { break :blk_catch_259 ((std.fmt.parseInt(u32, depth_str, 10)) catch |__ce_259| { _ = &__ce_259; _ = Output.errGeneric("Invalid value for --bytecode-depth: \"{s}\". Must be a non-negative integer\n", .{ depth_str });
+                break :blk_catch_259 Global.exit(1); }); });
             }
             const production = args.flag("--production");
             if (args.flag("--app")) {
@@ -1508,6 +1508,11 @@ else => 0,
             }
             if (args.option("--trim-locales")) |tl| {
                 _ = &tl;
+                if ((!ctx.bundler_options.compile)) {
+                    _ = Output.errGeneric("--trim-locales requires --compile", .{});
+                    _ = Global.exit(1);
+                }
+                ctx.bundler_options.trim = true;
                 ctx.bundler_options.trim_locales = tl;
             }
             if (args.flag("--aot-huge-heap")) {
@@ -1545,6 +1550,13 @@ else => 0,
                 }
                 ctx.bundler_options.compile_runtime = false;
             }
+            if (args.flag("--compile-inspector")) {
+                if ((!ctx.bundler_options.aot)) {
+                    _ = Output.errGeneric("--compile-inspector requires --aot", .{});
+                    _ = Global.exit(1);
+                }
+                ctx.bundler_options.compile_inspector = true;
+            }
             if (args.flag("--obfuscate")) {
                 if ((!ctx.bundler_options.aot)) {
                     _ = Output.errGeneric("--obfuscate requires --aot", .{});
@@ -1570,12 +1582,12 @@ else => 0,
                 }
             }
             if ((!ctx.bundler_options.compile_runtime)) {
-                if (ctx.bundler_options.trim) {
-                    _ = Output.errGeneric("Cannot use --trim with --no-compile-runtime, which writes no executable", .{});
-                    _ = Global.exit(1);
-                }
                 if ((ctx.bundler_options.trim_locales != null)) {
                     _ = Output.errGeneric("Cannot use --trim-locales with --no-compile-runtime, which writes no executable", .{});
+                    _ = Global.exit(1);
+                }
+                if (ctx.bundler_options.trim) {
+                    _ = Output.errGeneric("Cannot use --trim with --no-compile-runtime, which writes no executable", .{});
                     _ = Global.exit(1);
                 }
                 if ((args.option("--compile-executable-path") != null)) {
@@ -1607,10 +1619,6 @@ else => 0,
                 _ = &aot_order;
                 ctx.bundler_options.aot_order = aot_order;
             }
-            if (args.option("--aot-record-order")) |aot_record_order| {
-                _ = &aot_record_order;
-                ctx.bundler_options.aot_record_order = aot_record_order;
-            }
             if (args.option("--aot-program-file")) |aot_prog| {
                 _ = &aot_prog;
                 ctx.bundler_options.aot_program_file = aot_prog;
@@ -1625,14 +1633,18 @@ else => 0,
             }
             if (args.option("--aot-threads")) |aot_threads_str| {
                 _ = &aot_threads_str;
-                const parsed = (blk_catch_259: { break :blk_catch_259 ((std.fmt.parseInt(u32, aot_threads_str, 10)) catch |__ce_259| { _ = &__ce_259; break :blk_catch_259 0; }); });
+                const parsed = (blk_catch_260: { break :blk_catch_260 ((std.fmt.parseInt(u32, aot_threads_str, 10)) catch |__ce_260| { _ = &__ce_260; break :blk_catch_260 0; }); });
                 if ((parsed == 0)) {
                     _ = Output.errGeneric("Invalid value for --aot-threads: \"{s}\". Must be a whole number above zero", .{ aot_threads_str });
                     _ = Global.exit(1);
                 }
                 ctx.bundler_options.aot_threads = parsed;
             }
-            ctx.bundler_options.aot_harden = args.flag("--aot-harden");
+            if (args.option("--aot-harden")) |aot_harden| {
+                _ = &aot_harden;
+                ctx.bundler_options.aot_harden = aot_harden;
+            }
+            ctx.bundler_options.aot_record_order = args.flag("--aot-record-order");
             ctx.bundler_options.aot_symbols = args.flag("--aot-symbols");
             ctx.bundler_options.aot_allow_code_from_disk = args.flag("--aot-allow-code-from-disk");
             ctx.bundler_options.aot_refuse_code_from_disk = args.flag("--aot-refuse-code-from-disk");
@@ -1999,8 +2011,8 @@ else => {
             if (args.option("--elide-lines")) |elide_lines| {
                 _ = &elide_lines;
                 if ((elide_lines.len > 0)) {
-                    ctx.bundler_options.elide_lines = (blk_catch_260: { break :blk_catch_260 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_260| { _ = &__ce_260; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
-                    break :blk_catch_260 Global.exit(1); }); });
+                    ctx.bundler_options.elide_lines = (blk_catch_261: { break :blk_catch_261 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_261| { _ = &__ce_261; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
+                    break :blk_catch_261 Global.exit(1); }); });
                 }
             }
         }

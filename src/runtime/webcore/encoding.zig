@@ -130,6 +130,12 @@ pub const Types = struct {
     pub const U16Ptr = [*]align(1) u16;
 };
 
+pub const AOTBytes = extern struct {
+    ptr: ?[*]const u8 = null,
+    len: usize = 0,
+};
+
+pub const AppendBytesFn = *const fn (?*anyopaque, AOTBytes) callconv(.c) void;
 const ManagedList = std.array_list.Managed;
 const BunString = bun.String;
 const Allocator = std.mem.Allocator;
@@ -205,6 +211,46 @@ pub export fn Bun__encoding__constructFromUTF16(globalObject: *JSGlobalObject, i
 else => unreachable,
 });
         return JSValue.createBuffer(globalObject, slice);
+}
+
+pub export fn Bun__encoding__encodeLatin1(input: [*]const u8, len: usize, encoding: u8, sink: ?*anyopaque, append: AppendBytesFn) callconv(.c) void {
+        const slice = (switch (@as(Encoding, @enumFromInt(encoding))) {
+.hex => constructFromU8(input, len, default_allocator, .hex),
+.ascii => constructFromU8(input, len, default_allocator, .ascii),
+.latin1 => constructFromU8(input, len, default_allocator, .latin1),
+.base64url => constructFromU8(input, len, default_allocator, .base64url),
+.utf16le => constructFromU8(input, len, default_allocator, .utf16le),
+.ucs2 => constructFromU8(input, len, default_allocator, .utf16le),
+.utf8 => constructFromU8(input, len, default_allocator, .utf8),
+.base64 => constructFromU8(input, len, default_allocator, .base64),
+else => unreachable,
+});
+        var _guard = OwnedBytesGuard{ .bytes = slice, .allocator = default_allocator };
+        _ = &_guard;
+        var ___guard_moved = false; _ = &___guard_moved;
+        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+        const bytes = (if ((slice.len == 0)) AOTBytes{ .ptr = null, .len = 0 } else AOTBytes{ .ptr = slice.ptr, .len = slice.len });
+        _ = append(sink, bytes);
+}
+
+pub export fn Bun__encoding__encodeUTF16(input: [*]const u16, len: usize, encoding: u8, sink: ?*anyopaque, append: AppendBytesFn) callconv(.c) void {
+        const slice = (switch (@as(Encoding, @enumFromInt(encoding))) {
+.base64 => constructFromU16(input, len, default_allocator, .base64),
+.hex => constructFromU16(input, len, default_allocator, .hex),
+.base64url => constructFromU16(input, len, default_allocator, .base64url),
+.utf16le => constructFromU16(input, len, default_allocator, .utf16le),
+.ucs2 => constructFromU16(input, len, default_allocator, .utf16le),
+.utf8 => constructFromU16(input, len, default_allocator, .utf8),
+.ascii => constructFromU16(input, len, default_allocator, .ascii),
+.latin1 => constructFromU16(input, len, default_allocator, .latin1),
+else => unreachable,
+});
+        var _guard = OwnedBytesGuard{ .bytes = slice, .allocator = default_allocator };
+        _ = &_guard;
+        var ___guard_moved = false; _ = &___guard_moved;
+        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+        const bytes = (if ((slice.len == 0)) AOTBytes{ .ptr = null, .len = 0 } else AOTBytes{ .ptr = slice.ptr, .len = slice.len });
+        _ = append(sink, bytes);
 }
 
 pub export fn Bun__encoding__toStringUTF8(input: [*]const u8, len: usize, globalObject: *JSGlobalObject) callconv(.c) JSValue {

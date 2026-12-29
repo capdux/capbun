@@ -45,6 +45,7 @@ comptime {
     _ = @export((&allowRejectionHandledWarning), .{ .name = "Bun__VM__allowRejectionHandledWarning" });
     _ = @export((&shouldLookForServer), .{ .name = "Bun__VM__shouldLookForServer" });
     _ = @export((&didLookForServer), .{ .name = "Bun__VM__didLookForServer" });
+    _ = @export((&entryRootKey), .{ .name = "Bun__VM__entryRootKey" });
 
 }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -1231,6 +1232,16 @@ pub fn shouldLookForServer(client: *const VirtualMachine) callconv(.c) bool {
 
 pub fn didLookForServer(client: *VirtualMachine) callconv(.c) void {
         client.did_look_for_server = true;
+}
+
+pub fn entryRootKey(client: *const VirtualMachine) callconv(.c) bun.String {
+        if (client.entry_point.generated) {
+            return bun.String.init(main_file_name);
+        }
+        if ((client.main.len == 0)) {
+            return bun.String.empty;
+        }
+        return bun.String.fromBytes(client.main);
 }
 
 pub fn tlsDefaultsVersion(client: *const VirtualMachine) u64 {

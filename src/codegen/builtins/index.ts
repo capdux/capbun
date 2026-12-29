@@ -74,6 +74,128 @@ function spellIncludesForHost(text: string): string {
     );
 }
 
+const LENIENT_HEADER_DIRS = [
+  "src/jsc/bindings",
+  "src/jsc/bindings/webcore",
+  "src/jsc/bindings/webcrypto",
+  "src/jsc/bindings/node",
+  "src/jsc/bindings/sqlite",
+  "src/jsc/modules",
+  "src/bake",
+];
+
+const LENIENT_DIRECT_SYMBOLS = new Set([
+  "Bun__ConsoleObject__debugValues",
+  "Bun__ConsoleObject__errorValues",
+  "Bun__ConsoleObject__infoValues",
+  "Bun__ConsoleObject__logValues",
+  "Bun__ConsoleObject__warnValues",
+  "AOT__definePropertiesFrom",
+  "AOT__describeUnlessOrdinary",
+  "AOT__findInPlainQuery",
+  "AOT__findPlainQueryValue",
+  "AOT__ownEntriesFlat",
+  "AOT__plainQueryEntries",
+  "AOT__plainQueryKeys",
+  "AOT__plainQueryValues",
+  "AOT__scanPlainQuery",
+  "AOT__scanPlainURL",
+  "AOT__scanPlainURLWithBase",
+  "AOT__scanPlainURLWithPlainBase",
+]);
+
+function resolveLenientHeader(header: string, bunRoot: string): string | null {
+  const candidates = header.startsWith("streams/") ? [header, header.slice("streams/".length)] : [header];
+  for (const cand of candidates) {
+    for (const dir of LENIENT_HEADER_DIRS) {
+      if (existsSync(join(bunRoot, dir, cand))) return cand;
+    }
+  }
+  return null;
+}
+
+function filterModelForLenientHostBindings(model: TableModel, bunRoot: string): TableModel {
+  const classes = model.classes.flatMap(c => {
+    if (c.origin !== "Host") return [c];
+    if (c.instanceCppClass?.name.includes("Bindgen::Generated")) return [];
+    if (c.prototypeCppExpression?.includes("Bindgen::Generated")) return [];
+    let instanceCppClass = c.instanceCppClass;
+    if (instanceCppClass?.header) {
+      const resolved = resolveLenientHeader(instanceCppClass.header, bunRoot);
+      if (resolved === null) return [];
+      if (resolved !== instanceCppClass.header) instanceCppClass = { ...instanceCppClass, header: resolved };
+    }
+    let instanceStructureCppExpression = c.instanceStructureCppExpression;
+    if (
+      instanceStructureCppExpression !== null &&
+      (instanceStructureCppExpression.includes("Bindgen::Generated") ||
+        instanceStructureCppExpression.includes("m_bindgenAdditions") ||
+        instanceStructureCppExpression.includes("m_JSBufferSubclassStructure") ||
+        instanceStructureCppExpression.includes("domStructure("))
+    ) {
+      instanceStructureCppExpression = null;
+    }
+    return [{ ...c, instanceCppClass, instanceStructureCppExpression }];
+  });
+
+  const overloads = model.overloads.map(o => {
+    let code = o.code;
+    if (code.implementation.how === "CachedGetter") {
+      code = { ...code, implementation: { how: "HostCall" } };
+    }
+    if (code.directEntry !== null && !LENIENT_DIRECT_SYMBOLS.has(code.directEntry.symbol)) {
+      code = { ...code, directEntry: null };
+    }
+    return code === o.code ? o : { ...o, code };
+  });
+
+  const builtins = model.builtins.map(b => {
+    const nf = b.attachments.nativeFunction;
+    if (b.origin !== "Host" || nf === null) return b;
+    if (nf.symbol.includes("Bindgen::Generated")) {
+      return { ...b, attachments: { ...b.attachments, nativeFunction: null } };
+    }
+    if (
+      nf.symbol === "Bun::jsTTYSetMode" ||
+      nf.symbol === "NodeError_proto_toString" ||
+      nf.symbol.includes("jsStringDecoderPrototypeFunction_") ||
+      (/^jsFunctionIs[A-Z]/.test(nf.symbol) &&
+        nf.symbol !== "jsFunctionIsError" &&
+        nf.symbol !== "jsFunctionIsMapIterator" &&
+        nf.symbol !== "jsFunctionIsSetIterator" &&
+        nf.symbol !== "jsFunctionIsStandardStream" &&
+        nf.symbol !== "jsFunctionIsModuleResolveFilenameSlowPathEnabled")
+    ) {
+      return { ...b, attachments: { ...b.attachments, nativeFunction: null } };
+    }
+    if (nf.header !== null) {
+      const resolved = resolveLenientHeader(nf.header, bunRoot);
+      if (resolved === null) {
+        return { ...b, attachments: { ...b.attachments, nativeFunction: null } };
+      }
+      if (resolved !== nf.header) {
+        return { ...b, attachments: { ...b.attachments, nativeFunction: { ...nf, header: resolved } } };
+      }
+    }
+    return b;
+  });
+
+  return { ...model, classes, overloads, builtins };
+}
+
+function patchLenientHostBindingsCpp(cpp: string): string {
+  return cpp
+    .replace(
+      "#include <JavaScriptCore/StructureInlines.h>",
+      '#include <JavaScriptCore/StructureInlines.h>\n#include "ZigGlobalObject.h"\n#include "ZigGeneratedClasses.h"\n#include "Worker.h"\n#include "RemovableFeatures.h"\nnamespace Bun::Bindgen::Generated {}',
+    )
+    .replace(/^extern "C" const uint8_t Bun__js2nativeList_[0-9a-f]+;\n/m, "")
+    .replace(
+      /^\[\[maybe_unused\]\] __attribute__\(\(used\)\) static const uint8_t\* const nativeCallListStamp = &Bun__js2nativeList_[0-9a-f]+;\n/m,
+      "",
+    );
+}
+
 function emitCode({ model, schema, features, nativeCallListStamp }: EmitterInput): EmittedCode {
   const { engine, table } = emitEngineCode(model, schema, features.features);
   return {
@@ -94,7 +216,15 @@ function emitCode({ model, schema, features, nativeCallListStamp }: EmitterInput
       }),
       [
         "BunAOTHostBindings.cpp",
-        emitHostBindings(model, (...record) => tableEntryRecord(features, ...record), nativeCallListStamp),
+        process.env.BUN_AOT_LENIENT_MISSING === "1"
+          ? patchLenientHostBindingsCpp(
+              emitHostBindings(
+                filterModelForLenientHostBindings(model, ownBunRoot),
+                (...record) => tableEntryRecord(features, ...record),
+                nativeCallListStamp,
+              ),
+            )
+          : emitHostBindings(model, (...record) => tableEntryRecord(features, ...record), nativeCallListStamp),
       ],
       ["aot_builtin_ids.rs", emitRustIds(model, schema)],
       ["aot_builtin_syntax.rs", emitRustSyntax(model)],

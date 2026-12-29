@@ -5,6 +5,10 @@
 import std from "std";
 import bun from "bun";
 import bv2 from "../bundler/bundle_v2.zig";
+import aot_engine from "../aot/engine.cp";
+import aot_embed from "../aot/embed.cp";
+import build_cmd from "../cli/build_command.cp";
+import aot_compile_options from "../runtime/cli/compile_options.cp";
 
 const BundleThread = bv2.BundleThread;
 const BundleV2 = bv2.BundleV2;
@@ -240,6 +244,7 @@ pub struct JSBundleCompletionTask {
         if (compile_opts := config.compile) {
             const base_public_path = bun.StandaloneModuleGraph.targetBasePublicPath(compile_opts.compile_target.os, "root/");
             transpiler.options.public_path = base_public_path;
+            transpiler.options.aot = compile_opts.aot;
         } else {
             transpiler.options.public_path = config.public_path.list.items;
         }
@@ -320,8 +325,225 @@ pub struct JSBundleCompletionTask {
         bun.destroy(_);
     }
 
+    pub fn runAotOnBundleThread(*_, transpiler: *Transpiler, alloc: std.mem.Allocator): Result {
+        const compile_opts = &(_.config.compile ?? @panic("Unexpected: No compile options provided"));
+        const entry_points = transpiler.options.entry_points;
+        if (entry_points.len == 0) {
+            bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "Missing entrypoints for AOT compilation"));
+            return .{ .@"err" = error.CompilationFailed };
+        }
+        const entry_path = entry_points[0];
+
+        const outbuf = bun.path_buffer_pool.get();
+        const _outbuf_guard = PathBufferPoolGuard<@TypeOf(outbuf)>{ buf: outbuf };
+        const outfile_slice = compile_opts.outfile.slice();
+        const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
+        let full_outfile_path = if (_.config.outdir.slice().len > 0) brk: {
+            break :brk bun.path.joinAbsStringBuf(top_level_dir, outbuf, &[_.config.outdir.slice(), outfile_slice], .auto);
+        } else if (std.fs.path.isAbsolute(outfile_slice))
+            outfile_slice
+        else
+            bun.path.joinAbsStringBuf(top_level_dir, outbuf, &[outfile_slice], .auto);
+
+        if (compile_opts.compile_runtime && compile_opts.compile_target.os == .windows && !strings.hasSuffixComptime(full_outfile_path, ".exe")) {
+            full_outfile_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}.exe", [full_outfile_path]));
+        } else {
+            full_outfile_path = bun.handleOom(bun.default_allocator.dupe(u8, full_outfile_path));
+        }
+
+        const exe_path: ([]const u8)? = if (compile_opts.executable_path.slice().len > 0)
+            compile_opts.executable_path.slice()
+        else
+            null;
+        const carrier = build_cmd.readCarrierIdentity(exe_path);
+
+        let opts = aot_engine.defaultRecord();
+        opts.executable_identity = carrier.id;
+        if (form := carrier.image_form) {
+            opts.target.image_form = switch (form) {
+                .Absolute => .Absolute,
+                .PositionIndependent => .PositionIndependent,
+            };
+        }
+        if (compile_opts.obfuscate) {
+            opts.output |= aot_engine.OUTPUT_OBFUSCATE;
+        } else if (_.config.source_map == .external) {
+            opts.output |= aot_engine.OUTPUT_OBFUSCATE | aot_engine.OUTPUT_KEEPS_FUNCTION_NAMES;
+        }
+        if (compile_opts.compile_inspector) {
+            opts.admitted_code |= aot_engine.ADMITTED_INSPECTOR;
+        }
+        if (!compile_opts.compile_function_source) {
+            opts.excluded_code |= aot_engine.EXCLUDED_FUNCTION_SOURCE;
+        }
+        if (!compile_opts.aot_allow_code_from_disk) {
+            opts.excluded_code |= aot_engine.EXCLUDED_CODE_OUTSIDE_IMAGE;
+        }
+        if (compile_opts.aot_record_order) {
+            opts.output |= aot_engine.OUTPUT_RECORDS_ORDER;
+        }
+        if (!compile_opts.aot_harden.isEmpty()) {
+            let it = std.mem.splitScalar(u8, compile_opts.aot_harden.slice(), ',');
+            while (tok := it.next()) {
+                if (tok.len == 0) continue;
+                const words: []const []const u8 = if (strings.eqlComptime(tok, "proof-checks"))
+                    &aot_compile_options.HARDENING_PROOF_WORDS
+                else
+                    &aot_compile_options.HARDENING_BOUNDS_WORDS;
+                for (w of words) {
+                    if (rej := aot_engine.applyOptionWord(alloc, &opts, w)) {
+                        let r = rej;
+                        bun.handleOom(_.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotHarden={s}: {s}", .{ tok, r.sentence.items }));
+                        r.~init();
+                        return .{ .@"err" = error.CompilationFailed };
+                    }
+                }
+            }
+        }
+        if (!compile_opts.aot_check.isEmpty()) {
+            let word_buf: [128]u8 = undefined;
+            const w = std.fmt.bufPrint(&word_buf, "check={s}", .{compile_opts.aot_check.slice()}) catch "";
+            if (w.len > 0) {
+                if (rej := aot_engine.applyOptionWord(alloc, &opts, w)) {
+                    let r = rej;
+                    bun.handleOom(_.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotCheck: {s}", .{r.sentence.items}));
+                    r.~init();
+                    return .{ .@"err" = error.CompilationFailed };
+                }
+            }
+        }
+        if (!compile_opts.aot_testing.isEmpty()) {
+            const tv = compile_opts.aot_testing.slice();
+            if (!strings.eqlComptime(tv, "NoExecutable") && !strings.eqlComptime(tv, "TypeErrorsWarn")) {
+                let word_buf: [128]u8 = undefined;
+                const w = std.fmt.bufPrint(&word_buf, "testing={s}", .{tv}) catch "";
+                if (w.len > 0) {
+                    if (rej := aot_engine.applyOptionWord(alloc, &opts, w)) {
+                        let r = rej;
+                        bun.handleOom(_.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotTesting: {s}", .{r.sentence.items}));
+                        r.~init();
+                        return .{ .@"err" = error.CompilationFailed };
+                    }
+                }
+            }
+        }
+
+        const debug_aot = bun.getenvZ("BUN_DEBUG_AOT") != null;
+        let program = build_cmd.emitProgramVia4Stage(alloc, entry_points, debug_aot, carrier.id, build_cmd.AotForwardOptions{
+            compile_function_source: compile_opts.compile_function_source,
+            compile_runtime: compile_opts.compile_runtime,
+            compile_inspector: compile_opts.compile_inspector,
+            obfuscate: compile_opts.obfuscate,
+            aot_allow_code_from_disk: compile_opts.aot_allow_code_from_disk,
+            aot_record_order: compile_opts.aot_record_order,
+            minify_identifiers: _.config.minify.identifiers,
+            minify_whitespace: _.config.minify.whitespace,
+            minify_syntax: _.config.minify.syntax,
+            keep_names: _.config.minify.keep_names,
+            ignore_dce_annotations: _.config.ignore_dce_annotations,
+        }) catch {
+            bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "AOT wire program build failed"));
+            return .{ .@"err" = error.CompilationFailed };
+        };
+        defer program.~init();
+        const wire_bytes = program.asSlice();
+
+        if (!compile_opts.aot_out.isEmpty()) {
+            const out_file = std.fs.cwd().createFile(compile_opts.aot_out.slice(), .{ .truncate = true }) catch {
+                bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "Failed to create compile.aotOut file"));
+                return .{ .@"err" = error.CompilationFailed };
+            };
+            defer out_file.close();
+            out_file.writeAll(wire_bytes) catch {
+                bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "Failed to write compile.aotOut file"));
+                return .{ .@"err" = error.CompilationFailed };
+            };
+        }
+
+        let order_bytes_owned: ([]u8)? = null;
+        defer if (ob := order_bytes_owned) alloc.free(ob);
+        if (!compile_opts.aot_order.isEmpty()) {
+            order_bytes_owned = std.fs.cwd().readFileAlloc(alloc, compile_opts.aot_order.slice(), 64 * 1024 * 1024) catch {
+                bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "Failed to read compile.aotOrder file"));
+                return .{ .@"err" = error.CompilationFailed };
+            };
+        }
+
+        let res = aot_engine.compileProgram(alloc, wire_bytes, &opts, order_bytes_owned ?? "") catch {
+            bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "AOT engine compilation failed"));
+            return .{ .@"err" = error.CompilationFailed };
+        };
+        defer res.~init();
+
+        const img_opt = res.image();
+        if (img_opt == null) {
+            bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "AOT engine produced an empty image"));
+            return .{ .@"err" = error.CompilationFailed };
+        }
+        const img = img_opt.?;
+        if (res.internalErrorsBytes().len > 0) {
+            bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "AOT engine reported internal errors"));
+            return .{ .@"err" = error.CompilationFailed };
+        }
+
+        const skip_executable = strings.eqlComptime(compile_opts.aot_testing.slice(), "NoExecutable");
+        if (!skip_executable) {
+            if (!compile_opts.compile_runtime) {
+                const prog_file = std.fs.cwd().createFile(full_outfile_path, .{ .truncate = true }) catch {
+                    bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "Failed to create AOT program output file"));
+                    return .{ .@"err" = error.CompilationFailed };
+                };
+                defer prog_file.close();
+                prog_file.writeAll(img) catch {
+                    bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "Failed to write AOT program output file"));
+                    return .{ .@"err" = error.CompilationFailed };
+                };
+            } else {
+                const win_opts = bun.options.WindowsOptions{
+                    hide_console: compile_opts.windows_hide_console,
+                    icon: if (compile_opts.windows_icon_path.slice().len > 0) compile_opts.windows_icon_path.slice() else null,
+                    title: if (compile_opts.windows_title.slice().len > 0) compile_opts.windows_title.slice() else null,
+                    publisher: if (compile_opts.windows_publisher.slice().len > 0) compile_opts.windows_publisher.slice() else null,
+                    version: if (compile_opts.windows_version.slice().len > 0) compile_opts.windows_version.slice() else null,
+                    description: if (compile_opts.windows_description.slice().len > 0) compile_opts.windows_description.slice() else null,
+                    copyright: if (compile_opts.windows_copyright.slice().len > 0) compile_opts.windows_copyright.slice() else null,
+                };
+                const ok = aot_embed.embedIntoExecutable(
+                    alloc,
+                    img,
+                    full_outfile_path,
+                    entry_path,
+                    win_opts,
+                    &compile_opts.compile_target,
+                    exe_path,
+                );
+                if (!ok) {
+                    bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "Failed to embed AOT image into executable"));
+                    return .{ .@"err" = error.CompilationFailed };
+                }
+            }
+        }
+
+        let output_files = std.array_list.Managed(options.OutputFile).init(bun.default_allocator);
+        bun.handleOom(output_files.append(options.OutputFile{
+            loader: .file,
+            src_path: bun.fs.Path.init(bun.handleOom(bun.default_allocator.dupe(u8, entry_path))),
+            value: options.OutputFile.Value{ saved: {} },
+            size: img.len,
+            is_executable: compile_opts.compile_runtime,
+            output_kind: .@"entry-point",
+            dest_path: full_outfile_path,
+            side: .server,
+            entry_point_index: 0,
+        }));
+        return .{ .value = BuildResult{ output_files: output_files } };
+    }
+
     fn doCompilation(*_, output_files: *std.array_list.Managed(options.OutputFile)): bun.StandaloneModuleGraph.CompileResult {
         const compile_options = &(_.config.compile ?? @panic("Unexpected: No compile options provided"));
+        if (compile_options.aot) {
+            return bun.StandaloneModuleGraph.CompileResult.success;
+        }
 
         const entry_point_index = brk: {
             for (i of 0..output_files.items.len) {

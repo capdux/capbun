@@ -195,6 +195,15 @@ pub fn BundleThread(CompletionStruct: type): type {
 
             completion.configureBundler(transpiler, allocator)?;
 
+            if (compile_opts := completion.config.compile) {
+                if (compile_opts.aot) {
+                    completion.result = completion.runAotOnBundleThread(transpiler, allocator);
+                    ast_memory_allocator.pop();
+                    completion.completeOnBundleThread();
+                    return;
+                }
+            }
+
             transpiler.resolver.generation = generation;
 
             const bundle = BundleV2.init(

@@ -164,6 +164,42 @@ pub struct BuildCommand {
                     .PositionIndependent => .PositionIndependent,
                 };
             }
+            if (ctx.bundler_options.compile_inspector) {
+                opts.admitted_code |= aot_engine.ADMITTED_INSPECTOR;
+            }
+            if (!ctx.bundler_options.compile_function_source) {
+                opts.excluded_code |= aot_engine.EXCLUDED_FUNCTION_SOURCE;
+            }
+            if (!ctx.bundler_options.aot_allow_code_from_disk) {
+                opts.excluded_code |= aot_engine.EXCLUDED_CODE_OUTSIDE_IMAGE;
+            }
+            if (ctx.bundler_options.aot_record_order) {
+                opts.output |= aot_engine.OUTPUT_RECORDS_ORDER;
+            }
+            if (harden_val := ctx.bundler_options.aot_harden) {
+                let it = std.mem.splitScalar(u8, harden_val, ',');
+                while (tok := it.next()) {
+                    if (tok.len == 0) continue;
+                    const words: []const []const u8 = if (strings.eqlComptime(tok, "proof-checks"))
+                        &compile_options.HARDENING_PROOF_WORDS
+                    else if (strings.eqlComptime(tok, "bounds-checks") || strings.eqlComptime(tok, compile_options.EARLIER_BOUNDS_CHECKS))
+                        &compile_options.HARDENING_BOUNDS_WORDS
+                    else {
+                        Output.prettyErrorln("<r><red>error<r><d>:<r> Invalid value for --aot-harden: \"{s}\". Expected {s}", .{ tok, compile_options.HARDENING_ALLOWED });
+                        Global.exit(1);
+                        return;
+                    };
+                    for (w of words) {
+                        if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
+                            let r = rej;
+                            Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-harden={s}: {s}", .{ tok, r.sentence.items });
+                            r.~init();
+                            Global.exit(1);
+                            return;
+                        }
+                    }
+                }
+            }
             if (ctx.bundler_options.aot_symbols) {
                 opts.reports |= aot_engine.REPORT_SYMBOLS;
             }
@@ -258,7 +294,25 @@ pub struct BuildCommand {
             if (pipeline_env := bun.getenvZ("BUN_AOT_PIPELINE")) {
                 use_4stage = !(pipeline_env.len == 1 && pipeline_env[0] == '0');
             }
-            let program = emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id) catch {
+            const fwd_opts = AotForwardOptions{
+                compile_function_source: ctx.bundler_options.compile_function_source,
+                compile_runtime: ctx.bundler_options.compile_runtime,
+                compile_inspector: ctx.bundler_options.compile_inspector,
+                compile_in_place: ctx.bundler_options.compile_in_place,
+                obfuscate: ctx.bundler_options.obfuscate,
+                aot_allow_code_from_disk: ctx.bundler_options.aot_allow_code_from_disk,
+                aot_record_order: ctx.bundler_options.aot_record_order,
+                aot_symbols: ctx.bundler_options.aot_symbols,
+                aot_erase_types: ctx.bundler_options.aot_erase_types,
+                aot_huge_heap: ctx.bundler_options.aot_huge_heap,
+                builtin_modules: ctx.bundler_options.builtin_modules,
+                minify_identifiers: this_transpiler.options.minify_identifiers,
+                minify_whitespace: this_transpiler.options.minify_whitespace,
+                minify_syntax: this_transpiler.options.minify_syntax,
+                keep_names: this_transpiler.options.keep_names,
+                ignore_dce_annotations: this_transpiler.options.ignore_dce_annotations,
+            };
+            let program = emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id, fwd_opts) catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", {});
                 Global.exit(1);
                 return;
@@ -286,7 +340,17 @@ pub struct BuildCommand {
             });
             defer stopped_guard.~init();
 
-            let res = aot_engine.compileProgram(ctx.allocator, wire_bytes, &opts, "") catch {
+            let order_bytes_owned: ([]u8)? = null;
+            defer if (ob := order_bytes_owned) ctx.allocator.free(ob);
+            if (order_path := ctx.bundler_options.aot_order) {
+                order_bytes_owned = std.fs.cwd().readFileAlloc(ctx.allocator, order_path, 64 * 1024 * 1024) catch e => {
+                    Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read --aot-order file \"{s}\": {s}", .{ order_path, @errorName(e) });
+                    Global.exit(1);
+                    return;
+                };
+            }
+            const order_slice: []const u8 = order_bytes_owned ?? "";
+            let res = aot_engine.compileProgram(ctx.allocator, wire_bytes, &opts, order_slice) catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", {});
                 Global.exit(1);
                 return;
@@ -351,15 +415,36 @@ pub struct BuildCommand {
                 if (skip_executable) {
                     embed_ok = true;
                 } else if (img := res.image()) {
-                    embed_ok = aot_embed.embedIntoExecutable(
-                        ctx.allocator,
-                        img,
-                        outfile,
-                        entry_path,
-                        ctx.bundler_options.windows,
-                        compile_target,
-                        ctx.bundler_options.compile_executable_path,
-                    );
+                    if (!ctx.bundler_options.compile_runtime) {
+                        const raw_out_path = if (outfile.len > 0) outfile else brk: {
+                            const base = std.fs.path.basename(entry_path);
+                            const ext = std.fs.path.extension(base);
+                            const stem = if (ext.len > 0) base[0 .. base.len - ext.len] else base;
+                            break :brk if (stem.len > 0) stem else "aot-out";
+                        };
+                        const prog_file = std.fs.cwd().createFile(raw_out_path, .{ .truncate = true }) catch e => {
+                            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create output file \"{s}\": {s}", .{ raw_out_path, @errorName(e) });
+                            Global.exit(1);
+                            return;
+                        };
+                        defer prog_file.close();
+                        prog_file.writeAll(img) catch e => {
+                            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write output file \"{s}\": {s}", .{ raw_out_path, @errorName(e) });
+                            Global.exit(1);
+                            return;
+                        };
+                        embed_ok = true;
+                    } else {
+                        embed_ok = aot_embed.embedIntoExecutable(
+                            ctx.allocator,
+                            img,
+                            outfile,
+                            entry_path,
+                            ctx.bundler_options.windows,
+                            compile_target,
+                            ctx.bundler_options.compile_executable_path,
+                        );
+                    }
                 }
             }
             if (embed_ok) {
@@ -1131,12 +1216,44 @@ fn printSummary(bundled_end: i128, minify_duration: u64, minified: bool, input_c
 
 type string = []const u8;
 
-fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8): aot_compile.ProgramBytes! {
+pub struct AotForwardOptions {
+    compile_function_source: bool = true;
+    compile_runtime: bool = true;
+    compile_inspector: bool = false;
+    compile_in_place: bool = false;
+    obfuscate: bool = false;
+    aot_allow_code_from_disk: bool = false;
+    aot_record_order: bool = false;
+    aot_symbols: bool = false;
+    aot_erase_types: bool = false;
+    aot_huge_heap: bool = false;
+    builtin_modules: bool = true;
+    minify_identifiers: bool = false;
+    minify_whitespace: bool = false;
+    minify_syntax: bool = false;
+    keep_names: bool = false;
+    ignore_dce_annotations: bool = false;
+}
+
+pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions): aot_compile.ProgramBytes! {
     let aot_raw = aot_opts_types.AotOptions.init();
     defer aot_raw.~init();
+    aot_raw.embeds_function_source = fwd.compile_function_source;
+    aot_raw.output = if (fwd.compile_runtime) .WithRuntime else .ProgramFile;
+    aot_raw.heap = if (fwd.aot_huge_heap) .Huge else .Standard;
+    aot_raw.admits_inspector = fwd.compile_inspector;
+    aot_raw.runs_in_place = fwd.compile_in_place;
+    aot_raw.obfuscates = fwd.obfuscate;
+    aot_raw.loads_code_from_disk = fwd.aot_allow_code_from_disk;
+    aot_raw.records_order = fwd.aot_record_order;
+    aot_raw.emits_symbols = fwd.aot_symbols;
+    aot_raw.omits_builtin_modules = !fwd.builtin_modules;
+    aot_raw.erases_types = fwd.aot_erase_types;
+
     let ep_list = std.array_list.Managed(std.array_list.Managed(u8)).init(allocator);
     let paths = aot_options.PathOptions.init(allocator, "", ".")?;
     let load = aot_options.LoadOptions.init(allocator, ".")?;
+    load.omits_builtin_modules = !fwd.builtin_modules;
     let compile_opts = aot_options.Options{
         aot: unsafe { &aot_raw },
         executable_identity: aot_options.ExecutableIdentity{ bytes: carrier_id },
@@ -1144,10 +1261,14 @@ fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []co
         entry_points: move ep_list,
         load: move load,
         paths: move paths,
-        removable: aot_options.RemovableOptions{},
+        removable: aot_options.RemovableOptions{
+            ignores_pure_annotations: fwd.ignore_dce_annotations,
+            is_told_to_minify_syntax: fwd.minify_syntax,
+            keeps_names: fwd.keep_names,
+        },
         lists_modules: false,
-        minifies_identifiers: false,
-        minifies_whitespace: false,
+        minifies_identifiers: fwd.minify_identifiers,
+        minifies_whitespace: fwd.minify_whitespace,
     };
     defer compile_opts.~init();
     for (ep of entry_points) {
@@ -1199,14 +1320,14 @@ fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []co
     }
 }
 
-fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8, entry_path: []const u8, use_4stage: bool, debug_aot: bool, carrier_id: [16]u8): aot_compile.ProgramBytes! {
+fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8, entry_path: []const u8, use_4stage: bool, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions): aot_compile.ProgramBytes! {
     if (use_4stage) {
-        return emitProgramVia4Stage(allocator, entry_points, debug_aot, carrier_id);
+        return emitProgramVia4Stage(allocator, entry_points, debug_aot, carrier_id, fwd);
     }
     return aot_compile.emitProgramFromEntry(allocator, entry_path);
 }
 
-struct CarrierInfo {
+pub struct CarrierInfo {
     id: [16]u8,
     image_form: aot_engine.TargetImageForm?,
 }
@@ -1234,7 +1355,7 @@ fn readIdentityCb(ctx_ptr: *!?, reader: *exe_file.ImageReader): bool {
     return true;
 }
 
-fn readCarrierIdentity(compile_executable_path: ([]const u8)?): CarrierInfo {
+pub fn readCarrierIdentity(compile_executable_path: ([]const u8)?): CarrierInfo {
     let pbuf: bun.PathBuffer = undefined;
     let path: [:0]const u8 = "";
     if (custom := compile_executable_path) {
@@ -1274,6 +1395,7 @@ import aot_compile from "../aot/compile.cp";
 import aot_options from "../aot/options.cp";
 import aot_opts_types from "../options_types/aot_options.cp";
 import aot_embed from "../aot/embed.cp";
+import compile_options from "../runtime/cli/compile_options.cp";
 import stopped_builds from "../crash_handler/stopped_builds.cp";
 
 @c {

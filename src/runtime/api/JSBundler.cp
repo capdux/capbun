@@ -332,6 +332,47 @@ struct IndentGuard {
             autoload_bunfig: bool = true,
             autoload_tsconfig: bool = false,
             autoload_package_json: bool = false,
+            aot: bool = false,
+            trim: bool = false,
+            trim_locales: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+            aot_allow_code_from_disk: bool = false,
+            aot_harden: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+            aot_check: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+            aot_testing: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+            aot_out: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+            aot_order: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+            aot_record_order: bool = false,
+            explain: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+            obfuscate: bool = false,
+            compile_function_source: bool = true,
+            compile_runtime: bool = true,
+            compile_inspector: bool = false,
+
+            static fn appendStringOrArray(
+                globalThis: *jsc.JSGlobalObject,
+                val: jsc.JSValue,
+                out: *OwnedString,
+                prop_name: []const u8,
+            ): JSError!void {
+                if (val.isUndefinedOrNull()) return;
+                if (val.isString()) {
+                    const s = ZigSliceGuard{ slice: val.toSlice(globalThis, bun.default_allocator)? };
+                    if (!out.isEmpty()) out.appendChar(',')?;
+                    out.appendSlice(s.slice.slice())?;
+                } else if (val.isArray()) {
+                    let iter = val.arrayIterator(globalThis)?;
+                    while (item := iter.next()?) {
+                        if (!item.isString()) {
+                            return globalThis.throwInvalidArguments("compile.{s} must be a string or array of strings", .{prop_name});
+                        }
+                        const s = ZigSliceGuard{ slice: item.toSlice(globalThis, bun.default_allocator)? };
+                        if (!out.isEmpty()) out.appendChar(',')?;
+                        out.appendSlice(s.slice.slice())?;
+                    }
+                } else {
+                    return globalThis.throwInvalidArguments("compile.{s} must be a string or array of strings", .{prop_name});
+                }
+            }
 
             static fn fromJS(globalThis: *jsc.JSGlobalObject, config: jsc.JSValue, allocator: std.mem.Allocator, compile_target: CompileTarget?): JSError!BundlerCompileOptions? {
                 let opts_guard = CompileOptionsGuard{
@@ -345,6 +386,13 @@ struct IndentGuard {
                         .windows_description = OwnedString.initEmpty(allocator),
                         .windows_copyright = OwnedString.initEmpty(allocator),
                         .outfile = OwnedString.initEmpty(allocator),
+                        .trim_locales = OwnedString.initEmpty(allocator),
+                        .aot_harden = OwnedString.initEmpty(allocator),
+                        .aot_check = OwnedString.initEmpty(allocator),
+                        .aot_testing = OwnedString.initEmpty(allocator),
+                        .aot_out = OwnedString.initEmpty(allocator),
+                        .aot_order = OwnedString.initEmpty(allocator),
+                        .explain = OwnedString.initEmpty(allocator),
                         .compile_target = compile_target ?? .{},
                     },
                 };
@@ -465,6 +513,78 @@ struct IndentGuard {
                     opts_guard.opts.autoload_package_json = autoload_package_json;
                 }
 
+                if (aot_flag := object.getBooleanLoose(globalThis, "aot")?) {
+                    opts_guard.opts.aot = aot_flag;
+                }
+
+                if (trim_val := object.getOwn(globalThis, "trim")?) {
+                    if (!trim_val.isUndefinedOrNull() && trim_val != .false) {
+                        opts_guard.opts.trim = true;
+                        if (trim_val != .true) {
+                            if (trim_val.isArray() || !trim_val.isObject()) {
+                                return globalThis.throwInvalidArguments("compile.trim must be a boolean or options object", .{});
+                            }
+                            if (locales_arr := trim_val.getOwnArray(globalThis, "locales")?) {
+                                BundlerCompileOptions.appendStringOrArray(globalThis, locales_arr, &opts_guard.opts.trim_locales, "trim.locales")?;
+                            }
+                        }
+                    }
+                }
+
+                if (allow_disk := object.getOwn(globalThis, "aotAllowCodeFromDisk")?) {
+                    opts_guard.opts.aot_allow_code_from_disk = allow_disk.toBoolean();
+                } else if (allow_disk_legacy := object.getOwn(globalThis, "allowCodeFromDisk")?) {
+                    opts_guard.opts.aot_allow_code_from_disk = allow_disk_legacy.toBoolean();
+                }
+
+                if (v := object.getOwn(globalThis, "aotHarden")?) {
+                    BundlerCompileOptions.appendStringOrArray(globalThis, v, &opts_guard.opts.aot_harden, "aotHarden")?;
+                }
+                if (v := object.getOwn(globalThis, "aotCheck")?) {
+                    BundlerCompileOptions.appendStringOrArray(globalThis, v, &opts_guard.opts.aot_check, "aotCheck")?;
+                }
+                if (v := object.getOwn(globalThis, "aotTesting")?) {
+                    BundlerCompileOptions.appendStringOrArray(globalThis, v, &opts_guard.opts.aot_testing, "aotTesting")?;
+                }
+                if (v := object.getOwn(globalThis, "aotOut")?) {
+                    BundlerCompileOptions.appendStringOrArray(globalThis, v, &opts_guard.opts.aot_out, "aotOut")?;
+                }
+                if (v := object.getOwn(globalThis, "aotOrder")?) {
+                    if (v != .false) {
+                        BundlerCompileOptions.appendStringOrArray(globalThis, v, &opts_guard.opts.aot_order, "aotOrder")?;
+                    }
+                }
+                if (rec := object.getBooleanLoose(globalThis, "aotRecordOrder")?) {
+                    opts_guard.opts.aot_record_order = rec;
+                }
+
+                if (ev := object.getOwn(globalThis, "explain")?) {
+                    if (ev != .false) {
+                        BundlerCompileOptions.appendStringOrArray(globalThis, ev, &opts_guard.opts.explain, "explain")?;
+                    }
+                } else if (ev_legacy := object.getOwn(globalThis, "aotExplain")?) {
+                    if (ev_legacy != .false) {
+                        BundlerCompileOptions.appendStringOrArray(globalThis, ev_legacy, &opts_guard.opts.explain, "aotExplain")?;
+                    }
+                }
+
+                if (obf := object.getBooleanLoose(globalThis, "obfuscate")?) {
+                    opts_guard.opts.obfuscate = obf;
+                }
+                if (fn_src := object.getOwn(globalThis, "functionSource")?) {
+                    if (!fn_src.isUndefinedOrNull() && !fn_src.toBoolean()) {
+                        opts_guard.opts.compile_function_source = false;
+                    }
+                }
+                if (rt := object.getOwn(globalThis, "runtime")?) {
+                    if (!rt.isUndefinedOrNull() && !rt.toBoolean()) {
+                        opts_guard.opts.compile_runtime = false;
+                    }
+                }
+                if (insp := object.getBooleanLoose(globalThis, "inspector")?) {
+                    opts_guard.opts.compile_inspector = insp;
+                }
+
                 opts_guard.armed = false;
                 return opts_guard.opts;
             }
@@ -479,6 +599,13 @@ struct IndentGuard {
                 _.windows_description.deinit();
                 _.windows_copyright.deinit();
                 _.outfile.deinit();
+                _.trim_locales.deinit();
+                _.aot_harden.deinit();
+                _.aot_check.deinit();
+                _.aot_testing.deinit();
+                _.aot_out.deinit();
+                _.aot_order.deinit();
+                _.explain.deinit();
             }
         }
 
@@ -1246,6 +1373,58 @@ struct IndentGuard {
                 const is_standalone_html = cfg_guard.cfg.target == .browser && has_all_html_entrypoints;
                 if (!is_standalone_html) {
                     cfg_guard.cfg.target = .bun;
+
+                    if (compile.aot) {
+                        if (cfg_guard.cfg.bytecode) {
+                            return globalThis.throwInvalidArguments("Cannot use bytecode with compile.aot", .{});
+                        }
+                        cfg_guard.cfg.format = .esm;
+                        if (!compile.compile_runtime) {
+                            if (compile.trim) {
+                                return globalThis.throwInvalidArguments("Cannot use compile.trim with compile.runtime: false", .{});
+                            }
+                            if (!compile.executable_path.isEmpty()) {
+                                return globalThis.throwInvalidArguments("Cannot use compile.executablePath with compile.runtime: false", .{});
+                            }
+                        }
+                        if (!compile.explain.isEmpty()) {
+                            let it = std.mem.splitScalar(u8, compile.explain.slice(), ',');
+                            while (tok := it.next()) {
+                                if (tok.len == 0) continue;
+                                const valid = strings.eqlComptime(tok, "text") ||
+                                    strings.eqlComptime(tok, "json") ||
+                                    strings.eqlComptime(tok, "guards") ||
+                                    strings.eqlComptime(tok, "guards-json") ||
+                                    strings.eqlComptime(tok, "trim") ||
+                                    strings.eqlComptime(tok, "allocations") ||
+                                    strings.eqlComptime(tok, "forms") ||
+                                    strings.eqlComptime(tok, "statistics");
+                                if (!valid) {
+                                    return globalThis.throwInvalidArguments("Invalid value for compile.explain: \"{s}\"", .{tok});
+                                }
+                            }
+                        }
+                        if (!compile.aot_harden.isEmpty()) {
+                            let it = std.mem.splitScalar(u8, compile.aot_harden.slice(), ',');
+                            while (tok := it.next()) {
+                                if (tok.len == 0) continue;
+                                const valid = strings.eqlComptime(tok, "proof-checks") ||
+                                    strings.eqlComptime(tok, "bounds-checks") ||
+                                    strings.eqlComptime(tok, "ignore-told-ranges");
+                                if (!valid) {
+                                    return globalThis.throwInvalidArguments("Invalid value for compile.aotHarden: \"{s}\". Expected proof-checks or bounds-checks", .{tok});
+                                }
+                            }
+                        }
+                    } else {
+                        if (compile.aot_allow_code_from_disk || !compile.aot_harden.isEmpty() || !compile.aot_check.isEmpty() ||
+                            !compile.aot_testing.isEmpty() || !compile.aot_out.isEmpty() || !compile.aot_order.isEmpty() ||
+                            compile.aot_record_order || !compile.explain.isEmpty() || compile.obfuscate ||
+                            !compile.compile_function_source || !compile.compile_runtime || compile.compile_inspector)
+                        {
+                            return globalThis.throwInvalidArguments("AOT compile options require compile.aot: true", .{});
+                        }
+                    }
 
                     const define_keys = compile.compile_target.defineKeys();
                     const define_values = compile.compile_target.defineValues();

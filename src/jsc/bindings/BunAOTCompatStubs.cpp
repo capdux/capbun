@@ -12,9 +12,11 @@
 #include "ZigGlobalObject.h"
 #endif
 #include "BunString.h"
+#include "BunCompiledModules.h"
 #include "CodeGenerationFromStrings.h"
 #include "ErrorCode+List.h"
 #include "RemovableFeatures.h"
+#include "isBuiltinModule.h"
 #include <JavaScriptCore/JSCJSValue.h>
 #include <JavaScriptCore/JSGlobalObject.h>
 #include <cstdint>
@@ -73,28 +75,6 @@ extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__errorValues(JSC::JSG
 extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__infoValues(JSC::JSGlobalObject* g, const JSC::EncodedJSValue* a, size_t n) { return consoleValuesWithLevel(g, a, n, JSC::MessageLevel::Info); }
 extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__logValues(JSC::JSGlobalObject* g, const JSC::EncodedJSValue* a, size_t n) { return consoleValuesWithLevel(g, a, n, JSC::MessageLevel::Log); }
 extern "C" SYSV_ABI JSC::EncodedJSValue Bun__ConsoleObject__warnValues(JSC::JSGlobalObject* g, const JSC::EncodedJSValue* a, size_t n) { return consoleValuesWithLevel(g, a, n, JSC::MessageLevel::Warning); }
-
-static const JSC::AOT::BuiltinDirectFunctionBinding s_minimalDirectFunctions[] = {
-    { .overload = JSC::AOT::BuiltinOverloadID(4205), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__debugValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-    { .overload = JSC::AOT::BuiltinOverloadID(4206), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__debugValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-    { .overload = JSC::AOT::BuiltinOverloadID(4211), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__errorValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-    { .overload = JSC::AOT::BuiltinOverloadID(4212), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__errorValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-    { .overload = JSC::AOT::BuiltinOverloadID(4218), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__infoValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-    { .overload = JSC::AOT::BuiltinOverloadID(4219), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__infoValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-    { .overload = JSC::AOT::BuiltinOverloadID(4220), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__logValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-    { .overload = JSC::AOT::BuiltinOverloadID(4221), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__logValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-    { .overload = JSC::AOT::BuiltinOverloadID(4234), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__warnValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-    { .overload = JSC::AOT::BuiltinOverloadID(4235), .function = reinterpret_cast<const void*>(Bun__ConsoleObject__warnValues), .parameters = { JSC::AOT::BuiltinDirectValue::Realm, JSC::AOT::BuiltinDirectValue::RestOfValues }, .parameterCount = 2 },
-};
-
-static const JSC::AOT::BuiltinBindingSet s_minimalHostBindings = {
-    .directFunctions = s_minimalDirectFunctions,
-};
-
-extern "C" void Bun__AOT__registerHostBindings()
-{
-    JSC::AOT::BuiltinBindings::registerHost(s_minimalHostBindings);
-}
 
 extern "C" size_t Bun__AOT__formatTrimUsesLine(
     uint32_t builtinID,
@@ -195,9 +175,6 @@ extern "C" size_t Bun__AOT__formatStatisticLine(
     return pos;
 }
 #else
-extern "C" void Bun__AOT__registerHostBindings()
-{
-}
 extern "C" size_t Bun__AOT__formatTrimUsesLine(uint32_t, uint32_t, char*, size_t)
 {
     return 0;
@@ -216,21 +193,8 @@ extern "C" void Bun__AOT__setNamesOfHost()
 #endif
 
 // ============================================================================
-// 2. BunAOTCompile.cpp (1 symbol) — safe stub
+// 2. BunAOTCompile.cpp — Bun__encoding__encodeUTF16 now exported by encoding.cp
 // ============================================================================
-
-// Real origin: bun-ref/src/runtime/webcore/encoding.rs:209
-// Encodes UTF-16 input using `encoding` and passes encoded bytes to `append`.
-extern "C" void Bun__encoding__encodeUTF16(
-    const char16_t* /*input*/,
-    size_t /*length*/,
-    uint8_t /*encoding*/,
-    void* sink,
-    void (*append)(void* sink, BunAOTBytes bytes))
-{
-    if (append)
-        append(sink, { nullptr, 0 });
-}
 
 // ============================================================================
 // 3. BunAOTRuntime.cpp (1 stubbed; 2 already exist — see Section 8)
@@ -245,15 +209,8 @@ extern "C" size_t Bun__sizeOfPayloadWithCompiledProgram()
 }
 
 // ============================================================================
-// 4. BunCompiledEntryPoint.cpp (1 symbol) — safe stub
+// 4. BunCompiledEntryPoint.cpp — Bun__VM__entryRootKey now exported by VirtualMachine.cp
 // ============================================================================
-
-// Real origin: bun-ref/src/jsc/VirtualMachine.rs:788
-// Returns borrowed `bun:main` wrapper key or entry path for the VM.
-extern "C" BunString Bun__VM__entryRootKey(void* /*bunVM*/)
-{
-    return BunString {};
-}
 
 // ============================================================================
 // 5. BunCompiledModules.cpp (5 stubbed; 6 already exist — see Section 8)
@@ -291,8 +248,15 @@ extern "C" JSC::EncodedJSValue Bun__compiledProgramErrorOfRefusedData(
 // Real origin: bun-ref/src/runtime/jsc_hooks.rs:3539
 extern "C" bool Bun__isESModuleByExtensionOrPackageType(
     JSC::JSGlobalObject* /*globalObject*/,
-    const BunString* /*path*/)
+    const BunString* path)
 {
+    if (!path || path->tag == BunStringTag::Dead || path->tag == BunStringTag::Empty)
+        return false;
+    WTF::String str = path->toWTFString(BunString::ZeroCopy);
+    if (str.endsWithIgnoringASCIICase(".mjs"_s) || str.endsWithIgnoringASCIICase(".mts"_s))
+        return true;
+    if (str.endsWithIgnoringASCIICase(".cjs"_s) || str.endsWithIgnoringASCIICase(".cts"_s))
+        return false;
     return false;
 }
 
@@ -471,32 +435,99 @@ extern "C" void Bun__AOT__recordMissingExport(const BunString*, const BunString*
 {
 }
 
-extern "C" void Bun__encoding__encodeLatin1(
-    const unsigned char* /*input*/,
-    size_t /*length*/,
-    uint8_t /*encoding*/,
-    void* sink,
-    void (*append)(void* sink, BunAOTBytes bytes))
-{
-    if (append) {
-        BunAOTBytes empty { nullptr, 0 };
-        append(sink, empty);
-    }
-}
-
 // ============================================================================
-// 10. Link-phase stubs for BunCompiledModules.cpp (while compiled_program.cp
-//     & run_compiled.cp & BunPlugin mock helpers are wired into src/bun.zig)
+// 10. Runtime hooks & link-phase stubs for BunCompiledModules.cpp
 // ============================================================================
 #include "ModuleGraph.h"
 #include <JavaScriptCore/AOTModuleHost.h>
 
+extern "C" JSC::EncodedJSValue Bun__resolveSyncWithStrings(JSC::JSGlobalObject*, BunString* specifier, BunString* from, bool is_esm);
+extern "C" void Bun__AOT__setPluginsSilent(bool areSilent);
+extern "C" JSC::EncodedJSValue SYSV_ABI BunObject_getter_main(JSC::JSGlobalObject*);
+
 extern "C" bool Bun__compiledProgramRunsInPlace() { return false; }
 extern "C" bool Bun__compiledProgramNamesPlugin() { return false; }
-extern "C" JSC::AOT::PluginResolveResult Bun__AOT__resolveWithPlugins(JSC::JSGlobalObject*, const BunString*, const BunString*, Bun::OwnedString*) { return {}; }
-extern "C" BunString Bun__AOT__resolveWithoutPlugins(JSC::JSGlobalObject*, const BunString*, const BunString*) { return Bun::BunStringEmpty; }
+
+extern "C" BunString Bun__AOT__resolveWithoutPlugins(
+    JSC::JSGlobalObject* globalObject,
+    const BunString* name,
+    const BunString* importer)
+{
+    if (!globalObject || !name || !importer)
+        return BunString {};
+    JSC::VM& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+    BunString nameCopy = *name;
+    BunString importerCopy = *importer;
+    Bun__AOT__setPluginsSilent(true);
+    JSC::JSValue resolved = JSC::JSValue::decode(Bun__resolveSyncWithStrings(globalObject, &nameCopy, &importerCopy, true));
+    Bun__AOT__setPluginsSilent(false);
+    if (scope.exception() || !resolved || !resolved.isString()) {
+        (void)scope.tryClearException();
+        return BunString {};
+    }
+    WTF::String str = resolved.toWTFString(globalObject);
+    if (scope.exception()) {
+        (void)scope.tryClearException();
+        return BunString {};
+    }
+    return Bun::toStringRef(str);
+}
+
+extern "C" JSC::AOT::PluginResolveResult Bun__AOT__resolveWithPlugins(
+    JSC::JSGlobalObject* globalObject,
+    const BunString* name,
+    const BunString* importer,
+    Bun::OwnedString* resolvedWithoutPlugins)
+{
+    if (!globalObject || !name || !importer)
+        return JSC::AOT::PluginResolveResult::Declined;
+    JSC::VM& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+    BunString nameCopy = *name;
+    BunString importerCopy = *importer;
+    JSC::JSValue withPlugins = JSC::JSValue::decode(Bun__resolveSyncWithStrings(globalObject, &nameCopy, &importerCopy, true));
+    if (scope.exception()) {
+        (void)scope.tryClearException();
+        return JSC::AOT::PluginResolveResult::Threw;
+    }
+    if (!withPlugins || !withPlugins.isString())
+        return JSC::AOT::PluginResolveResult::Declined;
+    WTF::String answer = withPlugins.toWTFString(globalObject);
+    if (scope.exception()) {
+        (void)scope.tryClearException();
+        return JSC::AOT::PluginResolveResult::Threw;
+    }
+    auto without = Bun::OwnedString::adopt(Bun__AOT__resolveWithoutPlugins(globalObject, name, importer));
+    if (without.isDead())
+        return JSC::AOT::PluginResolveResult::Resolved;
+    bool same = without.get().toWTFString(BunString::ZeroCopy) == answer;
+    if (resolvedWithoutPlugins)
+        *resolvedWithoutPlugins = WTF::move(without);
+    return same ? JSC::AOT::PluginResolveResult::Declined : JSC::AOT::PluginResolveResult::Resolved;
+}
+
 extern "C" bool Bun__AOT__isWorkerTextRefusedByTrimming(JSC::JSGlobalObject*, const BunString*) { return false; }
-extern "C" bool Bun__AOT__isMainModule(JSC::JSGlobalObject*, const BunString*) { return false; }
+
+extern "C" bool Bun__AOT__isMainModule(JSC::JSGlobalObject* globalObject, const BunString* path)
+{
+    if (!globalObject || !path || path->tag == BunStringTag::Dead || path->tag == BunStringTag::Empty)
+        return false;
+    JSC::VM& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+    JSC::JSValue mainVal = JSC::JSValue::decode(BunObject_getter_main(globalObject));
+    if (scope.exception() || !mainVal || !mainVal.isString()) {
+        (void)scope.tryClearException();
+        return false;
+    }
+    WTF::String mainStr = mainVal.toWTFString(globalObject);
+    if (scope.exception()) {
+        (void)scope.tryClearException();
+        return false;
+    }
+    return mainStr == path->toWTFString(BunString::ZeroCopy);
+}
+
 extern "C" bool Bun__AOT__isLoadedSynchronously(JSC::JSGlobalObject*, const BunString*) { return false; }
 extern "C" bool Bun__AOT__isBetweenLoadOfTestFileAndItsCallbacks(JSC::JSGlobalObject*) { return false; }
 extern "C" bool Bun__AOT__runsTestFilesAgain() { return false; }
@@ -506,11 +537,39 @@ extern "C" uint64_t Bun__AOT__transpilerJobsCompleted(JSC::JSGlobalObject*) { re
 extern "C" uint64_t Bun__AOT__computeFileStamp(const char*, size_t) { return 0; }
 extern "C" bool Bun__AOT__allowsCodeFromDisk() { return false; }
 extern "C" bool Bun__AOT__setResolvesForCodeFromDisk(JSC::JSGlobalObject*, bool) { return false; }
-extern "C" BunString Bun__AOT__pathOfForm(const BunString*, const BunString*, bool*) { return Bun::BunStringEmpty; }
-extern "C" BunString Bun__AOT__pathOfDefaultForm(const BunString*) { return Bun::BunStringEmpty; }
-extern "C" BunString Bun__AOT__nodeModuleNamedWithoutPrefix(const BunString*) { return Bun::BunStringEmpty; }
-extern "C" BunString Bun__AOT__pathInExecutable(const BunString*) { return Bun::BunStringEmpty; }
-extern "C" bool Bun__AOT__isFileInExecutable(const BunString*) { return false; }
+extern "C" BunString Bun__AOT__pathOfForm(const BunString*, const BunString*, bool*) { return BunString {}; }
+extern "C" BunString Bun__AOT__pathOfDefaultForm(const BunString*) { return BunString {}; }
+
+extern "C" BunString Bun__AOT__nodeModuleNamedWithoutPrefix(const BunString* name)
+{
+    if (!name || name->tag == BunStringTag::Dead || name->tag == BunStringTag::Empty)
+        return BunString {};
+    WTF::String prefixed = Bun::isUnprefixedNodeBuiltin(name->toWTFString(BunString::ZeroCopy));
+    if (prefixed.isNull())
+        return BunString {};
+    return Bun::toStringRef(prefixed);
+}
+
+extern "C" BunString Bun__AOT__pathInExecutable(const BunString*) { return BunString {}; }
+
+extern "C" bool Bun__AOT__isFileInExecutable(const BunString* path)
+{
+    if (!path || path->tag == BunStringTag::Dead || path->tag == BunStringTag::Empty)
+        return false;
+    WTF::String str = path->toWTFString(BunString::ZeroCopy);
+#if OS(WINDOWS)
+    if (str.startsWith("B:/~BUN/"_s) || str.startsWith("B:\\~BUN\\"_s))
+        return true;
+#else
+    if (str.startsWith("/$bunfs/"_s))
+        return true;
+#endif
+#if ENABLE(AOT)
+    return Bun::isCompiledModule(str);
+#else
+    return false;
+#endif
+}
 extern "C" bool JSMock__isInPreload(Zig::GlobalObject*) { return false; }
 
 namespace Zig {

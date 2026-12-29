@@ -353,11 +353,7 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
   // phony can point at its own .o files.
 
   // Codegen .cpp files — compiled like regular sources.
-  // Skip BunAOTHostBindings.cpp while legacy bindgen doesn't emit Generated*.h;
-  // BunAOTCompatStubs.cpp provides Bun__AOT__registerHostBindings().
-  cxxSources.push(
-    ...codegen.cppSources.filter(p => !(process.env.BUN_ENABLE_AOT_CODEGEN === "1" && p.endsWith("BunAOTHostBindings.cpp"))),
-  );
+  cxxSources.push(...codegen.cppSources);
   cxxSources.push(...codegen.bindgenV2Cpp);
 
   // All deps must be ready (headers extracted, libs built) before compile.
