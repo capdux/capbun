@@ -5069,3 +5069,5 @@
 - **W689**: `src/jsc/bindings/BunCompiledModules.cpp`（`requireSpecifier` 内置模块直通，解冻 `a-collection-filled-and-emptied-in-turns` 1/0 + `inspect-error.test.js` 52/0 满绿）。
 
 - **W690**: `src/runtime/image/codec_png.cp`（`image-adversarial` 109/0 满绿）；`src/js_parser/ast/E.cp`、`src/js_parser/ast/foldStringAddition.cp`（`bundler_string` 68/1）。
+
+- **W691**: `src/aot/emit/wire_records.cp`、`src/aot/emit/ast_lower.cp`、`src/aot/compile.cp`、`src/cli/test_command.cp`（AOT 全异步函数与 `FUNCTION_FLAG_IS_ASYNC` 支持）。

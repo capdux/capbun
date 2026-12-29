@@ -1495,7 +1495,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
             const mod_rec = wire_records.ModuleRecord.sourceText(mod_idx, mod_idx, mod_idx, 0, 1);
             _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
             const code_start = (mod_idx * @as(u32, @intCast(wire_records.MINIMAL_BODY_CODE_WORDS)));
-            const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, code_start, @as(u32, @intCast(wire_records.MINIMAL_BODY_CODE_WORDS)), 1, 1);
+            const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, code_start, @as(u32, @intCast(wire_records.MINIMAL_BODY_CODE_WORDS)), 1, 1, false);
             _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
             _ = try wire_records.writeMinimalUndefinedBody((&sections));
         }
@@ -2302,12 +2302,12 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             const mod_str_id: u32 = (if ((s_remap.len > 0)) s_remap[0] else 0);
             const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1);
             _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
-            const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, code_base, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count);
+            const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, code_base, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
             _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
             for (lowered.functions.items) |fdef| {
                 _ = &fdef;
                 const name_sid = (if (((fdef.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id))))] else (if ((fdef.name_str_id != wire_records.NONE)) fdef.name_str_id else wire_records.NONE));
-                const user_fn = wire_records.FunctionWireRecord.plain(name_sid, mod_idx, fdef.params_first, fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count);
+                const user_fn = wire_records.FunctionWireRecord.plain(name_sid, mod_idx, fdef.params_first, fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async);
                 _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
             }
             if ((lowered.code.items.len > 0)) {
@@ -2453,11 +2453,11 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
         }
         const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1);
         _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
-        const fn_rec = wire_records.FunctionWireRecord.moduleBody(0, 0, 1, 0, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count);
+        const fn_rec = wire_records.FunctionWireRecord.moduleBody(0, 0, 1, 0, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
         _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
         for (lowered.functions.items) |fdef| {
             _ = &fdef;
-            const user_fn = wire_records.FunctionWireRecord.plain(fdef.name_str_id, 0, fdef.params_first, fdef.param_count, 0, 1, fdef.code_start, fdef.code_count, fdef.block_count, fdef.value_count);
+            const user_fn = wire_records.FunctionWireRecord.plain(fdef.name_str_id, 0, fdef.params_first, fdef.param_count, 0, 1, fdef.code_start, fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async);
             _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
         }
         _ = try sections.pushRecords(.Code, lowered.code.items, code_count);

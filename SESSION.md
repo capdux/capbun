@@ -4189,3 +4189,5 @@
 - **W689 (`2026-12-29`)**: 落盘并链接 W689 纯 C++ 12 行补丁（26s：`BunCompiledModules.cpp:1899` 在 `AOT::rejectsLibrarySource(realm)` 时对内置模块直通 `resolveAndFetchBuiltinModule` 绕过 `overridableRequire` 裁剪检查）+ 清理过期运行时转译缓存 `@t@`；验收 **`test/aot/a-collection-filled-and-emptied-in-turns-lets-its-old-tables-go.test.ts` 1/0 FULL PASS（解冻）** 与 **`test/js/bun/util/inspect-error.test.js` 52/0 FULL PASS**。`test/stats.db` `PASS` 升至 **2,399**。
 
 - **W690 (`2026-12-29`)**: 落盘并构建 W690（1m41s）：`codec_png.cp:63` `SPNG_ECHUNK_LIMITS=77` → **`image-adversarial.test.ts` 109/0 FULL PASS**；`E.cp`/`foldStringAddition.cp` UTF-8 守卫 → `bundler_string.test.ts` 68/1；同步解冻 **`a-mock-of-a-built-in-module-keeps-the-real-module-from-running.test.ts` 14/0 FULL PASS** 与 **`ci-unpacks-the-tools-of-the-engine-for-every-test-that-imports-them.test.ts` 3/0 FULL PASS**。`test/stats.db` `PASS` 突破 **2,402**！
+
+- **W691 (`2026-12-29`)**: 落盘并构建 W691（1m41s）：AOT 异步函数全链路补丁（`wire_records.cp` `FUNCTION_FLAG_IS_ASYNC` + `ast_lower.cp` 20 处覆盖 `async function`/`async (...) =>`/`async x =>`/`async method`/`export [default] async function`/顶层 `await` + `compile.cp` + `test_command.cp` 透传内部错误），消除 `kind=36 (Await)` 引擎阻断。

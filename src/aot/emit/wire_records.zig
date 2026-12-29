@@ -150,13 +150,14 @@ pub fn sourceText(path_string_id: u32, display_path_string_id: u32, body_fn: u32
 pub const FunctionWireRecord = struct {
     words: [30]u32,
 
-pub fn moduleBody(module_index: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32) FunctionWireRecord {
+pub fn moduleBody(module_index: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool) FunctionWireRecord {
             var w: [30]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
             _ = &w;
             w[cp_cast_int(usize, 0)] = NONE;
             w[cp_cast_int(usize, 1)] = module_index;
             w[cp_cast_int(usize, 5)] = FUNCTION_KIND_MODULE;
             w[cp_cast_int(usize, 6)] = FUNCTION_ROLE_SOURCE;
+            w[cp_cast_int(usize, 7)] = (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0);
             w[cp_cast_int(usize, 10)] = NONE;
             w[cp_cast_int(usize, 13)] = TYPE_ANYTHING;
             w[cp_cast_int(usize, 14)] = NONE;
@@ -170,14 +171,14 @@ pub fn moduleBody(module_index: u32, results_first: u32, results_count: u32, cod
             return FunctionWireRecord{ .words = w };
     }
 
-pub fn plain(name_string_id: u32, module_index: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32) FunctionWireRecord {
+pub fn plain(name_string_id: u32, module_index: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool) FunctionWireRecord {
             var w: [30]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
             _ = &w;
             w[cp_cast_int(usize, 0)] = name_string_id;
             w[cp_cast_int(usize, 1)] = module_index;
             w[cp_cast_int(usize, 5)] = FUNCTION_KIND_PLAIN;
             w[cp_cast_int(usize, 6)] = FUNCTION_ROLE_SOURCE;
-            w[cp_cast_int(usize, 7)] = FUNCTION_FLAG_HAS_THIS;
+            w[cp_cast_int(usize, 7)] = (FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0));
             w[cp_cast_int(usize, 8)] = params_count;
             w[cp_cast_int(usize, 10)] = NONE;
             w[cp_cast_int(usize, 13)] = TYPE_ANYTHING;

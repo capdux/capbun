@@ -3801,3 +3801,5 @@
 - **W689**: 在 `BunCompiledModules.cpp::requireSpecifier` 增加 `AOT::rejectsLibrarySource(realm)` 内置模块直通 `resolveAndFetchBuiltinModule`，彻底绕过 `overridableRequire` 裁剪限制，使 AOT 程序直接运行 `import { heapStats } from "bun:jsc"`；清理 `@t@` 缓存后 `inspect-error.test.js` 52/0 满绿。
 
 - **W690**: 修正 `codec_png.cp` `SPNG_ECHUNK_LIMITS` 精确枚举值 `77`（`spng.h` 行号 114-37）使 `image-adversarial.test.ts` 109/0 全绿；`E.Template.fold` 与 `foldStringAddition` 恢复 UTF-8 守卫修复 `StringAddition`/`StringAddition6`。
+
+- **W691**: 为 `FunctionWireRecord.moduleBody`/`plain` 接通 `FUNCTION_FLAG_IS_ASYNC` 并在 `ast_lower.cp` 完整支持所有 JS `async` 语法形式及 `cur_fn_has_await` 自动检测，彻底消除 AOT 引擎 `kind=36 (Await)` 内部错误。

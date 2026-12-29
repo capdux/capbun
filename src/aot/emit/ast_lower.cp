@@ -39,6 +39,7 @@ pub const FuncDef = struct {
     is_default_derived_ctor: bool,
     ctor_fields_start: u32,
     ctor_fields_count: u32,
+    is_async: bool = false,
 };
 
 pub const SwitchClause = struct {
@@ -167,6 +168,8 @@ pub const LoweredModule = struct {
     module_code_count: u32,
     module_block_count: u32,
     module_value_count: u32,
+    module_is_async: bool,
+    cur_fn_has_await: bool,
     cur_block: u32,
     cur_terminated: bool,
     block_count: u32,
@@ -205,6 +208,8 @@ pub const LoweredModule = struct {
             module_code_count: 0,
             module_block_count: 0,
             module_value_count: 0,
+            module_is_async: false,
+            cur_fn_has_await: false,
             cur_block: 0,
             cur_terminated: false,
             block_count: 0,
@@ -732,6 +737,7 @@ pub const LoweredModule = struct {
     }
 
     fn emitAwait(*_, val: u32): u32! {
+        _.cur_fn_has_await = true;
         const id = _.beginInst(wire_records.OPCODE_AWAIT, 0)?;
         _.emitValWord(val)?;
         _.emitWord(0)?;
@@ -1129,7 +1135,7 @@ pub const LoweredModule = struct {
         }
     }
 
-    fn parseArrowFunc(*_, has_parens: bool): u32!anyerror {
+    fn parseArrowFunc(*_, has_parens: bool, is_async: bool): u32!anyerror {
         let params_pos = _.pos;
         let param_count: u32 = 0;
         if (has_parens) {
@@ -1219,6 +1225,7 @@ pub const LoweredModule = struct {
             is_default_derived_ctor: false,
             ctor_fields_start: 0,
             ctor_fields_count: 0,
+            is_async: is_async,
         })?;
         return _.emitNewClosure(fn_id);
     }
@@ -1341,7 +1348,7 @@ pub const LoweredModule = struct {
         return _.emitNewRegExp(pat_sid, flags);
     }
 
-    fn parseFuncDefWithName(*_, display_name: []const u8): u32!anyerror {
+    fn parseFuncDefWithName(*_, display_name: []const u8, is_async: bool): u32!anyerror {
         _.skipWsAndComments();
         * = _.matchByte('(');
         const params_pos = _.pos;
@@ -1402,18 +1409,19 @@ pub const LoweredModule = struct {
             is_default_derived_ctor: false,
             ctor_fields_start: 0,
             ctor_fields_count: 0,
+            is_async: is_async,
         })?;
         return fn_id;
     }
 
-    fn parseFunctionExpr(*_): u32!anyerror {
+    fn parseFunctionExpr(*_, is_async: bool): u32!anyerror {
         _.skipWsAndComments();
         let fn_name: []const u8 = "";
         if (isIdentStart(_.peek())) {
             fn_name = _.readIdent();
         }
         const display_name = if (fn_name.len > 0) fn_name else "<anonymous>";
-        const fn_id = _.parseFuncDefWithName(display_name)?;
+        const fn_id = _.parseFuncDefWithName(display_name, is_async)?;
         return _.emitNewClosure(fn_id);
     }
 
@@ -1478,6 +1486,7 @@ pub const LoweredModule = struct {
             if (_.matchByte('}')) break;
             if (_.matchByte(';')) continue;
             let is_static = false;
+            let is_async = false;
             while (true) {
                 if (!is_static && _.peekKeyword("static")) {
                     const skw = _.readIdent();
@@ -1489,12 +1498,14 @@ pub const LoweredModule = struct {
                 if (_.peekKeyword("public") || _.peekKeyword("readonly") || _.peekKeyword("async")) {
                     const saved_mod = _.pos;
                     const mkw = _.readIdent();
-                    * = mkw;
                     _.skipWsAndComments();
                     const mc = _.peek();
                     if (mc == '(' || mc == '=' || mc == ';' || mc == '}' || mc == '\n' || mc == ':') {
                         _.pos = saved_mod;
                         break;
+                    }
+                    if (std.mem.eql(u8, mkw, "async")) {
+                        is_async = true;
                     }
                     continue;
                 }
@@ -1552,7 +1563,7 @@ pub const LoweredModule = struct {
             _.skipWsAndComments();
             if (_.peek() == '(') {
                 const disp = if (member_name.len > 0) member_name else "<method>";
-                const m_fn_id = _.parseFuncDefWithName(disp)?;
+                const m_fn_id = _.parseFuncDefWithName(disp, is_async)?;
                 if (base_expr_end > base_expr_start) {
                     _.functions.items[@as(usize, m_fn_id - 1)].super_base_start = base_expr_start;
                     _.functions.items[@as(usize, m_fn_id - 1)].super_base_end = base_expr_end;
@@ -1908,7 +1919,7 @@ pub const LoweredModule = struct {
         }
         if (c == '(') {
             if (_.isArrowFuncParen()) {
-                return _.parseArrowFunc(true);
+                return _.parseArrowFunc(true, false);
             }
             _.pos += 1;
             const inner = _.parseExpr()?;
@@ -1928,10 +1939,28 @@ pub const LoweredModule = struct {
             _.skipWsAndComments();
             if (_.peek() == '=' && _.peekAt(1) == '>') {
                 _.pos = ident_start;
-                return _.parseArrowFunc(false);
+                return _.parseArrowFunc(false, false);
+            }
+            if (std.mem.eql(u8, name, "async") && std.mem.indexOfScalar(u8, _.source[after_ident.._.pos], '\n') == null) {
+                if (_.peekKeyword("function")) {
+                    * = _.readIdent();
+                    return _.parseFunctionExpr(true);
+                }
+                if (_.peek() == '(' && _.isArrowFuncParen()) {
+                    return _.parseArrowFunc(true, true);
+                }
+                if (isIdentStart(_.peek())) {
+                    const async_param_pos = _.pos;
+                    * = _.readIdent();
+                    _.skipWsAndComments();
+                    if (_.peek() == '=' && _.peekAt(1) == '>') {
+                        _.pos = async_param_pos;
+                        return _.parseArrowFunc(false, true);
+                    }
+                }
             }
             _.pos = after_ident;
-            if (std.mem.eql(u8, name, "function")) return _.parseFunctionExpr();
+            if (std.mem.eql(u8, name, "function")) return _.parseFunctionExpr(false);
             if (std.mem.eql(u8, name, "class")) return _.parseClass(true);
             if (std.mem.eql(u8, name, "this")) {
                 if (_.current_this_val != wire_records.NONE) return _.current_this_val;
@@ -2075,12 +2104,18 @@ pub const LoweredModule = struct {
                     const val = _.parseExpr()?;
                     * = _.emitElemDefine(obj, key_expr, val)?;
                 } else if (isIdentStart(_.peek())) {
-                    const key_name = _.readIdent();
-                    const pk = _.internPropKey(key_name)?;
+                    let is_async_method = false;
+                    let key_name = _.readIdent();
                     _.skipWsAndComments();
+                    if (std.mem.eql(u8, key_name, "async") && (isIdentStart(_.peek()) || _.peek() == '"' || _.peek() == '\'')) {
+                        is_async_method = true;
+                        key_name = if (isIdentStart(_.peek())) _.readIdent() else _.readStringKey(_.peek())?;
+                        _.skipWsAndComments();
+                    }
+                    const pk = _.internPropKey(key_name)?;
                     let val: u32 = 0;
                     if (_.peek() == '(') {
-                        const m_fn_id = _.parseFuncDefWithName(key_name)?;
+                        const m_fn_id = _.parseFuncDefWithName(key_name, is_async_method)?;
                         val = _.emitNewClosure(m_fn_id)?;
                     } else if (_.matchByte(':')) {
                         val = _.parseExpr()?;
@@ -4822,6 +4857,16 @@ pub const LoweredModule = struct {
         }
 
         // Skip hoisted function declarations during module body pass.
+        if (_.peekKeyword("async")) {
+            const saved_a = _.pos;
+            * = _.readIdent();
+            _.skipWsAndComments();
+            if (_.peekKeyword("function")) {
+                _.skipFuncDecl();
+                return;
+            }
+            _.pos = saved_a;
+        }
         if (_.peekKeyword("function")) {
             _.skipFuncDecl();
             return;
@@ -4836,6 +4881,17 @@ pub const LoweredModule = struct {
                 const dkw = _.readIdent();
                 * = dkw;
                 _.skipWsAndComments();
+                const saved_def = _.pos;
+                let is_async_def = false;
+                if (_.peekKeyword("async")) {
+                    * = _.readIdent();
+                    _.skipWsAndComments();
+                    if (_.peekKeyword("function")) {
+                        is_async_def = true;
+                    } else {
+                        _.pos = saved_def;
+                    }
+                }
                 if (_.peekKeyword("function")) {
                     const saved_fn = _.pos;
                     const fkw = _.readIdent();
@@ -4848,7 +4904,7 @@ pub const LoweredModule = struct {
                     } else {
                         const fkw2 = _.readIdent();
                         * = fkw2;
-                        const fn_val = _.parseFunctionExpr()?;
+                        const fn_val = _.parseFunctionExpr(is_async_def)?;
                         * = fn_val;
                         * = _.matchByte(';');
                     }
@@ -4868,6 +4924,14 @@ pub const LoweredModule = struct {
             if (_.peek() == '{' || _.peek() == '*') {
                 _.skipImportOrExportClause();
                 return;
+            }
+            const saved_exp_fn = _.pos;
+            if (_.peekKeyword("async")) {
+                * = _.readIdent();
+                _.skipWsAndComments();
+                if (!_.peekKeyword("function")) {
+                    _.pos = saved_exp_fn;
+                }
             }
             if (_.peekKeyword("function")) {
                 const saved_fn = _.pos;
@@ -5052,7 +5116,7 @@ pub const LoweredModule = struct {
         }
     }
 
-    fn hoistFunctionDecl(*_)! {
+    fn hoistFunctionDecl(*_, is_async: bool)! {
         const kw = _.readIdent();
         * = kw;
         _.skipWsAndComments();
@@ -5127,6 +5191,7 @@ pub const LoweredModule = struct {
             is_default_derived_ctor: false,
             ctor_fields_start: 0,
             ctor_fields_count: 0,
+            is_async: is_async,
         })?;
     }
 
@@ -5357,16 +5422,38 @@ pub const LoweredModule = struct {
                     * = dkw;
                     _.skipWsAndComments();
                 }
+                if (_.peekKeyword("async")) {
+                    const saved_a = _.pos;
+                    * = _.readIdent();
+                    _.skipWsAndComments();
+                    if (_.peekKeyword("function")) {
+                        _.hoistFunctionDecl(true)?;
+                        stmt_start = true;
+                        continue;
+                    }
+                    _.pos = saved_a;
+                }
                 if (_.peekKeyword("function")) {
-                    _.hoistFunctionDecl()?;
+                    _.hoistFunctionDecl(false)?;
                     stmt_start = true;
                     continue;
                 }
                 stmt_start = false;
                 continue;
             }
+            if (brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 && stmt_start && _.peekKeyword("async")) {
+                const saved_a = _.pos;
+                * = _.readIdent();
+                _.skipWsAndComments();
+                if (_.peekKeyword("function")) {
+                    _.hoistFunctionDecl(true)?;
+                    stmt_start = true;
+                    continue;
+                }
+                _.pos = saved_a;
+            }
             if (brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 && stmt_start && _.peekKeyword("function")) {
-                _.hoistFunctionDecl()?;
+                _.hoistFunctionDecl(false)?;
                 stmt_start = true;
                 continue;
             }
@@ -5402,6 +5489,7 @@ pub const LoweredModule = struct {
 
         // Pass 2: Lower module body (Function[0]).
         _.in_module_body = true;
+        _.cur_fn_has_await = false;
         _.block_depth = 0;
         _.source = orig_source;
         _.pos = 0;
@@ -5425,6 +5513,7 @@ pub const LoweredModule = struct {
         _.module_code_count = _.flattenCurrentBlocks()?;
         _.module_block_count = _.block_count;
         _.module_value_count = _.next_val;
+        _.module_is_async = _.cur_fn_has_await;
 
         // Pass 3: Lower each hoisted user function (Function[1..]).
         _.in_module_body = false;
@@ -5451,6 +5540,7 @@ pub const LoweredModule = struct {
             _.cur_ctor_fields_count = _.functions.items[fi].ctor_fields_count;
             _.cur_block = 0;
             _.cur_terminated = false;
+            _.cur_fn_has_await = false;
 
             const fn_entry = _.createBlock()?;
             _.setCurrentBlock(fn_entry);
@@ -5605,8 +5695,12 @@ pub const LoweredModule = struct {
             _.functions.items[fi].code_count = fn_code_count;
             _.functions.items[fi].block_count = _.block_count;
             _.functions.items[fi].value_count = _.next_val;
+            if (_.cur_fn_has_await) {
+                _.functions.items[fi].is_async = true;
+            }
         }
 
+        _.cur_fn_has_await = false;
         _.source = orig_source;
         _.current_this_val = wire_records.NONE;
         _.cur_super_start = 0;

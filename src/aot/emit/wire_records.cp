@@ -221,12 +221,14 @@ pub struct FunctionWireRecord {
         code_count: u32,
         block_count: u32,
         value_count: u32,
+        is_async: bool,
     ): FunctionWireRecord {
         let w: [30]u32 = @splat(@as(u32, 0));
         w[0] = NONE;                 // name (byte 0)
         w[1] = module_index;         // module (byte 4)
         w[5] = FUNCTION_KIND_MODULE; // kind (byte 20)
         w[6] = FUNCTION_ROLE_SOURCE; // role (byte 24)
+        w[7] = if (is_async) FUNCTION_FLAG_IS_ASYNC else 0; // flags (byte 28)
         w[10] = NONE;                // enclosingRuntimeFunction (byte 40)
         w[13] = TYPE_ANYTHING;       // thisType.ty (byte 52, non-optional TypeId)
         w[14] = NONE;                // thisType.site (byte 56)
@@ -251,13 +253,14 @@ pub struct FunctionWireRecord {
         code_count: u32,
         block_count: u32,
         value_count: u32,
+        is_async: bool,
     ): FunctionWireRecord {
         let w: [30]u32 = @splat(@as(u32, 0));
         w[0] = name_string_id;       // name (byte 0)
         w[1] = module_index;         // module (byte 4)
         w[5] = FUNCTION_KIND_PLAIN;  // kind (byte 20)
         w[6] = FUNCTION_ROLE_SOURCE; // role (byte 24)
-        w[7] = FUNCTION_FLAG_HAS_THIS; // flags (byte 28): entry param 0 is `this`
+        w[7] = FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0); // flags (byte 28): entry param 0 is `this`
         w[8] = params_count;         // length (byte 32)
         w[10] = NONE;                // enclosingRuntimeFunction (byte 40)
         w[13] = TYPE_ANYTHING;       // thisType.ty (byte 52)

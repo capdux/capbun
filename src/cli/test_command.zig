@@ -3003,8 +3003,13 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         _ = res.__cp_deinit();
         }
         const img_opt = res.image();
-        if ((((img_opt == null) or (img_opt.?.len == 0)) or (res.internalErrorsBytes().len > 0))) {
-            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine produced an empty or invalid image", .{});
+        const internal_err = res.internalErrorsBytes();
+        if ((((img_opt == null) or (img_opt.?.len == 0)) or (internal_err.len > 0))) {
+            if ((internal_err.len > 0)) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine internal error ({d} bytes)", .{ internal_err.len });
+            } else {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine produced an empty or invalid image", .{});
+            }
             _ = Output.flush();
             _ = Global.exit(1);
         }

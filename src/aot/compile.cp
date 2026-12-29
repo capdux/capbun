@@ -1380,6 +1380,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
             @as(u32, @intCast(wire_records.MINIMAL_BODY_CODE_WORDS)),
             1,
             1,
+            false,
         );
         sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
         wire_records.writeMinimalUndefinedBody(*sections)?;
@@ -2102,6 +2103,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             lowered.module_code_count,
             lowered.module_block_count,
             lowered.module_value_count,
+            lowered.module_is_async,
         );
         sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
 
@@ -2123,6 +2125,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 fdef.code_count,
                 fdef.block_count,
                 fdef.value_count,
+                fdef.is_async,
             );
             sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
         }
@@ -2269,6 +2272,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
         lowered.module_code_count,
         lowered.module_block_count,
         lowered.module_value_count,
+        lowered.module_is_async,
     );
     sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
     for (fdef of lowered.functions.items) {
@@ -2283,6 +2287,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
             fdef.code_count,
             fdef.block_count,
             fdef.value_count,
+            fdef.is_async,
         );
         sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
     }

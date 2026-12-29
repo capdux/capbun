@@ -120,6 +120,7 @@ pub const FuncDef = struct {
     is_default_derived_ctor: bool,
     ctor_fields_start: u32,
     ctor_fields_count: u32,
+    is_async: bool = false,
 };
 pub const SwitchClause = struct {
     is_default: bool,
@@ -226,6 +227,8 @@ pub const LoweredModule = struct {
     module_code_count: u32,
     module_block_count: u32,
     module_value_count: u32,
+    module_is_async: bool,
+    cur_fn_has_await: bool,
     cur_block: u32,
     cur_terminated: bool,
     block_count: u32,
@@ -245,7 +248,7 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
 
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
     }
 
 pub fn __cp_deinit(self: *@This()) void {
@@ -798,6 +801,7 @@ pub fn emitResolveDynamic(self: *@This(), spec_val: u32) !u32 {
     }
 
 pub fn emitAwait(self: *@This(), val: u32) !u32 {
+            self.cur_fn_has_await = true;
             const id = try self.beginInst(wire_records.OPCODE_AWAIT, 0);
             _ = try self.emitValWord(val);
             _ = try self.emitWord(0);
@@ -1313,7 +1317,7 @@ pub fn skipArrowExprBody(self: *@This()) void {
             }
     }
 
-pub fn parseArrowFunc(self: *@This(), has_parens: bool) anyerror!u32 {
+pub fn parseArrowFunc(self: *@This(), has_parens: bool, is_async: bool) anyerror!u32 {
             var params_pos = self.pos;
             _ = &params_pos;
             var param_count: u32 = 0;
@@ -1404,7 +1408,7 @@ pub fn parseArrowFunc(self: *@This(), has_parens: bool) anyerror!u32 {
             const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
-            _ = try self.functions.append(FuncDef{ .name = "<arrow>", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = is_expr_body, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0 });
+            _ = try self.functions.append(FuncDef{ .name = "<arrow>", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = is_expr_body, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0, .is_async = is_async });
             return self.emitNewClosure(fn_id);
     }
 
@@ -1552,7 +1556,7 @@ pub fn parseRegExpLiteral(self: *@This()) anyerror!u32 {
             return self.emitNewRegExp(pat_sid, flags);
     }
 
-pub fn parseFuncDefWithName(self: *@This(), display_name: []const u8) anyerror!u32 {
+pub fn parseFuncDefWithName(self: *@This(), display_name: []const u8, is_async: bool) anyerror!u32 {
             _ = self.skipWsAndComments();
             _ = self.matchByte(40);
             const params_pos = self.pos;
@@ -1605,11 +1609,11 @@ pub fn parseFuncDefWithName(self: *@This(), display_name: []const u8) anyerror!u
             const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
-            _ = try self.functions.append(FuncDef{ .name = "", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0 });
+            _ = try self.functions.append(FuncDef{ .name = "", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0, .is_async = is_async });
             return fn_id;
     }
 
-pub fn parseFunctionExpr(self: *@This()) anyerror!u32 {
+pub fn parseFunctionExpr(self: *@This(), is_async: bool) anyerror!u32 {
             _ = self.skipWsAndComments();
             var fn_name: []const u8 = "";
             _ = &fn_name;
@@ -1617,7 +1621,7 @@ pub fn parseFunctionExpr(self: *@This()) anyerror!u32 {
                 fn_name = self.readIdent();
             }
             const display_name = (if ((fn_name.len > 0)) fn_name else "<anonymous>");
-            const fn_id = try self.parseFuncDefWithName(display_name);
+            const fn_id = try self.parseFuncDefWithName(display_name, is_async);
             return self.emitNewClosure(fn_id);
     }
 
@@ -1707,6 +1711,8 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 }
                 var is_static = false;
                 _ = &is_static;
+                var is_async = false;
+                _ = &is_async;
                 while (true) {
                     if (((!is_static) and self.peekKeyword("static"))) {
                         const skw = self.readIdent();
@@ -1718,12 +1724,14 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                     if (((self.peekKeyword("public") or self.peekKeyword("readonly")) or self.peekKeyword("async"))) {
                         const saved_mod = self.pos;
                         const mkw = self.readIdent();
-                        _ = &mkw;
                         _ = self.skipWsAndComments();
                         const mc = self.peek();
                         if (((((((mc == 40) or (mc == 61)) or (mc == 59)) or (mc == 125)) or (mc == 10)) or (mc == 58))) {
                             self.pos = saved_mod;
                             break;
+                        }
+                        if (std.mem.eql(u8, mkw, "async")) {
+                            is_async = true;
                         }
                         continue;
                     }
@@ -1796,7 +1804,7 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 _ = self.skipWsAndComments();
                 if ((self.peek() == 40)) {
                     const disp = (if ((member_name.len > 0)) member_name else "<method>");
-                    const m_fn_id = try self.parseFuncDefWithName(disp);
+                    const m_fn_id = try self.parseFuncDefWithName(disp, is_async);
                     if ((base_expr_end > base_expr_start)) {
                         self.functions.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((m_fn_id - 1))) else if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .pointer and @typeInfo(@TypeOf((m_fn_id - 1))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((m_fn_id - 1))) else cp_cast_int(usize, (m_fn_id - 1)))))].super_base_start = base_expr_start;
                         self.functions.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((m_fn_id - 1))) else if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .pointer and @typeInfo(@TypeOf((m_fn_id - 1))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((m_fn_id - 1))) else cp_cast_int(usize, (m_fn_id - 1)))))].super_base_end = base_expr_end;
@@ -2142,7 +2150,7 @@ pub fn parsePrimary(self: *@This()) anyerror!u32 {
             }
             if ((c == 40)) {
                 if (self.isArrowFuncParen()) {
-                    return self.parseArrowFunc(true);
+                    return self.parseArrowFunc(true, false);
                 }
                 self.pos = (self.pos + 1);
                 const inner = try self.parseExpr();
@@ -2162,11 +2170,29 @@ pub fn parsePrimary(self: *@This()) anyerror!u32 {
                 _ = self.skipWsAndComments();
                 if (((self.peek() == 61) and (self.peekAt(1) == 62))) {
                     self.pos = ident_start;
-                    return self.parseArrowFunc(false);
+                    return self.parseArrowFunc(false, false);
+                }
+                if ((std.mem.eql(u8, name, "async") and (std.mem.indexOfScalar(u8, self.source[after_ident..self.pos], 10) == null))) {
+                    if (self.peekKeyword("function")) {
+                        _ = self.readIdent();
+                        return self.parseFunctionExpr(true);
+                    }
+                    if (((self.peek() == 40) and self.isArrowFuncParen())) {
+                        return self.parseArrowFunc(true, true);
+                    }
+                    if (isIdentStart(self.peek())) {
+                        const async_param_pos = self.pos;
+                        _ = self.readIdent();
+                        _ = self.skipWsAndComments();
+                        if (((self.peek() == 61) and (self.peekAt(1) == 62))) {
+                            self.pos = async_param_pos;
+                            return self.parseArrowFunc(false, true);
+                        }
+                    }
                 }
                 self.pos = after_ident;
                 if (std.mem.eql(u8, name, "function")) {
-                    return self.parseFunctionExpr();
+                    return self.parseFunctionExpr(false);
                 }
                 if (std.mem.eql(u8, name, "class")) {
                     return self.parseClass(true);
@@ -2353,13 +2379,21 @@ pub fn parseObjectLiteral(self: *@This()) anyerror!u32 {
                                     _ = try self.emitElemDefine(obj, key_expr, val);
                                 } else {
                                     if (isIdentStart(self.peek())) {
-                                        const key_name = self.readIdent();
-                                        const pk = try self.internPropKey(key_name);
+                                        var is_async_method = false;
+                                        _ = &is_async_method;
+                                        var key_name = self.readIdent();
+                                        _ = &key_name;
                                         _ = self.skipWsAndComments();
+                                        if ((std.mem.eql(u8, key_name, "async") and ((isIdentStart(self.peek()) or (self.peek() == 34)) or (self.peek() == 39)))) {
+                                            is_async_method = true;
+                                            key_name = (if (isIdentStart(self.peek())) self.readIdent() else try self.readStringKey(self.peek()));
+                                            _ = self.skipWsAndComments();
+                                        }
+                                        const pk = try self.internPropKey(key_name);
                                         var val: u32 = 0;
                                         _ = &val;
                                         if ((self.peek() == 40)) {
-                                            const m_fn_id = try self.parseFuncDefWithName(key_name);
+                                            const m_fn_id = try self.parseFuncDefWithName(key_name, is_async_method);
                                             val = try self.emitNewClosure(m_fn_id);
                                         } else {
                                             if (self.matchByte(58)) {
@@ -5453,6 +5487,16 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                 _ = try self.parseClass(false);
                 return;
             }
+            if (self.peekKeyword("async")) {
+                const saved_a = self.pos;
+                _ = self.readIdent();
+                _ = self.skipWsAndComments();
+                if (self.peekKeyword("function")) {
+                    _ = self.skipFuncDecl();
+                    return;
+                }
+                self.pos = saved_a;
+            }
             if (self.peekKeyword("function")) {
                 _ = self.skipFuncDecl();
                 return;
@@ -5465,6 +5509,18 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                     const dkw = self.readIdent();
                     _ = &dkw;
                     _ = self.skipWsAndComments();
+                    const saved_def = self.pos;
+                    var is_async_def = false;
+                    _ = &is_async_def;
+                    if (self.peekKeyword("async")) {
+                        _ = self.readIdent();
+                        _ = self.skipWsAndComments();
+                        if (self.peekKeyword("function")) {
+                            is_async_def = true;
+                        } else {
+                            self.pos = saved_def;
+                        }
+                    }
                     if (self.peekKeyword("function")) {
                         const saved_fn = self.pos;
                         const fkw = self.readIdent();
@@ -5477,7 +5533,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                         } else {
                             const fkw2 = self.readIdent();
                             _ = &fkw2;
-                            const fn_val = try self.parseFunctionExpr();
+                            const fn_val = try self.parseFunctionExpr(is_async_def);
                             _ = &fn_val;
                             _ = self.matchByte(59);
                         }
@@ -5497,6 +5553,14 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                 if (((self.peek() == 123) or (self.peek() == 42))) {
                     _ = self.skipImportOrExportClause();
                     return;
+                }
+                const saved_exp_fn = self.pos;
+                if (self.peekKeyword("async")) {
+                    _ = self.readIdent();
+                    _ = self.skipWsAndComments();
+                    if ((!self.peekKeyword("function"))) {
+                        self.pos = saved_exp_fn;
+                    }
                 }
                 if (self.peekKeyword("function")) {
                     const saved_fn = self.pos;
@@ -5718,7 +5782,7 @@ pub fn skipFuncDecl(self: *@This()) void {
             }
     }
 
-pub fn hoistFunctionDecl(self: *@This()) !void {
+pub fn hoistFunctionDecl(self: *@This(), is_async: bool) !void {
             const kw = self.readIdent();
             _ = &kw;
             _ = self.skipWsAndComments();
@@ -5782,7 +5846,7 @@ pub fn hoistFunctionDecl(self: *@This()) !void {
             const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
-            _ = try self.functions.append(FuncDef{ .name = name, .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0 });
+            _ = try self.functions.append(FuncDef{ .name = name, .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0, .is_async = is_async });
     }
 
 pub fn clearBlocks(self: *@This()) void {
@@ -6040,16 +6104,38 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                         _ = &dkw;
                         _ = self.skipWsAndComments();
                     }
+                    if (self.peekKeyword("async")) {
+                        const saved_a = self.pos;
+                        _ = self.readIdent();
+                        _ = self.skipWsAndComments();
+                        if (self.peekKeyword("function")) {
+                            _ = try self.hoistFunctionDecl(true);
+                            stmt_start = true;
+                            continue;
+                        }
+                        self.pos = saved_a;
+                    }
                     if (self.peekKeyword("function")) {
-                        _ = try self.hoistFunctionDecl();
+                        _ = try self.hoistFunctionDecl(false);
                         stmt_start = true;
                         continue;
                     }
                     stmt_start = false;
                     continue;
                 }
+                if ((((((brace_depth == 0) and (paren_depth == 0)) and (bracket_depth == 0)) and stmt_start) and self.peekKeyword("async"))) {
+                    const saved_a = self.pos;
+                    _ = self.readIdent();
+                    _ = self.skipWsAndComments();
+                    if (self.peekKeyword("function")) {
+                        _ = try self.hoistFunctionDecl(true);
+                        stmt_start = true;
+                        continue;
+                    }
+                    self.pos = saved_a;
+                }
                 if ((((((brace_depth == 0) and (paren_depth == 0)) and (bracket_depth == 0)) and stmt_start) and self.peekKeyword("function"))) {
-                    _ = try self.hoistFunctionDecl();
+                    _ = try self.hoistFunctionDecl(false);
                     stmt_start = true;
                     continue;
                 }
@@ -6101,6 +6187,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 self.pos = (self.pos + 1);
             }
             self.in_module_body = true;
+            self.cur_fn_has_await = false;
             self.block_depth = 0;
             self.source = orig_source;
             self.pos = 0;
@@ -6121,6 +6208,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             self.module_code_count = try self.flattenCurrentBlocks();
             self.module_block_count = self.block_count;
             self.module_value_count = self.next_val;
+            self.module_is_async = self.cur_fn_has_await;
             self.in_module_body = false;
             self.block_depth = 0;
             var fi: usize = 0;
@@ -6145,6 +6233,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 self.cur_ctor_fields_count = self.functions.items[@as(usize, @intCast(fi))].ctor_fields_count;
                 self.cur_block = 0;
                 self.cur_terminated = false;
+                self.cur_fn_has_await = false;
                 const fn_entry = try self.createBlock();
                 _ = self.setCurrentBlock(fn_entry);
                 self.current_this_val = self.addBlockParam(fn_entry);
@@ -6316,7 +6405,11 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 self.functions.items[@as(usize, @intCast(fi))].code_count = fn_code_count;
                 self.functions.items[@as(usize, @intCast(fi))].block_count = self.block_count;
                 self.functions.items[@as(usize, @intCast(fi))].value_count = self.next_val;
+                if (self.cur_fn_has_await) {
+                    self.functions.items[@as(usize, @intCast(fi))].is_async = true;
+                }
             }
+            self.cur_fn_has_await = false;
             self.source = orig_source;
             self.current_this_val = wire_records.NONE;
             self.cur_super_start = 0;
