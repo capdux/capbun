@@ -967,6 +967,26 @@ pub struct BunfigParser {
                         };
                     }
 
+                    if (hoist_expr := install_obj.get("hoist")) {
+                        if (hoist_bool := hoist_expr.asBool()) {
+                            if (hoist_bool) {
+                                let match_all = allocator.alloc(bun.install.PnpmMatcher.Matcher, 1)?;
+                                match_all[0] = bun.install.PnpmMatcher.Matcher{ pattern: .match_all, is_exclude: false };
+                                install.hoist_pattern = bun.install.PnpmMatcher{
+                                    matchers: match_all,
+                                    behavior: .all_matchers_include,
+                                };
+                            } else {
+                                install.hoist_pattern = bun.install.PnpmMatcher{
+                                    matchers: [],
+                                    behavior: .all_matchers_include,
+                                };
+                            }
+                        } else {
+                            _.addError(hoist_expr.loc, "Expected boolean for hoist")?;
+                        }
+                    }
+
                     if (hoist_pattern_expr := install_obj.get("hoistPattern")) {
                         install.hoist_pattern = bun.install.PnpmMatcher.fromExpr(
                             allocator,

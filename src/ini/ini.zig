@@ -1057,6 +1057,9 @@ pub fn next(self: *ScopeIterator) OOM!?Option(Item) {
                                 _ = &value;
                                 if (value.asUtf8StringLiteral()) |str| {
                                     _ = &str;
+                                    if ((str.len == 0)) {
+                                        return Option(Item).none;
+                                    }
                                     var parser = bun.schema.api.NpmRegistry.Parser{ .log = self.log, .source = self.source, .allocator = self.allocator };
                                     _ = &parser;
                                     break :brk try parser.parseRegistryURLStringImpl(str);

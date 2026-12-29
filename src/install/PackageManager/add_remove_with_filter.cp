@@ -762,7 +762,7 @@ pub fn updateFilteredWorkspacesAndInstall(
     if (ut := update_targets) {
         manager.update_target_workspaces = ut;
     }
-    if (subcommand != .remove) {
+    if (subcommand != .remove && (manager.update_requests.len > 0 || catalog_mode)) {
         let pw = unsafe { allocator.create(PendingWrite) }?;
         pw.* = PendingWrite{
             targets: changed,

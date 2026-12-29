@@ -517,6 +517,13 @@ fn initManagerOrCreate(
     cli: CommandLineArguments,
     subcommand: Subcommand,
 ): @TypeOf(PackageManager.init(ctx, cli, subcommand)) {
+    let saved_cwd_buf: bun.PathBuffer = undefined;
+    const saved_cwd: string = bun.sys.getcwd(&saved_cwd_buf).unwrap() catch "";
+    let saved_cwd_z: ([:0]const u8)? = null;
+    if (saved_cwd.len > 0 && saved_cwd.len < saved_cwd_buf.len) {
+        saved_cwd_buf[saved_cwd.len] = 0;
+        saved_cwd_z = saved_cwd_buf[0..saved_cwd.len :0];
+    }
     return PackageManager.init(ctx, cli, subcommand) catch e => {
         if (e == error.MissingPackageJSON) {
             switch (subcommand) {
@@ -535,6 +542,9 @@ fn initManagerOrCreate(
                 else => {
                     if (!cli.dry_run && cli.filters.len == 0) {
                         attemptToCreatePackageJSON()?;
+                        if (cz := saved_cwd_z) {
+                            bun.sys.chdir("", cz).unwrap() catch {};
+                        }
                         return PackageManager.init(ctx, cli, subcommand);
                     }
                 },

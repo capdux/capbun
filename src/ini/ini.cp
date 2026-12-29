@@ -986,6 +986,7 @@ pub struct Parser {
                                     .registry = brk: {
                                         if (value := prop.value) {
                                             if (str := value.asUtf8StringLiteral()) {
+                                                if (str.len == 0) return Option(Item).none;
                                                 let parser = bun.schema.api.NpmRegistry.Parser{
                                                     .log = _.log,
                                                     .source = _.source,

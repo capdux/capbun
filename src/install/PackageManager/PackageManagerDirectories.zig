@@ -418,14 +418,8 @@ pub fn cachedNPMPackageFolderNamePrint(client: *const PackageManager, buf: []u8,
         const basename = cachedNPMPackageFolderPrintBasename(buf, name, version, null, include_version_number);
         const spanned = bun.span(basename);
         const available = buf[spanned.len..];
-        var end: []u8 = undefined;
-        _ = &end;
-        if (((scope.url.hostname.len > 32) or (available.len < 64))) {
-            const visible_hostname = scope.url.hostname[0..@min(scope.url.hostname.len, 12)];
-            end = ((std.fmt.bufPrint(available, "@@{s}__{f}{f}{f}", .{ visible_hostname, bun.fmt.hexIntLower(String.Builder.stringHash(scope.url.href)), CacheVersion.Formatter{ .version_number = CacheVersion.current }, PatchHashFmt{ .hash = patch_hash } })) catch unreachable);
-        } else {
-            end = ((std.fmt.bufPrint(available, "@@{s}{f}{f}", .{ scope.url.hostname, CacheVersion.Formatter{ .version_number = CacheVersion.current }, PatchHashFmt{ .hash = patch_hash } })) catch unreachable);
-        }
+        const visible_hostname = scope.url.hostname[0..@min(scope.url.hostname.len, 12)];
+        const end: []u8 = ((std.fmt.bufPrint(available, "@@{s}__{f}{f}{f}", .{ visible_hostname, bun.fmt.hexIntLower(String.Builder.stringHash(scope.url.href)), CacheVersion.Formatter{ .version_number = CacheVersion.current }, PatchHashFmt{ .hash = patch_hash } })) catch unreachable);
         buf[cp_cast_int(usize, (spanned.len + end.len))] = 0;
         const result: [:0]u8 = buf[0..(spanned.len + end.len) :0];
         return result;
@@ -461,8 +455,8 @@ pub fn cachedTarballFolderName(client: *const PackageManager, url: String, patch
 }
 
 pub fn isFolderInCache(client: *PackageManager, folder_path: stringZ) bool {
-        const cache_dir = (blk_catch_19: { break :blk_catch_19 ((client.tryGetCacheDirectory()) catch |__ce_19| { _ = &__ce_19; return false; }); });
-        return (blk_catch_20: { break :blk_catch_20 ((bun.sys.directoryExistsAt(.fromStdDir(cache_dir), folder_path).unwrap()) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 false; }); });
+        const cache_dir = (blk_catch_18: { break :blk_catch_18 ((client.tryGetCacheDirectory()) catch |__ce_18| { _ = &__ce_18; return false; }); });
+        return (blk_catch_19: { break :blk_catch_19 ((bun.sys.directoryExistsAt(.fromStdDir(cache_dir), folder_path).unwrap()) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 false; }); });
 }
 
 pub fn isPackageInCacheAt(cache_dir: std.fs.Dir, folder_path: stringZ, tag: Resolution.Tag) bool {
@@ -470,7 +464,7 @@ pub fn isPackageInCacheAt(cache_dir: std.fs.Dir, folder_path: stringZ, tag: Reso
 .npm => "package.json",
 .git => ".bun-tag",
 else => {
-return (blk_catch_21: { break :blk_catch_21 ((bun.sys.directoryExistsAt(.fromStdDir(cache_dir), folder_path).unwrap()) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 false; }); });
+return (blk_catch_20: { break :blk_catch_20 ((bun.sys.directoryExistsAt(.fromStdDir(cache_dir), folder_path).unwrap()) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 false; }); });
 },
 });
         const marker_path = bun.path.joinZ((&.{ folder_path, marker }), .auto);
@@ -478,7 +472,7 @@ return (blk_catch_21: { break :blk_catch_21 ((bun.sys.directoryExistsAt(.fromStd
 }
 
 pub fn isPackageInCache(client: *PackageManager, folder_path: stringZ, tag: Resolution.Tag) bool {
-        const cache_dir = (blk_catch_22: { break :blk_catch_22 ((client.tryGetCacheDirectory()) catch |__ce_22| { _ = &__ce_22; return false; }); });
+        const cache_dir = (blk_catch_21: { break :blk_catch_21 ((client.tryGetCacheDirectory()) catch |__ce_21| { _ = &__ce_21; return false; }); });
         return isPackageInCacheAt(cache_dir, folder_path, tag);
 }
 
@@ -492,14 +486,14 @@ pub fn setupGlobalDir(manager: *PackageManager, ctx: Command.Context) !void {
 }
 
 pub fn globalLinkDir(client: *PackageManager) std.fs.Dir {
-        return (blk_catch_23: { break :blk_catch_23 ((tryGlobalLinkDir(client)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 @as(std.fs.Dir, Global.exit(1)); }); });
+        return (blk_catch_22: { break :blk_catch_22 ((tryGlobalLinkDir(client)) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 @as(std.fs.Dir, Global.exit(1)); }); });
 }
 
 pub fn tryGlobalLinkDir(client: *PackageManager) anyerror!std.fs.Dir {
         return ((client.global_link_dir) orelse (brk: {
-        var global_dir = (blk_catch_24: { break :blk_catch_24 ((Options.openGlobalDir(client.options.explicit_global_directory)) catch |e| { _ = &e; if (client.options.runtime_auto_install) {
+        var global_dir = (blk_catch_23: { break :blk_catch_23 ((Options.openGlobalDir(client.options.explicit_global_directory)) catch |e| { _ = &e; if (client.options.runtime_auto_install) {
             const err_name = (__sw_blk_4: { const __disc_4 = e; _ = &__disc_4; if ((!cp_has_ok_val(__disc_4) and !cp_is_null_val(__disc_4))) { const __err_v_4 = cp_unwrap_err_val(__disc_4); _ = &__err_v_4; if (cp_match_tag(__err_v_4, .AccessDenied)) {  break :__sw_blk_4 cp_val("EACCES"); } } if ((!cp_has_ok_val(__disc_4) and !cp_is_null_val(__disc_4))) { const __err_v_4 = cp_unwrap_err_val(__disc_4); _ = &__err_v_4; if (cp_match_tag(__err_v_4, .NotDir)) {  break :__sw_blk_4 cp_val("ENOTDIR"); } } if ((!cp_has_ok_val(__disc_4) and !cp_is_null_val(__disc_4))) { const __err_v_4 = cp_unwrap_err_val(__disc_4); _ = &__err_v_4; if (cp_match_tag(__err_v_4, .ReadOnlyFileSystem)) {  break :__sw_blk_4 cp_val("EROFS"); } } if ((!cp_has_ok_val(__disc_4) and !cp_is_null_val(__disc_4))) { const __err_v_4 = cp_unwrap_err_val(__disc_4); _ = &__err_v_4; if (cp_match_tag(__err_v_4, .FileNotFound)) {  break :__sw_blk_4 cp_val("ENOENT"); } } {  break :__sw_blk_4 cp_val(@errorName(e)); }  unreachable; });
-            if (client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "{s}: failed to open global directory", .{ err_name })) |_| {} else |__ce_25| { _ = &__ce_25;  }
+            if (client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "{s}: failed to open global directory", .{ err_name })) |_| {} else |__ce_24| { _ = &__ce_24;  }
             return e;
         }
         if ((e == error.@"No global directory found")) {
@@ -511,20 +505,20 @@ pub fn tryGlobalLinkDir(client: *PackageManager) anyerror!std.fs.Dir {
         } }); });
         _ = &global_dir;
         client.global_dir = global_dir;
-        client.global_link_dir = (blk_catch_26: { break :blk_catch_26 ((global_dir.makeOpenPath("node_modules", .{})) catch |e| { _ = &e; if (client.options.runtime_auto_install) {
+        client.global_link_dir = (blk_catch_25: { break :blk_catch_25 ((global_dir.makeOpenPath("node_modules", .{})) catch |e| { _ = &e; if (client.options.runtime_auto_install) {
             const err_name = (__sw_blk_5: { const __disc_5 = e; _ = &__disc_5; if ((!cp_has_ok_val(__disc_5) and !cp_is_null_val(__disc_5))) { const __err_v_5 = cp_unwrap_err_val(__disc_5); _ = &__err_v_5; if (cp_match_tag(__err_v_5, .AccessDenied)) {  break :__sw_blk_5 cp_val("EACCES"); } } if ((!cp_has_ok_val(__disc_5) and !cp_is_null_val(__disc_5))) { const __err_v_5 = cp_unwrap_err_val(__disc_5); _ = &__err_v_5; if (cp_match_tag(__err_v_5, .NotDir)) {  break :__sw_blk_5 cp_val("ENOTDIR"); } } if ((!cp_has_ok_val(__disc_5) and !cp_is_null_val(__disc_5))) { const __err_v_5 = cp_unwrap_err_val(__disc_5); _ = &__err_v_5; if (cp_match_tag(__err_v_5, .ReadOnlyFileSystem)) {  break :__sw_blk_5 cp_val("EROFS"); } } if ((!cp_has_ok_val(__disc_5) and !cp_is_null_val(__disc_5))) { const __err_v_5 = cp_unwrap_err_val(__disc_5); _ = &__err_v_5; if (cp_match_tag(__err_v_5, .FileNotFound)) {  break :__sw_blk_5 cp_val("ENOENT"); } } {  break :__sw_blk_5 cp_val(@errorName(e)); }  unreachable; });
-            if (client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "{s}: failed to open global directory", .{ err_name })) |_| {} else |__ce_27| { _ = &__ce_27;  }
+            if (client.log.addErrorFmt(null, bun.logger.Loc.Empty, client.allocator, "{s}: failed to open global directory", .{ err_name })) |_| {} else |__ce_26| { _ = &__ce_26;  }
             return e;
         }
         _ = Output.err(e, "failed to open global link dir node_modules at '{f}'", .{ FD.fromStdDir(global_dir) });
-        break :blk_catch_26 Global.exit(1); }); });
+        break :blk_catch_25 Global.exit(1); }); });
         var buf: bun.PathBuffer = undefined;
         _ = &buf;
-        const _path = (blk_catch_28: { break :blk_catch_28 ((bun.getFdPath(.fromStdDir(client.global_link_dir.?), (&buf))) catch |e| { _ = &e; if (client.options.runtime_auto_install) {
+        const _path = (blk_catch_27: { break :blk_catch_27 ((bun.getFdPath(.fromStdDir(client.global_link_dir.?), (&buf))) catch |e| { _ = &e; if (client.options.runtime_auto_install) {
             return e;
         }
         _ = Output.err(e, "failed to get the full path of the global directory", .{});
-        break :blk_catch_28 Global.exit(1); }); });
+        break :blk_catch_27 Global.exit(1); }); });
         client.global_link_dir_path = bun.handleOom(Fs.FileSystem.DirnameStore.instance.append(string, _path));
         break :brk client.global_link_dir.?;
 }));
@@ -583,7 +577,7 @@ const folder_name = manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(resol
         return buf[0..joined.len];
 },
 .symlink => {
-const global_link_dir = (blk_catch_29: { break :blk_catch_29 ((manager.tryGlobalLinkDirPath()) catch |__ce_29| { _ = &__ce_29; return error.DirectoryUnavailable; }); });
+const global_link_dir = (blk_catch_28: { break :blk_catch_28 ((manager.tryGlobalLinkDirPath()) catch |__ce_28| { _ = &__ce_28; return error.DirectoryUnavailable; }); });
         const folder = (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).symlink.slice(manager.lockfile.buffers.string_bytes.items);
         const parts: [1][]const u8 = [1][]const u8{ folder };
         const joined = bun.path.joinAbsStringBuf(global_link_dir, buf, (&parts), .auto);
@@ -682,8 +676,8 @@ else => {
 }
 
 pub fn attemptToCreatePackageJSONAndOpen() !std.fs.File {
-        const package_json_file = (blk_catch_30: { break :blk_catch_30 ((std.fs.cwd().createFileZ("package.json", .{ .read = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error:<r> {s} create package.json", .{ @errorName(e) });
-        break :blk_catch_30 Global.crash(); }); });
+        const package_json_file = (blk_catch_29: { break :blk_catch_29 ((std.fs.cwd().createFileZ("package.json", .{ .read = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error:<r> {s} create package.json", .{ @errorName(e) });
+        break :blk_catch_29 Global.crash(); }); });
         _ = try package_json_file.pwriteAll("{\"dependencies\": {}}", 0);
         return package_json_file;
 }
@@ -703,7 +697,7 @@ pub fn saveLockfile(manager: *PackageManager, load_result: *const Lockfile.LoadR
 .err => |e| e.format,
 .ok => |ok| ok.format,
 });
-                break :delete (blk_catch_31: { break :blk_catch_31 ((bun.sys.unlinkat(FD.cwd(), (if ((delete_format == .text)) (comptime bun.OSPathLiteral("bun.lock")) else (comptime bun.OSPathLiteral("bun.lockb")))).unwrap()) catch |e| { _ = &e; if ((e == error.ENOENT)) {
+                break :delete (blk_catch_30: { break :blk_catch_30 ((bun.sys.unlinkat(FD.cwd(), (if ((delete_format == .text)) (comptime bun.OSPathLiteral("bun.lock")) else (comptime bun.OSPathLiteral("bun.lockb")))).unwrap()) catch |e| { _ = &e; if ((e == error.ENOENT)) {
                     if (had_any_diffs) {
                         return;
                     }
@@ -749,7 +743,7 @@ _ = Output.prettyErrorln("No packages! Deleted empty lockfile", .{});
                         _ = Output.panic("Lockfile non-deterministic after saving", .{});
                     }
                 } else {
-                    if ((blk_catch_32: { break :blk_catch_32 ((manager.lockfile.hasMetaHashChanged(false, packages_len_before_install)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 false; }); })) {
+                    if ((blk_catch_31: { break :blk_catch_31 ((manager.lockfile.hasMetaHashChanged(false, packages_len_before_install)) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 false; }); })) {
                         _ = Output.panic("Lockfile metahash non-deterministic after saving", .{});
                     }
                 }

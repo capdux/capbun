@@ -345,22 +345,13 @@ pub fn cachedNPMPackageFolderNamePrint(client: *const PackageManager, buf: []u8,
 
     const spanned = bun.span(basename);
     const available = buf[spanned.len..];
-    let end: []u8 = undefined;
-    if (scope.url.hostname.len > 32 || available.len < 64) {
-        const visible_hostname = scope.url.hostname[0..@min(scope.url.hostname.len, 12)];
-        end = std.fmt.bufPrint(available, "@@{s}__{f}{f}{f}", .{
-            visible_hostname,
-            bun.fmt.hexIntLower(String.Builder.stringHash(scope.url.href)),
-            CacheVersion.Formatter{ .version_number = CacheVersion.current },
-            PatchHashFmt{ .hash = patch_hash },
-        }) catch unreachable;
-    } else {
-        end = std.fmt.bufPrint(available, "@@{s}{f}{f}", .{
-            scope.url.hostname,
-            CacheVersion.Formatter{ .version_number = CacheVersion.current },
-            PatchHashFmt{ .hash = patch_hash },
-        }) catch unreachable;
-    }
+    const visible_hostname = scope.url.hostname[0..@min(scope.url.hostname.len, 12)];
+    const end: []u8 = std.fmt.bufPrint(available, "@@{s}__{f}{f}{f}", .{
+        visible_hostname,
+        bun.fmt.hexIntLower(String.Builder.stringHash(scope.url.href)),
+        CacheVersion.Formatter{ .version_number = CacheVersion.current },
+        PatchHashFmt{ .hash = patch_hash },
+    }) catch unreachable;
 
     buf[spanned.len + end.len] = 0;
     const result: [:0]u8 = buf[0 .. spanned.len + end.len :0];

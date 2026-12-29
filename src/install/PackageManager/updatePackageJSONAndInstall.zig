@@ -491,7 +491,16 @@ return e;
 }
 
 pub fn initManagerOrCreate(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcommand) @TypeOf(PackageManager.init(ctx, cli, subcommand)) {
-        return (blk_catch_7: { break :blk_catch_7 ((PackageManager.init(ctx, cli, subcommand)) catch |e| { _ = &e; if ((e == error.MissingPackageJSON)) {
+        var saved_cwd_buf: bun.PathBuffer = undefined;
+        _ = &saved_cwd_buf;
+        const saved_cwd: []const u8 = (blk_catch_7: { break :blk_catch_7 ((bun.sys.getcwd((&saved_cwd_buf)).unwrap()) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 ""; }); });
+        var saved_cwd_z: ?[:0]const u8 = null;
+        _ = &saved_cwd_z;
+        if (((saved_cwd.len > 0) and (saved_cwd.len < saved_cwd_buf.len))) {
+            saved_cwd_buf[cp_cast_int(usize, saved_cwd.len)] = 0;
+            saved_cwd_z = saved_cwd_buf[0..saved_cwd.len :0];
+        }
+        return (blk_catch_8: { break :blk_catch_8 ((PackageManager.init(ctx, cli, subcommand)) catch |e| { _ = &e; if ((e == error.MissingPackageJSON)) {
             switch (subcommand) {
 .update => {
 _ = Output.prettyErrorln("<r>No package.json, so nothing to update", .{});
@@ -508,6 +517,10 @@ _ = Output.prettyErrorln("<r>No package.json, so nothing to patch", .{});
 else => {
 if (((!cli.dry_run) and (cli.filters.len == 0))) {
                 _ = try attemptToCreatePackageJSON();
+                if (saved_cwd_z) |cz| {
+                    _ = &cz;
+                    if (bun.sys.chdir("", cz).unwrap()) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                }
                 return PackageManager.init(ctx, cli, subcommand);
             }
 },

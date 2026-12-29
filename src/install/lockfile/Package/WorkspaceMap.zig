@@ -361,6 +361,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
         defer if (!__filepath_buf_guard_moved) { __filepath_buf_guard_moved = true; const __T = @TypeOf(filepath_buf_guard); if (@typeInfo(__T) == .optional) { if (filepath_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { filepath_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = filepath_buf_guard; _drop_val.__cp_deinit(); } };
         var filepath_buf = std.mem.asBytes(filepath_buf_guard.ptr);
         _ = &filepath_buf;
+        const root_dir = (if (((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir.len > 0)) (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir else bun.path.dirname(source.path.text, .auto));
         for (cp_iter_slice(arr.slice())) |item| {
             _ = &item;
             const input_path_opt = try item.asStringZ(allocator);
@@ -394,7 +395,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                 }
             }
             const non_glob_parts: [2][]const u8 = [2][]const u8{ resolved_input, "package.json" };
-            const joined_opt = Path.joinAbsStringBufChecked((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir, filepath_buf[0..(filepath_buf.len - 1)], (&non_glob_parts), .auto);
+            const joined_opt = Path.joinAbsStringBufChecked(root_dir, filepath_buf[0..(filepath_buf.len - 1)], (&non_glob_parts), .auto);
             if ((joined_opt == null)) {
                 if (log.addErrorFmt(source, loc, allocator, "ENAMETOOLONG reading package.json for workspace package \"{s}\"", .{ input_path })) |_| {} else |__ce_3| { _ = &__ce_3;  }
                 continue;
@@ -402,7 +403,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
             const joined_len = joined_opt.?.len;
             filepath_buf[cp_cast_int(usize, joined_len)] = 0;
             const abs_package_json_path: stringZ = filepath_buf[0..joined_len :0];
-            if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir, true)) {
+            if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), root_dir, true)) {
                 continue;
             }
             const workspace_entry = (blk_catch_4: { break :blk_catch_4 ((processWorkspaceName(allocator, json_cache, abs_package_json_path, log)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
@@ -416,7 +417,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                         if (log.addWarningFmt(source, loc, allocator, "skipping workspace \"{s}\": package.json has no \"name\"", .{ input_path })) |_| {} else |__ce_6| { _ = &__ce_6;  }
                     }
                 } else {
-                    if (log.addErrorFmt(source, loc, allocator, "{s} reading package.json for workspace package \"{s}\" from \"{s}\"", .{ @errorName(e), input_path, (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir })) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                    if (log.addErrorFmt(source, loc, allocator, "{s} reading package.json for workspace package \"{s}\" from \"{s}\"", .{ @errorName(e), input_path, root_dir })) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 }
             }
             continue; }); });
@@ -424,7 +425,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                 continue;
             }
             const abs_workspace_dir_path: []const u8 = bun.path.dirname(abs_package_json_path, .auto);
-            const workspace_path: []const u8 = Path.relativePlatform((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir, abs_workspace_dir_path, .auto, true);
+            const workspace_path: []const u8 = Path.relativePlatform(root_dir, abs_workspace_dir_path, .auto, true);
             if (comptime Environment.isWindows) {
                 {
                     _ = Path.dangerouslyConvertPathToPosixInPlace(u8, @constCast(workspace_path));
@@ -564,7 +565,7 @@ return addGlobError(log, source, loc, allocator, user_pattern, cwd, e);
                         const glob_joined_len = glob_joined_opt.?.len;
                         filepath_buf[cp_cast_int(usize, glob_joined_len)] = 0;
                         const abs_package_json_path: stringZ = filepath_buf[0..glob_joined_len :0];
-                        if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir, true)) {
+                        if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), root_dir, true)) {
                             continue;
                         }
                         const abs_workspace_dir_path: []const u8 = strings.withoutSuffixComptime(abs_package_json_path, "package.json");
@@ -586,7 +587,7 @@ return addGlobError(log, source, loc, allocator, user_pattern, cwd, e);
                         if ((workspace_entry.name.len == 0)) {
                             continue;
                         }
-                        const workspace_path: []const u8 = Path.relativePlatform((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).dir, abs_workspace_dir_path, .auto, true);
+                        const workspace_path: []const u8 = Path.relativePlatform(root_dir, abs_workspace_dir_path, .auto, true);
                         if ((workspace_path.len == 0)) {
                             continue;
                         }

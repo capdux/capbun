@@ -857,7 +857,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
             _ = &ut;
             manager.update_target_workspaces = ut;
         }
-        if ((subcommand != .remove)) {
+        if (((subcommand != .remove) and ((manager.update_requests.len > 0) or catalog_mode))) {
             var pw = try (blk_u_32: {
             break :blk_u_32 allocator.create(PendingWrite);
 

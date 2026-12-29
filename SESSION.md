@@ -4061,3 +4061,4 @@
 - [W608] 2026-12-29: 验收并推送 **+17 PASS（三套件全创新高，零回退）**：`bun-install-registry.test.ts` `320/172` → **`329/163` (+9, snapshots 17/2)**，`bun-workspaces.test.ts` `262/123` → **`269/116` (+7, 69.9%)**，`nested-overrides.test.ts` `148/170` → **`149/169` (+1, snapshots 26/7)**。
 - [W609] 2026-12-29: 验收并推送：**`npmrc.test.ts` `593/33` → `600/26`（+7 PASS，突破 600 PASS / 95.8%！累计从 212 fail 降至 26 fail，共 +186 PASS！）**，**`bun-install-registry.test.ts` `329/163` → `330/162`（+1 PASS）**。
 - [W610-W611] 2026-12-29: 验收并推送：**`bun-install-registry.test.ts` `330/162` → `335/157`（+5 PASS，68.1%！）**，**`npmrc.test.ts` `600/26` → `601/25`（+1 PASS，96.0%！累计从 212 fail 降至 25 fail，共 +187 PASS！）**；已回滚 `Tree.cp:791`（引发 `ws` 回退，下轮构建恢复 `269/116`）。
+- [W612] 2026-12-29: 验收并推送 **+13 PASS（零回退）**：**`config-precedence.test.ts` `118/31` → `129/20`（+11 PASS，86.6%！累计从 73 fail 降至 20 fail，共 +53 PASS！）**，**`bun-workspaces.test.ts` `265/120` → `267/118`（+2 PASS，69.4%）**。

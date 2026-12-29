@@ -275,6 +275,7 @@ pub fn processNamesArray(
         ptr: filepath_bufOS,
     };
     let filepath_buf = std.mem.asBytes(filepath_buf_guard.ptr);
+    const root_dir = if (source.path.name.dir.len > 0) source.path.name.dir else bun.path.dirname(source.path.text, .auto);
 
     for (item of arr.slice()) {
         const input_path_opt = item.asStringZ(allocator)?;
@@ -306,7 +307,7 @@ pub fn processNamesArray(
 
         const non_glob_parts: [2]string = [ resolved_input, "package.json" ];
         const joined_opt = Path.joinAbsStringBufChecked(
-            source.path.name.dir,
+            root_dir,
             filepath_buf[0 .. filepath_buf.len - 1],
             &non_glob_parts,
             .auto,
@@ -325,7 +326,7 @@ pub fn processNamesArray(
         filepath_buf[joined_len] = 0;
         const abs_package_json_path: stringZ = filepath_buf[0..joined_len :0];
 
-        if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), source.path.name.dir, true)) continue;
+        if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), root_dir, true)) continue;
 
         const workspace_entry = processWorkspaceName(
             allocator,
@@ -360,7 +361,7 @@ pub fn processNamesArray(
                     loc,
                     allocator,
                     "{s} reading package.json for workspace package \"{s}\" from \"{s}\"",
-                    [ @errorName(e), input_path, source.path.name.dir ],
+                    [ @errorName(e), input_path, root_dir ],
                 ) catch {};
             }
 
@@ -371,7 +372,7 @@ pub fn processNamesArray(
 
         const abs_workspace_dir_path: string = bun.path.dirname(abs_package_json_path, .auto);
         const workspace_path: string = Path.relativePlatform(
-            source.path.name.dir,
+            root_dir,
             abs_workspace_dir_path,
             .auto,
             true,
@@ -496,7 +497,7 @@ pub fn processNamesArray(
                 filepath_buf[glob_joined_len] = 0;
                 const abs_package_json_path: stringZ = filepath_buf[0..glob_joined_len :0];
                 // skip root package.json
-                if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), source.path.name.dir, true)) continue;
+                if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), root_dir, true)) continue;
                 const abs_workspace_dir_path: string = strings.withoutSuffixComptime(abs_package_json_path, "package.json");
 
                 const workspace_entry = processWorkspaceName(
@@ -537,7 +538,7 @@ pub fn processNamesArray(
                 if (workspace_entry.name.len == 0) continue;
 
                 const workspace_path: string = Path.relativePlatform(
-                    source.path.name.dir,
+                    root_dir,
                     abs_workspace_dir_path,
                     .auto,
                     true,

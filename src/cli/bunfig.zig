@@ -1119,6 +1119,22 @@ _ = try self.addError(exclusions.loc, "Expected array for minimumReleaseAgeExclu
                         }
                         return error.@"Invalid Bunfig"; }); });
                     }
+                    if (install_obj.get("hoist")) |hoist_expr| {
+                        _ = &hoist_expr;
+                        if (hoist_expr.asBool()) |hoist_bool| {
+                            _ = &hoist_bool;
+                            if (hoist_bool) {
+                                var match_all = try allocator.alloc(bun.install.PnpmMatcher.Matcher, 1);
+                                _ = &match_all;
+                                match_all[cp_cast_int(usize, 0)] = bun.install.PnpmMatcher.Matcher{ .pattern = .match_all, .is_exclude = false };
+                                install.hoist_pattern = bun.install.PnpmMatcher{ .matchers = match_all, .behavior = .all_matchers_include };
+                            } else {
+                                install.hoist_pattern = bun.install.PnpmMatcher{ .matchers = &.{}, .behavior = .all_matchers_include };
+                            }
+                        } else {
+                            _ = try self.addError(hoist_expr.loc, "Expected boolean for hoist");
+                        }
+                    }
                     if (install_obj.get("hoistPattern")) |hoist_pattern_expr| {
                         _ = &hoist_pattern_expr;
                         install.hoist_pattern = (blk_catch_7: { break :blk_catch_7 ((bun.install.PnpmMatcher.fromExpr(allocator, hoist_pattern_expr, self.log, self.source)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
