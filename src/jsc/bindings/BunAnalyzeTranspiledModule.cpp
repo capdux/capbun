@@ -11,6 +11,7 @@
 #include "JavaScriptCore/JSGlobalObject.h"
 #include "JavaScriptCore/ExceptionScope.h"
 #include "ZigSourceProvider.h"
+#include "JSCommonJSModule.h"
 #include "ZigGlobalObject.h"
 #include "headers-handwritten.h"
 #include "IsolatedModuleCache.h"
@@ -150,7 +151,27 @@ extern "C" void JSC_JSModuleRecord__addImportEntryNamespace(JSModuleRecord* modu
 }
 
 static EncodedJSValue fallbackParse(JSGlobalObject* globalObject, const Identifier& moduleKey, const SourceCode& sourceCode, JSPromise* promise, JSModuleRecord* resultValue = nullptr);
-extern "C" EncodedJSValue Bun__analyzeTranspiledModule(JSGlobalObject* globalObject, JSModuleLoader* /*moduleLoader*/, const Identifier& moduleKey, const SourceCode& sourceCode, JSPromise* promise)
+
+static bool exportsAndImportsNothing(JSGlobalObject* globalObject, JSModuleLoader* moduleLoader, const Identifier& moduleKey, const SourceCode& sourceCode)
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    ParserError error;
+    std::unique_ptr<ModuleProgramNode> moduleProgramNode = parseRootNode<ModuleProgramNode>(
+        vm, sourceCode, ImplementationVisibility::Public, JSParserBuiltinMode::NotBuiltin,
+        StrictModeLexicallyScopedFeature, JSParserScriptMode::Module, SourceParseMode::ModuleAnalyzeMode, error);
+    if (error.isValid())
+        return false;
+    ModuleAnalyzer moduleAnalyzer(globalObject, moduleLoader, moduleKey, sourceCode, moduleProgramNode->features());
+    RETURN_IF_EXCEPTION(scope, false);
+    auto result = moduleAnalyzer.analyze(*moduleProgramNode);
+    if (!result)
+        return false;
+    JSModuleRecord* record = result.value();
+    return !record->hasTLA() && record->requestedModules().isEmpty() && record->exportEntries().isEmpty() && record->starExportEntries().isEmpty();
+}
+
+extern "C" EncodedJSValue Bun__analyzeTranspiledModule(JSGlobalObject* globalObject, JSModuleLoader* moduleLoader, const Identifier& moduleKey, const SourceCode& sourceCode, JSPromise* promise)
 {
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -160,14 +181,25 @@ extern "C" EncodedJSValue Bun__analyzeTranspiledModule(JSGlobalObject* globalObj
         return promise;
     };
 
+    bool hasRun = Bun::hasRunAsCommonJS(uncheckedDowncast<Zig::GlobalObject>(globalObject), moduleLoader, moduleKey);
+    RETURN_IF_EXCEPTION(scope, JSValue::encode(promise->rejectWithCaughtException(vm, scope)));
+    if (hasRun) [[unlikely]] {
+        bool hasNothingElse = exportsAndImportsNothing(globalObject, moduleLoader, moduleKey, sourceCode);
+        RETURN_IF_EXCEPTION(scope, JSValue::encode(promise->rejectWithCaughtException(vm, scope)));
+        if (hasNothingElse) {
+            SourceCode empty = makeSource(emptyString(), sourceCode.provider()->sourceOrigin(), SourceTaintedOrigin::Untainted, String { sourceCode.provider()->sourceURL() }, TextPosition(), SourceProviderSourceType::Module, SourceProvenance::Static);
+            RELEASE_AND_RETURN(scope, fallbackParse(globalObject, moduleKey, empty, promise));
+        }
+    }
+
     VariableEnvironment declaredVariables = VariableEnvironment();
     VariableEnvironment lexicalVariables = VariableEnvironment();
 
     auto provider = static_cast<Zig::SourceProvider*>(sourceCode.provider());
+    Zig::willRunModuleText(uncheckedDowncast<Zig::GlobalObject>(globalObject), *provider);
 
     if (provider->m_resolvedSource.module_info == nullptr) {
-        dataLog("[note] module_info is null for module: ", makeUTF8CString(moduleKey.string()).legacyCStringPointer(), "\n");
-        RELEASE_AND_RETURN(scope, JSValue::encode(rejectWithError(createError(globalObject, WTF::String::fromLatin1("module_info is null")))));
+        RELEASE_AND_RETURN(scope, fallbackParse(globalObject, moduleKey, sourceCode, promise, nullptr));
     }
 
     auto* moduleInfo = static_cast<bun_ModuleInfoDeserialized*>(provider->m_resolvedSource.module_info);

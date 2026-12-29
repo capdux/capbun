@@ -258,6 +258,21 @@ public:
     void finishCreation(JSC::VM&);
 };
 
+inline bool hasCommonJSExtension(WTF::StringView path)
+{
+    size_t length = path.length();
+    if (length < 4)
+        return false;
+    if (path.is8Bit()) {
+        auto characters = path.span8();
+        if (auto* query = static_cast<const Latin1Character*>(memchr(characters.data(), '?', characters.size())))
+            length = query - characters.data();
+    } else
+        length = std::min(path.find('?'), length);
+    return length >= 4 && path[length - 4] == '.' && path[length - 3] == 'c' && (path[length - 2] == 'j' || path[length - 2] == 't') && path[length - 1] == 's';
+}
+
+bool hasRunAsCommonJS(Zig::GlobalObject* globalObject, JSC::JSModuleLoader* loader, const JSC::Identifier& key);
 bool isRunningAsCommonJS(Zig::GlobalObject* globalObject, JSC::JSModuleLoader* loader, const JSC::Identifier& key);
 
 } // namespace Bun

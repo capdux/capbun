@@ -258,7 +258,25 @@ function isInsideNodeModules(frameLimit: number): boolean {
   return false;
 }
 
+// `options` with some members replaced. A spread would drop its inherited and non-enumerable members.
+function withMembers<T extends object, M extends object>(options: T, members: M): Omit<T, keyof M> & M {
+  const result = { __proto__: options, ...members };
+  for (let object = options; object && object !== $Object.prototype; object = $Object.$getPrototypeOf(object)) {
+    const keys = $Object.$getOwnPropertyNames(object);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if ($Object.$getOwnPropertyDescriptor(result, key)) continue;
+      const descriptor = $Object.$getOwnPropertyDescriptor(object, key);
+      if (descriptor && $getByIdDirect(descriptor, "get")) {
+        $Object.$defineProperty(result, key, { __proto__: null, get: () => options[key] } as PropertyDescriptor);
+      }
+    }
+  }
+  return result as unknown as Omit<T, keyof M> & M;
+}
+
 export default {
+  withMembers,
   NotImplementedError,
   throwNotImplemented,
   hideFromStack,

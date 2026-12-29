@@ -4266,3 +4266,8 @@
 - `src/jsc/bindings/webcore/JSWorker.cpp`（Worker 销毁路径补 `heapProfiler.clearSnapshots()`）→ **`test/js/bun/util/heap-snapshot-is-dropped.test.ts` 9/0 FULL PASS**（8/1→9/0）。
 - `src/jsc/bindings/{highway_dispatch.h,BufferStringSearch.h,highway_strings_testing.{h,cpp},highway_strings.cpp,highway_byte_set.cpp,highway_zstd.cpp}` + `scripts/build/{unified,bun}.ts` + `src/js/internal-for-testing.ts`（补齐 `ScanCharFrequencyImpl`、`highway_byte_set_prefix_length` 与 `highway_zstd_*` 导出）→ **`test/js/bun/util/highway-strings.test.ts` 33/0 FULL PASS**（0/1→33/0）。
 - `src/jsc/bindings/JSCommonJSModule.{h,cpp}` + `src/jsc/bindings/ZigGlobalObject.cpp`（`isRunning`/`isRunningAsCommonJS`/`leadsToRunningCommonJSFile`/`canEvaluateGraphSynchronously`/`finishLoadOfModule`）→ **`test/js/bun/resolve/require-esm-while-loading.test.ts` 21/0 FULL PASS**（14/7→21/0）。当前 **`PASS: 2,525`**（距 3,000 还差 **475**）。
+
+### 2026-12-29 W714 sync-builtin-esm-exports + node-fetch + coverage + test_callback_scope (+1 FULL PASS → 2,526)
+- `src/jsc/modules/NodeModuleModule.cpp`（实现 `jsFunctionSyncBuiltinESMExports`/`changedBuiltinExport`/`bindInheritedMethod`）→ `sync-builtin-esm-exports.test.ts` **2/35→35/2**（+33 pass）。
+- `src/js/internal/shared.ts`（新增 `withMembers`）+ `src/js/thirdparty/node-fetch.ts`（`kFetched`、`withWebBody`/`lazyWebStreamFromOldStyleStream`、`compress`、`toNodeFetchError`、`AbortError`/`FetchBaseError`/`FetchError`）→ `node-fetch.test.js` **63/25→79/9**（+16 pass）。
+- `src/jsc/bindings/{JSCommonJSModule.{h,cpp},ZigSourceProvider.{h,cpp},BunAnalyzeTranspiledModule.cpp}`（`hasCommonJSExtension`/`hasRunAsCommonJS`/`willRunModuleText`）；零编译收割 **`test/napi/node-napi-tests/test/node-api/test_callback_scope/do.test.ts` 3/0 FULL PASS**。当前 **`PASS: 2,526`**（距 3,000 还差 **474**）。

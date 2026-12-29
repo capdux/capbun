@@ -7,6 +7,7 @@ const WebHeaders: typeof globalThis.Headers = bindings[3];
 const FormData: typeof globalThis.FormData = bindings[4];
 const File: typeof globalThis.File = bindings[5];
 const nativeFetch = Bun.fetch;
+const JSONParse = JSON.parse;
 
 // node-fetch extends from URLSearchParams in their implementation...
 // https://github.com/node-fetch/node-fetch/blob/8b3320d2a7c07bce4afc6b2bf6c3bbddda85b01f/src/headers.js#L44
@@ -33,43 +34,63 @@ class Headers extends WebHeaders {
 
 const kHeaders = Symbol("kHeaders");
 const kBody = Symbol("kBody");
-const kFromFetch = Symbol("kFromFetch");
+const kFetched = Symbol("kFetched");
 const HeadersPrototype = Headers.prototype;
 
-function legacyStreamToWeb(body: any) {
-  const { Readable, Writable, PassThrough } = require("node:stream");
-  if (body instanceof Readable) {
-    return Readable.toWeb(body);
-  }
-  if (body instanceof Writable || typeof body.pipe !== "function") {
-    return new ReadableStream({
-      start(controller) {
-        controller.error($ERR_STREAM_CANNOT_PIPE());
-      },
-    });
-  }
+function closeEmptyBody(controller: ReadableStreamDefaultController) {
+  controller.close();
+}
+
+function readableFromOldStyleStream(source: any) {
+  const { PassThrough } = require("node:stream");
   const passthrough = new PassThrough();
-  let ended = false;
-  body.once("end", () => {
-    ended = true;
+  source.on("error", err => {
+    if (!passthrough.writableEnded) passthrough.destroy(err);
   });
-  body.on("error", (err: any) => {
-    if (!ended) {
-      passthrough.destroy(err);
-    }
-  });
-  body.pipe(passthrough);
-  return Readable.toWeb(passthrough);
+  source.pipe(passthrough);
+  return passthrough;
+}
+
+function webStreamFromOldStyleStream(source: any) {
+  return require("node:stream").Readable.toWeb(readableFromOldStyleStream(source));
+}
+
+function lazyWebStreamFromOldStyleStream(source: any) {
+  let reader: ReadableStreamDefaultReader | undefined;
+  return new ReadableStream(
+    {
+      async pull(controller) {
+        reader ??= webStreamFromOldStyleStream(source).getReader();
+        const { done, value } = await reader!.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel(reason) {
+        return reader?.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+function withWebBody(init, toWebStream: typeof webStreamFromOldStyleStream) {
+  const body = init?.body;
+  return typeof body?.pipe === "function" &&
+    !body[Symbol.asyncIterator] &&
+    body instanceof require("node:stream").Stream
+    ? require("internal/shared").withMembers(init, { body: toWebStream(body) })
+    : init;
 }
 
 class Response extends WebResponse {
   [kBody]: any;
   [kHeaders];
+  [kFetched]: boolean | undefined;
 
   constructor(body, init) {
     const { Readable, Stream } = require("node:stream");
     if (body && typeof body === "object" && (body instanceof Stream || body instanceof Readable)) {
-      body = legacyStreamToWeb(body);
+      body = Readable.toWeb(body instanceof Readable ? body : readableFromOldStyleStream(body));
     }
 
     super(body, init);
@@ -80,28 +101,10 @@ class Response extends WebResponse {
     if (!body) {
       var web = super.body;
       if (!web) {
-        if (!this[kFromFetch]) return null;
-        const { Readable } = require("node:stream");
-        return (this[kBody] = Readable.from([]));
+        if (!this[kFetched]) return null;
+        web = new ReadableStream({ start: closeEmptyBody });
       }
-      if (web.locked) {
-        const { Readable } = require("node:stream");
-        body = this[kBody] = Readable.from([]);
-      } else {
-        body = this[kBody] = new (require("internal/webstreams_adapters")._ReadableFromWeb)({}, web);
-        let started = false;
-        const origRead = body._read;
-        body._read = function () {
-          if (!started) {
-            started = true;
-            if (web.locked) {
-              this.push(null);
-              return;
-            }
-          }
-          return origRead.$call(this);
-        };
-      }
+      body = this[kBody] = new (require("internal/webstreams_adapters")._ReadableFromWeb)({ responseBody: true }, web);
     }
 
     return body;
@@ -112,26 +115,14 @@ class Response extends WebResponse {
   }
 
   clone() {
+    const cloned = Object.setPrototypeOf(super.clone(), ResponsePrototype);
     this[kBody] = undefined;
-    const cloned = Object.setPrototypeOf(super.clone(this), ResponsePrototype);
-    if (this[kFromFetch]) cloned[kFromFetch] = true;
+    if (this[kFetched]) cloned[kFetched] = true;
     return cloned;
   }
 
-  async arrayBuffer() {
-    return await super.arrayBuffer();
-  }
-
-  async blob() {
-    return await super.blob();
-  }
-
-  async formData() {
-    return await super.formData();
-  }
-
   async json() {
-    return JSON.parse(await this.text());
+    return JSONParse(await super.text());
   }
 
   // This is a deprecated function in node-fetch
@@ -140,16 +131,20 @@ class Response extends WebResponse {
     return new $Buffer(await super.arrayBuffer());
   }
 
-  async text() {
-    return await super.text();
+  static error() {
+    return Object.setPrototypeOf(super.error(), ResponsePrototype);
+  }
+
+  static json(data, init) {
+    return Object.setPrototypeOf(super.json(data, init), ResponsePrototype);
+  }
+
+  static redirect(url, status) {
+    return Object.setPrototypeOf(super.redirect(url, status), ResponsePrototype);
   }
 
   get type() {
-    if (!super.ok) {
-      return "error";
-    }
-
-    return "default";
+    return super.type === "error" ? "error" : "default";
   }
 }
 var ResponsePrototype = Response.prototype;
@@ -160,6 +155,8 @@ class Request extends WebRequest {
   [kUrl]?: string;
 
   constructor(input, init) {
+    init = withWebBody(init, lazyWebStreamFromOldStyleStream);
+
     // node-fetch is relaxed with the URL, for example, it allows "/" as a valid URL.
     // If it's not a valid URL, use a placeholder URL during construction.
     // See: https://github.com/oven-sh/bun/issues/4947
@@ -335,27 +332,53 @@ async function fetch(
         if (cas.length) tlsOpts.ca = cas;
         delete tlsOpts.pfx;
       }
-      init = { ...init, tls: tlsOpts };
+      init = require("internal/shared").withMembers(init, { tls: tlsOpts });
     }
   }
-  // Convert Node.js streams to Web ReadableStream if they don't have Symbol.asyncIterator.
-  // This is needed for libraries like `form-data` that use CombinedStream which extends
-  // Node.js Stream but doesn't implement Symbol.asyncIterator.
-  if (init?.body && typeof init.body === "object" && !init.body[Symbol.asyncIterator]) {
-    const { Readable, Stream } = require("node:stream");
-    if (init.body instanceof Stream || init.body instanceof Readable) {
-      init = { ...init, body: legacyStreamToWeb(init.body) };
-    }
+  const compress = (init as any)?.compress;
+  if (compress !== undefined) {
+    const members = compress ? { compress: undefined } : { compress: undefined, decompress: false };
+    init = require("internal/shared").withMembers(init!, members);
   }
-  const response = await nativeFetch.$call(undefined, url, init);
+  init = withWebBody(init, webStreamFromOldStyleStream);
+  let response;
+  try {
+    response = await nativeFetch.$call(undefined, url, init);
+  } catch (error) {
+    throw toNodeFetchError(error);
+  }
   Object.setPrototypeOf(response, ResponsePrototype);
-  response[kFromFetch] = true;
+  response[kFetched] = true;
   return response;
 }
 
+function toNodeFetchError(error) {
+  if (error instanceof DOMException) return error.name === "AbortError" ? new AbortError(error.message) : error;
+  if (!(error instanceof TypeError) || typeof (error as any).errno !== "number") return error;
+  const { code, path } = error as any;
+  const message = `request to ${path} failed, reason: ${error.message}`;
+  switch (code) {
+    case "UnexpectedRedirect":
+      return new FetchError(
+        `uri requested responds with a redirect, redirect mode is set to error: ${path}`,
+        "no-redirect",
+      );
+    case "TooManyRedirects":
+      return new FetchError(`maximum redirect reached at: ${path}`, "max-redirect");
+    case "RedirectURLInvalid":
+      return new FetchError(message, "invalid-redirect");
+    case "UnsupportedRedirectProtocol":
+      return error;
+  }
+  return new FetchError(message, "system", error);
+}
+
 class AbortError extends DOMException {
-  constructor(message) {
+  type: string;
+
+  constructor(message, type = "aborted") {
     super(message, "AbortError");
+    this.type = type;
   }
 }
 
@@ -366,12 +389,37 @@ class FetchBaseError extends Error {
     super(message);
     this.type = type;
   }
+
+  get name() {
+    return this.constructor.name;
+  }
+
+  set name(value) {
+    Object.defineProperty(this, "name", {
+      __proto__: null,
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+
+  get [Symbol.toStringTag]() {
+    return this.constructor.name;
+  }
 }
 
 class FetchError extends FetchBaseError {
-  constructor(message, type, systemError) {
+  declare code?: string;
+  declare errno?: string;
+  declare erroredSysCall?: string;
+
+  constructor(message, type, systemError?) {
     super(message, type);
-    this.code = systemError?.code;
+    if (systemError) {
+      this.code = this.errno = systemError.code;
+      this.erroredSysCall = systemError.syscall;
+    }
   }
 }
 

@@ -15,6 +15,13 @@
 #include "JavaScriptCore/Completion.h"
 #include "JavaScriptCore/JSNativeStdFunction.h"
 #include "JSCommonJSExtensions.h"
+#include "ModuleGraph.h"
+#include <JavaScriptCore/JSBoundFunction.h>
+#include <JavaScriptCore/JSModuleEnvironment.h>
+#include <JavaScriptCore/JSModuleLoader.h>
+#include <JavaScriptCore/JSModuleNamespaceObject.h>
+#include <JavaScriptCore/ModuleRegistryEntry.h>
+#include <JavaScriptCore/SyntheticModuleRecord.h>
 
 #include "PathInlines.h"
 #include "ZigGlobalObject.h"
@@ -876,10 +883,108 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionPreloadModules,
     return JSC::JSValue::encode(JSC::jsUndefined());
 }
 
+static JSC::JSValue bindInheritedMethod(JSC::JSGlobalObject* globalObject,
+    JSC::JSObject* object,
+    const JSC::Identifier& name,
+    JSC::JSObject* method)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::JSValue length = method->get(globalObject, vm.propertyNames->length);
+    RETURN_IF_EXCEPTION(scope, {});
+    RELEASE_AND_RETURN(scope, JSC::JSBoundFunction::create(
+        vm, globalObject, method, object, JSC::ArgList(), length.isNumber() ? length.asNumber() : 0,
+        JSC::jsString(vm, name.string()),
+        JSC::makeSource(name.string(), JSC::SourceOrigin(), JSC::SourceTaintedOrigin::Untainted)));
+}
+
+static JSValue changedBuiltinExport(JSGlobalObject* globalObject, JSObject* exports, const Identifier& name, JSValue current)
+{
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+
+    PropertySlot slot(exports, PropertySlot::InternalMethodType::Get);
+    bool isOwn = exports->methodTable()->getOwnPropertySlot(exports, globalObject, name, slot);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (isOwn) {
+        JSValue value = slot.getValue(globalObject, name);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (value == current)
+            return {};
+        if (!value.isObject()) {
+            bool isSameValue = sameValue(globalObject, value, current);
+            RETURN_IF_EXCEPTION(scope, {});
+            return isSameValue ? JSValue() : value;
+        }
+        if (slot.isCustom()) {
+            JSValue again = slot.getValue(globalObject, name);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (again != value)
+                return {};
+        }
+        return value;
+    }
+
+    JSValue inherited = exports->get(globalObject, name);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (inherited == current)
+        return {};
+    auto* bound = dynamicDowncast<JSBoundFunction>(current);
+    if (!bound || bound->boundThis() != exports)
+        return jsUndefined();
+    if (inherited == bound->targetFunction())
+        return {};
+    if (!inherited.isCallable())
+        return inherited;
+    RELEASE_AND_RETURN(scope, bindInheritedMethod(globalObject, exports, name, asObject(inherited)));
+}
+
 JSC_DEFINE_HOST_FUNCTION(jsFunctionSyncBuiltinESMExports,
     (JSGlobalObject * globalObject,
         JSC::CallFrame* callFrame))
 {
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    MarkedArgumentBuffer records;
+    auto* mocks = defaultGlobalObject(globalObject)->onLoadPlugins.virtualModules.get();
+    for (auto& entry : testFileModuleLoader(defaultGlobalObject(globalObject))->moduleMap().values()) {
+        auto* record = entry->record() ? dynamicDowncast<SyntheticModuleRecord>(entry->record()) : nullptr;
+        if (!record || !record->moduleEnvironmentMayBeNull())
+            continue;
+        String key = record->moduleKey().string();
+        if (!key.startsWith("node:"_s) || (mocks && (mocks->contains(key) || mocks->contains(key.substring("node:"_s.length())))))
+            continue;
+        records.append(record);
+    }
+
+    for (size_t i = 0; i < records.size(); i++) {
+        auto* record = uncheckedDowncast<SyntheticModuleRecord>(records.at(i).asCell());
+        auto* moduleNamespace = record->getModuleNamespace(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        JSValue defaultExport = moduleNamespace->get(globalObject, vm.propertyNames->defaultKeyword);
+        RETURN_IF_EXCEPTION(scope, {});
+        auto* exports = defaultExport.getObject();
+        if (!exports)
+            continue;
+
+        auto* environment = record->moduleEnvironment();
+        for (auto& exportEntry : record->exportEntries().values()) {
+            const auto& name = exportEntry.exportName;
+            if (name == vm.propertyNames->defaultKeyword)
+                continue;
+            SymbolTableEntry::Fast variable = environment->symbolTable()->get(name.impl());
+            JSValue current = variable.isNull() ? JSValue() : environment->variableAt(variable.scopeOffset()).get();
+            if (!current)
+                continue;
+
+            JSValue value = changedBuiltinExport(globalObject, exports, name, current);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (!value)
+                continue;
+            moduleNamespace->overrideExportValue(globalObject, name, value);
+            RETURN_IF_EXCEPTION(scope, {});
+        }
+    }
     return JSC::JSValue::encode(JSC::jsUndefined());
 }
 

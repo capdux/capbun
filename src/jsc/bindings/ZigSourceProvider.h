@@ -19,6 +19,9 @@ class SourceProvider;
 namespace Zig {
 
 class GlobalObject;
+class SourceProvider;
+
+void willRunModuleText(GlobalObject*, SourceProvider&);
 
 void forEachSourceProvider(WTF::Function<void(JSC::SourceID)>);
 JSC::SourceID sourceIDForSourceURL(const WTF::String& sourceURL);
@@ -58,6 +61,7 @@ public:
     ResolvedSource m_resolvedSource;
     // Set by IsolatedModuleCache::insert() and compared by lookup().
     uint64_t m_madeFromHash { 0 };
+    bool m_mayNeverRun { false };
     int readCache(JSC::VM& vm, const JSC::SourceCode& sourceCode);
     void freeSourceCode();
 

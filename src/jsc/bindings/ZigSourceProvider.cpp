@@ -3,6 +3,7 @@
 #include "helpers.h"
 
 #include "ZigSourceProvider.h"
+#include "JSCommonJSModule.h"
 #include "BunAnalyzeTranspiledModule.h"
 
 #include <JavaScriptCore/BytecodeCacheError.h>
@@ -87,6 +88,11 @@ Ref<SourceProvider> SourceProvider::create(
 
     auto string = resolvedSource.source_code.toWTFString(BunString::ZeroCopy);
     auto sourceURLString = resolvedSource.source_url.toWTFString(BunString::ZeroCopy);
+
+    bool mayNeverRun = sourceType != JSC::SourceProviderSourceType::Program && !isBuiltin && !resolvedSource.already_bundled && Bun::hasCommonJSExtension(sourceURLString);
+    if (mayNeverRun) {
+        sourceType = JSC::SourceProviderSourceType::BunTranspiledModule;
+    }
 
     bool isCodeCoverageEnabled = !!globalObject->vm().controlFlowProfiler();
 
@@ -185,8 +191,9 @@ Ref<SourceProvider> SourceProvider::create(
     };
 
     auto provider = getProvider();
+    provider->m_mayNeverRun = mayNeverRun;
 
-    if (shouldGenerateCodeCoverage) {
+    if (shouldGenerateCodeCoverage && !mayNeverRun) {
         ByteRangeMapping__generate(Bun::toString(provider->sourceURL()), Bun::toString(provider->source().toStringWithoutCopying()), provider->asID());
     }
 
@@ -200,6 +207,15 @@ Ref<SourceProvider> SourceProvider::create(
 StringView SourceProvider::source() const
 {
     return StringView(m_source.get());
+}
+
+void willRunModuleText(GlobalObject* globalObject, SourceProvider& provider)
+{
+    if (!std::exchange(provider.m_mayNeverRun, false))
+        return;
+    if (globalObject->vm().controlFlowProfiler() && BunTest__shouldGenerateCodeCoverage(provider.m_resolvedSource.source_url)) {
+        ByteRangeMapping__generate(Bun::toString(provider.sourceURL()), Bun::toString(provider.source().toStringWithoutCopying()), provider.asID());
+    }
 }
 
 SourceProvider::~SourceProvider()

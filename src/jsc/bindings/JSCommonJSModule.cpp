@@ -1763,6 +1763,21 @@ JSObject* JSCommonJSModule::createBoundRequireFunction(VM& vm, JSGlobalObject* l
     return requireFunction;
 }
 
+bool hasRunAsCommonJS(Zig::GlobalObject* globalObject, JSC::JSModuleLoader*, const JSC::Identifier& key)
+{
+    if (!hasCommonJSExtension(key.string()))
+        return false;
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* requireMap = globalObject->requireMap();
+    if (!requireMap)
+        return false;
+    JSValue entry = requireMap->get(globalObject, jsString(vm, key.string()));
+    RETURN_IF_EXCEPTION(scope, false);
+    auto* module = dynamicDowncast<JSCommonJSModule>(entry);
+    return module && (module->hasEvaluated || module->isRunning);
+}
+
 bool isRunningAsCommonJS(Zig::GlobalObject* globalObject, JSC::JSModuleLoader*, const JSC::Identifier& key)
 {
     auto& vm = JSC::getVM(globalObject);
