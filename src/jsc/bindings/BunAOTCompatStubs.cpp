@@ -142,6 +142,129 @@ extern "C" size_t Bun__AOT__formatTrimUsesLine(
     return pos;
 }
 
+extern "C" size_t Bun__AOT__formatBuiltinName(uint32_t builtinID, char* out, size_t capacity)
+{
+    if (!out || !capacity)
+        return 0;
+    const auto& table = JSC::AOT::BuiltinTable::singleton();
+    const JSC::AOT::BuiltinID id(builtinID);
+    if (!table.contains(id))
+        return 0;
+    auto text = table.textOf(id);
+    if (!text.is8Bit())
+        return 0;
+    auto bytes = text.span8();
+    size_t n = bytes.size() < capacity ? bytes.size() : capacity;
+    std::memcpy(out, bytes.data(), n);
+    return n;
+}
+
+extern "C" uint32_t Bun__AOT__builtinRootId(uint32_t builtinID)
+{
+    const auto& table = JSC::AOT::BuiltinTable::singleton();
+    JSC::AOT::BuiltinID root(builtinID);
+    if (!table.contains(root))
+        return 0xFFFFFFFFu;
+    for (int guard = 0; guard < 16; ++guard) {
+        const auto& e = table.at(root);
+        if (!e.holder || e.holder == JSC::AOT::Builtins::GlobalThis || !table.contains(e.holder))
+            break;
+        root = e.holder;
+    }
+    return static_cast<uint32_t>(root.index());
+}
+
+extern "C" size_t Bun__AOT__formatTrimUsesItem(uint32_t builtinID, char* out, size_t capacity)
+{
+    if (!out || !capacity)
+        return 0;
+    const auto& table = JSC::AOT::BuiltinTable::singleton();
+    const JSC::AOT::BuiltinID id(builtinID);
+    if (!table.contains(id) || id == JSC::AOT::Builtins::GlobalThis)
+        return 0;
+
+    const auto& entry = table.at(id);
+    size_t pos = 0;
+    auto append = [&](const char* data, size_t len) {
+        if (!len || pos >= capacity)
+            return;
+        size_t n = len < (capacity - pos) ? len : (capacity - pos);
+        std::memcpy(out + pos, data, n);
+        pos += n;
+    };
+    auto appendLit = [&](const char* lit) { append(lit, std::strlen(lit)); };
+    auto appendName = [&](JSC::AOT::BuiltinName name) {
+        auto span = table.textOf(name);
+        append(reinterpret_cast<const char*>(span.data()), span.size());
+    };
+    auto appendBuiltinText = [&](JSC::AOT::BuiltinID bid) {
+        auto text = table.textOf(bid);
+        if (text.is8Bit()) {
+            auto bytes = text.span8();
+            append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        }
+    };
+
+    appendLit("aot: trim: uses ");
+    if (entry.holder == JSC::AOT::Builtins::GlobalThis) {
+        appendLit("global ");
+        appendName(entry.name);
+    } else if (!entry.holder || !table.contains(entry.holder)) {
+        switch (entry.kind) {
+        case JSC::AOT::BuiltinKind::Namespace:
+            appendLit("module ");
+            break;
+        case JSC::AOT::BuiltinKind::NativeBinding:
+            appendLit("native ");
+            break;
+        default:
+            appendLit("builtin ");
+            break;
+        }
+        appendBuiltinText(id);
+    } else if (table.at(entry.holder).kind == JSC::AOT::BuiltinKind::Prototype) {
+        appendLit("property ");
+        appendName(entry.name);
+    } else {
+        appendBuiltinText(entry.holder);
+        append(" ", 1);
+        appendName(entry.name);
+    }
+    return pos;
+}
+
+extern "C" size_t Bun__AOT__removableFeatureCount()
+{
+    return sizeof(Bun::removableFeatureTexts) / sizeof(Bun::removableFeatureTexts[0]);
+}
+
+extern "C" size_t Bun__AOT__formatRemovableFeature(size_t idx, uint16_t* outFeatureIndex, char* out, size_t capacity)
+{
+    const size_t count = sizeof(Bun::removableFeatureTexts) / sizeof(Bun::removableFeatureTexts[0]);
+    if (idx >= count || !out || !capacity)
+        return 0;
+    const auto& entry = Bun::removableFeatureTexts[idx];
+    if (outFeatureIndex)
+        *outFeatureIndex = entry.index;
+    size_t pos = 0;
+    auto append = [&](const char* data, size_t len) {
+        if (!len || pos >= capacity)
+            return;
+        size_t n = len < (capacity - pos) ? len : (capacity - pos);
+        std::memcpy(out + pos, data, n);
+        pos += n;
+    };
+    auto text = entry.text.span8();
+    append(reinterpret_cast<const char*>(text.data()), text.size());
+    if (!entry.trimFeatureName.isEmpty()) {
+        append(" (", 2);
+        auto tname = entry.trimFeatureName.span8();
+        append(reinterpret_cast<const char*>(tname.data()), tname.size());
+        append(")", 1);
+    }
+    return pos;
+}
+
 extern "C" size_t Bun__AOT__formatStatisticLine(
     uint32_t statisticID,
     uint64_t count,
@@ -176,6 +299,26 @@ extern "C" size_t Bun__AOT__formatStatisticLine(
 }
 #else
 extern "C" size_t Bun__AOT__formatTrimUsesLine(uint32_t, uint32_t, char*, size_t)
+{
+    return 0;
+}
+extern "C" size_t Bun__AOT__formatBuiltinName(uint32_t, char*, size_t)
+{
+    return 0;
+}
+extern "C" uint32_t Bun__AOT__builtinRootId(uint32_t)
+{
+    return 0xFFFFFFFFu;
+}
+extern "C" size_t Bun__AOT__formatTrimUsesItem(uint32_t, char*, size_t)
+{
+    return 0;
+}
+extern "C" size_t Bun__AOT__removableFeatureCount()
+{
+    return 0;
+}
+extern "C" size_t Bun__AOT__formatRemovableFeature(size_t, uint16_t*, char*, size_t)
 {
     return 0;
 }

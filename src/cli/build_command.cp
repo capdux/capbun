@@ -324,7 +324,9 @@ pub struct BuildCommand {
                 preloads: ctx.preloads,
                 user_define_keys: aot_user_define_keys,
             };
-            let program = emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id, fwd_opts) catch {
+            let aot_texts = aot_compile.SourceTexts.init(ctx.allocator);
+            defer aot_texts.~init();
+            let program = emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id, fwd_opts, &aot_texts) catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", {});
                 Global.exit(1);
                 return;
@@ -495,27 +497,7 @@ pub struct BuildCommand {
                 }
             }
             if (explain_trim && err_bytes.len == 0 && img_len > 0) {
-                const builtins_bytes = res.builtinsUsedBytes();
-                if (bun.getenvZ("BUN_DEBUG_AOT") != null) {
-                    const features_bytes = res.featuresUsedBytes();
-                    const unseen_bytes = res.unseenCodeBytes();
-                    const locales_bytes = res.localesUsedBytes();
-                    Output.prettyErrorln(
-                        "aot explain=trim sections: builtins={d}B features={d}B unseen={d}B locales={d}B",
-                        .{ builtins_bytes.len, features_bytes.len, unseen_bytes.len, locales_bytes.len },
-                    );
-                }
-                let off: usize = 0;
-                let line_buf: [256]u8 = undefined;
-                while (off + 24 <= builtins_bytes.len) : (off += 24) {
-                    const builtin_id = std.mem.readInt(u32, builtins_bytes[off..][0..4], .little);
-                    const uses_mask = std.mem.readInt(u32, builtins_bytes[off + 4 ..][0..4], .little);
-                    const line_len = unsafe { Bun__AOT__formatTrimUsesLine(builtin_id, uses_mask, &line_buf, line_buf.len) };
-                    if (line_len > 0) {
-                        Output.prettyln("{s}", .{line_buf[0..line_len]});
-                    }
-                }
-                Output.flush();
+                emitExplainTrimReport(ctx.allocator, &res, &aot_texts);
             }
             if (explain_statistics && err_bytes.len == 0 && img_len > 0) {
                 const stats = res.statistics();
@@ -1326,6 +1308,10 @@ fn aotUserDiagIsError(kind: u32): bool {
 }
 
 pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions): aot_compile.ProgramBytes! {
+    return emitProgramVia4StageWithTexts(allocator, entry_points, debug_aot, carrier_id, fwd, null);
+}
+
+fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: (*aot_compile.SourceTexts)?): aot_compile.ProgramBytes! {
     let aot_raw = aot_opts_types.AotOptions.init();
     defer aot_raw.~init();
     aot_raw.embeds_function_source = fwd.compile_function_source;
@@ -1499,6 +1485,10 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
             linked.summary.modules = null;
 
             let wire = aot_compile.emitWireProgram(allocator, &fe_out)?;
+            if (out_t := out_texts) {
+                out_t.* = fe_out.texts;
+                fe_out.texts = aot_compile.SourceTexts.init(allocator);
+            }
             if (debug_aot) {
                 Output.prettyErrorln(
                     "pipeline=4stage mods={d} fns={d} wire={d}B",
@@ -1510,11 +1500,246 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
     }
 }
 
-fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8, entry_path: []const u8, use_4stage: bool, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions): aot_compile.ProgramBytes! {
+fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8, entry_path: []const u8, use_4stage: bool, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: (*aot_compile.SourceTexts)?): aot_compile.ProgramBytes! {
     if (use_4stage) {
-        return emitProgramVia4Stage(allocator, entry_points, debug_aot, carrier_id, fwd);
+        return emitProgramVia4StageWithTexts(allocator, entry_points, debug_aot, carrier_id, fwd, out_texts);
     }
     return aot_compile.emitProgramFromEntry(allocator, entry_path);
+}
+
+struct TrimFeatureWitness {
+    builtin_id: u32,
+    loc_mod: u32,
+    loc_pos: u32,
+    is_internal: bool,
+}
+
+fn formatWitnessPos(texts: *const aot_compile.SourceTexts, cwd: []const u8, mod_id: u32, byte_off: u32, buf: []u8): []const u8 {
+    if (mod_id == std.math.maxInt(u32) || @as(usize, mod_id) >= texts.modules.items.len) return "";
+    if (texts.isRuntime(@as(usize, mod_id))) return "";
+    const full_path = texts.path(@as(usize, mod_id));
+    if (full_path.len == 0) return "";
+    let rel_path = full_path;
+    if (cwd.len > 0 && full_path.len > cwd.len + 1 && std.mem.startsWith(u8, full_path, cwd) && (full_path[cwd.len] == '/' || full_path[cwd.len] == '\\')) {
+        rel_path = full_path[cwd.len + 1 ..];
+    }
+    const src = texts.modules.items[@as(usize, mod_id)].function_source.items;
+    const limit = @min(@as(usize, byte_off), src.len);
+    let line: usize = 1;
+    let col: usize = 1;
+    let i: usize = 0;
+    while (i < limit) : (i += 1) {
+        if (src[i] == '\n') {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+    }
+    return std.fmt.bufPrint(buf, " at {s}:{d}:{d}", .{ rel_path, line, col }) catch "";
+}
+
+struct UnseenCodeInfo {
+    code: []const u8,
+    sentence: []const u8,
+}
+
+fn unseenCodeInfo(cause: u32): UnseenCodeInfo {
+    return switch (cause) {
+        1 => UnseenCodeInfo{ code: "eval", sentence: "the program calls eval() or new Function()" },
+        2 => UnseenCodeInfo{ code: "external-import", sentence: "the program imports a module that isn't in the executable" },
+        3, 8 => UnseenCodeInfo{ code: "dynamic-import", sentence: "the program calls import() or require() with a dynamic path" },
+        4 => UnseenCodeInfo{ code: "runtime-code", sentence: "the program can run code that isn't in the executable" },
+        5 => UnseenCodeInfo{ code: "build-option", sentence: "a build option allows code that isn't in the executable" },
+        6 => UnseenCodeInfo{ code: "analysis-disabled", sentence: "a developer option turned the analysis off" },
+        7 => UnseenCodeInfo{ code: "native-code", sentence: "the program loads a native addon or a shared library" },
+        else => UnseenCodeInfo{ code: "no-report", sentence: "the compiler didn't report which APIs are used" },
+    };
+}
+
+fn stringSliceLessThan(_: void, a: []const u8, b: []const u8): bool {
+    return std.mem.order(u8, a, b) == .lt;
+}
+
+fn emitExplainTrimReport(allocator: std.mem.Allocator, res: auto, texts: *const aot_compile.SourceTexts) {
+    let cwd_buf: [4096]u8 = undefined;
+    const cwd: []const u8 = std.process.getCwd(&cwd_buf) catch "";
+
+    const unseen_bytes = res.unseenCodeBytes();
+    const builtins_bytes = res.builtinsUsedBytes();
+    const features_bytes = res.featuresUsedBytes();
+    const locales_bytes = res.localesUsedBytes();
+
+    let first_blocker_code: []const u8 = "no-report";
+    if (unseen_bytes.len == 0) {
+        Output.prettyErrorln("aot: trim: the compiler can see every API this program uses", {});
+    } else {
+        let uoff: usize = 0;
+        let bname_buf: [256]u8 = undefined;
+        let pos_buf: [512]u8 = undefined;
+        while (uoff + 24 <= unseen_bytes.len) : (uoff += 24) {
+            const cause = std.mem.readInt(u32, unseen_bytes[uoff..][0..4], .little);
+            let builtin_id = std.mem.readInt(u32, unseen_bytes[uoff + 4 ..][0..4], .little);
+            const loc_mod = std.mem.readInt(u32, unseen_bytes[uoff + 16 ..][0..4], .little);
+            const loc_pos = std.mem.readInt(u32, unseen_bytes[uoff + 20 ..][0..4], .little);
+            const info = unseenCodeInfo(cause);
+            if (uoff == 0) first_blocker_code = info.code;
+            if ((cause == 3 || cause == 8) && builtin_id == std.math.maxInt(u32)) {
+                let soff: usize = 0;
+                while (soff + 24 <= unseen_bytes.len) : (soff += 24) {
+                    const scause = std.mem.readInt(u32, unseen_bytes[soff..][0..4], .little);
+                    const sbid = std.mem.readInt(u32, unseen_bytes[soff + 4 ..][0..4], .little);
+                    const smod = std.mem.readInt(u32, unseen_bytes[soff + 16 ..][0..4], .little);
+                    const spos = std.mem.readInt(u32, unseen_bytes[soff + 20 ..][0..4], .little);
+                    if (scause == 1 && sbid != std.math.maxInt(u32) && smod == loc_mod && spos == loc_pos) {
+                        builtin_id = sbid;
+                        break;
+                    }
+                }
+            }
+            const bname_len = if (builtin_id != std.math.maxInt(u32)) unsafe { Bun__AOT__formatBuiltinName(builtin_id, &bname_buf, bname_buf.len) } else 0;
+            const pos_str = formatWitnessPos(texts, cwd, loc_mod, loc_pos, &pos_buf);
+            if (bname_len > 0) {
+                Output.prettyErrorln("aot: trim: blocked by {s}: {s} ({s}){s}", .{ info.code, info.sentence, bname_buf[0..bname_len], pos_str });
+            } else {
+                Output.prettyErrorln("aot: trim: blocked by {s}: {s}{s}", .{ info.code, info.sentence, pos_str });
+            }
+        }
+    }
+
+    // 2. Builtin uses lines (sorted & deduplicated)
+    let use_lines = std.array_list.Managed([]u8).init(allocator);
+    defer {
+        for (l of use_lines.items) allocator.free(l);
+        use_lines.deinit();
+    }
+    {
+        let off: usize = 0;
+        let line_buf: [256]u8 = undefined;
+        let bname_buf: [256]u8 = undefined;
+        while (off + 24 <= builtins_bytes.len) : (off += 24) {
+            const builtin_id = std.mem.readInt(u32, builtins_bytes[off..][0..4], .little);
+            const uses_mask = std.mem.readInt(u32, builtins_bytes[off + 4 ..][0..4], .little);
+            if ((uses_mask & (1 << 7)) != 0 || (uses_mask & ~@as(u32, 1)) == 0) continue;
+            const l1 = unsafe { Bun__AOT__formatTrimUsesItem(builtin_id, &line_buf, line_buf.len) };
+            if (l1 > 0) {
+                if (dup := allocator.dupe(u8, line_buf[0..l1]) catch null) use_lines.append(dup) catch allocator.free(dup);
+            }
+            const root_id = unsafe { Bun__AOT__builtinRootId(builtin_id) };
+            if (root_id != std.math.maxInt(u32) && root_id != builtin_id) {
+                const l2 = unsafe { Bun__AOT__formatTrimUsesItem(root_id, &line_buf, line_buf.len) };
+                if (l2 > 0) {
+                    if (dup := allocator.dupe(u8, line_buf[0..l2]) catch null) use_lines.append(dup) catch allocator.free(dup);
+                }
+            }
+            if ((uses_mask & (1 << 5)) != 0) {
+                const bn = unsafe { Bun__AOT__formatBuiltinName(builtin_id, &bname_buf, bname_buf.len) };
+                if (bn > 0) {
+                    if (esc := std.fmt.allocPrint(allocator, "aot: trim: uses {s} (escapes, so any member may be used)", .{bname_buf[0..bn]}) catch null) {
+                        use_lines.append(esc) catch allocator.free(esc);
+                    }
+                }
+            }
+        }
+        const empty_sort_ctx: void = undefined;
+        std.mem.sort([]u8, use_lines.items, empty_sort_ctx, stringSliceLessThan);
+        let prev: []const u8 = "";
+        for (line of use_lines.items) {
+            if (std.mem.eql(u8, line, prev)) continue;
+            prev = line;
+            Output.prettyErrorln("{s}", .{line});
+        }
+    }
+
+    // 3. Locale line
+    {
+        let loff: usize = 0;
+        let printed_locale = false;
+        let bname_buf: [256]u8 = undefined;
+        let pos_buf: [512]u8 = undefined;
+        while (loff + 32 <= locales_bytes.len) : (loff += 32) {
+            const kind = std.mem.readInt(u32, locales_bytes[loff..][0..4], .little);
+            if (kind == 0 || kind == 1) {
+                const bid = std.mem.readInt(u32, locales_bytes[loff + 12 ..][0..4], .little);
+                const lmod = std.mem.readInt(u32, locales_bytes[loff + 24 ..][0..4], .little);
+                const lpos = std.mem.readInt(u32, locales_bytes[loff + 28 ..][0..4], .little);
+                const bn = if (bid != std.math.maxInt(u32)) unsafe { Bun__AOT__formatBuiltinName(bid, &bname_buf, bname_buf.len) } else 0;
+                const pstr = formatWitnessPos(texts, cwd, lmod, lpos, &pos_buf);
+                const reason: []const u8 = if (kind == 1) "a call passes no locale, so the system's applies" else "the locale isn't a constant";
+                if (bn > 0) {
+                    Output.prettyErrorln("aot: trim: locales: all, because {s} ({s}){s}", .{ reason, bname_buf[0..bn], pstr });
+                } else {
+                    Output.prettyErrorln("aot: trim: locales: all, because {s}{s}", .{ reason, pstr });
+                }
+                printed_locale = true;
+                break;
+            }
+        }
+        if (!printed_locale) {
+            if (unseen_bytes.len > 0) {
+                Output.prettyErrorln("aot: trim: locales: all, because code loaded at run time could use any", {});
+            } else {
+                Output.prettyErrorln("aot: trim: locales: none", {});
+            }
+        }
+    }
+
+    // 4. Kept / Removed feature lines
+    {
+        let used_witness: [512]TrimFeatureWitness? = @splat(null);
+        let foff: usize = 0;
+        let bname_buf: [256]u8 = undefined;
+        while (foff + 28 <= features_bytes.len) : (foff += 28) {
+            const feat = std.mem.readInt(u32, features_bytes[foff..][0..4], .little);
+            const bid = std.mem.readInt(u32, features_bytes[foff + 4 ..][0..4], .little);
+            const lmod = std.mem.readInt(u32, features_bytes[foff + 16 ..][0..4], .little);
+            const lpos = std.mem.readInt(u32, features_bytes[foff + 20 ..][0..4], .little);
+            const kind = std.mem.readInt(u32, features_bytes[foff + 24 ..][0..4], .little);
+            if (feat >= 512 || kind == 2) continue;
+            if (feat == 96 && bid != std.math.maxInt(u32)) continue;
+            const bn = if (bid != std.math.maxInt(u32)) unsafe { Bun__AOT__formatBuiltinName(bid, &bname_buf, bname_buf.len) } else 0;
+            const is_internal = bn > 0 && bname_buf[0] == '%';
+            if (existing := used_witness[@as(usize, feat)]) {
+                if (existing.is_internal && !is_internal) {
+                    used_witness[@as(usize, feat)] = TrimFeatureWitness{ builtin_id: bid, loc_mod: lmod, loc_pos: lpos, is_internal: is_internal };
+                }
+            } else {
+                used_witness[@as(usize, feat)] = TrimFeatureWitness{ builtin_id: bid, loc_mod: lmod, loc_pos: lpos, is_internal: is_internal };
+            }
+        }
+        const fcount = unsafe { Bun__AOT__removableFeatureCount() };
+        let disp_buf: [256]u8 = undefined;
+        let pos_buf: [512]u8 = undefined;
+        let fi: usize = 0;
+        while (fi < fcount) : (fi += 1) {
+            let feat_idx: u16 = 0;
+            const dlen = unsafe { Bun__AOT__formatRemovableFeature(fi, &feat_idx, &disp_buf, disp_buf.len) };
+            if (dlen == 0 || feat_idx >= 512) continue;
+            if (w := used_witness[@as(usize, feat_idx)]) {
+                const bn = if (w.builtin_id != std.math.maxInt(u32)) unsafe { Bun__AOT__formatBuiltinName(w.builtin_id, &bname_buf, bname_buf.len) } else 0;
+                const pstr = formatWitnessPos(texts, cwd, w.loc_mod, w.loc_pos, &pos_buf);
+                if (bn > 0) {
+                    Output.prettyErrorln("aot: trim: kept {s}: used ({s}){s}", .{ disp_buf[0..dlen], bname_buf[0..bn], pstr });
+                } else {
+                    Output.prettyErrorln("aot: trim: kept {s}: used{s}", .{ disp_buf[0..dlen], pstr });
+                }
+            } else if (unseen_bytes.len > 0) {
+                Output.prettyErrorln("aot: trim: kept {s}: code loaded at run time could use it ({s})", .{ disp_buf[0..dlen], first_blocker_code });
+            }
+        }
+        if (unseen_bytes.len == 0) {
+            fi = 0;
+            while (fi < fcount) : (fi += 1) {
+                let feat_idx: u16 = 0;
+                const dlen = unsafe { Bun__AOT__formatRemovableFeature(fi, &feat_idx, &disp_buf, disp_buf.len) };
+                if (dlen == 0 || feat_idx >= 512) continue;
+                if (used_witness[@as(usize, feat_idx)] == null) {
+                    Output.prettyErrorln("aot: trim: removed {s}: unused", .{disp_buf[0..dlen]});
+                }
+            }
+        }
+    }
+    Output.flush();
 }
 
 pub struct CarrierInfo {
@@ -1594,6 +1819,24 @@ import stopped_builds from "../crash_handler/stopped_builds.cp";
     fn Bun__AOT__formatTrimUsesLine(
         builtin_id: u32,
         uses_mask: u32,
+        out: [*]u8!,
+        capacity: usize,
+    ): usize;
+    fn Bun__AOT__formatBuiltinName(
+        builtin_id: u32,
+        out: [*]u8!,
+        capacity: usize,
+    ): usize;
+    fn Bun__AOT__builtinRootId(builtin_id: u32): u32;
+    fn Bun__AOT__formatTrimUsesItem(
+        builtin_id: u32,
+        out: [*]u8!,
+        capacity: usize,
+    ): usize;
+    fn Bun__AOT__removableFeatureCount(): usize;
+    fn Bun__AOT__formatRemovableFeature(
+        idx: usize,
+        out_feature_index: *u16!,
         out: [*]u8!,
         capacity: usize,
     ): usize;

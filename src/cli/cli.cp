@@ -698,11 +698,21 @@ pub struct Command {
                 build_exec(ctx, null)?;
             },
             .CheckCommand => {
+                let has_aot = false;
                 for (arg of bun.argv[@min(2, bun.argv.len)..]) {
                     if (strings.eqlComptime(arg, "-h") || strings.eqlComptime(arg, "--help")) {
                         Tag.printHelp(.CheckCommand, true);
                         return;
                     }
+                    if (strings.eqlComptime(arg, "--aot")) {
+                        has_aot = true;
+                    }
+                }
+                if (has_aot) {
+                    const ctx = Command.init(allocator, log, .BuildCommand)?;
+                    const build_exec = BuildCommand.exec;
+                    build_exec(ctx, null)?;
+                    return;
                 }
                 const ctx = Command.init(allocator, log, .RunCommand)?;
                 const run_exec = RunCommand.exec;

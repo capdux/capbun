@@ -2956,7 +2956,7 @@ _ = (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "{s} resol
             return e;
 },
 .pending, .not_found => {
-_ = (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "preload not found {f}", .{ bun.fmt.formatJSONStringLatin1(preload) })) catch unreachable;
+_ = (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "preload not found: {f}", .{ bun.fmt.formatJSONStringLatin1(preload) })) catch unreachable;
             return error.ModuleNotFound;
 },
 });
@@ -2983,7 +2983,12 @@ else => {
 }
             } else {
                 _ = client.eventLoop().performGC();
-                _ = client.waitForPromise(jsc.AnyPromise{ .internal = promise });
+                while ((promise.status() == .pending)) {
+                    _ = client.eventLoop().tick();
+                    if ((promise.status() == .pending)) {
+                        _ = client.eventLoop().autoTick();
+                    }
+                }
             }
             if ((promise.status() == .rejected)) {
                 return promise;

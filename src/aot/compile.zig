@@ -2296,7 +2296,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 if (((((cwd_slice.len > 0) and (full_path.len > (cwd_slice.len + 1))) and std.mem.startsWith(u8, full_path, cwd_slice)) and ((full_path[@as(usize, @intCast(cwd_slice.len))] == 47) or (full_path[@as(usize, @intCast(cwd_slice.len))] == 92)))) {
                     disp_path = full_path[(cwd_slice.len + 1)..];
                 }
-                const dsk = StrDedupKey{ .bytes = disp_path, .name_class = 0, .builtin_name = 0 };
+                const path_nc: u32 = (if ((lowered.strings.items.len > 0)) lowered.strings.items[0].name_class else 0);
+                const path_bn: u32 = (if ((lowered.strings.items.len > 0)) lowered.strings.items[0].builtin_name else 0);
+                const dsk = StrDedupKey{ .bytes = disp_path, .name_class = path_nc, .builtin_name = path_bn };
                 if (string_map.get(dsk)) |existing_d| {
                     _ = &existing_d;
                     disp_str_ids[cp_cast_int(usize, di)] = existing_d;
@@ -2304,7 +2306,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                     const new_sid = @as(u32, @intCast(dedup_strings.items.len));
                     const new_off = @as(u32, @intCast(dedup_bytes.items.len));
                     _ = try dedup_bytes.appendSlice(disp_path);
-                    const srec: [4]u32 = [4]u32{ new_off, @as(u32, @intCast(disp_path.len)), 0, 0 };
+                    const srec: [4]u32 = [4]u32{ new_off, @as(u32, @intCast(disp_path.len)), path_nc, path_bn };
                     _ = try dedup_strings.append(srec);
                     _ = try string_map.put(dsk, new_sid);
                     disp_str_ids[cp_cast_int(usize, di)] = new_sid;

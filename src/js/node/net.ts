@@ -80,7 +80,7 @@ const ArrayPrototypeIncludes = Array.prototype.includes;
 const ArrayPrototypePush = Array.prototype.push;
 const MathMax = Math.max;
 
-const { UV_ECANCELED, UV_ETIMEDOUT, UV_ENOBUFS } = process.binding("uv");
+const { UV_ECANCELED, UV_ETIMEDOUT, UV_ENOBUFS, UV_EPIPE, UV_ECONNRESET } = process.binding("uv");
 const isWindows = process.platform === "win32";
 const DEFAULT_IPV4_ADDR = "0.0.0.0";
 const DEFAULT_IPV6_ADDR = "::";
@@ -235,6 +235,9 @@ const kHasHTTP2 = Symbol.for("::bunhttp2socketbound::");
 function endNT(self, callback, err) {
   self._handle?.shutdown?.();
   callback(err);
+  if (self[kclosed] && !self.destroyed) {
+    process.nextTick(destroyNT, self);
+  }
 }
 function emitCloseNT(self, hasError) {
   self.emit("close", hasError);
@@ -965,13 +968,8 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
           self[kwriteCallback] = null;
           const pendingErr = self[kPendingError];
           self[kPendingError] = undefined;
-          const writeErr = pendingErr ?? err;
-          if (!pendingErr && writeErr.syscall === "read") {
-            writeErr.syscall = "write";
-            if (typeof writeErr.code === "string") {
-              writeErr.message = `write ${writeErr.code}`;
-            }
-          }
+          const rawErr = pendingErr ?? err;
+          const writeErr = new ErrnoException(typeof rawErr?.errno === "number" ? rawErr.errno : UV_ECONNRESET, "write");
           self._hadError = true;
           callback(writeErr);
           if (!self.destroyed) process.nextTick(destroyNT, self, writeErr);
@@ -2253,6 +2251,12 @@ Socket.prototype._write = function _write(chunk, encoding, callback) {
     return false;
   }
   this._unrefTimer();
+  if (this[kclosed]) {
+    const err = new ErrnoException(UV_EPIPE, "write");
+    callback(err);
+    if (!this.destroyed) process.nextTick(destroyNT, this, err);
+    return;
+  }
   const success = socket.$write(chunk, encoding);
   this[kBytesWritten] = socket.bytesWritten;
   if (success === true) {

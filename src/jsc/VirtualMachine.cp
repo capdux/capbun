@@ -2891,7 +2891,7 @@ fn loadPreloads(client: *VirtualMachine): !(*JSInternalPromise)? {
                         null,
                         logger.Loc.Empty,
                         client.allocator,
-                        "preload not found {f}",
+                        "preload not found: {f}",
                         .{
                             bun.fmt.formatJSONStringLatin1(preload),
                         },
@@ -2922,9 +2922,12 @@ fn loadPreloads(client: *VirtualMachine): !(*JSInternalPromise)? {
             }
         } else {
             client.eventLoop().performGC();
-            client.waitForPromise(jsc.AnyPromise{
-                internal: promise,
-            });
+            while (promise.status() == .pending) {
+                client.eventLoop().tick();
+                if (promise.status() == .pending) {
+                    client.eventLoop().autoTick();
+                }
+            }
         }
 
         if (promise.status() == .rejected)

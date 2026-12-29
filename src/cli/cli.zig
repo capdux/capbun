@@ -637,12 +637,23 @@ const ctx = try Command.init(allocator, log, .BuildCommand);
             _ = try build_exec(ctx, null);
 },
 .CheckCommand => {
-for (cp_iter_slice(bun.argv[@min(2, bun.argv.len)..])) |arg| {
+var has_aot = false;
+            _ = &has_aot;
+            for (cp_iter_slice(bun.argv[@min(2, bun.argv.len)..])) |arg| {
                 _ = &arg;
                 if ((strings.eqlComptime(arg, "-h") or strings.eqlComptime(arg, "--help"))) {
                     _ = Tag.printHelp(.CheckCommand, true);
                     return;
                 }
+                if (strings.eqlComptime(arg, "--aot")) {
+                    has_aot = true;
+                }
+            }
+            if (has_aot) {
+                const ctx = try Command.init(allocator, log, .BuildCommand);
+                const build_exec = BuildCommand.exec;
+                _ = try build_exec(ctx, null);
+                return;
             }
             const ctx = try Command.init(allocator, log, .RunCommand);
             const run_exec = RunCommand.exec;

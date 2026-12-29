@@ -462,7 +462,12 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 }
                 const aot_cwd: []const u8 = (if ((fs.FileSystem.instance.top_level_dir.len > 0)) fs.FileSystem.instance.top_level_dir else ".");
                 const fwd_opts = AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = ctx.bundler_options.compile_runtime, .compile_inspector = ctx.bundler_options.compile_inspector, .compile_in_place = ctx.bundler_options.compile_in_place, .obfuscate = ctx.bundler_options.obfuscate, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_record_order = ctx.bundler_options.aot_record_order, .aot_symbols = ctx.bundler_options.aot_symbols, .aot_erase_types = ctx.bundler_options.aot_erase_types, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .builtin_modules = ctx.bundler_options.builtin_modules, .minify_identifiers = this_transpiler.options.minify_identifiers, .minify_whitespace = this_transpiler.options.minify_whitespace, .minify_syntax = this_transpiler.options.minify_syntax, .keep_names = this_transpiler.options.keep_names, .ignore_dce_annotations = this_transpiler.options.ignore_dce_annotations, .cwd = aot_cwd, .external = ctx.args.external, .packages_external = ((ctx.args.packages != null) and (ctx.args.packages.? == .external)), .preloads = ctx.preloads, .user_define_keys = aot_user_define_keys };
-                var program = (blk_catch_5: { break :blk_catch_5 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id, fwd_opts)) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
+                var aot_texts = aot_compile.SourceTexts.init(ctx.allocator);
+                _ = &aot_texts;
+                defer {
+                _ = aot_texts.__cp_deinit();
+                }
+                var program = (blk_catch_5: { break :blk_catch_5 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id, fwd_opts, (&aot_texts))) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
                 _ = Global.exit(1);
                 return; }); });
                 _ = &program;
@@ -643,29 +648,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     }
                 }
                 if (((explain_trim and (err_bytes.len == 0)) and (img_len > 0))) {
-                    const builtins_bytes = res.builtinsUsedBytes();
-                    if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
-                        const features_bytes = res.featuresUsedBytes();
-                        const unseen_bytes = res.unseenCodeBytes();
-                        const locales_bytes = res.localesUsedBytes();
-                        _ = Output.prettyErrorln("aot explain=trim sections: builtins={d}B features={d}B unseen={d}B locales={d}B", .{ builtins_bytes.len, features_bytes.len, unseen_bytes.len, locales_bytes.len });
-                    }
-                    var off: usize = 0;
-                    _ = &off;
-                    var line_buf: [256]u8 = undefined;
-                    _ = &line_buf;
-                    while (((off + 24) <= builtins_bytes.len)) : (off = (off + 24)) {
-                        const builtin_id = std.mem.readInt(u32, builtins_bytes[off..][0..4], .little);
-                        const uses_mask = std.mem.readInt(u32, builtins_bytes[(off + 4)..][0..4], .little);
-                        const line_len = (blk_u_4: {
-                        break :blk_u_4 Bun__AOT__formatTrimUsesLine(builtin_id, uses_mask, (&line_buf), line_buf.len);
-
-});
-                        if ((line_len > 0)) {
-                            _ = Output.prettyln("{s}", .{ line_buf[0..line_len] });
-                        }
-                    }
-                    _ = Output.flush();
+                    _ = emitExplainTrimReport(ctx.allocator, (&res), (&aot_texts));
                 }
                 if (((explain_statistics and (err_bytes.len == 0)) and (img_len > 0))) {
                     const stats = res.statistics();
@@ -674,8 +657,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     var sidx: usize = 0;
                     _ = &sidx;
                     while ((sidx < stats.len)) : (sidx = (sidx + 1)) {
-                        const line_len = (blk_u_5: {
-                        break :blk_u_5 Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[@as(usize, @intCast(sidx))], (&line_buf), line_buf.len);
+                        const line_len = (blk_u_4: {
+                        break :blk_u_4 Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[@as(usize, @intCast(sidx))], (&line_buf), line_buf.len);
 
 });
                         if ((line_len > 0)) {
@@ -1024,8 +1007,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_9 = output_files.len;
-                while (i < __end_9) : (i += 1) {
+                const __end_8 = output_files.len;
+                while (i < __end_8) : (i += 1) {
                     all_paths[cp_cast_int(usize, i)] = output_files[@as(usize, @intCast(i))].dest_path;
                 }
             }
@@ -1073,8 +1056,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
 });
                             var pathbuf: bun.PathBuffer = undefined;
                             _ = &pathbuf;
-                            switch (bun.jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_12: {
-                            break :blk_u_12 @constCast(sourcemap_bytes.ptr);
+                            switch (bun.jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_11: {
+                            break :blk_u_11 @constCast(sourcemap_bytes.ptr);
 
 }), .len = @as(u32, @truncate(sourcemap_bytes.len)), .byte_len = @as(u32, @truncate(sourcemap_bytes.len)) } } }, .encoding = .buffer, .dirfd = .fromStdDir(root_dir), .file = .{ .path = .{ .string = bun.PathString.init(map_basename) } } })) {
 .err => |e| {
@@ -1211,6 +1194,18 @@ pub const AotForwardOptions = struct {
     test_files: []const []const u8 = &.{},
 };
 
+pub const TrimFeatureWitness = struct {
+    builtin_id: u32,
+    loc_mod: u32,
+    loc_pos: u32,
+    is_internal: bool,
+};
+
+pub const UnseenCodeInfo = struct {
+    code: []const u8,
+    sentence: []const u8,
+};
+
 pub const CarrierInfo = struct {
     id: [16]u8,
     image_form: ?aot_engine.TargetImageForm,
@@ -1328,6 +1323,10 @@ else => false,
 }
 
 pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions) !aot_compile.ProgramBytes {
+        return emitProgramVia4StageWithTexts(allocator, entry_points, debug_aot, carrier_id, fwd, null);
+}
+
+pub fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: ?*aot_compile.SourceTexts) !aot_compile.ProgramBytes {
         var aot_raw = aot_opts_types.AotOptions.init();
         _ = &aot_raw;
         defer {
@@ -1428,8 +1427,8 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
             _ = try pb.appendSlice(pre);
             _ = try load.paths_of_preloads.append(pb);
         }
-        var compile_opts = aot_options.Options{ .aot = (blk_u_20: {
-        break :blk_u_20 (&aot_raw);
+        var compile_opts = aot_options.Options{ .aot = (blk_u_19: {
+        break :blk_u_19 (&aot_raw);
 
 }), .executable_identity = aot_options.ExecutableIdentity{ .bytes = carrier_id }, .image_form = null, .entry_points = ep_list, .load = load, .paths = paths, .removable = aot_options.RemovableOptions{ .ignores_pure_annotations = fwd.ignore_dce_annotations, .is_told_to_minify_syntax = fwd.minify_syntax, .keeps_names = fwd.keep_names }, .lists_modules = false, .minifies_identifiers = fwd.minify_identifiers, .minifies_whitespace = fwd.minify_whitespace };
         _ = &compile_opts;
@@ -1482,8 +1481,8 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         defer {
         _ = log.__cp_deinit();
         }
-        var outcome = aot_compile.linkProgram(allocator, (blk_u_22: {
-        break :blk_u_22 (&compile_opts);
+        var outcome = aot_compile.linkProgram(allocator, (blk_u_21: {
+        break :blk_u_21 (&compile_opts);
 
 }), (&log));
         _ = &outcome;
@@ -1543,6 +1542,11 @@ var linked = linked_val;
         linked.summary.modules = null;
         var wire = try aot_compile.emitWireProgram(allocator, (&fe_out));
         _ = &wire;
+        if (out_texts) |out_t| {
+            _ = &out_t;
+            out_t.* = fe_out.texts;
+            fe_out.texts = aot_compile.SourceTexts.init(allocator);
+        }
         if (debug_aot) {
             _ = Output.prettyErrorln("pipeline=4stage mods={d} fns={d} wire={d}B", .{ mod_count, fn_count, wire.asSlice().len });
         }
@@ -1551,19 +1555,332 @@ var linked = linked_val;
 }
 }
 
-pub fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8, entry_path: []const u8, use_4stage: bool, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions) !aot_compile.ProgramBytes {
+pub fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []const u8, entry_path: []const u8, use_4stage: bool, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: ?*aot_compile.SourceTexts) !aot_compile.ProgramBytes {
         if (use_4stage) {
-            return emitProgramVia4Stage(allocator, entry_points, debug_aot, carrier_id, fwd);
+            return emitProgramVia4StageWithTexts(allocator, entry_points, debug_aot, carrier_id, fwd, out_texts);
         }
         return aot_compile.emitProgramFromEntry(allocator, entry_path);
 }
 
-pub fn readIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool {
-        const c: *IdentityCtx = (blk_u_25: {
-        break :blk_u_25 @ptrCast(@alignCast(ctx_ptr));
+pub fn formatWitnessPos(texts: *const aot_compile.SourceTexts, cwd: []const u8, mod_id: u32, byte_off: u32, buf: []u8) []const u8 {
+        if (((mod_id == std.math.maxInt(u32)) or ((if (comptime @typeInfo(@TypeOf(mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_id)) else if (comptime @typeInfo(@TypeOf(mod_id)) == .pointer and @typeInfo(@TypeOf(mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_id)) else cp_cast_int(usize, mod_id)) >= texts.modules.items.len))) {
+            return "";
+        }
+        if (texts.isRuntime((if (comptime @typeInfo(@TypeOf(mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_id)) else if (comptime @typeInfo(@TypeOf(mod_id)) == .pointer and @typeInfo(@TypeOf(mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_id)) else cp_cast_int(usize, mod_id)))) {
+            return "";
+        }
+        const full_path = texts.path((if (comptime @typeInfo(@TypeOf(mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_id)) else if (comptime @typeInfo(@TypeOf(mod_id)) == .pointer and @typeInfo(@TypeOf(mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_id)) else cp_cast_int(usize, mod_id)));
+        if ((full_path.len == 0)) {
+            return "";
+        }
+        var rel_path = full_path;
+        _ = &rel_path;
+        if (((((cwd.len > 0) and (full_path.len > (cwd.len + 1))) and std.mem.startsWith(u8, full_path, cwd)) and ((full_path[@as(usize, @intCast(cwd.len))] == 47) or (full_path[@as(usize, @intCast(cwd.len))] == 92)))) {
+            rel_path = full_path[(cwd.len + 1)..];
+        }
+        const src = texts.modules.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_id)) else if (comptime @typeInfo(@TypeOf(mod_id)) == .pointer and @typeInfo(@TypeOf(mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_id)) else cp_cast_int(usize, mod_id))))].function_source.items;
+        const limit = @min((if (comptime @typeInfo(@TypeOf(byte_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(byte_off)) else if (comptime @typeInfo(@TypeOf(byte_off)) == .pointer and @typeInfo(@TypeOf(byte_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(byte_off)) else cp_cast_int(usize, byte_off)), src.len);
+        var line: usize = 1;
+        _ = &line;
+        var col: usize = 1;
+        _ = &col;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < limit)) : (i = (i + 1)) {
+            if ((src[@as(usize, @intCast(i))] == 10)) {
+                line = (line + 1);
+                col = 1;
+            } else {
+                col = (col + 1);
+            }
+        }
+        return (blk_catch_25: { break :blk_catch_25 ((std.fmt.bufPrint(buf, " at {s}:{d}:{d}", .{ rel_path, line, col })) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 ""; }); });
+}
+
+pub fn unseenCodeInfo(cause: u32) UnseenCodeInfo {
+        return (switch (cause) {
+1 => UnseenCodeInfo{ .code = "eval", .sentence = "the program calls eval() or new Function()" },
+2 => UnseenCodeInfo{ .code = "external-import", .sentence = "the program imports a module that isn't in the executable" },
+3, 8 => UnseenCodeInfo{ .code = "dynamic-import", .sentence = "the program calls import() or require() with a dynamic path" },
+4 => UnseenCodeInfo{ .code = "runtime-code", .sentence = "the program can run code that isn't in the executable" },
+5 => UnseenCodeInfo{ .code = "build-option", .sentence = "a build option allows code that isn't in the executable" },
+6 => UnseenCodeInfo{ .code = "analysis-disabled", .sentence = "a developer option turned the analysis off" },
+7 => UnseenCodeInfo{ .code = "native-code", .sentence = "the program loads a native addon or a shared library" },
+else => UnseenCodeInfo{ .code = "no-report", .sentence = "the compiler didn't report which APIs are used" },
+});
+}
+
+pub fn stringSliceLessThan(_: void, a: []const u8, b: []const u8) bool {
+        return (std.mem.order(u8, a, b) == .lt);
+}
+
+pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: *const aot_compile.SourceTexts) void {
+        var cwd_buf: [4096]u8 = undefined;
+        _ = &cwd_buf;
+        const cwd: []const u8 = (blk_catch_26: { break :blk_catch_26 ((std.process.getCwd((&cwd_buf))) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 ""; }); });
+        const unseen_bytes = res.unseenCodeBytes();
+        const builtins_bytes = res.builtinsUsedBytes();
+        const features_bytes = res.featuresUsedBytes();
+        const locales_bytes = res.localesUsedBytes();
+        var first_blocker_code: []const u8 = "no-report";
+        _ = &first_blocker_code;
+        if ((unseen_bytes.len == 0)) {
+            _ = Output.prettyErrorln("aot: trim: the compiler can see every API this program uses", .{});
+        } else {
+            var uoff: usize = 0;
+            _ = &uoff;
+            var bname_buf: [256]u8 = undefined;
+            _ = &bname_buf;
+            var pos_buf: [512]u8 = undefined;
+            _ = &pos_buf;
+            while (((uoff + 24) <= unseen_bytes.len)) : (uoff = (uoff + 24)) {
+                const cause = std.mem.readInt(u32, unseen_bytes[uoff..][0..4], .little);
+                var builtin_id = std.mem.readInt(u32, unseen_bytes[(uoff + 4)..][0..4], .little);
+                _ = &builtin_id;
+                const loc_mod = std.mem.readInt(u32, unseen_bytes[(uoff + 16)..][0..4], .little);
+                const loc_pos = std.mem.readInt(u32, unseen_bytes[(uoff + 20)..][0..4], .little);
+                const info = unseenCodeInfo(cause);
+                if ((uoff == 0)) {
+                    first_blocker_code = info.code;
+                }
+                if ((((cause == 3) or (cause == 8)) and (builtin_id == std.math.maxInt(u32)))) {
+                    var soff: usize = 0;
+                    _ = &soff;
+                    while (((soff + 24) <= unseen_bytes.len)) : (soff = (soff + 24)) {
+                        const scause = std.mem.readInt(u32, unseen_bytes[soff..][0..4], .little);
+                        const sbid = std.mem.readInt(u32, unseen_bytes[(soff + 4)..][0..4], .little);
+                        const smod = std.mem.readInt(u32, unseen_bytes[(soff + 16)..][0..4], .little);
+                        const spos = std.mem.readInt(u32, unseen_bytes[(soff + 20)..][0..4], .little);
+                        if (((((scause == 1) and (sbid != std.math.maxInt(u32))) and (smod == loc_mod)) and (spos == loc_pos))) {
+                            builtin_id = sbid;
+                            break;
+                        }
+                    }
+                }
+                const bname_len = (if ((builtin_id != std.math.maxInt(u32))) (blk_u_24: {
+                break :blk_u_24 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
+
+}) else 0);
+                const pos_str = formatWitnessPos(texts, cwd, loc_mod, loc_pos, (&pos_buf));
+                if ((bname_len > 0)) {
+                    _ = Output.prettyErrorln("aot: trim: blocked by {s}: {s} ({s}){s}", .{ info.code, info.sentence, bname_buf[0..bname_len], pos_str });
+                } else {
+                    _ = Output.prettyErrorln("aot: trim: blocked by {s}: {s}{s}", .{ info.code, info.sentence, pos_str });
+                }
+            }
+        }
+        var use_lines = std.array_list.Managed([]u8).init(allocator);
+        _ = &use_lines;
+        defer {
+        {
+            for (use_lines.items) |l| {
+                _ = &l;
+                _ = allocator.free(l);
+            }
+            _ = use_lines.deinit();
+        }
+        }
+        {
+            var off: usize = 0;
+            _ = &off;
+            var line_buf: [256]u8 = undefined;
+            _ = &line_buf;
+            var bname_buf: [256]u8 = undefined;
+            _ = &bname_buf;
+            while (((off + 24) <= builtins_bytes.len)) : (off = (off + 24)) {
+                const builtin_id = std.mem.readInt(u32, builtins_bytes[off..][0..4], .little);
+                const uses_mask = std.mem.readInt(u32, builtins_bytes[(off + 4)..][0..4], .little);
+                if ((((uses_mask & cp_shl(1, 7)) != 0) or ((uses_mask & (~(if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)))) == 0))) {
+                    continue;
+                }
+                const l1 = (blk_u_26: {
+                break :blk_u_26 Bun__AOT__formatTrimUsesItem(builtin_id, (&line_buf), line_buf.len);
 
 });
-        const id = (blk_catch_25: { break :blk_catch_25 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
+                if ((l1 > 0)) {
+                    if (((allocator.dupe(u8, line_buf[0..l1])) catch null)) |dup| {
+                        _ = &dup;
+                        if (use_lines.append(dup)) |_| {} else |__ce_28| { _ = &__ce_28; _ = allocator.free(dup); }
+                    }
+                }
+                const root_id = (blk_u_27: {
+                break :blk_u_27 Bun__AOT__builtinRootId(builtin_id);
+
+});
+                if (((root_id != std.math.maxInt(u32)) and (root_id != builtin_id))) {
+                    const l2 = (blk_u_28: {
+                    break :blk_u_28 Bun__AOT__formatTrimUsesItem(root_id, (&line_buf), line_buf.len);
+
+});
+                    if ((l2 > 0)) {
+                        if (((allocator.dupe(u8, line_buf[0..l2])) catch null)) |dup| {
+                            _ = &dup;
+                            if (use_lines.append(dup)) |_| {} else |__ce_30| { _ = &__ce_30; _ = allocator.free(dup); }
+                        }
+                    }
+                }
+                if (((uses_mask & cp_shl(1, 5)) != 0)) {
+                    const bn = (blk_u_29: {
+                    break :blk_u_29 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
+
+});
+                    if ((bn > 0)) {
+                        if (((std.fmt.allocPrint(allocator, "aot: trim: uses {s} (escapes, so any member may be used)", .{ bname_buf[0..bn] })) catch null)) |esc| {
+                            _ = &esc;
+                            if (use_lines.append(esc)) |_| {} else |__ce_32| { _ = &__ce_32; _ = allocator.free(esc); }
+                        }
+                    }
+                }
+            }
+            const empty_sort_ctx: void = undefined;
+            _ = std.mem.sort([]u8, use_lines.items, empty_sort_ctx, stringSliceLessThan);
+            var prev: []const u8 = "";
+            _ = &prev;
+            for (use_lines.items) |line| {
+                _ = &line;
+                if (std.mem.eql(u8, line, prev)) {
+                    continue;
+                }
+                prev = line;
+                _ = Output.prettyErrorln("{s}", .{ line });
+            }
+        }
+        {
+            var loff: usize = 0;
+            _ = &loff;
+            var printed_locale = false;
+            _ = &printed_locale;
+            var bname_buf: [256]u8 = undefined;
+            _ = &bname_buf;
+            var pos_buf: [512]u8 = undefined;
+            _ = &pos_buf;
+            while (((loff + 32) <= locales_bytes.len)) : (loff = (loff + 32)) {
+                const kind = std.mem.readInt(u32, locales_bytes[loff..][0..4], .little);
+                if (((kind == 0) or (kind == 1))) {
+                    const bid = std.mem.readInt(u32, locales_bytes[(loff + 12)..][0..4], .little);
+                    const lmod = std.mem.readInt(u32, locales_bytes[(loff + 24)..][0..4], .little);
+                    const lpos = std.mem.readInt(u32, locales_bytes[(loff + 28)..][0..4], .little);
+                    const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_31: {
+                    break :blk_u_31 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
+
+}) else 0);
+                    const pstr = formatWitnessPos(texts, cwd, lmod, lpos, (&pos_buf));
+                    const reason: []const u8 = (if ((kind == 1)) "a call passes no locale, so the system's applies" else "the locale isn't a constant");
+                    if ((bn > 0)) {
+                        _ = Output.prettyErrorln("aot: trim: locales: all, because {s} ({s}){s}", .{ reason, bname_buf[0..bn], pstr });
+                    } else {
+                        _ = Output.prettyErrorln("aot: trim: locales: all, because {s}{s}", .{ reason, pstr });
+                    }
+                    printed_locale = true;
+                    break;
+                }
+            }
+            if ((!printed_locale)) {
+                if ((unseen_bytes.len > 0)) {
+                    _ = Output.prettyErrorln("aot: trim: locales: all, because code loaded at run time could use any", .{});
+                } else {
+                    _ = Output.prettyErrorln("aot: trim: locales: none", .{});
+                }
+            }
+        }
+        {
+            var used_witness: [512]?TrimFeatureWitness = @splat(null);
+            _ = &used_witness;
+            var foff: usize = 0;
+            _ = &foff;
+            var bname_buf: [256]u8 = undefined;
+            _ = &bname_buf;
+            while (((foff + 28) <= features_bytes.len)) : (foff = (foff + 28)) {
+                const feat = std.mem.readInt(u32, features_bytes[foff..][0..4], .little);
+                const bid = std.mem.readInt(u32, features_bytes[(foff + 4)..][0..4], .little);
+                const lmod = std.mem.readInt(u32, features_bytes[(foff + 16)..][0..4], .little);
+                const lpos = std.mem.readInt(u32, features_bytes[(foff + 20)..][0..4], .little);
+                const kind = std.mem.readInt(u32, features_bytes[(foff + 24)..][0..4], .little);
+                if (((feat >= 512) or (kind == 2))) {
+                    continue;
+                }
+                if (((feat == 96) and (bid != std.math.maxInt(u32)))) {
+                    continue;
+                }
+                const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_32: {
+                break :blk_u_32 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
+
+}) else 0);
+                const is_internal = ((bn > 0) and (bname_buf[0] == 37));
+                if (used_witness[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(feat)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat)) else if (comptime @typeInfo(@TypeOf(feat)) == .pointer and @typeInfo(@TypeOf(feat)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat)) else cp_cast_int(usize, feat))))]) |existing| {
+                    _ = &existing;
+                    if ((existing.is_internal and (!is_internal))) {
+                        used_witness[cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(feat)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat)) else if (comptime @typeInfo(@TypeOf(feat)) == .pointer and @typeInfo(@TypeOf(feat)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat)) else cp_cast_int(usize, feat)))] = TrimFeatureWitness{ .builtin_id = bid, .loc_mod = lmod, .loc_pos = lpos, .is_internal = is_internal };
+                    }
+                } else {
+                    used_witness[cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(feat)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat)) else if (comptime @typeInfo(@TypeOf(feat)) == .pointer and @typeInfo(@TypeOf(feat)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat)) else cp_cast_int(usize, feat)))] = TrimFeatureWitness{ .builtin_id = bid, .loc_mod = lmod, .loc_pos = lpos, .is_internal = is_internal };
+                }
+            }
+            const fcount = (blk_u_33: {
+            break :blk_u_33 Bun__AOT__removableFeatureCount();
+
+});
+            var disp_buf: [256]u8 = undefined;
+            _ = &disp_buf;
+            var pos_buf: [512]u8 = undefined;
+            _ = &pos_buf;
+            var fi: usize = 0;
+            _ = &fi;
+            while ((fi < fcount)) : (fi = (fi + 1)) {
+                var feat_idx: u16 = 0;
+                _ = &feat_idx;
+                const dlen = (blk_u_34: {
+                break :blk_u_34 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
+
+});
+                if (((dlen == 0) or (feat_idx >= 512))) {
+                    continue;
+                }
+                if (used_witness[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(feat_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat_idx)) else if (comptime @typeInfo(@TypeOf(feat_idx)) == .pointer and @typeInfo(@TypeOf(feat_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat_idx)) else cp_cast_int(usize, feat_idx))))]) |w| {
+                    _ = &w;
+                    const bn = (if ((w.builtin_id != std.math.maxInt(u32))) (blk_u_35: {
+                    break :blk_u_35 Bun__AOT__formatBuiltinName(w.builtin_id, (&bname_buf), bname_buf.len);
+
+}) else 0);
+                    const pstr = formatWitnessPos(texts, cwd, w.loc_mod, w.loc_pos, (&pos_buf));
+                    if ((bn > 0)) {
+                        _ = Output.prettyErrorln("aot: trim: kept {s}: used ({s}){s}", .{ disp_buf[0..dlen], bname_buf[0..bn], pstr });
+                    } else {
+                        _ = Output.prettyErrorln("aot: trim: kept {s}: used{s}", .{ disp_buf[0..dlen], pstr });
+                    }
+                } else {
+                    if ((unseen_bytes.len > 0)) {
+                        _ = Output.prettyErrorln("aot: trim: kept {s}: code loaded at run time could use it ({s})", .{ disp_buf[0..dlen], first_blocker_code });
+                    }
+                }
+            }
+            if ((unseen_bytes.len == 0)) {
+                fi = 0;
+                while ((fi < fcount)) : (fi = (fi + 1)) {
+                    var feat_idx: u16 = 0;
+                    _ = &feat_idx;
+                    const dlen = (blk_u_36: {
+                    break :blk_u_36 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
+
+});
+                    if (((dlen == 0) or (feat_idx >= 512))) {
+                        continue;
+                    }
+                    if ((used_witness[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(feat_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat_idx)) else if (comptime @typeInfo(@TypeOf(feat_idx)) == .pointer and @typeInfo(@TypeOf(feat_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat_idx)) else cp_cast_int(usize, feat_idx))))] == null)) {
+                        _ = Output.prettyErrorln("aot: trim: removed {s}: unused", .{ disp_buf[0..dlen] });
+                    }
+                }
+            }
+        }
+        _ = Output.flush();
+}
+
+pub fn readIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool {
+        const c: *IdentityCtx = (blk_u_37: {
+        break :blk_u_37 @ptrCast(@alignCast(ctx_ptr));
+
+});
+        const id = (blk_catch_33: { break :blk_catch_33 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
             c.err_name = exe_identity.identityErrorName(e);
         }
         return false; }); });
@@ -1601,18 +1918,18 @@ pub fn readCarrierIdentity(compile_executable_path: ?[]const u8) CarrierInfo {
             }
         }
         if ((path.len == 0)) {
-            path = (blk_catch_27: { break :blk_catch_27 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
+            path = (blk_catch_35: { break :blk_catch_35 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
             _ = Output.flush();
-            break :blk_catch_27 Global.exit(1); }); });
+            break :blk_catch_35 Global.exit(1); }); });
         }
         var ic = IdentityCtx{  };
         _ = &ic;
-        const ok = (blk_catch_28: { break :blk_catch_28 ((exe_file.withExecutableImage(path, (blk_u_26: {
-        break :blk_u_26 @ptrCast((&ic));
+        const ok = (blk_catch_36: { break :blk_catch_36 ((exe_file.withExecutableImage(path, (blk_u_38: {
+        break :blk_u_38 @ptrCast((&ic));
 
 }), readIdentityCb)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable identity from \"{s}\": {s}", .{ path, @errorName(e) });
         _ = Output.flush();
-        break :blk_catch_28 Global.exit(1); }); });
+        break :blk_catch_36 Global.exit(1); }); });
         if ((!ok)) {
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> missing/zero build-id in \"{s}\" ({s})", .{ path, ic.err_name });
             _ = Output.flush();
@@ -1626,5 +1943,15 @@ extern "c" fn Bun__AOT__describeWhereThisThreadStopped(buffer: [*]u8, capacity: 
 extern "c" fn Bun__AOT__describeWhatThreadsAreCompiling(buffer: [*]u8, capacity: usize) callconv(.c) usize;
 
 extern "c" fn Bun__AOT__formatTrimUsesLine(builtin_id: u32, uses_mask: u32, out: [*]u8, capacity: usize) callconv(.c) usize;
+
+extern "c" fn Bun__AOT__formatBuiltinName(builtin_id: u32, out: [*]u8, capacity: usize) callconv(.c) usize;
+
+extern "c" fn Bun__AOT__builtinRootId(builtin_id: u32) callconv(.c) u32;
+
+extern "c" fn Bun__AOT__formatTrimUsesItem(builtin_id: u32, out: [*]u8, capacity: usize) callconv(.c) usize;
+
+extern "c" fn Bun__AOT__removableFeatureCount() callconv(.c) usize;
+
+extern "c" fn Bun__AOT__formatRemovableFeature(idx: usize, out_feature_index: *u16, out: [*]u8, capacity: usize) callconv(.c) usize;
 
 extern "c" fn Bun__AOT__formatStatisticLine(statistic_id: u32, count: u64, out: [*]u8, capacity: usize) callconv(.c) usize;

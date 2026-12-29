@@ -2068,14 +2068,16 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             if (cwd_slice.len > 0 && full_path.len > cwd_slice.len + 1 && std.mem.startsWith(u8, full_path, cwd_slice) && (full_path[cwd_slice.len] == '/' || full_path[cwd_slice.len] == '\\')) {
                 disp_path = full_path[cwd_slice.len + 1 ..];
             }
-            const dsk = StrDedupKey{ bytes: disp_path, name_class: 0, builtin_name: 0 };
+            const path_nc: u32 = if (lowered.strings.items.len > 0) lowered.strings.items[0].name_class else 0;
+            const path_bn: u32 = if (lowered.strings.items.len > 0) lowered.strings.items[0].builtin_name else 0;
+            const dsk = StrDedupKey{ bytes: disp_path, name_class: path_nc, builtin_name: path_bn };
             if (existing_d := string_map.get(dsk)) {
                 disp_str_ids[di] = existing_d;
             } else {
                 const new_sid = @as(u32, @intCast(dedup_strings.items.len));
                 const new_off = @as(u32, @intCast(dedup_bytes.items.len));
                 dedup_bytes.appendSlice(disp_path)?;
-                const srec: [4]u32 = [ new_off, @as(u32, @intCast(disp_path.len)), 0, 0 ];
+                const srec: [4]u32 = [ new_off, @as(u32, @intCast(disp_path.len)), path_nc, path_bn ];
                 dedup_strings.append(srec)?;
                 string_map.put(dsk, new_sid)?;
                 disp_str_ids[di] = new_sid;

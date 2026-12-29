@@ -307,6 +307,11 @@ pub const build_only_params = [
 pub const compile_only_params = [
     clap.parseParam("--no-aot                         Bundle with the Bun runtime instead of compiling with AOT") catch unreachable,
     clap.parseParam("--no-script                      Run bun compile command instead of package.json compile script") catch unreachable,
+    clap.parseParam("--no-pretty                      Disable pretty formatting") catch unreachable,
+    clap.parseParam("--pretty                         Enable pretty formatting") catch unreachable,
+    clap.parseParam("--all                            List dependency type errors") catch unreachable,
+    clap.parseParam("--threads <STR>                  Number of threads for AOT check") catch unreachable,
+    clap.parseParam("--project <STR>                  Path to tsconfig.json") catch unreachable,
 ];
 
 pub const hidden_aot_params = [
@@ -1637,6 +1642,16 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             break :brk false;
         };
 
+        const is_check_cmd = brk: {
+            let ci: usize = 1;
+            while (ci < bun.argv.len) : (ci += 1) {
+                const carg = bun.asByteSlice(bun.argv[ci]);
+                if (carg.len > 0 && carg[0] == '-' && !(carg.len > 1 && carg[1] == 'e')) continue;
+                break :brk strings.eqlComptime(carg, "check");
+            }
+            break :brk false;
+        };
+
         const TargetMatcher = strings.ExactSizeMatcher(8);
         if (_target := args.option("--target")) brk: {
             if (comptime cmd == .BuildCommand) {
@@ -1702,12 +1717,16 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             Global.exit(1);
         }
 
-        if (has_compile_flag || is_compile_cmd) {
+        if (has_compile_flag || is_compile_cmd || (is_check_cmd && has_aot_flag)) {
             ctx.bundler_options.compile = true;
             ctx.bundler_options.inline_entrypoint_import_meta_main = true;
         }
 
-        if (is_compile_cmd) {
+        if (is_check_cmd && has_aot_flag) {
+            ctx.bundler_options.aot = true;
+            ctx.bundler_options.compile_autoload_bunfig = false;
+            ctx.bundler_options.aot_testing = "NoExecutable";
+        } else if (is_compile_cmd) {
             ctx.bundler_options.aot = !has_no_aot_flag;
         } else if (has_aot_flag) {
             if (!ctx.bundler_options.compile) {
@@ -1876,13 +1895,18 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             }
             ctx.bundler_options.aot_references = aot_refs;
         }
-        if (aot_threads_str := args.option("--aot-threads")) {
+        if (aot_threads_str := args.option("--aot-threads") ?? args.option("--threads")) {
             const parsed = std.fmt.parseInt(u32, aot_threads_str, 10) catch 0;
             if (parsed == 0) {
                 Output.errGeneric("Invalid value for --aot-threads: \"{s}\". Must be a whole number above zero", .{aot_threads_str});
                 Global.exit(1);
             }
             ctx.bundler_options.aot_threads = parsed;
+        }
+        if (project_path := args.option("--project")) {
+            if (opts.tsconfig_override == null) {
+                opts.tsconfig_override = project_path;
+            }
         }
         if (aot_harden := args.option("--aot-harden")) {
             ctx.bundler_options.aot_harden = aot_harden;
@@ -2233,7 +2257,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 if (entry_points.len > 0 && (strings.eqlComptime(
                     entry_points[0],
                     "build",
-                ) || strings.eqlComptime(entry_points[0], "bun") || strings.eqlComptime(entry_points[0], "compile"))) {
+                ) || strings.eqlComptime(entry_points[0], "bun") || strings.eqlComptime(entry_points[0], "compile") || strings.eqlComptime(entry_points[0], "check"))) {
                     let out_entry = entry_points[1..];
                     let epi: usize = 0;
                     while (epi < entry_points.len) : (epi += 1) {
