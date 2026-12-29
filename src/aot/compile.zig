@@ -2325,6 +2325,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         _ = &fn_base;
         var dc_base: u32 = 0;
         _ = &dc_base;
+        var dt_base: u32 = 0;
+        _ = &dt_base;
         var code_base: u32 = 0;
         _ = &code_base;
         var mi: usize = 0;
@@ -2352,7 +2354,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             for (lowered.functions.items) |fdef| {
                 _ = &fdef;
                 const name_sid = (if (((fdef.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id))))] else (if ((fdef.name_str_id != wire_records.NONE)) fdef.name_str_id else wire_records.NONE));
-                const user_fn = wire_records.FunctionWireRecord.plain(name_sid, mod_idx, (if ((fdef.captures_count > 0)) (dc_base + fdef.captures_first) else 0), fdef.captures_count, fdef.params_first, fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async);
+                const user_fn = wire_records.FunctionWireRecord.plain(name_sid, mod_idx, (if ((fdef.captures_count > 0)) (dc_base + fdef.captures_first) else 0), fdef.captures_count, (if ((fdef.param_count > 0)) (dt_base + fdef.params_first) else 0), fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async);
                 _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
             }
             if ((lowered.code.items.len > 0)) {
@@ -2402,6 +2404,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             }
             fn_base = (fn_base + @as(u32, @intCast((1 + lowered.functions.items.len))));
             dc_base = (dc_base + @as(u32, @intCast(lowered.capture_names.items.len)));
+            dt_base = (dt_base + lowered.declared_type_count);
             code_base = (code_base + @as(u32, @intCast(lowered.code.items.len)));
         }
         if ((output.entry_points.items.len > 0)) {

@@ -1571,7 +1571,7 @@ self.state.request_stage = .done;
         return;
 },
 .err => |e| {
-if (((e == error.BrokenPipe) or ((e == error.ConnectionResetByPeer) and self.retriesOnClose()))) {
+if (((((e == error.EPIPE) or (e == error.BrokenPipe)) or (e == error.ECONNRESET)) or (e == error.ConnectionResetByPeer))) {
             self.state.request_stage = .done;
             return;
         }

@@ -464,9 +464,12 @@ export struct Archiver {
                                 const list = std.array_list.Managed(u8).init(default_allocator);
                                 let result = strings.toUTF8ListWithType(list, pathname[0..pathname.len])?;
                                 const _result_guard = DeinitGuard<@TypeOf(result)>{ ptr: &result };
-                                appender.onFirstDirectoryName(strings.withoutTrailingSlash(result.items));
+                                let root_it = std.mem.tokenizeAny(u8, result.items, "/\\");
+                                appender.onFirstDirectoryName(root_it.next() ?? result.items[0..0]);
                             } else {
-                                appender.onFirstDirectoryName(strings.withoutTrailingSlash(bun.asByteSlice(pathname)));
+                                const raw = bun.asByteSlice(pathname);
+                                let root_it = std.mem.tokenizeScalar(u8, raw, '/');
+                                appender.onFirstDirectoryName(root_it.next() ?? raw[0..0]);
                             }
                         }
                     }

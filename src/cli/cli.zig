@@ -533,7 +533,7 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                     const activated = aot_embed.tryActivateFromGraph(graph.bytes);
                     if (activated) {
                         if ((graph.files.count() == 0)) {
-                            context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator };
+                            context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator, .passthrough = bun.argv[@min(1, bun.argv.len)..] };
                             global_cli_ctx = (blk_u_3: {
                             break :blk_u_3 @ptrCast((&context_data));
 
@@ -544,6 +544,7 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                             _ = &aot_arena;
                             var vm = try bun.jsc.VirtualMachine.initWithModuleGraph(.{ .allocator = aot_arena.allocator(), .log = log, .args = api.TransformOptions.empty(), .graph = graph, .is_main_thread = true });
                             _ = &vm;
+                            vm.argv = context_data.passthrough;
                             const ok = aot_embed.evaluateEntryModule((blk_u_4: {
                             break :blk_u_4 @ptrCast(vm.global);
 

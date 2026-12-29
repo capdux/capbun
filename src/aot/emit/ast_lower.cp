@@ -2418,21 +2418,39 @@ pub const LoweredModule = struct {
                     const key_expr = _.parseExpr()?;
                     * = _.matchByte(']');
                     _.skipWsAndComments();
-                    * = _.matchByte(':');
-                    const val = _.parseExpr()?;
+                    let val: u32 = 0;
+                    if (_.peek() == '(') {
+                        const m_fn_id = _.parseFuncDefWithName("", false)?;
+                        val = _.emitClosureForFn(m_fn_id, false)?;
+                    } else {
+                        * = _.matchByte(':');
+                        val = _.parseExpr()?;
+                    }
                     * = _.emitElemDefine(obj, key_expr, val)?;
                 } else if (_.peek() == '"' || _.peek() == '\'') {
                     const key_name = _.readStringKey(_.peek())?;
                     const pk = _.internPropKey(key_name)?;
                     _.skipWsAndComments();
-                    * = _.matchByte(':');
-                    const val = _.parseExpr()?;
+                    let val: u32 = 0;
+                    if (_.peek() == '(') {
+                        const m_fn_id = _.parseFuncDefWithName(key_name, false)?;
+                        val = _.emitClosureForFn(m_fn_id, false)?;
+                    } else {
+                        * = _.matchByte(':');
+                        val = _.parseExpr()?;
+                    }
                     * = _.emitPropDefine(obj, pk, val)?;
                 } else if (_.peek() >= '0' && _.peek() <= '9') {
                     const key_expr = _.parseNumberLiteral()?;
                     _.skipWsAndComments();
-                    * = _.matchByte(':');
-                    const val = _.parseExpr()?;
+                    let val: u32 = 0;
+                    if (_.peek() == '(') {
+                        const m_fn_id = _.parseFuncDefWithName("", false)?;
+                        val = _.emitClosureForFn(m_fn_id, false)?;
+                    } else {
+                        * = _.matchByte(':');
+                        val = _.parseExpr()?;
+                    }
                     * = _.emitElemDefine(obj, key_expr, val)?;
                 } else if (isIdentStart(_.peek())) {
                     let is_async_method = false;

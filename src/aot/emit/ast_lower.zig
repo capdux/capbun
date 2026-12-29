@@ -2709,23 +2709,44 @@ pub fn parseObjectLiteral(self: *@This()) anyerror!u32 {
                             const key_expr = try self.parseExpr();
                             _ = self.matchByte(93);
                             _ = self.skipWsAndComments();
-                            _ = self.matchByte(58);
-                            const val = try self.parseExpr();
+                            var val: u32 = 0;
+                            _ = &val;
+                            if ((self.peek() == 40)) {
+                                const m_fn_id = try self.parseFuncDefWithName("", false);
+                                val = try self.emitClosureForFn(m_fn_id, false);
+                            } else {
+                                _ = self.matchByte(58);
+                                val = try self.parseExpr();
+                            }
                             _ = try self.emitElemDefine(obj, key_expr, val);
                         } else {
                             if (((self.peek() == 34) or (self.peek() == 39))) {
                                 const key_name = try self.readStringKey(self.peek());
                                 const pk = try self.internPropKey(key_name);
                                 _ = self.skipWsAndComments();
-                                _ = self.matchByte(58);
-                                const val = try self.parseExpr();
+                                var val: u32 = 0;
+                                _ = &val;
+                                if ((self.peek() == 40)) {
+                                    const m_fn_id = try self.parseFuncDefWithName(key_name, false);
+                                    val = try self.emitClosureForFn(m_fn_id, false);
+                                } else {
+                                    _ = self.matchByte(58);
+                                    val = try self.parseExpr();
+                                }
                                 _ = try self.emitPropDefine(obj, pk, val);
                             } else {
                                 if (((self.peek() >= 48) and (self.peek() <= 57))) {
                                     const key_expr = try self.parseNumberLiteral();
                                     _ = self.skipWsAndComments();
-                                    _ = self.matchByte(58);
-                                    const val = try self.parseExpr();
+                                    var val: u32 = 0;
+                                    _ = &val;
+                                    if ((self.peek() == 40)) {
+                                        const m_fn_id = try self.parseFuncDefWithName("", false);
+                                        val = try self.emitClosureForFn(m_fn_id, false);
+                                    } else {
+                                        _ = self.matchByte(58);
+                                        val = try self.parseExpr();
+                                    }
                                     _ = try self.emitElemDefine(obj, key_expr, val);
                                 } else {
                                     if (isIdentStart(self.peek())) {

@@ -576,6 +576,7 @@ pub struct Command {
                             log: log,
                             start_time: start_time,
                             allocator: bun.default_allocator,
+                            passthrough: bun.argv[@min(1, bun.argv.len)..],
                         };
                         global_cli_ctx = unsafe { @ptrCast(&context_data) };
                         bun.ast.Expr.Data.Store.create();
@@ -588,6 +589,7 @@ pub struct Command {
                             graph: graph,
                             is_main_thread: true,
                         })?;
+                        vm.argv = context_data.passthrough;
                         const ok = aot_embed.evaluateEntryModule(unsafe { @ptrCast(vm.global) }, 0);
                         if (ok) {
                             while (vm.isEventLoopAlive()) {

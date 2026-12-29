@@ -745,7 +745,7 @@ pub struct StandaloneModuleGraph {
         const modules_list_bytes = sliceTo(raw_bytes, offsets.modules_ptr);
         const modules_list = std.mem.bytesAsSlice(StandaloneCompiledModuleGraphFile, modules_list_bytes);
 
-        if (offsets.entry_point_id >= modules_list.len) {
+        if (!offsets.flags.has_compiled_program && offsets.entry_point_id >= modules_list.len) {
             return error.@"Corrupted module graph: entry point ID is greater than module list count";
         }
 

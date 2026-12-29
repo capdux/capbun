@@ -2100,6 +2100,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     const untyped_dc = wire_records.DeclaredCaptureRecord.untyped();
     let fn_base: u32 = 0;
     let dc_base: u32 = 0;
+    let dt_base: u32 = 0;
     let code_base: u32 = 0;
 
     let mi: usize = 0;
@@ -2146,7 +2147,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 mod_idx,
                 if (fdef.captures_count > 0) dc_base + fdef.captures_first else 0,
                 fdef.captures_count,
-                fdef.params_first,
+                if (fdef.param_count > 0) dt_base + fdef.params_first else 0,
                 fdef.param_count,
                 0,
                 1,
@@ -2198,6 +2199,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
 
         fn_base += @as(u32, @intCast(1 + lowered.functions.items.len));
         dc_base += @as(u32, @intCast(lowered.capture_names.items.len));
+        dt_base += lowered.declared_type_count;
         code_base += @as(u32, @intCast(lowered.code.items.len));
     }
 

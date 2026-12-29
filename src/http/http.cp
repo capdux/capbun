@@ -2256,7 +2256,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                                     return;
                                 },
                                 .err => |e| {
-                                    if (e == error.BrokenPipe || (e == error.ConnectionResetByPeer && _.retriesOnClose())) {
+                                    if (e == error.EPIPE || e == error.BrokenPipe || e == error.ECONNRESET || e == error.ConnectionResetByPeer) {
                                         _.state.request_stage = .done;
                                         return;
                                     }

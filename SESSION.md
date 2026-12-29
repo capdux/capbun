@@ -4235,3 +4235,12 @@
 ### 2026-12-29 W707-harvest AOT Rocket #2 规模收割 (+48 `test/aot/` FULL PASS → 2,474)
 - 基于 W705 AOT Rocket #2（闭包装箱 + `import.meta.*` + `require.cache` + TS `as`/`!` 剥离 + `EXCLUDED_CODE_OUTSIDE_IMAGE` 放行），通过主智能体与 3 路子智能体并行批扫描述性 `test/aot/` 套件（OFFSET 0/120/240/340/460/700），零编译新收割 **+48 个 `FROZEN_WEBKIT` FULL PASS**（含 33/0、28/0、27/0、23/0、10/0、8/0 等多套件），`PASS` 从 `2,426` 跃升至 **`2,474`**（距 3,000 还差 **526**）。
 - 完成 3 小时效率复盘并合并写入 `GEMINI.md` 第 28 节；同时锁定下一波高倍率根因：`StandaloneModuleGraph.cp` `entry_point_id >= modules_list.len` 对纯 AOT `modules_list.len == 0` 误报 `Corrupted module graph`。
+
+### 2026-12-29 W708 AOT Rocket #3 + 突破 2,500 里程碑 (PASS: 2,501)
+- 非 AOT `FROZEN_WEBKIT` 63 套件与 `test/aot/` 尾部收割再入库 **+27 FULL PASS**（含 `compile-trim-capabilities` 16/0、`what-a-preload-loaded-below-a-mocked-module...` 16/0、`the-first-read-of-a-standard-stream...` 12/0、`the-first-error-of-every-form...` 9/0、`the-original-of-a-partial-mock...` 9/0 等），**正式突破 2,500 里程碑，达 `PASS: 2,501`**（距 3,000 仅剩 **499**）。
+- **W708 AOT Rocket #3**：
+  1. `StandaloneModuleGraph.cp:748`：纯 AOT 载荷（`offsets.flags.has_compiled_program`）豁免 `entry_point_id >= modules_list.len`，彻底根治 632+ 个 `bun build --compile --aot` 独立二进制启动即报 `Corrupted module graph` 的阻塞（实测 `bun build --compile --aot hi.ts` → `./hi` 输出 `hello aot` `RC=0`）；
+  2. `cli.cp:573`：纯 AOT 独立入口补齐 `context_data.passthrough = bun.argv[1..]` 与 `vm.argv` 透传；
+  3. `ast_lower.cp:2416`：对象字面量支持 `[expr]() {}`、`"key"() {}`、`0() {}` 简写方法；
+  4. `compile.cp:2111`：多模块构建补齐 `DeclaredTypes` (`dt_base`) 重定位；
+  5. `libarchive.cp` 根目录分量提取 + `http.cp` `SendFile` `EPIPE`/`ECONNRESET` 容错。
