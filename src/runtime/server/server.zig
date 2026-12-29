@@ -3472,7 +3472,7 @@ _ = error_set: {
                         _ = error_instance.put(globalThis, jsc.ZigString.static("port"), jsc.JSValue.jsNumber(tcp.port));
                         break :error_set;
                     }
-                    if (((((code == bun.sys.E.NOSPC) or (code == bun.sys.E.MFILE)) or (code == bun.sys.E.NFILE)) or (code == bun.sys.E.INVAL))) {
+                    if (((((((code == bun.sys.E.NOSPC) or (code == bun.sys.E.MFILE)) or (code == bun.sys.E.NFILE)) or (code == bun.sys.E.INVAL)) or (code == bun.sys.E.AFNOSUPPORT)) or (code == bun.sys.E.PROTONOSUPPORT))) {
                         const sys_err = bun.sys.Error.fromCode(code, .listen);
                         error_instance = (blk_catch_13: { break :blk_catch_13 ((sys_err.toJS(globalThis)) catch |__ce_13| { _ = &__ce_13; return; }); });
                         _ = error_instance.put(globalThis, jsc.ZigString.static("address"), jsc.ZigString.initUTF8(host_str).toJS(globalThis));

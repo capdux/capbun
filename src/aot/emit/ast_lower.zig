@@ -3311,6 +3311,24 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                     const sub = self.readIdent();
                     _ = self.skipWsAndComments();
                     if (std.mem.eql(u8, sub, "meta")) {
+                        if (((self.peek() == 46) and (self.peekAt(1) != 46))) {
+                            const saved_meta_dot = self.pos;
+                            self.pos = (self.pos + 1);
+                            const meta_sub = self.readIdent();
+                            _ = self.skipWsAndComments();
+                            if ((std.mem.eql(u8, meta_sub, "require") and (self.peek() == 40))) {
+                                self.pos = (self.pos + 1);
+                                var args = try self.parseCallArgs();
+                                _ = &args;
+                                defer {
+                                _ = args.deinit();
+                                }
+                                const spec_v = (if ((args.items.len > 0)) args.items[0] else try self.emitUndefined());
+                                obj = try self.emitRequireDynamic(spec_v);
+                                return self.parsePostfixTail(obj);
+                            }
+                            self.pos = saved_meta_dot;
+                        }
                         obj = try self.emitModuleBuiltin(wire_records.BUILTIN_IMPORT_META);
                         return self.parsePostfixTail(obj);
                     }

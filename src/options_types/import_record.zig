@@ -226,7 +226,8 @@ pub const ImportRecordFlags = packed struct(u32) {
     wrap_with_to_commonjs: bool = false,
     imports_chunk: bool = false,
     is_source_phase: bool = false,
-    _pad: u15 = 0,
+    is_barrel_deferred: bool = false,
+    _pad: u14 = 0,
 };
 
 pub const ImportRecord = struct {

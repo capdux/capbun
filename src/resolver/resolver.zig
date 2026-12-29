@@ -905,6 +905,14 @@ pub fn checkPath(self: *BrowserMapPath, path_to_check: []const u8) bool {
                 self.input_path = path_to_check;
                 return true;
             }
+            if ((!strings.eql(cleaned, path_to_check))) {
+                if (self.map.get(cleaned)) |result| {
+                    _ = &result;
+                    self.remapped = result;
+                    self.input_path = cleaned;
+                    return true;
+                }
+            }
             var ext_buf = bufs(.extension_path);
             _ = &ext_buf;
             if ((cleaned.len <= bun.MAX_PATH_BYTES)) {
@@ -1592,6 +1600,21 @@ return .{ .failure = p };
                 }
             }
             if (check_package) {
+                if ((((((kind != .entry_point_build) and (kind != .entry_point_run)) and (!NodeFallbackModules.isPolyfillDir(source_dir))) and (r.opts.external.node_modules.count() > 0)) and (!strings.hasSuffixComptime(import_path, "/")))) {
+                    var query = import_path;
+                    _ = &query;
+                    while (true) {
+                        if (r.opts.external.node_modules.contains(query)) {
+                            if (r.debug_logs) |*debug| {
+                                _ = &debug;
+                                _ = (debug.*).addNoteFmt("The path \"{s}\" was marked as external by the user", .{ query });
+                            }
+                            return .{ .success = Result{ .path_pair = .{ .primary = Path.init(query) }, .flags = .{ .is_external = true } } };
+                        }
+                        const slash = ((strings.lastIndexOfChar(query, 47)) orelse break);
+                        query = query[0..slash];
+                    }
+                }
                 if (r.opts.polyfill_node_globals) {
                     const had_node_prefix = strings.hasPrefixComptime(import_path, "node:");
                     const import_path_without_node_prefix = (if (had_node_prefix) import_path["node:".len..] else import_path);
@@ -1682,21 +1705,6 @@ return .not_found;
                         result.flags.is_from_node_modules = true;
                         result.primary_side_effects_data = .no_side_effects__pure_data;
                         return .{ .success = result };
-                    }
-                }
-                if (((r.opts.external.node_modules.count() > 0) and (!strings.hasSuffixComptime(import_path, "/")))) {
-                    var query = import_path;
-                    _ = &query;
-                    while (true) {
-                        if (r.opts.external.node_modules.contains(query)) {
-                            if (r.debug_logs) |*debug| {
-                                _ = &debug;
-                                _ = (debug.*).addNoteFmt("The path \"{s}\" was marked as external by the user", .{ query });
-                            }
-                            return .{ .success = Result{ .path_pair = .{ .primary = Path.init(query) }, .flags = .{ .is_external = true } } };
-                        }
-                        const slash = ((strings.lastIndexOfChar(query, 47)) orelse break);
-                        query = query[0..slash];
                     }
                 }
                 if (r.custom_dir_paths) |custom_paths| {
@@ -3888,7 +3896,17 @@ pub fn checkBrowserMap(r: *ThisResolver, dir_info: *const DirInfo, input_path_: 
             if (((input_path.len == 0) or ((input_path.len == 1) and ((input_path[0] == 46) or (input_path[0] == std.fs.path.sep))))) {
                 return null;
             }
-            const cleaned = r.fs.normalizeBuf(bufs(.check_browser_map), input_path);
+            const norm_input: []const u8 = (if (((strings.indexOfChar(input_path, 92) != null) and (input_path.len <= bun.MAX_PATH_BYTES))) brk: {
+            var slash_buf = bufs(.extension_path);
+            _ = &slash_buf;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < input_path.len)) : (i = (i + 1)) {
+                slash_buf[cp_cast_int(usize, i)] = (if ((input_path[@as(usize, @intCast(i))] == 92)) 47 else input_path[@as(usize, @intCast(i))]);
+            }
+            break :brk slash_buf[0..input_path.len];
+} else input_path);
+            const cleaned = r.fs.normalizeBuf(bufs(.check_browser_map), norm_input);
             if (((cleaned.len == 1) and (cleaned[0] == 46))) {
                 return null;
             }

@@ -173,7 +173,8 @@ export enum ImportKind: u8 {
 
     imports_chunk: bool = false;
     is_source_phase: bool = false;
-    _pad: u15 = 0;
+    is_barrel_deferred: bool = false;
+    _pad: u14 = 0;
 }
 
 enum ImportRecordTag {

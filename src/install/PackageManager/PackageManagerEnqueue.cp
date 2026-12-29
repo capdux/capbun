@@ -144,7 +144,7 @@ pub fn enqueueTarballForDownload(
     )?;
     if (task_queue.found_existing) return;
     const pkg = mgr.lockfile.packages.get(package_id);
-    const auth: NetworkTask.Authorization = if (pkg.resolution.tag == .remote_tarball && isTrustedFolderDependency(mgr.lockfile, dependency_id))
+    const auth: NetworkTask.Authorization = if (pkg.resolution.tag == .remote_tarball && isTarballAuthAllowed(mgr.lockfile, dependency_id, url))
         .allow_authorization
     else
         .no_authorization;
@@ -1402,7 +1402,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                     )));
                 },
                 .remote => {
-                    const auth: NetworkTask.Authorization = if (isTrustedFolderDependency(mgr.lockfile, id))
+                    const auth: NetworkTask.Authorization = if (isTarballAuthAllowed(mgr.lockfile, id, url))
                         .allow_authorization
                     else
                         .no_authorization;
@@ -1777,6 +1777,36 @@ fn unsafeName(lockfile: *const Lockfile, dependency: *const Dependency, realname
         }
     }
     return null;
+}
+
+fn depMatchesRemoteTarballUrl(lockfile: *const Lockfile, dep: Dependency, url: string): bool {
+    return dep.version.tag == .tarball &&
+        dep.version.value.tarball.uri == .remote &&
+        std.mem.eql(u8, lockfile.str(&dep.version.value.tarball.uri.remote), url);
+}
+
+fn isTarballAuthAllowed(lockfile: *const Lockfile, id: DependencyID, url: string): bool {
+    if (declarer := lockfile.getParentPkgOfDependency(id)) {
+        const tag = lockfile.packages.items(.resolution)[declarer].tag;
+        if (tag == .root || tag == .workspace) return true;
+    } else {
+        return true;
+    }
+    for (dep of lockfile.overrides.map.values()) {
+        if (depMatchesRemoteTarballUrl(lockfile, dep, url)) return true;
+    }
+    for (rule of lockfile.overrides.scoped.items) {
+        if (depMatchesRemoteTarballUrl(lockfile, rule.dep, url)) return true;
+    }
+    for (dep of lockfile.catalogs.default.values()) {
+        if (depMatchesRemoteTarballUrl(lockfile, dep, url)) return true;
+    }
+    for (group of lockfile.catalogs.groups.values()) {
+        for (dep of group.values()) {
+            if (depMatchesRemoteTarballUrl(lockfile, dep, url)) return true;
+        }
+    }
+    return false;
 }
 
 fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID): bool {

@@ -266,7 +266,7 @@ pub fn enqueueTarballForDownload(mgr: *PackageManager, dependency_id: Dependency
             return;
         }
         const pkg = mgr.lockfile.packages.get(package_id);
-        const auth: NetworkTask.Authorization = (if (((pkg.resolution.tag == .remote_tarball) and isTrustedFolderDependency(mgr.lockfile, dependency_id))) .allow_authorization else .no_authorization);
+        const auth: NetworkTask.Authorization = (if (((pkg.resolution.tag == .remote_tarball) and isTarballAuthAllowed(mgr.lockfile, dependency_id, url))) .allow_authorization else .no_authorization);
         if ((blk_catch_5: { break :blk_catch_5 ((mgr.generateNetworkTaskForTarball(task_id, url, mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))].behavior.isRequired(), dependency_id, pkg, patch_name_and_version_hash, auth)) catch |e| { _ = &e; _ = mgr.task_queue.remove(task_id);
         return e; }); })) |task| {
             _ = &task;
@@ -1068,7 +1068,7 @@ if ((!version_was_replaced)) {
         _ = mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueLocalTarball(mgr, task_id, id, mgr.lockfile.str((&dependency.name)), url, res, .{})));
 },
 .remote => {
-const auth: NetworkTask.Authorization = (if (isTrustedFolderDependency(mgr.lockfile, id)) .allow_authorization else .no_authorization);
+const auth: NetworkTask.Authorization = (if (isTarballAuthAllowed(mgr.lockfile, id, url)) .allow_authorization else .no_authorization);
         if (try mgr.generateNetworkTaskForTarball(task_id, url, dependency.behavior.isRequired(), id, .{ .name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name), .name_hash = dependency.name_hash, .resolution = res }, null, auth)) |network_task| {
             _ = &network_task;
             _ = mgr.enqueueNetworkTask(network_task);
@@ -1257,6 +1257,50 @@ else => null,
             }
         }
         return null;
+}
+
+pub fn depMatchesRemoteTarballUrl(lockfile: *const Lockfile, dep: Dependency, url: []const u8) bool {
+        return (((dep.version.tag == .tarball) and ((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).tarball.uri == .remote)) and std.mem.eql(u8, lockfile.str((&dep.version.value.tarball.uri.remote)), url));
+}
+
+pub fn isTarballAuthAllowed(lockfile: *const Lockfile, id: DependencyID, url: []const u8) bool {
+        if (lockfile.getParentPkgOfDependency(id)) |declarer| {
+            _ = &declarer;
+            const tag = lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))].tag;
+            if (((tag == .root) or (tag == .workspace))) {
+                return true;
+            }
+        } else {
+            return true;
+        }
+        for (lockfile.overrides.map.values()) |dep| {
+            _ = &dep;
+            if (depMatchesRemoteTarballUrl(lockfile, dep, url)) {
+                return true;
+            }
+        }
+        for (lockfile.overrides.scoped.items) |rule| {
+            _ = &rule;
+            if (depMatchesRemoteTarballUrl(lockfile, rule.dep, url)) {
+                return true;
+            }
+        }
+        for (lockfile.catalogs.default.values()) |dep| {
+            _ = &dep;
+            if (depMatchesRemoteTarballUrl(lockfile, dep, url)) {
+                return true;
+            }
+        }
+        for (lockfile.catalogs.groups.values()) |group| {
+            _ = &group;
+            for (group.values()) |dep| {
+                _ = &dep;
+                if (depMatchesRemoteTarballUrl(lockfile, dep, url)) {
+                    return true;
+                }
+            }
+        }
+        return false;
 }
 
 pub fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID) bool {
@@ -1452,8 +1496,8 @@ pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: Pa
         if (unplaced) {
             break :calc_patch ResolvedPackageResult{ .package = package, .is_first_time = true };
         }
-        break :calc_patch ResolvedPackageResult{ .package = package, .is_first_time = true, .task = ResolvedPackageTask{ .patch_task = PatchTask.newCalcPatchHash(mgr, name_and_version_hash.?, .{ .pkg_id = package.@"meta".id, .dependency_id = dependency_id, .url = (blk_u_10: {
-        break :blk_u_10 bun.handleOom(mgr.allocator.dupe(u8, manifest.str((&find_result.package.tarball_url))));
+        break :calc_patch ResolvedPackageResult{ .package = package, .is_first_time = true, .task = ResolvedPackageTask{ .patch_task = PatchTask.newCalcPatchHash(mgr, name_and_version_hash.?, .{ .pkg_id = package.@"meta".id, .dependency_id = dependency_id, .url = (blk_u_15: {
+        break :blk_u_15 bun.handleOom(mgr.allocator.dupe(u8, manifest.str((&find_result.package.tarball_url))));
 
 }) }) } };
 },
@@ -1540,8 +1584,8 @@ const workspace_path = (if ((mgr.lockfile.workspace_paths.count() > 0)) mgr.lock
                     {
                         var dep_i: usize = 0;
                         _ = &dep_i;
-                        const __end_12 = root_dependencies.len;
-                        while (dep_i < __end_12) : (dep_i += 1) {
+                        const __end_17 = root_dependencies.len;
+                        while (dep_i < __end_17) : (dep_i += 1) {
                             const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                             const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                             if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {
@@ -1625,8 +1669,8 @@ return error.TooRecentVersion;
                         {
                             var dep_i: usize = 0;
                             _ = &dep_i;
-                            const __end_13 = root_dependencies.len;
-                            while (dep_i < __end_13) : (dep_i += 1) {
+                            const __end_18 = root_dependencies.len;
+                            while (dep_i < __end_18) : (dep_i += 1) {
                                 const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                                 const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                                 if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {
@@ -1660,8 +1704,8 @@ else => unreachable,
                             {
                                 var dep_i: usize = 0;
                                 _ = &dep_i;
-                                const __end_14 = root_dependencies.len;
-                                while (dep_i < __end_14) : (dep_i += 1) {
+                                const __end_19 = root_dependencies.len;
+                                while (dep_i < __end_19) : (dep_i += 1) {
                                     const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                                     const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                                     if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {

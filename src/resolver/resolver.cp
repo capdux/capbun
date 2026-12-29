@@ -640,6 +640,13 @@ pub struct BrowserMapPath {
             _.input_path = path_to_check;
             return true;
         }
+        if (!strings.eql(cleaned, path_to_check)) {
+            if (result := _.map.get(cleaned)) {
+                _.remapped = result;
+                _.input_path = cleaned;
+                return true;
+            }
+        }
 
         let ext_buf = bufs(.extension_path);
 
@@ -1636,6 +1643,34 @@ pub struct Resolver {
         }
 
         if (check_package) {
+            // Check for external packages first
+            if (kind != .entry_point_build && kind != .entry_point_run &&
+                !NodeFallbackModules.isPolyfillDir(source_dir) &&
+                r.opts.external.node_modules.count() > 0 &&
+                // Imports like "process/" need to resolve to the filesystem, not a builtin
+                !strings.hasSuffixComptime(import_path, "/"))
+            {
+                let query = import_path;
+                while (true) {
+                    if (r.opts.external.node_modules.contains(query)) {
+                        if (*debug := r.debug_logs) {
+                            debug.addNoteFmt("The path \"{s}\" was marked as external by the user", .{query});
+                        }
+                        return {
+                            success: Result{
+                                path_pair: { primary: Path.init(query) },
+                                flags: { is_external: true },
+                            },
+                        };
+                    }
+
+                    // If the module "foo" has been marked as external, we also want to treat
+                    // paths into that module such as "foo/bar" as external too.
+                    const slash = strings.lastIndexOfChar(query, '/') ?? break;
+                    query = query[0..slash];
+                }
+            }
+
             if (r.opts.polyfill_node_globals) {
                 const had_node_prefix = strings.hasPrefixComptime(import_path, "node:");
                 const import_path_without_node_prefix = if (had_node_prefix) import_path["node:".len..] else import_path;
@@ -1743,32 +1778,6 @@ pub struct Resolver {
                     result.flags.is_from_node_modules = true;
                     result.primary_side_effects_data = .no_side_effects__pure_data;
                     return { success: result };
-                }
-            }
-
-            // Check for external packages first
-            if (r.opts.external.node_modules.count() > 0 &&
-                // Imports like "process/" need to resolve to the filesystem, not a builtin
-                !strings.hasSuffixComptime(import_path, "/"))
-            {
-                let query = import_path;
-                while (true) {
-                    if (r.opts.external.node_modules.contains(query)) {
-                        if (*debug := r.debug_logs) {
-                            debug.addNoteFmt("The path \"{s}\" was marked as external by the user", .{query});
-                        }
-                        return {
-                            success: Result{
-                                path_pair: { primary: Path.init(query) },
-                                flags: { is_external: true },
-                            },
-                        };
-                    }
-
-                    // If the module "foo" has been marked as external, we also want to treat
-                    // paths into that module such as "foo/bar" as external too.
-                    const slash = strings.lastIndexOfChar(query, '/') ?? break;
-                    query = query[0..slash];
                 }
             }
 
@@ -4416,8 +4425,18 @@ pub struct Resolver {
             return null;
         }
 
+        // Normalize backslashes to forward slashes so "pkg/a\\b" matches "pkg/a/b" in browser map
+        const norm_input: string = if (strings.indexOfChar(input_path, '\\') != null && input_path.len <= bun.MAX_PATH_BYTES) brk: {
+            let slash_buf = bufs(.extension_path);
+            let i: usize = 0;
+            while (i < input_path.len) : (i += 1) {
+                slash_buf[i] = if (input_path[i] == '\\') '/' else input_path[i];
+            }
+            break :brk slash_buf[0..input_path.len];
+        } else input_path;
+
         // Normalize the path so we can compare against it without getting confused by "./"
-        const cleaned = r.fs.normalizeBuf(bufs(.check_browser_map), input_path);
+        const cleaned = r.fs.normalizeBuf(bufs(.check_browser_map), norm_input);
 
         if (cleaned.len == 1 && cleaned[0] == '.') {
             // No bundler supports remapping ".", so we don't either

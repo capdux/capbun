@@ -195,6 +195,7 @@ fn applyBarrelOptimizationImpl(client: *BundleV2, parse_result: *ParseTask.Resul
             if (!needed_records.contains(imp.import_record_index)) {
                 if (imp.import_record_index < ast.import_records.len) {
                     ast.import_records.slice()[imp.import_record_index].flags.is_unused = true;
+                    ast.import_records.slice()[imp.import_record_index].flags.is_barrel_deferred = true;
                     has_deferrals = true;
                 }
             }
@@ -240,8 +241,9 @@ pub fn requestEveryExport(client: *BundleV2, source_index: u32)! {
 fn unDeferRecord(import_records: *ImportRecord.List, record_idx: u32): bool {
     if (record_idx >= import_records.len) return false;
     const rec = &import_records.slice()[record_idx];
-    if (rec.flags.is_internal || !rec.flags.is_unused) return false;
+    if (rec.flags.is_internal || !rec.flags.is_barrel_deferred) return false;
     rec.flags.is_unused = false;
+    rec.flags.is_barrel_deferred = false;
     return true;
 }
 
@@ -484,7 +486,14 @@ pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Resul
 
 fn seedRequestedExport(client: *BundleV2, target: u32, is_star: bool, alias_opt: ([]const u8)?, dev_path_opt: ([]const u8)?): !bool {
     const gop = client.requested_exports.getOrPut(bun.default_allocator, target)?;
-    if (is_star) { if (gop.found_existing && gop.value_ptr.* == .partial) gop.value_ptr.partial.deinit(bun.default_allocator); gop.value_ptr.* = .all; return false; }
+    if (is_star) {
+        if (gop.found_existing) {
+            if (gop.value_ptr.* == .all) return true;
+            gop.value_ptr.partial.deinit(bun.default_allocator);
+        }
+        gop.value_ptr.* = .all;
+        return false;
+    }
     if (alias := alias_opt) {
         if (gop.found_existing) {
             if (gop.value_ptr.* == .all) return true;
@@ -552,7 +561,7 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelW
         // requested_exports for dedup and cycle detection.
         if (qi >= initial_queue_len) {
             const already = seedRequestedExport(client, barrel_idx, item.is_star, item.alias, null)?;
-            if (!item.is_star && already) continue;
+            if (already) continue;
         }
 
         if (barrel_idx >= client.graph.ast.len) continue;
@@ -563,13 +572,38 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelW
 
         if (item.is_star) {
             let rec_i: usize = 0;
-            for (rec of barrel_ir.slice()) {
-                if (rec.flags.is_unused && !rec.flags.is_internal) {
+            while (rec_i < barrel_ir.len) : (rec_i += 1) {
+                const rec = barrel_ir.slice()[rec_i];
+                if (rec.flags.is_barrel_deferred && !rec.flags.is_internal) {
                     if (unDeferRecord(barrel_ir, @as(u32, @intCast(rec_i)))) {
-                        barrels_to_resolve.put(barrels_to_resolve_alloc, barrel_idx, undefined)?;
+                        if (!barrel_ir.slice()[rec_i].source_index.isValid()) {
+                            const one: [1]u32 = [@as(u32, @intCast(rec_i))];
+                            newly_scheduled += resolveBarrelRecords(client, barrel_idx, &barrels_to_resolve, one[0..1]);
+                            barrel_ir = &client.graph.ast.slice().items(.import_records)[barrel_idx];
+                        }
                     }
                 }
-                rec_i += 1;
+            }
+            const star_ast = client.graph.ast.slice();
+            for (star_idx of star_ast.items(.export_star_import_records)[barrel_idx]) {
+                if (star_idx >= barrel_ir.len) continue;
+                const srec = barrel_ir.slice()[star_idx];
+                if (!srec.flags.is_internal && !srec.flags.is_unused && srec.source_index.isValid()) {
+                    queue.append(BarrelWorkItem{ barrel_source_index: srec.source_index.get(), alias: "", is_star: true })?;
+                }
+            }
+            const ne_map = star_ast.items(.named_exports)[barrel_idx];
+            const ni_map = star_ast.items(.named_imports)[barrel_idx];
+            let star_ne_iter = ne_map.iterator();
+            while (ne_entry := star_ne_iter.next()) {
+                if (imp := ni_map.get(ne_entry.value_ptr.ref)) {
+                    if (imp.import_record_index < barrel_ir.len) {
+                        const rrec = barrel_ir.slice()[imp.import_record_index];
+                        if (!rrec.flags.is_internal && !rrec.flags.is_unused && rrec.source_index.isValid()) {
+                            queue.append(BarrelWorkItem{ barrel_source_index: rrec.source_index.get(), alias: "", is_star: true })?;
+                        }
+                    }
+                }
             }
             continue;
         }
@@ -590,18 +624,17 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelW
                 }
             }
             const went_live = unDeferRecord(barrel_ir, resolution.import_record_index);
-            if (went_live) {
-                barrels_to_resolve.put(barrels_to_resolve_alloc, barrel_idx, undefined)?;
-            }
 
             const propagate_alias = resolution.original_alias ?? alias;
             if (resolution.import_record_index < barrel_ir.len) {
                 let rec = barrel_ir.slice()[resolution.import_record_index];
-                if (!rec.source_index.isValid() && went_live) {
+                if (went_live && !rec.source_index.isValid()) {
                     const one: [1]u32 = [resolution.import_record_index];
                     newly_scheduled += resolveBarrelRecords(client, barrel_idx, &barrels_to_resolve, one[0..1]);
                     barrel_ir = &client.graph.ast.slice().items(.import_records)[barrel_idx];
                     rec = barrel_ir.slice()[resolution.import_record_index];
+                } else if (went_live) {
+                    barrels_to_resolve.put(barrels_to_resolve_alloc, barrel_idx, undefined)?;
                 }
                 if (rec.source_index.isValid()) {
                     queue.append(BarrelWorkItem{ barrel_source_index: rec.source_index.get(), alias: propagate_alias, is_star: resolution.alias_is_star })?;
@@ -625,15 +658,14 @@ fn runBarrelUnDeferBFS(client: *BundleV2, queue: *std.array_list.Managed(BarrelW
             for (star_idx of graph_ast_snapshot.items(.export_star_import_records)[barrel_idx]) {
                 if (star_idx >= barrel_ir.len) continue;
                 const went_live = unDeferRecord(barrel_ir, star_idx);
-                if (went_live) {
-                    barrels_to_resolve.put(barrels_to_resolve_alloc, barrel_idx, undefined)?;
-                }
                 let star_rec = barrel_ir.slice()[star_idx];
-                if (!star_rec.source_index.isValid() && went_live) {
+                if (went_live && !star_rec.source_index.isValid()) {
                     const one: [1]u32 = [star_idx];
                     newly_scheduled += resolveBarrelRecords(client, barrel_idx, &barrels_to_resolve, one[0..1]);
                     barrel_ir = &client.graph.ast.slice().items(.import_records)[barrel_idx];
                     star_rec = barrel_ir.slice()[star_idx];
+                } else if (went_live) {
+                    barrels_to_resolve.put(barrels_to_resolve_alloc, barrel_idx, undefined)?;
                 }
                 if (star_rec.source_index.isValid()) {
                     queue.append(BarrelWorkItem{ barrel_source_index: star_rec.source_index.get(), alias: alias, is_star: false })?;

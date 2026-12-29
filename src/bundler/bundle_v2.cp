@@ -3396,6 +3396,9 @@ pub struct BundleV2 {
             // bounds crashes in BundleV2.onResolve / runResolver. The linker
             // never runs because `transpiler.log.errors > 0` aborts the
             // build before link time, so saving the AST is safe.
+            for (*rec of result.ast.import_records.slice()) {
+                rec.flags.is_barrel_deferred = false;
+            }
             bundle.graph.ast.items(.import_records)[source_index.get()] = result.ast.import_records;
 
             parse_result.value = {

@@ -2952,6 +2952,21 @@ pub const LoweredModule = struct {
                 const sub = _.readIdent();
                 _.skipWsAndComments();
                 if (std.mem.eql(u8, sub, "meta")) {
+                    if (_.peek() == '.' && _.peekAt(1) != '.') {
+                        const saved_meta_dot = _.pos;
+                        _.pos += 1;
+                        const meta_sub = _.readIdent();
+                        _.skipWsAndComments();
+                        if (std.mem.eql(u8, meta_sub, "require") && _.peek() == '(') {
+                            _.pos += 1;
+                            let args = _.parseCallArgs()?;
+                            defer args.deinit();
+                            const spec_v = if (args.items.len > 0) args.items[0] else _.emitUndefined()?;
+                            obj = _.emitRequireDynamic(spec_v)?;
+                            return _.parsePostfixTail(obj);
+                        }
+                        _.pos = saved_meta_dot;
+                    }
                     obj = _.emitModuleBuiltin(wire_records.BUILTIN_IMPORT_META)?;
                     return _.parsePostfixTail(obj);
                 }

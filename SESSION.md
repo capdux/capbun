@@ -4344,3 +4344,10 @@
 - `src/options_types/Context.{cp,zig}` + `src/cli/Arguments.{cp,zig}`（`--compile-jit-policy` + 保留 `>= 1` 输出）+ `src/runtime/api/JSBundler.{cp,zig}`（`compile.jitPolicy`）+ `src/standalone_graph/StandaloneModuleGraph.{cp,zig}`（`RuntimeOptions.jit_policy` 序列化/反序列化）+ `src/cli/build_command.{cp,zig}` + `src/bundler_jsc/JSBundleCompletionTask.{cp,zig}` + `src/bun.js.{cp,zig}`（独立构建启动调用 `setStartupJITDeferralScale`）→ **`test/js/bun/compile/jit-policy.test.ts` 1/5 → 6/0 FULL PASS**（`1.80s`）。
 - `src/resolver/resolver.{cp,zig}`（新增 `no_side_effects__package_json_array`）+ `src/bundler/bundle_v2.{cp,zig}`（`only_indices`）+ `src/bundler/barrel_imports.{cp,zig}`（按 `went_live` 过滤并仅重解新增索引）→ `bundler_barrel.test.ts` **56/14 → 60/10**（+4 pass）。
 - `src/js/node/net.ts` + `src/js/node/_http_server.ts`（补齐 `err?.syscall !== "listen"` 守卫）。当前 **`PASS: 2,629`**（距 3,000 还差 **371**）。
+
+### 2026-12-30 W733+W734 `node-net-server` FULL PASS + `bundler_barrel` `is_barrel_deferred` + `bundler_browser` + `import.meta.require` (+1 FULL PASS → 2,630)
+- `src/runtime/server/server.{cp,zig}`（line 2619 补齐 `bun.sys.E.AFNOSUPPORT || bun.sys.E.PROTONOSUPPORT`）→ **`test/js/node/net/node-net-server.test.ts` 59/1 → 60/0 FULL PASS**（`1.29s`）。
+- `src/resolver/resolver.{cp,zig}`（`NodePolyfillExternal` + `BrowserFieldRemapsSubpathOfPackage` 反斜杠归一化）→ `bundler_browser.test.ts` **18/13 → 20/11**（+2 pass）。
+- `src/options_types/import_record.{cp,zig}` + `src/bundler/{barrel_imports,bundle_v2}.{cp,zig}`（`is_barrel_deferred` 独立标记 + `is_star` 传播 + 失败 barrel 清理）→ `bundler_barrel.test.ts` **60/10 → 61/9**（全部 `*SkipsUnusedTypeScriptImport`/`MacroImport`/`NamespaceImport*` 转绿，待补循环守卫）。
+- `src/aot/emit/ast_lower.{cp,zig}`（`import.meta.require(spec)` → `OPCODE_REQUIRE_DYNAMIC`）→ `mocks-over-failing-module-{2,5,8,11}` 达 **42/24, 36/30, 36/30, 36/30**。
+- `src/install/PackageManager/PackageManagerEnqueue.{cp,zig}`（`isTarballAuthAllowed` 初版）。当前 **`PASS: 2,630`**（距 3,000 还差 **370**）。
