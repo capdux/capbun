@@ -427,7 +427,7 @@ pub struct TopTask {
                             switch (folder_backend) {
                                 .hardlink => {
                                     let src = DeinitGuard<AbsPathOsAuto>{ val: .initTopLevelDirLongPath() };
-                                    src.val.appendJoin(pkg_res.value.folder.slice(string_buf));
+                                    src.val.appendJoin(path);
 
                                     let dest = DeinitGuard<PathOsAuto>{ val: .init() };
 

@@ -4068,3 +4068,4 @@
 - [W616] 验收通过（+28 subtest PASS）：`config-precedence.test.ts` `131/18` -> `148/1` (+17 PASS，99.3%！15 个 `-g` `depbin` 与 3 个 `./bunfig.toml` 警告全过，仅剩 `--silent` 1 例回归)；`npmrc.test.ts` `602/24` -> `613/13` (+11 PASS，97.9%！仅剩 13 例，含 2 例 unset `$VAR` bunfig 回归待收窄)。
 - [W617] 验收通过（+15 subtest PASS，+1 整套件 FULL PASS）：`config-precedence.test.ts` `148/1` -> **`149/0 FULL PASS`**（`rc=0`，603 expects，全仓 `2,330 PASS / 266 FAIL`）；`nested-overrides.test.ts` `149/169` -> `163/155` (+14 PASS，snapshots `26/7` -> `29/7`)；`bun-install-registry.test.ts` `347/145`（`isBundled` 改动无净增益，待查）。
 - [W618] 验收通过（+5 subtest PASS，0 回归）：`npmrc.test.ts` `613/13` -> **`618/8`**（**98.7%**，较早期 212 fails 已清零 204 项！）。
+- [W619] 验收通过（+7 subtest PASS，消除 3 个 SIGSEGV，0 回归）：`nested-overrides.test.ts` `163/155` -> **`169/149`**（+6 PASS，snapshots `29/7`，耗时 `3.12s`->`1.38s`）；`bun-workspaces.test.ts` `274/111` -> **`275/110`**（+1 PASS，expects `3833`->`3857`）。

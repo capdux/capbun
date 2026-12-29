@@ -1547,9 +1547,14 @@ pub fn installIsolatedPackages(
                         // .monotonic is okay in this block because the task isn't running on another
                         // thread.
                         entry_steps[entry_id.get()].store(.symlink_dependencies, .monotonic);
+                    } else if (lockfile.buffers.dependencies.items[dep_id].version.tag == .workspace) {
+                        // A workspace dependency pointing at the root links directly to top_level_dir;
+                        // the root entry itself handles root's symlink_dependencies.
+                        entry_steps[entry_id.get()].store(.done, .monotonic);
+                        installer.onTaskComplete(entry_id, .skipped);
+                        continue;
                     } else {
-                        // dep_id is valid meaning this was a dependency that resolved to the root
-                        // package. it gets an entry in the store.
+                        // dep_id is valid and non-workspace (e.g. file:.) meaning it gets an entry in the store.
                     }
                     installer.startTask(entry_id);
                     continue;

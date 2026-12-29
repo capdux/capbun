@@ -381,8 +381,14 @@ fn warnSelectorError(
         builder: *Lockfile.StringBuilder,
     )! {
         if (expr.data != .e_object) {
-            log.addWarningFmt(source, expr.loc, lockfile.allocator, "\"overrides\" must be an object", {})?;
-            return error.Invalid;
+            log.addErrorFmt(
+                source,
+                expr.loc,
+                lockfile.allocator,
+                "\"overrides\" expects a map of package names to versions, e.g.\n  \"overrides\": {{\n    \"react\": \"18.2.0\"\n  }}",
+                {},
+            ) catch {};
+            return error.InvalidPackageJSON;
         }
 
         _.map.ensureUnusedCapacity(lockfile.allocator, expr.data.e_object.properties.len)?;
@@ -501,8 +507,14 @@ fn warnSelectorError(
         builder: *Lockfile.StringBuilder,
     )! {
         if (expr.data != .e_object) {
-            log.addWarningFmt(source, expr.loc, lockfile.allocator, "\"resolutions\" must be an object with string values", {})?;
-            return;
+            log.addErrorFmt(
+                source,
+                expr.loc,
+                lockfile.allocator,
+                "\"resolutions\" expects a map of package names to versions, e.g.\n  \"resolutions\": {{\n    \"react\": \"18.2.0\"\n  }}",
+                {},
+            ) catch {};
+            return error.InvalidPackageJSON;
         }
         _.from_resolutions = true;
         _.map.ensureUnusedCapacity(lockfile.allocator, expr.data.e_object.properties.len)?;
@@ -589,33 +601,35 @@ fn warnSelectorError(
             }
             let ws_spec: ([]const u8)? = null;
             const dep_groups: [4][]const u8 = .{ "dependencies", "devDependencies", "optionalDependencies", "peerDependencies" };
-            for (ws_path of lockfile.workspace_paths.values()) {
-                let pkg_json_path: bun.AbsPath(.{ .sep = .auto }) = .initTopLevelDir();
-                defer pkg_json_path.deinit();
-                pkg_json_path.append(ws_path.slice(lockfile.buffers.string_bytes.items));
-                pkg_json_path.append("package.json");
-                const entry = switch (package_manager.workspace_package_json_cache.getWithPath(
-                    lockfile.allocator,
-                    log,
-                    pkg_json_path.sliceZ(),
-                    {},
-                )) {
-                    .entry e => e,
-                    else => continue,
-                };
-                for (group_name of dep_groups) {
-                    if (group_prop := entry.root.asProperty(group_name)) {
-                        if (group_prop.expr.data == .e_object) {
-                            if (dep_prop := group_prop.expr.asProperty(ref_name)) {
-                                if (dep_prop.expr.data == .e_string) {
-                                    const spec = dep_prop.expr.data.e_string.slice(lockfile.allocator);
-                                    if (prev := ws_spec) {
-                                        if (!strings.eqlLong(prev, spec, true)) {
-                                            log.addWarningFmt(source, loc, lockfile.allocator, "Could not resolve \"{s}\": workspaces declare different versions of \"{s}\"", .{ value, ref_name })?;
-                                            return null;
+            if (pm := package_manager) {
+                for (ws_path of lockfile.workspace_paths.values()) {
+                    let pkg_json_path: bun.AbsPath(.{ .sep = .auto }) = .initTopLevelDir();
+                    defer pkg_json_path.deinit();
+                    pkg_json_path.append(ws_path.slice(lockfile.buffers.string_bytes.items));
+                    pkg_json_path.append("package.json");
+                    const entry = switch (pm.workspace_package_json_cache.getWithPath(
+                        lockfile.allocator,
+                        log,
+                        pkg_json_path.sliceZ(),
+                        {},
+                    )) {
+                        .entry e => e,
+                        else => continue,
+                    };
+                    for (group_name of dep_groups) {
+                        if (group_prop := entry.root.asProperty(group_name)) {
+                            if (group_prop.expr.data == .e_object) {
+                                if (dep_prop := group_prop.expr.asProperty(ref_name)) {
+                                    if (dep_prop.expr.data == .e_string) {
+                                        const spec = dep_prop.expr.data.e_string.slice(lockfile.allocator);
+                                        if (prev := ws_spec) {
+                                            if (!strings.eqlLong(prev, spec, true)) {
+                                                log.addWarningFmt(source, loc, lockfile.allocator, "Could not resolve \"{s}\": workspaces declare different versions of \"{s}\"", .{ value, ref_name })?;
+                                                return null;
+                                            }
+                                        } else {
+                                            ws_spec = spec;
                                         }
-                                    } else {
-                                        ws_spec = spec;
                                     }
                                 }
                             }

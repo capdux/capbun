@@ -2003,6 +2003,12 @@ _ = bun.debugAssert(false);
 if ((dep_id == invalid_dependency_id)) {
                         _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.symlink_dependencies, .monotonic);
                     } else {
+                        if ((lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].version.tag == .workspace)) {
+                            _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
+                            _ = installer.onTaskComplete(entry_id, .skipped);
+                            continue;
+                        } else {
+                        }
                     }
                     _ = installer.startTask(entry_id);
                     continue;
@@ -2205,8 +2211,8 @@ _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
                     }
                     var pkg_cache_dir_subpath = AutoRelPath.@"from"((switch (pkg_res_tag) {
 .npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version, patch_info.contentsHash()),
-.git => manager.cachedGitFolderName((&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).git), patch_info.contentsHash()),
-.github => manager.cachedGitHubFolderName((&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).github), patch_info.contentsHash()),
+.git => manager.cachedGitFolderName((&pkg_res.value.git), patch_info.contentsHash()),
+.github => manager.cachedGitHubFolderName((&pkg_res.value.github), patch_info.contentsHash()),
 .local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).local_tarball, patch_info.contentsHash()),
 .remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball, patch_info.contentsHash()),
 else => (comptime unreachable),
@@ -2289,7 +2295,7 @@ var enqueue_failed = false;
 _ = manager.enqueueGitForCheckout(dep_id, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(string_buf), (&pkg_res), ctx, patch_info.nameAndVersionHash());
 },
 .github => {
-const url = manager.allocGitHubURL((&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).git));
+const url = manager.allocGitHubURL((&pkg_res.value.git));
                     var _url_guard = U8ConstSliceFreeGuard_{ .slice = url, .allocator = manager.allocator };
                     _ = &_url_guard;
                     var ___url_guard_moved = false; _ = &___url_guard_moved;

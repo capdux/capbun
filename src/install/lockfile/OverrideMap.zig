@@ -352,8 +352,8 @@ pub fn parseAppend(self: *OverrideMap, pm: *PackageManager, lockfile: *Lockfile,
 
 pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lockfile, root_package: *Lockfile.Package, source: *const logger.Source, log: *logger.Log, expr: Expr, builder: *Lockfile.StringBuilder) !void {
         if ((expr.data != .e_object)) {
-            _ = try log.addWarningFmt(source, expr.loc, lockfile.allocator, "\"overrides\" must be an object", .{});
-            return error.Invalid;
+            if (log.addErrorFmt(source, expr.loc, lockfile.allocator, "\"overrides\" expects a map of package names to versions, e.g.\n  \"overrides\": {{\n    \"react\": \"18.2.0\"\n  }}", .{})) |_| {} else |__ce_3| { _ = &__ce_3;  }
+            return error.InvalidPackageJSON;
         }
         _ = try self.map.ensureUnusedCapacity(lockfile.allocator, expr.data.e_object.properties.len);
         for (cp_iter_slice(expr.data.e_object.properties.slice())) |prop| {
@@ -367,7 +367,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
             if (strings.hasPrefixComptime(k, "//")) {
                 continue;
             }
-            const selector = (blk_catch_3: { break :blk_catch_3 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, false);
+            const selector = (blk_catch_4: { break :blk_catch_4 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, false);
             continue; }); });
             const value_expr = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;
             if ((value_expr.data == .e_string)) {
@@ -389,7 +389,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                     if ((selector.target.range.len > 0)) {
                         const range_str = builder.append(String, selector.target.range);
                         const range_sliced = range_str.sliced(lockfile.buffers.string_bytes.items);
-                        var parsed_range = (blk_catch_4: { break :blk_catch_4 ((Semver.Query.parse(lockfile.allocator, range_sliced.slice, range_sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                        var parsed_range = (blk_catch_5: { break :blk_catch_5 ((Semver.Query.parse(lockfile.allocator, range_sliced.slice, range_sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                             return e;
                         }
                         _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name) });
@@ -418,7 +418,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                         var child_sel = selector;
                         _ = &child_sel;
                         if ((!strings.eqlComptime(ck, "."))) {
-                            const target_seg = (blk_catch_5: { break :blk_catch_5 ((override_selector.parsePackageSegment(ck)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck, false);
+                            const target_seg = (blk_catch_6: { break :blk_catch_6 ((override_selector.parsePackageSegment(ck)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck, false);
                             continue; }); });
                             child_sel = override_selector.Selector{ .parent = selector.target, .target = target_seg };
                         }
@@ -436,8 +436,8 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
 
 pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *Lockfile, root_package: *Lockfile.Package, source: *const logger.Source, log: *logger.Log, expr: Expr, builder: *Lockfile.StringBuilder) !void {
         if ((expr.data != .e_object)) {
-            _ = try log.addWarningFmt(source, expr.loc, lockfile.allocator, "\"resolutions\" must be an object with string values", .{});
-            return;
+            if (log.addErrorFmt(source, expr.loc, lockfile.allocator, "\"resolutions\" expects a map of package names to versions, e.g.\n  \"resolutions\": {{\n    \"react\": \"18.2.0\"\n  }}", .{})) |_| {} else |__ce_7| { _ = &__ce_7;  }
+            return error.InvalidPackageJSON;
         }
         self.from_resolutions = true;
         _ = try self.map.ensureUnusedCapacity(lockfile.allocator, expr.data.e_object.properties.len);
@@ -457,7 +457,7 @@ pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid resolution value for \"{s}\"", .{ k });
                 continue;
             }
-            const selector = (blk_catch_6: { break :blk_catch_6 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, true);
+            const selector = (blk_catch_8: { break :blk_catch_8 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, true);
             continue; }); });
             const version_str = value.data.e_string.data;
             if (strings.hasPrefixComptime(version_str, "patch:")) {
@@ -495,36 +495,39 @@ pub fn parseOverrideValue(comptime field: []const u8, lockfile: *Lockfile, packa
             var ws_spec: ?[]const u8 = null;
             _ = &ws_spec;
             const dep_groups: [4][]const u8 = .{ "dependencies", "devDependencies", "optionalDependencies", "peerDependencies" };
-            for (lockfile.workspace_paths.values()) |ws_path| {
-                _ = &ws_path;
-                var pkg_json_path: bun.AbsPath(.{ .sep = .auto }) = .initTopLevelDir();
-                _ = &pkg_json_path;
-                defer {
-                _ = pkg_json_path.deinit();
-                }
-                _ = pkg_json_path.append(ws_path.slice(lockfile.buffers.string_bytes.items));
-                _ = pkg_json_path.append("package.json");
-                const entry = (switch ((package_manager).?.workspace_package_json_cache.getWithPath(lockfile.allocator, log, pkg_json_path.sliceZ(), .{})) {
+            if (package_manager) |pm| {
+                _ = &pm;
+                for (lockfile.workspace_paths.values()) |ws_path| {
+                    _ = &ws_path;
+                    var pkg_json_path: bun.AbsPath(.{ .sep = .auto }) = .initTopLevelDir();
+                    _ = &pkg_json_path;
+                    defer {
+                    _ = pkg_json_path.deinit();
+                    }
+                    _ = pkg_json_path.append(ws_path.slice(lockfile.buffers.string_bytes.items));
+                    _ = pkg_json_path.append("package.json");
+                    const entry = (switch (pm.workspace_package_json_cache.getWithPath(lockfile.allocator, log, pkg_json_path.sliceZ(), .{})) {
 .entry => |e| e,
 else => continue,
 });
-                for (cp_iter_slice(dep_groups)) |group_name| {
-                    _ = &group_name;
-                    if (entry.root.asProperty(group_name)) |group_prop| {
-                        _ = &group_prop;
-                        if ((group_prop.expr.data == .e_object)) {
-                            if (group_prop.expr.asProperty(ref_name)) |dep_prop| {
-                                _ = &dep_prop;
-                                if ((dep_prop.expr.data == .e_string)) {
-                                    const spec = dep_prop.expr.data.e_string.slice(lockfile.allocator);
-                                    if (ws_spec) |prev| {
-                                        _ = &prev;
-                                        if ((!strings.eqlLong(prev, spec, true))) {
-                                            _ = try log.addWarningFmt(source, loc, lockfile.allocator, "Could not resolve \"{s}\": workspaces declare different versions of \"{s}\"", .{ value, ref_name });
-                                            return null;
+                    for (cp_iter_slice(dep_groups)) |group_name| {
+                        _ = &group_name;
+                        if (entry.root.asProperty(group_name)) |group_prop| {
+                            _ = &group_prop;
+                            if ((group_prop.expr.data == .e_object)) {
+                                if (group_prop.expr.asProperty(ref_name)) |dep_prop| {
+                                    _ = &dep_prop;
+                                    if ((dep_prop.expr.data == .e_string)) {
+                                        const spec = dep_prop.expr.data.e_string.slice(lockfile.allocator);
+                                        if (ws_spec) |prev| {
+                                            _ = &prev;
+                                            if ((!strings.eqlLong(prev, spec, true))) {
+                                                _ = try log.addWarningFmt(source, loc, lockfile.allocator, "Could not resolve \"{s}\": workspaces declare different versions of \"{s}\"", .{ value, ref_name });
+                                                return null;
+                                            }
+                                        } else {
+                                            ws_spec = spec;
                                         }
-                                    } else {
-                                        ws_spec = spec;
                                     }
                                 }
                             }
@@ -582,7 +585,7 @@ pub fn rangeMatches(allocator: Allocator, range: String, buf: []const u8, versio
         }
         const ver = ((version) orelse { return false; });
         const sliced = range.sliced(buf);
-        const group = (blk_catch_7: { break :blk_catch_7 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const group = (blk_catch_9: { break :blk_catch_9 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         return false; }); });
