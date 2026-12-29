@@ -197,6 +197,8 @@ pub const HostCredential = struct {
 
 pub const PathCred = struct {
     score: usize,
+    path: []const u8 = "",
+    has_slash: bool = false,
     token: []const u8 = "",
     has_token: bool = false,
     auth: []const u8 = "",
@@ -1103,21 +1105,20 @@ pub fn coerceNpmrcBool(expr: Expr, allocator: std.mem.Allocator) ?bool {
             if (((std.mem.eql(u8, s, "false") or std.mem.eql(u8, s, "null")) or std.mem.eql(u8, s, "undefined"))) {
                 break :brk false;
             }
-            const u = (if (((s[0] == 45) or (s[0] == 43))) s[1..] else s);
-            if ((std.mem.startsWith(u8, u, "0x") or std.mem.startsWith(u8, u, "0X"))) {
-                if (((std.fmt.parseInt(u64, u[2..], 16)) catch null)) |v| {
+            if ((std.mem.startsWith(u8, s, "0x") or std.mem.startsWith(u8, s, "0X"))) {
+                if (((std.fmt.parseInt(u64, s[2..], 16)) catch null)) |v| {
                     _ = &v;
                     break :brk (v != 0);
                 }
             } else {
-                if ((std.mem.startsWith(u8, u, "0o") or std.mem.startsWith(u8, u, "0O"))) {
-                    if (((std.fmt.parseInt(u64, u[2..], 8)) catch null)) |v| {
+                if ((std.mem.startsWith(u8, s, "0o") or std.mem.startsWith(u8, s, "0O"))) {
+                    if (((std.fmt.parseInt(u64, s[2..], 8)) catch null)) |v| {
                         _ = &v;
                         break :brk (v != 0);
                     }
                 } else {
-                    if ((std.mem.startsWith(u8, u, "0b") or std.mem.startsWith(u8, u, "0B"))) {
-                        if (((std.fmt.parseInt(u64, u[2..], 2)) catch null)) |v| {
+                    if ((std.mem.startsWith(u8, s, "0b") or std.mem.startsWith(u8, s, "0B"))) {
+                        if (((std.fmt.parseInt(u64, s[2..], 2)) catch null)) |v| {
                             _ = &v;
                             break :brk (v != 0);
                         }
@@ -1556,7 +1557,10 @@ else => {
                         var item_url_buf: [4096]u8 = undefined;
                         _ = &item_url_buf;
                         const item_url = _Internal.parseRegistryUrl(conf_item.registry_url, (&item_url_buf));
-                        const item_score = _Internal.configPathScore(conf_item.registry_url, item_url.pathname);
+                        var item_norm_buf: [4096]u8 = undefined;
+                        _ = &item_norm_buf;
+                        const item_norm = ((_Internal.normalizePathForMatch(item_url.pathname, (&item_norm_buf))) orelse (item_url.pathname));
+                        const item_has_slash = ((conf_item.registry_url.len > 0) and (conf_item.registry_url[@as(usize, @intCast((conf_item.registry_url.len - 1)))] == 47));
                         var target_cred: ?*HostCredential = null;
                         _ = &target_cred;
                         {
@@ -1568,7 +1572,11 @@ else => {
                                 var ex_url_buf: [4096]u8 = undefined;
                                 _ = &ex_url_buf;
                                 const existing_url = _Internal.parseRegistryUrl(existing.url, (&ex_url_buf));
-                                if ((_Internal.hostsMatch(existing.url, existing_url.host, conf_item.registry_url, item_url.host) and (_Internal.configPathScore(existing.url, existing_url.pathname) == item_score))) {
+                                var ex_norm_buf: [4096]u8 = undefined;
+                                _ = &ex_norm_buf;
+                                const ex_norm = ((_Internal.normalizePathForMatch(existing_url.pathname, (&ex_norm_buf))) orelse (existing_url.pathname));
+                                const ex_has_slash = ((existing.url.len > 0) and (existing.url[@as(usize, @intCast((existing.url.len - 1)))] == 47));
+                                if (((_Internal.hostsMatch(existing.url, existing_url.host, conf_item.registry_url, item_url.host) and (ex_has_slash == item_has_slash)) and std.mem.eql(u8, ex_norm, item_norm))) {
                                     target_cred = existing;
                                     break;
                                 }
@@ -1845,6 +1853,10 @@ pub fn applyConfigsToRegistry(allocator: Allocator, arena_alloc: Allocator, item
                     }
                 }
                 const score = _Internal.configPathScore(conf_item.registry_url, conf_item_url.pathname);
+                var conf_norm_buf: [4096]u8 = undefined;
+                _ = &conf_norm_buf;
+                const conf_norm_raw = ((_Internal.normalizePathForMatch(conf_item_url.pathname, (&conf_norm_buf))) orelse (conf_item_url.pathname));
+                const conf_has_slash = ((conf_item.registry_url.len > 0) and (conf_item.registry_url[@as(usize, @intCast((conf_item.registry_url.len - 1)))] == 47));
                 var idx: usize = paths.items.len;
                 _ = &idx;
                 {
@@ -1852,14 +1864,15 @@ pub fn applyConfigsToRegistry(allocator: Allocator, arena_alloc: Allocator, item
                     _ = &j;
                     const __end_20 = paths.items.len;
                     while (j < __end_20) : (j += 1) {
-                        if ((paths.items[@as(usize, @intCast(j))].score == score)) {
+                        if (((paths.items[@as(usize, @intCast(j))].has_slash == conf_has_slash) and std.mem.eql(u8, paths.items[@as(usize, @intCast(j))].path, conf_norm_raw))) {
                             idx = j;
                             break;
                         }
                     }
                 }
                 if ((idx == paths.items.len)) {
-                    _ = try paths.append(PathCred{ .score = score });
+                    const conf_norm = try arena_alloc.dupe(u8, conf_norm_raw);
+                    _ = try paths.append(PathCred{ .score = score, .path = conf_norm, .has_slash = conf_has_slash });
                 }
                 const pc = (&paths.items[@as(usize, @intCast(idx))]);
                 switch (conf_item.optname) {

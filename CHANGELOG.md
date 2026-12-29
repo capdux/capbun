@@ -4969,3 +4969,4 @@
 - W583: `src/options_types/schema.{cp,zig}`, `src/install/PackageManager/PackageManagerOptions.{cp,zig}`, `src/install/PackageManager/PackageManagerDirectories.{cp,zig}` (`npmrc` 468/158 -> 485/141).
 - W584: `src/install/lockfile/Package.{cp,zig}`, `src/install/resolvers/folder_resolver.{cp,zig}`, `src/cli/bunfig.{cp,zig}`, `src/ini/ini.{cp,zig}` (`config-precedence` 87/62 -> 94/55, `bun-workspaces` 229/156 -> 232/153).
 - W585: `src/cli/pm_pkg_command.{cp,zig}`, `src/install/PackageManager.{cp,zig}` (`bun-pm-pkg` 107/31 -> 124/14, `bun-install-registry` 304/188 -> 307/185).
+- W586: `src/ini/ini.{cp,zig}`, `src/install/PackageManager.{cp,zig}`, `src/install/PackageManager/PackageManagerOptions.{cp,zig}` (`npmrc` 485/141 -> 491/135, `config-precedence` 94/55 -> 98/51).

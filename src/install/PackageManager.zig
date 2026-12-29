@@ -1316,8 +1316,15 @@ else => null,
         if ((bunfig_install.disable_cache == null)) {
             bunfig_install.disable_cache = npmrc_install.disable_cache;
         }
-        if ((bunfig_install.cafile == null)) {
+        if (((bunfig_install.ca == null) and (bunfig_install.cafile == null))) {
+            bunfig_install.ca = npmrc_install.ca;
             bunfig_install.cafile = npmrc_install.cafile;
+        }
+        if ((bunfig_install.ignore_scripts == null)) {
+            bunfig_install.ignore_scripts = npmrc_install.ignore_scripts;
+        }
+        if ((bunfig_install.link_workspace_packages == null)) {
+            bunfig_install.link_workspace_packages = npmrc_install.link_workspace_packages;
         }
         if ((bunfig_install.node_linker == null)) {
             bunfig_install.node_linker = npmrc_install.node_linker;

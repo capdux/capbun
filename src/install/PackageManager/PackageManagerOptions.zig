@@ -595,9 +595,11 @@ pub fn load(self: *Options, allocator: std.mem.Allocator, log: *logger.Log, env:
                 switch (ca) {
 .list => |ca_list| {
 self.ca = ca_list;
+                self.ca_file_name = "";
 },
 .str => |ca_str| {
 self.ca = (&.{ ca_str });
+                self.ca_file_name = "";
 },
 }
             }
@@ -617,6 +619,7 @@ self.ca = (&.{ ca_str });
             if (config.cafile) |cafile| {
                 _ = &cafile;
                 self.ca_file_name = cafile;
+                self.ca = &.{};
             }
             if (((config.disable_cache) orelse (false))) {
                 self.enable.cache = false;
@@ -738,6 +741,8 @@ self.ca = (&.{ ca_str });
                 }
             }
         }
+        var env_token: []const u8 = "";
+        _ = &env_token;
         {
             const token_keys: [3][]const u8 = [3][]const u8{ "BUN_CONFIG_TOKEN", "NPM_CONFIG_TOKEN", "npm_config_token" };
             var did_set = false;
@@ -748,10 +753,12 @@ self.ca = (&.{ ca_str });
                         _ = &registry_;
                         if ((registry_.len > 0)) {
                             if ((std.mem.indexOfAny(u8, registry_, "\r\n\x00") != null)) {
-                                _ = Output.errGeneric("${s} contains a newline or NUL byte", .{ registry_key });
+                                _ = Output.errGeneric("{s} contains a newline or NUL byte", .{ registry_key });
                                 _ = bun.Global.exit(1);
                             }
+                            env_token = registry_;
                             self.scope.token = registry_;
+                            self.scope.auth = "";
                             did_set = true;
                         }
                     }
@@ -796,6 +803,10 @@ self.ca = (&.{ ca_str });
             self.enable.move_to_group = ((cli.names_group and (!cli.only_missing)) and (!cli.analyze));
             if ((cli.registry.len > 0)) {
                 _ = try self.resolveRegistryOverride(cli.registry, "--registry", allocator, env);
+                if ((env_token.len > 0)) {
+                    self.scope.token = env_token;
+                    self.scope.auth = "";
+                }
             }
             if (cli.cache_dir) |cache_dir| {
                 _ = &cache_dir;
@@ -963,9 +974,11 @@ self.patch_features = PatchFeatures{ .commit = .{ .patches_dir = cli.patch.commi
             self.publish_config.tolerate_republish = cli.tolerate_republish;
             if ((cli.ca.len > 0)) {
                 self.ca = cli.ca;
+                self.ca_file_name = "";
             }
             if ((cli.ca_file_name.len > 0)) {
                 self.ca_file_name = cli.ca_file_name;
+                self.ca = &.{};
             }
             self.git_tag_version = cli.git_tag_version;
             self.allow_same_version = cli.allow_same_version;

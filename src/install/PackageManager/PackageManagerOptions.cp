@@ -505,9 +505,11 @@ pub union(enum) PatchFeatures {
                 switch (ca) {
                     .list ca_list => {
                         _.ca = ca_list;
+                        _.ca_file_name = "";
                     },
                     .str ca_str => {
                         _.ca = &[ca_str];
+                        _.ca_file_name = "";
                     },
                 }
             }
@@ -527,6 +529,7 @@ pub union(enum) PatchFeatures {
 
             if (cafile := config.cafile) {
                 _.ca_file_name = cafile;
+                _.ca = [];
             }
 
             if (config.disable_cache ?? false) {
@@ -663,6 +666,7 @@ pub union(enum) PatchFeatures {
             }
         }
 
+        let env_token: string = "";
         {
             const token_keys: [3]string = [
                 "BUN_CONFIG_TOKEN",
@@ -676,10 +680,12 @@ pub union(enum) PatchFeatures {
                     if (registry_ := env.get(registry_key)) {
                         if (registry_.len > 0) {
                             if (std.mem.indexOfAny(u8, registry_, "\r\n\x00") != null) {
-                                Output.errGeneric("${s} contains a newline or NUL byte", .{registry_key});
+                                Output.errGeneric("{s} contains a newline or NUL byte", .{registry_key});
                                 bun.Global.exit(1);
                             }
+                            env_token = registry_;
                             _.scope.token = registry_;
+                            _.scope.auth = "";
                             did_set = true;
                             // stage1 bug: break inside inline is broken
                             // break :load_registry;
@@ -730,6 +736,10 @@ pub union(enum) PatchFeatures {
 
             if (cli.registry.len > 0) {
                 _.resolveRegistryOverride(cli.registry, "--registry", allocator, env)?;
+                if (env_token.len > 0) {
+                    _.scope.token = env_token;
+                    _.scope.auth = "";
+                }
             }
 
             if (cache_dir := cli.cache_dir) {
@@ -919,9 +929,11 @@ pub union(enum) PatchFeatures {
 
             if (cli.ca.len > 0) {
                 _.ca = cli.ca;
+                _.ca_file_name = "";
             }
             if (cli.ca_file_name.len > 0) {
                 _.ca_file_name = cli.ca_file_name;
+                _.ca = [];
             }
 
             // `bun pm version` command options
