@@ -313,24 +313,27 @@ pub fn joinConfigPath(dir: []const u8, path: []const u8, buf: *bun.PathBuffer) ?
             _ = &joined;
             buf[cp_cast_int(usize, joined.len)] = 0;
             const out = buf[0..joined.len :0];
-            if ((((!Environment.isWindows) and (std.mem.indexOfScalar(u8, path, 92) != null)) and (!bun.sys.existsZ(out)))) {
+            if (((!Environment.isWindows) and (std.mem.indexOfScalar(u8, path, 92) != null))) {
                 var norm_buf: bun.PathBuffer = undefined;
                 _ = &norm_buf;
                 var n: usize = 0;
                 _ = &n;
-                while (((n < path.len) and (n < norm_buf.len))) : (n = (n + 1)) {
+                while (((n < path.len) and (n < (norm_buf.len - 1)))) : (n = (n + 1)) {
                     norm_buf[cp_cast_int(usize, n)] = (if ((path[@as(usize, @intCast(n))] == 92)) 47 else path[@as(usize, @intCast(n))]);
                 }
                 norm_buf[cp_cast_int(usize, n)] = 0;
                 const norm_slice: []const u8 = bun.sliceTo((&norm_buf), 0);
                 var norm_parts: [1][]const u8 = [1][]const u8{ norm_slice };
                 _ = &norm_parts;
-                if (resolve_path.joinAbsStringBufChecked(dir, buf[0..(buf.len - 1)], (&norm_parts), .auto)) |joined2| {
+                var buf2: bun.PathBuffer = undefined;
+                _ = &buf2;
+                if (resolve_path.joinAbsStringBufChecked(dir, buf2[0..(buf2.len - 1)], (&norm_parts), .auto)) |joined2| {
                     _ = &joined2;
-                    buf[cp_cast_int(usize, joined2.len)] = 0;
-                    const out2 = buf[0..joined2.len :0];
+                    buf2[cp_cast_int(usize, joined2.len)] = 0;
+                    const out2 = buf2[0..joined2.len :0];
                     if (bun.sys.existsZ(out2)) {
-                        return out2;
+                        _ = @memcpy(buf[0..(joined2.len + 1)], buf2[0..(joined2.len + 1)]);
+                        return buf[0..joined2.len :0];
                     }
                 }
             }

@@ -169,36 +169,24 @@
                             current_len + num_props,
                         )?;
                         let new_items = extern_strings.items.ptr[current_len .. current_len + num_props];
-                        extern_strings.items.len += num_props;
 
                         let i: usize = 0;
                         for (bin_prop of obj.properties.slice()) {
                             const key = bin_prop.key.?;
                             const value = bin_prop.value.?;
-                            let key_str: []const u8 = "";
-                            if (ks := key.asString(allocator)) {
-                                key_str = ks;
-                            } else {
-                                return {};
-                            }
-                            let value_str: []const u8 = "";
-                            if (vs := value.asString(allocator)) {
-                                value_str = vs;
-                            } else {
-                                return {};
-                            }
+                            const key_str = key.asString(allocator) ?? continue;
+                            const value_str = value.asString(allocator) ?? continue;
                             new_items[i] = buf.appendExternal(key_str)?;
                             i += 1;
                             new_items[i] = buf.appendExternal(value_str)?;
                             i += 1;
                         }
-                        if (comptime Environment.allow_assert) {
-                            bun.assert(i == new_items.len);
-                        }
+                        if (i == 0) return {};
+                        extern_strings.items.len += i;
                         return {
                             tag: .map,
                             value: {
-                                map: ExternalStringList.init(extern_strings.items, new_items),
+                                map: ExternalStringList.init(extern_strings.items, new_items[0..i]),
                             },
                         };
                     },
@@ -667,6 +655,8 @@ pub struct BinLinker {
 
         bun.analytics.Features.binlinks += 1;
 
+        const prev_err = _.err;
+        _.err = null;
         if (comptime !Environment.isWindows)
             _.createSymlink(abs_target, abs_dest, global)
         else {
@@ -674,6 +664,8 @@ pub struct BinLinker {
                 if (e != error.EISDIR) {
                     // ignore directories, creating a shim for one won't do anything
                     _.err = e;
+                } else {
+                    _.err = prev_err;
                 }
                 return;
             };
@@ -682,10 +674,14 @@ pub struct BinLinker {
         }
 
         if (_.err != null) {
-            // cleanup on error just in case
-            BinLinker.unlinkBinOrShim(abs_dest, null);
+            // cleanup on error just in case, never deleting a foreign entry in the global bin dir
+            if (!global || _.err.? != error.EEXIST) {
+                const global_owner: ([]const u8)? = if (global) _.node_modules_path.slice() else null;
+                BinLinker.unlinkBinOrShim(abs_dest, global_owner);
+            }
             return;
         }
+        _.err = prev_err;
 
         if (comptime !Environment.isWindows) {
             tryNormalizeShebang(abs_target);
@@ -1022,10 +1018,15 @@ pub struct BinLinker {
     }
 
     static fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8): ([:0]const u8)? {
-        if (package_dir.len + 1 + rel.len >= MAX_PATH_BYTES) {
+        let trimmed = rel;
+        while (trimmed.len > 0 && (trimmed[trimmed.len - 1] == '/' || trimmed[trimmed.len - 1] == '\\')) {
+            trimmed = trimmed[0 .. trimmed.len - 1];
+        }
+        if (trimmed.len == 0) return null;
+        if (package_dir.len + 1 + trimmed.len >= MAX_PATH_BYTES) {
             return null;
         }
-        return path.joinAbsStringZ(package_dir, &.{rel}, .auto);
+        return path.joinAbsStringZ(package_dir, &.{trimmed}, .auto);
     }
 
     fn resolveBinTarget(package_dir: []const u8, target: []const u8, bin_name: []const u8): ([:0]const u8)? {

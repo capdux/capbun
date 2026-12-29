@@ -570,24 +570,19 @@ pub struct BunfigParser {
                             const expanded = expandTilde(allocator, cf)?;
                             if (!std.fs.path.isAbsolute(expanded)) {
                                 if (dir := std.fs.path.dirname(_.source.path.text)) {
-                                    let ca_buf: bun.PathBuffer = undefined;
-                                    const parts: [1]string = [expanded];
-                                    let resolved = bun.path.joinAbsStringBuf(dir, &ca_buf, &parts, .auto);
-                                    if (!bun.Environment.isWindows && std.mem.indexOfScalar(u8, expanded, '\\') != null && !bun.sys.exists(resolved)) {
-                                        let norm_buf: bun.PathBuffer = undefined;
+                                    let rel: string = expanded;
+                                    let norm_buf: bun.PathBuffer = undefined;
+                                    if (!bun.Environment.isWindows && std.mem.indexOfScalar(u8, expanded, '\\') != null) {
                                         let n: usize = 0;
-                                        while (n < expanded.len && n < norm_buf.len) : (n += 1) {
+                                        while (n < expanded.len && n < norm_buf.len - 1) : (n += 1) {
                                             norm_buf[n] = if (expanded[n] == '\\') '/' else expanded[n];
                                         }
                                         norm_buf[n] = 0;
-                                        const norm_slice: string = bun.sliceTo(&norm_buf, 0);
-                                        const norm_parts: [1]string = [norm_slice];
-                                        let ca_buf2: bun.PathBuffer = undefined;
-                                        const resolved2 = bun.path.joinAbsStringBuf(dir, &ca_buf2, &norm_parts, .auto);
-                                        if (bun.sys.exists(resolved2)) {
-                                            resolved = resolved2;
-                                        }
+                                        rel = bun.sliceTo(&norm_buf, 0);
                                     }
+                                    let ca_buf: bun.PathBuffer = undefined;
+                                    const parts: [1]string = [rel];
+                                    const resolved = bun.path.joinAbsStringBuf(dir, &ca_buf, &parts, .auto);
                                     install.cafile = allocator.dupe(u8, resolved)?;
                                 } else {
                                     install.cafile = expanded;

@@ -674,29 +674,23 @@ _ = try self.addError(expr.loc, "pathIgnorePatterns must be a string or array of
                             if ((!std.fs.path.isAbsolute(expanded))) {
                                 if (std.fs.path.dirname(self.source.path.text)) |dir| {
                                     _ = &dir;
-                                    var ca_buf: bun.PathBuffer = undefined;
-                                    _ = &ca_buf;
-                                    const parts: [1][]const u8 = [1][]const u8{ expanded };
-                                    var resolved = bun.path.joinAbsStringBuf(dir, (&ca_buf), (&parts), .auto);
-                                    _ = &resolved;
-                                    if ((((!bun.Environment.isWindows) and (std.mem.indexOfScalar(u8, expanded, 92) != null)) and (!bun.sys.exists(resolved)))) {
-                                        var norm_buf: bun.PathBuffer = undefined;
-                                        _ = &norm_buf;
+                                    var rel: []const u8 = expanded;
+                                    _ = &rel;
+                                    var norm_buf: bun.PathBuffer = undefined;
+                                    _ = &norm_buf;
+                                    if (((!bun.Environment.isWindows) and (std.mem.indexOfScalar(u8, expanded, 92) != null))) {
                                         var n: usize = 0;
                                         _ = &n;
-                                        while (((n < expanded.len) and (n < norm_buf.len))) : (n = (n + 1)) {
+                                        while (((n < expanded.len) and (n < (norm_buf.len - 1)))) : (n = (n + 1)) {
                                             norm_buf[cp_cast_int(usize, n)] = (if ((expanded[@as(usize, @intCast(n))] == 92)) 47 else expanded[@as(usize, @intCast(n))]);
                                         }
                                         norm_buf[cp_cast_int(usize, n)] = 0;
-                                        const norm_slice: []const u8 = bun.sliceTo((&norm_buf), 0);
-                                        const norm_parts: [1][]const u8 = [1][]const u8{ norm_slice };
-                                        var ca_buf2: bun.PathBuffer = undefined;
-                                        _ = &ca_buf2;
-                                        const resolved2 = bun.path.joinAbsStringBuf(dir, (&ca_buf2), (&norm_parts), .auto);
-                                        if (bun.sys.exists(resolved2)) {
-                                            resolved = resolved2;
-                                        }
+                                        rel = bun.sliceTo((&norm_buf), 0);
                                     }
+                                    var ca_buf: bun.PathBuffer = undefined;
+                                    _ = &ca_buf;
+                                    const parts: [1][]const u8 = [1][]const u8{ rel };
+                                    const resolved = bun.path.joinAbsStringBuf(dir, (&ca_buf), (&parts), .auto);
                                     install.cafile = try allocator.dupe(u8, resolved);
                                 } else {
                                     install.cafile = expanded;

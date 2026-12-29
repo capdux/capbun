@@ -2068,19 +2068,21 @@ pub fn Package(comptime SemverIntType: type): type {
                                         current_len + count,
                                     )?;
                                     let extern_strings = lockfile.buffers.extern_strings.items.ptr[current_len .. current_len + count];
-                                    lockfile.buffers.extern_strings.items.len += count;
 
                                     let i: usize = 0;
                                     for (bin_prop of obj.properties.slice()) {
-                                        extern_strings[i] = string_builder.append(ExternalString, bin_prop.key.?.asString(allocator) ?? break :bin);
+                                        const key_str = bin_prop.key.?.asString(allocator) ?? continue;
+                                        const val_str = bin_prop.value.?.asString(allocator) ?? continue;
+                                        extern_strings[i] = string_builder.append(ExternalString, key_str);
                                         i += 1;
-                                        extern_strings[i] = string_builder.append(ExternalString, bin_prop.value.?.asString(allocator) ?? break :bin);
+                                        extern_strings[i] = string_builder.append(ExternalString, val_str);
                                         i += 1;
                                     }
-                                    if (comptime Environment.allow_assert) assert(i == extern_strings.len);
+                                    if (i == 0) break :bin;
+                                    lockfile.buffers.extern_strings.items.len += i;
                                     package.bin = {
                                         tag: .map,
-                                        value: { map: ExternalStringList.init(lockfile.buffers.extern_strings.items, extern_strings) },
+                                        value: { map: ExternalStringList.init(lockfile.buffers.extern_strings.items, extern_strings[0..i]) },
                                     };
                                 },
                             }

@@ -242,38 +242,24 @@ const current_len = extern_strings.items.len;
             _ = try extern_strings.ensureTotalCapacityPrecise(allocator, (current_len + num_props));
             var new_items = extern_strings.items.ptr[current_len..(current_len + num_props)];
             _ = &new_items;
-            extern_strings.items.len = (extern_strings.items.len + num_props);
             var i: usize = 0;
             _ = &i;
             for (cp_iter_slice(obj.properties.slice())) |bin_prop| {
                 _ = &bin_prop;
                 const key = bin_prop.key.?;
                 const value = (if (@typeInfo(@TypeOf(bin_prop)) == .@"enum") @intFromEnum(bin_prop) else bin_prop.value).?;
-                var key_str: []const u8 = "";
-                _ = &key_str;
-                if (key.asString(allocator)) |ks| {
-                    _ = &ks;
-                    key_str = ks;
-                } else {
-                    return .{};
-                }
-                var value_str: []const u8 = "";
-                _ = &value_str;
-                if (value.asString(allocator)) |vs| {
-                    _ = &vs;
-                    value_str = vs;
-                } else {
-                    return .{};
-                }
+                const key_str = ((key.asString(allocator)) orelse continue);
+                const value_str = ((value.asString(allocator)) orelse continue);
                 new_items[cp_cast_int(usize, i)] = try buf.appendExternal(key_str);
                 i = (i + 1);
                 new_items[cp_cast_int(usize, i)] = try buf.appendExternal(value_str);
                 i = (i + 1);
             }
-            if (comptime Environment.allow_assert) {
-                _ = bun.assert((i == new_items.len));
+            if ((i == 0)) {
+                return .{};
             }
-            return .{ .tag = .map, .value = .{ .map = ExternalStringList.init(extern_strings.items, new_items) } };
+            extern_strings.items.len = (extern_strings.items.len + i);
+            return .{ .tag = .map, .value = .{ .map = ExternalStringList.init(extern_strings.items, new_items[0..i]) } };
 },
 }
 },
@@ -636,11 +622,15 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
                 }
             }
             bun.analytics.Features.binlinks = (bun.analytics.Features.binlinks + 1);
+            const prev_err = self.err;
+            self.err = null;
             if (comptime (!Environment.isWindows)) {
                 _ = self.createSymlink(abs_target, abs_dest, global);
             } else {
                 const target = (blk_catch_3: { break :blk_catch_3 ((bun.sys.openat(.cwd(), abs_target, bun.O.RDONLY, 0).unwrap()) catch |e| { _ = &e; if ((e != error.EISDIR)) {
                     self.err = e;
+                } else {
+                    self.err = prev_err;
                 }
                 return; }); });
                 var _target_guard = CloseGuard(@TypeOf(target)){ .val = target };
@@ -650,9 +640,13 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
                 _ = self.createWindowsShim(target, abs_target, abs_dest, global);
             }
             if ((self.err != null)) {
-                _ = BinLinker.unlinkBinOrShim(abs_dest, null);
+                if (((!global) or (self.err.? != error.EEXIST))) {
+                    const global_owner: ?[]const u8 = (if (global) self.node_modules_path.slice() else null);
+                    _ = BinLinker.unlinkBinOrShim(abs_dest, global_owner);
+                }
                 return;
             }
+            self.err = prev_err;
             if (comptime (!Environment.isWindows)) {
                 _ = BinLinker.tryNormalizeShebang(abs_target);
             }
@@ -948,10 +942,18 @@ pub fn targetBasename(target: []const u8) []const u8 {
     }
 
 pub fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8) ?[:0]const u8 {
-            if ((((package_dir.len + 1) + rel.len) >= MAX_PATH_BYTES)) {
+            var trimmed = rel;
+            _ = &trimmed;
+            while (((trimmed.len > 0) and ((trimmed[@as(usize, @intCast((trimmed.len - 1)))] == 47) or (trimmed[@as(usize, @intCast((trimmed.len - 1)))] == 92)))) {
+                trimmed = trimmed[0..(trimmed.len - 1)];
+            }
+            if ((trimmed.len == 0)) {
                 return null;
             }
-            return path.joinAbsStringZ(package_dir, (&.{ rel }), .auto);
+            if ((((package_dir.len + 1) + trimmed.len) >= MAX_PATH_BYTES)) {
+                return null;
+            }
+            return path.joinAbsStringZ(package_dir, (&.{ trimmed }), .auto);
     }
 
 pub fn resolveBinTarget(self: *const BinLinker, package_dir: []const u8, target: []const u8, bin_name: []const u8) ?[:0]const u8 {

@@ -1746,20 +1746,22 @@ const current_len = lockfile.buffers.extern_strings.items.len;
                 _ = try lockfile.buffers.extern_strings.ensureTotalCapacityPrecise(lockfile.allocator, (current_len + count));
                 var extern_strings = lockfile.buffers.extern_strings.items.ptr[current_len..(current_len + count)];
                 _ = &extern_strings;
-                lockfile.buffers.extern_strings.items.len = (lockfile.buffers.extern_strings.items.len + count);
                 var i: usize = 0;
                 _ = &i;
                 for (cp_iter_slice(obj.properties.slice())) |bin_prop| {
                     _ = &bin_prop;
-                    extern_strings[cp_cast_int(usize, i)] = string_builder.append(ExternalString, ((bin_prop.key.?.asString(allocator)) orelse break :bin));
+                    const key_str = ((bin_prop.key.?.asString(allocator)) orelse continue);
+                    const val_str = (((if (@typeInfo(@TypeOf(bin_prop)) == .@"enum") @intFromEnum(bin_prop) else bin_prop.value).?.asString(allocator)) orelse continue);
+                    extern_strings[cp_cast_int(usize, i)] = string_builder.append(ExternalString, key_str);
                     i = (i + 1);
-                    extern_strings[cp_cast_int(usize, i)] = string_builder.append(ExternalString, (((if (@typeInfo(@TypeOf(bin_prop)) == .@"enum") @intFromEnum(bin_prop) else bin_prop.value).?.asString(allocator)) orelse break :bin));
+                    extern_strings[cp_cast_int(usize, i)] = string_builder.append(ExternalString, val_str);
                     i = (i + 1);
                 }
-                if (comptime Environment.allow_assert) {
-                    _ = assert((i == extern_strings.len));
+                if ((i == 0)) {
+                    break :bin;
                 }
-                package.bin = .{ .tag = .map, .value = .{ .map = ExternalStringList.init(lockfile.buffers.extern_strings.items, extern_strings) } };
+                lockfile.buffers.extern_strings.items.len = (lockfile.buffers.extern_strings.items.len + i);
+                package.bin = .{ .tag = .map, .value = .{ .map = ExternalStringList.init(lockfile.buffers.extern_strings.items, extern_strings[0..i]) } };
 },
 }
                 break :bin;

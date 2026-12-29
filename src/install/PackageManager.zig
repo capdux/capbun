@@ -972,19 +972,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
             invocation_cwd_buf[cp_cast_int(usize, invocation_cwd.len)] = 0;
             invocation_cwd_z = invocation_cwd_buf[0..invocation_cwd.len :0];
         }
-        var deferred_global_dir: ?std.fs.Dir = null;
-        _ = &deferred_global_dir;
         if (cli.global) {
-            var explicit_global_dir: []const u8 = "";
-            _ = &explicit_global_dir;
-            if (ctx.install) |opts| {
-                _ = &opts;
-                if (opts.global_dir) |dir| {
-                    _ = &dir;
-                    explicit_global_dir = dir;
-                }
-            }
-            deferred_global_dir = try Options.openGlobalDir(explicit_global_dir);
             if (cli.config) |cfg| {
                 _ = &cfg;
                 _ = &cfg;
@@ -1003,12 +991,18 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                     _ = try BunArguments.loadConfigPath(ctx.allocator, true, home_cfg, ctx, .InstallCommand);
                 }
             }
-            if (deferred_global_dir) |gdir| {
-                _ = &gdir;
-                var mut_gdir = gdir;
-                _ = &mut_gdir;
-                _ = try mut_gdir.setAsCwd();
+            var explicit_global_dir: []const u8 = "";
+            _ = &explicit_global_dir;
+            if (ctx.install) |opts| {
+                _ = &opts;
+                if (opts.global_dir) |dir| {
+                    _ = &dir;
+                    explicit_global_dir = dir;
+                }
             }
+            var global_dir = try Options.openGlobalDir(explicit_global_dir);
+            _ = &global_dir;
+            _ = try global_dir.setAsCwd();
         }
         var fs = try Fs.FileSystem.init(null);
         _ = &fs;
@@ -1279,7 +1273,46 @@ else => null,
 };
         _ = try bun.sys.chdir(fs.top_level_dir, fs.top_level_dir).unwrap();
         if ((!cli.global)) {
-            _ = try BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand);
+            var cfg_arg: ?[]const u8 = cli.config;
+            _ = &cfg_arg;
+            var cfg_join_buf: bun.PathBuffer = undefined;
+            _ = &cfg_join_buf;
+            if (cli.config) |raw_cfg| {
+                _ = &raw_cfg;
+                if (((raw_cfg.len > 0) and (!std.fs.path.isAbsolute(raw_cfg)))) {
+                    var base_dir: []const u8 = invocation_cwd;
+                    _ = &base_dir;
+                    if (ctx.args.absolute_working_dir) |awd| {
+                        _ = &awd;
+                        base_dir = awd;
+                    }
+                    if ((base_dir.len > 0)) {
+                        const parts: [1][]const u8 = [1][]const u8{ raw_cfg };
+                        var joined = bun.path.joinAbsStringBuf(base_dir, (&cfg_join_buf), (&parts), .auto);
+                        _ = &joined;
+                        if (((!Environment.isWindows) and (std.mem.indexOfScalar(u8, raw_cfg, 92) != null))) {
+                            var norm_buf: bun.PathBuffer = undefined;
+                            _ = &norm_buf;
+                            var n: usize = 0;
+                            _ = &n;
+                            while (((n < raw_cfg.len) and (n < (norm_buf.len - 1)))) : (n = (n + 1)) {
+                                norm_buf[cp_cast_int(usize, n)] = (if ((raw_cfg[@as(usize, @intCast(n))] == 92)) 47 else raw_cfg[@as(usize, @intCast(n))]);
+                            }
+                            norm_buf[cp_cast_int(usize, n)] = 0;
+                            const norm_slice: []const u8 = bun.sliceTo((&norm_buf), 0);
+                            const norm_parts: [1][]const u8 = [1][]const u8{ norm_slice };
+                            var cfg_join_buf2: bun.PathBuffer = undefined;
+                            _ = &cfg_join_buf2;
+                            const joined2 = bun.path.joinAbsStringBuf(base_dir, (&cfg_join_buf2), (&norm_parts), .auto);
+                            if (bun.sys.exists(joined2)) {
+                                joined = joined2;
+                            }
+                        }
+                        cfg_arg = joined;
+                    }
+                }
+            }
+            _ = try BunArguments.loadConfig(ctx.allocator, cfg_arg, ctx, .InstallCommand);
         }
         _ = bun.copy(u8, (&cwd_buf), fs.top_level_dir);
         cwd_buf[cp_cast_int(usize, fs.top_level_dir.len)] = 0;
@@ -1370,12 +1403,16 @@ else => null,
                 }
             }
         }
+        var proj_npmrc_buf: bun.PathBuffer = undefined;
+        _ = &proj_npmrc_buf;
+        const proj_npmrc_parts: [1][]const u8 = [1][]const u8{ ".npmrc" };
+        const proj_npmrc_path: [:0]const u8 = Path.joinAbsStringBufZ(fs.top_level_dir, (&proj_npmrc_buf), (&proj_npmrc_parts), .auto);
         if (user_npmrc_path) |up| {
             _ = &up;
-            const npmrc_paths: [2][:0]const u8 = .{ up, ".npmrc" };
+            const npmrc_paths: [2][:0]const u8 = .{ up, proj_npmrc_path };
             _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, .discard, (&npmrc_paths), (&host_creds));
         } else {
-            const default_npmrc: [1][:0]const u8 = .{ ".npmrc" };
+            const default_npmrc: [1][:0]const u8 = .{ proj_npmrc_path };
             _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, .discard, (&default_npmrc), (&host_creds));
         }
         _ = restoreBunfigCredentials((&npmrc_install), (&bunfig_snap));
@@ -1517,24 +1554,24 @@ else => null,
 
 });
             } else {
+                const ca_base: []const u8 = (if (((cli.ca_file_name.len > 0) and (invocation_cwd.len > 0))) invocation_cwd else original_cwd_clone);
                 var path_buf: bun.PathBuffer = undefined;
                 _ = &path_buf;
-                var joined = bun.path.joinAbsStringBuf(original_cwd_clone, (&path_buf), (&.{ manager.options.ca_file_name }), .auto);
+                var joined = bun.path.joinAbsStringBuf(ca_base, (&path_buf), (&.{ manager.options.ca_file_name }), .auto);
                 _ = &joined;
                 if ((((!Environment.isWindows) and (std.mem.indexOfScalar(u8, manager.options.ca_file_name, 92) != null)) and (!bun.sys.exists(joined)))) {
                     var norm_buf: bun.PathBuffer = undefined;
                     _ = &norm_buf;
                     var n: usize = 0;
                     _ = &n;
-                    while (((n < manager.options.ca_file_name.len) and (n < norm_buf.len))) : (n = (n + 1)) {
+                    while (((n < manager.options.ca_file_name.len) and (n < (norm_buf.len - 1)))) : (n = (n + 1)) {
                         norm_buf[cp_cast_int(usize, n)] = (if ((manager.options.ca_file_name[@as(usize, @intCast(n))] == 92)) 47 else manager.options.ca_file_name[@as(usize, @intCast(n))]);
                     }
+                    norm_buf[cp_cast_int(usize, n)] = 0;
+                    const norm_slice: []const u8 = bun.sliceTo((&norm_buf), 0);
                     var path_buf2: bun.PathBuffer = undefined;
                     _ = &path_buf2;
-                    const joined2 = bun.path.joinAbsStringBuf(original_cwd_clone, (&path_buf2), (&.{ norm_buf[0..n] }), .auto);
-                    if (bun.sys.exists(joined2)) {
-                        joined = joined2;
-                    }
+                    joined = bun.path.joinAbsStringBuf(ca_base, (&path_buf2), (&.{ norm_slice }), .auto);
                 }
                 abs_ca_file_name = try (blk_u_24: {
                 break :blk_u_24 manager.allocator.dupeZ(u8, joined);

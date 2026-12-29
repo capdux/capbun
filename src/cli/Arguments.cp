@@ -418,19 +418,23 @@ fn joinConfigPath(dir: []const u8, path: []const u8, buf: *bun.PathBuffer): ([:0
     if (joined := resolve_path.joinAbsStringBufChecked(dir, buf[0 .. buf.len - 1], &parts, .auto)) {
         buf[joined.len] = 0;
         const out = buf[0..joined.len :0];
-        if (!Environment.isWindows && std.mem.indexOfScalar(u8, path, '\\') != null && !bun.sys.existsZ(out)) {
+        if (!Environment.isWindows && std.mem.indexOfScalar(u8, path, '\\') != null) {
             let norm_buf: bun.PathBuffer = undefined;
             let n: usize = 0;
-            while (n < path.len && n < norm_buf.len) : (n += 1) {
+            while (n < path.len && n < norm_buf.len - 1) : (n += 1) {
                 norm_buf[n] = if (path[n] == '\\') '/' else path[n];
             }
             norm_buf[n] = 0;
             const norm_slice: string = bun.sliceTo(&norm_buf, 0);
             let norm_parts: [1]string = [norm_slice];
-            if (joined2 := resolve_path.joinAbsStringBufChecked(dir, buf[0 .. buf.len - 1], &norm_parts, .auto)) {
-                buf[joined2.len] = 0;
-                const out2 = buf[0..joined2.len :0];
-                if (bun.sys.existsZ(out2)) return out2;
+            let buf2: bun.PathBuffer = undefined;
+            if (joined2 := resolve_path.joinAbsStringBufChecked(dir, buf2[0 .. buf2.len - 1], &norm_parts, .auto)) {
+                buf2[joined2.len] = 0;
+                const out2 = buf2[0..joined2.len :0];
+                if (bun.sys.existsZ(out2)) {
+                    @memcpy(buf[0 .. joined2.len + 1], buf2[0 .. joined2.len + 1]);
+                    return buf[0..joined2.len :0];
+                }
             }
         }
         return out;

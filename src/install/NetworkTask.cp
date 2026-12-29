@@ -99,6 +99,104 @@ fn stripUrlUserinfoAuth(allocator: std.mem.Allocator, url_buf: *[]const u8): OOM
     return null;
 }
 
+fn hasControlByte(s: []const u8): bool {
+    for (c of s) {
+        if (c < 0x20 || c == 0x7f) return true;
+    }
+    return false;
+}
+
+fn isDotSeg(seg: []const u8): bool {
+    return std.mem.eql(u8, seg, ".") || std.ascii.eqlIgnoreCase(seg, "%2e");
+}
+
+fn isDotDotSeg(seg: []const u8): bool {
+    return std.mem.eql(u8, seg, "..") ||
+        std.ascii.eqlIgnoreCase(seg, ".%2e") ||
+        std.ascii.eqlIgnoreCase(seg, "%2e.") ||
+        std.ascii.eqlIgnoreCase(seg, "%2e%2e");
+}
+
+fn normalizeTarballUrlPath(allocator: std.mem.Allocator, url: []const u8): OOM!([]const u8)? {
+    const scheme_end = strings.indexOf(url, "://") ?? return null;
+    const auth_start = scheme_end + "://".len;
+    const path_rel = strings.indexOfAny(url[auth_start..], "/?#") ?? return null;
+    const path_start = auth_start + path_rel;
+    if (url[path_start] != '/') return null;
+
+    const suffix_rel = strings.indexOfAny(url[path_start..], "?#") ?? (url.len - path_start);
+    const path = url[path_start .. path_start + suffix_rel];
+    const suffix = url[path_start + suffix_rel ..];
+
+    let j: usize = 0;
+    while (j + 2 < path.len) : (j += 1) {
+        if (path[j] == '%') {
+            if (std.ascii.eqlIgnoreCase(path[j .. j + 3], "%2f") ||
+                std.ascii.eqlIgnoreCase(path[j .. j + 3], "%5c"))
+            {
+                return null;
+            }
+        }
+    }
+
+    let segs: [256][]const u8 = undefined;
+    let depth: usize = 0;
+    let changed = false;
+    let it = std.mem.splitScalar(u8, path, '/');
+    let first = true;
+    while (seg := it.next()) {
+        if (first) {
+            first = false;
+            continue;
+        }
+        if (semi := std.mem.indexOfScalar(u8, seg, ';')) {
+            const head = seg[0..semi];
+            if (isDotSeg(head) || isDotDotSeg(head)) return null;
+        }
+        if (isDotSeg(seg)) {
+            changed = true;
+            continue;
+        }
+        if (isDotDotSeg(seg)) {
+            changed = true;
+            if (depth > 0) depth -= 1;
+            continue;
+        }
+        if (depth >= segs.len) return null;
+        segs[depth] = seg;
+        depth += 1;
+    }
+    if (!changed) return null;
+
+    const prefix = url[0..path_start];
+    let total_len = prefix.len + suffix.len;
+    if (depth == 0) {
+        total_len += 1;
+    } else {
+        for (i of 0..depth) {
+            total_len += 1 + segs[i].len;
+        }
+    }
+
+    let out = unsafe { allocator.alloc(u8, total_len)? };
+    let pos: usize = 0;
+    @memcpy(out[pos .. pos + prefix.len], prefix);
+    pos += prefix.len;
+    if (depth == 0) {
+        out[pos] = '/';
+        pos += 1;
+    } else {
+        for (i of 0..depth) {
+            out[pos] = '/';
+            pos += 1;
+            @memcpy(out[pos .. pos + segs[i].len], segs[i]);
+            pos += segs[i].len;
+        }
+    }
+    @memcpy(out[pos .. pos + suffix.len], suffix);
+    return out;
+}
+
 pub struct PackageManifestCallback {
     loaded_manifest: (Npm.PackageManifest)? = null,
     name: strings.StringOrTinyString,
@@ -481,7 +579,7 @@ pub const ForTarballError = OOM || error{
             _.url_buf = tarball_url;
         }
 
-        if (!(strings.hasPrefixComptime(_.url_buf, "https://") || strings.hasPrefixComptime(_.url_buf, "http://"))) {
+        if (!(strings.hasPrefixComptime(_.url_buf, "https://") || strings.hasPrefixComptime(_.url_buf, "http://")) || hasControlByte(_.url_buf)) {
             _.package_manager.log.addErrorFmt(
                 null,
                 {},
@@ -495,6 +593,10 @@ pub const ForTarballError = OOM || error{
         // Userinfo becomes a header and leaves the URL: `bun.URL` keeps it in `origin`, which the redirect same-origin check compares.
         let url_authorization: ([]const u8)? = stripUrlUserinfoAuth(allocator, &_.url_buf)?;
         defer if (ua := url_authorization) unsafe { allocator.free(ua); }
+
+        if (norm_url := normalizeTarballUrlPath(allocator, _.url_buf)?) {
+            _.url_buf = norm_url;
+        }
 
         _.response_buffer = MutableString.initEmpty(allocator);
         _.allocator = allocator;

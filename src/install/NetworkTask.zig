@@ -407,7 +407,7 @@ pub fn forTarball(self: *NetworkTask, allocator: std.mem.Allocator, tarball_: *c
         } else {
             self.url_buf = tarball_url;
         }
-        if ((!(strings.hasPrefixComptime(self.url_buf, "https://") or strings.hasPrefixComptime(self.url_buf, "http://")))) {
+        if (((!(strings.hasPrefixComptime(self.url_buf, "https://") or strings.hasPrefixComptime(self.url_buf, "http://"))) or hasControlByte(self.url_buf))) {
             _ = try self.package_manager.log.addErrorFmt(null, .{}, allocator, "Expected tarball URL to start with https:// or http://, got \"{f}\" while fetching package {f}", .{ bun.fmt.redactedNpmUrl(self.url_buf), bun.fmt.QuotedFormatter{ .text = (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else if (@typeInfo(@TypeOf(tarball)) == .pointer and @typeInfo(@TypeOf(tarball)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"union")) @tagName(tarball.*) else tarball.name).slice() } });
             return error.InvalidURL;
         }
@@ -420,6 +420,10 @@ pub fn forTarball(self: *NetworkTask, allocator: std.mem.Allocator, tarball_: *c
                 _ = allocator.free(ua);
             }
         }
+        }
+        if (try normalizeTarballUrlPath(allocator, self.url_buf)) |norm_url| {
+            _ = &norm_url;
+            self.url_buf = norm_url;
         }
         self.response_buffer = MutableString.initEmpty(allocator);
         self.allocator = allocator;
@@ -611,4 +615,128 @@ pub fn stripUrlUserinfoAuth(allocator: std.mem.Allocator, url_buf: *[]const u8) 
             return try basicAuthorizationFromUserinfo(allocator, split.userinfo);
         }
         return null;
+}
+
+pub fn hasControlByte(s: []const u8) bool {
+        for (cp_iter_slice(s)) |c| {
+            _ = &c;
+            if (((c < 32) or (c == 127))) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn isDotSeg(seg: []const u8) bool {
+        return (std.mem.eql(u8, seg, ".") or std.ascii.eqlIgnoreCase(seg, "%2e"));
+}
+
+pub fn isDotDotSeg(seg: []const u8) bool {
+        return (((std.mem.eql(u8, seg, "..") or std.ascii.eqlIgnoreCase(seg, ".%2e")) or std.ascii.eqlIgnoreCase(seg, "%2e.")) or std.ascii.eqlIgnoreCase(seg, "%2e%2e"));
+}
+
+pub fn normalizeTarballUrlPath(allocator: std.mem.Allocator, url: []const u8) OOM!?[]const u8 {
+        const scheme_end = ((strings.indexOf(url, "://")) orelse { return null; });
+        const auth_start = (scheme_end + "://".len);
+        const path_rel = ((strings.indexOfAny(url[auth_start..], "/?#")) orelse { return null; });
+        const path_start = (auth_start + path_rel);
+        if ((url[@as(usize, @intCast(path_start))] != 47)) {
+            return null;
+        }
+        const suffix_rel = ((strings.indexOfAny(url[path_start..], "?#")) orelse ((url.len - path_start)));
+        const path = url[path_start..(path_start + suffix_rel)];
+        const suffix = url[(path_start + suffix_rel)..];
+        var j: usize = 0;
+        _ = &j;
+        while (((j + 2) < path.len)) : (j = (j + 1)) {
+            if ((path[@as(usize, @intCast(j))] == 37)) {
+                if ((std.ascii.eqlIgnoreCase(path[j..(j + 3)], "%2f") or std.ascii.eqlIgnoreCase(path[j..(j + 3)], "%5c"))) {
+                    return null;
+                }
+            }
+        }
+        var segs: [256][]const u8 = undefined;
+        _ = &segs;
+        var depth: usize = 0;
+        _ = &depth;
+        var changed = false;
+        _ = &changed;
+        var it = std.mem.splitScalar(u8, path, 47);
+        _ = &it;
+        var first = true;
+        _ = &first;
+        while (it.next()) |seg| {
+            if (first) {
+                first = false;
+                continue;
+            }
+            if (std.mem.indexOfScalar(u8, seg, 59)) |semi| {
+                _ = &semi;
+                const head = seg[0..semi];
+                if ((isDotSeg(head) or isDotDotSeg(head))) {
+                    return null;
+                }
+            }
+            if (isDotSeg(seg)) {
+                changed = true;
+                continue;
+            }
+            if (isDotDotSeg(seg)) {
+                changed = true;
+                if ((depth > 0)) {
+                    depth = (depth - 1);
+                }
+                continue;
+            }
+            if ((depth >= segs.len)) {
+                return null;
+            }
+            segs[cp_cast_int(usize, depth)] = seg;
+            depth = (depth + 1);
+        }
+        if ((!changed)) {
+            return null;
+        }
+        const prefix = url[0..path_start];
+        var total_len = (prefix.len + suffix.len);
+        _ = &total_len;
+        if ((depth == 0)) {
+            total_len = (total_len + 1);
+        } else {
+            {
+                var i: usize = 0;
+                _ = &i;
+                const __end_7 = depth;
+                while (i < __end_7) : (i += 1) {
+                    total_len = (total_len + (1 + segs[@as(usize, @intCast(i))].len));
+                }
+            }
+        }
+        var out = (blk_u_8: {
+        break :blk_u_8 try allocator.alloc(u8, total_len);
+
+});
+        _ = &out;
+        var pos: usize = 0;
+        _ = &pos;
+        _ = @memcpy(out[pos..(pos + prefix.len)], prefix);
+        pos = (pos + prefix.len);
+        if ((depth == 0)) {
+            out[cp_cast_int(usize, pos)] = 47;
+            pos = (pos + 1);
+        } else {
+            {
+                var i: usize = 0;
+                _ = &i;
+                const __end_9 = depth;
+                while (i < __end_9) : (i += 1) {
+                    out[cp_cast_int(usize, pos)] = 47;
+                    pos = (pos + 1);
+                    _ = @memcpy(out[pos..(pos + segs[@as(usize, @intCast(i))].len)], segs[@as(usize, @intCast(i))]);
+                    pos = (pos + segs[@as(usize, @intCast(i))].len);
+                }
+            }
+        }
+        _ = @memcpy(out[pos..(pos + suffix.len)], suffix);
+        return out;
 }

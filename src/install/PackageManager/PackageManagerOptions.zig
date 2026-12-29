@@ -438,8 +438,8 @@ pub fn scopeForTarballURL(self: *const Options, url_str: []const u8, default_sco
         const is_https = ((url_str.len >= 8) and std.ascii.eqlIgnoreCase(url_str[0..8], "https://"));
         const default_is_https = ((default_scope.url.href.len >= 8) and std.ascii.eqlIgnoreCase(default_scope.url.href[0..8], "https://"));
         const same_host = (((!default_is_https) or is_https) and bun.ini.hostsMatch(target_url.href, target_url.host, default_scope.url.href, default_scope.url.host));
-        if (((!is_https) and (!same_host))) {
-            return null;
+        if ((!is_https)) {
+            return (if (same_host) default_scope else null);
         }
         var best: ?*const Npm.Registry.Scope = null;
         _ = &best;
@@ -470,11 +470,14 @@ pub fn scopeForTarballURL(self: *const Options, url_str: []const u8, default_sco
                 }
             }
         }
-        if ((same_host and ((default_scope.token.len > 0) or (default_scope.auth.len > 0)))) {
-            return default_scope;
-        }
+        const default_has_creds = ((default_scope.token.len > 0) or (default_scope.auth.len > 0));
+        const default_path = strings.withoutTrailingSlash(default_scope.url.pathname);
+        const default_covers_target = (same_host and bun.ini.isSegmentAncestorPath(default_path, target_url.pathname));
         if (best) |b| {
             _ = &b;
+            if (((default_has_creds and default_covers_target) and (best_path_len <= default_path.len))) {
+                return default_scope;
+            }
             return b;
         }
         if (same_host) {

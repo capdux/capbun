@@ -379,7 +379,7 @@ pub union(enum) PatchFeatures {
         const is_https = url_str.len >= 8 && std.ascii.eqlIgnoreCase(url_str[0..8], "https://");
         const default_is_https = default_scope.url.href.len >= 8 && std.ascii.eqlIgnoreCase(default_scope.url.href[0..8], "https://");
         const same_host = (!default_is_https || is_https) && bun.ini.hostsMatch(target_url.href, target_url.host, default_scope.url.href, default_scope.url.host);
-        if (!is_https && !same_host) return null;
+        if (!is_https) return if (same_host) default_scope else null;
 
         let best: (*const Npm.Registry.Scope)? = null;
         let best_path_len: usize = 0;
@@ -396,8 +396,13 @@ pub union(enum) PatchFeatures {
                 has_best = true;
             }
         }
-        if (same_host && (default_scope.token.len > 0 || default_scope.auth.len > 0)) return default_scope;
-        if (b := best) return b;
+        const default_has_creds = default_scope.token.len > 0 || default_scope.auth.len > 0;
+        const default_path = strings.withoutTrailingSlash(default_scope.url.pathname);
+        const default_covers_target = same_host && bun.ini.isSegmentAncestorPath(default_path, target_url.pathname);
+        if (b := best) {
+            if (default_has_creds && default_covers_target && best_path_len <= default_path.len) return default_scope;
+            return b;
+        }
         if (same_host) return default_scope;
         return null;
     }
