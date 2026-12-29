@@ -1150,6 +1150,10 @@ pub struct BinLinker {
                 }
                 const abs_target = abs_target_opt.?;
 
+                if (unscoped_package_name.len >= abs_dest_buf_remain.len) {
+                    _.err = error.ENAMETOOLONG;
+                    return;
+                }
                 @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
                 abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
                 abs_dest_buf_remain[0] = 0;
@@ -1172,6 +1176,10 @@ pub struct BinLinker {
                 }
                 const abs_target = abs_target_opt.?;
 
+                if (normalized_name.len >= abs_dest_buf_remain.len) {
+                    _.err = error.ENAMETOOLONG;
+                    return;
+                }
                 @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_name.len..];
                 abs_dest_buf_remain[0] = 0;
@@ -1200,6 +1208,10 @@ pub struct BinLinker {
                     const abs_target = abs_target_opt.?;
 
                     abs_dest_buf_remain = abs_dest_dir_end;
+                    if (normalized_bin_dest.len >= abs_dest_buf_remain.len) {
+                        _.err = error.ENAMETOOLONG;
+                        return;
+                    }
                     @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
                     abs_dest_buf_remain = abs_dest_buf_remain[normalized_bin_dest.len..];
                     abs_dest_buf_remain[0] = 0;
@@ -1243,6 +1255,10 @@ pub struct BinLinker {
                             const abs_target = path.joinAbsStringBufZ(abs_target_dir, _.abs_target_buf, &.{entry.name}, .auto);
 
                             abs_dest_buf_remain = abs_dest_dir_end;
+                            if (entry.name.len >= abs_dest_buf_remain.len) {
+                                _.err = error.ENAMETOOLONG;
+                                return;
+                            }
                             @memcpy(abs_dest_buf_remain[0..entry.name.len], entry.name);
                             abs_dest_buf_remain = abs_dest_buf_remain[entry.name.len..];
                             abs_dest_buf_remain[0] = 0;
@@ -1275,6 +1291,10 @@ pub struct BinLinker {
             .none => {},
             .file => {
                 const unscoped_package_name = Dependency.unscopedPackageName(_.package_name.slice());
+                if (unscoped_package_name.len >= abs_dest_buf_remain.len) {
+                    _.err = error.ENAMETOOLONG;
+                    return;
+                }
                 @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
                 abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
                 abs_dest_buf_remain[0] = 0;
@@ -1288,6 +1308,10 @@ pub struct BinLinker {
                 const normalized_name = Bin.normalizedBinName(name);
                 if (normalized_name.len == 0) return;
 
+                if (normalized_name.len >= abs_dest_buf_remain.len) {
+                    _.err = error.ENAMETOOLONG;
+                    return;
+                }
                 @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_name.len..];
                 abs_dest_buf_remain[0] = 0;
@@ -1308,6 +1332,10 @@ pub struct BinLinker {
                     if (normalized_bin_dest.len == 0) continue;
 
                     abs_dest_buf_remain = abs_dest_dir_end;
+                    if (normalized_bin_dest.len >= abs_dest_buf_remain.len) {
+                        _.err = error.ENAMETOOLONG;
+                        return;
+                    }
                     @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
                     abs_dest_buf_remain = abs_dest_buf_remain[normalized_bin_dest.len..];
                     abs_dest_buf_remain[0] = 0;
@@ -1336,6 +1364,10 @@ pub struct BinLinker {
                     switch (entry.kind) {
                         .sym_link | .file => {
                             abs_dest_buf_remain = abs_dest_dir_end;
+                            if (entry.name.len >= abs_dest_buf_remain.len) {
+                                _.err = error.ENAMETOOLONG;
+                                return;
+                            }
                             @memcpy(abs_dest_buf_remain[0..entry.name.len], entry.name);
                             abs_dest_buf_remain = abs_dest_buf_remain[entry.name.len..];
                             abs_dest_buf_remain[0] = 0;

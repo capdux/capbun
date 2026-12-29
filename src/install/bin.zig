@@ -1071,6 +1071,10 @@ const target = @TypeOf(self.bin.value.file).slice((&self.bin.value.file), self.s
                 return;
             }
             const abs_target = abs_target_opt.?;
+            if ((unscoped_package_name.len >= abs_dest_buf_remain.len)) {
+                self.err = error.ENAMETOOLONG;
+                return;
+            }
             _ = @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
             abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
             abs_dest_buf_remain[cp_cast_int(usize, 0)] = 0;
@@ -1094,6 +1098,10 @@ const name = @TypeOf(self.bin.value.named_file[0]).slice((&self.bin.value.named_
                 return;
             }
             const abs_target = abs_target_opt.?;
+            if ((normalized_name.len >= abs_dest_buf_remain.len)) {
+                self.err = error.ENAMETOOLONG;
+                return;
+            }
             _ = @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
             abs_dest_buf_remain = abs_dest_buf_remain[normalized_name.len..];
             abs_dest_buf_remain[cp_cast_int(usize, 0)] = 0;
@@ -1123,6 +1131,10 @@ var i = self.bin.value.map.begin();
                 }
                 const abs_target = abs_target_opt.?;
                 abs_dest_buf_remain = abs_dest_dir_end;
+                if ((normalized_bin_dest.len >= abs_dest_buf_remain.len)) {
+                    self.err = error.ENAMETOOLONG;
+                    return;
+                }
                 _ = @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_bin_dest.len..];
                 abs_dest_buf_remain[cp_cast_int(usize, 0)] = 0;
@@ -1169,6 +1181,10 @@ if ((((abs_target_dir.len + 1) + (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @
                 }
                 const abs_target = path.joinAbsStringBufZ(abs_target_dir, self.abs_target_buf, (&.{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) }), .auto);
                 abs_dest_buf_remain = abs_dest_dir_end;
+                if (((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len >= abs_dest_buf_remain.len)) {
+                    self.err = error.ENAMETOOLONG;
+                    return;
+                }
                 _ = @memcpy(abs_dest_buf_remain[0..(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len], (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name));
                 abs_dest_buf_remain = abs_dest_buf_remain[(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len..];
                 abs_dest_buf_remain[cp_cast_int(usize, 0)] = 0;
@@ -1206,6 +1222,10 @@ pub fn unlink(self: *BinLinker, global: bool) void {
 },
 .file => {
 const unscoped_package_name = Dependency.unscopedPackageName(self.package_name.slice());
+            if ((unscoped_package_name.len >= abs_dest_buf_remain.len)) {
+                self.err = error.ENAMETOOLONG;
+                return;
+            }
             _ = @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
             abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
             abs_dest_buf_remain[cp_cast_int(usize, 0)] = 0;
@@ -1220,6 +1240,10 @@ const unscoped_package_name = Dependency.unscopedPackageName(self.package_name.s
 const name = @TypeOf(self.bin.value.named_file[0]).slice((&self.bin.value.named_file[0]), self.string_buf);
             const normalized_name = Bin.normalizedBinName(name);
             if ((normalized_name.len == 0)) {
+                return;
+            }
+            if ((normalized_name.len >= abs_dest_buf_remain.len)) {
+                self.err = error.ENAMETOOLONG;
                 return;
             }
             _ = @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
@@ -1244,6 +1268,10 @@ var i = self.bin.value.map.begin();
                     continue;
                 }
                 abs_dest_buf_remain = abs_dest_dir_end;
+                if ((normalized_bin_dest.len >= abs_dest_buf_remain.len)) {
+                    self.err = error.ENAMETOOLONG;
+                    return;
+                }
                 _ = @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_bin_dest.len..];
                 abs_dest_buf_remain[cp_cast_int(usize, 0)] = 0;
@@ -1278,6 +1306,10 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
                 switch (entry.kind) {
 .sym_link, .file => {
 abs_dest_buf_remain = abs_dest_dir_end;
+                if (((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len >= abs_dest_buf_remain.len)) {
+                    self.err = error.ENAMETOOLONG;
+                    return;
+                }
                 _ = @memcpy(abs_dest_buf_remain[0..(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len], (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name));
                 abs_dest_buf_remain = abs_dest_buf_remain[(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len..];
                 abs_dest_buf_remain[cp_cast_int(usize, 0)] = 0;

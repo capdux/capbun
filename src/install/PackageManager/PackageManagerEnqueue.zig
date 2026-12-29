@@ -1526,7 +1526,7 @@ else => false,
         }
         const name_str = mgr.lockfile.str((&name));
         const manifest = ((mgr.manifests.byNameHash(mgr, mgr.scopeForPackageName(name_str), name_hash, .load_from_memory_fallback_to_disk, (mgr.options.minimum_release_age_ms != null))) orelse (((brk: {
-        if ((version.tag == .dist_tag)) {
+        if (((version.tag == .dist_tag) and (mgr.lockfile.overrides.get(name_hash) == null))) {
             if ((workspace_path != null)) {
                 if (mgr.lockfile.rootPackage()) |root_package| {
                     _ = &root_package;
@@ -1611,7 +1611,7 @@ return error.TooRecentVersion;
 }),
 });
         if ((maybe_find_result == null)) {
-            if ((version.tag == .dist_tag)) {
+            if (((version.tag == .dist_tag) and (mgr.lockfile.overrides.get(name_hash) == null))) {
                 if ((workspace_path != null)) {
                     if (mgr.lockfile.rootPackage()) |root_package| {
                         _ = &root_package;

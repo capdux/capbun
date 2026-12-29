@@ -4076,3 +4076,4 @@
 - [W625] 验收通过（+12 subtest PASS，0 回归）：`bun-install-registry.test.ts` `357/135` -> **`365/127`**（**74.2%**，+8 PASS，snapshots `18/2`，expects `4515`）；`nested-overrides.test.ts` `169/149` -> **`173/145`**（**54.4%**，+4 PASS，snapshots `29/7`）。
 - [W626] 验收通过（+12 subtest PASS，+5 snapshots，0 回归）：`nested-overrides.test.ts` `173/145` -> **`185/133`**（**58.2%**，snapshots `29/7`->`34/6`，expects `2496`->`2573`）。
 - [W627] 验收通过（+12 subtest PASS，0 回归）：`bun-workspaces.test.ts` `287/98` -> **`299/86`**（**77.7%**，expects `4035`->`4069`，`the root package by its name` **12/12 全部清零**！）。
+- [W628] 验收通过（+15 subtest PASS，+223 expects，0 回归）：`bun-workspaces.test.ts` `299/86` -> **`311/74`**（**80.8%**，+12 PASS，`no-deps: "latest"` **12/12 全清**！expects `4069`->`4285`）；`bun-install-registry.test.ts` `365/127` -> **`368/124`**（**74.8%**，+3 PASS，`EACCES` + `ENAMETOOLONG`）。

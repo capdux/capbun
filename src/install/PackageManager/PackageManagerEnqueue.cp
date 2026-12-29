@@ -2273,7 +2273,7 @@ fn getOrPutResolvedPackage(
                 .load_from_memory_fallback_to_disk,
                 mgr.options.minimum_release_age_ms != null,
             ) ?? brk: {
-                if (version.tag == .dist_tag) {
+                if (version.tag == .dist_tag && mgr.lockfile.overrides.get(name_hash) == null) {
                     if (workspace_path != null) {
                         if (root_package := mgr.lockfile.rootPackage()) {
                             const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
@@ -2366,7 +2366,7 @@ fn getOrPutResolvedPackage(
             };
 
             if (maybe_find_result == null) {
-                if (version.tag == .dist_tag) {
+                if (version.tag == .dist_tag && mgr.lockfile.overrides.get(name_hash) == null) {
                     if (workspace_path != null) {
                         if (root_package := mgr.lockfile.rootPackage()) {
                             const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);

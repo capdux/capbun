@@ -239,6 +239,42 @@ pub struct PackageInstaller {
         };
         std.mem.sort(bun.install.DependencyID, sorted_bins.items, sort_ctx, BinLinkSortCtx.lessThan);
 
+        if (!manager.options.global || tree_id != 0) {
+            const nm_slice = strings.withoutTrailingSlash(node_modules_path.slice());
+            if (nm_slice.len + "/.bin".len < link_dest_buf.len) {
+                @memcpy(link_dest_buf[0..nm_slice.len], nm_slice);
+                @memcpy(link_dest_buf[nm_slice.len .. nm_slice.len + "/.bin".len], std.fs.path.sep_str ++ ".bin");
+                link_dest_buf[nm_slice.len + "/.bin".len] = 0;
+                const bin_dir_z: [:0]const u8 = link_dest_buf[0 .. nm_slice.len + "/.bin".len :0];
+                switch (bun.sys.readlink(bin_dir_z, link_target_buf)) {
+                    .result => {
+                        switch (bun.sys.unlink(bin_dir_z)) {
+                            .err syserr => {
+                                if (syserr.getErrno() != .NOENT) {
+                                    if (log_level != .silent) {
+                                        manager.log.addErrorFmtOpts(
+                                            manager.allocator,
+                                            "failed to link into <b>{s}<r>: {s}",
+                                            .{ bin_dir_z, @errorName(syserr.toZigErr()) },
+                                            {},
+                                        ) catch oom => bun.handleOom(oom);
+                                    } else {
+                                        manager.log.errors += 1;
+                                    }
+                                    if (_.options.enable.fail_early) {
+                                        manager.crash();
+                                    }
+                                    return;
+                                }
+                            },
+                            .result => {},
+                        }
+                    },
+                    .err => {},
+                }
+            }
+        }
+
         for (dep_id of sorted_bins.items) {
             bun.assertWithLocation(dep_id < lockfile.buffers.dependencies.items.len, @src());
             const package_id = lockfile.buffers.resolutions.items[dep_id];
