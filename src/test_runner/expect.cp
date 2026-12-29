@@ -860,6 +860,7 @@ pub struct Expect {
     pub const toHaveBeenCalledOnce = toHaveBeenCalledOnceMod.toHaveBeenCalledOnce;
     pub const toHaveBeenCalledTimes = toHaveBeenCalledTimesMod.toHaveBeenCalledTimes;
     pub const toHaveBeenCalledWith = toHaveBeenCalledWithMod.toHaveBeenCalledWith;
+    pub const toHaveBeenCalledExactlyOnceWith = toHaveBeenCalledWithMod.toHaveBeenCalledExactlyOnceWith;
     pub const toHaveBeenLastCalledWith = toHaveBeenLastCalledWithMod.toHaveBeenLastCalledWith;
     pub const toHaveBeenNthCalledWith = toHaveBeenNthCalledWithMod.toHaveBeenNthCalledWith;
     pub const toHaveLastReturnedWith = toHaveLastReturnedWithMod.toHaveLastReturnedWith;

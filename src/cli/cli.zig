@@ -544,9 +544,21 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                             break :blk_u_4 @ptrCast(vm.global);
 
 }), 0);
+                            if (ok) {
+                                while (vm.isEventLoopAlive()) {
+                                    _ = vm.tick();
+                                    _ = vm.eventLoop().autoTickActive();
+                                }
+                                _ = vm.onBeforeExit();
+                                _ = vm.global.handleRejectedPromises();
+                                _ = vm.onExit();
+                            }
                             _ = Output.flush();
                             if ((!ok)) {
                                 _ = Global.exit(1);
+                            }
+                            if ((vm.exit_handler.exit_code != 0)) {
+                                _ = Global.exit(vm.exit_handler.exit_code);
                             }
                             return;
                         }
@@ -1295,7 +1307,7 @@ extern "c" fn Bun__WebView__hostMain(fd: i32) callconv(.c) noreturn;
 
 pub fn invalidTarget(diag: *clap.Diagnostic, _target: []const u8) noreturn {
         @branchHint(.cold);
-        (if (@typeInfo(@TypeOf(diag)) == .@"enum" or @typeInfo(@TypeOf(diag)) == .@"union") @tagName(diag) else if (@typeInfo(@TypeOf(diag)) == .pointer and @typeInfo(@TypeOf(diag)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(diag)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(diag)).pointer.child) == .@"union")) @tagName(diag.*) else diag.name).long = "target";
+        diag.name.long = "target";
         diag.arg = _target;
         if (diag.report(Output.errorWriter(), error.InvalidTarget)) |_| {} else |__ce_9| { _ = &__ce_9;  }
         _ = std.process.exit(1);

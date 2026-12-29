@@ -1,9 +1,7 @@
 // Hardcoded module "node:util"
 const types = require("node:util/types");
-/** @type {import('node-inspect-extracted')} */
-const utl = require("internal/util/inspect");
 const { promisify } = require("internal/promisify");
-const { validateString, validateOneOf } = require("internal/validators");
+const { validateString, validateOneOf, validateBoolean, validateObject } = require("internal/validators");
 const { MIMEType, MIMEParams } = require("internal/util/mime");
 const { deprecate } = require("internal/util/deprecate");
 const { kResistStopPropagation } = require("internal/shared");
@@ -38,11 +36,6 @@ const isDeepStrictEqual = (a, b, skipPrototype) => {
 
 const parseArgs = $newZigFunction("parse_args.zig", "parseArgs", 1);
 
-const inspect = utl.inspect;
-const formatWithOptions = utl.formatWithOptions;
-const format = utl.format;
-const stripVTControlCharacters = utl.stripVTControlCharacters;
-
 var debugs = {};
 var debugEnvRegex = /^$/;
 if (process.env.NODE_DEBUG) {
@@ -61,7 +54,7 @@ function debuglog(set) {
     if (debugEnvRegex.test(set)) {
       var pid = process.pid;
       debugs[set] = function () {
-        var msg = format.$apply(cjs_exports, arguments);
+        var msg = require("internal/util/inspect").format.$apply(cjs_exports, arguments);
         console.error("%s %d: %s", set, pid, msg);
       };
     } else {
@@ -123,7 +116,7 @@ function timestamp() {
   return [d.getDate(), months[d.getMonth()], time].join(" ");
 }
 var log = function log() {
-  console.log("%s - %s", timestamp(), format.$apply(cjs_exports, arguments));
+  console.log("%s - %s", timestamp(), require("internal/util/inspect").format.$apply(cjs_exports, arguments));
 };
 var inherits = function inherits(ctor, superCtor) {
   if (ctor === undefined || ctor === null) {
@@ -208,7 +201,8 @@ var toUSVString = input => {
 
 function getFormatCodes(key) {
   if (key === "none") return null;
-  const named = inspect.colors[key];
+  const colors = require("internal/util/inspect").inspect.colors;
+  const named = colors[key];
   if (named != null) return [`\u001b[${named[0]}m`, `\u001b[${named[1]}m`];
   if (typeof key === "string" && key.length > 0 && key[0] === "#") {
     let r, g, b;
@@ -225,11 +219,26 @@ function getFormatCodes(key) {
       return [`\u001b[38;2;${r};${g};${b}m`, "\u001b[39m"];
     }
   }
-  validateOneOf(key, "format", ObjectKeys(inspect.colors));
+  validateOneOf(key, "format", ObjectKeys(colors));
 }
 
-function styleText(format, text) {
+function styleText(format, text, options) {
   validateString(text, "text");
+  if (options !== undefined) {
+    validateObject(options, "options");
+  }
+  const validateStream = options?.validateStream ?? true;
+  validateBoolean(validateStream, "options.validateStream");
+
+  let skipColorize = false;
+  if (validateStream) {
+    const stream = options?.stream ?? process.stdout;
+    const { isNodeStream, isReadableStream, isWritableStream } = require("internal/streams/utils");
+    if (!isReadableStream(stream) && !isWritableStream(stream) && !isNodeStream(stream)) {
+      throw $ERR_INVALID_ARG_TYPE("stream", ["ReadableStream", "WritableStream", "Stream"], stream);
+    }
+    skipColorize = !require("internal/util/colors").shouldColorize(stream);
+  }
 
   if ($isJSArray(format)) {
     let left = "";
@@ -237,7 +246,7 @@ function styleText(format, text) {
     let out = text;
     for (const key of format) {
       const codes = getFormatCodes(key);
-      if (codes == null) continue;
+      if (codes == null || skipColorize) continue;
       if (out.includes(codes[1])) {
         out = out.replaceAll(codes[1], codes[0]);
       }
@@ -245,11 +254,11 @@ function styleText(format, text) {
       right = `${codes[1]}${right}`;
     }
 
-    return `${left}${out}${right}`;
+    return skipColorize ? text : `${left}${out}${right}`;
   }
 
   const codes = getFormatCodes(format);
-  if (codes == null) return text;
+  if (codes == null || skipColorize) return text;
   let out = text;
   if (out.includes(codes[1])) {
     out = out.replaceAll(codes[1], codes[0]);
@@ -265,6 +274,32 @@ function getSystemErrorName(err: any) {
 
 function getSystemErrorMap() {
   return process.binding("uv").getErrorMap();
+}
+
+function getSystemErrorMessage(err: any) {
+  if (typeof err !== "number") throw $ERR_INVALID_ARG_TYPE("err", "number", err);
+  if (err >= 0 || !NumberIsSafeInteger(err)) throw $ERR_OUT_OF_RANGE("err", "a negative integer", err);
+  const entry = getSystemErrorMap().get(err);
+  return entry !== undefined ? entry[1] : `Unknown system error ${err}`;
+}
+
+let lazySignals;
+function getSignals() {
+  lazySignals ??= require("node:os").constants.signals;
+  return lazySignals;
+}
+
+function convertProcessSignalToExitCode(signalCode) {
+  const signals = getSignals();
+  validateOneOf(signalCode, "signalCode", ObjectKeys(signals));
+  return 128 + signals[signalCode];
+}
+
+function setTraceSigInt(enable) {
+  validateBoolean(enable, "enable");
+  if (!Bun.isMainThread) {
+    throw $ERR_WORKER_UNSUPPORTED_OPERATION("Calling util.setTraceSigInt is not supported in workers");
+  }
 }
 
 let lazyAbortedRegistry: FinalizationRegistry<{
@@ -628,22 +663,54 @@ cjs_exports = {
   // _exceptionWithHostPort,
   _extend,
   callbackify,
+  convertProcessSignalToExitCode,
   debug: debuglog,
   debuglog,
   deprecate,
-  format,
+  get format() {
+    return require("internal/util/inspect").format;
+  },
+  set format(value) {
+    Object.defineProperty(cjs_exports, "format", { value, writable: true, enumerable: true, configurable: true });
+  },
   styleText,
-  formatWithOptions,
+  get formatWithOptions() {
+    return require("internal/util/inspect").formatWithOptions;
+  },
+  set formatWithOptions(value) {
+    Object.defineProperty(cjs_exports, "formatWithOptions", {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  },
   // getCallSite,
   getCallSites,
   getSystemErrorMap,
   getSystemErrorName,
-  // getSystemErrorMessage,
+  getSystemErrorMessage,
   inherits,
-  inspect,
+  get inspect() {
+    return require("internal/util/inspect").inspect;
+  },
+  set inspect(value) {
+    Object.defineProperty(cjs_exports, "inspect", { value, writable: true, enumerable: true, configurable: true });
+  },
   isDeepStrictEqual,
   promisify,
-  stripVTControlCharacters,
+  setTraceSigInt,
+  get stripVTControlCharacters() {
+    return require("internal/util/inspect").stripVTControlCharacters;
+  },
+  set stripVTControlCharacters(value) {
+    Object.defineProperty(cjs_exports, "stripVTControlCharacters", {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  },
   toUSVString,
   // transferableAbortSignal,
   // transferableAbortController,

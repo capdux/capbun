@@ -4110,3 +4110,7 @@
 - [W665] **`bun-patch.test.ts` `89/152` → `94/147`** (**+5 PASS**, 1.54s)，`bun-install-patch` **`53/0 FULL PASS`** 保持，0 回退。
 - [W666] **`bun-add.test.ts` `177/47` → `178/46`** (**+1 PASS**, 3.77s, 79.5%, 较 `144/80` 累计 **+34 PASS**)，`security-provider` **`102/0 FULL PASS`** 保持，0 回退。
 - [W669] `bun-update-transitive.test.ts` `85/241` → **`95/231`** (**+10 PASS**, 2.79s)，0 回退；即日起切换策略 A（打包横扫 110 个 `1~5` 失败套件 + 并行推进 `bun check` 261 冻结文件解冻）。
+
+### 2026-12-29 W670 合并交付（`late-modules-read-by-name` FULL PASS + AOT Phase 1 端到端跑通）
+- 变更：`src/js/node/util.ts`（懒加载 `inspect`/`format`/`formatWithOptions`/`stripVTControlCharacters`、`styleText` `options`/`shouldColorize`、补齐 `getSystemErrorMessage`/`convertProcessSignalToExitCode`/`setTraceSigInt`）、`src/js/node/http2.ts`（`Http2Stream[kInspect]`）、`src/js/node/diagnostics_channel.ts`（`WeakReference`/`WeakRefMap`）、`src/js/builtins/ProcessObjectInternals.ts`（`updateRef`/`stream_endEmitted`）、`src/test_runner/{expect.cp,expect/toHaveBeenCalledWith.cp,jest.classes.ts}`（`toHaveBeenCalledExactlyOnceWith`）、`src/cli/build_command.cp`（默认 `use_4stage=true`）与 `src/cli/cli.cp`（AOT 入口求值后事件循环排空）。
+- 实测：`test/js/node/late-modules-read-by-name.test.ts` **`1/0 FULL PASS`**（`PASS` 升至 **2,336**）；`bun build --compile --aot` 端到端生成并执行独立 AOT 二进制，成功输出 `sync: 3`，并在 `setTimeout` 处精准命中 `BunAOTHostBindings.cpp` 缺失 `Timeout` 类注册，验证了 Track 1/2 解冻路径。

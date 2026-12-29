@@ -503,6 +503,7 @@ const kSetHeader = Symbol("setHeader");
 const kAppendHeader = Symbol("appendHeader");
 const kAborted = Symbol("aborted");
 const kSetStreamId = Symbol("setStreamId");
+const kInspect = Symbol.for("nodejs.util.inspect.custom");
 const kRequest = Symbol("request");
 const kHeadRequest = Symbol("headRequest");
 const kSessionDestroyError = Symbol("sessionDestroyError");
@@ -2347,6 +2348,20 @@ class Http2Stream extends Duplex {
   // an id; the id is assigned right before its HEADERS frame is actually submitted.
   [kSetStreamId](id: number) {
     this.#id = id;
+  }
+
+  [kInspect](depth, opts) {
+    if (typeof depth === "number" && depth < 0) return this;
+    const obj = {
+      id: this.#id || "<pending>",
+      closed: this.closed,
+      destroyed: this.destroyed,
+      state: this.state,
+      readableState: this._readableState,
+      writableState: this._writableState,
+    };
+    const { inspect } = require("node:util");
+    return `Http2Stream ${inspect(obj, opts)}`;
   }
 
   get bufferSize() {

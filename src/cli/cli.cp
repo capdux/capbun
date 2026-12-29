@@ -587,9 +587,21 @@ pub struct Command {
                             is_main_thread: true,
                         })?;
                         const ok = aot_embed.evaluateEntryModule(unsafe { @ptrCast(vm.global) }, 0);
+                        if (ok) {
+                            while (vm.isEventLoopAlive()) {
+                                vm.tick();
+                                vm.eventLoop().autoTickActive();
+                            }
+                            vm.onBeforeExit();
+                            vm.global.handleRejectedPromises();
+                            vm.onExit();
+                        }
                         Output.flush();
                         if (!ok) {
                             Global.exit(1);
+                        }
+                        if (vm.exit_handler.exit_code != 0) {
+                            Global.exit(vm.exit_handler.exit_code);
                         }
                         return;
                     }

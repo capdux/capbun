@@ -3767,3 +3767,4 @@
 - W665: `bun-patch.test.ts` 94/147 (+5, 0 regressions on `bun-install-patch` 53/0).
 - W666: `bun-add.test.ts` 178/46 (+1, 0 regressions on `security-provider` 102/0).
 - W669: `bun-update-transitive.test.ts` 95/231 (+10). Pivoting to Strategy A: batch-flip 110 low-fail (1..5) suites (5-8 suites per build) + unfreeze `bun check` (261 files).
+- W670: `node:util` 懒加载 `internal/util/inspect` 并补齐 `styleText`/`getSystemErrorMessage`/`convertProcessSignalToExitCode`/`setTraceSigInt` + `http2.ts` `Http2Stream[kInspect]`（注意 `builtin-parser` 禁止模板字符串内直接 `require()`，需拆独立语句）→ `late-modules-read-by-name.test.ts` FULL PASS；`build_command.cp` 默认启用 `use_4stage=true` + `cli.cp` 事件循环排空已打通独立 AOT 二进制同步执行，下一步按 Track 1/2 接入 `Bun.build({compile:{aot,trim}})` 与 `BunAOTHostBindings.cpp` 过滤启用。

@@ -18,33 +18,46 @@ const PromiseResolve = Promise.$resolve.bind(Promise);
 const PromiseReject = Promise.$reject.bind(Promise);
 const PromisePrototypeThen = (promise, onFulfilled, onRejected) => promise.then(onFulfilled, onRejected);
 
+const kWeakRef = Symbol("kWeakRef");
+
 // TODO: https://github.com/nodejs/node/blob/fb47afc335ef78a8cef7eac52b8ee7f045300696/src/node_util.h#L13
 class WeakReference<T extends WeakKey> extends WeakRef<T> {
   #refs = 0;
+  #strongRef: T | undefined = undefined;
 
   get() {
-    return this.deref();
+    return this.#strongRef ?? this.deref();
   }
 
   incRef() {
-    return ++this.#refs;
+    if (++this.#refs === 1) {
+      this.#strongRef = this.deref();
+    }
+    return this.#refs;
   }
 
   decRef() {
-    return --this.#refs;
+    if (--this.#refs === 0) {
+      this.#strongRef = undefined;
+    }
+    return this.#refs;
   }
 }
 
 // Can't delete when weakref count reaches 0 as it could increment again.
 // Only GC can be used as a valid time to clean up the channels map.
 class WeakRefMap extends SafeMap {
-  #finalizers = new SafeFinalizationRegistry(key => {
-    this.delete(key);
+  #finalizers = new SafeFinalizationRegistry(({ key, ref }) => {
+    if (super.get(key) === ref) {
+      this.delete(key);
+    }
   });
 
   set(key, value) {
-    this.#finalizers.register(value, key);
-    return super.set(key, new WeakReference(value));
+    const ref = new WeakReference(value);
+    this.#finalizers.register(value, { key, ref });
+    super.set(key, ref);
+    return ref;
   }
 
   get(key) {
@@ -103,7 +116,7 @@ class ActiveChannel {
 
     this._subscribers = ArrayPrototypeSlice.$call(this._subscribers);
     ArrayPrototypePush.$call(this._subscribers, subscription);
-    channels.incRef(this.name);
+    this[kWeakRef]?.incRef();
   }
 
   unsubscribe(subscription) {
@@ -114,7 +127,7 @@ class ActiveChannel {
     ArrayPrototypeSplice.$call(subscribers, index, 1);
     this._subscribers = subscribers;
 
-    channels.decRef(this.name);
+    this[kWeakRef]?.decRef();
     maybeMarkInactive(this);
 
     return true;
@@ -122,7 +135,7 @@ class ActiveChannel {
 
   bindStore(store, transform) {
     const replacing = this._stores.has(store);
-    if (!replacing) channels.incRef(this.name);
+    if (!replacing) this[kWeakRef]?.incRef();
     this._stores.set(store, transform);
   }
 
@@ -133,7 +146,7 @@ class ActiveChannel {
 
     this._stores.delete(store);
 
-    channels.decRef(this.name);
+    this[kWeakRef]?.decRef();
     maybeMarkInactive(this);
 
     return true;
@@ -213,7 +226,7 @@ class Channel {
     this._stores = undefined;
     this.name = name;
 
-    channels.set(name, this);
+    this[kWeakRef] = channels.set(name, this);
   }
 
   static [SymbolHasInstance](instance) {
@@ -263,7 +276,7 @@ function channel(name) {
   if (channel) return channel;
 
   if (typeof name !== "string" && typeof name !== "symbol") {
-    throw $ERR_INVALID_ARG_TYPE("channel", "string or symbol", name);
+    throw $ERR_INVALID_ARG_TYPE("channel", ["string", "symbol"], name);
   }
 
   return new Channel(name);

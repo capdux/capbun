@@ -153,7 +153,7 @@ export function getStdinStream(
   function own() {
     $debug("ref();", reader ? "already has reader" : "getting reader");
     reader ??= native.getReader();
-    source.updateRef(forceUnref ? false : true);
+    source?.updateRef?.(forceUnref ? false : true);
     source?.setFlowing?.(true);
 
     shouldDisown = false;
@@ -310,11 +310,13 @@ export function getStdinStream(
   stream._read = triggerRead;
 
   stream.on("resume", () => {
-    if (stream.isPaused()) return; // fake resume
+    if (stream.isPaused() || stream_endEmitted) return; // fake resume or already ended
     $debug('on("resume");');
     own();
-    stream._undestroy();
-    stream_destroyed = false;
+    if (!stream_endEmitted) {
+      stream._undestroy();
+      stream_destroyed = false;
+    }
   });
 
   stream._readableState.reading = false;

@@ -254,9 +254,9 @@ pub struct BuildCommand {
                 return;
             };
             const debug_aot = bun.getenvZ("BUN_DEBUG_AOT") != null;
-            let use_4stage = false;
+            let use_4stage = true;
             if (pipeline_env := bun.getenvZ("BUN_AOT_PIPELINE")) {
-                use_4stage = pipeline_env.len > 0 && !std.mem.eql(u8, pipeline_env, "0");
+                use_4stage = !(pipeline_env.len == 1 && pipeline_env[0] == '0');
             }
             let program = emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id) catch {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", {});

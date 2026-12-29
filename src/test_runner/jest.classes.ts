@@ -340,6 +340,9 @@ export default [
       toHaveBeenCalledWith: {
         fn: "toHaveBeenCalledWith",
       },
+      toHaveBeenCalledExactlyOnceWith: {
+        fn: "toHaveBeenCalledExactlyOnceWith",
+      },
       toBeCalledWith: {
         fn: "toHaveBeenCalledWith",
       },

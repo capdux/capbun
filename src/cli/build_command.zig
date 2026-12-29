@@ -411,11 +411,11 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 _ = Global.exit(1);
                 return; }
                 const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
-                var use_4stage = false;
+                var use_4stage = true;
                 _ = &use_4stage;
                 if (bun.getenvZ("BUN_AOT_PIPELINE")) |pipeline_env| {
                     _ = &pipeline_env;
-                    use_4stage = ((pipeline_env.len > 0) and (!std.mem.eql(u8, pipeline_env, "0")));
+                    use_4stage = (!((pipeline_env.len == 1) and (pipeline_env[0] == 48)));
                 }
                 var program = (blk_catch_5: { break :blk_catch_5 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id)) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
                 _ = Global.exit(1);
