@@ -486,6 +486,51 @@ pub fn scopeForTarballURL(self: *const Options, url_str: []const u8, default_sco
         return null;
 }
 
+pub fn applyNpmrcHostCreds(self: Options, target: *Npm.Registry.Scope) bool {
+        const target_is_https = ((target.url.href.len >= 8) and std.ascii.eqlIgnoreCase(target.url.href[0..8], "https://"));
+        var best: ?*const Npm.Registry.Scope = null;
+        _ = &best;
+        var best_path_len: usize = 0;
+        _ = &best_path_len;
+        var has_best = false;
+        _ = &has_best;
+        {
+            var i: usize = 0;
+            _ = &i;
+            const __end_2 = self.npmrc_hosts.len;
+            while (i < __end_2) : (i += 1) {
+                const entry = (&self.npmrc_hosts[@as(usize, @intCast(i))]);
+                if (((entry.token.len == 0) and (entry.auth.len == 0))) {
+                    continue;
+                }
+                const entry_is_https = (((!entry.any_scheme) and (entry.url.href.len >= 8)) and std.ascii.eqlIgnoreCase(entry.url.href[0..8], "https://"));
+                if ((entry_is_https and (!target_is_https))) {
+                    continue;
+                }
+                const entry_href = (if (entry.any_scheme) "" else entry.url.href);
+                if ((!bun.ini.hostsMatch(target.url.href, target.url.host, entry_href, entry.url.host))) {
+                    continue;
+                }
+                const entry_path = strings.withoutTrailingSlash(entry.url.pathname);
+                if ((!bun.ini.isSegmentAncestorPath(entry_path, target.url.pathname))) {
+                    continue;
+                }
+                if (((!has_best) or (entry_path.len >= best_path_len))) {
+                    best = entry;
+                    best_path_len = entry_path.len;
+                    has_best = true;
+                }
+            }
+        }
+        if (best) |b| {
+            _ = &b;
+            target.token = b.token;
+            target.auth = b.auth;
+            return true;
+        }
+        return false;
+}
+
 pub fn resolveRegistryOverride(self: *Options, raw_registry_url: []const u8, source_label: []const u8, allocator: std.mem.Allocator, env: *DotEnv.Loader) bun.OOM!void {
         const registry_url = std.mem.trim(u8, raw_registry_url, " \t\r\n");
         const is_https_prefix = ((registry_url.len >= 8) and std.ascii.eqlIgnoreCase(registry_url[0..8], "https://"));
@@ -504,49 +549,9 @@ pub fn resolveRegistryOverride(self: *Options, raw_registry_url: []const u8, sou
             const target_is_https = is_https_prefix;
             const prev_is_https = ((prev_scope.url.href.len >= 8) and std.ascii.eqlIgnoreCase(prev_scope.url.href[0..8], "https://"));
             const same_host = ((((!prev_is_https) or target_is_https) and bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, prev_scope.url.href, prev_scope.url.host)) and bun.ini.isSegmentAncestorPath(strings.withoutTrailingSlash(prev_scope.url.pathname), next_scope.url.pathname));
-            var best: ?*const Npm.Registry.Scope = null;
-            _ = &best;
-            var best_path_len: usize = 0;
-            _ = &best_path_len;
-            var has_best = false;
-            _ = &has_best;
-            {
-                var i: usize = 0;
-                _ = &i;
-                const __end_2 = self.npmrc_hosts.len;
-                while (i < __end_2) : (i += 1) {
-                    const entry = (&self.npmrc_hosts[@as(usize, @intCast(i))]);
-                    if (((entry.token.len == 0) and (entry.auth.len == 0))) {
-                        continue;
-                    }
-                    const entry_is_https = (((!entry.any_scheme) and (entry.url.href.len >= 8)) and std.ascii.eqlIgnoreCase(entry.url.href[0..8], "https://"));
-                    if ((entry_is_https and (!target_is_https))) {
-                        continue;
-                    }
-                    const entry_href = (if (entry.any_scheme) "" else entry.url.href);
-                    if ((!bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, entry_href, entry.url.host))) {
-                        continue;
-                    }
-                    const entry_path = strings.withoutTrailingSlash(entry.url.pathname);
-                    if ((!bun.ini.isSegmentAncestorPath(entry_path, next_scope.url.pathname))) {
-                        continue;
-                    }
-                    if (((!has_best) or (entry_path.len >= best_path_len))) {
-                        best = entry;
-                        best_path_len = entry_path.len;
-                        has_best = true;
-                    }
-                }
-            }
-            if (best) |b| {
-                _ = &b;
-                next_scope.token = b.token;
-                next_scope.auth = b.auth;
-            } else {
-                if (same_host) {
-                    next_scope.token = prev_scope.token;
-                    next_scope.auth = prev_scope.auth;
-                }
+            if (((!self.applyNpmrcHostCreds((&next_scope))) and same_host)) {
+                next_scope.token = prev_scope.token;
+                next_scope.auth = prev_scope.auth;
             }
         }
         self.scope = next_scope;
@@ -570,6 +575,9 @@ pub fn load(self: *Options, allocator: std.mem.Allocator, log: *logger.Log, env:
             base.url = Npm.Registry.default_url;
         }
         self.scope = try Npm.Registry.Scope.fromAPI("", base, allocator, env);
+        if (((self.scope.token.len == 0) and (self.scope.auth.len == 0))) {
+            _ = self.applyNpmrcHostCreds((&self.scope));
+        }
         defer {
         {
             self.did_override_default_scope = (self.scope.url_hash != Npm.Registry.default_url_hash);

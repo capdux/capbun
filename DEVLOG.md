@@ -3720,3 +3720,4 @@
 - [W609] `npmrc.test.ts` broke 600 pass (600/26, 95.8%, -186 fails from 212 baseline). Inlining `comptime Output.prettyFmt` branches in `tree_printer.cp` eliminated `cpc` comptime drop.
 - [W610-W611] Reverted `Tree.cp:791` (skipped valid workspace entries in `hoistDependency`). Kept `whoami` `forTerminal`, hoisted/isolated bin conflict sort contexts, `bunfig` `ca`/`cafile` mutual clear, and unset `$VAR` token clearing (`reg` +5, `npmrc` +1 to 96.0%).
 - [W612] `config-precedence.test.ts` reached 86.6% (129/20, -53 fails from 73 baseline) via skipping empty `@scope:registry=`, saving cwd across `-g` init retry, parsing `hoist`, and unifying `@@{host}__{hex}` cache folder names.
+- [W613] Applying `applyNpmrcHostCreds` to default `_.scope` when credentials are empty pushed `npmrc.test.ts` to 602/24 (96.2%).
