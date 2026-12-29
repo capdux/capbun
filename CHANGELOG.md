@@ -5055,3 +5055,5 @@
 - **W682**: `src/aot/interface/generated.cp`、`src/aot/statistics.cp`、`src/aot/compile.cp`（规范 16 项 `Stage`、`clock.start` 连续切换、`require` 相对路径扫描与 `.cjs` 解析）。
 
 - **W683**: `Timer.cp`、`TimerObjectInternals.cp`、`test_command.cp`（`setTimeout.test.js` 55/0 满绿）；`wire_records.cp`、`compile.cp`、`ast_lower.cp`（AOT 动态 require/resolve/import/await 与内置模块加载、链式赋值）；`crypto.ts`、`src/js/node/_http_server.ts`。
+
+- **W684**: `bundle_v2.cp`（`bundler_html_server` 6/0 满绿）；`defines.cp`、`foldStringAddition.cp`（`bundler_string` 66/3）；`packages/bun-usockets/src/crypto/openssl.c`；`E.cp`、`parseSuffix.cp`、`Expr.cp`、`js_printer.cp`。

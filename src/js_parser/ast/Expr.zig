@@ -970,7 +970,7 @@ const item = bun.create(allocator, E.Function, .{ .func = try el.func.deepClone(
             return .{ .e_function = item };
 },
 .e_call => |el| {
-const item = bun.create(allocator, E.Call, .{ .target = try el.target.deepClone(allocator), .args = try el.args.deepClone(allocator), .optional_chain = el.optional_chain, .is_direct_eval = el.is_direct_eval, .close_paren_loc = el.close_paren_loc, .can_be_unwrapped_if_unused = el.can_be_unwrapped_if_unused, .was_jsx_element = el.was_jsx_element });
+const item = bun.create(allocator, E.Call, .{ .target = try el.target.deepClone(allocator), .args = try el.args.deepClone(allocator), .optional_chain = el.optional_chain, .is_direct_eval = el.is_direct_eval, .open_paren_loc = el.open_paren_loc, .close_paren_loc = el.close_paren_loc, .can_be_unwrapped_if_unused = el.can_be_unwrapped_if_unused, .was_jsx_element = el.was_jsx_element });
             return .{ .e_call = item };
 },
 .e_dot => |el| {
@@ -1832,7 +1832,7 @@ pub fn set(expr: *Expr, allocator: std.mem.Allocator, name: []const u8, value: E
                     continue;
                 }
                 if (key.data.e_string.eql(string, name)) {
-                    (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) = value;
+                    prop.value = value;
                     return;
                 }
             }
@@ -1853,7 +1853,7 @@ pub fn setString(expr: *Expr, allocator: std.mem.Allocator, name: []const u8, va
                     continue;
                 }
                 if (key.data.e_string.eql(string, name)) {
-                    (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) = Expr.init(E.String, .{ .data = value }, logger.Loc.Empty);
+                    prop.value = Expr.init(E.String, .{ .data = value }, logger.Loc.Empty);
                     return;
                 }
             }

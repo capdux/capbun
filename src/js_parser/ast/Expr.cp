@@ -2589,6 +2589,7 @@ pub union(Tag) Data {
                     args: el.args.deepClone(allocator)?,
                     optional_chain: el.optional_chain,
                     is_direct_eval: el.is_direct_eval,
+                    open_paren_loc: el.open_paren_loc,
                     close_paren_loc: el.close_paren_loc,
                     can_be_unwrapped_if_unused: el.can_be_unwrapped_if_unused,
                     was_jsx_element: el.was_jsx_element,

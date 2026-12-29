@@ -2546,6 +2546,9 @@ fn NewPrinter(
                     if (e.optional_chain != null && (e.optional_chain ?? unreachable) == .start) {
                         p.print("?.");
                     }
+                    if ((e.target.data == .e_function || e.target.data == .e_arrow) && e.open_paren_loc.start > expr.loc.start) {
+                        p.addSourceMapping(e.open_paren_loc);
+                    }
                     p.print("(");
                     const args = e.args.slice();
 

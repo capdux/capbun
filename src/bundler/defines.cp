@@ -333,6 +333,13 @@ fn cloneDefineExprData(
             });
             return { e_object: item };
         },
+        .e_string => |el| {
+            if (el.isUTF8() && !bun.strings.isAllASCII(el.data)) {
+                const item = bun.create(allocator, js_ast.E.String, js_ast.E.String.initReEncodeUTF8(el.data, allocator));
+                return { e_string: item };
+            }
+            return data.deepClone(allocator);
+        },
         else => return data.deepClone(allocator),
     }
 }

@@ -198,6 +198,7 @@ pub struct Call {
     args: ExprNodeList = ExprNodeList{},
     optional_chain: OptionalChain? = null,
     is_direct_eval: bool = false,
+    open_paren_loc: logger.Loc = logger.Loc.Empty,
     close_paren_loc: logger.Loc = logger.Loc.Empty,
 
     // True if there is a comment containing "@__PURE__" or "#__PURE__" preceding

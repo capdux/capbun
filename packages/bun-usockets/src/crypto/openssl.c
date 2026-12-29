@@ -1761,6 +1761,9 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
     s->ssl_fatal_error = 1;
   }
   int shutdown_done = (code != LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET) ? ssl_handle_shutdown(s) : 1;
+  if (s->ssl_deferred_close) {
+    return s;
+  }
   if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN || shutdown_done) {
     return us_internal_socket_close_raw(s, code, reason);
   }
@@ -1962,7 +1965,8 @@ struct us_socket_t *us_internal_ssl_on_writable(struct us_socket_t *s) {
   }
   if (s->ssl_shutdown_pending) {
     s->ssl_shutdown_pending = 0;
-    us_internal_socket_raw_shutdown(s);
+    us_internal_ssl_shutdown(s);
+    return s;
   }
   ssl_update_handshake(s);
   if (ssl_gone(s)) return s;
@@ -2311,6 +2315,10 @@ void us_internal_ssl_shutdown(struct us_socket_t *s) {
   loop_ssl_data->ssl_socket = s;
 
   ssl_flush_spill(s);
+  if (s->ssl_has_spill) {
+    s->ssl_shutdown_pending = 1;
+    return;
+  }
   int ret = SSL_shutdown(s_ssl(s));
 
   if (SSL_in_init(s_ssl(s)) || SSL_get_quiet_shutdown(s_ssl(s))) {

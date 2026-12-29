@@ -1930,6 +1930,11 @@ pub struct BundleV2 {
         source_code_size: *u64,
         fetcher: (*DependenciesScanner)?,
     ): !BuildResult {
+        let ast_memory_allocator = js_ast.ASTMemoryAllocator{ allocator: alloc };
+        ast_memory_allocator.reset();
+        ast_memory_allocator.push();
+        defer ast_memory_allocator.pop();
+
         let bundle = BundleV2.init(
             transpiler,
             null,

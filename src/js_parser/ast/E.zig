@@ -321,6 +321,7 @@ pub const Call = struct {
     args: ExprNodeList = ExprNodeList{  },
     optional_chain: ?OptionalChain = null,
     is_direct_eval: bool = false,
+    open_paren_loc: logger.Loc = logger.Loc.Empty,
     close_paren_loc: logger.Loc = logger.Loc.Empty,
     can_be_unwrapped_if_unused: CallUnwrap = .never,
     was_jsx_element: bool = false,
@@ -538,7 +539,7 @@ pub fn get(self: Object, key: []const u8) ?Expr {
 pub fn put(self: *Object, allocator: std.mem.Allocator, key: []const u8, expr: Expr) !void {
             if (Object.asProperty(self, key)) |query| {
                 _ = &query;
-                (if (@typeInfo(@TypeOf(self.properties.ptr[@as(usize, @intCast(query.i))])) == .@"enum") @intFromEnum(self.properties.ptr[@as(usize, @intCast(query.i))]) else self.properties.ptr[@as(usize, @intCast(query.i))].value) = expr;
+                self.properties.ptr[@as(usize, @intCast(query.i))].value = expr;
             } else {
                 _ = try self.properties.append(allocator, .{ .key = Expr.init(E.String, E.String.init(key), expr.loc), .value = expr });
             }

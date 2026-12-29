@@ -150,17 +150,19 @@ if (rhs.toStringExprWithoutSideEffects(allocator)) |str| {
         if ((left.tag == null)) {
             switch (rhs.data) {
 .e_string => |right| {
-if ((left.parts.len > 0)) {
-                const i = (left.parts.len - 1);
-                const last = left.parts[@as(usize, @intCast(i))];
-                if ((last.tail == .cooked)) {
-                    left.parts[@as(usize, @intCast(i))].tail = .{ .cooked = joinStrings((&last.tail.cooked), right, allocator) };
-                    return lhs;
-                }
-            } else {
-                if ((left.head == .cooked)) {
-                    left.head = .{ .cooked = joinStrings((&left.head.cooked), right, allocator) };
-                    return lhs;
+if (right.isUTF8()) {
+                if ((left.parts.len > 0)) {
+                    const i = (left.parts.len - 1);
+                    const last = left.parts[@as(usize, @intCast(i))];
+                    if (((last.tail == .cooked) and last.tail.cooked.isUTF8())) {
+                        left.parts[@as(usize, @intCast(i))].tail = .{ .cooked = joinStrings((&last.tail.cooked), right, allocator) };
+                        return lhs;
+                    }
+                } else {
+                    if (((left.head == .cooked) and left.head.cooked.isUTF8())) {
+                        left.head = .{ .cooked = joinStrings((&left.head.cooked), right, allocator) };
+                        return lhs;
+                    }
                 }
             }
 },

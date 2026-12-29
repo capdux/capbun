@@ -134,10 +134,12 @@ pub fn ParseSuffix(
                         return Continuation.done;
                     }
 
+                    const open_paren_loc = p.lexer.loc();
                     const list_loc = p.parseCallArgs()?;
                     left.* = p.newExpr(E.Call{
                         target: left.*,
                         args: list_loc.list,
+                        open_paren_loc: open_paren_loc,
                         close_paren_loc: list_loc.loc,
                         optional_chain: optional_start,
                     }, left.loc);
@@ -158,10 +160,12 @@ pub fn ParseSuffix(
                         return Continuation.done;
                     }
 
+                    const open_paren_loc = p.lexer.loc();
                     const list_loc = p.parseCallArgs()?;
                     left.* = p.newExpr(E.Call{
                         target: left.*,
                         args: list_loc.list,
+                        open_paren_loc: open_paren_loc,
                         close_paren_loc: list_loc.loc,
                         optional_chain: optional_start,
                     }, left.loc);
@@ -276,11 +280,13 @@ pub fn ParseSuffix(
                 return Continuation.done;
             }
 
+            const open_paren_loc = p.lexer.loc();
             const list_loc = p.parseCallArgs()?;
             left.* = p.newExpr(
                 E.Call{
                     target: left.*,
                     args: list_loc.list,
+                    open_paren_loc: open_paren_loc,
                     close_paren_loc: list_loc.loc,
                     optional_chain: old_optional_chain,
                 },

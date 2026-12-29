@@ -565,6 +565,13 @@ const slice = el.properties.slice();
         const item = bun.create(allocator, js_ast.E.Object, js_ast.E.Object{ .properties = js_ast.G.Property.List.fromOwnedSlice(props), .comma_after_spread = el.comma_after_spread, .is_single_line = el.is_single_line, .is_parenthesized = el.is_parenthesized, .was_originally_macro = el.was_originally_macro, .close_brace_loc = logger.Loc.Empty });
         return .{ .e_object = item };
 },
+.e_string => |el| {
+if ((el.isUTF8() and (!bun.strings.isAllASCII(el.data)))) {
+            const item = bun.create(allocator, js_ast.E.String, js_ast.E.String.initReEncodeUTF8(el.data, allocator));
+            return .{ .e_string = item };
+        }
+        return data.deepClone(allocator);
+},
 else => {
 return data.deepClone(allocator);
 },

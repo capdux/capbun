@@ -90,25 +90,27 @@ pub fn foldStringAddition(l: Expr, r: Expr, allocator: std.mem.Allocator, kind: 
                         // be treated by enums as strings, but will not be
                         // inlined unless they could be converted into
                         // .e_string.
-                        if (left.parts.len > 0) {
-                            const i = left.parts.len - 1;
-                            const last = left.parts[i];
-                            if (last.tail == .cooked) {
-                                left.parts[i].tail = { cooked: joinStrings(
-                                    &last.tail.cooked,
-                                    right,
-                                    allocator,
-                                ) };
-                                return lhs;
-                            }
-                        } else {
-                            if (left.head == .cooked) {
-                                left.head = { cooked: joinStrings(
-                                    &left.head.cooked,
-                                    right,
-                                    allocator,
-                                ) };
-                                return lhs;
+                        if (right.isUTF8()) {
+                            if (left.parts.len > 0) {
+                                const i = left.parts.len - 1;
+                                const last = left.parts[i];
+                                if (last.tail == .cooked && last.tail.cooked.isUTF8()) {
+                                    left.parts[i].tail = { cooked: joinStrings(
+                                        &last.tail.cooked,
+                                        right,
+                                        allocator,
+                                    ) };
+                                    return lhs;
+                                }
+                            } else {
+                                if (left.head == .cooked && left.head.cooked.isUTF8()) {
+                                    left.head = { cooked: joinStrings(
+                                        &left.head.cooked,
+                                        right,
+                                        allocator,
+                                    ) };
+                                    return lhs;
+                                }
                             }
                         }
                     },

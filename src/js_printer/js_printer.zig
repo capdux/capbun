@@ -2697,6 +2697,9 @@ var wrap = (level.gte(.@"new") or flags.contains(.forbid_call));
             if (((e.optional_chain != null) and (((e.optional_chain) orelse unreachable) == .start))) {
                 _ = p.print("?.");
             }
+            if ((((e.target.data == .e_function) or (e.target.data == .e_arrow)) and (e.open_paren_loc.start > expr.loc.start))) {
+                _ = p.addSourceMapping(e.open_paren_loc);
+            }
             _ = p.print("(");
             const args = e.args.slice();
             if ((args.len > 0)) {
