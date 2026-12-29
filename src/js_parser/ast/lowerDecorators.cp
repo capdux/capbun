@@ -80,7 +80,16 @@ pub fn LowerDecorators(
             const final_name = if (kind == .other && !std.mem.eql(u8, name, "v")) brk: {
                 const id = g_temp_counter;
                 g_temp_counter += 1;
-                break :brk std.fmt.allocPrint(p.allocator, "{s}_{d}", .{ name, id }) catch unreachable;
+                let buf = std.fmt.allocPrint(p.allocator, "{s}_{d}", .{ name, id }) catch unreachable;
+                let i: usize = 0;
+                while (i < buf.len) : (i += 1) {
+                    const c = buf[i];
+                    const is_ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$';
+                    if (!is_ok) {
+                        buf[i] = '_';
+                    }
+                }
+                break :brk buf;
             } else name;
             const sym_ref = p.newSymbol(kind, final_name) catch unreachable;
             bun.handleOom(p.current_scope.generated.append(p.allocator, sym_ref));

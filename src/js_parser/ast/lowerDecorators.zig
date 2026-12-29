@@ -218,7 +218,18 @@ pub fn newSym(p: *P, kind: Symbol.Kind, name: []const u8) Ref {
             const final_name = (if (((kind == .other) and (!std.mem.eql(u8, name, "v")))) brk: {
             const id = g_temp_counter;
             g_temp_counter = (g_temp_counter + 1);
-            break :brk ((std.fmt.allocPrint(p.allocator, "{s}_{d}", .{ name, id })) catch unreachable);
+            var buf = ((std.fmt.allocPrint(p.allocator, "{s}_{d}", .{ name, id })) catch unreachable);
+            _ = &buf;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < buf.len)) : (i = (i + 1)) {
+                const c = buf[@as(usize, @intCast(i))];
+                const is_ok = ((((((c >= 97) and (c <= 122)) or ((c >= 65) and (c <= 90))) or ((c >= 48) and (c <= 57))) or (c == 95)) or (c == 36));
+                if ((!is_ok)) {
+                    buf[cp_cast_int(usize, i)] = 95;
+                }
+            }
+            break :brk buf;
 } else name);
             const sym_ref = ((p.newSymbol(kind, final_name)) catch unreachable);
             _ = bun.handleOom(p.current_scope.generated.append(p.allocator, sym_ref));
