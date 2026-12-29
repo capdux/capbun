@@ -459,6 +459,10 @@ pub fn reload(self: *JSGlobalObject) !void {
             _ = try bun.cpp.JSC__JSGlobalObject__reload(self);
     }
 
+pub fn hasOnLoad(self: *JSGlobalObject, namespace_: bun.String, path: bun.String) bool {
+            return Bun__hasOnLoad(self, (if ((namespace_.length() > 0)) (&namespace_) else null), (&path));
+    }
+
 pub fn runOnLoadPlugins(self: *JSGlobalObject, namespace_: bun.String, path: bun.String, target: BunPluginTarget) bun.JSError!?JSValue {
             _ = jsc.markBinding(@src());
             const result = try bun.jsc.fromJSHostCall(self, @src(), Bun__runOnLoadPlugins, .{ self, (if ((namespace_.length() > 0)) (&namespace_) else null), (&path), target });
@@ -1214,6 +1218,8 @@ extern "c" fn Bun__ErrorCode__determineSpecificType(global: *JSGlobalObject, val
 extern "c" fn Bun__ErrorCode__throwInvalidArgumentTypeValue(global: *JSGlobalObject, arg_name_ptr: [*]const u8, arg_name_len: usize, type_name_ptr: [*]const u8, type_name_len: usize, val: JSValue) callconv(.c) void;
 
 extern "c" fn Bun__runOnLoadPlugins(global: *JSGlobalObject, maybe_path: ?*const bun.String, path: *const bun.String, target: _BunPluginTarget) callconv(.c) JSValue;
+
+extern "c" fn Bun__hasOnLoad(global: *JSGlobalObject, maybe_path: ?*const bun.String, path: *const bun.String) callconv(.c) bool;
 
 extern "c" fn Bun__runOnResolvePlugins(global: *JSGlobalObject, maybe_path: ?*const bun.String, path: *const bun.String, specifier: *const String, target: _BunPluginTarget) callconv(.c) JSValue;
 

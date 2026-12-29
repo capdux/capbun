@@ -2482,6 +2482,10 @@ pub fn resolveMaybeNeedsTrailingSlash(
                 return;
             }
             if (namespace.len > 0 && !strings.eqlComptime(namespace, "file")) {
+                if (namespace.len > 1 && global.hasOnLoad(bun.String.init(namespace), bun.String.borrowUTF8(after_namespace))) {
+                    res.* = ErrorableString.ok(specifier.dupeRef());
+                    return;
+                }
                 if (resolved_path := plugin_runner.onResolveJSC(bun.String.empty, bun.String.borrowUTF8(specifier_utf8.slice()), plugin_source, .bun)?) {
                     res.* = resolved_path;
                     return;

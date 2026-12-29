@@ -2232,11 +2232,10 @@ pub struct Resolver {
         let busted = r.refreshDirEntries(path);
         let cur = path;
         while (parent := std.fs.path.dirname(cur)) : (cur = parent) {
-            if (strings.eql(cur, parent)) break;
+            if (strings.eql(cur, parent) || parent.len < source_dir.len) break;
             if (r.refreshDirEntries(parent)) {
                 busted = true;
             }
-            if (parent.len <= source_dir.len) break;
         }
         return busted;
     }

@@ -96,6 +96,7 @@ pub const StringEntry = struct {
 pub const LocalBinding = struct {
     name: []const u8,
     val_id: u32,
+    is_boxed: bool = false,
 };
 pub const ModuleBinding = struct {
     name: []const u8,
@@ -221,6 +222,7 @@ pub const LoweredModule = struct {
     functions: std.array_list.Managed(FuncDef),
     class_fields: std.array_list.Managed(ClassFieldEntry),
     capture_names: std.array_list.Managed([]const u8),
+    capture_boxed: std.array_list.Managed(bool),
     loop_stack: std.array_list.Managed(LoopContext),
     finally_stack: std.array_list.Managed(FinallyContext),
     in_module_body: bool,
@@ -260,7 +262,7 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
 
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .mod_exports_val = wire_records.NONE, .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .mod_exports_val = wire_records.NONE, .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
     }
 
 pub fn __cp_deinit(self: *@This()) void {
@@ -281,6 +283,7 @@ pub fn __cp_deinit(self: *@This()) void {
             _ = self.functions.deinit();
             _ = self.class_fields.deinit();
             _ = self.capture_names.deinit();
+            _ = self.capture_boxed.deinit();
             _ = self.loop_stack.deinit();
             _ = self.finally_stack.deinit();
             for (self.dep_paths.items) |dp| {
@@ -585,6 +588,20 @@ pub fn emitGlobalThis(self: *@This()) !u32 {
             return id;
     }
 
+pub fn emitBuiltin(self: *@This(), builtin_id: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_BUILTIN, wire_records.NONE);
+            _ = try self.emitWord(0);
+            _ = try self.emitWord(builtin_id);
+            return id;
+    }
+
+pub fn emitModuleBuiltin(self: *@This(), builtin_id: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_MODULE_BUILTIN, 0);
+            _ = try self.emitWord(builtin_id);
+            _ = try self.emitWord(0);
+            return id;
+    }
+
 pub fn emitPropGet(self: *@This(), obj: u32, key_id: u32) !u32 {
             const id = try self.beginInst(wire_records.OPCODE_PROP_GET, 0);
             _ = try self.emitWord(0);
@@ -792,15 +809,19 @@ pub fn emitNewClosure(self: *@This(), fn_id: u32) !u32 {
             return self.emitNewClosureWithCaptures(fn_id, empty_caps[0..0]);
     }
 
-pub fn addCaptureIfPresent(self: *@This(), ident: []const u8, capture_this: bool, cap_names: *std.array_list.Managed([]const u8), cap_vals: *std.array_list.Managed(u32)) !void {
+pub fn addCaptureIfPresent(self: *@This(), ident: []const u8, capture_this: bool, cap_names: *std.array_list.Managed([]const u8), cap_vals: *std.array_list.Managed(u32), cap_boxed: *std.array_list.Managed(bool)) !void {
             var cap_val: u32 = wire_records.NONE;
             _ = &cap_val;
+            var is_boxed = false;
+            _ = &is_boxed;
             if (((capture_this and (self.current_this_val != wire_records.NONE)) and std.mem.eql(u8, ident, "this"))) {
                 cap_val = self.current_this_val;
             } else {
-                if (self.findLocal(ident)) |val| {
-                    _ = &val;
-                    cap_val = val;
+                if (self.findLocalIdx(ident)) |idx| {
+                    _ = &idx;
+                    const b = self.locals.items[@as(usize, @intCast(idx))];
+                    cap_val = b.val_id;
+                    is_boxed = b.is_boxed;
                 } else {
                     return;
                 }
@@ -813,9 +834,10 @@ pub fn addCaptureIfPresent(self: *@This(), ident: []const u8, capture_this: bool
             }
             _ = try cap_names.append(ident);
             _ = try cap_vals.append(cap_val);
+            _ = try cap_boxed.append(is_boxed);
     }
 
-pub fn scanCapturesInSpan(self: *@This(), start: usize, end: usize, capture_this: bool, cap_names: *std.array_list.Managed([]const u8), cap_vals: *std.array_list.Managed(u32)) anyerror!void {
+pub fn scanCapturesInSpan(self: *@This(), start: usize, end: usize, capture_this: bool, cap_names: *std.array_list.Managed([]const u8), cap_vals: *std.array_list.Managed(u32), cap_boxed: *std.array_list.Managed(bool)) anyerror!void {
             const src = self.orig_source;
             if (((start >= end) or (end > src.len))) {
                 return;
@@ -894,7 +916,7 @@ pub fn scanCapturesInSpan(self: *@This(), start: usize, end: usize, capture_this
                                 }
                                 i = (i + 1);
                             }
-                            _ = try self.scanCapturesInSpan(expr_start, i, capture_this, cap_names, cap_vals);
+                            _ = try self.scanCapturesInSpan(expr_start, i, capture_this, cap_names, cap_vals, cap_boxed);
                             if (((i < end) and (src[@as(usize, @intCast(i))] == 125))) {
                                 i = (i + 1);
                             }
@@ -912,7 +934,7 @@ pub fn scanCapturesInSpan(self: *@This(), start: usize, end: usize, capture_this
                     while (((i < end) and isIdentContinue(src[@as(usize, @intCast(i))]))) : (i = (i + 1)) {
                     }
                     if (((prev_non_ws != 46) or prev_was_spread)) {
-                        _ = try self.addCaptureIfPresent(src[id_start..i], capture_this, cap_names, cap_vals);
+                        _ = try self.addCaptureIfPresent(src[id_start..i], capture_this, cap_names, cap_vals, cap_boxed);
                     }
                     prev_non_ws = 97;
                     prev_was_spread = false;
@@ -946,9 +968,14 @@ pub fn emitClosureForFn(self: *@This(), fn_id: u32, capture_this: bool) anyerror
             defer {
             _ = cap_vals.deinit();
             }
-            _ = try self.scanCapturesInSpan(fdef.decl_params_pos, fdef.decl_body_end, capture_this, (&cap_names), (&cap_vals));
+            var cap_boxed = std.array_list.Managed(bool).init(self.allocator);
+            _ = &cap_boxed;
+            defer {
+            _ = cap_boxed.deinit();
+            }
+            _ = try self.scanCapturesInSpan(fdef.decl_params_pos, fdef.decl_body_end, capture_this, (&cap_names), (&cap_vals), (&cap_boxed));
             if ((fdef.super_base_end > fdef.super_base_start)) {
-                _ = try self.scanCapturesInSpan(fdef.super_base_start, fdef.super_base_end, capture_this, (&cap_names), (&cap_vals));
+                _ = try self.scanCapturesInSpan(fdef.super_base_start, fdef.super_base_end, capture_this, (&cap_names), (&cap_vals), (&cap_boxed));
             }
             if ((fdef.ctor_fields_count > 0)) {
                 var cfi: u32 = 0;
@@ -956,7 +983,7 @@ pub fn emitClosureForFn(self: *@This(), fn_id: u32, capture_this: bool) anyerror
                 while ((cfi < fdef.ctor_fields_count)) : (cfi = (cfi + 1)) {
                     const cf = self.class_fields.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((fdef.ctor_fields_start + cfi))) == .@"enum") cp_cast_int(usize, @intFromEnum((fdef.ctor_fields_start + cfi))) else if (comptime @typeInfo(@TypeOf((fdef.ctor_fields_start + cfi))) == .pointer and @typeInfo(@TypeOf((fdef.ctor_fields_start + cfi))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((fdef.ctor_fields_start + cfi))) else cp_cast_int(usize, (fdef.ctor_fields_start + cfi)))))];
                     if (cf.has_init) {
-                        _ = try self.scanCapturesInSpan(cf.init_start, cf.init_end, capture_this, (&cap_names), (&cap_vals));
+                        _ = try self.scanCapturesInSpan(cf.init_start, cf.init_end, capture_this, (&cap_names), (&cap_vals), (&cap_boxed));
                     }
                 }
             }
@@ -965,6 +992,10 @@ pub fn emitClosureForFn(self: *@This(), fn_id: u32, capture_this: bool) anyerror
                 for (cap_names.items) |cname| {
                     _ = &cname;
                     _ = try self.capture_names.append(cname);
+                }
+                for (cap_boxed.items) |cb| {
+                    _ = &cb;
+                    _ = try self.capture_boxed.append(cb);
                 }
                 self.functions.items[@as(usize, @intCast(fidx))].captures_first = cap_first;
                 self.functions.items[@as(usize, @intCast(fidx))].captures_count = @as(u32, @intCast(cap_names.items.len));
@@ -1039,29 +1070,55 @@ pub fn findFunction(self: @This(), name: []const u8) ?usize {
             return null;
     }
 
-pub fn findLocal(self: @This(), name: []const u8) ?u32 {
+pub fn findLocalIdx(self: @This(), name: []const u8) ?usize {
             var i = self.locals.items.len;
             _ = &i;
             while ((i > 0)) {
                 i = (i - 1);
                 if (std.mem.eql(u8, (if (@typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])) == .@"union") @tagName(self.locals.items[@as(usize, @intCast(i))]) else if (@typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])).pointer.child) == .@"union")) @tagName(self.locals.items[@as(usize, @intCast(i))].*) else self.locals.items[@as(usize, @intCast(i))].name), name)) {
-                    return self.locals.items[@as(usize, @intCast(i))].val_id;
+                    return i;
                 }
             }
             return null;
     }
 
-pub fn setLocal(self: *@This(), name: []const u8, val_id: u32) !void {
+pub fn findLocal(self: @This(), name: []const u8) ?u32 {
+            if (self.findLocalIdx(name)) |idx| {
+                _ = &idx;
+                return self.locals.items[@as(usize, @intCast(idx))].val_id;
+            }
+            return null;
+    }
+
+pub fn emitReadLocal(self: *@This(), name: []const u8) !?u32 {
+            if (self.findLocalIdx(name)) |idx| {
+                _ = &idx;
+                const b = self.locals.items[@as(usize, @intCast(idx))];
+                if (b.is_boxed) {
+                    const zero = try self.emitInteger(0);
+                    return try self.emitElemGet(b.val_id, zero);
+                }
+                return b.val_id;
+            }
+            return null;
+    }
+
+pub fn setLocalBoxed(self: *@This(), name: []const u8, val_id: u32, is_boxed: bool) !void {
             var i = self.locals.items.len;
             _ = &i;
             while ((i > 0)) {
                 i = (i - 1);
                 if (std.mem.eql(u8, (if (@typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])) == .@"union") @tagName(self.locals.items[@as(usize, @intCast(i))]) else if (@typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.locals.items[@as(usize, @intCast(i))])).pointer.child) == .@"union")) @tagName(self.locals.items[@as(usize, @intCast(i))].*) else self.locals.items[@as(usize, @intCast(i))].name), name)) {
                     self.locals.items[@as(usize, @intCast(i))].val_id = val_id;
+                    self.locals.items[@as(usize, @intCast(i))].is_boxed = is_boxed;
                     return;
                 }
             }
-            _ = try self.locals.append(LocalBinding{ .name = name, .val_id = val_id });
+            _ = try self.locals.append(LocalBinding{ .name = name, .val_id = val_id, .is_boxed = is_boxed });
+    }
+
+pub fn setLocal(self: *@This(), name: []const u8, val_id: u32) !void {
+            return self.setLocalBoxed(name, val_id, false);
     }
 
 pub fn findModuleBinding(self: @This(), name: []const u8) ?u32 {
@@ -1190,8 +1247,15 @@ pub fn declareVar(self: *@This(), name: []const u8, val_id: u32) !void {
     }
 
 pub fn assignVar(self: *@This(), name: []const u8, val_id: u32) !void {
-            if ((self.findLocal(name) != null)) {
-                _ = try self.setLocal(name, val_id);
+            if (self.findLocalIdx(name)) |idx| {
+                _ = &idx;
+                const b = self.locals.items[@as(usize, @intCast(idx))];
+                if (b.is_boxed) {
+                    const zero = try self.emitInteger(0);
+                    _ = try self.emitElemSet(b.val_id, zero, 0, val_id);
+                    return;
+                }
+                self.locals.items[@as(usize, @intCast(idx))].val_id = val_id;
                 return;
             }
             if (self.findModuleBinding(name)) |slot_pk| {
@@ -2519,22 +2583,7 @@ pub fn parsePrimary(self: *@This()) anyerror!u32 {
                 if (std.mem.eql(u8, name, "globalThis")) {
                     return self.emitGlobalThis();
                 }
-                if (self.findLocal(name)) |val| {
-                    _ = &val;
-                    return val;
-                }
-                if (self.findModuleBinding(name)) |slot_pk| {
-                    _ = &slot_pk;
-                    const g = try self.emitGlobalThis();
-                    return self.emitPropGet(g, slot_pk);
-                }
-                if (self.findFunction(name)) |fidx| {
-                    _ = &fidx;
-                    return self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id);
-                }
-                const g = try self.emitGlobalThis();
-                const pk = try self.internPropKey(name);
-                return self.emitPropGet(g, pk);
+                return self.getOrGlobal(name);
             }
             self.pos = (self.pos + 1);
             return self.emitUndefined();
@@ -2764,7 +2813,9 @@ pub fn parsePostfixTail(self: *@This(), init_obj: u32) anyerror!u32 {
             var opt_nullish_id = wire_records.NONE;
             _ = &opt_nullish_id;
             while (true) {
+                const before_ws = self.pos;
                 _ = self.skipWsAndComments();
+                const saw_newline = (std.mem.indexOfScalar(u8, self.source[before_ws..self.pos], 10) != null);
                 if ((((self.peek() == 63) and (self.peekAt(1) == 46)) and (!((self.peekAt(2) >= 48) and (self.peekAt(2) <= 57))))) {
                     self.pos = (self.pos + 2);
                     if ((opt_nullish_id == wire_records.NONE)) {
@@ -2842,6 +2893,10 @@ pub fn parsePostfixTail(self: *@This(), init_obj: u32) anyerror!u32 {
                     obj = try self.emitCall(obj, last_this, args.items, last_key);
                     last_this = wire_records.NONE;
                     last_key = wire_records.NONE;
+                    continue;
+                }
+                if ((((!saw_newline) and (self.peek() == 33)) and (self.peekAt(1) != 61))) {
+                    self.pos = (self.pos + 1);
                     continue;
                 }
                 break;
@@ -3011,6 +3066,10 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                             obj = try self.emitResolveDynamic(spec_v);
                             return self.parsePostfixTail(obj);
                         }
+                        if (std.mem.eql(u8, sub, "cache")) {
+                            obj = try self.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE);
+                            return self.parsePostfixTail(obj);
+                        }
                         self.pos = saved_dot;
                     }
                 }
@@ -3032,6 +3091,17 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                     const opt_v = (if ((args.items.len > 1)) args.items[1] else wire_records.NONE);
                     obj = try self.emitImportDynamic(spec_v, opt_v);
                     return self.parsePostfixTail(obj);
+                }
+                if (((std.mem.eql(u8, ident, "import") and (self.peek() == 46)) and (self.peekAt(1) != 46))) {
+                    const saved_dot = self.pos;
+                    self.pos = (self.pos + 1);
+                    const sub = self.readIdent();
+                    _ = self.skipWsAndComments();
+                    if (std.mem.eql(u8, sub, "meta")) {
+                        obj = try self.emitModuleBuiltin(wire_records.BUILTIN_IMPORT_META);
+                        return self.parsePostfixTail(obj);
+                    }
+                    self.pos = saved_dot;
                 }
                 if ((((self.peek() == 40) and (self.findLocal(ident) == null)) and (self.findModuleBinding(ident) == null))) {
                     if (self.findFunction(ident)) |fidx| {
@@ -3085,7 +3155,7 @@ pub fn getOrGlobal(self: *@This(), name: []const u8) !u32 {
             if ((std.mem.eql(u8, name, "__dirname") and (self.entry_path.len > 0))) {
                 return self.emitString(((std.fs.path.dirname(self.entry_path)) orelse (@as([]const u8, "."))));
             }
-            if (self.findLocal(name)) |val| {
+            if (try self.emitReadLocal(name)) |val| {
                 _ = &val;
                 return val;
             }
@@ -3093,6 +3163,9 @@ pub fn getOrGlobal(self: *@This(), name: []const u8) !u32 {
                 _ = &slot_pk;
                 const g = try self.emitGlobalThis();
                 return self.emitPropGet(g, slot_pk);
+            }
+            if (std.mem.eql(u8, name, "require")) {
+                return self.emitModuleBuiltin(wire_records.BUILTIN_MODULE_REQUIRE);
             }
             if (self.findFunction(name)) |fidx| {
                 _ = &fidx;
@@ -3359,7 +3432,9 @@ pub fn parseRel(self: *@This()) anyerror!u32 {
             var lhs = try self.parseShift();
             _ = &lhs;
             while (true) {
+                const before_ws = self.pos;
                 _ = self.skipWsAndComments();
+                const saw_newline = (std.mem.indexOfScalar(u8, self.source[before_ws..self.pos], 10) != null);
                 if (self.matchStr("<=")) {
                     const rhs = try self.parseShift();
                     lhs = try self.emitBinary(wire_records.OPCODE_LESS_EQ, 0, lhs, rhs);
@@ -3390,7 +3465,12 @@ pub fn parseRel(self: *@This()) anyerror!u32 {
                                         const rhs = try self.parseShift();
                                         lhs = try self.emitBinary(wire_records.OPCODE_ELEM_HAS, 0, rhs, lhs);
                                     } else {
-                                        break;
+                                        if (((!saw_newline) and (self.peekKeyword("as") or self.peekKeyword("satisfies")))) {
+                                            _ = self.readIdent();
+                                            _ = self.skipTsTypeExpr();
+                                        } else {
+                                            break;
+                                        }
                                     }
                                 }
                             }
@@ -4252,6 +4332,60 @@ pub fn skipTypeAnnotation(self: *@This()) void {
             }
     }
 
+pub fn skipTsTypeExpr(self: *@This()) void {
+            _ = self.skipWsAndComments();
+            var depth: usize = 0;
+            _ = &depth;
+            while ((self.pos < self.source.len)) {
+                const c = self.source[@as(usize, @intCast(self.pos))];
+                if (((c == 39) or (c == 34))) {
+                    self.pos = (self.pos + 1);
+                    while (((self.pos < self.source.len) and (self.source[@as(usize, @intCast(self.pos))] != c))) {
+                        if ((self.source[@as(usize, @intCast(self.pos))] == 92)) {
+                            self.pos = (self.pos + 1);
+                        }
+                        if ((self.pos < self.source.len)) {
+                            self.pos = (self.pos + 1);
+                        }
+                    }
+                    if ((self.pos < self.source.len)) {
+                        self.pos = (self.pos + 1);
+                    }
+                    continue;
+                }
+                if (((((c == 60) or (c == 40)) or (c == 91)) or (c == 123))) {
+                    depth = (depth + 1);
+                } else {
+                    if (((((c == 62) or (c == 41)) or (c == 93)) or (c == 125))) {
+                        if ((depth == 0)) {
+                            break;
+                        }
+                        depth = (depth - 1);
+                    } else {
+                        if ((depth == 0)) {
+                            if ((((((c == 59) or (c == 44)) or (c == 10)) or (c == 63)) or (c == 58))) {
+                                break;
+                            }
+                            if (((c == 61) and (self.peekAt(1) == 62))) {
+                                self.pos = (self.pos + 2);
+                                continue;
+                            }
+                            if (((c == 61) or ((c == 33) and (self.peekAt(1) == 61)))) {
+                                break;
+                            }
+                            if ((((c == 38) and (self.peekAt(1) == 38)) or ((c == 124) and (self.peekAt(1) == 124)))) {
+                                break;
+                            }
+                            if ((self.peekKeyword("as") or self.peekKeyword("satisfies"))) {
+                                break;
+                            }
+                        }
+                    }
+                }
+                self.pos = (self.pos + 1);
+            }
+    }
+
 pub fn snapshotLocalVals(self: *@This(), count: usize) !std.array_list.Managed(u32) {
             var out = std.array_list.Managed(u32).init(self.allocator);
             _ = &out;
@@ -4573,7 +4707,7 @@ pub fn bindDestructPattern(self: *@This(), pat_start: usize, pat_end: usize, rhs
 
 pub fn parseVarDecl(self: *@This()) anyerror!void {
             const kw = self.readIdent();
-            _ = &kw;
+            const is_mutable = (!std.mem.eql(u8, kw, "const"));
             while ((!self.atEnd())) {
                 _ = self.skipWsAndComments();
                 if (((self.peek() == 91) or (self.peek() == 123))) {
@@ -4603,7 +4737,13 @@ pub fn parseVarDecl(self: *@This()) anyerror!void {
                         val = try self.emitUndefined();
                     }
                     if ((name.len > 0)) {
-                        _ = try self.declareVar(name, val);
+                        if ((is_mutable and (!(self.in_module_body and (self.block_depth == 0))))) {
+                            const box_elems: [1]u32 = [1]u32{ val };
+                            const box = try self.emitNewArray(box_elems[0..1]);
+                            _ = try self.locals.append(LocalBinding{ .name = name, .val_id = box, .is_boxed = true });
+                        } else {
+                            _ = try self.declareVar(name, val);
+                        }
                     }
                 }
                 _ = self.skipWsAndComments();
@@ -6019,7 +6159,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                         _ = &ei;
                         while ((ei < exp_locals.items.len)) : (ei = (ei + 1)) {
                             const loc_name = exp_locals.items[@as(usize, @intCast(ei))];
-                            const lv = (if (self.findLocal(loc_name)) |l| l else (if (self.findModuleBinding(loc_name)) |slot_pk| try self.emitPropGet(try self.emitGlobalThis(), slot_pk) else (if (self.findFunction(loc_name)) |fidx| try self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id) else try self.emitPropGet(try self.emitGlobalThis(), try self.internPropKey(loc_name)))));
+                            const lv = (if (try self.emitReadLocal(loc_name)) |l| l else (if (self.findModuleBinding(loc_name)) |slot_pk| try self.emitPropGet(try self.emitGlobalThis(), slot_pk) else (if (self.findFunction(loc_name)) |fidx| try self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id) else try self.emitPropGet(try self.emitGlobalThis(), try self.internPropKey(loc_name)))));
                             _ = try self.emitExportProp(exp_names.items[@as(usize, @intCast(ei))], lv);
                         }
                     }
@@ -6816,10 +6956,11 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 while ((ci < cap_count)) : (ci = (ci + 1)) {
                     const cap_val = self.addBlockParam(fn_entry);
                     const cap_name = self.capture_names.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((cap_first + ci))) == .@"enum") cp_cast_int(usize, @intFromEnum((cap_first + ci))) else if (comptime @typeInfo(@TypeOf((cap_first + ci))) == .pointer and @typeInfo(@TypeOf((cap_first + ci))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((cap_first + ci))) else cp_cast_int(usize, (cap_first + ci)))))];
+                    const cap_boxed = self.capture_boxed.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((cap_first + ci))) == .@"enum") cp_cast_int(usize, @intFromEnum((cap_first + ci))) else if (comptime @typeInfo(@TypeOf((cap_first + ci))) == .pointer and @typeInfo(@TypeOf((cap_first + ci))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((cap_first + ci))) else cp_cast_int(usize, (cap_first + ci)))))];
                     if (std.mem.eql(u8, cap_name, "this")) {
                         captured_this_val = cap_val;
                     } else {
-                        _ = try self.setLocal(cap_name, cap_val);
+                        _ = try self.setLocalBoxed(cap_name, cap_val, cap_boxed);
                     }
                 }
                 const own_this_val = self.addBlockParam(fn_entry);

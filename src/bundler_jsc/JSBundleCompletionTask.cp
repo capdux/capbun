@@ -376,9 +376,7 @@ pub struct JSBundleCompletionTask {
         if (!compile_opts.compile_function_source) {
             opts.excluded_code |= aot_engine.EXCLUDED_FUNCTION_SOURCE;
         }
-        if (!compile_opts.aot_allow_code_from_disk) {
-            opts.excluded_code |= aot_engine.EXCLUDED_CODE_OUTSIDE_IMAGE;
-        }
+        // Allow OPCODE_REQUIRE_DYNAMIC for node:*/bun:* builtins until ast_lower emits ModuleKind::Runtime.
         if (compile_opts.aot_record_order) {
             opts.output |= aot_engine.OUTPUT_RECORDS_ORDER;
         }

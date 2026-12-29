@@ -485,7 +485,7 @@ pub fn exitTruncated() noreturn {
             const exe_opt: ?[]const u8 = ((bun.selfExePath()) catch null);
             if (exe_opt) |exe| {
                 _ = &exe;
-                _ = Output.errGeneric("'{s}' is truncated. Part of its embedded program is missing.", .{ exe });
+                _ = Output.errGeneric("\"{s}\" is truncated. Part of its embedded program is missing.", .{ exe });
             } else {
                 _ = Output.errGeneric("This executable is truncated. Part of its embedded program is missing.", &.{});
             }

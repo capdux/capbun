@@ -379,6 +379,15 @@ pub struct Buffered {
                     return globalThis.ERR(.ENCODING_INVALID_ENCODED_DATA, "The encoded data was not valid UTF-16LE data", .{}).throw();
                 }
 
+                const max_len_le: usize = @min(jsc.VirtualMachine.string_allocation_limit, std.math.maxInt(i32));
+                if (decoded.items.len > max_len_le) {
+                    decoded.deinit();
+                    _.bom_seen = if (flush) false else prev_bom_seen;
+                    _.lead_byte = if (flush) null else prev_lead_byte;
+                    _.lead_surrogate = if (flush) null else prev_lead_surrogate;
+                    return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{max_len_le}).throw();
+                }
+
                 if (flush) _.bom_seen = false;
                 if (decoded.items.len == 0) {
                     decoded.deinit();
@@ -408,6 +417,15 @@ pub struct Buffered {
                     _.lead_byte = if (flush) null else prev_lead_byte;
                     _.lead_surrogate = if (flush) null else prev_lead_surrogate;
                     return globalThis.ERR(.ENCODING_INVALID_ENCODED_DATA, "The encoded data was not valid UTF-16BE data", .{}).throw();
+                }
+
+                const max_len_be: usize = @min(jsc.VirtualMachine.string_allocation_limit, std.math.maxInt(i32));
+                if (decoded.items.len > max_len_be) {
+                    decoded.deinit();
+                    _.bom_seen = if (flush) false else prev_bom_seen;
+                    _.lead_byte = if (flush) null else prev_lead_byte;
+                    _.lead_surrogate = if (flush) null else prev_lead_surrogate;
+                    return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{max_len_be}).throw();
                 }
 
                 if (flush) _.bom_seen = false;
@@ -452,6 +470,16 @@ pub struct Buffered {
                     _.codec = null;
                     _.bom_seen = false;
                     return globalThis.ERR(.ENCODING_INVALID_ENCODED_DATA, "The encoded data was not valid for encoding {s}", .{encoding_name}).throw();
+                }
+
+                const max_len_legacy: usize = @min(jsc.VirtualMachine.string_allocation_limit, std.math.maxInt(i32));
+                if (result.result.length() > max_len_legacy) {
+                    if (flush) {
+                        codec.deinit();
+                        _.codec = null;
+                        _.bom_seen = false;
+                    }
+                    return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{max_len_legacy}).throw();
                 }
 
                 if (flush) {

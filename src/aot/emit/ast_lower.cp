@@ -13,6 +13,7 @@ pub const StringEntry = struct {
 pub const LocalBinding = struct {
     name: []const u8,
     val_id: u32,
+    is_boxed: bool = false,
 };
 
 pub const ModuleBinding = struct {
@@ -162,6 +163,7 @@ pub const LoweredModule = struct {
     functions: std.array_list.Managed(FuncDef),
     class_fields: std.array_list.Managed(ClassFieldEntry),
     capture_names: std.array_list.Managed([]const u8),
+    capture_boxed: std.array_list.Managed(bool),
     loop_stack: std.array_list.Managed(LoopContext),
     finally_stack: std.array_list.Managed(FinallyContext),
     in_module_body: bool,
@@ -212,6 +214,7 @@ pub const LoweredModule = struct {
             functions: std.array_list.Managed(FuncDef).init(allocator),
             class_fields: std.array_list.Managed(ClassFieldEntry).init(allocator),
             capture_names: std.array_list.Managed([]const u8).init(allocator),
+            capture_boxed: std.array_list.Managed(bool).init(allocator),
             loop_stack: std.array_list.Managed(LoopContext).init(allocator),
             finally_stack: std.array_list.Managed(FinallyContext).init(allocator),
             in_module_body: false,
@@ -266,6 +269,7 @@ pub const LoweredModule = struct {
         _.functions.deinit();
         _.class_fields.deinit();
         _.capture_names.deinit();
+        _.capture_boxed.deinit();
         _.loop_stack.deinit();
         _.finally_stack.deinit();
         for (dp of _.dep_paths.items) {
@@ -538,6 +542,20 @@ pub const LoweredModule = struct {
         return id;
     }
 
+    fn emitBuiltin(*_, builtin_id: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_BUILTIN, wire_records.NONE)?;
+        _.emitWord(0)?;
+        _.emitWord(builtin_id)?;
+        return id;
+    }
+
+    fn emitModuleBuiltin(*_, builtin_id: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_MODULE_BUILTIN, 0)?;
+        _.emitWord(builtin_id)?;
+        _.emitWord(0)?;
+        return id;
+    }
+
     fn emitPropGet(*_, obj: u32, key_id: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_PROP_GET, 0)?;
         _.emitWord(0)?;
@@ -743,12 +761,16 @@ pub const LoweredModule = struct {
         capture_this: bool,
         cap_names: *std.array_list.Managed([]const u8),
         cap_vals: *std.array_list.Managed(u32),
+        cap_boxed: *std.array_list.Managed(bool),
     )! {
         let cap_val: u32 = wire_records.NONE;
+        let is_boxed = false;
         if (capture_this && _.current_this_val != wire_records.NONE && std.mem.eql(u8, ident, "this")) {
             cap_val = _.current_this_val;
-        } else if (val := _.findLocal(ident)) {
-            cap_val = val;
+        } else if (idx := _.findLocalIdx(ident)) {
+            const b = _.locals.items[idx];
+            cap_val = b.val_id;
+            is_boxed = b.is_boxed;
         } else {
             return;
         }
@@ -757,6 +779,7 @@ pub const LoweredModule = struct {
         }
         cap_names.append(ident)?;
         cap_vals.append(cap_val)?;
+        cap_boxed.append(is_boxed)?;
     }
 
     fn scanCapturesInSpan(
@@ -766,6 +789,7 @@ pub const LoweredModule = struct {
         capture_this: bool,
         cap_names: *std.array_list.Managed([]const u8),
         cap_vals: *std.array_list.Managed(u32),
+        cap_boxed: *std.array_list.Managed(bool),
     ): void!anyerror {
         const src = _.orig_source;
         if (start >= end || end > src.len) return;
@@ -831,7 +855,7 @@ pub const LoweredModule = struct {
                             }
                             i += 1;
                         }
-                        _.scanCapturesInSpan(expr_start, i, capture_this, cap_names, cap_vals)?;
+                        _.scanCapturesInSpan(expr_start, i, capture_this, cap_names, cap_vals, cap_boxed)?;
                         if (i < end && src[i] == '}') i += 1;
                         continue;
                     }
@@ -846,7 +870,7 @@ pub const LoweredModule = struct {
                 i += 1;
                 while (i < end && isIdentContinue(src[i])) : (i += 1) {}
                 if (prev_non_ws != '.' || prev_was_spread) {
-                    _.addCaptureIfPresent(src[id_start..i], capture_this, cap_names, cap_vals)?;
+                    _.addCaptureIfPresent(src[id_start..i], capture_this, cap_names, cap_vals, cap_boxed)?;
                 }
                 prev_non_ws = 'a';
                 prev_was_spread = false;
@@ -874,17 +898,19 @@ pub const LoweredModule = struct {
         defer cap_names.deinit();
         let cap_vals = std.array_list.Managed(u32).init(_.allocator);
         defer cap_vals.deinit();
+        let cap_boxed = std.array_list.Managed(bool).init(_.allocator);
+        defer cap_boxed.deinit();
 
-        _.scanCapturesInSpan(fdef.decl_params_pos, fdef.decl_body_end, capture_this, *cap_names, *cap_vals)?;
+        _.scanCapturesInSpan(fdef.decl_params_pos, fdef.decl_body_end, capture_this, *cap_names, *cap_vals, *cap_boxed)?;
         if (fdef.super_base_end > fdef.super_base_start) {
-            _.scanCapturesInSpan(fdef.super_base_start, fdef.super_base_end, capture_this, *cap_names, *cap_vals)?;
+            _.scanCapturesInSpan(fdef.super_base_start, fdef.super_base_end, capture_this, *cap_names, *cap_vals, *cap_boxed)?;
         }
         if (fdef.ctor_fields_count > 0) {
             let cfi: u32 = 0;
             while (cfi < fdef.ctor_fields_count) : (cfi += 1) {
                 const cf = _.class_fields.items[@as(usize, fdef.ctor_fields_start + cfi)];
                 if (cf.has_init) {
-                    _.scanCapturesInSpan(cf.init_start, cf.init_end, capture_this, *cap_names, *cap_vals)?;
+                    _.scanCapturesInSpan(cf.init_start, cf.init_end, capture_this, *cap_names, *cap_vals, *cap_boxed)?;
                 }
             }
         }
@@ -893,6 +919,9 @@ pub const LoweredModule = struct {
             const cap_first = @as(u32, @intCast(_.capture_names.items.len));
             for (cname of cap_names.items) {
                 _.capture_names.append(cname)?;
+            }
+            for (cb of cap_boxed.items) {
+                _.capture_boxed.append(cb)?;
             }
             _.functions.items[fidx].captures_first = cap_first;
             _.functions.items[fidx].captures_count = @as(u32, @intCast(cap_names.items.len));
@@ -965,27 +994,51 @@ pub const LoweredModule = struct {
         return null;
     }
 
-    fn findLocal(name: []const u8): u32? {
+    fn findLocalIdx(name: []const u8): usize? {
         let i = _.locals.items.len;
         while (i > 0) {
             i -= 1;
             if (std.mem.eql(u8, _.locals.items[i].name, name)) {
-                return _.locals.items[i].val_id;
+                return i;
             }
         }
         return null;
     }
 
-    fn setLocal(*_, name: []const u8, val_id: u32)! {
+    fn findLocal(name: []const u8): u32? {
+        if (idx := _.findLocalIdx(name)) {
+            return _.locals.items[idx].val_id;
+        }
+        return null;
+    }
+
+    fn emitReadLocal(*_, name: []const u8): u32?! {
+        if (idx := _.findLocalIdx(name)) {
+            const b = _.locals.items[idx];
+            if (b.is_boxed) {
+                const zero = _.emitInteger(0)?;
+                return _.emitElemGet(b.val_id, zero)?;
+            }
+            return b.val_id;
+        }
+        return null;
+    }
+
+    fn setLocalBoxed(*_, name: []const u8, val_id: u32, is_boxed: bool)! {
         let i = _.locals.items.len;
         while (i > 0) {
             i -= 1;
             if (std.mem.eql(u8, _.locals.items[i].name, name)) {
                 _.locals.items[i].val_id = val_id;
+                _.locals.items[i].is_boxed = is_boxed;
                 return;
             }
         }
-        _.locals.append(LocalBinding{ name: name, val_id: val_id })?;
+        _.locals.append(LocalBinding{ name: name, val_id: val_id, is_boxed: is_boxed })?;
+    }
+
+    fn setLocal(*_, name: []const u8, val_id: u32)! {
+        return _.setLocalBoxed(name, val_id, false);
     }
 
     fn findModuleBinding(name: []const u8): u32? {
@@ -1098,8 +1151,14 @@ pub const LoweredModule = struct {
     }
 
     fn assignVar(*_, name: []const u8, val_id: u32)! {
-        if (_.findLocal(name) != null) {
-            _.setLocal(name, val_id)?;
+        if (idx := _.findLocalIdx(name)) {
+            const b = _.locals.items[idx];
+            if (b.is_boxed) {
+                const zero = _.emitInteger(0)?;
+                * = _.emitElemSet(b.val_id, zero, 0, val_id)?;
+                return;
+            }
+            _.locals.items[idx].val_id = val_id;
             return;
         }
         if (slot_pk := _.findModuleBinding(name)) {
@@ -2255,19 +2314,7 @@ pub const LoweredModule = struct {
             if (std.mem.eql(u8, name, "true")) return _.emitBoolean(true);
             if (std.mem.eql(u8, name, "false")) return _.emitBoolean(false);
             if (std.mem.eql(u8, name, "globalThis")) return _.emitGlobalThis();
-            if (val := _.findLocal(name)) {
-                return val;
-            }
-            if (slot_pk := _.findModuleBinding(name)) {
-                const g = _.emitGlobalThis()?;
-                return _.emitPropGet(g, slot_pk);
-            }
-            if (fidx := _.findFunction(name)) {
-                return _.emitNewClosure(_.functions.items[fidx].fn_id);
-            }
-            const g = _.emitGlobalThis()?;
-            const pk = _.internPropKey(name)?;
-            return _.emitPropGet(g, pk);
+            return _.getOrGlobal(name);
         }
         _.pos += 1;
         return _.emitUndefined();
@@ -2452,7 +2499,9 @@ pub const LoweredModule = struct {
         let last_key = wire_records.NONE;
         let opt_nullish_id = wire_records.NONE;
         while (true) {
+            const before_ws = _.pos;
             _.skipWsAndComments();
+            const saw_newline = std.mem.indexOfScalar(u8, _.source[before_ws.._.pos], '\n') != null;
             if (_.peek() == '?' && _.peekAt(1) == '.' && !(_.peekAt(2) >= '0' && _.peekAt(2) <= '9')) {
                 _.pos += 2;
                 if (opt_nullish_id == wire_records.NONE) {
@@ -2520,6 +2569,10 @@ pub const LoweredModule = struct {
                 obj = _.emitCall(obj, last_this, args.items, last_key)?;
                 last_this = wire_records.NONE;
                 last_key = wire_records.NONE;
+                continue;
+            }
+            if (!saw_newline && _.peek() == '!' && _.peekAt(1) != '=') {
+                _.pos += 1;
                 continue;
             }
             break;
@@ -2668,6 +2721,10 @@ pub const LoweredModule = struct {
                         obj = _.emitResolveDynamic(spec_v)?;
                         return _.parsePostfixTail(obj);
                     }
+                    if (std.mem.eql(u8, sub, "cache")) {
+                        obj = _.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE)?;
+                        return _.parsePostfixTail(obj);
+                    }
                     _.pos = saved_dot;
                 }
             }
@@ -2685,6 +2742,17 @@ pub const LoweredModule = struct {
                 const opt_v = if (args.items.len > 1) args.items[1] else wire_records.NONE;
                 obj = _.emitImportDynamic(spec_v, opt_v)?;
                 return _.parsePostfixTail(obj);
+            }
+            if (std.mem.eql(u8, ident, "import") && _.peek() == '.' && _.peekAt(1) != '.') {
+                const saved_dot = _.pos;
+                _.pos += 1;
+                const sub = _.readIdent();
+                _.skipWsAndComments();
+                if (std.mem.eql(u8, sub, "meta")) {
+                    obj = _.emitModuleBuiltin(wire_records.BUILTIN_IMPORT_META)?;
+                    return _.parsePostfixTail(obj);
+                }
+                _.pos = saved_dot;
             }
             if (_.peek() == '(' && _.findLocal(ident) == null && _.findModuleBinding(ident) == null) {
                 if (fidx := _.findFunction(ident)) {
@@ -2729,12 +2797,15 @@ pub const LoweredModule = struct {
         if (std.mem.eql(u8, name, "__dirname") && _.entry_path.len > 0) {
             return _.emitString(std.fs.path.dirname(_.entry_path) ?? ".");
         }
-        if (val := _.findLocal(name)) {
+        if (val := _.emitReadLocal(name)?) {
             return val;
         }
         if (slot_pk := _.findModuleBinding(name)) {
             const g = _.emitGlobalThis()?;
             return _.emitPropGet(g, slot_pk);
+        }
+        if (std.mem.eql(u8, name, "require")) {
+            return _.emitModuleBuiltin(wire_records.BUILTIN_MODULE_REQUIRE);
         }
         if (fidx := _.findFunction(name)) {
             return _.emitNewClosure(_.functions.items[fidx].fn_id);
@@ -2968,7 +3039,9 @@ pub const LoweredModule = struct {
     fn parseRel(*_): u32!anyerror {
         let lhs = _.parseShift()?;
         while (true) {
+            const before_ws = _.pos;
             _.skipWsAndComments();
+            const saw_newline = std.mem.indexOfScalar(u8, _.source[before_ws.._.pos], '\n') != null;
             if (_.matchStr("<=")) {
                 const rhs = _.parseShift()?;
                 lhs = _.emitBinary(wire_records.OPCODE_LESS_EQ, 0, lhs, rhs)?;
@@ -2993,6 +3066,9 @@ pub const LoweredModule = struct {
                 * = kw;
                 const rhs = _.parseShift()?;
                 lhs = _.emitBinary(wire_records.OPCODE_ELEM_HAS, 0, rhs, lhs)?;
+            } else if (!saw_newline && (_.peekKeyword("as") || _.peekKeyword("satisfies"))) {
+                * = _.readIdent();
+                _.skipTsTypeExpr();
             } else {
                 break;
             }
@@ -3734,6 +3810,39 @@ pub const LoweredModule = struct {
         }
     }
 
+    fn skipTsTypeExpr(*_) {
+        _.skipWsAndComments();
+        let depth: usize = 0;
+        while (_.pos < _.source.len) {
+            const c = _.source[_.pos];
+            if (c == '\'' || c == '"') {
+                _.pos += 1;
+                while (_.pos < _.source.len && _.source[_.pos] != c) {
+                    if (_.source[_.pos] == '\\') _.pos += 1;
+                    if (_.pos < _.source.len) _.pos += 1;
+                }
+                if (_.pos < _.source.len) _.pos += 1;
+                continue;
+            }
+            if (c == '<' || c == '(' || c == '[' || c == '{') {
+                depth += 1;
+            } else if (c == '>' || c == ')' || c == ']' || c == '}') {
+                if (depth == 0) break;
+                depth -= 1;
+            } else if (depth == 0) {
+                if (c == ';' || c == ',' || c == '\n' || c == '?' || c == ':') break;
+                if (c == '=' && _.peekAt(1) == '>') {
+                    _.pos += 2;
+                    continue;
+                }
+                if (c == '=' || (c == '!' && _.peekAt(1) == '=')) break;
+                if ((c == '&' && _.peekAt(1) == '&') || (c == '|' && _.peekAt(1) == '|')) break;
+                if (_.peekKeyword("as") || _.peekKeyword("satisfies")) break;
+            }
+            _.pos += 1;
+        }
+    }
+
     fn snapshotLocalVals(*_, count: usize): std.array_list.Managed(u32)! {
         let out = std.array_list.Managed(u32).init(_.allocator);
         errdefer out.deinit();
@@ -4008,7 +4117,7 @@ pub const LoweredModule = struct {
 
     fn parseVarDecl(*_): void!anyerror {
         const kw = _.readIdent();
-        * = kw;
+        const is_mutable = !std.mem.eql(u8, kw, "const");
         while (!_.atEnd()) {
             _.skipWsAndComments();
             if (_.peek() == '[' || _.peek() == '{') {
@@ -4036,7 +4145,13 @@ pub const LoweredModule = struct {
                     val = _.emitUndefined()?;
                 }
                 if (name.len > 0) {
-                    _.declareVar(name, val)?;
+                    if (is_mutable && !(_.in_module_body && _.block_depth == 0)) {
+                        const box_elems: [1]u32 = [ val ];
+                        const box = _.emitNewArray(box_elems[0..1])?;
+                        _.locals.append(LocalBinding{ name: name, val_id: box, is_boxed: true })?;
+                    } else {
+                        _.declareVar(name, val)?;
+                    }
                 }
             }
             _.skipWsAndComments();
@@ -5343,7 +5458,7 @@ pub const LoweredModule = struct {
                     let ei: usize = 0;
                     while (ei < exp_locals.items.len) : (ei += 1) {
                         const loc_name = exp_locals.items[ei];
-                        const lv = if (l := _.findLocal(loc_name))
+                        const lv = if (l := _.emitReadLocal(loc_name)?)
                             l
                         else if (slot_pk := _.findModuleBinding(loc_name))
                             _.emitPropGet(_.emitGlobalThis()?, slot_pk)?
@@ -6116,10 +6231,11 @@ pub const LoweredModule = struct {
             while (ci < cap_count) : (ci += 1) {
                 const cap_val = _.addBlockParam(fn_entry);
                 const cap_name = _.capture_names.items[@as(usize, cap_first + ci)];
+                const cap_boxed = _.capture_boxed.items[@as(usize, cap_first + ci)];
                 if (std.mem.eql(u8, cap_name, "this")) {
                     captured_this_val = cap_val;
                 } else {
-                    _.setLocal(cap_name, cap_val)?;
+                    _.setLocalBoxed(cap_name, cap_val, cap_boxed)?;
                 }
             }
 

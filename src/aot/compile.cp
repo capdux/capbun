@@ -1487,6 +1487,11 @@ fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32
                     if (sid != none && @as(usize, sid) < str_remap.len) code[pos + 2] = str_remap[@as(usize, sid)];
                     pos += 3;
                 },
+                wire_records.OPCODE_MODULE_BUILTIN => {
+                    if (pos + 4 > code.len) return;
+                    code[pos + 3] = mod_id;
+                    pos += 4;
+                },
                 wire_records.OPCODE_INTEGER,
                 wire_records.OPCODE_DOUBLE,
                 wire_records.OPCODE_BUILTIN,

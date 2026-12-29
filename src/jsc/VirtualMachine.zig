@@ -2629,6 +2629,10 @@ pub fn resolveMaybeNeedsTrailingSlash(res: *ErrorableString, global: *JSGlobalOb
                     return;
                 }
                 if (((namespace.len > 0) and (!strings.eqlComptime(namespace, "file")))) {
+                    if (((namespace.len > 1) and global.hasOnLoad(bun.String.init(namespace), bun.String.borrowUTF8(after_namespace)))) {
+                        res.* = ErrorableString.ok(specifier.dupeRef());
+                        return;
+                    }
                     if (try plugin_runner.onResolveJSC(bun.String.empty, bun.String.borrowUTF8(specifier_utf8.slice()), plugin_source, .bun)) |resolved_path| {
                         _ = &resolved_path;
                         res.* = resolved_path;

@@ -321,7 +321,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 if ((!ctx.bundler_options.compile_function_source)) {
                     opts.excluded_code = (opts.excluded_code | aot_engine.EXCLUDED_FUNCTION_SOURCE);
                 }
-                if ((!ctx.bundler_options.aot_allow_code_from_disk)) {
+                if (ctx.bundler_options.aot_refuse_code_from_disk) {
                     opts.excluded_code = (opts.excluded_code | aot_engine.EXCLUDED_CODE_OUTSIDE_IMAGE);
                 }
                 if (ctx.bundler_options.aot_record_order) {

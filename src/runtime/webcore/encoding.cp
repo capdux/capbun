@@ -201,7 +201,7 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
 
             if (utf16 := converted) {
                 const _input_guard = OwnedBytesGuard{ bytes: input, allocator: default_allocator };
-                return BunString.createExternalGloballyAllocated(.utf16, utf16);
+                return createFromUTF16NarrowingLatin1(utf16);
             }
 
             return BunString.createExternalGloballyAllocated(.latin1, input);

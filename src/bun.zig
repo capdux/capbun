@@ -544,7 +544,7 @@ pub const StringHashMapContext_Prehashed = struct {
     input: []const u8,
 
 pub fn hash(self: StringHashMapContext_Prehashed, s: []const u8) u64 {
-            if (((s.ptr == self.input.ptr) and (s.len == self.input.len))) {
+            if (((s.len == self.input.len) and ((s.ptr == self.input.ptr) or strings.eqlCaseInsensitiveASCIIICheckLength(s, self.input)))) {
                 return self.value;
             }
             return StringHashMapContext.hash(.{}, s);
@@ -571,7 +571,7 @@ pub fn deinit(self: StringHashMapContext_PrehashedCaseInsensitive, allocator: st
     }
 
 pub fn hash(self: StringHashMapContext_PrehashedCaseInsensitive, s: []const u8) u64 {
-            if (((s.ptr == self.input.ptr) and (s.len == self.input.len))) {
+            if (((s.len == self.input.len) and ((s.ptr == self.input.ptr) or strings.eqlCaseInsensitiveASCIIICheckLength(s, self.input)))) {
                 return self.value;
             }
             return StringHashMapContext.hash(.{}, s);

@@ -2078,14 +2078,11 @@ pub fn bustDirCacheOfNewFile(r: *ThisResolver, source_dir: []const u8, path: []c
             var cur = path;
             _ = &cur;
             while (std.fs.path.dirname(cur)) |parent| : (cur = parent) {
-                if (strings.eql(cur, parent)) {
+                if ((strings.eql(cur, parent) or (parent.len < source_dir.len))) {
                     break;
                 }
                 if (r.refreshDirEntries(parent)) {
                     busted = true;
-                }
-                if ((parent.len <= source_dir.len)) {
-                    break;
                 }
             }
             return busted;

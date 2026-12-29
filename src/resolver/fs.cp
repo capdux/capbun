@@ -680,7 +680,7 @@ pub struct _RealFSLimit {
                 let prehashed = bun.StringHashMapContext.PrehashedCaseInsensitive.init(stack, name_slice);
                 const prehashed_guard = DeinitWithAllocGuard<@TypeOf(prehashed), @TypeOf(stack)>{ .ptr = &prehashed, .allocator = stack };
                 * = prehashed_guard;
-                if (existing := map.getAdapted(name_slice, prehashed)) {
+                if (existing := map.getAdapted(prehashed.input, prehashed)) {
                     existing.mutex.lock();
                     const mutex_guard = UnlockGuard<@TypeOf(existing.mutex)>{ .ptr = &existing.mutex };
                     * = mutex_guard;

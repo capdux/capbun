@@ -64,6 +64,7 @@ pub const OPCODE_INTEGER: u32 = 4;
 pub const OPCODE_DOUBLE: u32 = 5;
 pub const OPCODE_STRING: u32 = 6;
 pub const OPCODE_BUILTIN: u32 = 8;
+pub const OPCODE_MODULE_BUILTIN: u32 = 9;
 pub const OPCODE_NEW_CLOSURE: u32 = 11;
 pub const OPCODE_NEW_DICTIONARY: u32 = 18;
 pub const OPCODE_FINISH_OBJECT: u32 = 19;
@@ -125,6 +126,9 @@ pub const TERMINATOR_RETURN: u32 = 4;
 pub const TERMINATOR_THROW: u32 = 6;
 
 pub const BUILTIN_GLOBAL_THIS: u32 = 0;
+pub const BUILTIN_IMPORT_META: u32 = 65;
+pub const BUILTIN_MODULE_CACHE: u32 = 91;
+pub const BUILTIN_MODULE_REQUIRE: u32 = 95;
 pub const PROPERTY_KEY_KIND_TEXT: u32 = 0;
 
 pub const TYPE_WORDS: usize = 18;

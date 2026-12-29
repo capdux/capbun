@@ -114,6 +114,7 @@ pub struct ValidateObjectOptions {
     fn Bun__ErrorCode__determineSpecificType(global: *JSGlobalObject, val: JSValue): String;
     fn Bun__ErrorCode__throwInvalidArgumentTypeValue(global: *JSGlobalObject, arg_name_ptr: [*]const u8, arg_name_len: usize, type_name_ptr: [*]const u8, type_name_len: usize, val: JSValue);
     fn Bun__runOnLoadPlugins(global: *JSGlobalObject, maybe_path: (*const bun.String)?, path: *const bun.String, target: _BunPluginTarget): JSValue;
+    fn Bun__hasOnLoad(global: *JSGlobalObject, maybe_path: (*const bun.String)?, path: *const bun.String): bool;
     fn Bun__runOnResolvePlugins(global: *JSGlobalObject, maybe_path: (*const bun.String)?, path: *const bun.String, specifier: *const String, target: _BunPluginTarget): JSValue;
     fn JSC__JSGlobalObject__queueMicrotaskCallback(global: *JSGlobalObject, ctx: *!, func: MicrotaskCallback);
     fn Bun__Process__emitWarning(global: *JSGlobalObject, warning: JSValue, warning_type: JSValue, code: JSValue, ctor: JSValue);
@@ -442,6 +443,10 @@ inline fn argsIsEmpty(comptime T: type): bool {
         _.vm().drainMicrotasks();
         _.vm().collectAsync();
         bun.cpp.JSC__JSGlobalObject__reload(_)?;
+    }
+
+    pub fn hasOnLoad(*_, namespace_: bun.String, path: bun.String): bool {
+        return Bun__hasOnLoad(_, if (namespace_.length() > 0) &namespace_ else null, &path);
     }
 
     pub fn runOnLoadPlugins(*_, namespace_: bun.String, path: bun.String, target: BunPluginTarget): (JSValue?)!bun.JSError {

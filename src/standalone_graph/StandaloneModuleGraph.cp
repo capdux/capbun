@@ -215,7 +215,7 @@ struct ELF {
     static fn exitTruncated(): noreturn {
         const exe_opt: ([]const u8)? = bun.selfExePath() catch null;
         if (exe := exe_opt) {
-            Output.errGeneric("'{s}' is truncated. Part of its embedded program is missing.", [exe]);
+            Output.errGeneric("\"{s}\" is truncated. Part of its embedded program is missing.", [exe]);
         } else {
             Output.errGeneric("This executable is truncated. Part of its embedded program is missing.", []);
         }

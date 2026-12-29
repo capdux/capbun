@@ -1607,6 +1607,13 @@ if (((pos + 3) > code.len)) {
                 }
                 pos = (pos + 3);
 },
+wire_records.OPCODE_MODULE_BUILTIN => {
+if (((pos + 4) > code.len)) {
+                    return;
+                }
+                code[cp_cast_int(usize, (pos + 3))] = mod_id;
+                pos = (pos + 4);
+},
 wire_records.OPCODE_INTEGER, wire_records.OPCODE_DOUBLE, wire_records.OPCODE_BUILTIN, wire_records.OPCODE_APPEND_ELEMENT, wire_records.OPCODE_APPEND_SPREAD, wire_records.OPCODE_ELEM_GET, wire_records.OPCODE_ELEM_HAS, wire_records.OPCODE_ADD, wire_records.OPCODE_SUB, wire_records.OPCODE_MUL, wire_records.OPCODE_DIV, wire_records.OPCODE_MOD, wire_records.OPCODE_POW, wire_records.OPCODE_BIT_AND, wire_records.OPCODE_BIT_OR, wire_records.OPCODE_BIT_XOR, wire_records.OPCODE_L_SHIFT, wire_records.OPCODE_R_SHIFT, wire_records.OPCODE_UR_SHIFT, wire_records.OPCODE_LESS, wire_records.OPCODE_LESS_EQ, wire_records.OPCODE_GREATER, wire_records.OPCODE_GREATER_EQ, wire_records.OPCODE_EQ, wire_records.OPCODE_STRICT_EQ, wire_records.OPCODE_INSTANCE_OF => {
 pos = (pos + 4);
 },

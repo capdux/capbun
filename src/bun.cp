@@ -1189,7 +1189,7 @@ pub struct StringHashMapContext_Prehashed {
     value: u64,
     input: []const u8,
     fn hash(s: []const u8): u64 {
-        if (s.ptr == _.input.ptr && s.len == _.input.len)
+        if (s.len == _.input.len && (s.ptr == _.input.ptr || strings.eqlCaseInsensitiveASCIIICheckLength(s, _.input)))
             return _.value;
         return StringHashMapContext.hash({}, s);
     }
@@ -1215,7 +1215,7 @@ pub struct StringHashMapContext_PrehashedCaseInsensitive {
         allocator.free(_.input);
     }
     fn hash(s: []const u8): u64 {
-        if (s.ptr == _.input.ptr && s.len == _.input.len)
+        if (s.len == _.input.len && (s.ptr == _.input.ptr || strings.eqlCaseInsensitiveASCIIICheckLength(s, _.input)))
             return _.value;
         return StringHashMapContext.hash({}, s);
     }
