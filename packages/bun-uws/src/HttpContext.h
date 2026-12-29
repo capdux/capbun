@@ -259,6 +259,17 @@ private:
 
         HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext(s);
 
+        if (!httpResponseData->socketData
+            && (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) != 0
+            && !httpResponseData->hasIncompleteMessage()
+            && httpResponseData->inStream == nullptr) {
+            httpResponseData->parkBytes(data, (size_t) length);
+            if (httpResponseData->parkedRequestBytes.size() >= LIBUS_RECV_BUFFER_LENGTH) {
+                us_socket_pause(s);
+            }
+            return s;
+        }
+
         /* Cork this socket */
         ((AsyncSocket<SSL> *) s)->cork();
 
@@ -279,8 +290,9 @@ private:
 
         const bool hadIncompleteHeaders = httpResponseData->hasIncompleteHeaders();
         bool dispatchedRequest = false;
+        bool parkedTail = false;
 
-        auto result = httpResponseData->consumePostPadded(httpContextData->maxHeaderSize, httpContextData->maxHeadersCount, httpResponseData->isConnectRequest, httpContextData->flags.requireHostHeader,httpContextData->flags.useStrictMethodValidation, httpContextData->flags.lenientHeaders, httpContextData->flags.lenientTransferEncoding, data, (unsigned int) length, s, proxyParser, [httpContextData, &dispatchedRequest](void *s, HttpRequest *httpRequest) -> void * {
+        auto result = httpResponseData->consumePostPadded(httpContextData->maxHeaderSize, httpContextData->maxHeadersCount, httpResponseData->isConnectRequest, httpContextData->flags.requireHostHeader,httpContextData->flags.useStrictMethodValidation, httpContextData->flags.lenientHeaders, httpContextData->flags.lenientTransferEncoding, data, (unsigned int) length, s, proxyParser, [httpContextData, &dispatchedRequest, &parkedTail](void *s, HttpRequest *httpRequest) -> void * {
 
             HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext((us_socket_t *) s);
 
@@ -399,6 +411,14 @@ private:
                 httpResponseData->isClosing = true;
             }
 
+            if (!httpResponseData->socketData
+                && (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) != 0
+                && !httpResponseData->hasIncompleteMessage()
+                && httpResponseData->inStream == nullptr) {
+                parkedTail = true;
+                return nullptr;
+            }
+
             /* Continue parsing */
             return s;
 
@@ -508,6 +528,21 @@ private:
         }
 
         auto returnedData = result.returnedData;
+        if (parkedTail) {
+            unsigned int consumed = result.consumedBytes();
+            if (data && length > 0 && consumed < (unsigned int) length) {
+                httpResponseData->parkBytes(data + consumed, (size_t) (length - (int) consumed));
+                if (httpResponseData->parkedRequestBytes.size() >= LIBUS_RECV_BUFFER_LENGTH) {
+                    us_socket_pause(s);
+                }
+            }
+            us_socket_unref(s);
+            auto [written, failed] = ((AsyncSocket<SSL> *) s)->uncork();
+            if (written > 0 || failed) {
+                ((HttpResponse<SSL> *) s)->resetTimeout();
+            }
+            return s;
+        }
         /* We need to uncork in all cases, except for nullptr (closed socket, or upgraded socket) */
         if (returnedData != nullptr) {
             if (httpResponseData->socketData && httpContextData->onHeadersStart &&
@@ -659,6 +694,18 @@ private:
 
         /* Drain any socket buffer, this might empty our backpressure and thus finish the request */
         asyncSocket->flush();
+
+        if (!httpResponseData->socketData
+            && !httpResponseData->parkedRequestBytes.empty()
+            && (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0
+            && asyncSocket->getBufferedAmount() == 0
+            && !us_socket_is_closed(s)
+            && !us_socket_is_shut_down(s)) {
+            std::string parked = std::move(httpResponseData->parkedRequestBytes);
+            httpResponseData->parkedRequestBytes.clear();
+            us_socket_resume(s);
+            return onData(s, parked.data(), (int) parked.size());
+        }
 
         /* Should we close this connection after a response - and is this response really done? */
         if (httpResponseData->shouldCloseConnection()) {

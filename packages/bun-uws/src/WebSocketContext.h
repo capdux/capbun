@@ -395,7 +395,31 @@ public:
         return s;
     }
 
+    static void consumeEarlyFrames(us_socket_t *s) {
+        WebSocketData *webSocketData = (WebSocketData *) (us_socket_ext(s));
+        if (webSocketData->earlyFrames.empty() || webSocketData->isShuttingDown || us_socket_is_closed(s)) {
+            return;
+        }
+        std::string frames = std::move(webSocketData->earlyFrames);
+        webSocketData->earlyFrames.clear();
+        auto *webSocketContextData = getExtS(s);
+        auto *asyncSocket = (AsyncSocket<SSL> *) s;
+        asyncSocket->timeout(webSocketContextData->idleTimeoutComponents.first);
+        webSocketData->hasTimedOut = false;
+        asyncSocket->cork();
+        WebSocketProtocol<isServer, WebSocketContext<SSL, isServer, USERDATA>>::consume(frames.data(), (unsigned int) frames.size(), (WebSocketState<isServer> *) webSocketData, s);
+        asyncSocket->uncork();
+        if (!us_socket_is_closed(s) && asyncSocket->getBufferedAmount() == 0 && webSocketData->isShuttingDown) {
+            asyncSocket->shutdown();
+        }
+    }
+
     static us_socket_t *onData(us_socket_t *s, char *data, int length) {
+        consumeEarlyFrames(s);
+        if (us_socket_is_closed(s)) {
+            return s;
+        }
+
         /* We need the websocket data */
         WebSocketData *webSocketData = (WebSocketData *) (us_socket_ext(s));
 
@@ -437,6 +461,13 @@ public:
         /* NOTE: Are we called here corked? If so, the below write code is broken, since
          * we will have 0 as getBufferedAmount due to writing to cork buffer, then sending TCP FIN before
          * we actually uncorked and sent off things */
+
+        if (!s->flags.is_paused) {
+            consumeEarlyFrames(s);
+        }
+        if (us_socket_is_closed(s) || us_socket_is_shut_down((us_socket_t *) s)) {
+            return s;
+        }
 
         /* It makes sense to check for us_is_shut_down here and return if so, to avoid shutting down twice */
         if (us_socket_is_shut_down((us_socket_t *) s)) {
@@ -481,6 +512,12 @@ public:
     }
 
     static us_socket_t *onEnd(us_socket_t *s) {
+        if (!s->flags.is_paused) {
+            consumeEarlyFrames(s);
+        }
+        if (us_socket_is_closed(s)) {
+            return s;
+        }
         ((AsyncSocket<SSL> *)s)->uncorkWithoutSending();
 
         /* If we get a fin, we just close I guess */

@@ -420,6 +420,10 @@ public:
         }
 
         const bool hasUnconsumedBody = responseData->hasIncompleteMessage();
+        std::string earlyFrames;
+        if (!hasUnconsumedBody && !responseData->parkedRequestBytes.empty()) {
+            earlyFrames = std::move(responseData->parkedRequestBytes);
+        }
 
         /* Destroy HttpResponseData */
         responseData->~HttpResponseData();
@@ -443,6 +447,7 @@ public:
 
         /* Initialize websocket with any moved backpressure intact */
         webSocket->init(perMessageDeflate, compressOptions, std::move(backpressure), socketData, httpContextData->onSocketClosed);
+        us_socket_resume(usSocket);
         if (httpContextData->onSocketUpgraded) {
             httpContextData->onSocketUpgraded(socketData, SSL, usSocket);
         }
@@ -453,6 +458,8 @@ public:
             /* We need to tell the Http parser that we changed socket */
             httpContextData->upgradedWebSocket = webSocket;
             httpContextData->upgradedWebSocketHasBody = hasUnconsumedBody;
+        } else if (!earlyFrames.empty()) {
+            ((WebSocketData *) webSocket->getAsyncSocketData())->earlyFrames = std::move(earlyFrames);
         }
 
         /* Arm maxLifetime timeout */
@@ -467,6 +474,14 @@ public:
         /* Emit open event and start the timeout */
         if (webSocketContextData->openHandler) {
             webSocketContextData->openHandler(webSocket);
+        }
+
+        if (!isSyncUpgrade && !us_socket_is_closed(usSocket) && !us_socket_is_shut_down(usSocket)) {
+            auto *wsData = (WebSocketData *) webSocket->getAsyncSocketData();
+            if (!wsData->earlyFrames.empty() && !wsData->isShuttingDown && !usSocket->flags.is_paused) {
+                us_poll_change(&usSocket->p, usSocket->group->loop,
+                    us_poll_events(&usSocket->p) | LIBUS_SOCKET_WRITABLE);
+            }
         }
 
         /* On an async upgrade, the HTTP parser will not run its post-upgrade

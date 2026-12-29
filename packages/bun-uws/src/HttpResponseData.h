@@ -58,8 +58,12 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
         this->state &= ~HttpResponseData<SSL>::HTTP_RESPONSE_PENDING;
 
         HttpResponseData<SSL> *httpResponseData = uwsRes->getHttpResponseData();
-        if (!this->hasIncompleteMessage() && this->inStream == nullptr) {
+        if (!this->hasIncompleteMessage() && this->inStream == nullptr && this->parkedRequestBytes.empty()) {
             httpResponseData->isIdle = true;
+        }
+        if (!this->parkedRequestBytes.empty() && !us_socket_is_closed((us_socket_t *) uwsRes)) {
+            us_poll_change(&((us_socket_t *) uwsRes)->p, ((us_socket_t *) uwsRes)->group->loop,
+                us_poll_events(&((us_socket_t *) uwsRes)->p) | LIBUS_SOCKET_WRITABLE);
         }
     }
 
@@ -124,6 +128,16 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
     OnTimeoutCallback onTimeout = nullptr;
     /* Outgoing offset */
     uint64_t offset = 0;
+
+    /* Bytes received after an HTTP request that is still pending (e.g., WebSocket
+     * early frames arriving before an async server.upgrade(req), or pipelined bytes). */
+    std::string parkedRequestBytes;
+
+    void parkBytes(const char *data, size_t length) {
+        if (data && length > 0) {
+            parkedRequestBytes.append(data, length);
+        }
+    }
 
     /* Let's track number of bytes since last timeout reset in data handler */
     unsigned int received_bytes_per_timeout = 0;
