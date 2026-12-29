@@ -624,7 +624,7 @@ pub fn load(self: *Options, allocator: std.mem.Allocator, log: *logger.Log, env:
                         if (((scope.token.len == 0) and (scope.auth.len == 0))) {
                             _ = self.applyNpmrcHostCreds((&scope));
                         }
-                        _ = try self.registries.put(allocator, Npm.Registry.Scope.hash(name), scope);
+                        _ = try self.registries.put(allocator, name, scope);
                     }
                 }
             }

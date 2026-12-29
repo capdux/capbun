@@ -506,6 +506,7 @@ if (((((i + 3) <= str.len) and (str[@as(usize, @intCast((i + 1)))] == 47)) and (
                     url.protocol = str[0..i];
                     return @intCast((i + 3));
                 }
+                return null;
 },
 else => {
 
@@ -586,7 +587,7 @@ pub fn parseHost(url: *URL, str: []const u8) ?u31 {
                         colon_i = i;
                     }
                     switch (str[@as(usize, @intCast(i))]) {
-'?', '/' => {
+'?', '/', '#' => {
 break;
 },
 else => {
@@ -612,7 +613,7 @@ else => {
                         colon_i = i;
                     }
                     switch (str[@as(usize, @intCast(i))]) {
-'?', '/' => {
+'?', '/', '#' => {
 break;
 },
 else => {

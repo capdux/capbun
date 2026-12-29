@@ -162,7 +162,7 @@ pub fn scopeForPackageName(client: *const PackageManager, name: []const u8) *con
         if (((name.len == 0) or (name[0] != 64))) {
             return (&client.options.scope);
         }
-        return ((client.options.registries.getPtr(Npm.Registry.Scope.hash(Npm.Registry.Scope.getName(name)))) orelse ((&client.options.scope)));
+        return ((client.options.registries.getPtr(Npm.Registry.Scope.getName(name))) orelse ((&client.options.scope)));
 }
 
 pub fn getInstalledVersionsFromDiskCache(client: *PackageManager, tags_buf: *std.array_list.Managed(u8), package_name: []const u8, allocator: std.mem.Allocator) !std.array_list.Managed(Semver.Version) {

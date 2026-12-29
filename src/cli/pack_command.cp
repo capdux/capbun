@@ -1662,7 +1662,7 @@ pub struct PackCommand {
                     }
                 }
                 if (is_scoped) {
-                    manager.options.registries.put(ctx.allocator, bun.install.Npm.Registry.Scope.hash(scope_name), new_scope)?;
+                    manager.options.registries.put(ctx.allocator, ctx.allocator.dupe(u8, scope_name)?, new_scope)?;
                 } else {
                     manager.options.scope = new_scope;
                 }

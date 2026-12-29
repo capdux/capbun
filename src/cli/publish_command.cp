@@ -232,7 +232,7 @@ pub struct PublishCommand {
                             }
                         }
                         if (is_scoped) {
-                            manager.options.registries.put(ctx.allocator, Npm.Registry.Scope.hash(scope_name), new_scope)?;
+                            manager.options.registries.put(ctx.allocator, ctx.allocator.dupe(u8, scope_name)?, new_scope)?;
                         } else {
                             manager.options.scope = new_scope;
                         }

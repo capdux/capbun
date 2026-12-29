@@ -501,7 +501,7 @@ else => {
     pub const default_url_hash = bun.Wyhash11.hash(0, strings.withoutTrailingSlash(default_url));
     pub const BodyPool = ObjectPool(MutableString, MutableString.init2048, true, 8);
     pub const Scope = RegistryScope;
-    pub const Map = std.HashMapUnmanaged(u64, RegistryScope, IdentityContext(u64), 80);
+    pub const Map = bun.StringHashMapUnmanaged(RegistryScope);
     const Pico = bun.picohttp;
 };
 

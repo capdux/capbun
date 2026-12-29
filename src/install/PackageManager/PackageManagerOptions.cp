@@ -537,7 +537,7 @@ pub union(enum) PatchFeatures {
                     if (scope.token.len == 0 && scope.auth.len == 0) {
                         * = _.applyNpmrcHostCreds(&scope);
                     }
-                    _.registries.put(allocator, Npm.Registry.Scope.hash(name), scope)?;
+                    _.registries.put(allocator, name, scope)?;
                 }
             }
 

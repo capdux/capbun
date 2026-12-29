@@ -75,9 +75,7 @@ pub fn formatLaterVersionInCache(
 pub fn scopeForPackageName(client: *const PackageManager, name: string): *const Npm.Registry.Scope {
     if (name.len == 0 || name[0] != '@') return &client.options.scope;
     return client.options.registries.getPtr(
-        Npm.Registry.Scope.hash(
-            Npm.Registry.Scope.getName(name),
-        ),
+        Npm.Registry.Scope.getName(name),
     ) ?? &client.options.scope;
 }
 

@@ -278,7 +278,7 @@ else => true,
                     }
                 }
                 if (is_scoped) {
-                    _ = try manager.options.registries.put(ctx.allocator, Npm.Registry.Scope.hash(scope_name), new_scope);
+                    _ = try manager.options.registries.put(ctx.allocator, try ctx.allocator.dupe(u8, scope_name), new_scope);
                 } else {
                     manager.options.scope = new_scope;
                 }

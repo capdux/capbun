@@ -337,7 +337,7 @@ pub struct Registry {
     pub const BodyPool = ObjectPool(MutableString, MutableString.init2048, true, 8);
 
     pub type Scope = RegistryScope;
-    pub type Map = std.HashMapUnmanaged(u64, RegistryScope, IdentityContext(u64), 80);
+    pub type Map = bun.StringHashMapUnmanaged(RegistryScope);
 
     const Pico = bun.picohttp;
     static fn getPackageMetadata(

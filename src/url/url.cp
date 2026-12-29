@@ -390,6 +390,7 @@ export struct URL {
                         url.protocol = str[0..i];
                         return @intCast(i + 3);
                     }
+                    return null;
                 },
                 else => {},
             }
@@ -467,7 +468,7 @@ export struct URL {
                     colon_i = i;
                 }
                 switch (str[i]) {
-                    '?', '/' => {
+                    '?', '/', '#' => {
                         break;
                     },
                     else => {},
@@ -492,7 +493,7 @@ export struct URL {
                 }
 
                 switch (str[i]) {
-                    '?', '/' => {
+                    '?', '/', '#' => {
                         break;
                     },
                     else => {},
