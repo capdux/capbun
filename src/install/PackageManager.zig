@@ -1534,7 +1534,7 @@ else => null,
             bunfig_install.hoist_pattern = npmrc_install.hoist_pattern;
         }
         const cpu_count = bun.getThreadCount();
-        const options = Options{ .global = cli.global, .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))), .runtime_auto_install = true };
+        const options = Options{ .global = cli.global, .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))) };
         if ((env.get("BUN_INSTALL_VERBOSE") != null)) {
             PackageManager.verbose_install = true;
         }

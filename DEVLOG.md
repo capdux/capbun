@@ -3752,3 +3752,4 @@
 - W643: +15 PASS across 4 suites (`env-file` 43/3, `without-fd-paths` 4/11, `patch` 27/26, `npmrc` 622/4). Discovered shared `git+... failed to resolve` fast-fail cluster across `without-fd-paths`, `security-provider`, `workspaces`, and `patch`.
 - W644: +9 PASS (`without-fd-paths` 12/3, `security-provider` 99/3). Both suites now blocked almost exclusively by the shared `git+... failed to resolve` cluster (2+3=5 fails).
 - W645: `bun-install-env-file.test.ts` **FULL PASS 46/0** (from 8/38).
+- W646: Removing hardcoded `runtime_auto_install: true` in `PackageManager.init` flipped +25 subtests across 5 suites (`security-provider` 102/0 FULL PASS, `without-fd-paths` 14/1, `patch` 29/24, `nested-overrides` 290/28, `registry` 389/103) and exposed a latent hang in `bun-workspaces` git cold-cache test.
