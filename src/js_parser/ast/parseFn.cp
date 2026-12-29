@@ -192,6 +192,11 @@ pub fn ParseFn(
                     const saved_in_args = p.fn_or_arrow_data_parse;
                     p.fn_or_arrow_data_parse = std.mem.bytesToValue(@TypeOf(p.fn_or_arrow_data_parse), &old_fn_or_arrow_data);
                     defer p.fn_or_arrow_data_parse = saved_in_args;
+                    const args_scope = p.current_scope;
+                    if (parent_scope := args_scope.parent) {
+                        p.current_scope = parent_scope;
+                    }
+                    defer p.current_scope = args_scope;
                     ts_decorators = p.parseTypeScriptDecorators()?;
                     if (ts_decorators.len > 0) {
                         arg_has_decorators = true;

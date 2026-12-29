@@ -938,6 +938,12 @@ fn VisitExprVisitors(
                 }
             }
 
+            const saved_call_target = p.call_target;
+            if (is_call_target && (strings.eqlComptime(e_.name, "call") || strings.eqlComptime(e_.name, "apply"))) {
+                p.call_target = e_.target.data;
+            }
+            defer p.call_target = saved_call_target;
+
             e_.target = p.visitExprInOut(e_.target, {
                 property_access_for_method_call_maybe_should_replace_with_undefined: expr_in.property_access_for_method_call_maybe_should_replace_with_undefined,
                 is_property_access_target: !is_delete_target,

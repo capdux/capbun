@@ -178,7 +178,7 @@ else => {
                 _ = &name_val;
                 const kind = (if ((is_generator or is_async)) Symbol.Kind.generator_or_async_function else Symbol.Kind.hoisted_function);
                 name = js_ast.LocRef{ .loc = name_val.loc, .@"ref" = try p.declareSymbol(kind, name_val.loc, nameText) };
-                (if (@typeInfo(@TypeOf(func)) == .@"enum" or @typeInfo(@TypeOf(func)) == .@"union") @tagName(func) else if (@typeInfo(@TypeOf(func)) == .pointer and @typeInfo(@TypeOf(func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(func)).pointer.child) == .@"union")) @tagName(func.*) else func.name) = name;
+                func.name = name;
             }
             _ = func.flags.setPresent(.has_if_scope, hasIfScope);
             _ = func.flags.setPresent(.is_export, opts.is_export);
@@ -226,6 +226,14 @@ pub fn parseFn(p: *P, name: ?js_ast.LocRef, opts: FnOrArrowDataParse) anyerror!G
                     p.fn_or_arrow_data_parse = std.mem.bytesToValue(@TypeOf(p.fn_or_arrow_data_parse), (&old_fn_or_arrow_data));
                     defer {
                     p.fn_or_arrow_data_parse = saved_in_args;
+                    }
+                    const args_scope = p.current_scope;
+                    if (args_scope.parent) |parent_scope| {
+                        _ = &parent_scope;
+                        p.current_scope = parent_scope;
+                    }
+                    defer {
+                    p.current_scope = args_scope;
                     }
                     ts_decorators = try p.parseTypeScriptDecorators();
                     if ((ts_decorators.len > 0)) {

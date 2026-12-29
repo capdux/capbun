@@ -4148,3 +4148,13 @@
   - `src/runtime/server/{ServerConfig.cp,server.cp}`（`reload()` 保留 `previous_development`）；
   - `src/runtime/api/BunObject.cp`（`doResolve` 报错文案）、`src/resolver/fs.cp`（`shadowed` 大小写冲突表 + `keep_bom`）、`src/bundler/{options.cp,cache.cp,ParseTask.cp}`（`readsRawBytes` 保留 BOM + `database_log.readDatabaseWithLog`）、`src/js/node/crypto.ts`。
 - 实测：新增 **3 个 FULL PASS**（`bake/dev/harness.test.ts` 3/0、`spawn-stdio-syscall-error.test.ts` 19/0、`process-nexttick-is-native-code.test.ts` 11/0）+ W673 后台扫雷 **+18 个 `test/aot/` FULL PASS**，`PASS` 升至 **2,372**（较策略调整前累计净增 **+37 个 FULL PASS 套件**）。
+
+### 2026-12-29 W675 合并交付（AOT Fix #2 `build_command.cp` + `NODE_REDIRECT_WARNINGS` 解冻 FULL PASS + 前置 3 项解冻，`PASS` 达 2,376）
+- 变更：
+  - `src/cli/build_command.cp`（AOT Fix #2：真实 `cwd`、`module_prefix`、`--external`/`--packages=external`/`--preload`/`--define`、`linkProgram` 失败打印与 72 字节 `userDiagnosticsBytes()` 诊断格式化）；
+  - `src/jsc/bindings/BunProcess.cpp`（`NODE_REDIRECT_WARNINGS` 直接 POSIX `open`/`write`/`close`）；
+  - `src/test_runner/expect.cp`（`expect.getState().assertionCalls`）；
+  - `src/cli/test_command.cp`（`lcov.info` `O.RDWR` + `moveFileZWithHandle` + `?worker/?init/?inline` 跳过）；
+  - `src/js_parser/ast/{parseFn.cp,visit.cp,P.cp,visitExpr.cp}`（参数装饰器作用域、`declare`/`abstract` 字段、`.call`/`.apply` `call_target` 透传）；
+  - `src/install/PackageManager.cp`（`$XDG_CONFIG_HOME/.npmrc` → `$HOME/.npmrc` 回退）。
+- 实测：`process-warnings-to-a-file-under-a-replaced-append-file-sync.test.ts` **`1/0 FULL PASS`**（外加 W674 后 21 项 0 改动扫雷命中 `issue/25785`、`issue/27458`、`trim-by-use/by-use-1` 3 项 FULL PASS），`PASS` 升至 **2,376**；`test/aot/cli/option-words.test.ts` 达 `39/2`。

@@ -271,7 +271,13 @@ pub fn visitArgs(p: *P, args: []G.Arg, opts: VisitArgsOpts) void {
             for (cp_mut_slice(&args)) |*arg| {
                 _ = &arg;
                 if (((arg.*).ts_decorators.len > 0)) {
+                    const args_scope = p.current_scope;
+                    if (args_scope.parent) |parent_scope| {
+                        _ = &parent_scope;
+                        p.current_scope = parent_scope;
+                    }
                     (arg.*).ts_decorators = p.visitTSDecorators((arg.*).ts_decorators);
+                    p.current_scope = args_scope;
                 }
                 _ = p.visitBinding((arg.*).binding, duplicate_args_check_ptr);
                 if ((arg.*).default) |default| {
@@ -329,7 +335,7 @@ pub fn visitDecls(p: *P, decls: []G.Decl, was_const: bool, comptime is_possibly_
                     if ((((was_anonymous_named_expr and (val.data == .e_class)) and val.data.e_class.should_lower_standard_decorators) and ((decl.*).binding.data == .b_identifier))) {
                         p.decorator_class_name = p.loadNameFromRef((decl.*).binding.data.b_identifier.ref);
                     }
-                    (if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value) = p.visitExprInOut(val, .{ .is_immediately_assigned_to_decl = true, .is_property_access_target = ((decl.*).binding.data == .b_object) });
+                    (decl.*).value = p.visitExprInOut(val, .{ .is_immediately_assigned_to_decl = true, .is_property_access_target = ((decl.*).binding.data == .b_object) });
                     p.decorator_class_name = prev_decorator_class_name;
                     if (p.options.features.react_fast_refresh) {
                         if (p.react_refresh.last_hook_seen) |last_hook| {
@@ -486,7 +492,7 @@ if ((could_be_const_value or (allow_macros and could_be_macro))) {
             } else {
                 p.current_scope.is_after_const_local_prefix = true;
             }
-            (if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value) = p.maybeKeepExprSymbolName((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value).?, p.symbols.items[@as(usize, @intCast(id.ref.innerIndex()))].original_name, was_anonymous_named_expr);
+            decl.value = p.maybeKeepExprSymbolName((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value).?, p.symbols.items[@as(usize, @intCast(id.ref.innerIndex()))].original_name, was_anonymous_named_expr);
 },
 .b_object, .b_array => {
 if (comptime allow_macros) {
@@ -506,7 +512,7 @@ pub fn visitForLoopInit(p: *P, stmt: Stmt, is_in_or_of: bool) Stmt {
 .s_expr => |st| {
 const assign_target = (if (is_in_or_of) js_ast.AssignTarget.replace else js_ast.AssignTarget.none);
             p.stmt_expr_value = (if (@typeInfo(@TypeOf(st)) == .@"enum") @intFromEnum(st) else st.value).data;
-            (if (@typeInfo(@TypeOf(st)) == .@"enum") @intFromEnum(st) else st.value) = p.visitExprInOut((if (@typeInfo(@TypeOf(st)) == .@"enum") @intFromEnum(st) else st.value), ExprIn{ .assign_target = assign_target });
+            st.value = p.visitExprInOut((if (@typeInfo(@TypeOf(st)) == .@"enum") @intFromEnum(st) else st.value), ExprIn{ .assign_target = assign_target });
 },
 .s_local => |st| {
 var decls = st.decls.slice();
@@ -517,7 +523,7 @@ var decls = st.decls.slice();
                 _ = p.visitBinding(decls[@as(usize, @intCast(i))].binding, null);
                 if ((if (@typeInfo(@TypeOf(decls[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(decls[@as(usize, @intCast(i))]) else decls[@as(usize, @intCast(i))].value)) |val| {
                     _ = &val;
-                    (if (@typeInfo(@TypeOf(decls[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(decls[@as(usize, @intCast(i))]) else decls[@as(usize, @intCast(i))].value) = p.visitExpr(val);
+                    decls[@as(usize, @intCast(i))].value = p.visitExpr(val);
                 }
             }
             st.kind = p.selectLocalKind(st.kind);
@@ -764,10 +770,10 @@ pub fn visitClass(p: *P, name_scope_loc: logger.Loc, cls: *G.Class, default_name
                             if ((((val.data == .e_class) and (val.data.e_class.class_name == null)) and val.data.e_class.should_lower_standard_decorators)) {
                                 p.decorator_class_name = name;
                             }
-                            (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = p.maybeKeepExprSymbolName(p.visitExpr(val), name, was_anon);
+                            (property.*).value = p.maybeKeepExprSymbolName(p.visitExpr(val), name, was_anon);
                             p.decorator_class_name = prev_dcn;
                         } else {
-                            (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = p.visitExpr(val);
+                            (property.*).value = p.visitExpr(val);
                         }
                         if (comptime is_typescript_enabled) {
                             if ((((constructor_function_ != null) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) != null)) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data == .e_function))) {
@@ -1190,7 +1196,7 @@ const name_ref = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@Ty
                             }
                         }
                         const name_loc = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc;
-                        (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name) = null;
+                        data.func.name = null;
                         var fn_expr = p.newExpr(E.Function{ .func = data.func }, stmt.loc);
                         _ = &fn_expr;
                         if (p.options.features.minify_keep_names) {
@@ -1201,7 +1207,7 @@ const name_ref = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@Ty
                             name_args[cp_cast_int(usize, 1)] = p.newExpr(E.String{ .data = orig_name }, name_loc);
                             fn_expr = p.callRuntime(stmt.loc, "__name", name_args);
                         }
-                        (if (@typeInfo(@TypeOf(let_decls.items[@as(usize, @intCast(index))])) == .@"enum") @intFromEnum(let_decls.items[@as(usize, @intCast(index))]) else let_decls.items[@as(usize, @intCast(index))].value) = fn_expr;
+                        let_decls.items[@as(usize, @intCast(index))].value = fn_expr;
 },
 else => {
 _ = (non_fn_stmts.append(stmt)) catch unreachable;
@@ -1419,7 +1425,7 @@ if ((output.items.len > 0)) {
                     _ = &prev_stmt;
                     if ((((prev_stmt.data == .s_expr) and (!prev_stmt.isSuperCall())) and p.options.runtimeMergeAdjacentExpressionStatements())) {
                         prev_stmt.data.s_expr.does_not_affect_tree_shaking = (prev_stmt.data.s_expr.does_not_affect_tree_shaking and s_expr.does_not_affect_tree_shaking);
-                        (if (@typeInfo(@TypeOf(prev_stmt.data.s_expr)) == .@"enum") @intFromEnum(prev_stmt.data.s_expr) else prev_stmt.data.s_expr.value) = (if (@typeInfo(@TypeOf(prev_stmt.data.s_expr)) == .@"enum") @intFromEnum(prev_stmt.data.s_expr) else prev_stmt.data.s_expr.value).joinWithComma((if (@typeInfo(@TypeOf(s_expr)) == .@"enum") @intFromEnum(s_expr) else s_expr.value), p.allocator);
+                        prev_stmt.data.s_expr.value = (if (@typeInfo(@TypeOf(prev_stmt.data.s_expr)) == .@"enum") @intFromEnum(prev_stmt.data.s_expr) else prev_stmt.data.s_expr.value).joinWithComma((if (@typeInfo(@TypeOf(s_expr)) == .@"enum") @intFromEnum(s_expr) else s_expr.value), p.allocator);
                         continue;
                     } else {
                         if ((((((prev_stmt.data == .s_local) and ((if (@typeInfo(@TypeOf(s_expr)) == .@"enum") @intFromEnum(s_expr) else s_expr.value).data == .e_binary)) and (prev_stmt.data.s_local.decls.len == 1)) and ((if (@typeInfo(@TypeOf(s_expr)) == .@"enum") @intFromEnum(s_expr) else s_expr.value).data.e_binary.op == .bin_assign)) and (prev_stmt.data.s_local.kind == .k_var))) {
@@ -1430,7 +1436,7 @@ if ((output.items.len > 0)) {
                                 var decl = (&prev_local.decls.slice()[0]);
                                 _ = &decl;
                                 if ((((decl.binding.data == .b_identifier) and decl.binding.data.b_identifier.ref.eql(bin_assign.left.data.e_identifier.ref)) and ((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value) == null))) {
-                                    (if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value) = bin_assign.right;
+                                    decl.value = bin_assign.right;
                                     _ = p.ignoreUsage(bin_assign.left.data.e_identifier.ref);
                                     continue;
                                 }
@@ -1464,7 +1470,7 @@ if ((((output.items.len > 0) and ((if (@typeInfo(@TypeOf(ret)) == .@"enum") @int
                     var prev_stmt = (&output.items[@as(usize, @intCast((output.items.len - 1)))]);
                     _ = &prev_stmt;
                     if (((prev_stmt.data == .s_expr) and (!prev_stmt.isSuperCall()))) {
-                        (if (@typeInfo(@TypeOf(ret)) == .@"enum") @intFromEnum(ret) else ret.value) = (if (@typeInfo(@TypeOf(prev_stmt.data.s_expr)) == .@"enum") @intFromEnum(prev_stmt.data.s_expr) else prev_stmt.data.s_expr.value).joinWithComma((if (@typeInfo(@TypeOf(ret)) == .@"enum") @intFromEnum(ret) else ret.value).?, p.allocator);
+                        ret.value = (if (@typeInfo(@TypeOf(prev_stmt.data.s_expr)) == .@"enum") @intFromEnum(prev_stmt.data.s_expr) else prev_stmt.data.s_expr.value).joinWithComma((if (@typeInfo(@TypeOf(ret)) == .@"enum") @intFromEnum(ret) else ret.value).?, p.allocator);
                         prev_stmt.* = stmt;
                         continue;
                     }

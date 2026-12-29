@@ -1943,10 +1943,25 @@ pub fn initWithRuntimeOnce(
         if (uc.len > 0) {
             bun.handleOom(npmrc_paths.append(resolveNpmrcConfigPath(allocator, uc, start_dir)));
         }
-    } else if (data_dir := bun.env_var.XDG_CONFIG_HOME.get() ?? bun.env_var.HOME.get()) {
-        if (data_dir.len > 0) {
-            const resolved_dir = resolveNpmrcConfigPath(allocator, data_dir, start_dir);
-            bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSlash(resolved_dir)}, 0))));
+    } else {
+        let user_npmrc: ([:0]const u8)? = null;
+        if (xdg := bun.env_var.XDG_CONFIG_HOME.get()) {
+            if (xdg.len > 0) {
+                const resolved_xdg = resolveNpmrcConfigPath(allocator, xdg, start_dir);
+                const cand = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSlash(resolved_xdg)}, 0));
+                if (bun.sys.existsZ(cand)) user_npmrc = cand;
+            }
+        }
+        if (user_npmrc == null) {
+            if (home := bun.env_var.HOME.get()) {
+                if (home.len > 0) {
+                    const resolved_home = resolveNpmrcConfigPath(allocator, home, start_dir);
+                    user_npmrc = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSlash(resolved_home)}, 0));
+                }
+            }
+        }
+        if (u := user_npmrc) {
+            bun.handleOom(npmrc_paths.append(u));
         }
     }
     if (!start_in_chain) {

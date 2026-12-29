@@ -206,7 +206,7 @@ pub fn e_import_meta(p: *P, expr: Expr, expr_in: ExprIn) Expr {
 pub fn e_spread(p: *P, expr: Expr, unused_in: ExprIn) Expr {
         _ = unused_in;
             const exp = expr.data.e_spread;
-            (if (@typeInfo(@TypeOf(exp)) == .@"enum") @intFromEnum(exp) else exp.value) = p.visitExpr((if (@typeInfo(@TypeOf(exp)) == .@"enum") @intFromEnum(exp) else exp.value));
+            exp.value = p.visitExpr((if (@typeInfo(@TypeOf(exp)) == .@"enum") @intFromEnum(exp) else exp.value));
             return expr;
     }
 
@@ -309,7 +309,7 @@ const tag: Expr = tagger: {
                     (property.*).key = p.visitExpr((property.*).key.?);
                 }
                 if (((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) != null)) {
-                    (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = p.visitExpr((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?);
+                    (property.*).value = p.visitExpr((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?);
                 }
                 if (((property.*).initializer != null)) {
                     (property.*).initializer = p.visitExpr((property.*).initializer.?);
@@ -363,7 +363,7 @@ const tag: Expr = tagger: {
                     var props_list: G.Property.List = .{};
                     _ = &props_list;
                     while ((((props.len == 1) and (props.at(0).kind == .spread)) and ((if (@typeInfo(@TypeOf(props.at(0))) == .@"enum") @intFromEnum(props.at(0)) else props.at(0).value).?.data == .e_object))) {
-                        props = (&(if (@typeInfo(@TypeOf(props.at(0))) == .@"enum") @intFromEnum(props.at(0)) else props.at(0).value).?.data.e_object.properties);
+                        props = (&props.at(0).value.?.data.e_object.properties);
                         spread_cloned = true;
                     }
                     const is_static_jsx = ((e_.children.len > 1) or ((e_.children.len == 1) and (e_.children.ptr[0].data == .e_spread)));
@@ -421,7 +421,7 @@ pub fn e_template(p: *P, expr: Expr, unused_in: ExprIn) Expr {
             }
             for (cp_mut_slice(&e_.parts)) |*part| {
                 _ = &part;
-                (if (@typeInfo(@TypeOf((part.*))) == .@"enum") @intFromEnum((part.*)) else (part.*).value) = p.visitExpr((if (@typeInfo(@TypeOf((part.*))) == .@"enum") @intFromEnum((part.*)) else (part.*).value));
+                (part.*).value = p.visitExpr((if (@typeInfo(@TypeOf((part.*))) == .@"enum") @intFromEnum((part.*)) else (part.*).value));
             }
             if (e_.tag) |tag| {
                 _ = &tag;
@@ -622,10 +622,10 @@ pub fn e_unary(p: *P, expr: Expr, unused_in: ExprIn) Expr {
             switch (e_.op) {
 .un_typeof => {
 const id_before = ((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data == .e_identifier);
-            (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value) = p.visitExprInOut((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), ExprIn{ .assign_target = e_.op.unaryAssignTarget() });
+            e_.value = p.visitExprInOut((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), ExprIn{ .assign_target = e_.op.unaryAssignTarget() });
             const id_after = ((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data == .e_identifier);
             if ((((!id_before) and id_after) and (p.symbols.items[@as(usize, @intCast((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data.e_identifier.ref.innerIndex()))].kind == .unbound))) {
-                (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value) = Expr.joinWithComma(Expr{ .loc = (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).loc, .data = Prefill.Data.Zero }, (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), p.allocator);
+                e_.value = Expr.joinWithComma(Expr{ .loc = (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).loc, .data = Prefill.Data.Zero }, (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), p.allocator);
             }
             if (((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data == .e_require_call_target)) {
                 _ = p.ignoreUsageOfRuntimeRequire();
@@ -642,20 +642,20 @@ const old_delete_target = p.delete_target;
             defer {
             p.delete_target = old_delete_target;
             }
-            (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value) = p.visitExprInOut((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), ExprIn{ .has_chain_parent = true });
+            e_.value = p.visitExprInOut((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), ExprIn{ .has_chain_parent = true });
             if (((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data == .e_undefined)) {
                 return p.newExpr(E.Boolean{ .value = true }, expr.loc);
             }
 },
 else => {
-(if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value) = p.visitExprInOut((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), ExprIn{ .assign_target = e_.op.unaryAssignTarget() });
+e_.value = p.visitExprInOut((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), ExprIn{ .assign_target = e_.op.unaryAssignTarget() });
             switch (e_.op) {
 .un_not => {
 if (p.options.features.minify_syntax) {
-                (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value) = SideEffects.simplifyBoolean(p, (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value));
+                e_.value = SideEffects.simplifyBoolean(p, (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value));
             }
             const side_effects = SideEffects.toBoolean(p, (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data);
-            if ((side_effects.ok and ((side_effects.side_effects == .no_side_effects) or p.exprCanBeRemovedIfUnused((&(if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value)))))) {
+            if ((side_effects.ok and ((side_effects.side_effects == .no_side_effects) or p.exprCanBeRemovedIfUnused((&e_.value))))) {
                 return p.newExpr(E.Boolean{ .value = (!(if (@typeInfo(@TypeOf(side_effects)) == .@"enum") @intFromEnum(side_effects) else side_effects.value)) }, expr.loc);
             }
             if (p.options.features.minify_syntax) {
@@ -664,7 +664,7 @@ if (p.options.features.minify_syntax) {
                     return exp;
                 }
                 if (((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data == .e_import_meta_main)) {
-                    (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data.e_import_meta_main.inverted = (!(if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data.e_import_meta_main.inverted);
+                    e_.value.data.e_import_meta_main.inverted = (!(if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data.e_import_meta_main.inverted);
                     return (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value);
                 }
             }
@@ -678,7 +678,7 @@ if (p.should_fold_typescript_constant_expressions) {
             }
 },
 .un_void => {
-if (p.exprCanBeRemovedIfUnused((&(if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value)))) {
+if (p.exprCanBeRemovedIfUnused((&e_.value))) {
                 return p.newExpr(E.Undefined, (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).loc);
             }
 },
@@ -768,6 +768,13 @@ pub fn e_dot(p: *P, expr: Expr, expr_in: ExprIn) Expr {
                     }
                 }
             }
+            const saved_call_target = p.call_target;
+            if ((is_call_target and (strings.eqlComptime((if (@typeInfo(@TypeOf(e_)) == .@"enum" or @typeInfo(@TypeOf(e_)) == .@"union") @tagName(e_) else if (@typeInfo(@TypeOf(e_)) == .pointer and @typeInfo(@TypeOf(e_)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(e_)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(e_)).pointer.child) == .@"union")) @tagName(e_.*) else e_.name), "call") or strings.eqlComptime((if (@typeInfo(@TypeOf(e_)) == .@"enum" or @typeInfo(@TypeOf(e_)) == .@"union") @tagName(e_) else if (@typeInfo(@TypeOf(e_)) == .pointer and @typeInfo(@TypeOf(e_)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(e_)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(e_)).pointer.child) == .@"union")) @tagName(e_.*) else e_.name), "apply")))) {
+                p.call_target = e_.target.data;
+            }
+            defer {
+            p.call_target = saved_call_target;
+            }
             e_.target = p.visitExprInOut(e_.target, .{ .property_access_for_method_call_maybe_should_replace_with_undefined = expr_in.property_access_for_method_call_maybe_should_replace_with_undefined, .is_property_access_target = (!is_delete_target) });
             if (((e_.target.data == .e_require_call_target) and strings.eqlComptime((if (@typeInfo(@TypeOf(e_)) == .@"enum" or @typeInfo(@TypeOf(e_)) == .@"union") @tagName(e_) else if (@typeInfo(@TypeOf(e_)) == .pointer and @typeInfo(@TypeOf(e_)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(e_)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(e_)).pointer.child) == .@"union")) @tagName(e_.*) else e_.name), "resolve"))) {
                 return .{ .data = .{ .e_require_resolve_call_target = undefined }, .loc = expr.loc };
@@ -840,7 +847,7 @@ pub fn e_await(p: *P, expr: Expr, unused_in: ExprIn) Expr {
         _ = unused_in;
             const e_ = expr.data.e_await;
             p.await_target = (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data;
-            (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value) = p.visitExpr((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value));
+            e_.value = p.visitExpr((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value));
             return expr;
     }
 
@@ -849,7 +856,7 @@ pub fn e_yield(p: *P, expr: Expr, unused_in: ExprIn) Expr {
             const e_ = expr.data.e_yield;
             if ((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value)) |val| {
                 _ = &val;
-                (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value) = p.visitExpr(val);
+                e_.value = p.visitExpr(val);
             }
             return expr;
     }
@@ -869,7 +876,7 @@ pub fn e_array(p: *P, expr: Expr, expr_in: ExprIn) Expr {
 
 },
 .e_spread => |spread| {
-(if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value) = p.visitExprInOut((if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value), ExprIn{ .assign_target = expr_in.assign_target });
+spread.value = p.visitExprInOut((if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value), ExprIn{ .assign_target = expr_in.assign_target });
                 spread_item_count = (spread_item_count + (if (((if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value).data == .e_array)) (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value).data.e_array.items.len)) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value).data.e_array.items.len)) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value).data.e_array.items.len)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value).data.e_array.items.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value).data.e_array.items.len)) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value).data.e_array.items.len)) else 0));
 },
 .e_binary => |e2| {
@@ -928,7 +935,7 @@ pub fn e_object(p: *P, expr: Expr, expr_in: ExprIn) Expr {
 .e_binary => |bin| {
 if ((bin.op == .bin_assign)) {
                         (property.*).initializer = bin.right;
-                        (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = bin.left;
+                        (property.*).value = bin.left;
                     }
 },
 else => {
@@ -940,7 +947,7 @@ else => {
                     if (((((((expr_in.assign_target == .none) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data == .e_class)) and (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data.e_class.should_lower_standard_decorators) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data.e_class.class_name == null)) and ((property.*).key != null)) and ((property.*).key.?.data == .e_string))) {
                         p.decorator_class_name = (((property.*).key.?.data.e_string.string(p.allocator)) catch null);
                     }
-                    (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = p.visitExprInOut((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?, ExprIn{ .assign_target = expr_in.assign_target });
+                    (property.*).value = p.visitExprInOut((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?, ExprIn{ .assign_target = expr_in.assign_target });
                     p.decorator_class_name = null;
                 }
                 if (((property.*).initializer != null)) {
@@ -1339,7 +1346,7 @@ pub fn e_function(p: *P, expr: Expr, unused_in: ExprIn) Expr {
             p.react_refresh.hook_ctx_storage = (if (is_method) null else (&react_hook_data));
             e_.func = p.visitFunc(e_.func, expr.loc);
             if (((((((p.options.features.minify_syntax and p.options.bundle) and (!p.options.features.minify_keep_names)) and (!p.current_scope.contains_direct_eval)) and ((if (@typeInfo(@TypeOf(e_.func)) == .@"enum" or @typeInfo(@TypeOf(e_.func)) == .@"union") @tagName(e_.func) else if (@typeInfo(@TypeOf(e_.func)) == .pointer and @typeInfo(@TypeOf(e_.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(e_.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(e_.func)).pointer.child) == .@"union")) @tagName(e_.func.*) else e_.func.name) != null)) and ((if (@typeInfo(@TypeOf(e_.func)) == .@"enum" or @typeInfo(@TypeOf(e_.func)) == .@"union") @tagName(e_.func) else if (@typeInfo(@TypeOf(e_.func)) == .pointer and @typeInfo(@TypeOf(e_.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(e_.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(e_.func)).pointer.child) == .@"union")) @tagName(e_.func.*) else e_.func.name).?.ref != null)) and (p.symbols.items[@as(usize, @intCast((if (@typeInfo(@TypeOf(e_.func)) == .@"enum" or @typeInfo(@TypeOf(e_.func)) == .@"union") @tagName(e_.func) else if (@typeInfo(@TypeOf(e_.func)) == .pointer and @typeInfo(@TypeOf(e_.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(e_.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(e_.func)).pointer.child) == .@"union")) @tagName(e_.func.*) else e_.func.name).?.ref.?.innerIndex()))].use_count_estimate == 0))) {
-                (if (@typeInfo(@TypeOf(e_.func)) == .@"enum" or @typeInfo(@TypeOf(e_.func)) == .@"union") @tagName(e_.func) else if (@typeInfo(@TypeOf(e_.func)) == .pointer and @typeInfo(@TypeOf(e_.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(e_.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(e_.func)).pointer.child) == .@"union")) @tagName(e_.func.*) else e_.func.name) = null;
+                e_.func.name = null;
             }
             var final_expr = expr;
             _ = &final_expr;

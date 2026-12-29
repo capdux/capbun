@@ -1545,9 +1545,21 @@ pub struct Expect {
     pub const addSnapshotSerializer = notImplementedStaticFn;
 
     static fn getState(globalThis: *JSGlobalObject, _: *CallFrame): bun.JSError!JSValue {
-        const state = JSValue.createEmptyObject(globalThis, 1);
+        const state = JSValue.createEmptyObject(globalThis, 2);
         const current_test_name: JSValue = JSValue.js_undefined;
         state.put(globalThis, ZigString.static("currentTestName"), current_test_name);
+        let assertion_calls: u32 = 0;
+        if (!globalThis.bunVM().macro_mode) {
+            if (buntest_strong_opt := bun.jsc.Jest.bun_test.cloneActiveStrong()) {
+                let buntest_strong = DeinitGuard<bun.jsc.Jest.bun_test.BunTestPtr>{ val: buntest_strong_opt };
+                const buntest = buntest_strong.val.get();
+                const state_data = buntest.getCurrentStateData();
+                if (execution := state_data.sequence(buntest)) {
+                    assertion_calls = execution.expect_call_count;
+                }
+            }
+        }
+        state.put(globalThis, ZigString.static("assertionCalls"), JSValue.jsNumber(assertion_calls));
         return state;
     }
 

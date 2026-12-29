@@ -1655,7 +1655,7 @@ pub struct CommandLineReporter {
             const file = bun.sys.File.openat(
                 .cwd(),
                 path,
-                bun.O.CREAT | bun.O.WRONLY | bun.O.TRUNC | bun.O.CLOEXEC,
+                bun.O.CREAT | bun.O.RDWR | bun.O.TRUNC | bun.O.CLOEXEC,
                 0o644,
             );
 
@@ -1785,16 +1785,16 @@ pub struct CommandLineReporter {
 
         if (comptime reporters.lcov) {
             lcov_writer.flush()?;
-            _guard_lcov.armed = false;
-            lcov_file.close();
             const cwd = bun.FD.cwd();
             let final_lcov_buf: bun.PathBuffer = undefined;
             const final_lcov = bun.path.joinAbsStringBufChecked(relative_dir, final_lcov_buf[0 .. final_lcov_buf.len - 1], &.{ opts.reports_directory, "lcov.info" }, .loose) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
             final_lcov_buf[final_lcov.len] = 0;
-            bun.sys.moveFileZ(cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0]) catch e => {
+            bun.sys.moveFileZWithHandle(lcov_file.handle, cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0]) catch e => {
                 Output.err(e, "Failed to save lcov.info file", {});
                 Global.exit(1);
             };
+            _guard_lcov.armed = false;
+            lcov_file.close();
         }
     }
 }
@@ -1814,6 +1814,16 @@ pub struct CommandLineReporter {
     // always ignore node_modules.
     if (bun.strings.contains(slice, "/node_modules/") || bun.strings.contains(slice, "\\node_modules\\")) {
         return false;
+    }
+
+    if (query := bun.strings.indexOfChar(slice, '?')) {
+        const by_ext = jsc.VirtualMachine.get().transpiler.options.loader(std.fs.path.extension(slice[0..query]));
+        if (suffix := bun.options.ImportSuffix.find(slice[query..], by_ext)) {
+            switch (suffix) {
+                .@"inline", .init, .worker => return false,
+                else => {},
+            }
+        }
     }
 
     const ext = std.fs.path.extension(slice);

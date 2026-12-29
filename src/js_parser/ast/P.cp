@@ -5693,7 +5693,7 @@ pub fn NewParser_(
                             }
                         }
 
-                        if (prop.kind != .class_static_block && !prop.flags.contains(.is_method) && prop.key.?.data != .e_private_identifier && prop.ts_decorators.len > 0) {
+                        if (prop.kind != .class_static_block && prop.kind != .declare && prop.kind != .abstract && !prop.flags.contains(.is_method) && prop.key.?.data != .e_private_identifier && prop.ts_decorators.len > 0) {
                             // remove decorated fields without initializers to avoid assigning undefined.
                             if (prop.initializer == null) continue;
                             const initializer = prop.initializer.?;

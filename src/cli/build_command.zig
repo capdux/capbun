@@ -191,6 +191,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 ctx.bundler_options.compile = false;
             }
             const compile_target = (&ctx.bundler_options.compile_target);
+            const aot_user_define_keys: []const []const u8 = (if ((ctx.args.define != null)) ctx.args.define.?.keys else &.{});
             if (ctx.bundler_options.compile) {
                 const compile_define_keys = compile_target.defineKeys();
                 const compile_define_values = compile_target.defineValues();
@@ -457,7 +458,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = &pipeline_env;
                     use_4stage = (!((pipeline_env.len == 1) and (pipeline_env[0] == 48)));
                 }
-                const fwd_opts = AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = ctx.bundler_options.compile_runtime, .compile_inspector = ctx.bundler_options.compile_inspector, .compile_in_place = ctx.bundler_options.compile_in_place, .obfuscate = ctx.bundler_options.obfuscate, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_record_order = ctx.bundler_options.aot_record_order, .aot_symbols = ctx.bundler_options.aot_symbols, .aot_erase_types = ctx.bundler_options.aot_erase_types, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .builtin_modules = ctx.bundler_options.builtin_modules, .minify_identifiers = this_transpiler.options.minify_identifiers, .minify_whitespace = this_transpiler.options.minify_whitespace, .minify_syntax = this_transpiler.options.minify_syntax, .keep_names = this_transpiler.options.keep_names, .ignore_dce_annotations = this_transpiler.options.ignore_dce_annotations };
+                const aot_cwd: []const u8 = (if ((fs.FileSystem.instance.top_level_dir.len > 0)) fs.FileSystem.instance.top_level_dir else ".");
+                const fwd_opts = AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = ctx.bundler_options.compile_runtime, .compile_inspector = ctx.bundler_options.compile_inspector, .compile_in_place = ctx.bundler_options.compile_in_place, .obfuscate = ctx.bundler_options.obfuscate, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_record_order = ctx.bundler_options.aot_record_order, .aot_symbols = ctx.bundler_options.aot_symbols, .aot_erase_types = ctx.bundler_options.aot_erase_types, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .builtin_modules = ctx.bundler_options.builtin_modules, .minify_identifiers = this_transpiler.options.minify_identifiers, .minify_whitespace = this_transpiler.options.minify_whitespace, .minify_syntax = this_transpiler.options.minify_syntax, .keep_names = this_transpiler.options.keep_names, .ignore_dce_annotations = this_transpiler.options.ignore_dce_annotations, .cwd = aot_cwd, .external = ctx.args.external, .packages_external = ((ctx.args.packages != null) and (ctx.args.packages.? == .external)), .preloads = ctx.preloads, .user_define_keys = aot_user_define_keys };
                 var program = (blk_catch_5: { break :blk_catch_5 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id, fwd_opts)) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
                 _ = Global.exit(1);
                 return; }); });
@@ -514,11 +516,42 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = &img;
                     img_len = img.len;
                 }
-                const diag_len = res.userDiagnosticsBytes().len;
+                const diag_bytes = res.userDiagnosticsBytes();
+                const diag_len = diag_bytes.len;
                 const err_bytes = res.internalErrorsBytes();
                 const text_bytes = res.sectionBytes(.Text);
                 if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
                     _ = Output.prettyErrorln("aot round-trip ok: wire={d}B image={d}B user_diags={d}B internal_errs={d}B text={d}B", .{ wire_bytes.len, img_len, diag_len, err_bytes.len, text_bytes.len });
+                }
+                if ((diag_bytes.len > 0)) {
+                    var doff: usize = 0;
+                    _ = &doff;
+                    while (((doff + 72) <= diag_bytes.len)) : (doff = (doff + 72)) {
+                        const kind = std.mem.readInt(u32, diag_bytes[doff..][0..4], .little);
+                        const count = std.mem.readInt(u32, diag_bytes[(doff + 24)..][0..4], .little);
+                        const loc_mod = std.mem.readInt(u32, diag_bytes[(doff + 28)..][0..4], .little);
+                        const loc_pos = std.mem.readInt(u32, diag_bytes[(doff + 32)..][0..4], .little);
+                        const msg_off = std.mem.readInt(u32, diag_bytes[(doff + 36)..][0..4], .little);
+                        const msg_len = std.mem.readInt(u32, diag_bytes[(doff + 40)..][0..4], .little);
+                        const msg_end = ((if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off)) +| (if (comptime @typeInfo(@TypeOf(msg_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_len)) else if (comptime @typeInfo(@TypeOf(msg_len)) == .pointer and @typeInfo(@TypeOf(msg_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_len)) else cp_cast_int(usize, msg_len)));
+                        const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[(if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off))..msg_end] else "");
+                        const sev_tag: []const u8 = (if (aotUserDiagIsError(kind)) "<r><red>error<r><d>:<r>" else "<r><yellow>warn<r><d>:<r>");
+                        const kname = aotUserDiagName(kind);
+                        if ((msg_text.len > 0)) {
+                            if ((loc_mod != std.math.maxInt(u32))) {
+                                _ = Output.prettyErrorln("{s} [{s}] {s} (mod={d} pos={d})", .{ sev_tag, kname, msg_text, loc_mod, loc_pos });
+                            } else {
+                                _ = Output.prettyErrorln("{s} [{s}] {s}", .{ sev_tag, kname, msg_text });
+                            }
+                        } else {
+                            if ((loc_mod != std.math.maxInt(u32))) {
+                                _ = Output.prettyErrorln("{s} [{s}] count={d} (mod={d} pos={d})", .{ sev_tag, kname, count, loc_mod, loc_pos });
+                            } else {
+                                _ = Output.prettyErrorln("{s} [{s}] count={d}", .{ sev_tag, kname, count });
+                            }
+                        }
+                    }
+                    _ = Output.flush();
                 }
                 if (((err_bytes.len > 0) or (img_len == 0))) {
                     var off: usize = 0;
@@ -1165,6 +1198,11 @@ pub const AotForwardOptions = struct {
     minify_syntax: bool = false,
     keep_names: bool = false,
     ignore_dce_annotations: bool = false,
+    cwd: []const u8 = ".",
+    external: []const []const u8 = &.{},
+    packages_external: bool = false,
+    preloads: []const []const u8 = &.{},
+    user_define_keys: []const []const u8 = &.{},
 };
 
 pub const CarrierInfo = struct {
@@ -1243,6 +1281,46 @@ else => 0,
         _ = Output.prettyln("  <green>bundle<r>  {d} modules", .{ reachable_file_count });
 }
 
+pub fn aotUserDiagName(kind: u32) []const u8 {
+        return (switch (kind) {
+0 => "Unknown",
+1 => "LimitExceeded",
+2 => "InvalidRegExpLiteral",
+3 => "UnprovenInt32",
+4 => "ConstantNotInt32",
+5 => "UnprovenDependencyInt32",
+6 => "LockedBuiltinWriteAlwaysRuns",
+7 => "LockedBuiltinWriteMayRun",
+8 => "LockedBuiltinWriteIsIgnored",
+9 => "InheritedValueIsMadeReadOnly",
+10 => "LockedBuiltinWriteWithUnknownKey",
+11 => "NonConstantImportPath",
+12 => "NonConstantModuleName",
+13 => "RequirePassedToUnseenCode",
+14 => "UndetectedExportSpy",
+15 => "UndetectedBuiltinAddition",
+16 => "FrameTooLarge",
+17 => "TooManyIdentifiers",
+18 => "TooManyFunctions",
+19 => "RegExpWithoutCode",
+20 => "RegExpPatternNotConstant",
+21 => "WasmUnsupportedCPU",
+22 => "WasmInvalidModule",
+23 => "WasmCodeTooLarge",
+24 => "WasmFunctionNotCompiled",
+25 => "WasmDisabledInBuild",
+26 => "UnmatchedOrderFiles",
+else => "UserDiagnostic",
+});
+}
+
+pub fn aotUserDiagIsError(kind: u32) bool {
+        return (switch (kind) {
+0, 1, 2, 3, 4, 6, 16, 17, 18, 23, 24 => true,
+else => false,
+});
+}
+
 pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions) !aot_compile.ProgramBytes {
         var aot_raw = aot_opts_types.AotOptions.init();
         _ = &aot_raw;
@@ -1260,15 +1338,76 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         aot_raw.emits_symbols = fwd.aot_symbols;
         aot_raw.omits_builtin_modules = (!fwd.builtin_modules);
         aot_raw.erases_types = fwd.aot_erase_types;
+        for (cp_iter_slice(fwd.user_define_keys)) |k| {
+            _ = &k;
+            _ = aot_raw.user_defined_names.pushSlice(k);
+        }
+        var owned_cwd: ?[]u8 = null;
+        _ = &owned_cwd;
+        defer {
+        if (owned_cwd) |oc| {
+            _ = &oc;
+            _ = allocator.free(oc);
+        }
+        }
+        var resolved_cwd: []const u8 = fwd.cwd;
+        _ = &resolved_cwd;
+        if (((resolved_cwd.len == 0) or std.mem.eql(u8, resolved_cwd, "."))) {
+            if (((std.fs.cwd().realpathAlloc(allocator, ".")) catch null)) |real| {
+                _ = &real;
+                owned_cwd = real;
+                resolved_cwd = real;
+            }
+        }
+        const mod_prefix: []const u8 = (if (fwd.compile_in_place) "" else (if (bun.Environment.isWindows) "B:/~BUN/root/" else "/$bunfs/root/"));
         var ep_list = std.array_list.Managed(std.array_list.Managed(u8)).init(allocator);
         _ = &ep_list;
-        var paths = try aot_options.PathOptions.init(allocator, "", ".");
+        var paths = try aot_options.PathOptions.init(allocator, mod_prefix, resolved_cwd);
         _ = &paths;
-        var load = try aot_options.LoadOptions.init(allocator, ".");
+        var load = try aot_options.LoadOptions.init(allocator, resolved_cwd);
         _ = &load;
         load.omits_builtin_modules = (!fwd.builtin_modules);
-        var compile_opts = aot_options.Options{ .aot = (blk_u_16: {
-        break :blk_u_16 (&aot_raw);
+        load.externals.are_all_packages = fwd.packages_external;
+        for (cp_iter_slice(fwd.external)) |ext| {
+            _ = &ext;
+            if ((ext.len == 0)) {
+                continue;
+            }
+            if (std.mem.indexOfScalar(u8, ext, 42)) |star| {
+                _ = &star;
+                var p1 = std.array_list.Managed(u8).init(allocator);
+                _ = &p1;
+                _ = try p1.appendSlice(ext[0..star]);
+                var p2 = std.array_list.Managed(u8).init(allocator);
+                _ = &p2;
+                _ = try p2.appendSlice(ext[(star + 1)..]);
+                _ = try load.externals.patterns.append(aot_options.BytePair{ .first = p1, .second = p2 });
+            } else {
+                if (((std.mem.startsWith(u8, ext, "./") or std.mem.startsWith(u8, ext, "../")) or std.mem.startsWith(u8, ext, "/"))) {
+                    var p = std.array_list.Managed(u8).init(allocator);
+                    _ = &p;
+                    _ = try p.appendSlice(ext);
+                    _ = try load.externals.paths.append(p);
+                } else {
+                    var pkg = std.array_list.Managed(u8).init(allocator);
+                    _ = &pkg;
+                    _ = try pkg.appendSlice(ext);
+                    _ = try load.externals.packages.append(pkg);
+                }
+            }
+        }
+        for (cp_iter_slice(fwd.preloads)) |pre| {
+            _ = &pre;
+            if ((pre.len == 0)) {
+                continue;
+            }
+            var pb = std.array_list.Managed(u8).init(allocator);
+            _ = &pb;
+            _ = try pb.appendSlice(pre);
+            _ = try load.paths_of_preloads.append(pb);
+        }
+        var compile_opts = aot_options.Options{ .aot = (blk_u_19: {
+        break :blk_u_19 (&aot_raw);
 
 }), .executable_identity = aot_options.ExecutableIdentity{ .bytes = carrier_id }, .image_form = null, .entry_points = ep_list, .load = load, .paths = paths, .removable = aot_options.RemovableOptions{ .ignores_pure_annotations = fwd.ignore_dce_annotations, .is_told_to_minify_syntax = fwd.minify_syntax, .keeps_names = fwd.keep_names }, .lists_modules = false, .minifies_identifiers = fwd.minify_identifiers, .minifies_whitespace = fwd.minify_whitespace };
         _ = &compile_opts;
@@ -1295,14 +1434,41 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         defer {
         _ = log.__cp_deinit();
         }
-        var outcome = aot_compile.linkProgram(allocator, (blk_u_18: {
-        break :blk_u_18 (&compile_opts);
+        var outcome = aot_compile.linkProgram(allocator, (blk_u_21: {
+        break :blk_u_21 (&compile_opts);
 
 }), (&log));
         _ = &outcome;
         switch (outcome) {
-.Failed => {
-return error.AotLinkFailed;
+.Failed => |failed| {
+for (log.msgs.items) |msg| {
+            _ = &msg;
+            const tag: []const u8 = (switch (msg.kind) {
+.Err => "<r><red>error<r><d>:<r>",
+.Warn => "<r><yellow>warn<r><d>:<r>",
+.Note => "<r><cyan>note<r><d>:<r>",
+.Debug, .Verbose => "<r><d>info:<r>",
+});
+            if (msg.data.location) |loc| {
+                _ = &loc;
+                if ((loc.file.items.len > 0)) {
+                    _ = Output.prettyErrorln("{s} {s} ({s}:{d}:{d})", .{ tag, msg.data.text.items, loc.file.items, loc.line, loc.column });
+                } else {
+                    _ = Output.prettyErrorln("{s} {s}", .{ tag, msg.data.text.items });
+                }
+            } else {
+                _ = Output.prettyErrorln("{s} {s}", .{ tag, msg.data.text.items });
+            }
+            for (msg.notes.items) |note| {
+                _ = &note;
+                _ = Output.prettyErrorln("<r><cyan>note<r><d>:<r> {s}", .{ note.text.items });
+            }
+        }
+        if ((log.msgs.items.len == 0)) {
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT front-end failed at stage {s}{s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(failed.stage)) == .pointer) failed.stage.* else failed.stage), (if (failed.is_internal_error) " (internal error)" else "") });
+        }
+        _ = Output.flush();
+        return error.AotLinkFailed;
 },
 .Ok => |linked_val| {
 var linked = linked_val;
@@ -1345,11 +1511,11 @@ pub fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []cons
 }
 
 pub fn readIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool {
-        const c: *IdentityCtx = (blk_u_19: {
-        break :blk_u_19 @ptrCast(@alignCast(ctx_ptr));
+        const c: *IdentityCtx = (blk_u_24: {
+        break :blk_u_24 @ptrCast(@alignCast(ctx_ptr));
 
 });
-        const id = (blk_catch_22: { break :blk_catch_22 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
+        const id = (blk_catch_23: { break :blk_catch_23 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
             c.err_name = exe_identity.identityErrorName(e);
         }
         return false; }); });
@@ -1387,18 +1553,18 @@ pub fn readCarrierIdentity(compile_executable_path: ?[]const u8) CarrierInfo {
             }
         }
         if ((path.len == 0)) {
-            path = (blk_catch_24: { break :blk_catch_24 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
+            path = (blk_catch_25: { break :blk_catch_25 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
             _ = Output.flush();
-            break :blk_catch_24 Global.exit(1); }); });
+            break :blk_catch_25 Global.exit(1); }); });
         }
         var ic = IdentityCtx{  };
         _ = &ic;
-        const ok = (blk_catch_25: { break :blk_catch_25 ((exe_file.withExecutableImage(path, (blk_u_20: {
-        break :blk_u_20 @ptrCast((&ic));
+        const ok = (blk_catch_26: { break :blk_catch_26 ((exe_file.withExecutableImage(path, (blk_u_25: {
+        break :blk_u_25 @ptrCast((&ic));
 
 }), readIdentityCb)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable identity from \"{s}\": {s}", .{ path, @errorName(e) });
         _ = Output.flush();
-        break :blk_catch_25 Global.exit(1); }); });
+        break :blk_catch_26 Global.exit(1); }); });
         if ((!ok)) {
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> missing/zero build-id in \"{s}\" ({s})", .{ path, ic.err_name });
             _ = Output.flush();

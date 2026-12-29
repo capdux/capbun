@@ -1883,6 +1883,27 @@ JSC_DEFINE_HOST_FUNCTION(jsFunction_onWarning, (JSC::JSGlobalObject * lexicalGlo
         msg.append("\n(Use `"_s, execPathStr, " --trace-warnings ...` to show where the warning was created)"_s);
     }
 
+#if !OS(WINDOWS)
+    if (const char* redirectPath = ::getenv("NODE_REDIRECT_WARNINGS"); redirectPath && redirectPath[0] != '\0') {
+        int fd = ::open(redirectPath, O_WRONLY | O_CREAT | O_APPEND, 0666);
+        if (fd >= 0) {
+            msg.append('\n');
+            auto outUtf8 = makeUTF8CString(msg.toString());
+            const char* p = reinterpret_cast<const char*>(outUtf8.data());
+            size_t rem = outUtf8.length();
+            while (rem > 0) {
+                ssize_t n = ::write(fd, p, rem);
+                if (n <= 0)
+                    break;
+                p += n;
+                rem -= static_cast<size_t>(n);
+            }
+            ::close(fd);
+            return JSValue::encode(jsUndefined());
+        }
+    }
+#endif
+
     if (auto consoleClient = globalObject->consoleClient()) {
         auto jsArgs = JSValue::encode(jsString(vm, msg.toString()));
         Bun__ConsoleObject__messageWithTypeAndLevel(reinterpret_cast<Bun::ConsoleObject*>(consoleClient.get())->m_client, static_cast<uint32_t>(MessageType::Log), static_cast<uint32_t>(MessageLevel::Warning), globalObject, &jsArgs, 1);

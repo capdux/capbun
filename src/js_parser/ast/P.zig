@@ -249,7 +249,7 @@ if ((!local.kind.isUsing())) {
                     for (cp_mut_slice(&local.decls.slice())) |*decl| {
                         _ = &decl;
                         if (((if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value) != null)) {
-                            const decl_value = (&(if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value).?);
+                            const decl_value = (&(decl.*).value.?);
                             const value_loc = decl_value.loc;
                             _ = p.recordUsage(self.stack_ref);
                             var args = bun.handleOom(p.allocator.alloc(Expr, 3));
@@ -257,7 +257,7 @@ if ((!local.kind.isUsing())) {
                             args[cp_cast_int(usize, 0)] = Expr{ .data = .{ .e_identifier = .{ .ref = self.stack_ref } }, .loc = stmt.loc };
                             args[cp_cast_int(usize, 1)] = decl_value.*;
                             args[cp_cast_int(usize, 2)] = Expr{ .data = .{ .e_number = .{ .value = (if ((local.kind == .k_await_using)) 1 else 0) } }, .loc = stmt.loc };
-                            (if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value) = p.callRuntime(value_loc, "__using", args);
+                            (decl.*).value = p.callRuntime(value_loc, "__using", args);
                         }
                     }
                     if ((p.will_wrap_module_in_try_catch_for_using and (p.current_scope.kind == .entry))) {
@@ -1466,14 +1466,14 @@ pub fn substituteSingleUseSymbolInStmt(p: *P, stmt: Stmt, sym_ref: Ref, replacem
             const expr: *Expr = brk: {
             switch (stmt.data) {
 .s_expr => |exp| {
-break :brk (&(if (@typeInfo(@TypeOf(exp)) == .@"enum") @intFromEnum(exp) else exp.value));
+break :brk (&exp.value);
 },
 .s_throw => |throw| {
-break :brk (&(if (@typeInfo(@TypeOf(throw)) == .@"enum") @intFromEnum(throw) else throw.value));
+break :brk (&throw.value);
 },
 .s_return => |ret| {
 if (((if (@typeInfo(@TypeOf(ret)) == .@"enum") @intFromEnum(ret) else ret.value) != null)) {
-                break :brk (&(if (@typeInfo(@TypeOf(ret)) == .@"enum") @intFromEnum(ret) else ret.value).?);
+                break :brk (&ret.value.?);
             }
 },
 .s_if => |if_stmt| {
@@ -1488,7 +1488,7 @@ if ((local.decls.len > 0)) {
                 _ = &first;
                 if (((if (@typeInfo(@TypeOf(first)) == .@"enum") @intFromEnum(first) else first.value) != null)) {
                     if ((first.binding.data == .b_identifier)) {
-                        break :brk (&(if (@typeInfo(@TypeOf(first)) == .@"enum") @intFromEnum(first) else first.value).?);
+                        break :brk (&first.value.?);
                     }
                 }
             }
@@ -1568,11 +1568,11 @@ new_expr.target = result;
 
 },
 .success => |result| {
-(if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value) = result;
+spread.value = result;
             return .{ .success = expr };
 },
 .failure => |result| {
-(if (@typeInfo(@TypeOf(spread)) == .@"enum") @intFromEnum(spread) else spread.value) = result;
+spread.value = result;
             return .{ .failure = expr };
 },
 }),
@@ -1581,11 +1581,11 @@ new_expr.target = result;
 
 },
 .success => |result| {
-(if (@typeInfo(@TypeOf(await_expr)) == .@"enum") @intFromEnum(await_expr) else await_expr.value) = result;
+await_expr.value = result;
             return .{ .success = expr };
 },
 .failure => |result| {
-(if (@typeInfo(@TypeOf(await_expr)) == .@"enum") @intFromEnum(await_expr) else await_expr.value) = result;
+await_expr.value = result;
             return .{ .failure = expr };
 },
 }),
@@ -1594,11 +1594,11 @@ new_expr.target = result;
 
 },
 .success => |result| {
-(if (@typeInfo(@TypeOf(yield)) == .@"enum") @intFromEnum(yield) else yield.value) = result;
+yield.value = result;
             return .{ .success = expr };
 },
 .failure => |result| {
-(if (@typeInfo(@TypeOf(yield)) == .@"enum") @intFromEnum(yield) else yield.value) = result;
+yield.value = result;
             return .{ .failure = expr };
 },
 }),
@@ -1629,11 +1629,11 @@ else => (switch (p.substituteSingleUseSymbolInExpr((if (@typeInfo(@TypeOf(e)) ==
 
 },
 .success => |result| {
-(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value) = result;
+e.value = result;
             return .{ .success = expr };
 },
 .failure => |result| {
-(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value) = result;
+e.value = result;
             return .{ .failure = expr };
 },
 }),
@@ -1837,17 +1837,17 @@ for (cp_mut_slice(&e.properties.slice())) |*property| {
 },
 .success => |result| {
 if ((result.data == .e_missing)) {
-                        (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = null;
+                        (property.*).value = null;
                     } else {
-                        (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = result;
+                        (property.*).value = result;
                     }
                     return .{ .success = expr };
 },
 .failure => |result| {
 if ((result.data == .e_missing)) {
-                        (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = null;
+                        (property.*).value = null;
                     } else {
-                        (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = result;
+                        (property.*).value = result;
                     }
                     return .{ .failure = expr };
 },
@@ -1878,11 +1878,11 @@ e.tag = result;
 
 },
 .success => |result| {
-(if (@typeInfo(@TypeOf((part.*))) == .@"enum") @intFromEnum((part.*)) else (part.*).value) = result;
+(part.*).value = result;
                 return .{ .success = expr };
 },
 .failure => |result| {
-(if (@typeInfo(@TypeOf((part.*))) == .@"enum") @intFromEnum((part.*)) else (part.*).value) = result;
+(part.*).value = result;
                 return .{ .failure = expr };
 },
 }
@@ -2350,7 +2350,7 @@ if (ex.comma_after_spread) |sp| {
                     _ = (invalid_loc.append(.{ .loc = (item.*).key.?.loc, .kind = (if ((item.*).flags.contains(.is_method)) InvalidLoc.Tag.method else (if (((item.*).kind == .get)) InvalidLoc.Tag.getter else InvalidLoc.Tag.setter)) })) catch unreachable;
                     continue;
                 }
-                const value = (&(if (@typeInfo(@TypeOf((item.*))) == .@"enum") @intFromEnum((item.*)) else (item.*).value).?);
+                const value = (&(item.*).value.?);
                 const tup = p.convertExprToBindingAndInitializer(value, invalid_loc, false);
                 const initializer = ((tup.expr) orelse ((item.*).initializer));
                 const is_spread = (((item.*).kind == .spread) or (item.*).flags.contains(.is_spread));
@@ -2553,7 +2553,7 @@ pub fn processImportStatement(p: *P, stmt_: S.Import, path: ParsedPath, loc: log
                 _ = &item;
                 const name = p.loadNameFromRef((((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name).ref) orelse unreachable));
                 const sym_ref = try p.declareSymbol(.@"import", (if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name).loc, name);
-                (if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name).ref = sym_ref;
+                item.name.ref = sym_ref;
                 _ = try p.is_import_item.put(p.allocator, sym_ref, undefined);
                 _ = p.checkForNonBMPCodePoint(item.alias_loc, item.alias);
                 if (p.options.features.hot_module_reloading) {
@@ -3004,7 +3004,7 @@ for (bind.items) |*item| {
 .b_object => |bind| {
 for (cp_mut_slice(&bind.properties)) |*prop| {
                 _ = &prop;
-                _ = (p.declareBinding(kind, (&(if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value)), opts)) catch unreachable;
+                _ = (p.declareBinding(kind, (&(prop.*).value), opts)) catch unreachable;
             }
 },
 }
@@ -3326,7 +3326,7 @@ if ((!p.classCanBeRemovedIfUnused((&st.class)))) {
 if (st.does_not_affect_tree_shaking) {
                     continue;
                 }
-                if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf(st)) == .@"enum") @intFromEnum(st) else st.value))))) {
+                if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&st.value)))) {
                     return false;
                 }
 },
@@ -3343,7 +3343,7 @@ if ((st.kind == .k_await_using)) {
                         return false;
                     }
                     if (((if (@typeInfo(@TypeOf(decl_ptr)) == .@"enum") @intFromEnum(decl_ptr) else decl_ptr.value) != null)) {
-                        if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf(decl_ptr)) == .@"enum") @intFromEnum(decl_ptr) else decl_ptr.value).?)))) {
+                        if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&decl_ptr.value.?)))) {
                             return false;
                         } else {
                             if ((st.kind == .k_using)) {
@@ -3368,7 +3368,7 @@ switch ((if (@typeInfo(@TypeOf(st)) == .@"enum") @intFromEnum(st) else st.value)
 .stmt => |s2| {
 switch (s2.data) {
 .s_expr => |s_expr| {
-if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf(s_expr)) == .@"enum") @intFromEnum(s_expr) else s_expr.value))))) {
+if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&s_expr.value)))) {
                     return false;
                 }
 },
@@ -3513,7 +3513,7 @@ pub fn classCanBeRemovedIfUnused(p: *P, cls: *G.Class) bool {
                 }
                 if ((property.*).flags.contains(.is_static)) {
                     if (((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) != null)) {
-                        if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?)))) {
+                        if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(property.*).value.?)))) {
                             return false;
                         }
                     }
@@ -3540,7 +3540,7 @@ pub fn exprCanBeRemovedIfUnusedWithoutDCECheck(p: *P, expr: *const Expr) bool {
 return true;
 },
 .e_inlined_enum => |e| {
-return p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value)));
+return p.exprCanBeRemovedIfUnusedWithoutDCECheck((&e.value));
 },
 .e_dot => |ex| {
 return ex.can_be_removed_if_unused;
@@ -3579,7 +3579,7 @@ for (cp_mut_slice(&ex.properties.slice())) |*property| {
                     return false;
                 }
                 if (((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) != null)) {
-                    if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?)))) {
+                    if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(property.*).value.?)))) {
                         return false;
                     }
                 }
@@ -3625,13 +3625,13 @@ if ((ex.can_be_unwrapped_if_unused != .never)) {
 .e_unary => |ex| {
 switch (ex.op) {
 .un_void, .un_not => {
-return p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf(ex)) == .@"enum") @intFromEnum(ex) else ex.value)));
+return p.exprCanBeRemovedIfUnusedWithoutDCECheck((&ex.value));
 },
 .un_typeof => {
 if ((((if (@typeInfo(@TypeOf(ex)) == .@"enum") @intFromEnum(ex) else ex.value).data == .e_identifier) and ex.flags.was_originally_typeof_identifier)) {
                 return true;
             }
-            return p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf(ex)) == .@"enum") @intFromEnum(ex) else ex.value)));
+            return p.exprCanBeRemovedIfUnusedWithoutDCECheck((&ex.value));
 },
 else => {
 
@@ -3673,7 +3673,7 @@ else => {
 if ((templ.tag == null)) {
                 for (cp_iter_slice(templ.parts)) |part| {
                     _ = &part;
-                    if (((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf(part)) == .@"enum") @intFromEnum(part) else part.value)))) or ((if (@typeInfo(@TypeOf(part)) == .@"enum") @intFromEnum(part) else part.value).knownPrimitive() == .unknown))) {
+                    if (((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&part.value))) or ((if (@typeInfo(@TypeOf(part)) == .@"enum") @intFromEnum(part) else part.value).knownPrimitive() == .unknown))) {
                         return false;
                     }
                 }
@@ -3869,7 +3869,7 @@ pub fn replaceDeclAndPossiblyRemove(p: *P, decl: *G.Decl, replacement: *const Ru
 return false;
 },
 .replace => |value| {
-(if (@typeInfo(@TypeOf(decl.*)) == .@"enum") @intFromEnum(decl.*) else decl.*.value) = p.visitExpr(value);
+decl.*.value = p.visitExpr(value);
             return true;
 },
 .inject => |with| {
@@ -4182,7 +4182,7 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                         _ = (instance_decorators.append(decorator_stmt)) catch unreachable;
                     }
                 }
-                if ((((((prop.*).kind != .class_static_block) and (!(prop.*).flags.contains(.is_method))) and ((prop.*).key.?.data != .e_private_identifier)) and ((prop.*).ts_decorators.len > 0))) {
+                if ((((((((prop.*).kind != .class_static_block) and ((prop.*).kind != .declare)) and ((prop.*).kind != .abstract)) and (!(prop.*).flags.contains(.is_method))) and ((prop.*).key.?.data != .e_private_identifier)) and ((prop.*).ts_decorators.len > 0))) {
                     if (((prop.*).initializer == null)) {
                         continue;
                     }

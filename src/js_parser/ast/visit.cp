@@ -139,7 +139,12 @@ pub fn Visit(
 
             for (*arg of args) {
                 if (arg.ts_decorators.len > 0) {
+                    const args_scope = p.current_scope;
+                    if (parent_scope := args_scope.parent) {
+                        p.current_scope = parent_scope;
+                    }
                     arg.ts_decorators = p.visitTSDecorators(arg.ts_decorators);
+                    p.current_scope = args_scope;
                 }
 
                 p.visitBinding(arg.binding, duplicate_args_check_ptr);

@@ -1702,7 +1702,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
 }));
             lcov_name_buf[cp_cast_int(usize, joined_tmp.len)] = 0;
             const path = lcov_name_buf[0..joined_tmp.len :0];
-            const file = bun.sys.File.openat(.cwd(), path, (((bun.O.CREAT | bun.O.WRONLY) | bun.O.TRUNC) | bun.O.CLOEXEC), 420);
+            const file = bun.sys.File.openat(.cwd(), path, (((bun.O.CREAT | bun.O.RDWR) | bun.O.TRUNC) | bun.O.CLOEXEC), 420);
             if ((file == .err)) {
                 _ = Output.err(.lcovCoverageError, "Failed to create lcov file", .{});
                 _ = Output.printError("\n{f}", .{ file.err });
@@ -1814,8 +1814,6 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             opts.fractions.failing = failing;
             if (comptime reporters.lcov) {
                 _ = try lcov_writer.flush();
-                _guard_lcov.armed = false;
-                _ = lcov_file.close();
                 const cwd = bun.FD.cwd();
                 var final_lcov_buf: bun.PathBuffer = undefined;
                 _ = &final_lcov_buf;
@@ -1825,8 +1823,10 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
 
 }));
                 final_lcov_buf[cp_cast_int(usize, final_lcov.len)] = 0;
-                if (bun.sys.moveFileZ(cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0])) |_| {} else |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
+                if (bun.sys.moveFileZWithHandle(lcov_file.handle, cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0])) |_| {} else |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
                 _ = Global.exit(1); }
+                _guard_lcov.armed = false;
+                _ = lcov_file.close();
             }
     }
     const DotColorMap = std.EnumMap(TestRunner.Test.Status, string);
@@ -2875,6 +2875,21 @@ pub export fn BunTest__shouldGenerateCodeCoverage(test_name_str: bun.String) cal
 };
         if ((bun.strings.contains(slice, "/node_modules/") or bun.strings.contains(slice, "\\node_modules\\"))) {
             return false;
+        }
+        if (bun.strings.indexOfChar(slice, 63)) |query| {
+            _ = &query;
+            const by_ext = jsc.VirtualMachine.get().transpiler.options.loader(std.fs.path.extension(slice[0..query]));
+            if (bun.options.ImportSuffix.find(slice[query..], by_ext)) |suffix| {
+                _ = &suffix;
+                switch (suffix) {
+.@"inline", .init, .worker => {
+return false;
+},
+else => {
+
+},
+}
+            }
         }
         const ext = std.fs.path.extension(slice);
         const loader_by_ext = jsc.VirtualMachine.get().transpiler.options.loader(ext);

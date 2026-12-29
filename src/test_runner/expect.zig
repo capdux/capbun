@@ -1640,9 +1640,27 @@ pub fn applyCustomMatcher(globalThis: *JSGlobalObject, callFrame: *CallFrame) bu
     }
 
 pub fn getState(globalThis: *JSGlobalObject, _: *CallFrame) bun.JSError!JSValue {
-            const state = JSValue.createEmptyObject(globalThis, 1);
+            const state = JSValue.createEmptyObject(globalThis, 2);
             const current_test_name: JSValue = JSValue.js_undefined;
             _ = state.put(globalThis, ZigString.static("currentTestName"), current_test_name);
+            var assertion_calls: u32 = 0;
+            _ = &assertion_calls;
+            if ((!globalThis.bunVM().macro_mode)) {
+                if (bun.jsc.Jest.bun_test.cloneActiveStrong()) |buntest_strong_opt| {
+                    _ = &buntest_strong_opt;
+                    var buntest_strong = DeinitGuard(bun.jsc.Jest.bun_test.BunTestPtr){ .val = buntest_strong_opt };
+                    _ = &buntest_strong;
+                    var __buntest_strong_moved = false; _ = &__buntest_strong_moved;
+                    defer if (!__buntest_strong_moved) { __buntest_strong_moved = true; const __T = @TypeOf(buntest_strong); if (@typeInfo(__T) == .optional) { if (buntest_strong) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { buntest_strong.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = buntest_strong; _drop_val.__cp_deinit(); } };
+                    const buntest = buntest_strong.val.get();
+                    const state_data = buntest.getCurrentStateData();
+                    if (state_data.sequence(buntest)) |execution| {
+                        _ = &execution;
+                        assertion_calls = execution.expect_call_count;
+                    }
+                }
+            }
+            _ = state.put(globalThis, ZigString.static("assertionCalls"), JSValue.jsNumber(assertion_calls));
             return state;
     }
 
