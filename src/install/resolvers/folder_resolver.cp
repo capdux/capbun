@@ -287,33 +287,69 @@ fn readPackageJSONFromDisk(
         let tracer = bun.perf.trace("FolderResolver.readPackageJSONFromDisk.folder");
         const _tracer_guard = TraceEndGuard<@TypeOf(tracer)>{ tracer: tracer };
 
-        let file = bun.sys.File.from(bun.sys.openatA(
-            bun.FD.cwd(),
-            abs,
-            bun.O.RDONLY,
-            0,
-        ).unwrap()?);
-        const _file_guard = CloseGuard<@TypeOf(file)>{ val: file };
+        const file_opt: bun.sys.File? = blk: {
+            const fd = bun.sys.openatA(
+                bun.FD.cwd(),
+                abs,
+                bun.O.RDONLY,
+                0,
+            ).unwrap() catch e => {
+                if (comptime ResolverType == SymlinkResolver) {
+                    if (e == error.NotDir || e == error.ENOTDIR) {
+                        return error.MissingPackageJSON;
+                    }
+                    if (e == error.FileNotFound || e == error.ENOENT) {
+                        const dir = std.fs.path.dirname(abs) ?? "";
+                        let dir_handle = bun.openDirAbsolute(dir) catch return error.MissingPackageJSON;
+                        dir_handle.close();
+                        break :blk null;
+                    }
+                }
+                return e;
+            };
+            break :blk bun.sys.File.from(fd);
+        };
 
-        {
-            body.data.reset();
-            let man = body.data.list.toManaged(manager.allocator);
-            const _man_guard = MoveToUnmanagedGuard<@TypeOf(body.data.list), @TypeOf(man)>{ list: unsafe { &body.data.list }, man: unsafe { &man } };
-            * = file.readToEndWithArrayList(&man, .probably_small).unwrap()?;
+        if (file_val := file_opt) {
+            let file = file_val;
+            const _file_guard = CloseGuard<@TypeOf(file)>{ val: file };
+
+            {
+                body.data.reset();
+                let man = body.data.list.toManaged(manager.allocator);
+                const _man_guard = MoveToUnmanagedGuard<@TypeOf(body.data.list), @TypeOf(man)>{ list: unsafe { &body.data.list }, man: unsafe { &man } };
+                * = file.readToEndWithArrayList(&man, .probably_small).unwrap()?;
+            }
+
+            let source = logger.Source.initPathString(abs, body.data.list.items);
+
+            package.parse(
+                manager.lockfile,
+                manager,
+                manager.allocator,
+                manager.log,
+                &source,
+                ResolverType,
+                resolver,
+                features,
+            )?;
+        } else if (comptime ResolverType == SymlinkResolver) {
+            const dir = std.fs.path.dirname(abs) ?? "";
+            const fallback_name = std.fs.path.basename(dir);
+            let string_builder = manager.lockfile.stringBuilder();
+            if (fallback_name.len > 0) string_builder.count(fallback_name);
+            string_builder.count(resolver.folder_path);
+            string_builder.allocate()?;
+            if (fallback_name.len > 0) {
+                const ext = string_builder.append(Semver.ExternalString, fallback_name);
+                package.name = ext.value;
+                package.name_hash = ext.hash;
+            }
+            package.resolution = Resolution{
+                tag: .symlink,
+                value: Resolution.Value{ symlink: string_builder.append(String, resolver.folder_path) },
+            };
         }
-
-        let source = logger.Source.initPathString(abs, body.data.list.items);
-
-        package.parse(
-            manager.lockfile,
-            manager,
-            manager.allocator,
-            manager.log,
-            &source,
-            ResolverType,
-            resolver,
-            features,
-        )?;
     }
 
     let has_scripts = package.scripts.hasAny();
@@ -394,7 +430,15 @@ pub union(FolderResolutionTag) FolderResolution {
                 bun.path.dangerouslyConvertPathToPosixInPlace(u8, @constCast(rel));
             }
         }
-        const abs_hash = bun.hash(abs);
+        const is_symlink = switch (global_or_relative) {
+            .global => true,
+            .relative tag => tag == .symlink,
+            .cache_folder => false,
+        };
+        const abs_hash = if (is_symlink)
+            bun.hash(abs) ^ 0x9e3779b97f4a7c15
+        else
+            bun.hash(abs);
 
         const entry = manager.folders.getOrPut(manager.allocator, abs_hash) catch unreachable;
         if (entry.found_existing) return entry.value_ptr.*;
@@ -439,7 +483,7 @@ pub union(FolderResolutionTag) FolderResolution {
                 break :blk readPackageJSONFromDisk(manager, abs, version, Features.npm, CacheFolderResolver, &resolver);
             },
         } catch e => {
-            if (e == error.FileNotFound || e == error.ENOENT) {
+            if (e == error.FileNotFound || e == error.ENOENT || e == error.NotDir || e == error.ENOTDIR) {
                 entry.value_ptr.* = FolderResolution{ @"err": error.MissingPackageJSON };
             } else {
                 entry.value_ptr.* = FolderResolution{ @"err": e };

@@ -247,7 +247,12 @@ pub fn getOrPut(global_or_relative: GlobalOrRelative_, version: Dependency.Versi
                     _ = bun.path.dangerouslyConvertPathToPosixInPlace(u8, @constCast(rel));
                 }
             }
-            const abs_hash = bun.hash(abs);
+            const is_symlink = (switch (global_or_relative) {
+.global => true,
+.relative => |tag| (tag == .symlink),
+.cache_folder => false,
+});
+            const abs_hash = (if (is_symlink) (bun.hash(abs) ^ 11400714819323198485) else bun.hash(abs));
             const entry = ((manager.folders.getOrPut(manager.allocator, abs_hash)) catch unreachable);
             if (entry.found_existing) {
                 return entry.value_ptr.*;
@@ -301,7 +306,7 @@ else => unreachable,
             _ = &resolver;
             break :blk readPackageJSONFromDisk(manager, abs, version, Features.npm, CacheFolderResolver, (&resolver));
 },
-})) catch |e| { _ = &e; if (((e == error.FileNotFound) or (e == error.ENOENT))) {
+})) catch |e| { _ = &e; if (((((e == error.FileNotFound) or (e == error.ENOENT)) or (e == error.NotDir)) or (e == error.ENOTDIR))) {
                 entry.value_ptr.* = FolderResolution{ .@"err" = error.MissingPackageJSON };
             } else {
                 entry.value_ptr.* = FolderResolution{ .@"err" = e };
@@ -498,31 +503,68 @@ pub fn readPackageJSONFromDisk(manager: *PackageManager, abs: stringZ, version: 
             _ = &_tracer_guard;
             var ___tracer_guard_moved = false; _ = &___tracer_guard_moved;
             defer if (!___tracer_guard_moved) { ___tracer_guard_moved = true; const __T = @TypeOf(_tracer_guard); if (@typeInfo(__T) == .optional) { if (_tracer_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _tracer_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _tracer_guard; _drop_val.__cp_deinit(); } };
-            var file = bun.sys.File.from(try bun.sys.openatA(bun.FD.cwd(), abs, bun.O.RDONLY, 0).unwrap());
-            _ = &file;
-            var _file_guard = CloseGuard(@TypeOf(file)){ .val = file };
-            _ = &_file_guard;
-            var ___file_guard_moved = false; _ = &___file_guard_moved;
-            defer if (!___file_guard_moved) { ___file_guard_moved = true; const __T = @TypeOf(_file_guard); if (@typeInfo(__T) == .optional) { if (_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _file_guard; _drop_val.__cp_deinit(); } };
-            {
-                _ = body.data.reset();
-                var man = body.data.list.toManaged(manager.allocator);
-                _ = &man;
-                var _man_guard = MoveToUnmanagedGuard(@TypeOf(body.data.list), @TypeOf(man)){ .list = (blk_u_1: {
-                break :blk_u_1 (&body.data.list);
+            const file_opt: ?bun.sys.File = blk: {
+            const fd = (blk_catch_4: { break :blk_catch_4 ((bun.sys.openatA(bun.FD.cwd(), abs, bun.O.RDONLY, 0).unwrap()) catch |e| { _ = &e; if (comptime (ResolverType == SymlinkResolver)) {
+                if (((e == error.NotDir) or (e == error.ENOTDIR))) {
+                    return error.MissingPackageJSON;
+                }
+                if (((e == error.FileNotFound) or (e == error.ENOENT))) {
+                    const dir = ((std.fs.path.dirname(abs)) orelse (@as([]const u8, "")));
+                    var dir_handle = (blk_catch_5: { break :blk_catch_5 ((bun.openDirAbsolute(dir)) catch |__ce_5| { _ = &__ce_5; return error.MissingPackageJSON; }); });
+                    _ = &dir_handle;
+                    _ = dir_handle.close();
+                    break :blk null;
+                }
+            }
+            return e; }); });
+            break :blk bun.sys.File.from(fd);
+};
+            if (file_opt) |file_val| {
+                _ = &file_val;
+                var file = file_val;
+                _ = &file;
+                var _file_guard = CloseGuard(@TypeOf(file)){ .val = file };
+                _ = &_file_guard;
+                var ___file_guard_moved = false; _ = &___file_guard_moved;
+                defer if (!___file_guard_moved) { ___file_guard_moved = true; const __T = @TypeOf(_file_guard); if (@typeInfo(__T) == .optional) { if (_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _file_guard; _drop_val.__cp_deinit(); } };
+                {
+                    _ = body.data.reset();
+                    var man = body.data.list.toManaged(manager.allocator);
+                    _ = &man;
+                    var _man_guard = MoveToUnmanagedGuard(@TypeOf(body.data.list), @TypeOf(man)){ .list = (blk_u_1: {
+                    break :blk_u_1 (&body.data.list);
 
 }), .man = (blk_u_2: {
-                break :blk_u_2 (&man);
+                    break :blk_u_2 (&man);
 
 }) };
-                _ = &_man_guard;
-                var ___man_guard_moved = false; _ = &___man_guard_moved;
-                defer if (!___man_guard_moved) { ___man_guard_moved = true; const __T = @TypeOf(_man_guard); if (@typeInfo(__T) == .optional) { if (_man_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _man_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _man_guard; _drop_val.__cp_deinit(); } };
-                _ = try file.readToEndWithArrayList((&man), .probably_small).unwrap();
+                    _ = &_man_guard;
+                    var ___man_guard_moved = false; _ = &___man_guard_moved;
+                    defer if (!___man_guard_moved) { ___man_guard_moved = true; const __T = @TypeOf(_man_guard); if (@typeInfo(__T) == .optional) { if (_man_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _man_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _man_guard; _drop_val.__cp_deinit(); } };
+                    _ = try file.readToEndWithArrayList((&man), .probably_small).unwrap();
+                }
+                var source = logger.Source.initPathString(abs, body.data.list.items);
+                _ = &source;
+                _ = try package.parse(manager.lockfile, manager, manager.allocator, manager.log, (&source), ResolverType, resolver, features);
+            } else {
+                if (comptime (ResolverType == SymlinkResolver)) {
+                    const dir = ((std.fs.path.dirname(abs)) orelse (@as([]const u8, "")));
+                    const fallback_name = std.fs.path.basename(dir);
+                    var string_builder = manager.lockfile.stringBuilder();
+                    _ = &string_builder;
+                    if ((fallback_name.len > 0)) {
+                        _ = string_builder.count(fallback_name);
+                    }
+                    _ = string_builder.count(resolver.folder_path);
+                    _ = try string_builder.allocate();
+                    if ((fallback_name.len > 0)) {
+                        const ext = string_builder.append(Semver.ExternalString, fallback_name);
+                        package.name = (if (@typeInfo(@TypeOf(ext)) == .@"enum") @intFromEnum(ext) else ext.value);
+                        package.name_hash = ext.hash;
+                    }
+                    package.resolution = Resolution{ .tag = .symlink, .value = Resolution.Value{ .symlink = string_builder.append(String, resolver.folder_path) } };
+                }
             }
-            var source = logger.Source.initPathString(abs, body.data.list.items);
-            _ = &source;
-            _ = try package.parse(manager.lockfile, manager, manager.allocator, manager.log, (&source), ResolverType, resolver, features);
         }
         var has_scripts = package.scripts.hasAny();
         _ = &has_scripts;

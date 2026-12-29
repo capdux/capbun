@@ -4103,3 +4103,4 @@
 - [W659] **`bun-install-patch.test.ts` `51/2` → `53/0 FULL PASS`** (`rc=0`, **599ms**, **19/19 快照**, **506 expect()**, 较 `26/27` 累计 **+27 PASS**)，0 回退。
 - [W659-resweep] 重扫 5 个陈旧 `test/cli/install/` 套件收获 **+79 PASS**：`bun-install-git-deps` `6/197`→`27/176` (+21)、`bun-add` `144/80`→`163/61` (+19)、`bun-patch` `71/170`→`89/152` (+18)、`bun-install-link-path` `18/33`→`32/19` (+14)、`isolated-install` `119/211`→`126/204` (+7)。
 - [W660] **`filter-workspace.test.ts` `135/5` → `140/0 FULL PASS`** (`rc=0`, 2.18s, 527 expect(), **+5 PASS**)，**`bun-install-link-path.test.ts` `32/19` → `34/17`** (**+2 PASS**, 467ms)；合计 **+7 PASS**，0 回退。
+- [W661] **`bun-install-link-path.test.ts` `34/17` → `38/13`** (**+4 PASS**, 572ms, 74.5%, 较 `18/33` 累计 **+20 PASS**)，0 回退。
