@@ -6,7 +6,8 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub const _WTFMod = @import("./WTF.zig");
 pub const _JSValueMod = @import("./JSValue.zig");
 pub const host_fn = @import("./host_fn.zig");
@@ -116,6 +117,8 @@ pub fn pow(x: f64, y: f64) f64 {
     }
 };
 
+pub const OpaqueCallback = *const fn (?*anyopaque) callconv(.c) void;
+const JSCInitializeCallback = *const fn ([*]const u8, usize) callconv(.c) void;
 pub const conv: std.builtin.CallingConvention = (if ((bun.Environment.isWindows and bun.Environment.isX64)) .{ .x86_64_sysv = .{} } else .c);
 pub const wtf = _WTFMod.WTF;
 pub const JSValue = _JSValueMod.JSValue;
@@ -231,22 +234,24 @@ const log = bun.Output.scoped(.JSC, .hidden);
 pub const Subprocess = bun.api.Subprocess;
 pub const GeneratedClassesList = _generated_classes_listMod.Classes;
 pub const RuntimeTranspilerCache = _RuntimeTranspilerCacheMod.RuntimeTranspilerCache;
-pub const OpaqueCallback = *const fn(current: ?*anyopaque) callconv(.c) void;
 pub const Error = _ErrorCodePkgMod.Error;
 pub const init_timestamp = std.math.maxInt(JSTimeType);
 pub const JSTimeType = u52;
 pub const MAX_SAFE_INTEGER = 9007199254740991;
 pub const MIN_SAFE_INTEGER = -9007199254740991;
-const JSCInitializeCallback = *const fn([*]const u8, len: usize) callconv(.c) void;
 
 pub fn initialize(eval_mode: bool) void {
         _ = initializeWithShortLivedGlobals(eval_mode, false);
 }
 
 pub fn initializeWithShortLivedGlobals(eval_mode: bool, short_lived_globals: bool) void {
+        _ = initializeWithOptions(eval_mode, short_lived_globals, false);
+}
+
+pub fn initializeWithOptions(eval_mode: bool, short_lived_globals: bool, runs_compiled_code: bool) void {
         _ = markBinding(@src());
         bun.analytics.Features.jsc = (bun.analytics.Features.jsc + 1);
-        _ = JSCInitialize(std.os.environ.ptr, std.os.environ.len, onJSCInvalidEnvVar, eval_mode, short_lived_globals);
+        _ = JSCInitialize(std.os.environ.ptr, std.os.environ.len, onJSCInvalidEnvVar, eval_mode, short_lived_globals, runs_compiled_code);
 }
 
 pub inline fn markBinding(src: std.builtin.SourceLocation) void {
@@ -276,14 +281,14 @@ pub fn toJSTime(sec: isize, nsec: isize) JSTimeType {
         return @as(JSTimeType, @truncate((@as(u64, @intCast((sec * std.time.ms_per_s))) + millisec)));
 }
 
-extern "c" fn JSCInitialize(env: [*]const [*:0]u8, count: usize, cb: JSCInitializeCallback, eval_mode: bool, short_lived_globals: bool) callconv(.c) void;
+extern "c" fn JSCInitialize(env: [*]const [*:0]u8, count: usize, cb: JSCInitializeCallback, eval_mode: bool, short_lived_globals: bool, runs_compiled_code: bool) callconv(.c) void;
 
 extern "c" fn Bun__JSC__operationMathPow(a: f64, b: f64) callconv(.c) f64;
 
 pub fn onJSCInvalidEnvVar(name: [*]const u8, len: usize) callconv(.c) void {
         const n = len;
-        _ = bun.Output.errGeneric("invalid JSC environment variable\n\n    <b>{s}<r>\n\nFor a list of options, see this file:\n\n    https://github.com/oven-sh/webkit/blob/main/Source/JavaScriptCore/runtime/OptionsList.h\n\nEnvironment variables must be prefixed with \"BUN_JSC_\". This code runs before .env files are loaded, so those won't work here.\n\nWarning: options change between releases of Bun and WebKit without notice. This is not a stable API, you should not rely on it beyond debugging something, and it may be removed entirely in a future version of Bun.", .{ (blk: {
-        break :blk name[0..n];
+        _ = bun.Output.errGeneric("invalid JSC environment variable\n\n    <b>{s}<r>\n\nFor a list of options, see this file:\n\n    https://github.com/oven-sh/webkit/blob/main/Source/JavaScriptCore/runtime/OptionsList.h\n\nEnvironment variables must be prefixed with \"BUN_JSC_\". This code runs before .env files are loaded, so those won't work here.\n\nWarning: options change between releases of Bun and WebKit without notice. This is not a stable API, you should not rely on it beyond debugging something, and it may be removed entirely in a future version of Bun.", .{ (blk_u_0: {
+        break :blk_u_0 name[0..n];
 
 }) });
         _ = bun.Global.exit(1);

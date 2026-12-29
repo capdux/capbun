@@ -414,34 +414,34 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame, is_asy
                 var ___slice_guard_moved = false; _ = &___slice_guard_moved;
                 defer if (!___slice_guard_moved) { ___slice_guard_moved = true; const __T = @TypeOf(_slice_guard); if (@typeInfo(__T) == .optional) { if (_slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _slice_guard; _drop_val.__cp_deinit(); } };
                 const name = slice.slice();
-                if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "md5-sha1")) {
+                if (bun.strings.eqlCaseInsensitiveASCII(name, "md5-sha1", true)) {
                     use_md5_sha1 = true;
                 } else {
-                    if (((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-sha256") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha2-256")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha256withrsaencryption"))) {
+                    if (((bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha256", true) or bun.strings.eqlCaseInsensitiveASCII(name, "sha2-256", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "sha256withrsaencryption", true))) {
                         algorithm = .sha256;
                     } else {
-                        if (((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-sha1-2") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ssl3-sha1")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha1withrsaencryption"))) {
+                        if (((bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha1-2", true) or bun.strings.eqlCaseInsensitiveASCII(name, "ssl3-sha1", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "sha1withrsaencryption", true))) {
                             algorithm = .sha1;
                         } else {
-                            if (((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-md5") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ssl3-md5")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "md5withrsaencryption"))) {
+                            if (((bun.strings.eqlCaseInsensitiveASCII(name, "rsa-md5", true) or bun.strings.eqlCaseInsensitiveASCII(name, "ssl3-md5", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "md5withrsaencryption", true))) {
                                 algorithm = .md5;
                             } else {
-                                if ((((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ripemd") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ripemd-160")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-ripemd160")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "ripemd160withrsa"))) {
+                                if ((((bun.strings.eqlCaseInsensitiveASCII(name, "ripemd", true) or bun.strings.eqlCaseInsensitiveASCII(name, "ripemd-160", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "rsa-ripemd160", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "ripemd160withrsa", true))) {
                                     algorithm = .ripemd160;
                                 } else {
-                                    if (((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha2-512/256") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-sha512/256")) or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha512-256withrsaencryption"))) {
+                                    if (((bun.strings.eqlCaseInsensitiveASCII(name, "sha2-512/256", true) or bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha512/256", true)) or bun.strings.eqlCaseInsensitiveASCII(name, "sha512-256withrsaencryption", true))) {
                                         algorithm = .@"sha512-256";
                                     } else {
-                                        if ((bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "rsa-sha3-256") or bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "id-rsassa-pkcs1-v1_5-with-sha3-256"))) {
+                                        if ((bun.strings.eqlCaseInsensitiveASCII(name, "rsa-sha3-256", true) or bun.strings.eqlCaseInsensitiveASCII(name, "id-rsassa-pkcs1-v1_5-with-sha3-256", true))) {
                                             algorithm = .@"sha3-256";
                                         } else {
-                                            if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha224withrsaencryption")) {
+                                            if (bun.strings.eqlCaseInsensitiveASCII(name, "sha224withrsaencryption", true)) {
                                                 algorithm = .sha224;
                                             } else {
-                                                if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha384withrsaencryption")) {
+                                                if (bun.strings.eqlCaseInsensitiveASCII(name, "sha384withrsaencryption", true)) {
                                                     algorithm = .sha384;
                                                 } else {
-                                                    if (bun.strings.eqlCaseInsensitiveASCIIIgnoreLength(name, "sha512withrsaencryption")) {
+                                                    if (bun.strings.eqlCaseInsensitiveASCII(name, "sha512withrsaencryption", true)) {
                                                         algorithm = .sha512;
                                                     } else {
                                                         return globalThis.ERR(.CRYPTO_INVALID_DIGEST, "Invalid digest: {s}", .{ name }).throw();

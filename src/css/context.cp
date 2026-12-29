@@ -259,11 +259,15 @@ pub struct PropertyHandlerContext {
     ) {
         let selectors = sty.selectors.deepClone(_.allocator);
         for (*selector of selectors.v.slice_mut()) {
-            selector.append(_.allocator, css.Component{
-                non_ts_pseudo_class: css.PseudoClass{
-                    dir: { direction: @field(css.selector.parser.Direction, dir) },
-                },
-            });
+            const direction = @field(css.selector.parser.Direction, dir);
+            selector.append(_.allocator, if (_.targets.isCompatible(.dir_selector))
+                css.Component{
+                    non_ts_pseudo_class: css.PseudoClass{
+                        dir: { direction: direction },
+                    },
+                }
+            else
+                css.selector.downlevelDir(_.allocator, direction, _.targets));
         }
 
         const StyleRuleT = css.StyleRule(T);

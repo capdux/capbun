@@ -51,6 +51,10 @@ const TRAILER = "\n---- Bun! ----\n";
 @c {
     fn Bun__AOT__useImage(image: AotFfiSlice, file_or_null: (*const AotImageFile!)?, identity: *const u8!): u32;
     fn Bun__AOT__evaluateEntryModule(global_object: *bun.jsc.JSGlobalObject!, module_index: u32): bool;
+    fn Bun__AOT__setCompiledProgramRunsInPlace(v: bool);
+    fn Bun__AOT__setAllowsCodeFromDisk(v: bool);
+    fn Bun__AOT__loadsCodeOutsideImage(image: AotFfiSlice): bool;
+    fn Bun__AOT__takePagesForTablesOfFirstThread();
 }
 
 struct CondCloseFdGuard {
@@ -300,7 +304,7 @@ pub fn writeImageToMemfd(image: []const u8): std.posix.fd_t? {
     return fd;
 }
 
-pub fn activateFromFd(fd: std.posix.fd_t): bool {
+pub fn activateFromFd(fd: std.posix.fd_t, allows_code_from_disk: bool): bool {
     if (comptime !Environment.isLinux) return false;
     const stat = std.posix.fstat(fd) catch return false;
     if (stat.size <= 0) return false;
@@ -343,6 +347,11 @@ pub fn activateFromFd(fd: std.posix.fd_t): bool {
         Output.prettyErrorln("<r><red>error<r><d>:<r> {s}", .{verdictSentence(verdict) ?? "failed to activate AOT image"});
         Output.flush();
         std.process.exit(1);
+    }
+    unsafe {
+        Bun__AOT__setCompiledProgramRunsInPlace(true);
+        Bun__AOT__setAllowsCodeFromDisk(allows_code_from_disk);
+        Bun__AOT__takePagesForTablesOfFirstThread();
     }
     return true;
 }
@@ -395,6 +404,11 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8): bool {
         Output.prettyErrorln("<r><red>error<r><d>:<r> can't run this executable's compiled code: {s}", .{sentence});
         Output.flush();
         std.process.exit(1);
+    }
+    unsafe {
+        Bun__AOT__setCompiledProgramRunsInPlace(false);
+        Bun__AOT__setAllowsCodeFromDisk(Bun__AOT__loadsCodeOutsideImage(AotFfiSlice{ ptr: image.ptr, len: image.len }));
+        Bun__AOT__takePagesForTablesOfFirstThread();
     }
     return true;
 }

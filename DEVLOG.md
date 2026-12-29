@@ -3775,3 +3775,5 @@
 - W675: 完成 AOT Fix #2（`build_command.cp` 透传真实 `cwd`/`module_prefix`/`--external`/`--preload`/`--define` 并解析打印 72B `userDiagnosticsBytes()`），`test/aot/cli/option-words.test.ts` 达 39/2；`BunProcess.cpp` 直写 `NODE_REDIRECT_WARNINGS` 绕过被替换的 `fs.appendFileSync` 解冻 `process-warnings-to-a-file-under-a-replaced-append-file-sync.test.ts` FULL PASS；连同 3 项 0 改动解冻（`issue/25785`、`issue/27458`、`by-use-1`），`PASS` 达 2,376。
 
 - **W677**: 在 `JSEvent::visitChildrenImpl` 中统一使用 `uncheckedDowncast<JSEvent>` 与 `visitor.addOpaqueRoot(target)` 适配 Bun WebCore opaque root 体系；同时修正 `systemd-run` 验收管道挂起问题（改用重定向临时文件 + `timeout -k 3` + 清理 scope）。
+
+- **W678**: 移除 `Bun__AOT__useImage` 中提前调用 `JSC::initialize()` 的非上游代码，将 `runsCompiledCode` 透传进 `JSCInitialize` 在 `JSC::initialize` 回调内设置 `Options::useAOT()` 并初始化 `CellCage`，彻底消除 `bun test --aot` 二进程 `0xFFFFFFFFF00001F0` 段错误；补齐 BoringSSL `kPKCS1SigPrefixes` 7 项 RFC 3447/NIST 摘要前缀与 `ncrypto` `mgf1_digest` 使 `crypto-rsa.test.js` 45/0 满绿。

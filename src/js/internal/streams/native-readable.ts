@@ -7,6 +7,7 @@
 // to which it will take this path.
 const Readable = require("internal/streams/readable");
 const transferToNativeReadable = $newCppFunction("ReadableStream.cpp", "jsFunctionTransferToNativeReadableStream", 1);
+const { addAbortSignal } = require("internal/streams/add-abort-signal");
 const { errorOrDestroy } = require("internal/streams/destroy");
 
 const kRefCount = Symbol("refCount");
@@ -49,10 +50,7 @@ interface NativePtr {
 
 let debugId = 0;
 
-function constructNativeReadable(readableStream: ReadableStream, options): NativeReadable {
-  $assert(typeof readableStream === "object" && readableStream instanceof ReadableStream, "Invalid readable stream");
-  const bunNativePtr = (readableStream as any).$bunNativePtr;
-  // A closed stream with nothing left to read has no native handle, so read() ends it immediately.
+function fromNativeHandle(bunNativePtr: NativePtr | undefined, options, signal?): NativeReadable {
   $assert(bunNativePtr === undefined || typeof bunNativePtr === "object", "Invalid native ptr");
 
   const stream = new Readable(options);
@@ -85,16 +83,34 @@ function constructNativeReadable(readableStream: ReadableStream, options): Nativ
     stream.$start = ensureConstructed;
   }
 
-  // https://github.com/oven-sh/bun/pull/12801
-  // https://github.com/oven-sh/bun/issues/9555
-  // There may be a ReadableStream.Strong handle to the ReadableStream.
-  // We can't update those handles to point to the NativeReadable from JS
-  // So we instead mark it as no longer usable, and create a new NativeReadable
-  transferToNativeReadable(readableStream);
+  if (signal) {
+    addAbortSignal(signal, stream);
+  }
 
   $debug(`[${stream.debugId}] constructed!`);
 
   return stream;
+}
+
+function constructNativeReadable(readableStream: ReadableStream, options): NativeReadable {
+  $assert(typeof readableStream === "object" && readableStream instanceof ReadableStream, "Invalid readable stream");
+  const bunNativePtr = (readableStream as any).$bunNativePtr;
+  const stream = fromNativeHandle(bunNativePtr, options);
+  // https://github.com/oven-sh/bun/pull/12801
+  // https://github.com/oven-sh/bun/issues/9555
+  transferToNativeReadable(readableStream);
+  return stream;
+}
+
+function tryConstructNativeReadable(readableStream: ReadableStream, options, signal?): NativeReadable | undefined {
+  const bunNativePtr = transferToNativeReadable(readableStream);
+  if (bunNativePtr === undefined) return undefined;
+  try {
+    return fromNativeHandle(bunNativePtr, options, signal);
+  } catch (error) {
+    bunNativePtr.cancel(error);
+    throw error;
+  }
 }
 
 function ensureConstructed(this: NativeReadable, cb: null | (() => void)) {
@@ -305,4 +321,4 @@ function unref(this: NativeReadable) {
   }
 }
 
-export default { constructNativeReadable };
+export default { constructNativeReadable, tryConstructNativeReadable };

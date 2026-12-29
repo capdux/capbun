@@ -269,12 +269,23 @@ bool ReadableStream::isDisturbed() const
 JSC_DEFINE_HOST_FUNCTION(jsFunctionTransferToNativeReadableStream, (JSGlobalObject * lexicalGlobalObject, CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
-    auto throwScope = DECLARE_THROW_SCOPE(vm);
 
     auto* readableStream = dynamicDowncast<JSReadableStream>(callFrame->argument(0));
+    if (!readableStream || ReadableStream::isLocked(lexicalGlobalObject, readableStream) || readableStream->disturbed())
+        return JSValue::encode(jsUndefined());
+    auto& builtinNames = WebCore::clientData(vm)->builtinNames();
+    auto state = readableStream->getDirect(vm, builtinNames.statePrivateName());
+    if (state != jsNumber(4))
+        return JSValue::encode(jsUndefined());
+    auto start = readableStream->getDirect(vm, builtinNames.startPrivateName());
+    if (start.isEmpty() || start.isUndefined())
+        return JSValue::encode(jsUndefined());
+    auto bunNativePtr = readableStream->getDirect(vm, builtinNames.bunNativePtrPrivateName());
+    if (bunNativePtr.isEmpty() || !bunNativePtr.isObject())
+        return JSValue::encode(jsUndefined());
     readableStream->setTransferred();
     readableStream->setDisturbed(true);
-    return JSValue::encode(jsUndefined());
+    return JSValue::encode(bunNativePtr);
 }
 
 JSC_DEFINE_HOST_FUNCTION(jsFunctionReadableStreamState, (JSGlobalObject * lexicalGlobalObject, CallFrame* callFrame))

@@ -51,19 +51,23 @@ class ReadableFromWeb extends Readable {
   #closed;
   #pendingChunks;
   #stream;
+  #lockedForGood;
 
-  constructor(options, stream) {
+  constructor(options, stream, reader?) {
     const { objectMode, highWaterMark, encoding, signal } = options;
     super({
       objectMode,
       highWaterMark,
       encoding,
-      signal,
     });
     this.#pendingChunks = [];
-    this.#reader = undefined;
-    this.#stream = stream;
+    this.#reader = reader;
+    this.#stream = reader ? undefined : stream;
+    this.#lockedForGood = reader !== undefined;
     this.#closed = false;
+    if (signal) {
+      require("internal/streams/add-abort-signal").addAbortSignal(signal, this);
+    }
   }
 
   #drainPending() {
@@ -88,7 +92,9 @@ class ReadableFromWeb extends Readable {
   }
 
   #handleDone(reader) {
-    reader.releaseLock();
+    if (!this.#lockedForGood) {
+      reader.releaseLock();
+    }
     this.#reader = undefined;
     this.#closed = true;
     this.push(null);
@@ -570,9 +576,6 @@ function newStreamReadableFromReadableStream(readableStream, options: Record<str
   if (!$inheritsReadableStream(readableStream)) {
     throw $ERR_INVALID_ARG_TYPE("readableStream", "ReadableStream", readableStream);
   }
-  if (readableStream.locked) {
-    throw $ERR_INVALID_STATE_TypeError("ReadableStream is locked");
-  }
 
   validateObject(options, "options");
   const { highWaterMark, encoding, objectMode = false, signal } = options;
@@ -581,15 +584,24 @@ function newStreamReadableFromReadableStream(readableStream, options: Record<str
     throw $ERR_INVALID_ARG_VALUE("options.encoding", encoding);
   validateBoolean(objectMode, "options.objectMode");
 
-  const normalizedOptions = {
-    highWaterMark,
-    encoding,
-    objectMode,
-    signal,
-  };
-  const nativeStream = tryTransferToNativeReadable(readableStream, normalizedOptions);
+  if (readableStream.locked) {
+    throw $ERR_INVALID_STATE_TypeError("ReadableStream is locked");
+  }
 
-  return nativeStream || new ReadableFromWeb(normalizedOptions, readableStream);
+  const nativeStream = require("internal/streams/native-readable").tryConstructNativeReadable(
+    readableStream,
+    { highWaterMark, encoding, objectMode },
+    signal,
+  );
+  if (nativeStream) return nativeStream;
+
+  const reader = readableStream.$bunNativePtr !== undefined ? readableStream.getReader() : undefined;
+  try {
+    return new ReadableFromWeb({ highWaterMark, encoding, objectMode, signal }, readableStream, reader);
+  } catch (error) {
+    reader?.cancel(error);
+    throw error;
+  }
 }
 
 function newReadableWritablePairFromDuplex(duplex, options = kEmptyObject) {

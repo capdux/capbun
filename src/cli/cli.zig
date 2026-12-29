@@ -525,7 +525,8 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
             if ((!bun.feature_flag.BUN_BE_BUN.get())) {
                 if (try bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)) |graph| {
                     _ = &graph;
-                    _ = bun.jsc.initialize(false);
+                    const has_aot_program = (graph.flags.has_compiled_program or (aot_embed.findProgramRecord(graph.bytes) != null));
+                    _ = bun.jsc.initializeWithOptions(false, false, has_aot_program);
                     const activated = aot_embed.tryActivateFromGraph(graph.bytes);
                     if (activated) {
                         if ((graph.files.count() == 0)) {

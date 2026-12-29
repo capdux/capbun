@@ -1,12 +1,12 @@
 #include "root.h"
 
 #include "BunAOTCompile.h"
+#include <atomic>
 #if ENABLE(AOT)
 #include <JavaScriptCore/AOTBuiltinIDs.h>
 #include <JavaScriptCore/AOTBuiltinTable.h>
 #include <JavaScriptCore/AOTBuiltinTableBindings.h>
 #include <JavaScriptCore/AOTWireEnums.h>
-#include <atomic>
 #include <cstring>
 #include "ConsoleObject.h"
 #include "ZigGlobalObject.h"
@@ -445,7 +445,19 @@ extern "C" JSC::EncodedJSValue Bun__resolveSyncWithStrings(JSC::JSGlobalObject*,
 extern "C" void Bun__AOT__setPluginsSilent(bool areSilent);
 extern "C" JSC::EncodedJSValue SYSV_ABI BunObject_getter_main(JSC::JSGlobalObject*);
 
-extern "C" bool Bun__compiledProgramRunsInPlace() { return false; }
+namespace {
+std::atomic<bool> g_compiledProgramRunsInPlace { false };
+std::atomic<bool> g_aotAllowsCodeFromDisk { false };
+}
+
+extern "C" void Bun__AOT__setCompiledProgramRunsInPlace(bool v)
+{
+    g_compiledProgramRunsInPlace.store(v, std::memory_order_relaxed);
+}
+extern "C" bool Bun__compiledProgramRunsInPlace()
+{
+    return g_compiledProgramRunsInPlace.load(std::memory_order_relaxed);
+}
 extern "C" bool Bun__compiledProgramNamesPlugin() { return false; }
 
 extern "C" BunString Bun__AOT__resolveWithoutPlugins(
@@ -535,7 +547,14 @@ extern "C" bool Bun__AOT__hasImmediatesYetToRun(JSC::JSGlobalObject*) { return f
 extern "C" uint64_t Bun__AOT__transpilerJobsScheduled(JSC::JSGlobalObject*) { return 0; }
 extern "C" uint64_t Bun__AOT__transpilerJobsCompleted(JSC::JSGlobalObject*) { return 0; }
 extern "C" uint64_t Bun__AOT__computeFileStamp(const char*, size_t) { return 0; }
-extern "C" bool Bun__AOT__allowsCodeFromDisk() { return false; }
+extern "C" void Bun__AOT__setAllowsCodeFromDisk(bool v)
+{
+    g_aotAllowsCodeFromDisk.store(v, std::memory_order_relaxed);
+}
+extern "C" bool Bun__AOT__allowsCodeFromDisk()
+{
+    return g_aotAllowsCodeFromDisk.load(std::memory_order_relaxed);
+}
 extern "C" bool Bun__AOT__setResolvesForCodeFromDisk(JSC::JSGlobalObject*, bool) { return false; }
 extern "C" BunString Bun__AOT__pathOfForm(const BunString*, const BunString*, bool*) { return BunString {}; }
 extern "C" BunString Bun__AOT__pathOfDefaultForm(const BunString*) { return BunString {}; }

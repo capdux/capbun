@@ -242,11 +242,6 @@ extern "C" void Bun__ThreadPool__exitWithoutAnyThread();
 
 extern "C" JSC::AOT::Wire::ImageVerdict Bun__AOT__useImage(BunAOTBytes image, const BunAOTImageFile* fileOrNull, const uint8_t identity[16])
 {
-    JSC::initialize();
-    if (const char* env = getenv("BUN_JSC_useAOT"); !env || strcmp(env, "0") != 0)
-        JSC::Options::useAOT() = true;
-    if (!getenv("BUN_JSC_useJIT"))
-        JSC::Options::useJIT() = false;
     Bun__AOT__setNamesOfHost();
     if (!JSC::AOT::BuiltinBindings::hasHost())
         Bun__AOT__registerHostBindings();

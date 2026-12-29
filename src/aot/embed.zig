@@ -160,6 +160,14 @@ extern "c" fn Bun__AOT__useImage(image: AotFfiSlice, file_or_null: ?*const AotIm
 
 extern "c" fn Bun__AOT__evaluateEntryModule(global_object: *bun.jsc.JSGlobalObject, module_index: u32) callconv(.c) bool;
 
+extern "c" fn Bun__AOT__setCompiledProgramRunsInPlace(v: bool) callconv(.c) void;
+
+extern "c" fn Bun__AOT__setAllowsCodeFromDisk(v: bool) callconv(.c) void;
+
+extern "c" fn Bun__AOT__loadsCodeOutsideImage(image: AotFfiSlice) callconv(.c) bool;
+
+extern "c" fn Bun__AOT__takePagesForTablesOfFirstThread() callconv(.c) void;
+
 pub fn alignUp(value: usize, alignment: usize) usize {
         const rem = (value % alignment);
         if ((rem == 0)) {
@@ -348,7 +356,7 @@ pub fn writeImageToMemfd(image: []const u8) ?std.posix.fd_t {
         return fd;
 }
 
-pub fn activateFromFd(fd: std.posix.fd_t) bool {
+pub fn activateFromFd(fd: std.posix.fd_t, allows_code_from_disk: bool) bool {
         if (comptime (!Environment.isLinux)) {
             return false;
         }
@@ -383,6 +391,11 @@ pub fn activateFromFd(fd: std.posix.fd_t) bool {
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> {s}", .{ ((verdictSentence(verdict)) orelse (@as([]const u8, "failed to activate AOT image"))) });
             _ = Output.flush();
             _ = std.process.exit(1);
+        }
+        {
+            _ = Bun__AOT__setCompiledProgramRunsInPlace(true);
+            _ = Bun__AOT__setAllowsCodeFromDisk(allows_code_from_disk);
+            _ = Bun__AOT__takePagesForTablesOfFirstThread();
         }
         return true;
 }
@@ -437,6 +450,11 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> can't run this executable's compiled code: {s}", .{ sentence });
             _ = Output.flush();
             _ = std.process.exit(1);
+        }
+        {
+            _ = Bun__AOT__setCompiledProgramRunsInPlace(false);
+            _ = Bun__AOT__setAllowsCodeFromDisk(Bun__AOT__loadsCodeOutsideImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }));
+            _ = Bun__AOT__takePagesForTablesOfFirstThread();
         }
         return true;
 }

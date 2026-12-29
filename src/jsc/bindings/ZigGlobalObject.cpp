@@ -294,11 +294,16 @@ extern "C" void Bun__ensureICUDefaultLocale();
 extern "C" char** environ;
 #endif
 
-extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(const char* ptr, size_t length), bool evalMode, bool shortLivedGlobals)
+namespace Bun {
+void initializeCellCage();
+void requireCellCage(JSC::VM&);
+}
+
+extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(const char* ptr, size_t length), bool evalMode, bool shortLivedGlobals, bool runsCompiledCode)
 {
     static std::once_flag jsc_init_flag;
     // NOLINTBEGIN
-    std::call_once(jsc_init_flag, [evalMode, shortLivedGlobals, envp, envc, onCrash]() {
+    std::call_once(jsc_init_flag, [evalMode, shortLivedGlobals, runsCompiledCode, envp, envc, onCrash]() {
         Bun__ensureICUDefaultLocale();
         JSC::Config::enableRestrictedOptions();
 
@@ -379,6 +384,7 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
             JSC::Options::useTemporal() = true;
             // Match Node.js (where --js-nonextensible-applies-to-private is off by default).
             JSC::Options::useNonExtensibleAppliesToPrivate() = false;
+            JSC::Options::useAOT() = runsCompiledCode;
             JSC::dangerouslyOverrideJSCBytecodeCacheVersion(getWebKitBytecodeCacheVersion());
 
 #ifdef BUN_DEBUG
@@ -404,8 +410,15 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
                 const char* badEnv = "BUN_JSC_useWasmIPInt=0";
                 onCrash(badEnv, strlen(badEnv));
             }
+            if (runsCompiledCode) {
+                JSC::Options::useShadowRealm() = false;
+            }
             JSC::Options::assertOptionsAreCoherent();
         }); // end JSC::initialize lambda
+
+        if (runsCompiledCode) {
+            Bun::initializeCellCage();
+        }
 
 #if !OS(WINDOWS)
         if (!filteredEnviron.isEmpty())
@@ -571,6 +584,8 @@ extern "C" JSC::JSGlobalObject* Zig__GlobalObject__create(void* console_client, 
                 structure);
         }
     };
+
+    Bun::requireCellCage(vm);
 
     auto* globalObject = createGlobalObject();
     if (!globalObject) [[unlikely]] {

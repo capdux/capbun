@@ -228,7 +228,8 @@ pub fn getAdditionalRulesHelper(self: PropertyHandlerContext, comptime T: type, 
             _ = &selectors;
             for (cp_mut_slice(&selectors.v.slice_mut())) |*selector| {
                 _ = &selector;
-                _ = (selector.*).append(self.allocator, css.Component{ .non_ts_pseudo_class = css.PseudoClass{ .dir = .{ .direction = @field(css.selector.parser.Direction, dir) } } });
+                const direction = @field(css.selector.parser.Direction, dir);
+                _ = (selector.*).append(self.allocator, (if (self.targets.isCompatible(.dir_selector)) css.Component{ .non_ts_pseudo_class = css.PseudoClass{ .dir = .{ .direction = direction } } } else css.selector.downlevelDir(self.allocator, direction, self.targets)));
             }
             const StyleRuleT = css.StyleRule(T);
             const rule = StyleRuleT{ .selectors = selectors, .vendor_prefix = css.VendorPrefix{ .none = true }, .declarations = css.DeclarationBlock{ .declarations = css.deepClone(css.Property, self.allocator, (&@field(self, decls).declarations)), .important_declarations = css.deepClone(css.Property, self.allocator, (&@field(self, decls).important_declarations)) }, .rules = .{}, .loc = sty.loc };

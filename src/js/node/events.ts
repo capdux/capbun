@@ -42,6 +42,7 @@ const ArrayPrototypeSplice = Array.prototype.splice;
 const ReflectOwnKeys = Reflect.ownKeys;
 
 const kCapture = Symbol("kCapture");
+const kShapeMode = Symbol("shapeMode");
 const kErrorMonitor = SymbolFor("events.errorMonitor");
 const kMaxEventTargetListeners = Symbol("events.maxEventTargetListeners");
 const kMaxEventTargetListenersWarned = Symbol("events.maxEventTargetListenersWarned");
@@ -60,6 +61,9 @@ function EventEmitter(opts) {
   if (this._events === undefined || this._events === this.__proto__._events) {
     this._events = Object.create(null);
     this._eventsCount = 0;
+    this[kShapeMode] = false;
+  } else {
+    this[kShapeMode] = true;
   }
 
   this._maxListeners ??= undefined;
@@ -409,8 +413,14 @@ EventEmitterPrototype.removeListener = function removeListener(type, listener) {
   if (list === undefined) return this;
 
   if (list === listener || list.listener === listener) {
-    delete events[type];
     this._eventsCount--;
+    if (this[kShapeMode]) {
+      events[type] = undefined;
+    } else if (this._eventsCount === 0) {
+      this._events = Object.create(null);
+    } else {
+      delete events[type];
+    }
     if (events.removeListener !== undefined) this.emit("removeListener", type, listener.listener || listener);
     return this;
   }
@@ -451,9 +461,12 @@ EventEmitterPrototype.removeAllListeners = function removeAllListeners(type) {
       if (events[type]) {
         delete events[type];
         this._eventsCount--;
+        this[kShapeMode] = false;
       }
     } else {
       this._events = Object.create(null);
+      this._eventsCount = 0;
+      this[kShapeMode] = false;
     }
     return this;
   }
@@ -467,6 +480,7 @@ EventEmitterPrototype.removeAllListeners = function removeAllListeners(type) {
     this.removeAllListeners("removeListener");
     this._events = Object.create(null);
     this._eventsCount = 0;
+    this[kShapeMode] = false;
     return this;
   }
 

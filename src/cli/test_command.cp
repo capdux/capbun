@@ -1857,13 +1857,6 @@ pub struct TestCommand {
     static fn exec(ctx: Command.Context)! {
         Output.is_github_action = Output.isGithubAction();
         const is_aot_second_process = ctx.test_options.aot_graph_fd != null;
-        if (aot_fd := ctx.test_options.aot_graph_fd) {
-            if (!aot_embed.activateFromFd(@intCast(aot_fd))) {
-                Output.prettyErrorln("<r><red>error<r><d>:<r> failed to activate AOT test image from fd {d}", .{aot_fd});
-                Output.flush();
-                Global.exit(1);
-            }
-        }
 
         if (!ctx.test_options.test_worker && !is_aot_second_process) {
             // print the version so you know its doing stuff if it takes a sec
@@ -1892,7 +1885,14 @@ pub struct TestCommand {
             loader.* = DotEnv.Loader.init(map, ctx.allocator);
             break :brk loader;
         };
-        bun.jsc.initializeWithShortLivedGlobals(false, ctx.test_options.isolate);
+        bun.jsc.initializeWithOptions(false, ctx.test_options.isolate, is_aot_second_process);
+        if (aot_fd := ctx.test_options.aot_graph_fd) {
+            if (!aot_embed.activateFromFd(@intCast(aot_fd), !ctx.bundler_options.aot_refuse_code_from_disk)) {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> failed to activate AOT test image from fd {d}", .{aot_fd});
+                Output.flush();
+                Global.exit(1);
+            }
+        }
         HTTPThread.init([]);
 
         const enable_random = ctx.test_options.randomize;

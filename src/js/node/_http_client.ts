@@ -350,7 +350,7 @@ function ClientRequest(input, options, cb) {
         this._closed = true;
         callCloseCallback(this);
         this.emit("close");
-        this.socket?.emit?.("close");
+        this[fakeSocketSymbol]?.emit?.("close");
         cleanupAgentSocket();
       }
       if (!res.aborted && res.readable) {

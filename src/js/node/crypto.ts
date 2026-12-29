@@ -108,7 +108,7 @@ const {
   getFips,
   setFips,
   setEngine,
-  getHashes,
+  getHashes: _getHashes,
   scrypt,
   scryptSync,
   argon2: _argon2,
@@ -262,6 +262,9 @@ crypto_exports.hkdf = hkdf;
 crypto_exports.hkdfSync = hkdfSync;
 
 crypto_exports.getCurves = getCurves;
+crypto_exports.getHashes = function getHashes() {
+  return _getHashes().sort();
+};
 crypto_exports.getCipherInfo = getCipherInfo;
 crypto_exports.timingSafeEqual = timingSafeEqual;
 crypto_exports.webcrypto = webcrypto;
@@ -419,7 +422,9 @@ crypto_exports.createHmac = function createHmac(hmac, key, options) {
   return new Hmac(hmac, key, options);
 };
 
-crypto_exports.getHashes = getHashes;
+crypto_exports.getHashes = function getHashes() {
+  return _getHashes().sort();
+};
 
 crypto_exports.randomInt = randomInt;
 crypto_exports.randomFill = randomFill;

@@ -17,9 +17,13 @@ pub fn initialize(eval_mode: bool) {
 }
 
 pub fn initializeWithShortLivedGlobals(eval_mode: bool, short_lived_globals: bool) {
+    initializeWithOptions(eval_mode, short_lived_globals, false);
+}
+
+pub fn initializeWithOptions(eval_mode: bool, short_lived_globals: bool, runs_compiled_code: bool) {
     markBinding(@src());
     bun.analytics.Features.jsc += 1;
-    JSCInitialize(std.os.environ.ptr, std.os.environ.len, onJSCInvalidEnvVar, eval_mode, short_lived_globals);
+    JSCInitialize(std.os.environ.ptr, std.os.environ.len, onJSCInvalidEnvVar, eval_mode, short_lived_globals, runs_compiled_code);
 }
 
 import _JSValueMod from "./JSValue.zig";
@@ -317,7 +321,7 @@ pub const MIN_SAFE_INTEGER = -9007199254740991;
 const JSCInitializeCallback = *const fn ([*]const u8, len: usize) callconv(.c) void;
 
 @c {
-    fn JSCInitialize(env: [*]const [*:0]u8, count: usize, cb: JSCInitializeCallback, eval_mode: bool, short_lived_globals: bool);
+    fn JSCInitialize(env: [*]const [*:0]u8, count: usize, cb: JSCInitializeCallback, eval_mode: bool, short_lived_globals: bool, runs_compiled_code: bool);
     fn Bun__JSC__operationMathPow(a: f64, b: f64): f64;
 }
 

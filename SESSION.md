@@ -4160,3 +4160,5 @@
 - 实测：`process-warnings-to-a-file-under-a-replaced-append-file-sync.test.ts` **`1/0 FULL PASS`**（外加 W674 后 21 项 0 改动扫雷命中 `issue/25785`、`issue/27458`、`trim-by-use/by-use-1` 3 项 FULL PASS），`PASS` 升至 **2,376**；`test/aot/cli/option-words.test.ts` 达 `39/2`。
 
 - **W677 (`2026-12-29`)**: 修复 `JSEvent.cpp:613/617`（`uncheckedDowncast<JSEvent>` + `visitor.addOpaqueRoot`）并完成 W677 release 链接构建（33s）；验收 `web-globals.test.js`（70/4）、`png-rules-image.test.ts`（25/4）、`socket.test.ts -t exportKeyingMaterial`（2/1），连同 `bun test --aot` 二进程骨架与 `http`/`dns`/`tls`/`png` 补丁一并原子提交，随即切入 W678（`bun test --aot` Process 2 段错误根治 + 4 个 Node Stream/Crypto 满绿套件 + `option-words.test.ts`）。
+
+- **W678 (`2026-12-29`)**: 落盘并构建 W678 MEGA-BUNDLE（29s 链接）：根治 `bun test --aot` Process 2 `0xFFFFFFFFF00001F0` 段错误（`JSCInitialize(..., runsCompiledCode)` + `initializeCellCage`/`requireCellCage` + `Bun__compiledProgramRunsInPlace`/`Bun__AOT__allowsCodeFromDisk` 原子状态）；实测 `crypto-rsa.test.js` **45/0 FULL PASS**（+14）、`issue/25794.test.ts` **1/0 FULL PASS（解冻）**、`crypto.test.ts` 466/1（+8）、`node-stream.test.js` 162/5（+28）、`bun test --aot` 零崩溃启动。`test/stats.db` `PASS` 升至 **2,378**。

@@ -565,7 +565,8 @@ pub struct Command {
         // bun build --compile entry point
         if (!bun.feature_flag.BUN_BE_BUN.get()) {
             if (graph := bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)?) {
-                bun.jsc.initialize(false);
+                const has_aot_program = graph.flags.has_compiled_program || (aot_embed.findProgramRecord(graph.bytes) != null);
+                bun.jsc.initializeWithOptions(false, false, has_aot_program);
                 const activated = aot_embed.tryActivateFromGraph(graph.bytes);
                 if (activated) {
                     if (graph.files.count() == 0) {

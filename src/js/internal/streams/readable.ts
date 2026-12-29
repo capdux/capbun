@@ -850,7 +850,11 @@ Readable.prototype.pipe = function (dest, pipeOpts) {
   state.pipes.push(dest);
   $debug("pipe count=%d opts=%j", state.pipes.length, pipeOpts);
 
-  const doEnd = (!pipeOpts || pipeOpts.end !== false) && !isStandardStream(process, dest);
+  let doEnd = !pipeOpts || pipeOpts.end !== false;
+  if (doEnd) {
+    require("internal/stream");
+    doEnd = !isStandardStream(process, dest);
+  }
 
   const endFn = doEnd ? onend : unpipe;
   if ((state[kState] & kEndEmitted) !== 0) process.nextTick(endFn);
@@ -1369,8 +1373,9 @@ ObjectDefineProperties(Readable.prototype, {
     },
     set(val) {
       // Backwards compat.
-      if (this._readableState) {
-        this._readableState.readable = !!val;
+      const state = this._readableState;
+      if (state) {
+        state.readable = !!val;
       }
     },
   },
@@ -1418,8 +1423,9 @@ ObjectDefineProperties(Readable.prototype, {
       return this._readableState.flowing;
     },
     set: function (state) {
-      if (this._readableState) {
-        this._readableState.flowing = state;
+      const readableState = this._readableState;
+      if (readableState) {
+        readableState.flowing = state;
       }
     },
   },
