@@ -296,6 +296,12 @@ export const putBoringSSLErrorForTesting: () => void = $newCppFunction(
   0,
 );
 
+export const runWhenProcessExits: (run: () => void) => void = $newCppFunction(
+  "BunProcess.cpp",
+  "jsFunctionRunWhenProcessExits",
+  1,
+);
+
 export const fakeLibraryTimers = (_enabled: boolean): void => {};
 
 export const sweepSocketTimers: (count: number) => void = $newZigFunction(

@@ -5,10 +5,13 @@
 const std = @import("std");
 const string = []const u8;
 
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 comptime {
     _ = (&bun_ssl_ctx_cache_on_free);
 
 }
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub const bun = @import("bun");
 pub const DigestContext = struct {
 
@@ -49,14 +52,75 @@ pub const SSLContextCache = @This();
 map: std.ArrayHashMap(Digest, *Entry, DigestContext, false) = std.ArrayHashMap(Digest, *Entry, DigestContext, false).init(bun.default_allocator),
 mutex: bun.Mutex = .{},
 ops_since_compact: u32 = 0,
+kept: [KEPT]?*BoringSSL.SSL_CTX = @splat(null),
+
+pub fn keepLocked(self: *SSLContextCache, ctx: *BoringSSL.SSL_CTX) ?*BoringSSL.SSL_CTX {
+        var i: usize = 0;
+        _ = &i;
+        while ((i < KEPT)) : (i = (i + 1)) {
+            if ((self.kept[@as(usize, @intCast(i))] == ctx)) {
+                var j = i;
+                _ = &j;
+                while ((j > 0)) : (j = (j - 1)) {
+                    self.kept[cp_cast_int(usize, j)] = self.kept[@as(usize, @intCast((j - 1)))];
+                }
+                self.kept[cp_cast_int(usize, 0)] = ctx;
+                return null;
+            }
+        }
+        const evicted = self.kept[@as(usize, @intCast((KEPT - 1)))];
+        var j: usize = (KEPT - 1);
+        _ = &j;
+        while ((j > 0)) : (j = (j - 1)) {
+            self.kept[cp_cast_int(usize, j)] = self.kept[@as(usize, @intCast((j - 1)))];
+        }
+        _ = BoringSSL.SSL_CTX_up_ref(ctx);
+        self.kept[cp_cast_int(usize, 0)] = ctx;
+        return evicted;
+}
+
+pub fn getOrCreateForClient(self: *SSLContextCache, opts: uws.SocketContext.BunSocketContextOptions, e: *uws.create_bun_socket_error_t) ?*BoringSSL.SSL_CTX {
+        const ctx = ((self.getOrCreateDigest(opts, opts.digest(), e)) orelse { return null; });
+        if ((!opts.readsFiles())) {
+            var evicted: ?*BoringSSL.SSL_CTX = null;
+            _ = &evicted;
+            {
+                var _guard = MutexGuard.lock((&self.mutex));
+                _ = &_guard;
+                var ___guard_moved = false; _ = &___guard_moved;
+                defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+                evicted = self.keepLocked(ctx);
+            }
+            if (evicted) |ev| {
+                _ = &ev;
+                _ = BoringSSL.SSL_CTX_free(ev);
+            }
+        }
+        return ctx;
+}
+
+pub fn getOrCreateForServer(self: *SSLContextCache, config: *const SSLConfig, e: *uws.create_bun_socket_error_t) ?*BoringSSL.SSL_CTX {
+        const opts = config.asUSockets();
+        if (opts.readsFiles()) {
+            return opts.createSSLContext(e);
+        }
+        var h = std.crypto.hash.sha2.Sha256.init(.{});
+        _ = &h;
+        _ = h.update("server");
+        const base_d = opts.digest();
+        _ = h.update((&base_d));
+        var d: Digest = undefined;
+        _ = &d;
+        _ = h.final((&d));
+        return self.getOrCreateDigest(opts, d, e);
+}
 
 pub fn getOrCreate(self: *SSLContextCache, config: *const SSLConfig, e: *uws.create_bun_socket_error_t) ?*BoringSSL.SSL_CTX {
-        const opts = config.asUSockets();
-        return self.getOrCreateDigest(opts, opts.digest(), e);
+        return self.getOrCreateForClient(config.asUSockets(), e);
 }
 
 pub fn getOrCreateOpts(self: *SSLContextCache, opts: uws.SocketContext.BunSocketContextOptions, e: *uws.create_bun_socket_error_t) ?*BoringSSL.SSL_CTX {
-        return self.getOrCreateDigest(opts, opts.digest(), e);
+        return self.getOrCreateForClient(opts, e);
 }
 
 pub fn getOrCreateDigest(self: *SSLContextCache, opts: uws.SocketContext.BunSocketContextOptions, d: Digest, e: *uws.create_bun_socket_error_t) ?*BoringSSL.SSL_CTX {
@@ -128,19 +192,32 @@ pub fn compactLocked(self: *SSLContextCache) void {
 }
 
 pub fn deinit(self: *SSLContextCache) void {
-        var _guard = MutexGuard.lock((&self.mutex));
-        _ = &_guard;
-        var ___guard_moved = false; _ = &___guard_moved;
-        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
-        for (self.map.values()) |entry| {
-            _ = &entry;
-            if (entry.ctx) |ctx| {
-                _ = &ctx;
-                _ = BoringSSL.SSL_CTX_set_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx(), null);
+        var local_kept: [KEPT]?*BoringSSL.SSL_CTX = @splat(null);
+        _ = &local_kept;
+        {
+            var _guard = MutexGuard.lock((&self.mutex));
+            _ = &_guard;
+            var ___guard_moved = false; _ = &___guard_moved;
+            defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+            local_kept = self.kept;
+            self.kept = @splat(null);
+            for (self.map.values()) |entry| {
+                _ = &entry;
+                if (entry.ctx) |ctx| {
+                    _ = &ctx;
+                    _ = BoringSSL.SSL_CTX_set_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx(), null);
+                }
+                _ = bun.destroy(entry);
             }
-            _ = bun.destroy(entry);
+            _ = self.map.deinit();
         }
-        _ = self.map.deinit();
+        for (cp_iter_slice(local_kept)) |slot| {
+            _ = &slot;
+            if (slot) |ctx| {
+                _ = &ctx;
+                _ = BoringSSL.SSL_CTX_free(ctx);
+            }
+        }
 }
 pub const c = struct {
 
@@ -152,6 +229,7 @@ const uws = bun.uws;
 const BoringSSL = bun.BoringSSL.c;
 const SSLConfig = jsc.API.ServerConfig.SSLConfig;
 pub const Digest = [32]u8;
+const KEPT: usize = 16;
 
 pub export fn bun_ssl_ctx_cache_on_free(parent: ?*anyopaque, ptr: ?*anyopaque, ad: [*c]BoringSSL.CRYPTO_EX_DATA, index: c_int, argl: c_long, argp: ?*anyopaque) callconv(.c) void {
         _ = &parent;
@@ -163,8 +241,8 @@ pub export fn bun_ssl_ctx_cache_on_free(parent: ?*anyopaque, ptr: ?*anyopaque, a
             return;
         }
         const p = ptr.?;
-        const entry: *Entry = (blk_u_1: {
-        break :blk_u_1 @ptrCast(@alignCast(p));
+        const entry: *Entry = (blk_u_2: {
+        break :blk_u_2 @ptrCast(@alignCast(p));
 
 });
         var _guard = MutexGuard.lock((&entry.owner.mutex));

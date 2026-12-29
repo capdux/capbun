@@ -145,65 +145,42 @@ export function getStdinStream(
 
   var reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 
-  var shouldDisown = false;
   let needsInternalReadRefresh = false;
-  // if true, while the stream is own()ed it will not
   let forceUnref = false;
 
   function own() {
+    if (stream_reachedEof) return;
     $debug("ref();", reader ? "already has reader" : "getting reader");
     reader ??= native.getReader();
     source?.updateRef?.(forceUnref ? false : true);
-    source?.setFlowing?.(true);
 
-    shouldDisown = false;
     if (needsInternalReadRefresh) {
       needsInternalReadRefresh = false;
       internalRead(stream);
     }
   }
 
-  function disown() {
+  function disown(wasHeldByAnotherReader = !reader && native.locked) {
     $debug("unref();");
-    source?.setFlowing?.(false);
 
+    if (reader || wasHeldByAnotherReader || !native.locked) source?.setFlowing?.(false);
+    if (wasHeldByAnotherReader) source?.updateRef?.(false);
     if (reader) {
-      try {
-        reader.releaseLock();
-        reader = undefined;
-        $debug("released reader");
-      } catch (e: any) {
-        $debug("reader lock cannot be released, waiting");
-        $assert(e.message === "There are still pending read requests, cannot release the lock");
-
-        // Releasing the lock is not possible as there are active reads
-        // we will instead pretend we are unref'd, and release the lock once the reads are finished.
-        shouldDisown = true;
-        source?.updateRef?.(false);
-      }
-    } else if (source) {
-      source.updateRef(false);
+      reader.releaseLock();
+      reader = undefined;
+      $debug("released reader");
+      source?.updateRef?.(!forceUnref);
     }
   }
 
   const ReadStream = isTTY ? require("node:tty").ReadStream : require("node:fs").ReadStream;
   const stream = new ReadStream(null, { fd, autoClose: false });
-  stream._readableState.autoDestroy = true;
 
   const originalOn = stream.on;
 
   let stream_destroyed = false;
-  let stream_endEmitted = false;
+  let stream_reachedEof = false;
   stream.addListener = stream.on = function (event, listener) {
-    // Streams don't generally required to present any data when only
-    // `readable` events are present, i.e. `readableFlowing === false`
-    //
-    // However, Node.js has a this quirk whereby `process.stdin.read()`
-    // blocks under TTY mode, thus looping `.read()` in this particular
-    // case would not result in truncation.
-    //
-    // Therefore the following hack is only specific to `process.stdin`
-    // and does not apply to the underlying Stream implementation.
     if (event === "readable") {
       own();
     }
@@ -212,8 +189,10 @@ export function getStdinStream(
 
   stream.fd = fd;
 
-  // tty.ReadStream is supposed to extend from net.Socket.
-  // but we haven't made that work yet. Until then, we need to manually add some of net.Socket's methods
+  stream._destroy = function (this: any, err: Error | null, cb: any) {
+    cb(err);
+  };
+
   if (isTTY || fdType !== BunProcessStdinFdType.file) {
     stream.ref = function () {
       forceUnref = false;
@@ -239,17 +218,28 @@ export function getStdinStream(
     return originalResume.$call(this);
   };
 
+  const originalRead = stream.read;
+  stream.read = function (size) {
+    const ret = originalRead.$call(this, size);
+    if (size !== 0 && reader === undefined && !stream_destroyed) {
+      own();
+    }
+    return ret;
+  };
+
+  function rethrowUncaught(err) {
+    throw err;
+  }
+
   async function internalRead(stream) {
     $debug("internalRead();");
+    const readerForThisRead = reader;
     let value;
     try {
-      $assert(reader);
-      ({ value } = await reader.read());
+      $assert(readerForThisRead);
+      ({ value } = await readerForThisRead.read());
     } catch (err) {
-      if (err?.code === "ERR_STREAM_RELEASE_LOCK") {
-        // The stream was unref()ed. It may be ref()ed again in the future,
-        // or maybe it has already been ref()ed again and we just need to
-        // restart the internalRead() function. triggerRead() will figure that out.
+      if (readerForThisRead !== reader) {
         triggerRead.$call(stream, undefined);
         return;
       }
@@ -257,78 +247,59 @@ export function getStdinStream(
       return;
     }
 
-    if (value) {
-      process.nextTick(() => {
-        let threw = true;
-        try {
-          stream.push(value);
-          threw = false;
-        } finally {
-          if (shouldDisown) {
-            disown();
-          } else if (threw && !stream.isPaused() && !stream_destroyed && !stream_endEmitted) {
-            stream.read(0);
-          }
-        }
-      });
-    } else {
-      process.nextTick(() => {
-        if (!stream_endEmitted) {
-          stream_endEmitted = true;
-          stream.push(null);
-        }
-        if (!stream_destroyed) {
-          stream_destroyed = true;
-          disown();
-        }
-      });
+    try {
+      if (value) {
+        stream.push(value);
+      } else {
+        stream_reachedEof = true;
+        disown();
+        stream.push(null);
+      }
+    } catch (err) {
+      if (value) triggerRead.$call(stream, undefined);
+      process.nextTick(rethrowUncaught, err);
     }
   }
 
   function triggerRead(_size) {
     $debug("_read();", reader);
 
-    if (
-      !reader &&
-      !forceUnref &&
-      !shouldDisown &&
-      !stream_endEmitted &&
-      !stream_destroyed &&
-      !(stream.isPaused() && !stream._readableState.readableListening)
-    ) {
-      own();
-    }
-
-    if (reader && !shouldDisown) {
+    if (reader) {
       internalRead(this);
     } else {
-      // The stream has not been ref()ed yet. If it is ever ref()ed,
-      // run internalRead()
       needsInternalReadRefresh = true;
     }
   }
   stream._read = triggerRead;
 
   stream.on("resume", () => {
-    if (stream.isPaused() || stream_endEmitted) return; // fake resume or already ended
+    if (stream.isPaused()) return;
+    if (stream_reachedEof) return;
     $debug('on("resume");');
     own();
-    if (!stream_endEmitted) {
-      stream._undestroy();
-      stream_destroyed = false;
-    }
+    stream._undestroy();
+    stream_destroyed = false;
   });
 
   stream._readableState.reading = false;
 
   stream.on("pause", () => {
+    const wasHeldByAnotherReader = !reader && native.locked;
     process.nextTick(() => {
-      // Only disown if the stream is still paused (not resumed in the meantime)
       if (!stream.readableFlowing) {
         stream._readableState.reading = false;
-        disown();
+        disown(wasHeldByAnotherReader);
       }
     });
+  });
+
+  stream.on("end", () => {
+    if (!stream_destroyed) {
+      stream_destroyed = true;
+      process.nextTick(() => {
+        stream.destroy();
+      });
+    }
   });
 
   stream.on("close", () => {

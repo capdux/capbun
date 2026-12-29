@@ -33,6 +33,7 @@ class Process : public WebCore::JSEventEmitter {
     WriteBarrier<JSString> m_cachedCwd;
     WriteBarrier<Unknown> m_argv;
     WriteBarrier<Unknown> m_execArgv;
+    WriteBarrier<JSObject> m_runsWhenProcessExits;
 
 public:
     Process(JSC::Structure* structure, WebCore::JSDOMGlobalObject& globalObject, Ref<WebCore::EventEmitter>&& impl)
@@ -52,6 +53,7 @@ public:
 
     bool m_isExitCodeObservable = false;
     bool m_sourceMapsEnabled = false;
+    bool m_isExiting = false;
 
     static constexpr unsigned StructureFlags = Base::StructureFlags | HasStaticPropertyTable;
 
@@ -121,6 +123,9 @@ public:
         return m_uncaughtExceptionCaptureCallback.get();
     }
 
+    inline void setRunsWhenProcessExits(JSC::JSObject* function) { m_runsWhenProcessExits.setMayBeNull(vm(), this, function); }
+    inline JSC::JSObject* runsWhenProcessExits() { return m_runsWhenProcessExits.get(); }
+
     inline Structure* cpuUsageStructure() { return m_cpuUsageStructure.getInitializedOnMainThread(this); }
     inline Structure* resourceUsageStructure() { return m_resourceUsageStructure.getInitializedOnMainThread(this); }
     inline Structure* memoryUsageStructure() { return m_memoryUsageStructure.getInitializedOnMainThread(this); }
@@ -132,5 +137,6 @@ bool isSignalName(WTF::String input);
 JSC_DECLARE_HOST_FUNCTION(Process_functionDlopen);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionIsStandardStream);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionMakeProcessInheritFrom);
+JSC_DECLARE_HOST_FUNCTION(jsFunctionRunWhenProcessExits);
 
 } // namespace Bun

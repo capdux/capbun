@@ -194,7 +194,7 @@ struct NamedPipeCtxErrGuard {
             cfg.applyServerDefaults();
             const _guard_cfg = DeinitGuard<SSLConfig>{ ptr: &cfg };
             let create_err: uws.create_bun_socket_error_t = .none;
-            const cached_ctx = jsc.VirtualMachine.get().rareData().sslCtxCache().getOrCreate(&cfg, &create_err);
+            const cached_ctx = jsc.VirtualMachine.get().rareData().sslCtxCache().getOrCreateForServer(&cfg, &create_err);
             if (cached_ctx == null) {
                 if (create_err != .none) return global.throwValue(create_err.toJS(global));
                 const get_err = BoringSSL.ERR_get_error;
@@ -1032,7 +1032,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                 }
             }
             let create_err: uws.create_bun_socket_error_t = .none;
-            const maybe_ctx = if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext(&create_err) else vm.rareData().sslCtxCache().getOrCreate(ssl_cfg, &create_err);
+            const maybe_ctx = if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext(&create_err) else vm.rareData().sslCtxCache().getOrCreateForServer(ssl_cfg, &create_err);
             if (maybe_ctx == null) return globalObject.throwValue(create_err.toJS(globalObject));
             if (has_ecdh_curve) {
                 if (!(applyEcdhCurveFromTLSOpt(globalObject, opts, maybe_ctx.?) catch |e| { BoringSSL.SSL_CTX_free(maybe_ctx.?); return e; })) {

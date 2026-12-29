@@ -7,6 +7,7 @@ const BoringSSL = bun.BoringSSL.c;
 const SSLConfig = jsc.API.ServerConfig.SSLConfig;
 
 pub const Digest = [32]u8;
+const KEPT: usize = 16;
 
 /// SHA-256 output is uniformly distributed, so the first 4 bytes are a perfect
 /// bucket hash — no need to re-Wyhash 32 bytes (what AutoContext would do).
@@ -65,6 +66,66 @@ pub struct Entry {
     map: std.ArrayHashMap(Digest, *Entry, DigestContext, false) = std.ArrayHashMap(Digest, *Entry, DigestContext, false).init(bun.default_allocator),
     mutex: bun.Mutex = {},
     ops_since_compact: u32 = 0,
+    kept: [KEPT](*BoringSSL.SSL_CTX)? = @splat(null),
+
+    fn keepLocked(*_, ctx: *BoringSSL.SSL_CTX): (*BoringSSL.SSL_CTX)? {
+        let i: usize = 0;
+        while (i < KEPT) : (i += 1) {
+            if (_.kept[i] == ctx) {
+                let j = i;
+                while (j > 0) : (j -= 1) {
+                    _.kept[j] = _.kept[j - 1];
+                }
+                _.kept[0] = ctx;
+                return null;
+            }
+        }
+        const evicted = _.kept[KEPT - 1];
+        let j: usize = KEPT - 1;
+        while (j > 0) : (j -= 1) {
+            _.kept[j] = _.kept[j - 1];
+        }
+        * = BoringSSL.SSL_CTX_up_ref(ctx);
+        _.kept[0] = ctx;
+        return evicted;
+    }
+
+    pub fn getOrCreateForClient(
+        *_,
+        opts: uws.SocketContext.BunSocketContextOptions,
+        e: *uws.create_bun_socket_error_t,
+    ): (*BoringSSL.SSL_CTX)? {
+        const ctx = _.getOrCreateDigest(opts, opts.digest(), e) ?? return null;
+        if (!opts.readsFiles()) {
+            let evicted: (*BoringSSL.SSL_CTX)? = null;
+            {
+                const _guard = MutexGuard.lock(&_.mutex);
+                evicted = _.keepLocked(ctx);
+            }
+            if (ev := evicted) {
+                BoringSSL.SSL_CTX_free(ev);
+            }
+        }
+        return ctx;
+    }
+
+    pub fn getOrCreateForServer(
+        *_,
+        config: *const SSLConfig,
+        e: *uws.create_bun_socket_error_t,
+    ): (*BoringSSL.SSL_CTX)? {
+        const opts = config.asUSockets();
+        if (opts.readsFiles()) {
+            return opts.createSSLContext(e);
+        }
+        let h = std.crypto.hash.sha2.Sha256.init(.{});
+        h.update("server");
+        const base_d = opts.digest();
+        h.update(&base_d);
+        let d: Digest = undefined;
+        h.final(&d);
+        return _.getOrCreateDigest(opts, d, e);
+    }
 
     /// Returns +1 ref; caller must `SSL_CTX_free`. The map itself holds no ref.
     pub fn getOrCreate(
@@ -72,8 +133,7 @@ pub struct Entry {
         config: *const SSLConfig,
         e: *uws.create_bun_socket_error_t,
     ): (*BoringSSL.SSL_CTX)? {
-        const opts = config.asUSockets();
-        return _.getOrCreateDigest(opts, opts.digest(), e);
+        return _.getOrCreateForClient(config.asUSockets(), e);
     }
 
     /// Variant for callers that already projected to `BunSocketContextOptions`
@@ -83,7 +143,7 @@ pub struct Entry {
         opts: uws.SocketContext.BunSocketContextOptions,
         e: *uws.create_bun_socket_error_t,
     ): (*BoringSSL.SSL_CTX)? {
-        return _.getOrCreateDigest(opts, opts.digest(), e);
+        return _.getOrCreateForClient(opts, e);
     }
 
     /// Core entry — `d` already computed by caller. `SecureContext.intern()`
@@ -167,14 +227,24 @@ pub struct Entry {
     /// dereference the freed `Entry`/map. Map itself holds no refs, so no
     /// `SSL_CTX_free` here.
     pub fn deinit(*_) {
-        const _guard = MutexGuard.lock(&_.mutex);
-        for (entry of _.map.values()) {
-            if (ctx := entry.ctx) {
-                * = BoringSSL.SSL_CTX_set_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx(), null);
+        let local_kept: [KEPT](*BoringSSL.SSL_CTX)? = @splat(null);
+        {
+            const _guard = MutexGuard.lock(&_.mutex);
+            local_kept = _.kept;
+            _.kept = @splat(null);
+            for (entry of _.map.values()) {
+                if (ctx := entry.ctx) {
+                    * = BoringSSL.SSL_CTX_set_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx(), null);
+                }
+                bun.destroy(entry);
             }
-            bun.destroy(entry);
+            _.map.deinit();
         }
-        _.map.deinit();
+        for (slot of local_kept) {
+            if (ctx := slot) {
+                BoringSSL.SSL_CTX_free(ctx);
+            }
+        }
     }
 }
 

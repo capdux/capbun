@@ -374,7 +374,7 @@ pub fn addServerName(self: *Listener, global: *jsc.JSGlobalObject, hostname: JSV
                 defer if (!___guard_cfg_moved) { ___guard_cfg_moved = true; const __T = @TypeOf(_guard_cfg); if (@typeInfo(__T) == .optional) { if (_guard_cfg) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_cfg.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_cfg; _drop_val.__cp_deinit(); } };
                 var create_err: uws.create_bun_socket_error_t = .none;
                 _ = &create_err;
-                const cached_ctx = jsc.VirtualMachine.get().rareData().sslCtxCache().getOrCreate((&cfg), (&create_err));
+                const cached_ctx = jsc.VirtualMachine.get().rareData().sslCtxCache().getOrCreateForServer((&cfg), (&create_err));
                 if ((cached_ctx == null)) {
                     if ((create_err != .none)) {
                         return global.throwValue(create_err.toJS(global));
@@ -1510,7 +1510,7 @@ else => unreachable,
                 }
                 var create_err: uws.create_bun_socket_error_t = .none;
                 _ = &create_err;
-                const maybe_ctx = (if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext((&create_err)) else vm.rareData().sslCtxCache().getOrCreate(ssl_cfg, (&create_err)));
+                const maybe_ctx = (if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext((&create_err)) else vm.rareData().sslCtxCache().getOrCreateForServer(ssl_cfg, (&create_err)));
                 if ((maybe_ctx == null)) {
                     return globalObject.throwValue(create_err.toJS(globalObject));
                 }

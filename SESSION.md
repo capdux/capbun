@@ -4256,3 +4256,8 @@
 - `resolver.cp` (`bustDirCacheOfNewPackage`) + `VirtualMachine.cp` + `HotReloadEvent.cp` → **`test/cli/hot/installed-package.test.ts` 4/0 FULL PASS**（1/3→4/0）。
 - **AOT Rocket #4**：`ast_lower.cp`（跳过 TS `declare` 环境声明 + 支持括号左值成员赋值 `(globalThis as any).prop = ...` + 形参类型 `=>` 跳过）+ `cli.cp`（纯 AOT 入口补 `vm.main`）→ **`test/aot/sums-of-numbers.test.ts` 4/0 FULL PASS**（0/4→4/0，885 行 AOT 机器码算术输出与 Plain Bun 字节级一致！）。
 - `scanImportsAndExports.cp`（POSIX 相对路径反斜杠归一化）→ `bundler_bun.test.ts` 31/5→34/2；`net.ts`/`_http_server.ts`。当前 **`PASS: 2,519`**（距 3,000 还差 **481**）。
+
+### 2026-12-29 W712 crypto + process-exit-hook FULL PASS (+3 FULL PASS → 2,522)
+- `src/jsc/bindings/ncrypto.cpp`（补齐 `sha2-224`/`sha2-384`/`sha2-512`/`blake2b256` 别名）→ **`test/js/node/crypto/crypto.test.ts` 467/0 FULL PASS**（458/9→467/0）。
+- `src/jsc/bindings/BunProcess.{h,cpp}` + `src/js/internal-for-testing.ts`（`m_runsWhenProcessExits` + `m_isExiting` + `runWhenProcessExits` 钩子与异常上报）→ **`test/js/node/process/process-exit-hook.test.ts` 9/0 FULL PASS**（0/9→9/0）。
+- `ProcessObjectInternals.ts` (`getStdinStream`)、`SSLContextCache.cp` (`KEPT=16` LRU + `getOrCreateForServer`) + `Listener.cp`；另叠加 Rocket-4 激光扫盘解冻 `test/aot/a-declaration-file-as-the-entry-point.test.ts` **6/0 FULL PASS**。当前 **`PASS: 2,522`**（距 3,000 还差 **478**）。
