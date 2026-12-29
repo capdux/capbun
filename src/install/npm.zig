@@ -615,6 +615,15 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                 }
                 registry.username = env.getAuto(registry.username);
                 registry.password = env.getAuto(registry.password);
+                const reg_label: []const u8 = (if ((name.len == 0)) "default" else name);
+                if (strings.containsAny(registry.username, "\r\n\x00")) {
+                    _ = Output.errGeneric("the username of the {s} registry contains a newline or NUL byte", .{ reg_label });
+                    _ = Global.exit(1);
+                }
+                if (strings.containsAny(registry.password, "\r\n\x00")) {
+                    _ = Output.errGeneric("the password of the {s} registry contains a newline or NUL byte", .{ reg_label });
+                    _ = Global.exit(1);
+                }
                 if ((((registry.username.len > 0) and (registry.password.len > 0)) and (auth.len == 0))) {
                     var output_buf = try (blk_u_1: {
                     break :blk_u_1 allocator.alloc(u8, (((registry.username.len + registry.password.len) + 1) + std.base64.standard.Encoder.calcSize(((registry.username.len + registry.password.len) + 1))));
@@ -632,6 +641,15 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
 };
             }
             registry.token = env.getAuto(registry.token);
+            const reg_label2: []const u8 = (if ((name.len == 0)) "default" else name);
+            if (strings.containsAny(registry.token, "\r\n\x00")) {
+                _ = Output.errGeneric("the token of the {s} registry contains a newline or NUL byte", .{ reg_label2 });
+                _ = Global.exit(1);
+            }
+            if (strings.containsAny(auth, "\r\n\x00")) {
+                _ = Output.errGeneric("the _auth of the {s} registry contains a newline or NUL byte", .{ reg_label2 });
+                _ = Global.exit(1);
+            }
             if (needs_normalize) {
                 url = URL.parse(try std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), strings.trim(url.pathname, "/") }));
             }

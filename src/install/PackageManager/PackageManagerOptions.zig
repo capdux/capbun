@@ -653,6 +653,10 @@ self.ca = (&.{ ca_str });
                     if (env.get(registry_key)) |registry_| {
                         _ = &registry_;
                         if ((registry_.len > 0)) {
+                            if (strings.containsAny(registry_, "\r\n\x00")) {
+                                _ = Output.errGeneric("${s} contains a newline or NUL byte", .{ registry_key });
+                                _ = bun.Global.exit(1);
+                            }
                             self.scope.token = registry_;
                             did_set = true;
                         }

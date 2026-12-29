@@ -522,6 +522,16 @@ pub struct RegistryScope {
                     registry.username = env.getAuto(registry.username);
                     registry.password = env.getAuto(registry.password);
 
+                    const reg_label: string = if (name.len == 0) "default" else name;
+                    if (strings.containsAny(registry.username, "\r\n\x00")) {
+                        Output.errGeneric("the username of the {s} registry contains a newline or NUL byte", .{reg_label});
+                        Global.exit(1);
+                    }
+                    if (strings.containsAny(registry.password, "\r\n\x00")) {
+                        Output.errGeneric("the password of the {s} registry contains a newline or NUL byte", .{reg_label});
+                        Global.exit(1);
+                    }
+
                     if (registry.username.len > 0 && registry.password.len > 0 && auth.len == 0) {
                         let output_buf = unsafe { allocator.alloc(u8, registry.username.len + registry.password.len + 1 + std.base64.standard.Encoder.calcSize(registry.username.len + registry.password.len + 1)) }?;
                         user = output_buf[0 .. registry.username.len + registry.password.len + 1];
@@ -536,6 +546,15 @@ pub struct RegistryScope {
             }
 
             registry.token = env.getAuto(registry.token);
+            const reg_label2: string = if (name.len == 0) "default" else name;
+            if (strings.containsAny(registry.token, "\r\n\x00")) {
+                Output.errGeneric("the token of the {s} registry contains a newline or NUL byte", .{reg_label2});
+                Global.exit(1);
+            }
+            if (strings.containsAny(auth, "\r\n\x00")) {
+                Output.errGeneric("the _auth of the {s} registry contains a newline or NUL byte", .{reg_label2});
+                Global.exit(1);
+            }
 
             if (needs_normalize) {
                 url = URL.parse(

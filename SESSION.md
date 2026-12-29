@@ -4013,3 +4013,5 @@
   - `src/js/bun/sqlite.ts` + `src/jsc/bindings/sqlite/JSSQLStatement.cpp`：新增 `Statement#reader`、`isPositional = name[0] == '?'`、alternate spelling 回退、`"Missing parameter \"?1\""` → **`sqlite.test.js` `344/328 → 365/307` (+21，8.70s，0 挂起)**
   - `src/js_parser/ast/parseTypescript.cp:52-117`：TS `!` 非空断言、JS `Unexpected !`、`.#dec`、括号提示 → **`es-decorators.test.ts` `427/46 → 433/40` (+6，91.5%，全部 6 项 decorator expressions 测试全绿！)**
 - W558：`lowerDecorators.cp` 新增 `captureComputedKeyExpr`（`Reflect.ownKeys({ [key]: 0 })[0]` 一次性捕获计算键）→ **`es-decorators.test.ts` 跃升 `433/40 → 443/30` (+10，93.7%，自 `100/373` 累计 +343 PASS！)**
+- W559–W560（**+83 子测试 PASS**，W540–W560 累计 **+551 子测试 PASS**！）：
+  - `src/ini/ini.cp` + `src/install_jsc/ini_jsc.cp` + `src/install/npm.cp` + `src/install/PackageManager/PackageManagerOptions.cp`：新增 `coerceNpmrcBool`、`default_registry_auth`、`ignore_scripts`、全路径 CR/LF/NUL 校验 → **`npmrc.test.ts` 跃升 `293/333 → 375/251` (+82，2.17s！)**

@@ -602,6 +602,10 @@ pub union(enum) PatchFeatures {
                 if (!did_set) {
                     if (registry_ := env.get(registry_key)) {
                         if (registry_.len > 0) {
+                            if (strings.containsAny(registry_, "\r\n\x00")) {
+                                Output.errGeneric("${s} contains a newline or NUL byte", .{registry_key});
+                                bun.Global.exit(1);
+                            }
                             _.scope.token = registry_;
                             did_set = true;
                             // stage1 bug: break inside inline is broken

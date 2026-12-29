@@ -1007,6 +1007,33 @@ struct _Internal {
         log.reset();
     }
 
+    static fn coerceNpmrcBool(expr: Expr, allocator: std.mem.Allocator): bool? {
+        return switch (expr.data) {
+            .e_boolean => |b| b.value,
+            .e_number => |n| n.value != 0,
+            .e_null => false,
+            .e_object => true,
+            .e_array => null,
+            .e_string => brk: {
+                const raw = expr.asString(allocator) ?? break :brk null;
+                const s = std.mem.trim(u8, raw, " \t\r\n\x0b\x0c");
+                if (s.len == 0) break :brk true;
+                if (std.mem.eql(u8, s, "false") || std.mem.eql(u8, s, "null") || std.mem.eql(u8, s, "undefined")) break :brk false;
+                if (std.mem.startsWith(u8, s, "0x") || std.mem.startsWith(u8, s, "0X")) {
+                    if (v := std.fmt.parseInt(u64, s[2..], 16) catch null) break :brk v != 0;
+                } else if (std.mem.startsWith(u8, s, "0o") || std.mem.startsWith(u8, s, "0O")) {
+                    if (v := std.fmt.parseInt(u64, s[2..], 8) catch null) break :brk v != 0;
+                } else if (std.mem.startsWith(u8, s, "0b") || std.mem.startsWith(u8, s, "0B")) {
+                    if (v := std.fmt.parseInt(u64, s[2..], 2) catch null) break :brk v != 0;
+                } else if (v := std.fmt.parseFloat(f64, s) catch null) {
+                    break :brk v != 0;
+                }
+                break :brk true;
+            },
+            else => expr.asBool(),
+        };
+    }
+
     static fn loadNpmrcConfig(
         allocator: std.mem.Allocator,
         install: *bun.schema.api.BunInstall,
@@ -1198,19 +1225,19 @@ struct _Internal {
         }
 
         if (*ignore_scripts := out.get("ignore-scripts")) {
-            if (ignore := ignore_scripts.asBool()) {
+            if (ignore := coerceNpmrcBool(ignore_scripts, allocator)) {
                 install.ignore_scripts = ignore;
             }
         }
 
         if (*link_workspace_packages := out.get("link-workspace-packages")) {
-            if (link := link_workspace_packages.asBool()) {
+            if (link := coerceNpmrcBool(link_workspace_packages, allocator)) {
                 install.link_workspace_packages = link;
             }
         }
 
         if (*save_exact := out.get("save-exact")) {
-            if (exact := save_exact.asBool()) {
+            if (exact := coerceNpmrcBool(save_exact, allocator)) {
                 install.exact = exact;
             }
         }
@@ -1384,6 +1411,18 @@ struct _Internal {
                                 },
                             )?;
                             continue;
+                        },
+                        else => {},
+                    }
+                    switch (conf_item.optname) {
+                        ._authToken, ._auth, .username, ._password => {
+                            if (bun.strings.containsAny(conf_item.value, "\r\n\x00")) {
+                                Output.errGeneric(
+                                    "//{s}:{s} in .npmrc contains a newline or NUL byte",
+                                    .{ conf_item.registry_url, @tagName(conf_item.optname) },
+                                );
+                                bun.Global.exit(1);
+                            }
                         },
                         else => {},
                     }

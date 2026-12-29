@@ -92,19 +92,20 @@ pub struct IniTestingAPIs {
         let default_registry_token = if (reg != null) bun.String.fromBytes(reg.?.token) else bun.String.empty;
         let default_registry_username = if (reg != null) bun.String.fromBytes(reg.?.username) else bun.String.empty;
         let default_registry_password = if (reg != null) bun.String.fromBytes(reg.?.password) else bun.String.empty;
-        let default_registry_email = if (reg != null) bun.String.fromBytes(reg.?.email) else bun.String.empty;
+        let default_registry_auth = bun.String.empty;
         const g_reg_url = DerefGuard<bun.String>{ ptr: &default_registry_url };
         const g_reg_tok = DerefGuard<bun.String>{ ptr: &default_registry_token };
         const g_reg_usr = DerefGuard<bun.String>{ ptr: &default_registry_username };
         const g_reg_pwd = DerefGuard<bun.String>{ ptr: &default_registry_password };
-        const g_reg_eml = DerefGuard<bun.String>{ ptr: &default_registry_email };
+        const g_reg_auth = DerefGuard<bun.String>{ ptr: &default_registry_auth };
 
         const obj = jsc.JSObject.create({
             default_registry_url: default_registry_url,
             default_registry_token: default_registry_token,
             default_registry_username: default_registry_username,
             default_registry_password: default_registry_password,
-            default_registry_email: default_registry_email,
+            default_registry_auth: default_registry_auth,
+            ignore_scripts: if (ig := install.ignore_scripts) jsc.JSValue.jsBoolean(ig) else jsc.JSValue.js_undefined,
         }, globalThis)?;
         return obj.toJS();
     }
