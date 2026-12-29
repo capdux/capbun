@@ -610,7 +610,8 @@ pub fn isFilteredDependencyOrWorkspace(
                     }
                 }
 
-                if (!skip_workspace_filter && isFilteredDependencyOrWorkspace(
+                const dependency_chk = builder.dependencies[dep_id];
+                if (!skip_workspace_filter && !dependency_chk.behavior.isBundled() && isFilteredDependencyOrWorkspace(
                     dep_id,
                     parent_pkg_id,
                     builder.workspace_filters,
@@ -621,7 +622,6 @@ pub fn isFilteredDependencyOrWorkspace(
                     continue;
                 }
             }
-
             const dependency = builder.dependencies[dep_id];
             const dep_name = dependency.name.slice(builder.buf());
             if (dep_name.len == 0 && dependency.behavior.isOptional() && pkg_id == invalid_package_id) {

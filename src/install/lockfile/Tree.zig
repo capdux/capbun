@@ -274,7 +274,8 @@ pub fn processSubtree(self: Tree, dependency_id: DependencyID, hoist_root_id: Tr
                         }
                     }
                 }
-                if (((!skip_workspace_filter) and isFilteredDependencyOrWorkspace(dep_id, parent_pkg_id, builder.workspace_filters, builder.install_root_dependencies, builder.manager, builder.lockfile))) {
+                const dependency_chk = builder.dependencies[@as(usize, @intCast(dep_id))];
+                if ((((!skip_workspace_filter) and (!dependency_chk.behavior.isBundled())) and isFilteredDependencyOrWorkspace(dep_id, parent_pkg_id, builder.workspace_filters, builder.install_root_dependencies, builder.manager, builder.lockfile))) {
                     continue;
                 }
             }

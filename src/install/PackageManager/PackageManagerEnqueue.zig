@@ -495,29 +495,6 @@ else => dependency.name_hash,
         var version_was_replaced = false;
         _ = &version_was_replaced;
         const version = version: {
-        if (((dependency.version.tag == .npm) and (!(if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias))) {
-            if (mgr.known_npm_aliases.get(name_hash)) |aliased| {
-                _ = &aliased;
-                const group = (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version;
-                const buf = mgr.lockfile.buffers.string_bytes.items;
-                var curr_list: ?*const Semver.Query.List = (&aliased.value.npm.version.head);
-                _ = &curr_list;
-                while (curr_list) |queries| {
-                    var curr: ?*const Semver.Query = (&queries.head);
-                    _ = &curr;
-                    while (curr) |query| {
-                        if ((group.satisfies(query.range.left.version, buf, buf) or group.satisfies(query.range.right.version, buf, buf))) {
-                            name = (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm.*) else (if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm.name);
-                            name_hash = String.Builder.stringHash(mgr.lockfile.str((&name)));
-                            version_was_replaced = true;
-                            break :version aliased;
-                        }
-                        curr = query.next;
-                    }
-                    curr_list = queries.next;
-                }
-            }
-        }
         if (((mgr.options.runtime_auto_install and dependency.behavior.isPeer()) and (mgr.lockfile.packages.len > 0))) {
             const root_deps = mgr.lockfile.packages.items(.dependencies)[0].get(mgr.lockfile.buffers.dependencies.items);
             for (cp_iter_slice(root_deps)) |root_dep| {
@@ -562,6 +539,31 @@ else => dependency.name_hash,
                     break :version new_override;
                 }
             }
+        }
+        if (((dependency.version.tag == .npm) and (!(if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias))) {
+            if (mgr.known_npm_aliases.get(name_hash)) |aliased| {
+                _ = &aliased;
+                const group = (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version;
+                const buf = mgr.lockfile.buffers.string_bytes.items;
+                var curr_list: ?*const Semver.Query.List = (&aliased.value.npm.version.head);
+                _ = &curr_list;
+                while (curr_list) |queries| {
+                    var curr: ?*const Semver.Query = (&queries.head);
+                    _ = &curr;
+                    while (curr) |query| {
+                        if ((group.satisfies(query.range.left.version, buf, buf) or group.satisfies(query.range.right.version, buf, buf))) {
+                            name = (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm.*) else (if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm.name);
+                            name_hash = String.Builder.stringHash(mgr.lockfile.str((&name)));
+                            version_was_replaced = true;
+                            break :version aliased;
+                        }
+                        curr = query.next;
+                    }
+                    curr_list = queries.next;
+                }
+            }
+        }
+        if (((!dependency.behavior.isWorkspace()) and ((dependency.version.tag != .npm) or (!(if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias)))) {
             if ((dependency.version.tag == .catalog)) {
                 if (mgr.lockfile.catalogs.get(mgr.lockfile, (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).catalog, name)) |catalog_dep| {
                     _ = &catalog_dep;

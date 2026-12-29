@@ -416,7 +416,18 @@ fn loadBunfigImpl(allocator: std.mem.Allocator, auto_loaded: bool, config_path: 
     ctx.debug.loaded_bunfig = true;
     Bunfig.parseWithScope(allocator, &source, ctx, cmd, allow_global_dirs)?;
     if (ctx.log.warnings > 0 && !ctx.log.hasErrors()) {
-        ctx.log.print(Output.errorWriter()) catch {};
+        let is_silent = ctx.debug.silent;
+        if (!is_silent && (comptime (cmd == .InstallCommand || cmd == .LinkCommand || cmd == .UnlinkCommand))) {
+            for (raw of std.os.argv) {
+                if (strings.eqlComptime(std.mem.sliceTo(raw, 0), "--silent")) {
+                    is_silent = true;
+                    break;
+                }
+            }
+        }
+        if (!is_silent) {
+            ctx.log.print(Output.errorWriter()) catch {};
+        }
         ctx.log.msgs.clearRetainingCapacity();
         ctx.log.warnings = 0;
     }

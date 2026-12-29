@@ -1364,6 +1364,9 @@ pub fn enqueueLifecycleScripts(self: *PackageInstaller, folder_name: []const u8,
     }
 
 pub fn installPackage(self: *PackageInstaller, dep_id: DependencyID, log_level: Options.LogLevel) void {
+            if (self.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].behavior.isBundled()) {
+                return;
+            }
             const package_id = self.lockfile.buffers.resolutions.items[@as(usize, @intCast(dep_id))];
             const name = self.names[@as(usize, @intCast(package_id))];
             const resolution = (&self.resolutions[@as(usize, @intCast(package_id))]);

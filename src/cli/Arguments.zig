@@ -310,7 +310,20 @@ return unreadableConfig(auto_loaded, e, config_path);
         ctx.debug.loaded_bunfig = true;
         _ = try Bunfig.parseWithScope(allocator, (&source), ctx, cmd, allow_global_dirs);
         if (((ctx.log.warnings > 0) and (!ctx.log.hasErrors()))) {
-            if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_223| { _ = &__ce_223;  }
+            var is_silent = ctx.debug.silent;
+            _ = &is_silent;
+            if (((!is_silent) and (comptime (((cmd == .InstallCommand) or (cmd == .LinkCommand)) or (cmd == .UnlinkCommand))))) {
+                for (cp_iter_slice(std.os.argv)) |raw| {
+                    _ = &raw;
+                    if (strings.eqlComptime(std.mem.sliceTo(raw, 0), "--silent")) {
+                        is_silent = true;
+                        break;
+                    }
+                }
+            }
+            if ((!is_silent)) {
+                if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_223| { _ = &__ce_223;  }
+            }
             _ = ctx.log.msgs.clearRetainingCapacity();
             ctx.log.warnings = 0;
         }
@@ -2091,12 +2104,12 @@ pub export fn Bun__Node__isWarningDisabled(name_ptr: [*]const u8, name_len: usiz
         if ((disabled_warnings.items.len == 0)) {
             return false;
         }
-        const name = (if ((name_len > 0)) (blk_u_7: {
-        break :blk_u_7 name_ptr[0..name_len];
+        const name = (if ((name_len > 0)) (blk_u_8: {
+        break :blk_u_8 name_ptr[0..name_len];
 
 }) else "");
-        const code = (if ((code_len > 0)) (blk_u_8: {
-        break :blk_u_8 code_ptr[0..code_len];
+        const code = (if ((code_len > 0)) (blk_u_9: {
+        break :blk_u_9 code_ptr[0..code_len];
 
 }) else "");
         for (disabled_warnings.items) |item| {

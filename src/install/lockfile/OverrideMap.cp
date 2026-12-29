@@ -90,12 +90,14 @@ fn warnSelectorError(
         }
     } else if (e == error.TooDeep) {
         if (is_resolution) {
-            log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested resolution selector \"{s}\"", .{key})?;
+            log.addWarningFmt(source, loc, allocator, "Bun currently only supports one level of nested \"resolutions\"", {})?;
         } else {
-            log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested override selector \"{s}\"", .{key})?;
+            log.addWarningFmt(source, loc, allocator, "Bun currently only supports one level of nested \"overrides\"", {})?;
         }
     } else if (e == error.EmptyRange) {
-        log.addWarningFmt(source, loc, allocator, "Invalid version range in selector \"{s}\"", .{key})?;
+        log.addWarningFmt(source, loc, allocator, "Missing version range after \"{s}\"", .{key})?;
+    } else if (e == error.InvalidName) {
+        log.addWarningFmt(source, loc, allocator, "invalid package name \"{s}\"", .{key})?;
     } else {
         if (is_resolution) {
             log.addWarningFmt(source, loc, allocator, "Invalid resolution selector \"{s}\"", .{key})?;
@@ -392,6 +394,9 @@ fn warnSelectorError(
                 log.addWarningFmt(source, key.loc, lockfile.allocator, "Missing overridden package name", {})?;
                 continue;
             }
+            if (strings.hasPrefixComptime(k, "//")) {
+                continue;
+            }
 
             const selector = override_selector.parseSelector(k) catch e => {
                 warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, false)?;
@@ -408,7 +413,7 @@ fn warnSelectorError(
                 if (version := (parseOverrideValue(
                     "override",
                     lockfile,
-                    pm,
+                    if (selector.parent != null || selector.target.range.len > 0) null else pm,
                     root_package,
                     source,
                     value_expr.loc,
@@ -421,15 +426,29 @@ fn warnSelectorError(
                 }
             } else if (value_expr.data == .e_object) {
                 if (selector.parent != null) {
-                    log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Bun currently does not support nested \"overrides\"", {})?;
+                    log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Bun currently only supports one level of nested \"overrides\"", {})?;
                     continue;
+                }
+                if (selector.target.range.len > 0) {
+                    const range_str = builder.append(String, selector.target.range);
+                    const range_sliced = range_str.sliced(lockfile.buffers.string_bytes.items);
+                    let parsed_range = Semver.Query.parse(lockfile.allocator, range_sliced.slice, range_sliced) catch e => {
+                        if (e == error.OutOfMemory) return e;
+                        log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, selector.target.name })?;
+                        continue;
+                    };
+                    parsed_range.deinit();
                 }
                 for (child_prop of value_expr.data.e_object.properties.slice()) {
                     const child_key = child_prop.key.?;
                     const ck = child_key.asString(lockfile.allocator).?;
                     const child_val = child_prop.value.?;
                     if (child_val.data != .e_string) {
-                        log.addWarningFmt(source, child_val.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{ck})?;
+                        if (child_val.data == .e_object) {
+                            log.addWarningFmt(source, child_val.loc, lockfile.allocator, "Bun currently only supports one level of nested \"overrides\"", {})?;
+                        } else {
+                            log.addWarningFmt(source, child_val.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{ck})?;
+                        }
                         continue;
                     }
                     const version_str = child_val.data.e_string.slice(lockfile.allocator);
@@ -451,7 +470,7 @@ fn warnSelectorError(
                     if (version := (parseOverrideValue(
                         "override",
                         lockfile,
-                        pm,
+                        null,
                         root_package,
                         source,
                         child_val.loc,
@@ -499,7 +518,7 @@ fn warnSelectorError(
             }
             const value = prop.value.?;
             if (value.data != .e_string) {
-                log.addWarningFmt(source, key.loc, lockfile.allocator, "Expected string value for resolution \"{s}\"", .{k})?;
+                log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid resolution value for \"{s}\"", .{k})?;
                 continue;
             }
             const selector = override_selector.parseSelector(k) catch e => {
@@ -514,7 +533,7 @@ fn warnSelectorError(
             if (version := (parseOverrideValue(
                 "resolution",
                 lockfile,
-                pm,
+                if (selector.parent != null || selector.target.range.len > 0) null else pm,
                 root_package,
                 source,
                 value.loc,
@@ -531,7 +550,7 @@ fn warnSelectorError(
     static fn parseOverrideValue(
         comptime field: []const u8,
         lockfile: *Lockfile,
-        package_manager: *PackageManager,
+        package_manager: (*PackageManager)?,
         root_package: *Lockfile.Package,
         source: *const logger.Source,
         loc: logger.Loc,

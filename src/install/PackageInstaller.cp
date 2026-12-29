@@ -1575,6 +1575,9 @@ pub struct PackageInstaller {
         dep_id: DependencyID,
         log_level: Options.LogLevel,
     ) {
+        if (_.lockfile.buffers.dependencies.items[dep_id].behavior.isBundled()) {
+            return;
+        }
         const package_id = _.lockfile.buffers.resolutions.items[dep_id];
 
         const name = _.names[package_id];

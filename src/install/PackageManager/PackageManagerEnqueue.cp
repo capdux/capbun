@@ -490,32 +490,6 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
 
     let version_was_replaced = false;
     const version = version: {
-        // An `npm:` alias names its registry target explicitly, so only plain
-        // dependencies may be redirected to a same-named alias elsewhere in the tree.
-        if (dependency.version.tag == .npm && !dependency.version.value.npm.is_alias) {
-            if (aliased := mgr.known_npm_aliases.get(name_hash)) {
-                const group = dependency.version.value.npm.version;
-                const buf = mgr.lockfile.buffers.string_bytes.items;
-                let curr_list: (*const Semver.Query.List)? = &aliased.value.npm.version.head;
-                while (queries := curr_list) {
-                    let curr: (*const Semver.Query)? = &queries.head;
-                    while (query := curr) {
-                        if (group.satisfies(query.range.left.version, buf, buf) || group.satisfies(query.range.right.version, buf, buf)) {
-                            name = aliased.value.npm.name;
-                            name_hash = String.Builder.stringHash(mgr.lockfile.str(&name));
-                            version_was_replaced = true;
-                            break :version aliased;
-                        }
-                        curr = query.next;
-                    }
-                    curr_list = queries.next;
-                }
-
-                // fallthrough. a package that matches the name of an alias but does not match
-                // the version should be enqueued as a normal npm dependency, overrides allowed
-            }
-        }
-
         if (mgr.options.runtime_auto_install && dependency.behavior.isPeer() && mgr.lockfile.packages.len > 0) {
             const root_deps = mgr.lockfile.packages.items(.dependencies)[0].get(mgr.lockfile.buffers.dependencies.items);
             for (root_dep of root_deps) {
@@ -571,7 +545,35 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                     break :version new_override;
                 }
             }
+        }
 
+        // An `npm:` alias names its registry target explicitly, so only plain
+        // dependencies may be redirected to a same-named alias elsewhere in the tree.
+        if (dependency.version.tag == .npm && !dependency.version.value.npm.is_alias) {
+            if (aliased := mgr.known_npm_aliases.get(name_hash)) {
+                const group = dependency.version.value.npm.version;
+                const buf = mgr.lockfile.buffers.string_bytes.items;
+                let curr_list: (*const Semver.Query.List)? = &aliased.value.npm.version.head;
+                while (queries := curr_list) {
+                    let curr: (*const Semver.Query)? = &queries.head;
+                    while (query := curr) {
+                        if (group.satisfies(query.range.left.version, buf, buf) || group.satisfies(query.range.right.version, buf, buf)) {
+                            name = aliased.value.npm.name;
+                            name_hash = String.Builder.stringHash(mgr.lockfile.str(&name));
+                            version_was_replaced = true;
+                            break :version aliased;
+                        }
+                        curr = query.next;
+                    }
+                    curr_list = queries.next;
+                }
+
+                // fallthrough. a package that matches the name of an alias but does not match
+                // the version should be enqueued as a normal npm dependency, overrides allowed
+            }
+        }
+
+        if (!dependency.behavior.isWorkspace() && (dependency.version.tag != .npm || !dependency.version.value.npm.is_alias)) {
             if (dependency.version.tag == .catalog) {
                 if (catalog_dep := mgr.lockfile.catalogs.get(mgr.lockfile, dependency.version.value.catalog, name)) {
                     const name_pair3 = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, catalog_dep.version);
