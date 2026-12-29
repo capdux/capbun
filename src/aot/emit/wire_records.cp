@@ -17,6 +17,20 @@ pub const FUNCTION_KIND_MODULE: u32 = 8;
 pub const FUNCTION_ROLE_SOURCE: u32 = 0;
 pub const FUNCTION_FLAG_IS_ASYNC: u32 = 1 << 0;
 pub const MODULE_FLAG_HAS_TOP_LEVEL_AWAIT: u32 = 1 << 0;
+pub const MODULE_FLAG_MAY_BE_MOCKED: u32 = 1 << 13;
+pub const MODULE_FLAG_MAY_BE_EVICTED: u32 = 1 << 14;
+pub const MODULE_FLAG_IS_LISTED_IN_CACHE: u32 = 1 << 15;
+pub const MODULE_FLAG_MAY_BE_REEVALUATED: u32 = 1 << 16;
+pub const MODULE_FLAG_IS_EXPOSED_BY_REQUIRE_CACHE: u32 = 1 << 20;
+pub const MODULE_FLAG_IS_EXPOSED_BY_TEST_RUNNER: u32 = 1 << 23;
+pub const MODULE_FLAG_IS_RELOADABLE: u32 = 1 << 30;
+pub const MODULE_FLAGS_TEST_RUN: u32 =
+    MODULE_FLAG_MAY_BE_MOCKED | MODULE_FLAG_MAY_BE_EVICTED | MODULE_FLAG_IS_LISTED_IN_CACHE |
+    MODULE_FLAG_MAY_BE_REEVALUATED | MODULE_FLAG_IS_EXPOSED_BY_REQUIRE_CACHE |
+    MODULE_FLAG_IS_EXPOSED_BY_TEST_RUNNER | MODULE_FLAG_IS_RELOADABLE;
+pub const MODULE_FLAGS_REQUIRE_CACHE: u32 =
+    MODULE_FLAG_MAY_BE_EVICTED | MODULE_FLAG_IS_LISTED_IN_CACHE |
+    MODULE_FLAG_IS_EXPOSED_BY_REQUIRE_CACHE | MODULE_FLAG_IS_RELOADABLE;
 pub const FUNCTION_SYNTAX_HAS_LIVE_AWAIT: u32 = 1 << 0;
 pub const FUNCTION_FLAG_HAS_THIS: u32 = 1 << 4;
 
@@ -215,11 +229,31 @@ pub struct ModuleRecord {
         line_starts_count: u32,
         has_top_level_await: bool,
     ): ModuleRecord {
+        return ModuleRecord.sourceTextWithFlags(
+            path_string_id,
+            display_path_string_id,
+            body_fn,
+            line_starts_first,
+            line_starts_count,
+            has_top_level_await,
+            0,
+        );
+    }
+
+    static fn sourceTextWithFlags(
+        path_string_id: u32,
+        display_path_string_id: u32,
+        body_fn: u32,
+        line_starts_first: u32,
+        line_starts_count: u32,
+        has_top_level_await: bool,
+        extra_flags: u32,
+    ): ModuleRecord {
         let w: [37]u32 = @splat(@as(u32, 0));
         w[0] = path_string_id;
         w[1] = display_path_string_id;
         w[2] = MODULE_KIND_SOURCE_TEXT;
-        w[3] = if (has_top_level_await) MODULE_FLAG_HAS_TOP_LEVEL_AWAIT else 0; // flags (byte 12)
+        w[3] = (if (has_top_level_await) MODULE_FLAG_HAS_TOP_LEVEL_AWAIT else 0) | extra_flags; // flags (byte 12)
         w[7] = NONE;  // typeAttribute (byte 28)
         w[8] = NONE;  // runtimeModule (byte 32)
         w[9] = NONE;  // referrer (byte 36)

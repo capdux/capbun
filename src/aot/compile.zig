@@ -2266,6 +2266,52 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             fn_count = (fn_count + (1 + lowered.functions.items.len));
             code_count = (code_count + lowered.code.items.len);
         }
+        var cwd_buf: [4096]u8 = undefined;
+        _ = &cwd_buf;
+        const cwd_slice: []const u8 = (blk_catch_63: { break :blk_catch_63 ((std.process.getCwd((&cwd_buf))) catch |__ce_63| { _ = &__ce_63; break :blk_catch_63 ""; }); });
+        var disp_str_ids = try allocator.alloc(u32, mod_count);
+        _ = &disp_str_ids;
+        defer {
+        _ = allocator.free(disp_str_ids);
+        }
+        var any_runs_tests = false;
+        _ = &any_runs_tests;
+        var any_require_cache = false;
+        _ = &any_require_cache;
+        {
+            var di: usize = 0;
+            _ = &di;
+            while ((di < mod_count)) : (di = (di + 1)) {
+                const mod_item = (&output.program.modules.items[@as(usize, @intCast(di))]);
+                const lowered = (&mod_item.lowered.?);
+                if (lowered.runs_tests) {
+                    any_runs_tests = true;
+                }
+                if ((((!any_require_cache) and (std.mem.indexOf(u8, lowered.bytes.items, "cache") != null)) and (std.mem.indexOf(u8, lowered.bytes.items, "require") != null))) {
+                    any_require_cache = true;
+                }
+                const full_path = mod_item.path.items;
+                var disp_path = full_path;
+                _ = &disp_path;
+                if (((((cwd_slice.len > 0) and (full_path.len > (cwd_slice.len + 1))) and std.mem.startsWith(u8, full_path, cwd_slice)) and ((full_path[@as(usize, @intCast(cwd_slice.len))] == 47) or (full_path[@as(usize, @intCast(cwd_slice.len))] == 92)))) {
+                    disp_path = full_path[(cwd_slice.len + 1)..];
+                }
+                const dsk = StrDedupKey{ .bytes = disp_path, .name_class = 0, .builtin_name = 0 };
+                if (string_map.get(dsk)) |existing_d| {
+                    _ = &existing_d;
+                    disp_str_ids[cp_cast_int(usize, di)] = existing_d;
+                } else {
+                    const new_sid = @as(u32, @intCast(dedup_strings.items.len));
+                    const new_off = @as(u32, @intCast(dedup_bytes.items.len));
+                    _ = try dedup_bytes.appendSlice(disp_path);
+                    const srec: [4]u32 = [4]u32{ new_off, @as(u32, @intCast(disp_path.len)), 0, 0 };
+                    _ = try dedup_strings.append(srec);
+                    _ = try string_map.put(dsk, new_sid);
+                    disp_str_ids[cp_cast_int(usize, di)] = new_sid;
+                }
+            }
+        }
+        const mod_extra_flags: u32 = (if (any_runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else (if (any_require_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0));
         const bytes_total = dedup_bytes.items.len;
         const str_count = dedup_strings.items.len;
         const pk_count = dedup_pks.items.len;
@@ -2347,7 +2393,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 _ = try sections.pushRecords(.DeclaredCaptures, untyped_dc.words[0..wire_records.DECLARED_CAPTURE_WORDS], 1);
             }
             const mod_str_id: u32 = (if ((s_remap.len > 0)) s_remap[0] else 0);
-            const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1, lowered.module_is_async);
+            const disp_str_id: u32 = disp_str_ids[@as(usize, @intCast(mi))];
+            const mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, mod_extra_flags);
             _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
             const fn_rec = wire_records.FunctionWireRecord.moduleBody(mod_idx, 0, 1, (code_base + lowered.module_code_start), lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
             _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
@@ -2518,7 +2565,8 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
             const pk = wire_records.PropertyKeyRecord.text(sid);
             _ = try sections.pushRecords(.PropertyKeys, pk.words[0..wire_records.PROPERTY_KEY_WORDS], 1);
         }
-        const mod_rec = wire_records.ModuleRecord.sourceText(0, 0, 0, 0, 1, lowered.module_is_async);
+        const single_extra_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else (if (((std.mem.indexOf(u8, lowered.bytes.items, "cache") != null) and (std.mem.indexOf(u8, lowered.bytes.items, "require") != null))) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0));
+        const mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(0, 0, 0, 0, 1, lowered.module_is_async, single_extra_flags);
         _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
         const fn_rec = wire_records.FunctionWireRecord.moduleBody(0, 0, 1, lowered.module_code_start, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);
         _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
@@ -2632,7 +2680,7 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         break :blk_u_91 options.lists_modules;
 
 }) };
-        var engine_options = (blk_catch_63: { break :blk_catch_63 ((EngineOptions.create(allocator, request)) catch |__ce_63| { _ = &__ce_63; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
+        var engine_options = (blk_catch_64: { break :blk_catch_64 ((EngineOptions.create(allocator, request)) catch |__ce_64| { _ = &__ce_64; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
         _ = &engine_options;
         var build = Build.init(allocator, options, engine_options.limitValues());
         _ = &build;
@@ -2663,10 +2711,10 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(stage) };
         }
-        var added_names = (blk_catch_64: { break :blk_catch_64 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_64| { _ = &__ce_64; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
+        var added_names = (blk_catch_65: { break :blk_catch_65 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_65| { _ = &__ce_65; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
         return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) }; }); });
         _ = &added_names;
-        var bytes = (blk_catch_65: { break :blk_catch_65 ((build.emitProgram((&output))) catch |__ce_65| { _ = &__ce_65; for (added_names.items) |*an| {
+        var bytes = (blk_catch_66: { break :blk_catch_66 ((build.emitProgram((&output))) catch |__ce_66| { _ = &__ce_66; for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
         }
@@ -2701,13 +2749,13 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = (blk_catch_66: { break :blk_catch_66 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_96: {
+        var eng = (blk_catch_67: { break :blk_catch_67 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_96: {
         break :blk_u_96 (&engine_options.record);
 
-}), "")) catch |__ce_66| { _ = &__ce_66; var msg = std.array_list.Managed(u8).init(allocator);
+}), "")) catch |__ce_67| { _ = &__ce_67; var msg = std.array_list.Managed(u8).init(allocator);
         _ = &msg;
-        if (msg.appendSlice("engine compilation failed")) |_| {} else |__ce_67| { _ = &__ce_67;  }
-        if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_68| { _ = &__ce_68;  }
+        if (msg.appendSlice("engine compilation failed")) |_| {} else |__ce_68| { _ = &__ce_68;  }
+        if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_69| { _ = &__ce_69;  }
         for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
@@ -2720,8 +2768,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         if (((engine_options.makesImage() and (eng.image() == null)) and (!build.diagnostics.hasErrors()))) {
             var msg = std.array_list.Managed(u8).init(allocator);
             _ = &msg;
-            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_69| { _ = &__ce_69;  }
-            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_70| { _ = &__ce_70;  }
+            if (msg.appendSlice("the engine returned neither an image nor an error")) |_| {} else |__ce_70| { _ = &__ce_70;  }
+            if (build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) |_| {} else |__ce_71| { _ = &__ce_71;  }
         }
         const has_errors = build.diagnostics.hasErrors();
         const is_internal = build.diagnostics.hasInternalErrors();
@@ -2749,7 +2797,7 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         _ = &imps;
         for (build.importers.items) |imp| {
             _ = &imp;
-            if (imps.append(imp)) |_| {} else |__ce_71| { _ = &__ce_71;  }
+            if (imps.append(imp)) |_| {} else |__ce_72| { _ = &__ce_72;  }
         }
         _ = build.importers.clearRetainingCapacity();
         var comp = Compilation{ .engine = eng, .summary = (blk_mv_99: { __summary_moved = true; break :blk_mv_99 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_100: { __workers_moved = true; break :blk_mv_100 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };

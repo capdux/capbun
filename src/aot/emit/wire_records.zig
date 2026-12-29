@@ -144,12 +144,16 @@ pub const ModuleRecord = struct {
     words: [37]u32,
 
 pub fn sourceText(path_string_id: u32, display_path_string_id: u32, body_fn: u32, line_starts_first: u32, line_starts_count: u32, has_top_level_await: bool) ModuleRecord {
+            return ModuleRecord.sourceTextWithFlags(path_string_id, display_path_string_id, body_fn, line_starts_first, line_starts_count, has_top_level_await, 0);
+    }
+
+pub fn sourceTextWithFlags(path_string_id: u32, display_path_string_id: u32, body_fn: u32, line_starts_first: u32, line_starts_count: u32, has_top_level_await: bool, extra_flags: u32) ModuleRecord {
             var w: [37]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
             _ = &w;
             w[cp_cast_int(usize, 0)] = path_string_id;
             w[cp_cast_int(usize, 1)] = display_path_string_id;
             w[cp_cast_int(usize, 2)] = MODULE_KIND_SOURCE_TEXT;
-            w[cp_cast_int(usize, 3)] = (if (has_top_level_await) MODULE_FLAG_HAS_TOP_LEVEL_AWAIT else 0);
+            w[cp_cast_int(usize, 3)] = ((if (has_top_level_await) MODULE_FLAG_HAS_TOP_LEVEL_AWAIT else 0) | extra_flags);
             w[cp_cast_int(usize, 7)] = NONE;
             w[cp_cast_int(usize, 8)] = NONE;
             w[cp_cast_int(usize, 9)] = NONE;
@@ -241,6 +245,15 @@ pub const FUNCTION_KIND_MODULE: u32 = 8;
 pub const FUNCTION_ROLE_SOURCE: u32 = 0;
 pub const FUNCTION_FLAG_IS_ASYNC: u32 = cp_shl(1, 0);
 pub const MODULE_FLAG_HAS_TOP_LEVEL_AWAIT: u32 = cp_shl(1, 0);
+pub const MODULE_FLAG_MAY_BE_MOCKED: u32 = cp_shl(1, 13);
+pub const MODULE_FLAG_MAY_BE_EVICTED: u32 = cp_shl(1, 14);
+pub const MODULE_FLAG_IS_LISTED_IN_CACHE: u32 = cp_shl(1, 15);
+pub const MODULE_FLAG_MAY_BE_REEVALUATED: u32 = cp_shl(1, 16);
+pub const MODULE_FLAG_IS_EXPOSED_BY_REQUIRE_CACHE: u32 = cp_shl(1, 20);
+pub const MODULE_FLAG_IS_EXPOSED_BY_TEST_RUNNER: u32 = cp_shl(1, 23);
+pub const MODULE_FLAG_IS_RELOADABLE: u32 = cp_shl(1, 30);
+pub const MODULE_FLAGS_TEST_RUN: u32 = ((((((MODULE_FLAG_MAY_BE_MOCKED | MODULE_FLAG_MAY_BE_EVICTED) | MODULE_FLAG_IS_LISTED_IN_CACHE) | MODULE_FLAG_MAY_BE_REEVALUATED) | MODULE_FLAG_IS_EXPOSED_BY_REQUIRE_CACHE) | MODULE_FLAG_IS_EXPOSED_BY_TEST_RUNNER) | MODULE_FLAG_IS_RELOADABLE);
+pub const MODULE_FLAGS_REQUIRE_CACHE: u32 = (((MODULE_FLAG_MAY_BE_EVICTED | MODULE_FLAG_IS_LISTED_IN_CACHE) | MODULE_FLAG_IS_EXPOSED_BY_REQUIRE_CACHE) | MODULE_FLAG_IS_RELOADABLE);
 pub const FUNCTION_SYNTAX_HAS_LIVE_AWAIT: u32 = cp_shl(1, 0);
 pub const FUNCTION_FLAG_HAS_THIS: u32 = cp_shl(1, 4);
 pub const REGEXP_FLAG_HAS_INDICES: u32 = cp_shl(1, 0);

@@ -168,6 +168,19 @@ extern "c" fn Bun__AOT__loadsCodeOutsideImage(image: AotFfiSlice) callconv(.c) b
 
 extern "c" fn Bun__AOT__takePagesForTablesOfFirstThread() callconv(.c) void;
 
+extern "c" fn Bun__AOT__setVerbose(is_verbose: bool) callconv(.c) void;
+
+pub fn applyVerboseFromEnv() void {
+        if (bun.getenvZ("BUN_AOT_VERBOSE")) |val| {
+            _ = &val;
+            if ((std.mem.eql(u8, val, "1") or std.ascii.eqlIgnoreCase(val, "true"))) {
+                {
+                    _ = Bun__AOT__setVerbose(true);
+                }
+            }
+        }
+}
+
 pub fn alignUp(value: usize, alignment: usize) usize {
         const rem = (value % alignment);
         if ((rem == 0)) {
@@ -403,6 +416,7 @@ pub fn activateFromFd(fd: std.posix.fd_t, allows_code_from_disk: bool) bool {
             _ = Output.flush();
             _ = std.process.exit(1);
         }
+        _ = applyVerboseFromEnv();
         {
             _ = Bun__AOT__setCompiledProgramRunsInPlace(true);
             _ = Bun__AOT__setAllowsCodeFromDisk(allows_code_from_disk);
@@ -462,6 +476,7 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
             _ = Output.flush();
             _ = std.process.exit(1);
         }
+        _ = applyVerboseFromEnv();
         {
             _ = Bun__AOT__setCompiledProgramRunsInPlace(false);
             _ = Bun__AOT__setAllowsCodeFromDisk(Bun__AOT__loadsCodeOutsideImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }));

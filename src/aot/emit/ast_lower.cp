@@ -3571,61 +3571,8 @@ pub const LoweredModule = struct {
                     _.assignVar(name, next)?;
                     return next;
                 }
-                if (_.peek() == '[') {
-                    _.pos += 1;
-                    const idx = _.parseExpr()?;
-                    _.skipWsAndComments();
-                    if (_.matchByte(']')) {
-                        _.skipWsAndComments();
-                        if (_.peek() == '=' && _.peekAt(1) != '=') {
-                            _.pos += 1;
-                            const rhs = _.parseAssign()?;
-                            const obj = _.getOrGlobal(name)?;
-                            * = _.emitElemSet(obj, idx, 0, rhs)?;
-                            return rhs;
-                        }
-                        const is_elem_nullish = _.peek() == '?' && _.peekAt(1) == '?' && _.peekAt(2) == '=';
-                        const is_elem_or = _.peek() == '|' && _.peekAt(1) == '|' && _.peekAt(2) == '=';
-                        const is_elem_and = _.peek() == '&' && _.peekAt(1) == '&' && _.peekAt(2) == '=';
-                        if (is_elem_nullish || is_elem_or || is_elem_and) {
-                            _.pos += 3;
-                            const obj = _.getOrGlobal(name)?;
-                            const old = _.emitElemGet(obj, idx)?;
-                            const rhs_id = _.createBlock()?;
-                            const merge_id = _.createBlock()?;
-                            const res = _.addBlockParam(merge_id);
-                            const old_arg: [1]u32 = [ old ];
-                            if (is_elem_nullish) {
-                                const null_val = _.emitNull()?;
-                                const is_null = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, null_val)?;
-                                const check_undef_id = _.createBlock()?;
-                                _.setBranch(_.cur_block, is_null, rhs_id, check_undef_id)?;
-                                _.setCurrentBlock(check_undef_id);
-                                const undef_val = _.emitUndefined()?;
-                                const is_undef = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, undef_val)?;
-                                _.setBranch(_.cur_block, is_undef, rhs_id, merge_id)?;
-                                _.setTarget1(_.cur_block, merge_id, old_arg[0..1])?;
-                            } else if (is_elem_or) {
-                                _.setBranch(_.cur_block, old, merge_id, rhs_id)?;
-                                _.setTarget0(_.cur_block, merge_id, old_arg[0..1])?;
-                            } else {
-                                _.setBranch(_.cur_block, old, rhs_id, merge_id)?;
-                                _.setTarget1(_.cur_block, merge_id, old_arg[0..1])?;
-                            }
-                            _.setCurrentBlock(rhs_id);
-                            const rhs = _.parseAssign()?;
-                            * = _.emitElemSet(obj, idx, 0, rhs)?;
-                            const rhs_arg: [1]u32 = [ rhs ];
-                            _.setJump(_.cur_block, merge_id, rhs_arg[0..1])?;
-                            _.setCurrentBlock(merge_id);
-                            return res;
-                        }
-                    }
-                    _.pos = saved;
-                    return _.parseNullish();
-                }
                 if ((_.peek() == '.' && _.peekAt(1) != '.') || _.peek() == '[') {
-                    // Check if a chained member access (a.b.c or a[i].b) is followed by an assignment operator.
+                    // Check if a chained member access (a.b.c or a[i].b or a[i][j]) is followed by an assignment operator.
                     let scan = _.pos;
                     let seg_count: usize = 0;
                     while (scan < _.source.len) {
@@ -3655,9 +3602,11 @@ pub const LoweredModule = struct {
                     const c0: u8 = if (scan < _.source.len) _.source[scan] else 0;
                     const c1: u8 = if (scan + 1 < _.source.len) _.source[scan + 1] else 0;
                     const c2: u8 = if (scan + 2 < _.source.len) _.source[scan + 2] else 0;
+                    const c3: u8 = if (scan + 3 < _.source.len) _.source[scan + 3] else 0;
                     const is_chain_assign = seg_count > 1 && (
                         (c0 == '=' && c1 != '=' && c1 != '>') ||
-                        ((c0 == '+' || c0 == '-' || c0 == '*' || c0 == '/' || c0 == '%') && c1 == '=') ||
+                        ((c0 == '+' || c0 == '-' || c0 == '*' || c0 == '/' || c0 == '%' || c0 == '&' || c0 == '|' || c0 == '^') && c1 == '=') ||
+                        ((c0 == '*' && c1 == '*' && c2 == '=') || (c0 == '<' && c1 == '<' && c2 == '=') || (c0 == '>' && c1 == '>' && c2 == '=') || (c0 == '>' && c1 == '>' && c2 == '>' && c3 == '=')) ||
                         ((c0 == '?' && c1 == '?' && c2 == '=') || (c0 == '|' && c1 == '|' && c2 == '=') || (c0 == '&' && c1 == '&' && c2 == '=')) ||
                         (c0 == '+' && c1 == '+') || (c0 == '-' && c1 == '-')
                     );
@@ -3709,7 +3658,7 @@ pub const LoweredModule = struct {
                             if (last_is_elem) { * = _.emitElemSet(cur_obj, last_key, 0, next)?; } else { * = _.emitPropSet(cur_obj, last_key, 0, next)?; }
                             return old;
                         }
-                        if ((_.peek() == '+' || _.peek() == '-' || _.peek() == '*' || _.peek() == '/' || _.peek() == '%') && _.peekAt(1) == '=') {
+                        if ((_.peek() == '+' || _.peek() == '-' || _.peek() == '*' || _.peek() == '/' || _.peek() == '%' || _.peek() == '&' || _.peek() == '|' || _.peek() == '^') && _.peekAt(1) == '=') {
                             const op_ch = _.peek();
                             _.pos += 2;
                             const rhs = _.parseAssign()?;
@@ -3718,12 +3667,132 @@ pub const LoweredModule = struct {
                                 else if (op_ch == '-') wire_records.OPCODE_SUB
                                 else if (op_ch == '*') wire_records.OPCODE_MUL
                                 else if (op_ch == '/') wire_records.OPCODE_DIV
-                                else wire_records.OPCODE_MOD;
+                                else if (op_ch == '%') wire_records.OPCODE_MOD
+                                else if (op_ch == '&') wire_records.OPCODE_BIT_AND
+                                else if (op_ch == '|') wire_records.OPCODE_BIT_OR
+                                else wire_records.OPCODE_BIT_XOR;
+                            const next = _.emitBinary(op, 0, old, rhs)?;
+                            if (last_is_elem) { * = _.emitElemSet(cur_obj, last_key, 0, next)?; } else { * = _.emitPropSet(cur_obj, last_key, 0, next)?; }
+                            return next;
+                        }
+                        if (_.peek() == '>' && _.peekAt(1) == '>' && _.peekAt(2) == '>' && _.peekAt(3) == '=') {
+                            _.pos += 4;
+                            const rhs = _.parseAssign()?;
+                            const old = if (last_is_elem) _.emitElemGet(cur_obj, last_key)? else _.emitPropGet(cur_obj, last_key)?;
+                            const next = _.emitBinary(wire_records.OPCODE_UR_SHIFT, 0, old, rhs)?;
+                            if (last_is_elem) { * = _.emitElemSet(cur_obj, last_key, 0, next)?; } else { * = _.emitPropSet(cur_obj, last_key, 0, next)?; }
+                            return next;
+                        }
+                        if ((_.peek() == '*' && _.peekAt(1) == '*' && _.peekAt(2) == '=') || (_.peek() == '<' && _.peekAt(1) == '<' && _.peekAt(2) == '=') || (_.peek() == '>' && _.peekAt(1) == '>' && _.peekAt(2) == '=')) {
+                            const op = if (_.peek() == '*') wire_records.OPCODE_POW else if (_.peek() == '<') wire_records.OPCODE_L_SHIFT else wire_records.OPCODE_R_SHIFT;
+                            _.pos += 3;
+                            const rhs = _.parseAssign()?;
+                            const old = if (last_is_elem) _.emitElemGet(cur_obj, last_key)? else _.emitPropGet(cur_obj, last_key)?;
                             const next = _.emitBinary(op, 0, old, rhs)?;
                             if (last_is_elem) { * = _.emitElemSet(cur_obj, last_key, 0, next)?; } else { * = _.emitPropSet(cur_obj, last_key, 0, next)?; }
                             return next;
                         }
                     }
+                }
+                if (_.peek() == '[') {
+                    _.pos += 1;
+                    const idx = _.parseExpr()?;
+                    _.skipWsAndComments();
+                    if (_.matchByte(']')) {
+                        _.skipWsAndComments();
+                        if (_.peek() == '=' && _.peekAt(1) != '=') {
+                            _.pos += 1;
+                            const rhs = _.parseAssign()?;
+                            const obj = _.getOrGlobal(name)?;
+                            * = _.emitElemSet(obj, idx, 0, rhs)?;
+                            return rhs;
+                        }
+                        if ((_.peek() == '+' && _.peekAt(1) == '+') || (_.peek() == '-' && _.peekAt(1) == '-')) {
+                            const inc_op = if (_.peek() == '+') wire_records.OPCODE_ADD else wire_records.OPCODE_SUB;
+                            _.pos += 2;
+                            const obj = _.getOrGlobal(name)?;
+                            const old = _.emitElemGet(obj, idx)?;
+                            const one = _.emitInteger(1)?;
+                            const next = _.emitBinary(inc_op, 0, old, one)?;
+                            * = _.emitElemSet(obj, idx, 0, next)?;
+                            return old;
+                        }
+                        if ((_.peek() == '+' || _.peek() == '-' || _.peek() == '*' || _.peek() == '/' || _.peek() == '%' || _.peek() == '&' || _.peek() == '|' || _.peek() == '^') && _.peekAt(1) == '=') {
+                            const op_ch = _.peek();
+                            _.pos += 2;
+                            const rhs = _.parseAssign()?;
+                            const obj = _.getOrGlobal(name)?;
+                            const old = _.emitElemGet(obj, idx)?;
+                            const op = if (op_ch == '+') wire_records.OPCODE_ADD
+                                else if (op_ch == '-') wire_records.OPCODE_SUB
+                                else if (op_ch == '*') wire_records.OPCODE_MUL
+                                else if (op_ch == '/') wire_records.OPCODE_DIV
+                                else if (op_ch == '%') wire_records.OPCODE_MOD
+                                else if (op_ch == '&') wire_records.OPCODE_BIT_AND
+                                else if (op_ch == '|') wire_records.OPCODE_BIT_OR
+                                else wire_records.OPCODE_BIT_XOR;
+                            const next = _.emitBinary(op, 0, old, rhs)?;
+                            * = _.emitElemSet(obj, idx, 0, next)?;
+                            return next;
+                        }
+                        if (_.peek() == '>' && _.peekAt(1) == '>' && _.peekAt(2) == '>' && _.peekAt(3) == '=') {
+                            _.pos += 4;
+                            const rhs = _.parseAssign()?;
+                            const obj = _.getOrGlobal(name)?;
+                            const old = _.emitElemGet(obj, idx)?;
+                            const next = _.emitBinary(wire_records.OPCODE_UR_SHIFT, 0, old, rhs)?;
+                            * = _.emitElemSet(obj, idx, 0, next)?;
+                            return next;
+                        }
+                        if ((_.peek() == '*' && _.peekAt(1) == '*' && _.peekAt(2) == '=') || (_.peek() == '<' && _.peekAt(1) == '<' && _.peekAt(2) == '=') || (_.peek() == '>' && _.peekAt(1) == '>' && _.peekAt(2) == '=')) {
+                            const op = if (_.peek() == '*') wire_records.OPCODE_POW else if (_.peek() == '<') wire_records.OPCODE_L_SHIFT else wire_records.OPCODE_R_SHIFT;
+                            _.pos += 3;
+                            const rhs = _.parseAssign()?;
+                            const obj = _.getOrGlobal(name)?;
+                            const old = _.emitElemGet(obj, idx)?;
+                            const next = _.emitBinary(op, 0, old, rhs)?;
+                            * = _.emitElemSet(obj, idx, 0, next)?;
+                            return next;
+                        }
+                        const is_elem_nullish = _.peek() == '?' && _.peekAt(1) == '?' && _.peekAt(2) == '=';
+                        const is_elem_or = _.peek() == '|' && _.peekAt(1) == '|' && _.peekAt(2) == '=';
+                        const is_elem_and = _.peek() == '&' && _.peekAt(1) == '&' && _.peekAt(2) == '=';
+                        if (is_elem_nullish || is_elem_or || is_elem_and) {
+                            _.pos += 3;
+                            const obj = _.getOrGlobal(name)?;
+                            const old = _.emitElemGet(obj, idx)?;
+                            const rhs_id = _.createBlock()?;
+                            const merge_id = _.createBlock()?;
+                            const res = _.addBlockParam(merge_id);
+                            const old_arg: [1]u32 = [ old ];
+                            if (is_elem_nullish) {
+                                const null_val = _.emitNull()?;
+                                const is_null = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, null_val)?;
+                                const check_undef_id = _.createBlock()?;
+                                _.setBranch(_.cur_block, is_null, rhs_id, check_undef_id)?;
+                                _.setCurrentBlock(check_undef_id);
+                                const undef_val = _.emitUndefined()?;
+                                const is_undef = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, undef_val)?;
+                                _.setBranch(_.cur_block, is_undef, rhs_id, merge_id)?;
+                                _.setTarget1(_.cur_block, merge_id, old_arg[0..1])?;
+                            } else if (is_elem_or) {
+                                _.setBranch(_.cur_block, old, merge_id, rhs_id)?;
+                                _.setTarget0(_.cur_block, merge_id, old_arg[0..1])?;
+                            } else {
+                                _.setBranch(_.cur_block, old, rhs_id, merge_id)?;
+                                _.setTarget1(_.cur_block, merge_id, old_arg[0..1])?;
+                            }
+                            _.setCurrentBlock(rhs_id);
+                            const rhs = _.parseAssign()?;
+                            * = _.emitElemSet(obj, idx, 0, rhs)?;
+                            const rhs_arg: [1]u32 = [ rhs ];
+                            _.setJump(_.cur_block, merge_id, rhs_arg[0..1])?;
+                            _.setCurrentBlock(merge_id);
+                            return res;
+                        }
+                    }
+                    _.pos = saved;
+                    return _.parseNullish();
                 }
                 if (_.peek() == '.' && _.peekAt(1) != '.') {
                     _.pos += 1;
@@ -6388,18 +6457,20 @@ pub const LoweredModule = struct {
         @memcpy(exp_key_buf[12..28], _.mod_hash[0..16]);
         const exp_pk = _.internPropKey(exp_key_buf[0..28])?;
 
-        const already_done = _.emitPropGet(g_init, done_pk)?;
-        const cached_blk = _.createBlock()?;
-        const run_blk = _.createBlock()?;
-        _.setBranch(init_entry, already_done, cached_blk, run_blk)?;
+        if (!_.runs_tests) {
+            const already_done = _.emitPropGet(g_init, done_pk)?;
+            const cached_blk = _.createBlock()?;
+            const run_blk = _.createBlock()?;
+            _.setBranch(init_entry, already_done, cached_blk, run_blk)?;
 
-        _.setCurrentBlock(cached_blk);
-        const cached_exp = _.emitPropGet(g_init, exp_pk)?;
-        _.setReturn(cached_blk, cached_exp);
+            _.setCurrentBlock(cached_blk);
+            const cached_exp = _.emitPropGet(g_init, exp_pk)?;
+            _.setReturn(cached_blk, cached_exp);
 
-        _.setCurrentBlock(run_blk);
-        const true_val = _.emitBoolean(true)?;
-        * = _.emitPropSet(g_init, done_pk, 0, true_val)?;
+            _.setCurrentBlock(run_blk);
+            const true_val = _.emitBoolean(true)?;
+            * = _.emitPropSet(g_init, done_pk, 0, true_val)?;
+        }
 
         const exports_obj = _.emitNewDictionary()?;
         * = _.emitPropSet(g_init, exp_pk, 0, exports_obj)?;

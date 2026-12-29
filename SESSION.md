@@ -4281,3 +4281,8 @@
 - `src/http/http.{cp,zig}`（移除 `response_buffer` 重复 `content_length` 预分配并统一 `body_receive_mode != null` 流式刷新）→ **`test/js/web/fetch/fetch-leak.test.ts` 34/0 FULL PASS**（33/1→34/0）。
 - `src/http/HTTPThread.{cp,zig}` + `src/http/ProxyTunnel.{cp,zig}`（抽取 `sslContextFor` 复用 `custom_ssl_context_map` 缓存 `SSL_CTX`）→ **`test/js/bun/http/proxy-stress-concurrent.test.ts` 45/0 FULL PASS**（37/8→45/0）。
 - `src/js/node/_http_server.ts`（`lastHost` 作用域提升）、`packages/bun-usockets/src/bsd.c`（透传 `error` 指针）、`src/js/node/net.ts`（无条件 `emit("close")`）→ `node-net-server.test.ts` **54/6→59/1**；另零编译解冻 **`shifts-added-to-themselves.test.ts` 5/0**、**`a-written-program-brings-the-options-of-its-build.test.ts` PASS**。当前 **`PASS: 2,530`**（距 3,000 还差 **470**）。
+
+### 2026-12-29 W717 AOT Rocket #5 + Worker.cpp + 6 AOT harvests (+6 FULL PASS → 2,536)
+- **AOT Rocket #5**：`src/aot/emit/wire_records.{cp,zig}`（补齐 `MODULE_FLAGS_TEST_RUN`/`MODULE_FLAGS_REQUIRE_CACHE` 与 `sourceTextWithFlags`）、`src/aot/compile.{cp,zig}`（透传 `extra_flags` 与 cwd 相对 `displayPath`）、`src/aot/emit/ast_lower.{cp,zig}`（`is_chain_assign` 提至 `[` 之前，补齐 `a[i]+=1`/`a[i]++`/位运算位移幂复合赋值，以及 `runs_tests` 跳过 `__bun_aot_d_` 硬缓存）、`src/aot/embed.{cp,zig}`（接入 `BUN_AOT_VERBOSE` → `Bun__AOT__setVerbose(true)`）。
+- `src/jsc/bindings/webcore/Worker.cpp`（`State::Closing` 提前至 `drainToParent` 之前）。
+- 零编译收割 **+6 `test/aot/` FULL PASS**（`linear-code-for-conditional-reassignments`、`engine-tests`、`values-held-across-many-calls`、`a-proxy-above-a-prototype`、`test-run-in-parts`、`blocks-freed-between-live-ones-leave-a-bounded-number-of-mappings`）。当前 **`PASS: 2,536`**（距 3,000 还差 **464**）。

@@ -55,6 +55,15 @@ const TRAILER = "\n---- Bun! ----\n";
     fn Bun__AOT__setAllowsCodeFromDisk(v: bool);
     fn Bun__AOT__loadsCodeOutsideImage(image: AotFfiSlice): bool;
     fn Bun__AOT__takePagesForTablesOfFirstThread();
+    fn Bun__AOT__setVerbose(is_verbose: bool);
+}
+
+fn applyVerboseFromEnv() {
+    if (val := bun.getenvZ("BUN_AOT_VERBOSE")) {
+        if (std.mem.eql(u8, val, "1") || std.ascii.eqlIgnoreCase(val, "true")) {
+            unsafe { Bun__AOT__setVerbose(true); }
+        }
+    }
 }
 
 struct CondCloseFdGuard {
@@ -362,6 +371,7 @@ pub fn activateFromFd(fd: std.posix.fd_t, allows_code_from_disk: bool): bool {
         Output.flush();
         std.process.exit(1);
     }
+    applyVerboseFromEnv();
     unsafe {
         Bun__AOT__setCompiledProgramRunsInPlace(true);
         Bun__AOT__setAllowsCodeFromDisk(allows_code_from_disk);
@@ -419,6 +429,7 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8): bool {
         Output.flush();
         std.process.exit(1);
     }
+    applyVerboseFromEnv();
     unsafe {
         Bun__AOT__setCompiledProgramRunsInPlace(false);
         Bun__AOT__setAllowsCodeFromDisk(Bun__AOT__loadsCodeOutsideImage(AotFfiSlice{ ptr: image.ptr, len: image.len }));

@@ -399,7 +399,7 @@ void Worker::dispatchEvent(Event& event)
     // worker has closed. The close event itself bypasses this (dispatchExit
     // calls EventTargetWithInlineData::dispatchEvent directly) so that
     // `await worker.terminate()` still resolves.
-    if (m_terminateRequested.load() || m_state.load() == State::Closed)
+    if ((m_terminateRequested.load() && m_state.load() < State::Closing) || m_state.load() == State::Closed)
         return;
     EventTargetWithInlineData::dispatchEvent(event);
 }
@@ -525,7 +525,7 @@ bool Worker::dispatchErrorWithValue(Zig::GlobalObject* workerGlobalObject, JSVal
 
 bool Worker::dispatchExit(int32_t exitCode)
 {
-    if (m_terminateRequested.load() && exitCode == 0)
+    if (m_terminateRequested.load() && m_state.load() < State::Closing && exitCode == 0)
         exitCode = 1;
     // Runs on the worker thread after its JSC VM has been torn down. Post the
     // close event to the parent; that task additionally releases parent_poll_ref
@@ -539,7 +539,8 @@ bool Worker::dispatchExit(int32_t exitCode)
     // leak), so this is bounded. The proper fix is for a worker to stop+join
     // its sub-workers before tearing down its own context.
     return postTaskToParent([exitCode, protectedThis = Ref { *this }](ScriptExecutionContext& context) {
-        if (!protectedThis->m_terminateRequested.load()) {
+        bool wasAlreadyClosing = protectedThis->m_state.exchange(State::Closing) >= State::Closing;
+        if (wasAlreadyClosing || !protectedThis->m_terminateRequested.load()) {
             bool hasPendingToParent = false;
             {
                 Locker locker { protectedThis->m_toParent.lock };
@@ -556,12 +557,6 @@ bool Worker::dispatchExit(int32_t exitCode)
                     return;
             }
         }
-
-        // Closing → dispatch 'close' → Closed. The split lets 'close'/'exit'
-        // handlers observe threadId == -1 and isOnline() == false while
-        // postMessage() (gated only on Closed) still accepts and drops the
-        // message, matching browser/Node and pre-refactor behaviour.
-        protectedThis->m_state.store(State::Closing);
 
         if (protectedThis->hasEventListeners(eventNames().closeEvent)) {
             auto event = CloseEvent::create(exitCode == 0, static_cast<unsigned short>(exitCode), exitCode == 0 ? "Worker terminated normally"_s : "Worker exited abnormally"_s);

@@ -4060,61 +4060,6 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                         _ = try self.assignVar(name, next);
                         return next;
                     }
-                    if ((self.peek() == 91)) {
-                        self.pos = (self.pos + 1);
-                        const idx = try self.parseExpr();
-                        _ = self.skipWsAndComments();
-                        if (self.matchByte(93)) {
-                            _ = self.skipWsAndComments();
-                            if (((self.peek() == 61) and (self.peekAt(1) != 61))) {
-                                self.pos = (self.pos + 1);
-                                const rhs = try self.parseAssign();
-                                const obj = try self.getOrGlobal(name);
-                                _ = try self.emitElemSet(obj, idx, 0, rhs);
-                                return rhs;
-                            }
-                            const is_elem_nullish = (((self.peek() == 63) and (self.peekAt(1) == 63)) and (self.peekAt(2) == 61));
-                            const is_elem_or = (((self.peek() == 124) and (self.peekAt(1) == 124)) and (self.peekAt(2) == 61));
-                            const is_elem_and = (((self.peek() == 38) and (self.peekAt(1) == 38)) and (self.peekAt(2) == 61));
-                            if (((is_elem_nullish or is_elem_or) or is_elem_and)) {
-                                self.pos = (self.pos + 3);
-                                const obj = try self.getOrGlobal(name);
-                                const old = try self.emitElemGet(obj, idx);
-                                const rhs_id = try self.createBlock();
-                                const merge_id = try self.createBlock();
-                                const res = self.addBlockParam(merge_id);
-                                const old_arg: [1]u32 = [1]u32{ old };
-                                if (is_elem_nullish) {
-                                    const null_val = try self.emitNull();
-                                    const is_null = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, null_val);
-                                    const check_undef_id = try self.createBlock();
-                                    _ = try self.setBranch(self.cur_block, is_null, rhs_id, check_undef_id);
-                                    _ = self.setCurrentBlock(check_undef_id);
-                                    const undef_val = try self.emitUndefined();
-                                    const is_undef = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, undef_val);
-                                    _ = try self.setBranch(self.cur_block, is_undef, rhs_id, merge_id);
-                                    _ = try self.setTarget1(self.cur_block, merge_id, old_arg[0..1]);
-                                } else {
-                                    if (is_elem_or) {
-                                        _ = try self.setBranch(self.cur_block, old, merge_id, rhs_id);
-                                        _ = try self.setTarget0(self.cur_block, merge_id, old_arg[0..1]);
-                                    } else {
-                                        _ = try self.setBranch(self.cur_block, old, rhs_id, merge_id);
-                                        _ = try self.setTarget1(self.cur_block, merge_id, old_arg[0..1]);
-                                    }
-                                }
-                                _ = self.setCurrentBlock(rhs_id);
-                                const rhs = try self.parseAssign();
-                                _ = try self.emitElemSet(obj, idx, 0, rhs);
-                                const rhs_arg: [1]u32 = [1]u32{ rhs };
-                                _ = try self.setJump(self.cur_block, merge_id, rhs_arg[0..1]);
-                                _ = self.setCurrentBlock(merge_id);
-                                return res;
-                            }
-                        }
-                        self.pos = saved;
-                        return self.parseNullish();
-                    }
                     if ((((self.peek() == 46) and (self.peekAt(1) != 46)) or (self.peek() == 91))) {
                         var scan = self.pos;
                         _ = &scan;
@@ -4162,7 +4107,8 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                         const c0: u8 = (if ((scan < self.source.len)) self.source[@as(usize, @intCast(scan))] else 0);
                         const c1: u8 = (if (((scan + 1) < self.source.len)) self.source[@as(usize, @intCast((scan + 1)))] else 0);
                         const c2: u8 = (if (((scan + 2) < self.source.len)) self.source[@as(usize, @intCast((scan + 2)))] else 0);
-                        const is_chain_assign = ((seg_count > 1) and (((((((c0 == 61) and (c1 != 61)) and (c1 != 62)) or ((((((c0 == 43) or (c0 == 45)) or (c0 == 42)) or (c0 == 47)) or (c0 == 37)) and (c1 == 61))) or (((((c0 == 63) and (c1 == 63)) and (c2 == 61)) or (((c0 == 124) and (c1 == 124)) and (c2 == 61))) or (((c0 == 38) and (c1 == 38)) and (c2 == 61)))) or ((c0 == 43) and (c1 == 43))) or ((c0 == 45) and (c1 == 45))));
+                        const c3: u8 = (if (((scan + 3) < self.source.len)) self.source[@as(usize, @intCast((scan + 3)))] else 0);
+                        const is_chain_assign = ((seg_count > 1) and ((((((((c0 == 61) and (c1 != 61)) and (c1 != 62)) or (((((((((c0 == 43) or (c0 == 45)) or (c0 == 42)) or (c0 == 47)) or (c0 == 37)) or (c0 == 38)) or (c0 == 124)) or (c0 == 94)) and (c1 == 61))) or ((((((c0 == 42) and (c1 == 42)) and (c2 == 61)) or (((c0 == 60) and (c1 == 60)) and (c2 == 61))) or (((c0 == 62) and (c1 == 62)) and (c2 == 61))) or ((((c0 == 62) and (c1 == 62)) and (c2 == 62)) and (c3 == 61)))) or (((((c0 == 63) and (c1 == 63)) and (c2 == 61)) or (((c0 == 124) and (c1 == 124)) and (c2 == 61))) or (((c0 == 38) and (c1 == 38)) and (c2 == 61)))) or ((c0 == 43) and (c1 == 43))) or ((c0 == 45) and (c1 == 45))));
                         if (is_chain_assign) {
                             var cur_obj = try self.getOrGlobal(name);
                             _ = &cur_obj;
@@ -4227,12 +4173,37 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                                 }
                                 return old;
                             }
-                            if (((((((self.peek() == 43) or (self.peek() == 45)) or (self.peek() == 42)) or (self.peek() == 47)) or (self.peek() == 37)) and (self.peekAt(1) == 61))) {
+                            if ((((((((((self.peek() == 43) or (self.peek() == 45)) or (self.peek() == 42)) or (self.peek() == 47)) or (self.peek() == 37)) or (self.peek() == 38)) or (self.peek() == 124)) or (self.peek() == 94)) and (self.peekAt(1) == 61))) {
                                 const op_ch = self.peek();
                                 self.pos = (self.pos + 2);
                                 const rhs = try self.parseAssign();
                                 const old = (if (last_is_elem) try self.emitElemGet(cur_obj, last_key) else try self.emitPropGet(cur_obj, last_key));
-                                const op = (if ((op_ch == 43)) wire_records.OPCODE_ADD else (if ((op_ch == 45)) wire_records.OPCODE_SUB else (if ((op_ch == 42)) wire_records.OPCODE_MUL else (if ((op_ch == 47)) wire_records.OPCODE_DIV else wire_records.OPCODE_MOD))));
+                                const op = (if ((op_ch == 43)) wire_records.OPCODE_ADD else (if ((op_ch == 45)) wire_records.OPCODE_SUB else (if ((op_ch == 42)) wire_records.OPCODE_MUL else (if ((op_ch == 47)) wire_records.OPCODE_DIV else (if ((op_ch == 37)) wire_records.OPCODE_MOD else (if ((op_ch == 38)) wire_records.OPCODE_BIT_AND else (if ((op_ch == 124)) wire_records.OPCODE_BIT_OR else wire_records.OPCODE_BIT_XOR)))))));
+                                const next = try self.emitBinary(op, 0, old, rhs);
+                                if (last_is_elem) {
+                                    _ = try self.emitElemSet(cur_obj, last_key, 0, next);
+                                } else {
+                                    _ = try self.emitPropSet(cur_obj, last_key, 0, next);
+                                }
+                                return next;
+                            }
+                            if (((((self.peek() == 62) and (self.peekAt(1) == 62)) and (self.peekAt(2) == 62)) and (self.peekAt(3) == 61))) {
+                                self.pos = (self.pos + 4);
+                                const rhs = try self.parseAssign();
+                                const old = (if (last_is_elem) try self.emitElemGet(cur_obj, last_key) else try self.emitPropGet(cur_obj, last_key));
+                                const next = try self.emitBinary(wire_records.OPCODE_UR_SHIFT, 0, old, rhs);
+                                if (last_is_elem) {
+                                    _ = try self.emitElemSet(cur_obj, last_key, 0, next);
+                                } else {
+                                    _ = try self.emitPropSet(cur_obj, last_key, 0, next);
+                                }
+                                return next;
+                            }
+                            if ((((((self.peek() == 42) and (self.peekAt(1) == 42)) and (self.peekAt(2) == 61)) or (((self.peek() == 60) and (self.peekAt(1) == 60)) and (self.peekAt(2) == 61))) or (((self.peek() == 62) and (self.peekAt(1) == 62)) and (self.peekAt(2) == 61)))) {
+                                const op = (if ((self.peek() == 42)) wire_records.OPCODE_POW else (if ((self.peek() == 60)) wire_records.OPCODE_L_SHIFT else wire_records.OPCODE_R_SHIFT));
+                                self.pos = (self.pos + 3);
+                                const rhs = try self.parseAssign();
+                                const old = (if (last_is_elem) try self.emitElemGet(cur_obj, last_key) else try self.emitPropGet(cur_obj, last_key));
                                 const next = try self.emitBinary(op, 0, old, rhs);
                                 if (last_is_elem) {
                                     _ = try self.emitElemSet(cur_obj, last_key, 0, next);
@@ -4242,6 +4213,101 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                                 return next;
                             }
                         }
+                    }
+                    if ((self.peek() == 91)) {
+                        self.pos = (self.pos + 1);
+                        const idx = try self.parseExpr();
+                        _ = self.skipWsAndComments();
+                        if (self.matchByte(93)) {
+                            _ = self.skipWsAndComments();
+                            if (((self.peek() == 61) and (self.peekAt(1) != 61))) {
+                                self.pos = (self.pos + 1);
+                                const rhs = try self.parseAssign();
+                                const obj = try self.getOrGlobal(name);
+                                _ = try self.emitElemSet(obj, idx, 0, rhs);
+                                return rhs;
+                            }
+                            if ((((self.peek() == 43) and (self.peekAt(1) == 43)) or ((self.peek() == 45) and (self.peekAt(1) == 45)))) {
+                                const inc_op = (if ((self.peek() == 43)) wire_records.OPCODE_ADD else wire_records.OPCODE_SUB);
+                                self.pos = (self.pos + 2);
+                                const obj = try self.getOrGlobal(name);
+                                const old = try self.emitElemGet(obj, idx);
+                                const one = try self.emitInteger(1);
+                                const next = try self.emitBinary(inc_op, 0, old, one);
+                                _ = try self.emitElemSet(obj, idx, 0, next);
+                                return old;
+                            }
+                            if ((((((((((self.peek() == 43) or (self.peek() == 45)) or (self.peek() == 42)) or (self.peek() == 47)) or (self.peek() == 37)) or (self.peek() == 38)) or (self.peek() == 124)) or (self.peek() == 94)) and (self.peekAt(1) == 61))) {
+                                const op_ch = self.peek();
+                                self.pos = (self.pos + 2);
+                                const rhs = try self.parseAssign();
+                                const obj = try self.getOrGlobal(name);
+                                const old = try self.emitElemGet(obj, idx);
+                                const op = (if ((op_ch == 43)) wire_records.OPCODE_ADD else (if ((op_ch == 45)) wire_records.OPCODE_SUB else (if ((op_ch == 42)) wire_records.OPCODE_MUL else (if ((op_ch == 47)) wire_records.OPCODE_DIV else (if ((op_ch == 37)) wire_records.OPCODE_MOD else (if ((op_ch == 38)) wire_records.OPCODE_BIT_AND else (if ((op_ch == 124)) wire_records.OPCODE_BIT_OR else wire_records.OPCODE_BIT_XOR)))))));
+                                const next = try self.emitBinary(op, 0, old, rhs);
+                                _ = try self.emitElemSet(obj, idx, 0, next);
+                                return next;
+                            }
+                            if (((((self.peek() == 62) and (self.peekAt(1) == 62)) and (self.peekAt(2) == 62)) and (self.peekAt(3) == 61))) {
+                                self.pos = (self.pos + 4);
+                                const rhs = try self.parseAssign();
+                                const obj = try self.getOrGlobal(name);
+                                const old = try self.emitElemGet(obj, idx);
+                                const next = try self.emitBinary(wire_records.OPCODE_UR_SHIFT, 0, old, rhs);
+                                _ = try self.emitElemSet(obj, idx, 0, next);
+                                return next;
+                            }
+                            if ((((((self.peek() == 42) and (self.peekAt(1) == 42)) and (self.peekAt(2) == 61)) or (((self.peek() == 60) and (self.peekAt(1) == 60)) and (self.peekAt(2) == 61))) or (((self.peek() == 62) and (self.peekAt(1) == 62)) and (self.peekAt(2) == 61)))) {
+                                const op = (if ((self.peek() == 42)) wire_records.OPCODE_POW else (if ((self.peek() == 60)) wire_records.OPCODE_L_SHIFT else wire_records.OPCODE_R_SHIFT));
+                                self.pos = (self.pos + 3);
+                                const rhs = try self.parseAssign();
+                                const obj = try self.getOrGlobal(name);
+                                const old = try self.emitElemGet(obj, idx);
+                                const next = try self.emitBinary(op, 0, old, rhs);
+                                _ = try self.emitElemSet(obj, idx, 0, next);
+                                return next;
+                            }
+                            const is_elem_nullish = (((self.peek() == 63) and (self.peekAt(1) == 63)) and (self.peekAt(2) == 61));
+                            const is_elem_or = (((self.peek() == 124) and (self.peekAt(1) == 124)) and (self.peekAt(2) == 61));
+                            const is_elem_and = (((self.peek() == 38) and (self.peekAt(1) == 38)) and (self.peekAt(2) == 61));
+                            if (((is_elem_nullish or is_elem_or) or is_elem_and)) {
+                                self.pos = (self.pos + 3);
+                                const obj = try self.getOrGlobal(name);
+                                const old = try self.emitElemGet(obj, idx);
+                                const rhs_id = try self.createBlock();
+                                const merge_id = try self.createBlock();
+                                const res = self.addBlockParam(merge_id);
+                                const old_arg: [1]u32 = [1]u32{ old };
+                                if (is_elem_nullish) {
+                                    const null_val = try self.emitNull();
+                                    const is_null = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, null_val);
+                                    const check_undef_id = try self.createBlock();
+                                    _ = try self.setBranch(self.cur_block, is_null, rhs_id, check_undef_id);
+                                    _ = self.setCurrentBlock(check_undef_id);
+                                    const undef_val = try self.emitUndefined();
+                                    const is_undef = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, undef_val);
+                                    _ = try self.setBranch(self.cur_block, is_undef, rhs_id, merge_id);
+                                    _ = try self.setTarget1(self.cur_block, merge_id, old_arg[0..1]);
+                                } else {
+                                    if (is_elem_or) {
+                                        _ = try self.setBranch(self.cur_block, old, merge_id, rhs_id);
+                                        _ = try self.setTarget0(self.cur_block, merge_id, old_arg[0..1]);
+                                    } else {
+                                        _ = try self.setBranch(self.cur_block, old, rhs_id, merge_id);
+                                        _ = try self.setTarget1(self.cur_block, merge_id, old_arg[0..1]);
+                                    }
+                                }
+                                _ = self.setCurrentBlock(rhs_id);
+                                const rhs = try self.parseAssign();
+                                _ = try self.emitElemSet(obj, idx, 0, rhs);
+                                const rhs_arg: [1]u32 = [1]u32{ rhs };
+                                _ = try self.setJump(self.cur_block, merge_id, rhs_arg[0..1]);
+                                _ = self.setCurrentBlock(merge_id);
+                                return res;
+                            }
+                        }
+                        self.pos = saved;
+                        return self.parseNullish();
                     }
                     if (((self.peek() == 46) and (self.peekAt(1) != 46))) {
                         self.pos = (self.pos + 1);
@@ -7141,16 +7207,18 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             _ = @memcpy(exp_key_buf[0..12], "__bun_aot_e_");
             _ = @memcpy(exp_key_buf[12..28], self.mod_hash[0..16]);
             const exp_pk = try self.internPropKey(exp_key_buf[0..28]);
-            const already_done = try self.emitPropGet(g_init, done_pk);
-            const cached_blk = try self.createBlock();
-            const run_blk = try self.createBlock();
-            _ = try self.setBranch(init_entry, already_done, cached_blk, run_blk);
-            _ = self.setCurrentBlock(cached_blk);
-            const cached_exp = try self.emitPropGet(g_init, exp_pk);
-            _ = self.setReturn(cached_blk, cached_exp);
-            _ = self.setCurrentBlock(run_blk);
-            const true_val = try self.emitBoolean(true);
-            _ = try self.emitPropSet(g_init, done_pk, 0, true_val);
+            if ((!self.runs_tests)) {
+                const already_done = try self.emitPropGet(g_init, done_pk);
+                const cached_blk = try self.createBlock();
+                const run_blk = try self.createBlock();
+                _ = try self.setBranch(init_entry, already_done, cached_blk, run_blk);
+                _ = self.setCurrentBlock(cached_blk);
+                const cached_exp = try self.emitPropGet(g_init, exp_pk);
+                _ = self.setReturn(cached_blk, cached_exp);
+                _ = self.setCurrentBlock(run_blk);
+                const true_val = try self.emitBoolean(true);
+                _ = try self.emitPropSet(g_init, done_pk, 0, true_val);
+            }
             const exports_obj = try self.emitNewDictionary();
             _ = try self.emitPropSet(g_init, exp_pk, 0, exports_obj);
             const cjs_mod_obj = try self.emitNewDictionary();
