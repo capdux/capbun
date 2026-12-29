@@ -1836,7 +1836,9 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                     if ((prop.kind == .auto_accessor)) {
                         const accessor_name = brk: {
                         if (((prop.key.?.data == .e_string) and prop.key.?.data.e_string.isUTF8())) {
-                            break :brk ((std.fmt.allocPrint(p.allocator, "_{s}", .{ prop.key.?.data.e_string.data })) catch unreachable);
+                            const name = ((std.fmt.allocPrint(p.allocator, "_{s}_acc{d}", .{ prop.key.?.data.e_string.data, accessor_storage_counter })) catch unreachable);
+                            accessor_storage_counter = (accessor_storage_counter + 1);
+                            break :brk name;
                         }
                         const name = ((std.fmt.allocPrint(p.allocator, "_accessor_storage{d}", .{ accessor_storage_counter })) catch unreachable);
                         accessor_storage_counter = (accessor_storage_counter + 1);
@@ -1984,7 +1986,9 @@ else => 5,
                     if ((k == 4)) {
                         const accessor_name = brk: {
                         if (((key_expr.data == .e_string) and key_expr.data.e_string.isUTF8())) {
-                            break :brk ((std.fmt.allocPrint(p.allocator, "_{s}", .{ key_expr.data.e_string.data })) catch unreachable);
+                            const name = ((std.fmt.allocPrint(p.allocator, "_{s}_acc{d}", .{ key_expr.data.e_string.data, accessor_storage_counter })) catch unreachable);
+                            accessor_storage_counter = (accessor_storage_counter + 1);
+                            break :brk name;
                         }
                         const name = ((std.fmt.allocPrint(p.allocator, "_accessor_storage{d}", .{ accessor_storage_counter })) catch unreachable);
                         accessor_storage_counter = (accessor_storage_counter + 1);
@@ -2357,7 +2361,7 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                 _ = &found_constructor;
                 for (new_properties.items) |*nprop| {
                     _ = &nprop;
-                    if (((((nprop.*).flags.contains(.is_method) and ((nprop.*).key != null)) and ((nprop.*).key.?.data == .e_string)) and (nprop.*).key.?.data.e_string.eqlComptime("constructor"))) {
+                    if ((((((((nprop.*).kind == .normal) and (nprop.*).flags.contains(.is_method)) and (!(nprop.*).flags.contains(.is_static))) and ((nprop.*).key != null)) and ((nprop.*).key.?.data == .e_string)) and (nprop.*).key.?.data.e_string.eqlComptime("constructor"))) {
                         const func = (if (@typeInfo(@TypeOf((nprop.*))) == .@"enum") @intFromEnum((nprop.*)) else (nprop.*).value).?.data.e_function;
                         var body_stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, func.func.body.stmts);
                         _ = &body_stmts;

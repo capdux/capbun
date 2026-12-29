@@ -1487,8 +1487,11 @@ pub fn LowerDecorators(
                     // Undecorated auto-accessor → WeakMap + getter/setter
                     if (prop.kind == .auto_accessor) {
                         const accessor_name = brk: {
-                            if (prop.key.?.data == .e_string && prop.key.?.data.e_string.isUTF8())
-                                break :brk std.fmt.allocPrint(p.allocator, "_{s}", .{prop.key.?.data.e_string.data}) catch unreachable;
+                            if (prop.key.?.data == .e_string && prop.key.?.data.e_string.isUTF8()) {
+                                const name = std.fmt.allocPrint(p.allocator, "_{s}_acc{d}", .{ prop.key.?.data.e_string.data, accessor_storage_counter }) catch unreachable;
+                                accessor_storage_counter += 1;
+                                break :brk name;
+                            }
                             const name = std.fmt.allocPrint(p.allocator, "_accessor_storage{d}", .{accessor_storage_counter}) catch unreachable;
                             accessor_storage_counter += 1;
                             break :brk name;
@@ -1658,8 +1661,11 @@ pub fn LowerDecorators(
                 } else if (k == 4) {
                     // Decorated public auto-accessor → WeakMap
                     const accessor_name = brk: {
-                        if (key_expr.data == .e_string && key_expr.data.e_string.isUTF8())
-                            break :brk std.fmt.allocPrint(p.allocator, "_{s}", .{key_expr.data.e_string.data}) catch unreachable;
+                        if (key_expr.data == .e_string && key_expr.data.e_string.isUTF8()) {
+                            const name = std.fmt.allocPrint(p.allocator, "_{s}_acc{d}", .{ key_expr.data.e_string.data, accessor_storage_counter }) catch unreachable;
+                            accessor_storage_counter += 1;
+                            break :brk name;
+                        }
                         const name = std.fmt.allocPrint(p.allocator, "_accessor_storage{d}", .{accessor_storage_counter}) catch unreachable;
                         accessor_storage_counter += 1;
                         break :brk name;
@@ -2052,7 +2058,7 @@ pub fn LowerDecorators(
             if (constructor_inject_stmts.items.len > 0) {
                 let found_constructor = false;
                 for (*nprop of new_properties.items) {
-                    if (nprop.flags.contains(.is_method) && nprop.key != null &&
+                    if (nprop.kind == .normal && nprop.flags.contains(.is_method) && !nprop.flags.contains(.is_static) && nprop.key != null &&
                         nprop.key.?.data == .e_string && nprop.key.?.data.e_string.eqlComptime("constructor"))
                     {
                         const func = nprop.value.?.data.e_function;
