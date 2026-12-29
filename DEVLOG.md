@@ -3721,3 +3721,4 @@
 - [W610-W611] Reverted `Tree.cp:791` (skipped valid workspace entries in `hoistDependency`). Kept `whoami` `forTerminal`, hoisted/isolated bin conflict sort contexts, `bunfig` `ca`/`cafile` mutual clear, and unset `$VAR` token clearing (`reg` +5, `npmrc` +1 to 96.0%).
 - [W612] `config-precedence.test.ts` reached 86.6% (129/20, -53 fails from 73 baseline) via skipping empty `@scope:registry=`, saving cwd across `-g` init retry, parsing `hoist`, and unifying `@@{host}__{hex}` cache folder names.
 - [W613] Applying `applyNpmrcHostCreds` to default `_.scope` when credentials are empty pushed `npmrc.test.ts` to 602/24 (96.2%).
+- [W614] `config-precedence.test.ts` hit 131/18 (87.9%, +45 assertions); all 12 `-g` tests now pass `"installed dep@"` and converge onto the single `depbin` empty `[]` root cause in `linkFreeGlobalBins`.

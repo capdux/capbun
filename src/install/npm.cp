@@ -604,7 +604,7 @@ pub struct RegistryScope {
                     Global.exit(1);
                 }
 
-                if (registry.username.len > 0 && auth.len == 0) {
+                if (registry.username.len > 0 && registry.password.len > 0 && auth.len == 0) {
                     let output_buf = unsafe { allocator.alloc(u8, registry.username.len + registry.password.len + 1 + std.base64.standard.Encoder.calcSize(registry.username.len + registry.password.len + 1)) }?;
                     user = output_buf[0 .. registry.username.len + registry.password.len + 1];
                     @memcpy(user[0..registry.username.len], registry.username);

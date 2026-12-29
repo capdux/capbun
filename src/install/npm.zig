@@ -696,7 +696,7 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                     _ = Output.errGeneric("the password of the {s} registry contains a newline or NUL byte", .{ reg_label });
                     _ = Global.exit(1);
                 }
-                if (((registry.username.len > 0) and (auth.len == 0))) {
+                if ((((registry.username.len > 0) and (registry.password.len > 0)) and (auth.len == 0))) {
                     var output_buf = try (blk_u_2: {
                     break :blk_u_2 allocator.alloc(u8, (((registry.username.len + registry.password.len) + 1) + std.base64.standard.Encoder.calcSize(((registry.username.len + registry.password.len) + 1))));
 

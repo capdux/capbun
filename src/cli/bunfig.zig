@@ -112,6 +112,7 @@ pub const BunfigParser = struct {
     allocator: std.mem.Allocator,
     bunfig: *api.TransformOptions,
     ctx: Command.Context,
+    allow_global_dirs: bool = true,
 
 pub fn addError(self: *BunfigParser, loc: logger.Loc, comptime text: []const u8) !void {
             _ = (self.log.addErrorOpts(text, .{ .source = self.source, .loc = loc, .redact_sensitive_information = true })) catch unreachable;
@@ -907,41 +908,57 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                     }
                     if (install_obj.get("globalDir")) |dir| {
                         _ = &dir;
-                        if (dir.asString(allocator)) |raw_value| {
-                            _ = &raw_value;
-                            const value = try expandTilde(allocator, raw_value);
-                            if ((!std.fs.path.isAbsolute(value))) {
-                                if (std.fs.path.dirname(self.source.path.text)) |base| {
-                                    _ = &base;
-                                    var gd_buf: bun.PathBuffer = undefined;
-                                    _ = &gd_buf;
-                                    const parts: [1][]const u8 = [1][]const u8{ value };
-                                    install.global_dir = try allocator.dupe(u8, bun.path.joinAbsStringBuf(base, (&gd_buf), (&parts), .auto));
+                        if ((!self.allow_global_dirs)) {
+                            if (comptime (((cmd == .InstallCommand) or (cmd == .LinkCommand)) or (cmd == .UnlinkCommand))) {
+                                if ((!self.ctx.debug.silent)) {
+                                    if (self.log.addWarningFmt(self.source, dir.loc, allocator, "ignoring \"globalDir\" in project bunfig.toml, set it in $HOME/.bunfig.toml or $BUN_INSTALL_GLOBAL_DIR", .{})) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                                }
+                            }
+                        } else {
+                            if (dir.asString(allocator)) |raw_value| {
+                                _ = &raw_value;
+                                const value = try expandTilde(allocator, raw_value);
+                                if ((!std.fs.path.isAbsolute(value))) {
+                                    if (std.fs.path.dirname(self.source.path.text)) |base| {
+                                        _ = &base;
+                                        var gd_buf: bun.PathBuffer = undefined;
+                                        _ = &gd_buf;
+                                        const parts: [1][]const u8 = [1][]const u8{ value };
+                                        install.global_dir = try allocator.dupe(u8, bun.path.joinAbsStringBuf(base, (&gd_buf), (&parts), .auto));
+                                    } else {
+                                        install.global_dir = value;
+                                    }
                                 } else {
                                     install.global_dir = value;
                                 }
-                            } else {
-                                install.global_dir = value;
                             }
                         }
                     }
                     if (install_obj.get("globalBinDir")) |dir| {
                         _ = &dir;
-                        if (dir.asString(allocator)) |raw_value| {
-                            _ = &raw_value;
-                            const value = try expandTilde(allocator, raw_value);
-                            if ((!std.fs.path.isAbsolute(value))) {
-                                if (std.fs.path.dirname(self.source.path.text)) |base| {
-                                    _ = &base;
-                                    var gb_buf: bun.PathBuffer = undefined;
-                                    _ = &gb_buf;
-                                    const parts: [1][]const u8 = [1][]const u8{ value };
-                                    install.global_bin_dir = try allocator.dupe(u8, bun.path.joinAbsStringBuf(base, (&gb_buf), (&parts), .auto));
+                        if ((!self.allow_global_dirs)) {
+                            if (comptime (((cmd == .InstallCommand) or (cmd == .LinkCommand)) or (cmd == .UnlinkCommand))) {
+                                if ((!self.ctx.debug.silent)) {
+                                    if (self.log.addWarningFmt(self.source, dir.loc, allocator, "ignoring \"globalBinDir\" in project bunfig.toml, set it in $HOME/.bunfig.toml or $BUN_INSTALL_BIN", .{})) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                                }
+                            }
+                        } else {
+                            if (dir.asString(allocator)) |raw_value| {
+                                _ = &raw_value;
+                                const value = try expandTilde(allocator, raw_value);
+                                if ((!std.fs.path.isAbsolute(value))) {
+                                    if (std.fs.path.dirname(self.source.path.text)) |base| {
+                                        _ = &base;
+                                        var gb_buf: bun.PathBuffer = undefined;
+                                        _ = &gb_buf;
+                                        const parts: [1][]const u8 = [1][]const u8{ value };
+                                        install.global_bin_dir = try allocator.dupe(u8, bun.path.joinAbsStringBuf(base, (&gb_buf), (&parts), .auto));
+                                    } else {
+                                        install.global_bin_dir = value;
+                                    }
                                 } else {
                                     install.global_bin_dir = value;
                                 }
-                            } else {
-                                install.global_bin_dir = value;
                             }
                         }
                     }
@@ -1038,7 +1055,7 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                                             _ = &dir;
                                             var cwd_buf: bun.PathBuffer = undefined;
                                             _ = &cwd_buf;
-                                            const cwd = (blk_catch_5: { break :blk_catch_5 ((bun.getcwd((&cwd_buf))) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 ""; }); });
+                                            const cwd = (blk_catch_7: { break :blk_catch_7 ((bun.getcwd((&cwd_buf))) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 ""; }); });
                                             const dir_trimmed = strings.withoutTrailingSlashWindowsPath(dir);
                                             const cwd_trimmed = strings.withoutTrailingSlashWindowsPath(cwd);
                                             if (((cwd_trimmed.len > 0) and strings.eqlLong(dir_trimmed, cwd_trimmed, true))) {
@@ -1114,7 +1131,7 @@ _ = try self.addError(exclusions.loc, "Expected array for minimumReleaseAgeExclu
                     }
                     if (install_obj.get("publicHoistPattern")) |public_hoist_pattern_expr| {
                         _ = &public_hoist_pattern_expr;
-                        install.public_hoist_pattern = (blk_catch_6: { break :blk_catch_6 ((bun.install.PnpmMatcher.fromExpr(allocator, public_hoist_pattern_expr, self.log, self.source)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                        install.public_hoist_pattern = (blk_catch_8: { break :blk_catch_8 ((bun.install.PnpmMatcher.fromExpr(allocator, public_hoist_pattern_expr, self.log, self.source)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                             return error.OutOfMemory;
                         }
                         return error.@"Invalid Bunfig"; }); });
@@ -1137,7 +1154,7 @@ _ = try self.addError(exclusions.loc, "Expected array for minimumReleaseAgeExclu
                     }
                     if (install_obj.get("hoistPattern")) |hoist_pattern_expr| {
                         _ = &hoist_pattern_expr;
-                        install.hoist_pattern = (blk_catch_7: { break :blk_catch_7 ((bun.install.PnpmMatcher.fromExpr(allocator, hoist_pattern_expr, self.log, self.source)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                        install.hoist_pattern = (blk_catch_9: { break :blk_catch_9 ((bun.install.PnpmMatcher.fromExpr(allocator, hoist_pattern_expr, self.log, self.source)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                             return error.OutOfMemory;
                         }
                         return error.@"Invalid Bunfig"; }); });
@@ -1329,14 +1346,14 @@ if (str.eqlComptime("none")) {
                                     if (str.eqlComptime("external")) {
                                         self.bunfig.serve_sourcemap = .external;
                                     } else {
-                                        if (self.addError(sourcemap.loc, "Expected sourcemap to be one of 'none', 'linked', 'inline', or 'external'")) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                                        if (self.addError(sourcemap.loc, "Expected sourcemap to be one of 'none', 'linked', 'inline', or 'external'")) |_| {} else |__ce_13| { _ = &__ce_13;  }
                                     }
                                 }
                             }
                         }
 },
 else => {
-if (self.addError(sourcemap.loc, "Expected sourcemap to be boolean or string")) |_| {} else |__ce_12| { _ = &__ce_12;  }
+if (self.addError(sourcemap.loc, "Expected sourcemap to be boolean or string")) |_| {} else |__ce_14| { _ = &__ce_14;  }
 },
 }
                     }
@@ -1676,15 +1693,19 @@ pub fn expect(self: *BunfigParser, expr: js_ast.Expr, token: js_ast.Expr.Tag) !v
 pub const Bunfig = struct {
 
 pub fn parse(allocator: std.mem.Allocator, source: *const logger.Source, ctx: Command.Context, comptime cmd: Command.Tag) !void {
+            return parseWithScope(allocator, source, ctx, cmd, true);
+    }
+
+pub fn parseWithScope(allocator: std.mem.Allocator, source: *const logger.Source, ctx: Command.Context, comptime cmd: Command.Tag, allow_global_dirs: bool) !void {
             const log_count = (ctx.log.errors + ctx.log.warnings);
-            const expr = (if (strings.eqlComptime((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).ext, ".toml")) (blk_catch_15: { break :blk_catch_15 ((TOML.parse(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
+            const expr = (if (strings.eqlComptime((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else if (@typeInfo(@TypeOf(source.path)) == .pointer and @typeInfo(@TypeOf(source.path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(source.path)).pointer.child) == .@"union")) @tagName(source.path.*) else source.path.name).ext, ".toml")) (blk_catch_17: { break :blk_catch_17 ((TOML.parse(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
                 _ = try ctx.log.addErrorOpts("Failed to parse", .{ .source = source, .redact_sensitive_information = true });
             }
-            return e; }); }) else (blk_catch_16: { break :blk_catch_16 ((JSONParser.parseTSConfig(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
+            return e; }); }) else (blk_catch_18: { break :blk_catch_18 ((JSONParser.parseTSConfig(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
                 _ = try ctx.log.addErrorOpts("Failed to parse", .{ .source = source, .redact_sensitive_information = true });
             }
             return e; }); }));
-            var parser = Parser{ .json = expr, .log = ctx.log, .allocator = allocator, .source = source, .bunfig = (&ctx.args), .ctx = ctx };
+            var parser = Parser{ .json = expr, .log = ctx.log, .allocator = allocator, .source = source, .bunfig = (&ctx.args), .ctx = ctx, .allow_global_dirs = allow_global_dirs };
             _ = &parser;
             _ = try parser.parse(cmd);
     }

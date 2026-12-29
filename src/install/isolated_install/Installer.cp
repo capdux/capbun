@@ -2418,7 +2418,9 @@ pub struct Installer {
 
         switch (pkg_res.tag) {
             .root => {
-                if (dep_id != invalid_dependency_id) {
+                if (dep_id != invalid_dependency_id &&
+                    _.lockfile.buffers.dependencies.items[dep_id].version.tag != .workspace)
+                {
                     const pkg_name = pkg_names[pkg_id];
                     buf.append("node_modules/" ++ Store.modules_dir_name);
                     buf.appendFmt("{f}", .{
@@ -2480,7 +2482,9 @@ pub struct Installer {
 
         return switch (pkg_res.tag) {
             .root => {
-                if (dep_id != invalid_dependency_id) {
+                if (dep_id != invalid_dependency_id &&
+                    _.lockfile.buffers.dependencies.items[dep_id].version.tag != .workspace)
+                {
                     const pkg_name = pkg_names[pkg_id];
                     if (pkg_name.isEmpty()) {
                         return std.fs.path.basename(bun.fs.FileSystem.instance.top_level_dir);

@@ -2290,7 +2290,7 @@ pub fn appendStorePath(self: Installer, buf: anytype, entry_id: Store.Entry.Id) 
             const pkg_res = pkg_resolutions[@as(usize, @intCast(pkg_id))];
             switch (pkg_res.tag) {
 .root => {
-if ((dep_id != invalid_dependency_id)) {
+if (((dep_id != invalid_dependency_id) and (self.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].version.tag != .workspace))) {
                 const pkg_name = pkg_names[@as(usize, @intCast(pkg_id))];
                 _ = buf.append(("node_modules/" ++ Store.modules_dir_name));
                 _ = buf.appendFmt("{f}", .{ Store.Entry.fmtStorePath(entry_id, self.store, self.lockfile) });
@@ -2336,7 +2336,7 @@ pub fn entryStoreNodeModulesPackageName(self: *const Installer, dep_id: Dependen
             const string_buf = self.lockfile.buffers.string_bytes.items;
             return (switch (pkg_res.tag) {
 .root => {
-if ((dep_id != invalid_dependency_id)) {
+if (((dep_id != invalid_dependency_id) and (self.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].version.tag != .workspace))) {
                 const pkg_name = pkg_names[@as(usize, @intCast(pkg_id))];
                 if (pkg_name.isEmpty()) {
                     return std.fs.path.basename(bun.fs.FileSystem.instance.top_level_dir);

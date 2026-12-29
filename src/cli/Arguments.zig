@@ -258,7 +258,7 @@ pub fn loadGlobalBunfig(allocator: std.mem.Allocator, ctx: Command.Context, comp
         _ = &config_buf;
         if (getHomeConfigPath((&config_buf))) |path| {
             _ = &path;
-            _ = try loadBunfig(allocator, true, path, ctx, (comptime cmd));
+            _ = try loadBunfigImpl(allocator, true, path, ctx, (comptime cmd), true);
         }
 }
 
@@ -282,6 +282,10 @@ pub fn unreadableConfig(auto_loaded: bool, e: bun.sys.Error, config_path: []cons
 }
 
 pub fn loadBunfig(allocator: std.mem.Allocator, auto_loaded: bool, config_path: [:0]const u8, ctx: Command.Context, comptime cmd: Command.Tag) !void {
+        return loadBunfigImpl(allocator, auto_loaded, config_path, ctx, cmd, (!auto_loaded));
+}
+
+pub fn loadBunfigImpl(allocator: std.mem.Allocator, auto_loaded: bool, config_path: [:0]const u8, ctx: Command.Context, comptime cmd: Command.Tag, allow_global_dirs: bool) !void {
         const source = (switch (bun.sys.File.toSource(config_path, allocator, .{ .convert_bom = true })) {
 .result => |s| s,
 .err => |e| {
@@ -303,7 +307,7 @@ return unreadableConfig(auto_loaded, e, config_path);
         }
         ctx.log.level = logger.Log.Level.warn;
         ctx.debug.loaded_bunfig = true;
-        _ = try Bunfig.parse(allocator, (&source), ctx, cmd);
+        _ = try Bunfig.parseWithScope(allocator, (&source), ctx, cmd, allow_global_dirs);
 }
 
 pub fn joinConfigPath(dir: []const u8, path: []const u8, buf: *bun.PathBuffer) ?[:0]const u8 {
@@ -375,7 +379,7 @@ pub fn loadConfig(allocator: std.mem.Allocator, user_config_path_: ?[]const u8, 
                 ctx.has_loaded_global_config = true;
                 if (getHomeConfigPath((&config_buf))) |path| {
                     _ = &path;
-                    if (loadConfigPath(allocator, true, path, ctx, (comptime cmd))) |_| {} else |e| { _ = &e; if (ctx.log.hasAny()) {
+                    if (loadBunfigImpl(allocator, true, path, ctx, (comptime cmd), true)) |_| {} else |e| { _ = &e; if (ctx.log.hasAny()) {
                         if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_224| { _ = &__ce_224;  }
                     }
                     if (ctx.log.hasAny()) {

@@ -689,12 +689,30 @@ pub fn init(
         }
     }
 
-    let original_package_json_path_buf = bun.handleOom(std.array_list.Managed(u8).initCapacity(ctx.allocator, top_level_dir_no_trailing_slash.len + "/package.json".len + 1));
-    original_package_json_path_buf.appendSliceAssumeCapacity(top_level_dir_no_trailing_slash);
+    let original_cwd_dir = top_level_dir_no_trailing_slash;
+    if (comptime !Environment.isWindows) {
+        if (!cli.global && ctx.args.absolute_working_dir == null) {
+            if (pwd_raw := bun.getenvZ("PWD")) {
+                const pwd = strings.withoutTrailingSlash(pwd_raw);
+                if (pwd.len > 0 && std.fs.path.isAbsolute(pwd) && !strings.eqlLong(pwd, top_level_dir_no_trailing_slash, true)) {
+                    if (pwd_stat := std.fs.cwd().statFile(pwd) catch null) {
+                        if (phys_stat := std.fs.cwd().statFile(top_level_dir_no_trailing_slash) catch null) {
+                            if (pwd_stat.inode == phys_stat.inode) {
+                                original_cwd_dir = pwd;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let original_package_json_path_buf = bun.handleOom(std.array_list.Managed(u8).initCapacity(ctx.allocator, original_cwd_dir.len + "/package.json".len + 1));
+    original_package_json_path_buf.appendSliceAssumeCapacity(original_cwd_dir);
     original_package_json_path_buf.appendSliceAssumeCapacity(std.fs.path.sep_str ++ "package.json");
     original_package_json_path_buf.appendAssumeCapacity(0);
 
-    let original_package_json_path: stringZ = original_package_json_path_buf.items[0 .. top_level_dir_no_trailing_slash.len + "/package.json".len :0];
+    let original_package_json_path: stringZ = original_package_json_path_buf.items[0 .. original_cwd_dir.len + "/package.json".len :0];
     const original_cwd = strings.withoutSuffixComptime(original_package_json_path, std.fs.path.sep_str ++ "package.json");
     const original_cwd_clone = bun.handleOom(unsafe { ctx.allocator.dupe(u8, original_cwd) });
 

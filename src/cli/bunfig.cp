@@ -43,6 +43,7 @@ pub struct BunfigParser {
         allocator: std.mem.Allocator,
         bunfig: *api.TransformOptions,
         ctx: Command.Context,
+        allow_global_dirs: bool = true,
 
         fn addError(*_, loc: logger.Loc, comptime text: string)! {
             _.log.addErrorOpts(text, {
@@ -782,7 +783,19 @@ pub struct BunfigParser {
                     }
 
                     if (dir := install_obj.get("globalDir")) {
-                        if (raw_value := dir.asString(allocator)) {
+                        if (!_.allow_global_dirs) {
+                            if (comptime (cmd == .InstallCommand || cmd == .LinkCommand || cmd == .UnlinkCommand)) {
+                                if (!_.ctx.debug.silent) {
+                                    _.log.addWarningFmt(
+                                        _.source,
+                                        dir.loc,
+                                        allocator,
+                                        "ignoring \"globalDir\" in project bunfig.toml, set it in $HOME/.bunfig.toml or $BUN_INSTALL_GLOBAL_DIR",
+                                        .{},
+                                    ) catch {};
+                                }
+                            }
+                        } else if (raw_value := dir.asString(allocator)) {
                             const value = expandTilde(allocator, raw_value)?;
                             if (!std.fs.path.isAbsolute(value)) {
                                 if (base := std.fs.path.dirname(_.source.path.text)) {
@@ -799,7 +812,19 @@ pub struct BunfigParser {
                     }
 
                     if (dir := install_obj.get("globalBinDir")) {
-                        if (raw_value := dir.asString(allocator)) {
+                        if (!_.allow_global_dirs) {
+                            if (comptime (cmd == .InstallCommand || cmd == .LinkCommand || cmd == .UnlinkCommand)) {
+                                if (!_.ctx.debug.silent) {
+                                    _.log.addWarningFmt(
+                                        _.source,
+                                        dir.loc,
+                                        allocator,
+                                        "ignoring \"globalBinDir\" in project bunfig.toml, set it in $HOME/.bunfig.toml or $BUN_INSTALL_BIN",
+                                        .{},
+                                    ) catch {};
+                                }
+                            }
+                        } else if (raw_value := dir.asString(allocator)) {
                             const value = expandTilde(allocator, raw_value)?;
                             if (!std.fs.path.isAbsolute(value)) {
                                 if (base := std.fs.path.dirname(_.source.path.text)) {
@@ -1491,6 +1516,10 @@ pub struct Bunfig {
     const Parser = BunfigParser;
 
     static fn parse(allocator: std.mem.Allocator, source: *const logger.Source, ctx: Command.Context, comptime cmd: Command.Tag)! {
+        return parseWithScope(allocator, source, ctx, cmd, true);
+    }
+
+    static fn parseWithScope(allocator: std.mem.Allocator, source: *const logger.Source, ctx: Command.Context, comptime cmd: Command.Tag, allow_global_dirs: bool)! {
         const log_count = ctx.log.errors + ctx.log.warnings;
 
         const expr = if (strings.eqlComptime(source.path.name.ext, ".toml")) TOML.parse(source, ctx.log, allocator, true) catch e => {
@@ -1518,6 +1547,7 @@ pub struct Bunfig {
             source: source,
             bunfig: &ctx.args,
             ctx: ctx,
+            allow_global_dirs: allow_global_dirs,
         };
         parser.parse(cmd)?;
     }

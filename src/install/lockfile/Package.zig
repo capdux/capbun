@@ -1957,7 +1957,7 @@ for (cp_iter_slice(obj.properties.slice())) |item| {
                             const value = (if (@typeInfo(@TypeOf(item)) == .@"enum") @intFromEnum(item) else item.value).?;
                             const external_name = string_builder.append(ExternalString, (key.asString(allocator)).?);
                             const version = ((value.asString(allocator)) orelse (@as([]const u8, "")));
-                            if (try parseDependency(lockfile, pm, allocator, log, source, group, (&string_builder), features, package_dependencies, total_dependencies_count, null, null, external_name, version, key.loc, value.loc, (if (comptime features.is_main) package.name_hash else (if (lockfile.rootPackage()) |rp| rp.name_hash else 0)))) |_dep| {
+                            if (try parseDependency(lockfile, pm, allocator, log, source, group, (&string_builder), features, package_dependencies, total_dependencies_count, null, null, external_name, version, key.loc, value.loc, (if (comptime features.is_main) package.name_hash else (if (lockfile.rootPackage()) |rp| rp.name_hash else (if (pm.lockfile.rootPackage()) |pm_rp| pm_rp.name_hash else 0))))) |_dep| {
                                 _ = &_dep;
                                 var dep = _dep;
                                 _ = &dep;
@@ -1983,7 +1983,7 @@ _ = unreachable;
             _ = &meta_only;
             while (meta_only.next()) |entry| {
                 const external_name = string_builder.append(ExternalString, entry.value_ptr.*);
-                if (try parseDependency(lockfile, pm, allocator, log, source, Lockfile.Package.DependencyGroup.peer, (&string_builder), features, package_dependencies, total_dependencies_count, null, null, external_name, "*", logger.Loc.Empty, logger.Loc.Empty, (if (comptime features.is_main) package.name_hash else (if (lockfile.rootPackage()) |rp| rp.name_hash else 0)))) |_dep| {
+                if (try parseDependency(lockfile, pm, allocator, log, source, Lockfile.Package.DependencyGroup.peer, (&string_builder), features, package_dependencies, total_dependencies_count, null, null, external_name, "*", logger.Loc.Empty, logger.Loc.Empty, (if (comptime features.is_main) package.name_hash else (if (lockfile.rootPackage()) |rp| rp.name_hash else (if (pm.lockfile.rootPackage()) |pm_rp| pm_rp.name_hash else 0))))) |_dep| {
                     _ = &_dep;
                     var dep = _dep;
                     _ = &dep;

@@ -2323,7 +2323,7 @@ pub fn Package(comptime SemverIntType: type): type {
                                         version,
                                         key.loc,
                                         value.loc,
-                                        if (comptime features.is_main) package.name_hash else if (rp := lockfile.rootPackage()) rp.name_hash else 0,
+                                        if (comptime features.is_main) package.name_hash else if (rp := lockfile.rootPackage()) rp.name_hash else if (pm_rp := pm.lockfile.rootPackage()) pm_rp.name_hash else 0,
                                     )?) {
                                         let dep = _dep;
                                         // swapRemove (not contains): drain names that
@@ -2376,7 +2376,7 @@ pub fn Package(comptime SemverIntType: type): type {
                     "*",
                     logger.Loc.Empty,
                     logger.Loc.Empty,
-                    if (comptime features.is_main) package.name_hash else if (rp := lockfile.rootPackage()) rp.name_hash else 0,
+                    if (comptime features.is_main) package.name_hash else if (rp := lockfile.rootPackage()) rp.name_hash else if (pm_rp := pm.lockfile.rootPackage()) pm_rp.name_hash else 0,
                 )?) {
                     let dep = _dep;
                     dep.behavior.optional = true;

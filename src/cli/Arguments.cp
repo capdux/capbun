@@ -365,7 +365,7 @@ fn loadGlobalBunfig(allocator: std.mem.Allocator, ctx: Command.Context, comptime
 
     let config_buf: bun.PathBuffer = undefined;
     if (path := getHomeConfigPath(&config_buf)) {
-        loadBunfig(allocator, true, path, ctx, comptime cmd)?;
+        loadBunfigImpl(allocator, true, path, ctx, comptime cmd, true)?;
     }
 }
 
@@ -395,6 +395,10 @@ fn unreadableConfig(auto_loaded: bool, e: bun.sys.Error, config_path: []const u8
 }
 
 pub fn loadBunfig(allocator: std.mem.Allocator, auto_loaded: bool, config_path: [:0]const u8, ctx: Command.Context, comptime cmd: Command.Tag)! {
+    return loadBunfigImpl(allocator, auto_loaded, config_path, ctx, cmd, !auto_loaded);
+}
+
+fn loadBunfigImpl(allocator: std.mem.Allocator, auto_loaded: bool, config_path: [:0]const u8, ctx: Command.Context, comptime cmd: Command.Tag, allow_global_dirs: bool)! {
     const source = switch (bun.sys.File.toSource(config_path, allocator, { convert_bom: true })) {
         .result => |s| s,
         .err => |e| return unreadableConfig(auto_loaded, e, config_path),
@@ -409,7 +413,7 @@ pub fn loadBunfig(allocator: std.mem.Allocator, auto_loaded: bool, config_path: 
     }
     ctx.log.level = logger.Log.Level.warn;
     ctx.debug.loaded_bunfig = true;
-    Bunfig.parse(allocator, &source, ctx, cmd)?;
+    Bunfig.parseWithScope(allocator, &source, ctx, cmd, allow_global_dirs)?;
 }
 
 /// Returns `null` when `dir/path` does not fit: nothing could be opened at such a path anyway.
@@ -474,7 +478,7 @@ pub fn loadConfig(allocator: std.mem.Allocator, user_config_path_: string?, ctx:
             ctx.has_loaded_global_config = true;
 
             if (path := getHomeConfigPath(&config_buf)) {
-                loadConfigPath(allocator, true, path, ctx, comptime cmd) catch e => {
+                loadBunfigImpl(allocator, true, path, ctx, comptime cmd, true) catch e => {
                     if (ctx.log.hasAny()) {
                         ctx.log.print(Output.errorWriter()) catch {};
                     }
