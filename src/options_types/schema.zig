@@ -2505,9 +2505,9 @@ pub fn parseRegistryURLStringImpl(self: *NpmRegistryParser, str: []const u8) OOM
                 const trimmed = std.mem.trim(u8, url.pathname, "/");
                 registry.url = (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() }));
             } else {
-                if (((url.username.len > 0) and (url.password.len > 0))) {
+                if ((url.username.len > 0)) {
                     registry.username = try self.decodePercentOrRaw(url.username);
-                    registry.password = try self.decodePercentOrRaw(url.password);
+                    registry.password = (if ((url.password.len > 0)) try self.decodePercentOrRaw(url.password) else "");
                     const trimmed = std.mem.trim(u8, url.pathname, "/");
                     registry.url = (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() }));
                 } else {

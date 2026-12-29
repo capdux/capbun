@@ -500,7 +500,7 @@ pub fn resolveRegistryOverride(self: *Options, raw_registry_url: []const u8, sou
         api_registry.url = registry_url;
         var next_scope = try Npm.Registry.Scope.fromAPI("", api_registry, allocator, env);
         _ = &next_scope;
-        {
+        if (((next_scope.token.len == 0) and (next_scope.auth.len == 0))) {
             const target_is_https = is_https_prefix;
             const prev_is_https = ((prev_scope.url.href.len >= 8) and std.ascii.eqlIgnoreCase(prev_scope.url.href[0..8], "https://"));
             const same_host = ((((!prev_is_https) or target_is_https) and bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, prev_scope.url.href, prev_scope.url.host)) and bun.ini.isSegmentAncestorPath(strings.withoutTrailingSlash(prev_scope.url.pathname), next_scope.url.pathname));

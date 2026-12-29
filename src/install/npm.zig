@@ -696,7 +696,7 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                     _ = Output.errGeneric("the password of the {s} registry contains a newline or NUL byte", .{ reg_label });
                     _ = Global.exit(1);
                 }
-                if ((((registry.username.len > 0) and (registry.password.len > 0)) and (auth.len == 0))) {
+                if (((registry.username.len > 0) and (auth.len == 0))) {
                     var output_buf = try (blk_u_2: {
                     break :blk_u_2 allocator.alloc(u8, (((registry.username.len + registry.password.len) + 1) + std.base64.standard.Encoder.calcSize(((registry.username.len + registry.password.len) + 1))));
 
@@ -721,7 +721,8 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                 _ = Global.exit(1);
             }
             if (needs_normalize) {
-                url = URL.parse(try std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), strings.trim(url.pathname, "/") }));
+                const trimmed_path = strings.trim(url.pathname, "/");
+                url = URL.parse((if ((trimmed_path.len > 0)) try std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed_path }) else try std.fmt.allocPrint(allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() })));
             }
             const url_hash = hash(strings.withoutTrailingSlash(url.href));
             return RegistryScope{ .name = name, .url = url, .url_hash = url_hash, .token = registry.token, .auth = auth, .user = user };

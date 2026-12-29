@@ -899,8 +899,8 @@ pub struct Parser {
                                 const word = key[colon + 1 ..];
                                 if (!bun.strings.containsChar(word, '/') && foldsToCredentialOption(word)) {
                                     _.log.addWarningFmt(
-                                        null,
-                                        Loc.Empty,
+                                        _.source,
+                                        keyexpr.loc,
                                         _.allocator,
                                         "ignoring unknown .npmrc option {s}",
                                         .{word},

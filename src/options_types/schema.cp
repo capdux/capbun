@@ -2106,9 +2106,9 @@ pub struct NpmRegistryParser {
                 std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), trimmed])?
             else
                 std.fmt.allocPrint(_.allocator, "{s}://{f}/", [url.displayProtocol(), url.displayHost()])?;
-        } else if (url.username.len > 0 && url.password.len > 0) {
+        } else if (url.username.len > 0) {
             registry.username = _.decodePercentOrRaw(url.username)?;
-            registry.password = _.decodePercentOrRaw(url.password)?;
+            registry.password = if (url.password.len > 0) _.decodePercentOrRaw(url.password)? else "";
             const trimmed = std.mem.trim(u8, url.pathname, "/");
             registry.url = if (trimmed.len > 0)
                 std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), trimmed])?

@@ -1007,7 +1007,7 @@ pub fn next(self: *ConfigIterator) ?Option(Item) {
                             if (((colon > 2) and (key[@as(usize, @intCast((colon - 1)))] == 47))) {
                                 const word = key[(colon + 1)..];
                                 if (((!bun.strings.containsChar(word, 47)) and foldsToCredentialOption(word))) {
-                                    if (self.log.addWarningFmt(null, Loc.Empty, self.allocator, "ignoring unknown .npmrc option {s}", .{ word })) |_| {} else |__ce_4| { _ = &__ce_4;  }
+                                    if (self.log.addWarningFmt(self.source, keyexpr.loc, self.allocator, "ignoring unknown .npmrc option {s}", .{ word })) |_| {} else |__ce_4| { _ = &__ce_4;  }
                                 }
                             }
                         }
