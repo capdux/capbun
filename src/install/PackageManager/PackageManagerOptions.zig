@@ -470,6 +470,9 @@ pub fn scopeForTarballURL(self: *const Options, url_str: []const u8, default_sco
                 }
             }
         }
+        if ((same_host and ((default_scope.token.len > 0) or (default_scope.auth.len > 0)))) {
+            return default_scope;
+        }
         if (best) |b| {
             _ = &b;
             return b;

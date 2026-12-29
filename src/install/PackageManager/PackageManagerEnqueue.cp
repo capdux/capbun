@@ -2406,8 +2406,15 @@ fn getOrPutResolvedPackage(
             }
         },
         .workspace => {
+            const workspace_path_opt = mgr.lockfile.workspace_paths.getPtr(name_hash);
+            if (workspace_path_opt == null && strings.eqlComptime(mgr.lockfile.str(&version.value.workspace), ".")) {
+                if (root_package := mgr.lockfile.rootPackage()) {
+                    successFn(mgr, dependency_id, 0);
+                    return { package: root_package };
+                }
+            }
             // package name hash should be used to find workspace path from map
-            const workspace_path_raw: *const String = mgr.lockfile.workspace_paths.getPtr(name_hash) ?? &version.value.workspace;
+            const workspace_path_raw: *const String = workspace_path_opt ?? &version.value.workspace;
             const workspace_path = mgr.lockfile.str(workspace_path_raw);
             let buf2: bun.PathBuffer = undefined;
             const workspace_path_u8 = if (std.fs.path.isAbsolute(workspace_path)) workspace_path else blk: {

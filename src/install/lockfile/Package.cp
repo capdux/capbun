@@ -1334,6 +1334,7 @@ pub fn Package(comptime SemverIntType: type): type {
             version: string,
             key_loc: logger.Loc,
             value_loc: logger.Loc,
+            root_name_hash: PackageNameHash,
         ): !Dependency? {
             const deps_count = dependencies_count;
             * = deps_count;
@@ -1428,7 +1429,7 @@ pub fn Package(comptime SemverIntType: type): type {
                 },
                 .npm => {
                     const npm = dependency_version.value.npm;
-                    if (workspace_version != null || (workspace_path != null && npm.version.@"is *"())) {
+                    if (workspace_path != null && (workspace_version != null || npm.version.@"is *"())) {
                         if (pm.options.link_workspace_packages && (workspace_version == null || npm.version.satisfies(workspace_version.?, buf, buf))) {
                             const path = workspace_path.?.sliced(buf);
                             if (dep := Dependency.parseWithTag(
@@ -1497,6 +1498,32 @@ pub fn Package(comptime SemverIntType: type): type {
 
                         dependency_version.value.workspace = path;
                     } else {
+                        if (comptime tag == null) {
+                            if (root_name_hash != 0 && root_name_hash == name_hash) {
+                                if (range := workspace_range) {
+                                    if (ver := workspace_version) {
+                                        if (!range.satisfies(ver, buf, buf)) {
+                                            const version_literal = strings.trim(range.input, strings.whitespace_chars);
+                                            if (version_literal.len != 0 && !range.@"is *"() && !Semver.Version.isTaggedVersionOnly(version_literal)) {
+                                                log.addErrorFmt(
+                                                    source,
+                                                    logger.Loc.Empty,
+                                                    allocator,
+                                                    "No matching version for workspace dependency \"{s}\". Version: \"{s}\"",
+                                                    .{
+                                                        external_alias.slice(buf),
+                                                        dependency_version.literal.slice(buf),
+                                                    },
+                                                )?;
+                                                return error.InstallFailed;
+                                            }
+                                        }
+                                    }
+                                }
+                                dependency_version.value.workspace = string_builder.append(String, ".");
+                                break :workspace;
+                            }
+                        }
                         const workspace = dependency_version.value.workspace.slice(buf);
                         const path = string_builder.append(String, if (strings.eqlComptime(workspace, "*") || strings.trim(workspace, strings.whitespace_chars).len == 0) "*" else brk: {
                             let buf2: bun.PathBuffer = undefined;
@@ -1678,11 +1705,9 @@ pub fn Package(comptime SemverIntType: type): type {
                 }
             }
 
-            if (comptime !features.is_main) {
-                if (version_q := json.asProperty("version")) {
-                    if (version_str := version_q.expr.asString(allocator)) {
-                        string_builder.count(version_str);
-                    }
+            if (version_q := json.asProperty("version")) {
+                if (version_str := version_q.expr.asString(allocator)) {
+                    string_builder.count(version_str);
                 }
             }
             bin: {
@@ -1981,6 +2006,18 @@ pub fn Package(comptime SemverIntType: type): type {
                     tag: .root,
                     value: { root: undefined },
                 };
+                if (package.name_hash != 0) {
+                    if (version_q := json.asProperty("version")) {
+                        if (version_str := version_q.expr.asString(allocator)) {
+                            const external_version = string_builder.append(ExternalString, version_str);
+                            const sliced = external_version.value.sliced(lockfile.buffers.string_bytes.items);
+                            const result = Semver.Version.parse(sliced);
+                            if (result.valid && result.wildcard == .none) {
+                                lockfile.workspace_versions.put(allocator, package.name_hash, result.version.min())?;
+                            }
+                        }
+                    }
+                }
             }
 
             if (comptime features.patched_dependencies) {
@@ -2216,6 +2253,7 @@ pub fn Package(comptime SemverIntType: type): type {
                             path,
                             logger.Loc.Empty,
                             logger.Loc.Empty,
+                            0,
                         )?) {
                             let dep = _dep;
                             if (group.behavior.isPeer() && optional_peer_dependencies.swapRemove(external_name.hash)) {
@@ -2258,6 +2296,7 @@ pub fn Package(comptime SemverIntType: type): type {
                                         version,
                                         key.loc,
                                         value.loc,
+                                        if (comptime features.is_main) package.name_hash else if (rp := lockfile.rootPackage()) rp.name_hash else 0,
                                     )?) {
                                         let dep = _dep;
                                         // swapRemove (not contains): drain names that
@@ -2310,6 +2349,7 @@ pub fn Package(comptime SemverIntType: type): type {
                     "*",
                     logger.Loc.Empty,
                     logger.Loc.Empty,
+                    if (comptime features.is_main) package.name_hash else if (rp := lockfile.rootPackage()) rp.name_hash else 0,
                 )?) {
                     let dep = _dep;
                     dep.behavior.optional = true;

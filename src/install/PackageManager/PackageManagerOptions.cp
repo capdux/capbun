@@ -396,6 +396,7 @@ pub union(enum) PatchFeatures {
                 has_best = true;
             }
         }
+        if (same_host && (default_scope.token.len > 0 || default_scope.auth.len > 0)) return default_scope;
         if (b := best) return b;
         if (same_host) return default_scope;
         return null;

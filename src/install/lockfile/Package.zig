@@ -1170,7 +1170,7 @@ pub fn parse(package: *@This(), lockfile: *Lockfile, pm: *PackageManager, alloca
             _ = try package.parseWithJSON(lockfile, pm, allocator, log, source, json, ResolverContext, resolver, features);
     }
 
-pub fn parseDependency(lockfile: *Lockfile, pm: *PackageManager, allocator: Allocator, log: *logger.Log, source: *const logger.Source, comptime group: DependencyGroup, string_builder: *StringBuilder, comptime features: Features, package_dependencies: []Dependency, dependencies_count: u32, comptime tag: ?Dependency.Version.Tag, workspace_ver: ?Semver.Version, external_alias: ExternalString, version: []const u8, key_loc: logger.Loc, value_loc: logger.Loc) !?Dependency {
+pub fn parseDependency(lockfile: *Lockfile, pm: *PackageManager, allocator: Allocator, log: *logger.Log, source: *const logger.Source, comptime group: DependencyGroup, string_builder: *StringBuilder, comptime features: Features, package_dependencies: []Dependency, dependencies_count: u32, comptime tag: ?Dependency.Version.Tag, workspace_ver: ?Semver.Version, external_alias: ExternalString, version: []const u8, key_loc: logger.Loc, value_loc: logger.Loc, root_name_hash: PackageNameHash) !?Dependency {
             const deps_count = dependencies_count;
             _ = &deps_count;
             const external_version = brk: {
@@ -1245,7 +1245,7 @@ const base_dir = (if ((pm.project_root.len > 0)) pm.project_root else FileSystem
 },
 .npm => {
 const npm = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm;
-            if (((workspace_version != null) or ((workspace_path != null) and npm.version.@"is *"()))) {
+            if (((workspace_path != null) and ((workspace_version != null) or npm.version.@"is *"()))) {
                 if ((pm.options.link_workspace_packages and ((workspace_version == null) or npm.version.satisfies(workspace_version.?, buf, buf)))) {
                     const path = workspace_path.?.sliced(buf);
                     if (Dependency.parseWithTag(allocator, (if (@typeInfo(@TypeOf(external_alias)) == .@"enum") @intFromEnum(external_alias) else external_alias.value), external_alias.hash, path.slice, .workspace, (&path), log, pm)) |dep| {
@@ -1290,6 +1290,25 @@ _ = workspace: {
                 }
                 dependency_version.value.workspace = path;
             } else {
+                if (comptime (tag == null)) {
+                    if (((root_name_hash != 0) and (root_name_hash == name_hash))) {
+                        if (workspace_range) |range| {
+                            _ = &range;
+                            if (workspace_version) |ver| {
+                                _ = &ver;
+                                if ((!range.satisfies(ver, buf, buf))) {
+                                    const version_literal = strings.trim(range.input, strings.whitespace_chars);
+                                    if ((((version_literal.len != 0) and (!range.@"is *"())) and (!Semver.Version.isTaggedVersionOnly(version_literal)))) {
+                                        _ = try log.addErrorFmt(source, logger.Loc.Empty, allocator, "No matching version for workspace dependency \"{s}\". Version: \"{s}\"", .{ external_alias.slice(buf), dependency_version.literal.slice(buf) });
+                                        return error.InstallFailed;
+                                    }
+                                }
+                            }
+                        }
+                        dependency_version.value.workspace = string_builder.append(String, ".");
+                        break :workspace;
+                    }
+                }
                 const workspace = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).workspace.slice(buf);
                 const path = string_builder.append(String, (if ((strings.eqlComptime(workspace, "*") or (strings.trim(workspace, strings.whitespace_chars).len == 0))) "*" else brk: {
                 var buf2: bun.PathBuffer = undefined;
@@ -1418,13 +1437,11 @@ else => break :name,
                     }
                 }
             }
-            if (comptime (!features.is_main)) {
-                if (json.asProperty("version")) |version_q| {
-                    _ = &version_q;
-                    if (version_q.expr.asString(allocator)) |version_str| {
-                        _ = &version_str;
-                        _ = string_builder.count(version_str);
-                    }
+            if (json.asProperty("version")) |version_q| {
+                _ = &version_q;
+                if (version_q.expr.asString(allocator)) |version_str| {
+                    _ = &version_str;
+                    _ = string_builder.count(version_str);
                 }
             }
             _ = bin: {
@@ -1678,6 +1695,20 @@ if (log.addErrorFmt(source, q.loc, allocator, "trustedDependencies expects an ar
                 }
             } else {
                 package.resolution = .{ .tag = .root, .value = .{ .root = undefined } };
+                if ((package.name_hash != 0)) {
+                    if (json.asProperty("version")) |version_q| {
+                        _ = &version_q;
+                        if (version_q.expr.asString(allocator)) |version_str| {
+                            _ = &version_str;
+                            const external_version = string_builder.append(ExternalString, version_str);
+                            const sliced = (if (@typeInfo(@TypeOf(external_version)) == .@"enum") @intFromEnum(external_version) else external_version.value).sliced(lockfile.buffers.string_bytes.items);
+                            const result = Semver.Version.parse(sliced);
+                            if ((result.valid and (result.wildcard == .none))) {
+                                _ = try lockfile.workspace_versions.put(allocator, package.name_hash, result.version.min());
+                            }
+                        }
+                    }
+                }
             }
             if (comptime features.patched_dependencies) {
                 if (json.asProperty("patchedDependencies")) |patched_deps| {
@@ -1879,7 +1910,7 @@ else => {
                         }
                         break :brk null;
 };
-                        if (try parseDependency(lockfile, pm, allocator, log, source, group, (&string_builder), features, package_dependencies, total_dependencies_count, .workspace, workspace_version, external_name, path, logger.Loc.Empty, logger.Loc.Empty)) |_dep| {
+                        if (try parseDependency(lockfile, pm, allocator, log, source, group, (&string_builder), features, package_dependencies, total_dependencies_count, .workspace, workspace_version, external_name, path, logger.Loc.Empty, logger.Loc.Empty, 0)) |_dep| {
                             _ = &_dep;
                             var dep = _dep;
                             _ = &dep;
@@ -1906,7 +1937,7 @@ for (cp_iter_slice(obj.properties.slice())) |item| {
                             const value = (if (@typeInfo(@TypeOf(item)) == .@"enum") @intFromEnum(item) else item.value).?;
                             const external_name = string_builder.append(ExternalString, (key.asString(allocator)).?);
                             const version = ((value.asString(allocator)) orelse (@as([]const u8, "")));
-                            if (try parseDependency(lockfile, pm, allocator, log, source, group, (&string_builder), features, package_dependencies, total_dependencies_count, null, null, external_name, version, key.loc, value.loc)) |_dep| {
+                            if (try parseDependency(lockfile, pm, allocator, log, source, group, (&string_builder), features, package_dependencies, total_dependencies_count, null, null, external_name, version, key.loc, value.loc, (if (comptime features.is_main) package.name_hash else (if (lockfile.rootPackage()) |rp| rp.name_hash else 0)))) |_dep| {
                                 _ = &_dep;
                                 var dep = _dep;
                                 _ = &dep;
@@ -1932,7 +1963,7 @@ _ = unreachable;
             _ = &meta_only;
             while (meta_only.next()) |entry| {
                 const external_name = string_builder.append(ExternalString, entry.value_ptr.*);
-                if (try parseDependency(lockfile, pm, allocator, log, source, Lockfile.Package.DependencyGroup.peer, (&string_builder), features, package_dependencies, total_dependencies_count, null, null, external_name, "*", logger.Loc.Empty, logger.Loc.Empty)) |_dep| {
+                if (try parseDependency(lockfile, pm, allocator, log, source, Lockfile.Package.DependencyGroup.peer, (&string_builder), features, package_dependencies, total_dependencies_count, null, null, external_name, "*", logger.Loc.Empty, logger.Loc.Empty, (if (comptime features.is_main) package.name_hash else (if (lockfile.rootPackage()) |rp| rp.name_hash else 0)))) |_dep| {
                     _ = &_dep;
                     var dep = _dep;
                     _ = &dep;

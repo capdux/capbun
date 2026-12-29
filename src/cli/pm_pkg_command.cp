@@ -206,25 +206,26 @@ pub struct PmPkgCommand {
         let results = bun.StringArrayHashMap(js_ast.Expr).init(ctx.allocator);
         defer results.deinit();
 
-        for (key of args) {
-            const val_res = traverseKeyPath(pkg.root, key);
-            let val_err: anyerror? = null;
-            const expr = val_res catch e_val => blk_e: {
-                val_err = e_val;
-                break :blk_e js_ast.Expr{ loc: logger.Loc.Empty, data: .{ e_null: {} } };
-            };
-            if (val_err == null) {
-                results.put(key, expr)?;
-            } else {
-                const e = val_err.?;
+        for (raw_key of args) {
+            const key = normalizeKeyUtf8(ctx.allocator, raw_key)?;
+            let segs = parseKeyPath(ctx.allocator, key) catch e => {
                 if (e == error.InvalidPath) {
                     if (strings.indexOf(key, "[]") != null) {
                         Output.errGeneric("Empty brackets are not valid syntax for retrieving values.", .{});
                         Global.exit(1);
                     }
                 }
-                if (e != error.NotFound) return e;
+                return e;
+            };
+            const _segs_guard = DeinitGuard<std.array_list.Managed(PathSeg)>{ ptr: &segs };
+            if (segs.items.len == 0) continue;
+            for (seg of segs.items) {
+                if (seg.append) {
+                    Output.errGeneric("Empty brackets are not valid syntax for retrieving values.", .{});
+                    Global.exit(1);
+                }
             }
+            collectKeyPath(ctx.allocator, pkg.root, key, key[0..0], segs.items, &results)?;
         }
 
         if (results.count() == 0) {
@@ -404,6 +405,9 @@ pub struct PmPkgCommand {
                                 }
                                 norm_bin_path = norm_buf[0..bin_path.len];
                             }
+                            let norm_len = norm_bin_path.len;
+                            while (norm_len > 1 && norm_bin_path[norm_len - 1] == '/') : (norm_len -= 1) {}
+                            norm_bin_path = norm_bin_path[0..norm_len];
                             let buf: bun.PathBuffer = undefined;
                             const full_path = bun.path.joinAbsStringBufZ(pkg_dir, &buf, &[ norm_bin_path ], .auto);
 
@@ -469,89 +473,70 @@ pub struct PmPkgCommand {
         }
     }
 
-    static fn getJsonValue(allocator: std.mem.Allocator, root: js_ast.Expr, key: []const u8, initial_indent: usize?): ![]const u8 {
-        const expr = traverseKeyPath(root, key)?;
-        return formatJson(allocator, expr, initial_indent);
+    static fn normalizeKeyUtf8(allocator: std.mem.Allocator, raw: []const u8): ![]const u8 {
+        if (std.unicode.utf8ValidateSlice(raw)) return raw;
+        let out = std.array_list.Managed(u8).init(allocator);
+        let i: usize = 0;
+        while (i < raw.len) {
+            const seq_len = std.unicode.utf8ByteSequenceLength(raw[i]) catch {
+                out.appendSlice("\xef\xbf\xbd")?;
+                i += 1;
+                continue;
+            };
+            if (i + seq_len > raw.len || !std.unicode.utf8ValidateSlice(raw[i .. i + seq_len])) {
+                out.appendSlice("\xef\xbf\xbd")?;
+                i += 1;
+                continue;
+            }
+            out.appendSlice(raw[i .. i + seq_len])?;
+            i += seq_len;
+        }
+        return out.toOwnedSlice();
     }
 
-    static fn traverseKeyPath(root: js_ast.Expr, key: []const u8): !js_ast.Expr {
-        let current = root;
-        let parts = std.mem.tokenizeScalar(u8, key, '.');
+    static fn collectKeyPath(
+        allocator: std.mem.Allocator,
+        container: js_ast.Expr,
+        full_key: []const u8,
+        prefix: []const u8,
+        path: []const PathSeg,
+        results: *bun.StringArrayHashMap(js_ast.Expr),
+    )! {
+        if (path.len == 0) {
+            results.put(prefix, container)?;
+            return;
+        }
+        const seg = path[0];
+        const rest = path[1..];
+        const cur_prefix = if (prefix.len == 0) full_key[0..seg.prefix_end] else if (seg.bracketed)
+            std.fmt.allocPrint(allocator, "{s}[{s}]", .{ prefix, seg.name })?
+        else
+            std.fmt.allocPrint(allocator, "{s}.{s}", .{ prefix, seg.name })?;
 
-        while (part := parts.next()) {
-            if (first_bracket := strings.indexOf(part, "[")) {
-                let remaining_part = part;
-
-                if (first_bracket > 0) {
-                    const prop_name = part[0..first_bracket];
-                    if (current.data != .e_object) {
-                        return error.NotFound;
-                    }
-                    const next_obj_opt = current.get(prop_name);
-                    if (next_obj_opt == null) return error.NotFound;
-                    current = next_obj_opt.?;
-                    remaining_part = part[first_bracket..];
-                }
-
-                while (bracket_start := strings.indexOf(remaining_part, "[")) {
-                    const bracket_end_opt = strings.indexOf(remaining_part[bracket_start..], "]");
-                    if (bracket_end_opt == null) return error.InvalidPath;
-                    const bracket_end = bracket_end_opt.?;
-                    const actual_bracket_end = bracket_start + bracket_end;
-                    const index_str = remaining_part[bracket_start + 1 .. actual_bracket_end];
-
-                    if (index_str.len == 0) {
-                        return error.InvalidPath;
-                    }
-
-                    if (index := std.fmt.parseInt(usize, index_str, 10) catch null) {
-                        if (current.data != .e_array) {
-                            return error.NotFound;
-                        }
-
-                        if (index >= current.data.e_array.items.len) {
-                            return error.NotFound;
-                        }
-
-                        current = current.data.e_array.items.ptr[index];
-                    } else {
-                        if (current.data != .e_object) {
-                            return error.NotFound;
-                        }
-                        const next_obj_opt = current.get(index_str);
-                        if (next_obj_opt == null) return error.NotFound;
-                        current = next_obj_opt.?;
-                    }
-
-                    remaining_part = remaining_part[actual_bracket_end + 1 ..];
-                    if (remaining_part.len == 0) break;
-                }
-            } else {
-                if (index := std.fmt.parseInt(usize, part, 10) catch null) {
-                    if (current.data == .e_array) {
-                        if (index >= current.data.e_array.items.len) {
-                            return error.NotFound;
-                        }
-                        current = current.data.e_array.items.ptr[index];
-                    } else if (current.data == .e_object) {
-                        const next_obj_opt = current.get(part);
-                        if (next_obj_opt == null) return error.NotFound;
-                        current = next_obj_opt.?;
-                    } else {
-                        return error.NotFound;
-                    }
-                } else {
-                    if (current.data != .e_object) {
-                        return error.NotFound;
-                    }
-                    const next_obj_opt = current.get(part);
-                    if (next_obj_opt == null) return error.NotFound;
-                    current = next_obj_opt.?;
-                }
+        if (container.data == .e_array) {
+            if (idx := parseArrayIndex(seg.name)) {
+                if (idx >= container.data.e_array.items.len) return;
+                const elem = unsafe { container.data.e_array.items.ptr[idx] };
+                collectKeyPath(allocator, elem, full_key, cur_prefix, rest, results)?;
+                return;
             }
+            if (seg.bracketed) return;
+            const len = container.data.e_array.items.len;
+            let idx: usize = 0;
+            while (idx < len) : (idx += 1) {
+                const elem = unsafe { container.data.e_array.items.ptr[idx] };
+                const elem_prefix = std.fmt.allocPrint(allocator, "{s}[{d}]", .{ prefix, idx })?;
+                collectKeyPath(allocator, elem, full_key, elem_prefix, path, results)?;
+            }
+            return;
         }
 
-        return current;
+        if (container.data == .e_object) {
+            if (next_val := container.get(seg.name)) {
+                collectKeyPath(allocator, next_val, full_key, cur_prefix, rest, results)?;
+            }
+            return;
+        }
     }
 
     static fn parseArrayIndex(s: []const u8): usize? {

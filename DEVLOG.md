@@ -3702,3 +3702,4 @@
 - W584: Versionless workspace wildcard matching in `Package.cp`; root-project traversal guard in `folder_resolver.cp`; config-dir-relative path resolution in `bunfig.cp` and `ini.cp` (plus `ca`/`cafile` mutual clearing).
 - W585: Unified `PathSeg` scanner for `bun pm pkg` (`set` arrays/brackets/validation/atomicity + `delete` empty-bracket rejection); aligned CA error messages in `PackageManager.cp`.
 - W586: Fixed sibling-path credential collision in `ini.cp` (dedup by `(normalized_path, has_slash)`), merged `ignore_scripts`/`link_workspace_packages`/`ca` from npmrc, enforced `ca`/`ca_file_name` mutual exclusion, and preserved `env_token` across `--registry`.
+- W587: `bun pm pkg` unified `collectKeyPath` array fan-out & UTF-8 key norm (92.8%); `scopeForTarballURL` default-scope credential precedence (`config-precedence` 100+); root-package-by-name `root:` resolution in `Package.cp` & `PackageManagerEnqueue.cp`.

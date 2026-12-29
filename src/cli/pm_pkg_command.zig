@@ -281,29 +281,32 @@ pub fn execGet(ctx: Command.Context, pm: *PackageManager, args: []const []const 
             defer {
             _ = results.deinit();
             }
-            for (cp_iter_slice(args)) |key| {
-                _ = &key;
-                const val_res = traverseKeyPath(pkg.root, key);
-                var val_err: ?anyerror = null;
-                _ = &val_err;
-                const expr = (blk_catch_2: { break :blk_catch_2 ((val_res) catch |e_val| { _ = &e_val; break :blk_catch_2 @as(js_ast.Expr, blk_e: {
-                val_err = e_val;
-                break :blk_e js_ast.Expr{ .loc = logger.Loc.Empty, .data = .{ .e_null = .{} } };
-}); }); });
-                if ((val_err == null)) {
-                    _ = try results.put(key, expr);
-                } else {
-                    const e = val_err.?;
-                    if ((e == error.InvalidPath)) {
-                        if ((strings.indexOf(key, "[]") != null)) {
-                            _ = Output.errGeneric("Empty brackets are not valid syntax for retrieving values.", .{});
-                            _ = Global.exit(1);
-                        }
-                    }
-                    if ((e != error.NotFound)) {
-                        return e;
+            for (cp_iter_slice(args)) |raw_key| {
+                _ = &raw_key;
+                const key = try normalizeKeyUtf8(ctx.allocator, raw_key);
+                var segs = (blk_catch_2: { break :blk_catch_2 ((parseKeyPath(ctx.allocator, key)) catch |e| { _ = &e; if ((e == error.InvalidPath)) {
+                    if ((strings.indexOf(key, "[]") != null)) {
+                        _ = Output.errGeneric("Empty brackets are not valid syntax for retrieving values.", .{});
+                        _ = Global.exit(1);
                     }
                 }
+                return e; }); });
+                _ = &segs;
+                var _segs_guard = DeinitGuard(std.array_list.Managed(PathSeg)){ .ptr = (&segs) };
+                _ = &_segs_guard;
+                var ___segs_guard_moved = false; _ = &___segs_guard_moved;
+                defer if (!___segs_guard_moved) { ___segs_guard_moved = true; const __T = @TypeOf(_segs_guard); if (@typeInfo(__T) == .optional) { if (_segs_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _segs_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _segs_guard; _drop_val.__cp_deinit(); } };
+                if ((segs.items.len == 0)) {
+                    continue;
+                }
+                for (segs.items) |seg| {
+                    _ = &seg;
+                    if (seg.append) {
+                        _ = Output.errGeneric("Empty brackets are not valid syntax for retrieving values.", .{});
+                        _ = Global.exit(1);
+                    }
+                }
+                _ = try collectKeyPath(ctx.allocator, pkg.root, key, key[0..0], segs.items, (&results));
             }
             if ((results.count() == 0)) {
                 _ = Output.println("{{}}", .{});
@@ -513,6 +516,11 @@ const bin_path = str.slice(ctx.allocator);
                             }
                             norm_bin_path = norm_buf[0..bin_path.len];
                         }
+                        var norm_len = norm_bin_path.len;
+                        _ = &norm_len;
+                        while (((norm_len > 1) and (norm_bin_path[@as(usize, @intCast((norm_len - 1)))] == 47))) : (norm_len = (norm_len - 1)) {
+                        }
+                        norm_bin_path = norm_bin_path[0..norm_len];
                         var buf: bun.PathBuffer = undefined;
                         _ = &buf;
                         const full_path = bun.path.joinAbsStringBufZ(pkg_dir, (&buf), (&.{ norm_bin_path }), .auto);
@@ -568,100 +576,73 @@ var buffer_writer = JSPrinter.BufferWriter.init(allocator);
 }
     }
 
-pub fn getJsonValue(allocator: std.mem.Allocator, root: js_ast.Expr, key: []const u8, initial_indent: ?usize) ![]const u8 {
-            const expr = try traverseKeyPath(root, key);
-            return formatJson(allocator, expr, initial_indent);
+pub fn normalizeKeyUtf8(allocator: std.mem.Allocator, raw: []const u8) ![]const u8 {
+            if (std.unicode.utf8ValidateSlice(raw)) {
+                return raw;
+            }
+            var out = std.array_list.Managed(u8).init(allocator);
+            _ = &out;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < raw.len)) {
+                const seq_len = (blk_catch_6: { break :blk_catch_6 ((std.unicode.utf8ByteSequenceLength(raw[@as(usize, @intCast(i))])) catch |__ce_6| { _ = &__ce_6; _ = try out.appendSlice("\xef\xbf\xbd");
+                i = (i + 1);
+                continue; }); });
+                if ((((i + seq_len) > raw.len) or (!std.unicode.utf8ValidateSlice(raw[i..(i + seq_len)])))) {
+                    _ = try out.appendSlice("\xef\xbf\xbd");
+                    i = (i + 1);
+                    continue;
+                }
+                _ = try out.appendSlice(raw[i..(i + seq_len)]);
+                i = (i + seq_len);
+            }
+            return out.toOwnedSlice();
     }
 
-pub fn traverseKeyPath(root: js_ast.Expr, key: []const u8) !js_ast.Expr {
-            var current = root;
-            _ = &current;
-            var parts = std.mem.tokenizeScalar(u8, key, 46);
-            _ = &parts;
-            while (parts.next()) |part| {
-                if (strings.indexOf(part, "[")) |first_bracket| {
-                    _ = &first_bracket;
-                    var remaining_part = part;
-                    _ = &remaining_part;
-                    if ((first_bracket > 0)) {
-                        const prop_name = part[0..first_bracket];
-                        if ((current.data != .e_object)) {
-                            return error.NotFound;
-                        }
-                        const next_obj_opt = current.get(prop_name);
-                        if ((next_obj_opt == null)) {
-                            return error.NotFound;
-                        }
-                        current = next_obj_opt.?;
-                        remaining_part = part[first_bracket..];
-                    }
-                    while (strings.indexOf(remaining_part, "[")) |bracket_start| {
-                        const bracket_end_opt = strings.indexOf(remaining_part[bracket_start..], "]");
-                        if ((bracket_end_opt == null)) {
-                            return error.InvalidPath;
-                        }
-                        const bracket_end = bracket_end_opt.?;
-                        const actual_bracket_end = (bracket_start + bracket_end);
-                        const index_str = remaining_part[(bracket_start + 1)..actual_bracket_end];
-                        if ((index_str.len == 0)) {
-                            return error.InvalidPath;
-                        }
-                        if (((std.fmt.parseInt(usize, index_str, 10)) catch null)) |index| {
-                            _ = &index;
-                            if ((current.data != .e_array)) {
-                                return error.NotFound;
-                            }
-                            if ((index >= current.data.e_array.items.len)) {
-                                return error.NotFound;
-                            }
-                            current = current.data.e_array.items.ptr[@as(usize, @intCast(index))];
-                        } else {
-                            if ((current.data != .e_object)) {
-                                return error.NotFound;
-                            }
-                            const next_obj_opt = current.get(index_str);
-                            if ((next_obj_opt == null)) {
-                                return error.NotFound;
-                            }
-                            current = next_obj_opt.?;
-                        }
-                        remaining_part = remaining_part[(actual_bracket_end + 1)..];
-                        if ((remaining_part.len == 0)) {
-                            break;
-                        }
-                    }
-                } else {
-                    if (((std.fmt.parseInt(usize, part, 10)) catch null)) |index| {
-                        _ = &index;
-                        if ((current.data == .e_array)) {
-                            if ((index >= current.data.e_array.items.len)) {
-                                return error.NotFound;
-                            }
-                            current = current.data.e_array.items.ptr[@as(usize, @intCast(index))];
-                        } else {
-                            if ((current.data == .e_object)) {
-                                const next_obj_opt = current.get(part);
-                                if ((next_obj_opt == null)) {
-                                    return error.NotFound;
-                                }
-                                current = next_obj_opt.?;
-                            } else {
-                                return error.NotFound;
-                            }
-                        }
-                    } else {
-                        if ((current.data != .e_object)) {
-                            return error.NotFound;
-                        }
-                        const next_obj_opt = current.get(part);
-                        if ((next_obj_opt == null)) {
-                            return error.NotFound;
-                        }
-                        current = next_obj_opt.?;
-                    }
-                }
+pub fn collectKeyPath(allocator: std.mem.Allocator, container: js_ast.Expr, full_key: []const u8, prefix: []const u8, path: []const PathSeg, results: *bun.StringArrayHashMap(js_ast.Expr)) !void {
+            if ((path.len == 0)) {
+                _ = try results.put(prefix, container);
+                return;
             }
-            return current;
+            const seg = path[0];
+            const rest = path[1..];
+            const cur_prefix = (if ((prefix.len == 0)) full_key[0..seg.prefix_end] else (if (seg.bracketed) try std.fmt.allocPrint(allocator, "{s}[{s}]", .{ prefix, seg.name }) else try std.fmt.allocPrint(allocator, "{s}.{s}", .{ prefix, seg.name })));
+            if ((container.data == .e_array)) {
+                if (parseArrayIndex(seg.name)) |idx| {
+                    _ = &idx;
+                    if ((idx >= container.data.e_array.items.len)) {
+                        return;
+                    }
+                    const elem = (blk_u_7: {
+                    break :blk_u_7 container.data.e_array.items.ptr[@as(usize, @intCast(idx))];
+
+});
+                    _ = try collectKeyPath(allocator, elem, full_key, cur_prefix, rest, results);
+                    return;
+                }
+                if (seg.bracketed) {
+                    return;
+                }
+                const len = container.data.e_array.items.len;
+                var idx: usize = 0;
+                _ = &idx;
+                while ((idx < len)) : (idx = (idx + 1)) {
+                    const elem = (blk_u_8: {
+                    break :blk_u_8 container.data.e_array.items.ptr[@as(usize, @intCast(idx))];
+
+});
+                    const elem_prefix = try std.fmt.allocPrint(allocator, "{s}[{d}]", .{ prefix, idx });
+                    _ = try collectKeyPath(allocator, elem, full_key, elem_prefix, path, results);
+                }
+                return;
+            }
+            if ((container.data == .e_object)) {
+                if (container.get(seg.name)) |next_val| {
+                    _ = &next_val;
+                    _ = try collectKeyPath(allocator, next_val, full_key, cur_prefix, rest, results);
+                }
+                return;
+            }
     }
 
 pub fn parseArrayIndex(s: []const u8) ?usize {
@@ -748,8 +729,8 @@ pub fn setNested(allocator: std.mem.Allocator, container: *js_ast.Expr, full_key
                     const child = (if (segWantsArray(rest[0])) js_ast.Expr.init(js_ast.E.Array, js_ast.E.Array{  }, logger.Loc.Empty) else js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty));
                     _ = try arr.items.append(allocator, child);
                     const idx = (arr.items.len - 1);
-                    _ = try setNested(allocator, (blk_u_7: {
-                    break :blk_u_7 (&arr.items.ptr[@as(usize, @intCast(idx))]);
+                    _ = try setNested(allocator, (blk_u_10: {
+                    break :blk_u_10 (&arr.items.ptr[@as(usize, @intCast(idx))]);
 
 }), full_key, cur_prefix, rest, value, parse_json);
                     return;
@@ -780,19 +761,19 @@ pub fn setNested(allocator: std.mem.Allocator, container: *js_ast.Expr, full_key
                     const child = (if (segWantsArray(rest[0])) js_ast.Expr.init(js_ast.E.Array, js_ast.E.Array{  }, logger.Loc.Empty) else js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty));
                     _ = try arr.items.append(allocator, child);
                 } else {
-                    if (((blk_u_8: {
-                    break :blk_u_8 arr.items.ptr[@as(usize, @intCast(idx))].data;
+                    if (((blk_u_11: {
+                    break :blk_u_11 arr.items.ptr[@as(usize, @intCast(idx))].data;
 
 }) == .e_null)) {
                         {
                             arr.items.ptr[cp_cast_int(usize, idx)] = (if (segWantsArray(rest[0])) js_ast.Expr.init(js_ast.E.Array, js_ast.E.Array{  }, logger.Loc.Empty) else js_ast.Expr.init(js_ast.E.Object, js_ast.E.Object{  }, logger.Loc.Empty));
                         }
                     } else {
-                        if ((((blk_u_9: {
-                        break :blk_u_9 arr.items.ptr[@as(usize, @intCast(idx))].data;
+                        if ((((blk_u_12: {
+                        break :blk_u_12 arr.items.ptr[@as(usize, @intCast(idx))].data;
 
-}) != .e_object) and ((blk_u_10: {
-                        break :blk_u_10 arr.items.ptr[@as(usize, @intCast(idx))].data;
+}) != .e_object) and ((blk_u_13: {
+                        break :blk_u_13 arr.items.ptr[@as(usize, @intCast(idx))].data;
 
 }) != .e_array))) {
                             _ = Output.errGeneric("\"{s}\": \"{s}\" already exists and is not an object or array", .{ full_key, cur_prefix });
@@ -800,8 +781,8 @@ pub fn setNested(allocator: std.mem.Allocator, container: *js_ast.Expr, full_key
                         }
                     }
                 }
-                _ = try setNested(allocator, (blk_u_11: {
-                break :blk_u_11 (&arr.items.ptr[@as(usize, @intCast(idx))]);
+                _ = try setNested(allocator, (blk_u_14: {
+                break :blk_u_14 (&arr.items.ptr[@as(usize, @intCast(idx))]);
 
 }), full_key, cur_prefix, rest, value, parse_json);
                 return;
@@ -842,7 +823,7 @@ pub fn invalidJsonMessage(allocator: std.mem.Allocator, value: []const u8) []con
             const temp_source = logger.Source.initPathString("package.json", value);
             var temp_log = logger.Log.init(allocator);
             _ = &temp_log;
-            if (bun.json.parseUTF8Impl((&temp_source), (&temp_log), allocator, true)) |_| {} else |__ce_9| { _ = &__ce_9; if ((temp_log.msgs.items.len > 0)) {
+            if (bun.json.parseUTF8Impl((&temp_source), (&temp_log), allocator, true)) |_| {} else |__ce_8| { _ = &__ce_8; if ((temp_log.msgs.items.len > 0)) {
                 return temp_log.msgs.items[0].data.text;
             }
             return "Syntax Error"; }
@@ -854,8 +835,8 @@ pub fn parseValue(allocator: std.mem.Allocator, value: []const u8, parse_json: b
                 const temp_source = logger.Source.initPathString("package.json", value);
                 var temp_log = logger.Log.init(allocator);
                 _ = &temp_log;
-                const json_expr = (blk_catch_10: { break :blk_catch_10 ((bun.json.parseUTF8Impl((&temp_source), (&temp_log), allocator, true)) catch |__ce_10| { _ = &__ce_10; return error.InvalidJSON; }); });
-                const valid = (blk_catch_11: { break :blk_catch_11 ((std.json.validate(allocator, value)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 false; }); });
+                const json_expr = (blk_catch_9: { break :blk_catch_9 ((bun.json.parseUTF8Impl((&temp_source), (&temp_log), allocator, true)) catch |__ce_9| { _ = &__ce_9; return error.InvalidJSON; }); });
+                const valid = (blk_catch_10: { break :blk_catch_10 ((std.json.validate(allocator, value)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 false; }); });
                 if ((!valid)) {
                     return error.InvalidJSON;
                 }
@@ -907,8 +888,8 @@ pub fn deleteNested(allocator: std.mem.Allocator, container: *js_ast.Expr, path:
                     _ = container.data.e_array.items.orderedRemove(idx);
                     return true;
                 }
-                return deleteNested(allocator, (blk_u_13: {
-                break :blk_u_13 (&container.data.e_array.items.ptr[@as(usize, @intCast(idx))]);
+                return deleteNested(allocator, (blk_u_16: {
+                break :blk_u_16 (&container.data.e_array.items.ptr[@as(usize, @intCast(idx))]);
 
 }), rest);
             }
