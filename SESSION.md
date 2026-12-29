@@ -4091,3 +4091,4 @@
 - [W640] 验收通过（+1 PASS，+6 expects，0 回归）：`nested-overrides.test.ts` `286/32` -> **`287/31`**（**90.3%**，**48/48 snapshots 全过**！较早期 `75/243` 已累计 **+212 PASS**，耗时 `1.26s`！）。`W615`–`W640` 连续 **26 波零回归**累计 **+280 subtest PASS**！
 - [W641] 验收通过（**+8 subtest PASS**，+47 expects，0 回归）：`bun-workspaces.test.ts` `333/52` -> **`341/44`**（**88.6%**，expects `4463`->`4510`！较早期 132 fails 已清零 88 项！）。`W615`–`W641` 连续 **27 波零回归**累计 **+288 subtest PASS**！
 - [W642] `bun-install-env-file` `8/38` → `33/13` (**+25 PASS**), `bun-workspaces` `341/44` → `344/41` (**+3 PASS**); 合计 **+28 PASS**，0 回退；`cpc_brief` + `build:release` (1m40s) + `stats.db` 同步。
+- [W643] `bun-install-env-file` `33/13` → `43/3` (**+10**), `bun-install-without-fd-paths` `1/14` → `4/11` (**+3**, 0.36s), `bun-install-patch` `26/27` → `27/26` (**+1**), `npmrc` `621/5` → `622/4` (**+1**); 合计 **+15 PASS**，0 回退。

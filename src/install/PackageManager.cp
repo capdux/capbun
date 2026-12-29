@@ -653,6 +653,7 @@ pub fn init(
         invocation_cwd_buf[invocation_cwd.len] = 0;
         invocation_cwd_z = invocation_cwd_buf[0..invocation_cwd.len :0];
     }
+    const env_file_base_dir: string = ctx.args.absolute_working_dir ?? invocation_cwd;
     if (cli.global) {
         if (ctx.args.absolute_working_dir == null) {
             if (cz := invocation_cwd_z) {
@@ -886,7 +887,10 @@ fn isSharedDirectory(dir: []const u8): bool {
                     const json_buf = unsafe { ctx.allocator.alloc(u8, json_stat_size + 64) }?;
                     const _json_buf_guard = FreeGuard<[]u8>{ allocator: ctx.allocator, slice: json_buf };
                     const json_len = json_file.preadAll(json_buf, 0)?;
-                    const json_path = bun.getFdPath(.fromStdFile(json_file), &root_package_json_path_buf)?;
+                    const json_path_len = parent_without_trailing_slash.len + "/package.json".len;
+                    @memcpy(root_package_json_path_buf[0..json_path_len], parent_path_buf[0..json_path_len]);
+                    root_package_json_path_buf[json_path_len] = 0;
+                    const json_path = root_package_json_path_buf[0..json_path_len];
                     const json_source = logger.Source.initPathString(json_path, json_buf[0..json_len]);
                     initializeStore();
                     const json = JSON.parsePackageJSONUTF8(&json_source, ctx.log, ctx.allocator)?;
@@ -1016,7 +1020,16 @@ fn isSharedDirectory(dir: []const u8): bool {
             * = workspace_package_json_cache.getWithSource(ctx.allocator, ctx.log, &json_source, { guess_indentation: true }).unwrap()?;
         }
     } else {
-        root_package_json_path = bun.getFdPathZ(.fromStdFile(root_package_json_file), &root_package_json_path_buf)?;
+        const dir = strings.withoutTrailingSlash(fs.top_level_dir);
+        const suffix = std.fs.path.sep_str ++ "package.json";
+        if (dir.len + suffix.len < root_package_json_path_buf.len) {
+            @memcpy(root_package_json_path_buf[0..dir.len], dir);
+            @memcpy(root_package_json_path_buf[dir.len .. dir.len + suffix.len], suffix);
+            root_package_json_path_buf[dir.len + suffix.len] = 0;
+            root_package_json_path = root_package_json_path_buf[0 .. dir.len + suffix.len :0];
+        } else {
+            root_package_json_path = bun.getFdPathZ(.fromStdFile(root_package_json_file), &root_package_json_path_buf)?;
+        }
     }
 
     const entries_option = fs.fs.readDirectory(fs.top_level_dir, null, 0, true)?;
@@ -1043,14 +1056,14 @@ fn isSharedDirectory(dir: []const u8): bool {
 
     let resolved_env_files_list = std.array_list.Managed([]const u8).init(ctx.allocator);
     defer resolved_env_files_list.deinit();
-    const env_file_base_dir: string = ctx.args.absolute_working_dir ?? invocation_cwd;
+    const top_dir_no_slash = strings.withoutTrailingSlash(fs.top_level_dir);
     if (raw_env_files.len > 0) {
         for (raw_arg of raw_env_files) {
             let iter = std.mem.splitScalar(u8, std.mem.trim(u8, raw_arg, " "), ',');
             while (part := iter.next()) {
                 const trimmed = std.mem.trim(u8, part, " ");
                 if (trimmed.len == 0) continue;
-                if (std.fs.path.isAbsolute(trimmed) || env_file_base_dir.len == 0) {
+                if (std.fs.path.isAbsolute(trimmed) || env_file_base_dir.len == 0 || strings.eqlLong(strings.withoutTrailingSlash(env_file_base_dir), top_dir_no_slash, true)) {
                     bun.handleOom(resolved_env_files_list.append(trimmed));
                 } else {
                     let env_join_buf: bun.PathBuffer = undefined;

@@ -1500,7 +1500,7 @@ pub struct Installer {
             },
         }
 
-        if (_.manager.options.enable.fail_early) {
+        if (_.manager.options.enable.fail_early || err == .patching) {
             Global.exit(1);
         }
 

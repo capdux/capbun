@@ -972,6 +972,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
             invocation_cwd_buf[cp_cast_int(usize, invocation_cwd.len)] = 0;
             invocation_cwd_z = invocation_cwd_buf[0..invocation_cwd.len :0];
         }
+        const env_file_base_dir: []const u8 = ((ctx.args.absolute_working_dir) orelse (invocation_cwd));
         if (cli.global) {
             if ((ctx.args.absolute_working_dir == null)) {
                 if (invocation_cwd_z) |cz| {
@@ -1201,7 +1202,10 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                     var ___json_buf_guard_moved = false; _ = &___json_buf_guard_moved;
                     defer if (!___json_buf_guard_moved) { ___json_buf_guard_moved = true; const __T = @TypeOf(_json_buf_guard); if (@typeInfo(__T) == .optional) { if (_json_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _json_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _json_buf_guard; _drop_val.__cp_deinit(); } };
                     const json_len = try json_file.preadAll(json_buf, 0);
-                    const json_path = try bun.getFdPath(.fromStdFile(json_file), (&root_package_json_path_buf));
+                    const json_path_len = (parent_without_trailing_slash.len + "/package.json".len);
+                    _ = @memcpy(root_package_json_path_buf[0..json_path_len], parent_path_buf[0..json_path_len]);
+                    root_package_json_path_buf[cp_cast_int(usize, json_path_len)] = 0;
+                    const json_path = root_package_json_path_buf[0..json_path_len];
                     const json_source = logger.Source.initPathString(json_path, json_buf[0..json_len]);
                     _ = initializeStore();
                     const json = try JSON.parsePackageJSONUTF8((&json_source), ctx.log, ctx.allocator);
@@ -1349,7 +1353,16 @@ else => null,
                 _ = try workspace_package_json_cache.getWithSource(ctx.allocator, ctx.log, (&json_source), .{ .guess_indentation = true }).unwrap();
             }
         } else {
-            root_package_json_path = try bun.getFdPathZ(.fromStdFile(root_package_json_file), (&root_package_json_path_buf));
+            const dir = strings.withoutTrailingSlash(fs.top_level_dir);
+            const suffix = (std.fs.path.sep_str ++ "package.json");
+            if (((dir.len + suffix.len) < root_package_json_path_buf.len)) {
+                _ = @memcpy(root_package_json_path_buf[0..dir.len], dir);
+                _ = @memcpy(root_package_json_path_buf[dir.len..(dir.len + suffix.len)], suffix);
+                root_package_json_path_buf[cp_cast_int(usize, (dir.len + suffix.len))] = 0;
+                root_package_json_path = root_package_json_path_buf[0..(dir.len + suffix.len) :0];
+            } else {
+                root_package_json_path = try bun.getFdPathZ(.fromStdFile(root_package_json_file), (&root_package_json_path_buf));
+            }
         }
         const entries_option = try fs.fs.readDirectory(fs.top_level_dir, null, 0, true);
         if ((entries_option.* == .err)) {
@@ -1379,7 +1392,7 @@ else => null,
         defer {
         _ = resolved_env_files_list.deinit();
         }
-        const env_file_base_dir: []const u8 = ((ctx.args.absolute_working_dir) orelse (invocation_cwd));
+        const top_dir_no_slash = strings.withoutTrailingSlash(fs.top_level_dir);
         if ((raw_env_files.len > 0)) {
             for (cp_iter_slice(raw_env_files)) |raw_arg| {
                 _ = &raw_arg;
@@ -1390,7 +1403,7 @@ else => null,
                     if ((trimmed.len == 0)) {
                         continue;
                     }
-                    if ((std.fs.path.isAbsolute(trimmed) or (env_file_base_dir.len == 0))) {
+                    if (((std.fs.path.isAbsolute(trimmed) or (env_file_base_dir.len == 0)) or strings.eqlLong(strings.withoutTrailingSlash(env_file_base_dir), top_dir_no_slash, true))) {
                         _ = bun.handleOom(resolved_env_files_list.append(trimmed));
                     } else {
                         var env_join_buf: bun.PathBuffer = undefined;

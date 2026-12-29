@@ -1491,7 +1491,7 @@ var store_path = DeinitGuard(RelPathAuto){ .val = .init() };
             _ = sys.unlink(store_path.val.sliceZ());
 },
 }
-            if (self.manager.options.enable.fail_early) {
+            if ((self.manager.options.enable.fail_early or (err == .patching))) {
                 _ = Global.exit(1);
             }
             self.summary.fail = (self.summary.fail + 1);

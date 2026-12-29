@@ -3749,3 +3749,4 @@
 - [W640] `OverrideMap.cp:168` 将 prerelease blanket guard 收窄为仅拦截 `l.hasPre() && !u.hasPre()` 同 triple 边界（`287/31`，90.3%）。
 - [W641] `dependency.cp` 保留 `.workspace` 的 `value.workspace`；`PackageManagerEnqueue.cp` `known_npm_aliases` 归一化 `>1.maxInt.maxInt` 并修复 `.git`/`.github` 空 `name` 的 `getPackageID`；`glob.cp` 识别 extglob `!(/@(/+(`；`Package.cp` 跳过 `./`/`../`/`/` 相对路径并 trim 前导空白。
 - W642: `bun-install-env-file` +25 (`33/13`), `bun-workspaces` +3 (`344/41`); remaining 13 env-file fails cluster into 10 relative-`env_file_base_dir` (overwritten `ctx.args.absolute_working_dir` vs `invocation_cwd`), 2 `--verbose` absolute-path print, 1 `[run] noOrphans`.
+- W643: +15 PASS across 4 suites (`env-file` 43/3, `without-fd-paths` 4/11, `patch` 27/26, `npmrc` 622/4). Discovered shared `git+... failed to resolve` fast-fail cluster across `without-fd-paths`, `security-provider`, `workspaces`, and `patch`.

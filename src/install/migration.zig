@@ -179,7 +179,14 @@ pub fn detectAndLoadOtherLockfile(lockfile: *Lockfile, dir: bun.FD, manager: *In
         defer if (!__lockfile_file_guard_moved) { __lockfile_file_guard_moved = true; const __T = @TypeOf(lockfile_file_guard); if (@typeInfo(__T) == .optional) { if (lockfile_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { lockfile_file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = lockfile_file_guard; _drop_val.__cp_deinit(); } };
         var lockfile_path_buf: bun.PathBuffer = undefined;
         _ = &lockfile_path_buf;
-        const lockfile_path = (blk_catch_2: { break :blk_catch_2 ((bun.getFdPathZ(lockfile_file.handle, (&lockfile_path_buf))) catch |__ce_2| { _ = &__ce_2; break :npm; }); });
+        const dir_path = strings.withoutTrailingSlash((blk_catch_2: { break :blk_catch_2 ((bun.getFdPath(dir, (&lockfile_path_buf))) catch |__ce_2| { _ = &__ce_2; break :npm; }); }));
+        const suffix = (std.fs.path.sep_str ++ "package-lock.json");
+        if (((dir_path.len + suffix.len) >= lockfile_path_buf.len)) {
+            break :npm;
+        }
+        _ = @memcpy(lockfile_path_buf[dir_path.len..(dir_path.len + suffix.len)], suffix);
+        lockfile_path_buf[cp_cast_int(usize, (dir_path.len + suffix.len))] = 0;
+        const lockfile_path = lockfile_path_buf[0..(dir_path.len + suffix.len) :0];
         const data = (blk_catch_3: { break :blk_catch_3 ((lockfile_file.readToEnd(allocator).unwrap()) catch |__ce_3| { _ = &__ce_3; break :npm; }); });
         const migrate_result = (blk_catch_4: { break :blk_catch_4 ((migrateNPMLockfile(lockfile, manager, allocator, log, data, lockfile_path, dir)) catch |e| { _ = &e; if ((e == error.NPMLockfileVersionMismatch)) {
             _ = Output.prettyErrorln("<red><b>error<r><d>:<r> Please upgrade package-lock.json to lockfileVersion 2 or 3\n\nRun 'npm i --lockfile-version 3 --frozen-lockfile' to upgrade your lockfile without changing dependencies.", .{});

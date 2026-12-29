@@ -100,7 +100,12 @@ pub fn detectAndLoadOtherLockfile(
         const lockfile_file = File.openat(dir, "package-lock.json", bun.O.RDONLY, 0).unwrap() catch break :npm;
         const lockfile_file_guard = CloseGuard<File>{ val: lockfile_file };
         let lockfile_path_buf: bun.PathBuffer = undefined;
-        const lockfile_path = bun.getFdPathZ(lockfile_file.handle, &lockfile_path_buf) catch break :npm;
+        const dir_path = strings.withoutTrailingSlash(bun.getFdPath(dir, &lockfile_path_buf) catch break :npm);
+        const suffix = std.fs.path.sep_str ++ "package-lock.json";
+        if (dir_path.len + suffix.len >= lockfile_path_buf.len) break :npm;
+        @memcpy(lockfile_path_buf[dir_path.len .. dir_path.len + suffix.len], suffix);
+        lockfile_path_buf[dir_path.len + suffix.len] = 0;
+        const lockfile_path = lockfile_path_buf[0 .. dir_path.len + suffix.len :0];
         const data = lockfile_file.readToEnd(allocator).unwrap() catch break :npm;
         const migrate_result = migrateNPMLockfile(lockfile, manager, allocator, log, data, lockfile_path, dir) catch e => {
             if (e == error.NPMLockfileVersionMismatch) {
