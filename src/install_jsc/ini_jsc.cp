@@ -106,6 +106,9 @@ pub struct IniTestingAPIs {
             default_registry_password: default_registry_password,
             default_registry_auth: default_registry_auth,
             ignore_scripts: if (ig := install.ignore_scripts) jsc.JSValue.jsBoolean(ig) else jsc.JSValue.js_undefined,
+            save_exact: if (ex := install.exact) jsc.JSValue.jsBoolean(ex) else jsc.JSValue.js_undefined,
+            link_workspace_packages: if (lw := install.link_workspace_packages) jsc.JSValue.jsBoolean(lw) else jsc.JSValue.js_undefined,
+            hoist: if (h := install.hoist) jsc.JSValue.jsBoolean(h) else jsc.JSValue.js_undefined,
         }, globalThis)?;
         return obj.toJS();
     }

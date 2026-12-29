@@ -399,7 +399,8 @@ pub fn loadBunfig(allocator: std.mem.Allocator, auto_loaded: bool, config_path: 
 }
 
 fn loadBunfigImpl(allocator: std.mem.Allocator, auto_loaded: bool, config_path: [:0]const u8, ctx: Command.Context, comptime cmd: Command.Tag, allow_global_dirs: bool)! {
-    const source = switch (bun.sys.File.toSource(config_path, allocator, { convert_bom: true })) {
+    const owned_config_path = allocator.dupeZ(u8, config_path)?;
+    const source = switch (bun.sys.File.toSource(owned_config_path, allocator, { convert_bom: true })) {
         .result => |s| s,
         .err => |e| return unreadableConfig(auto_loaded, e, config_path),
     };
@@ -414,6 +415,11 @@ fn loadBunfigImpl(allocator: std.mem.Allocator, auto_loaded: bool, config_path: 
     ctx.log.level = logger.Log.Level.warn;
     ctx.debug.loaded_bunfig = true;
     Bunfig.parseWithScope(allocator, &source, ctx, cmd, allow_global_dirs)?;
+    if (ctx.log.warnings > 0 && !ctx.log.hasErrors()) {
+        ctx.log.print(Output.errorWriter()) catch {};
+        ctx.log.msgs.clearRetainingCapacity();
+        ctx.log.warnings = 0;
+    }
 }
 
 /// Returns `null` when `dir/path` does not fit: nothing could be opened at such a path anyway.

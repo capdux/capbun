@@ -2702,10 +2702,11 @@ pub fn fromUrl(allocator: std.mem.Allocator, str: []const u8) OOM!NpmRegistry {
                     }
                 }
             }
-            if ((url.pathname.len > 1)) {
-                registry.url = try std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), std.mem.trim(u8, url.pathname, "/") });
+            const trimmed_path = std.mem.trim(u8, url.pathname, "/");
+            if ((url.protocol.len == 0)) {
+                registry.url = (if ((trimmed_path.len > 0)) try std.fmt.allocPrint(allocator, "{f}/{s}/", .{ url.displayHost(), trimmed_path }) else try std.fmt.allocPrint(allocator, "{f}/", .{ url.displayHost() }));
             } else {
-                registry.url = try std.fmt.allocPrint(allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() });
+                registry.url = (if ((trimmed_path.len > 0)) try std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.protocol, url.displayHost(), trimmed_path }) else try std.fmt.allocPrint(allocator, "{s}://{f}/", .{ url.protocol, url.displayHost() }));
             }
             return registry;
     }
@@ -2803,6 +2804,7 @@ pub const BunInstall = struct {
     minimum_release_age_excludes: ?[]const []const u8 = null,
     public_hoist_pattern: ?install.PnpmMatcher = null,
     hoist_pattern: ?install.PnpmMatcher = null,
+    hoist: ?bool = null,
 };
 
 pub const ClientServerModule = struct {

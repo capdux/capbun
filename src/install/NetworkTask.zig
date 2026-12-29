@@ -246,6 +246,10 @@ pub fn forManifest(self: *NetworkTask, name: []const u8, allocator: std.mem.Allo
             break :brk try std.fmt.allocPrint(stack_alloc, "{s}://{f}/{s}/", .{ scope.url.displayProtocol(), scope.url.displayHost(), trimmed_pathname });
         }
 } else scope.url.href);
+        if (((!std.unicode.utf8ValidateSlice(base_url)) or (!std.unicode.utf8ValidateSlice(encoded_name)))) {
+            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Failed to join registry \"{f}\" and package {f} URLs", .{ bun.fmt.redactedNpmUrl(base_url), bun.fmt.QuotedFormatter{ .text = name } });
+            return error.InvalidURL;
+        }
         var tmp_guard = DerefGuard(bun.String){ .val = bun.jsc.URL.join(bun.String.borrowUTF8(base_url), bun.String.borrowUTF8(encoded_name)) };
         _ = &tmp_guard;
         var __tmp_guard_moved = false; _ = &__tmp_guard_moved;
@@ -267,7 +271,12 @@ pub fn forManifest(self: *NetworkTask, name: []const u8, allocator: std.mem.Allo
         const url_bytes = try tmp.toOwnedSlice(allocator);
         {
             const joined = URL.parse(url_bytes);
-            const registry = URL.parse(base_url);
+            var base_norm_guard = DerefGuard(bun.String){ .val = bun.jsc.URL.join(bun.String.borrowUTF8(base_url), bun.String.static(".")) };
+            _ = &base_norm_guard;
+            var __base_norm_guard_moved = false; _ = &__base_norm_guard_moved;
+            defer if (!__base_norm_guard_moved) { __base_norm_guard_moved = true; const __T = @TypeOf(base_norm_guard); if (@typeInfo(__T) == .optional) { if (base_norm_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { base_norm_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = base_norm_guard; _drop_val.__cp_deinit(); } };
+            const base_norm_bytes = (if ((base_norm_guard.val.tag != .Dead)) (blk_catch_2: { break :blk_catch_2 ((base_norm_guard.val.toOwnedSlice(allocator)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 base_url; }); }) else base_url);
+            const registry = URL.parse(base_norm_bytes);
             var registry_dir_end: usize = 0;
             _ = &registry_dir_end;
             if (strings.lastIndexOfChar(registry.pathname, 47)) |idx| {

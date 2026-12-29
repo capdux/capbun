@@ -711,7 +711,10 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                 }
             }
             if (((registry.token.len >= 2) and (registry.token[0] == 36))) {
-                registry.token = ((env.get(registry.token[1..])) orelse (@as([]const u8, "")));
+                if (env.get(registry.token[1..])) |resolved| {
+                    _ = &resolved;
+                    registry.token = resolved;
+                }
             }
             const reg_label2: []const u8 = (if ((name.len == 0)) "default" else (if ((name[0] == 64)) name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{ name }))));
             if ((std.mem.indexOfAny(u8, registry.token, "\r\n\x00") != null)) {
@@ -724,7 +727,7 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
             }
             if (needs_normalize) {
                 const trimmed_path = strings.trim(url.pathname, "/");
-                url = URL.parse((if ((trimmed_path.len > 0)) try std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed_path }) else try std.fmt.allocPrint(allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() })));
+                url = URL.parse((if ((url.protocol.len == 0)) (if ((trimmed_path.len > 0)) try std.fmt.allocPrint(allocator, "{f}/{s}/", .{ url.displayHost(), trimmed_path }) else try std.fmt.allocPrint(allocator, "{f}/", .{ url.displayHost() })) else (if ((trimmed_path.len > 0)) try std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.protocol, url.displayHost(), trimmed_path }) else try std.fmt.allocPrint(allocator, "{s}://{f}/", .{ url.protocol, url.displayHost() }))));
             }
             const url_hash = hash(strings.withoutTrailingSlash(url.href));
             return RegistryScope{ .name = name, .url = url, .url_hash = url_hash, .token = registry.token, .auth = auth, .user = user };

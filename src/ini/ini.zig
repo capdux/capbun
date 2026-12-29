@@ -1408,6 +1408,13 @@ else => {
                     install.exact = exact;
                 }
             }
+            if (out.get("hoist")) |*hoist_expr| {
+                _ = &hoist_expr;
+                if (coerceNpmrcBool((hoist_expr.*), allocator)) |h| {
+                    _ = &h;
+                    install.hoist = h;
+                }
+            }
             if (out.get("install-strategy")) |install_strategy_expr| {
                 _ = &install_strategy_expr;
                 if (install_strategy_expr.asString(allocator)) |install_strategy_str| {

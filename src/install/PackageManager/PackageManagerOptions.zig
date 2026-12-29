@@ -441,6 +441,9 @@ pub fn scopeForTarballURL(self: *const Options, url_str: []const u8, default_sco
         if ((!is_https)) {
             return (if (same_host) default_scope else null);
         }
+        if ((!std.unicode.utf8ValidateSlice(url_str))) {
+            return (if (same_host) default_scope else null);
+        }
         var best: ?*const Npm.Registry.Scope = null;
         _ = &best;
         var best_path_len: usize = 0;
@@ -542,7 +545,8 @@ pub fn resolveRegistryOverride(self: *Options, raw_registry_url: []const u8, sou
         const prev_scope = self.scope;
         var api_registry = std.mem.zeroes(Api.NpmRegistry);
         _ = &api_registry;
-        api_registry.url = registry_url;
+        const scheme_len: usize = (if (is_https_prefix) @as(usize, 8) else 7);
+        api_registry.url = try std.fmt.allocPrint(allocator, "{s}{s}", .{ (if (is_https_prefix) "https://" else "http://"), registry_url[scheme_len..] });
         var next_scope = try Npm.Registry.Scope.fromAPI("", api_registry, allocator, env);
         _ = &next_scope;
         if (((next_scope.token.len == 0) and (next_scope.auth.len == 0))) {
@@ -604,7 +608,12 @@ pub fn load(self: *Options, allocator: std.mem.Allocator, log: *logger.Log, env:
                         if ((registry.url.len == 0)) {
                             registry.url = base.url;
                         }
-                        _ = try self.registries.put(allocator, Npm.Registry.Scope.hash(name), try Npm.Registry.Scope.fromAPI(name, registry, allocator, env));
+                        var scope = try Npm.Registry.Scope.fromAPI(name, registry, allocator, env);
+                        _ = &scope;
+                        if (((scope.token.len == 0) and (scope.auth.len == 0))) {
+                            _ = self.applyNpmrcHostCreds((&scope));
+                        }
+                        _ = try self.registries.put(allocator, Npm.Registry.Scope.hash(name), scope);
                     }
                 }
             }

@@ -380,6 +380,7 @@ pub union(enum) PatchFeatures {
         const default_is_https = default_scope.url.href.len >= 8 && std.ascii.eqlIgnoreCase(default_scope.url.href[0..8], "https://");
         const same_host = (!default_is_https || is_https) && bun.ini.hostsMatch(target_url.href, target_url.host, default_scope.url.href, default_scope.url.host);
         if (!is_https) return if (same_host) default_scope else null;
+        if (!std.unicode.utf8ValidateSlice(url_str)) return if (same_host) default_scope else null;
 
         let best: (*const Npm.Registry.Scope)? = null;
         let best_path_len: usize = 0;
@@ -452,7 +453,11 @@ pub union(enum) PatchFeatures {
 
         const prev_scope = _.scope;
         let api_registry = std.mem.zeroes(Api.NpmRegistry);
-        api_registry.url = registry_url;
+        const scheme_len: usize = if (is_https_prefix) 8 else 7;
+        api_registry.url = std.fmt.allocPrint(allocator, "{s}{s}", .{
+            if (is_https_prefix) "https://" else "http://",
+            registry_url[scheme_len..],
+        })?;
 
         let next_scope = Npm.Registry.Scope.fromAPI("", api_registry, allocator, env)?;
 
@@ -517,7 +522,11 @@ pub union(enum) PatchFeatures {
                     const name = keys[i];
                     let registry = values[i];
                     if (registry.url.len == 0) registry.url = base.url;
-                    _.registries.put(allocator, Npm.Registry.Scope.hash(name), Npm.Registry.Scope.fromAPI(name, registry, allocator, env)?)?;
+                    let scope = Npm.Registry.Scope.fromAPI(name, registry, allocator, env)?;
+                    if (scope.token.len == 0 && scope.auth.len == 0) {
+                        * = _.applyNpmrcHostCreds(&scope);
+                    }
+                    _.registries.put(allocator, Npm.Registry.Scope.hash(name), scope)?;
                 }
             }
 

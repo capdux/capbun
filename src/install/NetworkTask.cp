@@ -394,6 +394,11 @@ pub const ForTarballError = OOM || error{
                 }
             } else scope.url.href;
 
+            if (!std.unicode.utf8ValidateSlice(base_url) || !std.unicode.utf8ValidateSlice(encoded_name)) {
+                logUrlError(_.package_manager.log, is_optional, allocator, "Failed to join registry \"{f}\" and package {f} URLs", [ bun.fmt.redactedNpmUrl(base_url), bun.fmt.QuotedFormatter{ text: name } ]);
+                return error.InvalidURL;
+            }
+
             const tmp_guard = DerefGuard<bun.String>{
                 val: bun.jsc.URL.join(
                     bun.String.borrowUTF8(base_url),
@@ -417,8 +422,15 @@ pub const ForTarballError = OOM || error{
             const url_bytes = tmp.toOwnedSlice(allocator)?;
             {
                 const joined = URL.parse(url_bytes);
-                // The base the join used, so that ".." cannot escape a slash-less registry path.
-                const registry = URL.parse(base_url);
+                // Normalize the base URL so dot-segments match URL.join output, while preventing ".." from escaping.
+                const base_norm_guard = DerefGuard<bun.String>{
+                    val: bun.jsc.URL.join(
+                        bun.String.borrowUTF8(base_url),
+                        bun.String.static("."),
+                    ),
+                };
+                const base_norm_bytes = if (base_norm_guard.val.tag != .Dead) base_norm_guard.val.toOwnedSlice(allocator) catch base_url else base_url;
+                const registry = URL.parse(base_norm_bytes);
                 let registry_dir_end: usize = 0;
                 if (idx := strings.lastIndexOfChar(registry.pathname, '/')) {
                     registry_dir_end = idx + 1;

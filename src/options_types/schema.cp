@@ -2306,10 +2306,17 @@ pub struct NpmRegistry {
             return registry;
         }
 
-        if (url.pathname.len > 1) {
-            registry.url = std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), std.mem.trim(u8, url.pathname, "/") })?;
+        const trimmed_path = std.mem.trim(u8, url.pathname, "/");
+        if (url.protocol.len == 0) {
+            registry.url = if (trimmed_path.len > 0)
+                std.fmt.allocPrint(allocator, "{f}/{s}/", .{ url.displayHost(), trimmed_path })?
+            else
+                std.fmt.allocPrint(allocator, "{f}/", .{ url.displayHost() })?;
         } else {
-            registry.url = std.fmt.allocPrint(allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() })?;
+            registry.url = if (trimmed_path.len > 0)
+                std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.protocol, url.displayHost(), trimmed_path })?
+            else
+                std.fmt.allocPrint(allocator, "{s}://{f}/", .{ url.protocol, url.displayHost() })?;
         }
         return registry;
     }
@@ -2415,6 +2422,7 @@ pub struct BunInstall {
     minimum_release_age_excludes: ([]const []const u8)? = null,
     public_hoist_pattern: install.PnpmMatcher? = null,
     hoist_pattern: install.PnpmMatcher? = null,
+    hoist: bool? = null,
 }
 
 pub struct ClientServerModule {

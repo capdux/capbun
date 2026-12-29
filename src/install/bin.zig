@@ -594,6 +594,7 @@ pub fn isTargetContainedInPackage(package_dir: []const u8, abs_target: [:0]const
     }
 
 pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) void {
+        _ = package_dir;
             _ = bun.assertWithLocation(std.fs.path.isAbsolute(abs_target), @src());
             _ = bun.assertWithLocation(std.fs.path.isAbsolute(abs_dest), @src());
             _ = bun.assertWithLocation((abs_target[@as(usize, @intCast((abs_target.len - 1)))] != std.fs.path.sep), @src());
@@ -606,9 +607,6 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
             }
             if ((!bun.sys.exists(abs_target))) {
                 self.skipped_due_to_missing_bin = true;
-                return;
-            }
-            if ((!BinLinker.isTargetContainedInPackage(package_dir, abs_target))) {
                 return;
             }
             if (self.seen) |seen| {

@@ -641,11 +641,6 @@ pub struct BinLinker {
             return;
         }
 
-        // Skip bin entries whose resolved target escapes the package directory.
-        if (!BinLinker.isTargetContainedInPackage(package_dir, abs_target)) {
-            return;
-        }
-
         if (seen := _.seen) {
             const entry = bun.handleOom(seen.getOrPut(abs_dest));
             if (!entry.found_existing) {

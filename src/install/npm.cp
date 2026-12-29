@@ -616,7 +616,9 @@ pub struct RegistryScope {
             }
 
             if (registry.token.len >= 2 && registry.token[0] == '$') {
-                registry.token = env.get(registry.token[1..]) ?? "";
+                if (resolved := env.get(registry.token[1..])) {
+                    registry.token = resolved;
+                }
             }
             const reg_label2: string = if (name.len == 0) "default" else if (name[0] == '@') name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{name}));
             if (std.mem.indexOfAny(u8, registry.token, "\r\n\x00") != null) {
@@ -631,17 +633,28 @@ pub struct RegistryScope {
             if (needs_normalize) {
                 const trimmed_path = strings.trim(url.pathname, "/");
                 url = URL.parse(
-                    if (trimmed_path.len > 0)
-                        std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{
-                            url.displayProtocol(),
-                            url.displayHost(),
-                            trimmed_path,
-                        })?
+                    if (url.protocol.len == 0)
+                        (if (trimmed_path.len > 0)
+                            std.fmt.allocPrint(allocator, "{f}/{s}/", .{
+                                url.displayHost(),
+                                trimmed_path,
+                            })?
+                        else
+                            std.fmt.allocPrint(allocator, "{f}/", .{
+                                url.displayHost(),
+                            })?)
                     else
-                        std.fmt.allocPrint(allocator, "{s}://{f}/", .{
-                            url.displayProtocol(),
-                            url.displayHost(),
-                        })?,
+                        (if (trimmed_path.len > 0)
+                            std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{
+                                url.protocol,
+                                url.displayHost(),
+                                trimmed_path,
+                            })?
+                        else
+                            std.fmt.allocPrint(allocator, "{s}://{f}/", .{
+                                url.protocol,
+                                url.displayHost(),
+                            })?),
                 );
             }
 

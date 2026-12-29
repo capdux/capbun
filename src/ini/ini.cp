@@ -1294,6 +1294,12 @@ struct _Internal {
             }
         }
 
+        if (*hoist_expr := out.get("hoist")) {
+            if (h := coerceNpmrcBool(hoist_expr, allocator)) {
+                install.hoist = h;
+            }
+        }
+
         if (install_strategy_expr := out.get("install-strategy")) {
             if (install_strategy_str := install_strategy_expr.asString(allocator)) {
                 if (bun.strings.eqlComptime(install_strategy_str, "hoisted")) {
