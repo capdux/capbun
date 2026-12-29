@@ -4400,3 +4400,6 @@
 
 ## 2026-12-30 W751 (+9 FULL PASS -> 2,685)
 - `test/aot/` 根目录独立套件 (offset 80..160) 零构建收割：**+9 FULL PASS**（`deep-equality-of-objects-with-keys-in-another-order-takes-linear-time`, `development-server-in-a-trimmed-executable`, `evaluated-code-in-a-trimmed-executable`, `everyday-mocks-4`, `executable-memory-filter`, `executables-leave-out-the-command-line`, `fault-outside-the-executable`, `fields-that-a-timeout-leaves`, `files-of-another-project-build-to-one-executable`）。
+
+## 2026-12-30 W752 (+4 FULL PASS -> 2,689)
+- `test/aot/` 根目录独立套件 (offset 160..240) 零构建收割：**+4 FULL PASS**（`functions-in-a-literal-under-a-name-of-marked-exports-are-expected-in-loops`, `keys-of-process-in-a-trimmed-executable`, `large-function-branches`, `members-of-bun-ffi-in-a-trimmed-executable`）。
