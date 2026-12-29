@@ -2585,7 +2585,7 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
             defer {
             _ = new_config.deinit();
             }
-            _ = try ServerConfig.fromJS(globalThis, (&new_config), (&args_slice), .{ .allow_bake_config = false, .is_fetch_required = true, .has_user_routes = (self.user_routes.items.len > 0), .has_existing_fetch = (self.config.onRequest != .zero) });
+            _ = try ServerConfig.fromJS(globalThis, (&new_config), (&args_slice), .{ .allow_bake_config = false, .is_fetch_required = true, .has_user_routes = (self.user_routes.items.len > 0), .has_existing_fetch = (self.config.onRequest != .zero), .previous_development = self.config.development });
             if (globalThis.hasException()) {
                 return error.JSError;
             }

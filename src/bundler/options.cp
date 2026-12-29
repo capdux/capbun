@@ -888,6 +888,10 @@ pub enum Loader: u8 {
         };
     }
 
+    pub fn readsRawBytes(): bool {
+        return _.shouldCopyForBundling() || _ == .base64 || _ == .dataurl;
+    }
+
     pub fn handlesEmptyFile(): bool {
         return switch (_) {
             .wasm, .file, .text => true,

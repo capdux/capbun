@@ -980,22 +980,22 @@ fn doResolve(globalThis: *jsc.JSGlobalObject, arguments: []const JSValue): bun.J
     let args_g = DeinitGuard<jsc.CallFrame.ArgumentsSlice>{ val: jsc.CallFrame.ArgumentsSlice.init(globalThis.bunVM(), arguments) };
     const specifier_opt = args_g.val.protectEatNext();
     if (specifier_opt == null) {
-        return globalThis.throwInvalidArguments("Expected a specifier and a from path", .{});
+        return globalThis.throwInvalidArguments("moduleId must be a string", .{});
     }
     const specifier = specifier_opt.?;
 
     if (specifier.isUndefinedOrNull()) {
-        return globalThis.throwInvalidArguments("specifier must be a string", .{});
+        return globalThis.throwInvalidArguments("moduleId must be a string", .{});
     }
 
     const from_opt = args_g.val.protectEatNext();
     if (from_opt == null) {
-        return globalThis.throwInvalidArguments("Expected a from path", .{});
+        return globalThis.throwInvalidArguments("parent must be a string", .{});
     }
     const from_val = from_opt.?;
 
     if (from_val.isUndefinedOrNull()) {
-        return globalThis.throwInvalidArguments("from must be a string", .{});
+        return globalThis.throwInvalidArguments("parent must be a string", .{});
     }
 
     let is_esm = true;

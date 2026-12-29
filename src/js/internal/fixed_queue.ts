@@ -121,7 +121,15 @@ class FixedQueue<T> {
   }
 }
 
+const tickInitHooks: Array<(asyncId: number, type: string, triggerAsyncId: number, resource: object) => void> = [];
+let nextAsyncId = 1;
+function newAsyncId() {
+  return ++nextAsyncId;
+}
+
 export default {
   FixedCircularBuffer,
   FixedQueue,
+  tickInitHooks,
+  newAsyncId,
 };

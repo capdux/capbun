@@ -646,6 +646,7 @@ pub struct _RealFSLimit {
         stat_mtime_sec: i64 = 0,
         stat_mtime_nsec: i64 = 0,
         data: EntryMap,
+        shadowed: EntryMap = {},
 
         //         // pub fn removeEntry(dir: *DirEntry, name: string) !void {
         //     // dir.data.remove(name);
@@ -736,7 +737,11 @@ pub struct _RealFSLimit {
 
             const stored_name = stored.base();
 
-            _.data.put(allocator, stored.base_lowercase(), stored)?;
+            if (displaced := _.data.fetchPut(allocator, stored.base_lowercase(), stored)?) {
+                if (displaced.value != stored) {
+                    _.shadowed.put(allocator, displaced.value.base(), displaced.value)?;
+                }
+            }
 
             if (comptime Iterator != void) {
                 iterator.next(stored, _.fd);
@@ -767,6 +772,7 @@ pub struct _RealFSLimit {
 
         static fn deinit(d: *DirEntry, allocator: std.mem.Allocator) {
             d.data.deinit(allocator);
+            d.shadowed.deinit(allocator);
             unsafe { allocator.free(d.dir); }
         }
 
@@ -1718,6 +1724,30 @@ pub struct RealFS {
             shared_buffer: *MutableString,
             comptime stream: bool,
         ): !PathContentsPair {
+            return readFileWithHandleAndAllocatorWithBom(
+                fs,
+                allocator,
+                path,
+                size_hint,
+                std_file,
+                use_shared_buffer,
+                shared_buffer,
+                stream,
+                false,
+            );
+        }
+
+        static fn readFileWithHandleAndAllocatorWithBom(
+            fs: *RealFS,
+            allocator: std.mem.Allocator,
+            path: string,
+            size_hint: usize?,
+            std_file: std.fs.File,
+            comptime use_shared_buffer: bool,
+            shared_buffer: *MutableString,
+            comptime stream: bool,
+            keep_bom: bool,
+        ): !PathContentsPair {
             FileSystem.setMaxFd(std_file.handle);
             const file = bun.sys.File.@"from"(std_file);
 
@@ -1793,10 +1823,12 @@ pub struct RealFS {
                     file_contents.ptr[file_contents.len] = 0;
                 }
 
-                if (bom := strings.BOM.detect(file_contents)) {
-                    const bom_val: strings.BOM = bom;
-                    debug("Convert {s} BOM", .{@tagName(bom_val)});
-                    file_contents = bom.removeAndConvertToUTF8WithoutDealloc(allocator, &shared_buffer.list)?;
+                if (!keep_bom) {
+                    if (bom := strings.BOM.detect(file_contents)) {
+                        const bom_val: strings.BOM = bom;
+                        debug("Convert {s} BOM", .{@tagName(bom_val)});
+                        file_contents = bom.removeAndConvertToUTF8WithoutDealloc(allocator, &shared_buffer.list)?;
+                    }
                 }
             } else {
                 let initial_buf: [16384]u8 = undefined;
@@ -1813,10 +1845,12 @@ pub struct RealFS {
                         const allocation = unsafe { allocator.dupeZ(u8, buf[0..read_count]) }?;
                         let local_contents: []u8 = allocation[0..read_count];
 
-                        if (bom := strings.BOM.detect(local_contents)) {
-                            const bom_val: strings.BOM = bom;
-                            debug("Convert {s} BOM", .{@tagName(bom_val)});
-                            local_contents = bom.removeAndConvertToUTF8AndFree(allocator, local_contents)?;
+                        if (!keep_bom) {
+                            if (bom := strings.BOM.detect(local_contents)) {
+                                const bom_val: strings.BOM = bom;
+                                debug("Convert {s} BOM", .{@tagName(bom_val)});
+                                local_contents = bom.removeAndConvertToUTF8AndFree(allocator, local_contents)?;
+                            }
                         }
 
                         return PathContentsPair{ .path = Path.init(path), .contents = local_contents };
@@ -1850,10 +1884,12 @@ pub struct RealFS {
                 let final_contents: []u8 = buf[0 .. read_count + initial_read.len];
                 debug("read({f}, {d}) = {d}", .{ file.handle, size, read_count });
 
-                if (bom := strings.BOM.detect(final_contents)) {
-                    const bom_val: strings.BOM = bom;
-                    debug("Convert {s} BOM", .{@tagName(bom_val)});
-                    final_contents = bom.removeAndConvertToUTF8AndFree(allocator, final_contents)?;
+                if (!keep_bom) {
+                    if (bom := strings.BOM.detect(final_contents)) {
+                        const bom_val: strings.BOM = bom;
+                        debug("Convert {s} BOM", .{@tagName(bom_val)});
+                        final_contents = bom.removeAndConvertToUTF8AndFree(allocator, final_contents)?;
+                    }
                 }
                 return PathContentsPair{ .path = Path.init(path), .contents = final_contents };
             }

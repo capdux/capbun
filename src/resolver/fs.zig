@@ -893,6 +893,7 @@ pub const DirEntry = struct {
     stat_mtime_sec: i64 = 0,
     stat_mtime_nsec: i64 = 0,
     data: EntryMap,
+    shadowed: EntryMap = .{},
 
 pub fn addEntry(self: *DirEntry, prev_map: ?*EntryMap, entry: *const bun.DirIterator.IteratorResult, allocator: std.mem.Allocator, comptime Iterator: type, iterator: Iterator) !void {
             const name_slice = (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).slice();
@@ -954,7 +955,12 @@ else => null,
                 stored = try EntryStore.instance.append(.{ .base_ = name, .base_lowercase_ = name_lowercased, .dir = self.dir, .mutex = .{}, .need_stat = (found_kind == null), .cache = .{ .symlink = PathString.empty, .kind = ((found_kind) orelse (.file)) } });
             }
             const stored_name = stored.base();
-            _ = try self.data.put(allocator, stored.base_lowercase(), stored);
+            if (try self.data.fetchPut(allocator, stored.base_lowercase(), stored)) |displaced| {
+                _ = &displaced;
+                if (((if (@typeInfo(@TypeOf(displaced)) == .@"enum") @intFromEnum(displaced) else displaced.value) != stored)) {
+                    _ = try self.shadowed.put(allocator, (if (@typeInfo(@TypeOf(displaced)) == .@"enum") @intFromEnum(displaced) else displaced.value).base(), (if (@typeInfo(@TypeOf(displaced)) == .@"enum") @intFromEnum(displaced) else displaced.value));
+                }
+            }
             if (comptime (Iterator != void)) {
                 _ = iterator.next(stored, self.fd);
             }
@@ -976,6 +982,7 @@ pub fn init(dir: []const u8, generation: bun.Generation) DirEntry {
 
 pub fn deinit(d: *DirEntry, allocator: std.mem.Allocator) void {
             _ = d.data.deinit(allocator);
+            _ = d.shadowed.deinit(allocator);
             {
                 _ = allocator.free(d.dir);
             }
@@ -1723,6 +1730,10 @@ pub fn readFileWithHandle(fs: *RealFS, path: []const u8, _size: ?usize, file: st
     }
 
 pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator, path: []const u8, size_hint: ?usize, std_file: std.fs.File, comptime use_shared_buffer: bool, shared_buffer: *MutableString, comptime stream: bool) !PathContentsPair {
+            return readFileWithHandleAndAllocatorWithBom(fs, allocator, path, size_hint, std_file, use_shared_buffer, shared_buffer, stream, false);
+    }
+
+pub fn readFileWithHandleAndAllocatorWithBom(fs: *RealFS, allocator: std.mem.Allocator, path: []const u8, size_hint: ?usize, std_file: std.fs.File, comptime use_shared_buffer: bool, shared_buffer: *MutableString, comptime stream: bool, keep_bom: bool) !PathContentsPair {
             _ = FileSystem.setMaxFd(std_file.handle);
             const file = bun.sys.File.@"from"(std_file);
             var file_contents: []u8 = "";
@@ -1770,11 +1781,13 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 if ((shared_buffer.list.capacity > file_contents.len)) {
                     file_contents.ptr[cp_cast_int(usize, file_contents.len)] = 0;
                 }
-                if (strings.BOM.detect(file_contents)) |bom| {
-                    _ = &bom;
-                    const bom_val: strings.BOM = bom;
-                    _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
-                    file_contents = try bom.removeAndConvertToUTF8WithoutDealloc(allocator, (&shared_buffer.list));
+                if ((!keep_bom)) {
+                    if (strings.BOM.detect(file_contents)) |bom| {
+                        _ = &bom;
+                        const bom_val: strings.BOM = bom;
+                        _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
+                        file_contents = try bom.removeAndConvertToUTF8WithoutDealloc(allocator, (&shared_buffer.list));
+                    }
                 }
             } else {
                 var initial_buf: [16384]u8 = undefined;
@@ -1790,11 +1803,13 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
 });
                     var local_contents: []u8 = allocation[0..read_count];
                     _ = &local_contents;
-                    if (strings.BOM.detect(local_contents)) |bom| {
-                        _ = &bom;
-                        const bom_val: strings.BOM = bom;
-                        _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
-                        local_contents = try bom.removeAndConvertToUTF8AndFree(allocator, local_contents);
+                    if ((!keep_bom)) {
+                        if (strings.BOM.detect(local_contents)) |bom| {
+                            _ = &bom;
+                            const bom_val: strings.BOM = bom;
+                            _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
+                            local_contents = try bom.removeAndConvertToUTF8AndFree(allocator, local_contents);
+                        }
                     }
                     return PathContentsPair{ .path = Path.init(path), .contents = local_contents };
                 }
@@ -1823,11 +1838,13 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 var final_contents: []u8 = buf[0..(read_count + initial_read.len)];
                 _ = &final_contents;
                 _ = debug("read({f}, {d}) = {d}", .{ file.handle, size, read_count });
-                if (strings.BOM.detect(final_contents)) |bom| {
-                    _ = &bom;
-                    const bom_val: strings.BOM = bom;
-                    _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
-                    final_contents = try bom.removeAndConvertToUTF8AndFree(allocator, final_contents);
+                if ((!keep_bom)) {
+                    if (strings.BOM.detect(final_contents)) |bom| {
+                        _ = &bom;
+                        const bom_val: strings.BOM = bom;
+                        _ = debug("Convert {s} BOM", .{ @tagName(bom_val) });
+                        final_contents = try bom.removeAndConvertToUTF8AndFree(allocator, final_contents);
+                    }
                 }
                 return PathContentsPair{ .path = Path.init(path), .contents = final_contents };
             }

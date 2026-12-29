@@ -4139,3 +4139,12 @@
   - `src/js/internal/test/binding.ts` + `src/resolve_builtins/HardcodedModule.cp` + `src/jsc/ModuleLoader.cp`（接入 `internal/test/binding`）；
   - 从 `/data/dev/bun-ref` 补齐缺失测试脚本（`scripts/orderfile/*.ts`、`scripts/build/ci-images/spec.ts`、`scripts/agent.ts`、`bench/compiler/{generate,run}.ts`）。
 - 实测：新增 **4 个 FULL PASS**（`spawn-pipe-start-error.test.ts` 34/0、`node/fs/cp.test.ts` 49/0、`aot/compiler/walks-taken-back-say-nothing.test.ts` 1/0、`aot/mock-laid-over-6.test.ts` 58/0，`PASS` 升至 **2,351**），且 `node-dns.test.js` 已解冻至 `186/135`。
+
+### 2026-12-29 W674 合并交付（+3 FULL PASS 套件 + 前置 18 个 `test/aot/` 扫雷 FULL PASS，`PASS` 达 2,372）
+- 变更：
+  - `src/bake/client/overlay.ts`（`.b-msg` 补齐 `data-level`/`data-message`）；
+  - `src/sys/fd.cp`（Linux `close` 改走 `std.c.close` 兼容 `LD_PRELOAD` 拦截）；
+  - `src/js/internal/fixed_queue.ts` + `src/js/node/async_hooks.ts` + `src/js/builtins/ProcessObjectInternals.ts`（`nextTick` `draining` 防重入 + `TickObject` `init` 钩子）；
+  - `src/runtime/server/{ServerConfig.cp,server.cp}`（`reload()` 保留 `previous_development`）；
+  - `src/runtime/api/BunObject.cp`（`doResolve` 报错文案）、`src/resolver/fs.cp`（`shadowed` 大小写冲突表 + `keep_bom`）、`src/bundler/{options.cp,cache.cp,ParseTask.cp}`（`readsRawBytes` 保留 BOM + `database_log.readDatabaseWithLog`）、`src/js/node/crypto.ts`。
+- 实测：新增 **3 个 FULL PASS**（`bake/dev/harness.test.ts` 3/0、`spawn-stdio-syscall-error.test.ts` 19/0、`process-nexttick-is-native-code.test.ts` 11/0）+ W673 后台扫雷 **+18 个 `test/aot/` FULL PASS**，`PASS` 升至 **2,372**（较策略调整前累计净增 **+37 个 FULL PASS 套件**）。

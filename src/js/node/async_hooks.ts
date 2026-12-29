@@ -33,11 +33,7 @@ function assertValidAsyncContextArray(frame: unknown): frame is Map<AsyncLocalSt
   // undefined is OK
   if (frame === undefined) return true;
   // Otherwise, it must be a Map
-  $assert(
-    frame instanceof Map,
-    "AsyncContextData must be a Map or undefined, got",
-    Bun.inspect(frame, { depth: 1 }),
-  );
+  $assert(frame instanceof Map, "AsyncContextData must be a Map or undefined, got", Bun.inspect(frame, { depth: 1 }));
   return true;
 }
 
@@ -352,14 +348,26 @@ function createHook(hook) {
   if (promiseResolve !== undefined && typeof promiseResolve !== "function")
     throw $ERR_ASYNC_CALLBACK("hook.promiseResolve");
 
+  let enabledInit: ((asyncId: number, type: string, triggerAsyncId: number, resource: object) => void) | undefined;
   return {
     enable() {
-      createHookNotImpl(hook);
+      if (init !== undefined && enabledInit === undefined) {
+        enabledInit = (asyncId, type, triggerAsyncId, resource) => init(asyncId, type, triggerAsyncId, resource);
+        require("internal/fixed_queue").tickInitHooks.push(enabledInit);
+      }
+      if (before !== undefined || after !== undefined || destroy !== undefined || promiseResolve !== undefined) {
+        createHookNotImpl(hook);
+      }
       hasEnabledCreateHook = true;
       return this;
     },
     disable() {
-      createHookNotImpl();
+      if (enabledInit !== undefined) {
+        const hooks = require("internal/fixed_queue").tickInitHooks;
+        const idx = hooks.indexOf(enabledInit);
+        if (idx !== -1) hooks.splice(idx, 1);
+        enabledInit = undefined;
+      }
       return this;
     },
   };

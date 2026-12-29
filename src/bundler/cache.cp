@@ -176,6 +176,19 @@ pub struct Fs {
         comptime use_shared_buffer: bool,
         _file_handle: FD?,
     ): !FsEntry {
+        return _.readFileWithAllocatorWithBom(allocator, _fs, path, dirname_fd, use_shared_buffer, _file_handle, false);
+    }
+
+    pub fn readFileWithAllocatorWithBom(
+        *_,
+        allocator: std.mem.Allocator,
+        _fs: *fs.FileSystem,
+        path: string,
+        dirname_fd: FD,
+        comptime use_shared_buffer: bool,
+        _file_handle: FD?,
+        keep_bom: bool,
+    ): !FsEntry {
         let rfs = _fs.fs;
 
         let file_handle: std.fs.File = undefined;
@@ -213,14 +226,14 @@ pub struct Fs {
         };
 
         const file = if (_.stream)
-            (rfs.readFileWithHandleAndAllocator(allocator, path, null, file_handle, use_shared_buffer, _.sharedBuffer(), true)) catch e => {
+            (rfs.readFileWithHandleAndAllocatorWithBom(allocator, path, null, file_handle, use_shared_buffer, _.sharedBuffer(), true, keep_bom)) catch e => {
                 if (Environment.isDebug) {
                     Output.printError("{s}: readFile error -- {s}", .{ path, @errorName(e) });
                 }
                 return e;
             }
         else
-            (rfs.readFileWithHandleAndAllocator(allocator, path, null, file_handle, use_shared_buffer, _.sharedBuffer(), false)) catch e => {
+            (rfs.readFileWithHandleAndAllocatorWithBom(allocator, path, null, file_handle, use_shared_buffer, _.sharedBuffer(), false, keep_bom)) catch e => {
                 if (Environment.isDebug) {
                     Output.printError("{s}: readFile error -- {s}", .{ path, @errorName(e) });
                 }

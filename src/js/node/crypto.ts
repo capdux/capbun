@@ -133,7 +133,7 @@ function exportChallenge(spkac, encoding) {
 }
 
 function Certificate(): void {
-  if (!new.target) {
+  if (!(this instanceof Certificate)) {
     return new Certificate();
   }
 

@@ -1744,6 +1744,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 .is_fetch_required = true,
                 .has_user_routes = _.user_routes.items.len > 0,
                 .has_existing_fetch = _.config.onRequest != .zero,
+                .previous_development = _.config.development,
             })?;
             if (globalThis.hasException()) {
                 return error.JSError;

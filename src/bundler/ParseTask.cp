@@ -1,5 +1,6 @@
 // Source: bun-v1.5.0 src/bundler/ParseTask.rs | Eco: decouple
 import Fs from "../resolver/fs.zig";
+import database_log from "./aot/database_log.cp";
 import HTMLScanner from "./HTMLScanner.zig";
 import NodeFallbackModules from "../resolver/node_fallbacks.zig";
 import linker from "./linker.zig";
@@ -920,7 +921,7 @@ fn getCodeForParseTaskWithoutPlugins(
                 };
             }
 
-            break :brk resolver.caches.fs.readFileWithAllocator(
+            let entry = resolver.caches.fs.readFileWithAllocatorWithBom(
                 // TODO: this allocator may be wrong for native plugins
                 if (loader.shouldCopyForBundling())
                     // The OutputFile will own the memory for the contents
@@ -932,6 +933,7 @@ fn getCodeForParseTaskWithoutPlugins(
                 task.contents_or_fd.fd.dir,
                 false,
                 contents.file.unwrapValid(),
+                loader.readsRawBytes(),
             ) catch e => {
                 const source = &Logger.Source.initEmptyFile(unsafe { log.msgs.allocator.dupe(u8, file_path.text) catch unreachable });
                 if (e == error.ENOENT || e == error.FileNotFound) {
@@ -954,6 +956,12 @@ fn getCodeForParseTaskWithoutPlugins(
                 }
                 return e;
             };
+            if (loader == .sqlite_embedded) {
+                if (wal_merged := database_log.readDatabaseWithLog(file_path.text, entry.contents)) {
+                    entry.contents = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, wal_merged.slice()) });
+                }
+            }
+            break :brk entry;
         },
         .contents contents => CacheEntry{
             contents: contents,

@@ -413,6 +413,7 @@ pub const _FromJSOptions = struct {
     is_fetch_required: bool = true,
     has_user_routes: bool = false,
     has_existing_fetch: bool = false,
+    previous_development: ?DevelopmentOption = null,
 };
 
 pub const UserRouteBuilder = struct {
@@ -715,7 +716,7 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
         const vm = arguments.vm;
         const env = vm.transpiler.env;
         const is_dev_mode = ((vm.hot_reload != .none) and (!vm.transpiler.options.rewrite_jest_for_tests));
-        args.* = .{ .address = .{ .tcp = .{ .port = 3000, .hostname = null } }, .development = (if ((!is_dev_mode)) .production else (if (((vm.transpiler.options.transform_options.serve_hmr != null) and (!vm.transpiler.options.transform_options.serve_hmr.?))) .development_without_hmr else .development)), .reuse_port = (env.get("NODE_UNIQUE_ID") != null) };
+        args.* = .{ .address = .{ .tcp = .{ .port = 3000, .hostname = null } }, .development = (if ((opts.previous_development != null)) opts.previous_development.? else (if ((!is_dev_mode)) .production else (if (((vm.transpiler.options.transform_options.serve_hmr != null) and (!vm.transpiler.options.transform_options.serve_hmr.?))) .development_without_hmr else .development))), .reuse_port = (env.get("NODE_UNIQUE_ID") != null) };
         var has_hostname = false;
         _ = &has_hostname;
         defer {
@@ -725,11 +726,13 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
             }
         }
         }
-        if ((strings.eqlComptime(((env.get("NODE_ENV")) orelse (@as([]const u8, ""))), "production") or strings.eqlComptime(((env.get("BUN_ENV")) orelse (@as([]const u8, ""))), "production"))) {
-            args.development = .production;
-        }
-        if (arguments.vm.transpiler.options.production) {
-            args.development = .production;
+        if ((opts.previous_development == null)) {
+            if ((strings.eqlComptime(((env.get("NODE_ENV")) orelse (@as([]const u8, ""))), "production") or strings.eqlComptime(((env.get("BUN_ENV")) orelse (@as([]const u8, ""))), "production"))) {
+                args.development = .production;
+            }
+            if (arguments.vm.transpiler.options.production) {
+                args.development = .production;
+            }
         }
         if ((is_dev_mode and (args.development != .production))) {
             if (((global.toJSValue().getIfPropertyExists(global, "process")) catch null)) |proc_val| {

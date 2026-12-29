@@ -376,7 +376,7 @@ else
             const result: bun.sys.Error? = switch (os) {
                 .linux, .freebsd => result: {
                     bun.assert(_.native() >= 0);
-                    break :result switch (bun.sys.getErrno(bun.sys.syscall.close(_.native()))) {
+                    break :result switch (bun.sys.getErrno(std.c.close(_.native()))) {
                         .BADF => .{ .errno = @intFromEnum(E.BADF), .syscall = .close, .fd = _ },
                         else => null,
                     };

@@ -207,6 +207,10 @@ pub fn readFile(self: *Fs, _fs: *fs.FileSystem, path: []const u8, dirname_fd: FD
     }
 
 pub fn readFileWithAllocator(self: *Fs, allocator: std.mem.Allocator, _fs: *fs.FileSystem, path: []const u8, dirname_fd: FD, comptime use_shared_buffer: bool, _file_handle: ?FD) !FsEntry {
+            return self.readFileWithAllocatorWithBom(allocator, _fs, path, dirname_fd, use_shared_buffer, _file_handle, false);
+    }
+
+pub fn readFileWithAllocatorWithBom(self: *Fs, allocator: std.mem.Allocator, _fs: *fs.FileSystem, path: []const u8, dirname_fd: FD, comptime use_shared_buffer: bool, _file_handle: ?FD, keep_bom: bool) !FsEntry {
             var rfs = _fs.fs;
             _ = &rfs;
             var file_handle: std.fs.File = undefined;
@@ -239,10 +243,10 @@ pub fn readFileWithAllocator(self: *Fs, allocator: std.mem.Allocator, _fs: *fs.F
             _ = &_file_guard;
             var ___file_guard_moved = false; _ = &___file_guard_moved;
             defer if (!___file_guard_moved) { ___file_guard_moved = true; const __T = @TypeOf(_file_guard); if (@typeInfo(__T) == .optional) { if (_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _file_guard; _drop_val.__cp_deinit(); } };
-            const file = (if (self.stream) (blk_catch_5: { break :blk_catch_5 ((rfs.readFileWithHandleAndAllocator(allocator, path, null, file_handle, use_shared_buffer, self.sharedBuffer(), true)) catch |e| { _ = &e; if (Environment.isDebug) {
+            const file = (if (self.stream) (blk_catch_5: { break :blk_catch_5 ((rfs.readFileWithHandleAndAllocatorWithBom(allocator, path, null, file_handle, use_shared_buffer, self.sharedBuffer(), true, keep_bom)) catch |e| { _ = &e; if (Environment.isDebug) {
                 _ = Output.printError("{s}: readFile error -- {s}", .{ path, @errorName(e) });
             }
-            return e; }); }) else (blk_catch_6: { break :blk_catch_6 ((rfs.readFileWithHandleAndAllocator(allocator, path, null, file_handle, use_shared_buffer, self.sharedBuffer(), false)) catch |e| { _ = &e; if (Environment.isDebug) {
+            return e; }); }) else (blk_catch_6: { break :blk_catch_6 ((rfs.readFileWithHandleAndAllocatorWithBom(allocator, path, null, file_handle, use_shared_buffer, self.sharedBuffer(), false, keep_bom)) catch |e| { _ = &e; if (Environment.isDebug) {
                 _ = Output.printError("{s}: readFile error -- {s}", .{ path, @errorName(e) });
             }
             return e; }); }));

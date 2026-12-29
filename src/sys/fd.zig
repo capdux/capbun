@@ -405,7 +405,7 @@ pub fn closeAllowingStandardIo(self: FD, return_address: ?usize) ?bun.sys.Error 
             const result: ?bun.sys.Error = (switch (os) {
 .linux, .freebsd => result: {
             _ = bun.assert((self.native() >= 0));
-            break :result (switch (bun.sys.getErrno(bun.sys.syscall.close(self.native()))) {
+            break :result (switch (bun.sys.getErrno(std.c.close(self.native()))) {
 .BADF => .{ .errno = @intFromEnum(E.BADF), .syscall = .close, .fd = self },
 else => null,
 });

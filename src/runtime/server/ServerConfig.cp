@@ -310,6 +310,7 @@ pub struct _FromJSOptions {
     is_fetch_required: bool = true,
     has_user_routes: bool = false,
     has_existing_fetch: bool = false,
+    previous_development: DevelopmentOption? = null,
 }
 
 struct UserRouteBuilder {
@@ -635,7 +636,9 @@ pub static fn fromJS(
                 .hostname = null,
             },
         },
-        .development = if (!is_dev_mode)
+        .development = if (opts.previous_development != null)
+            opts.previous_development.?
+        else if (!is_dev_mode)
             .production
         else if (vm.transpiler.options.transform_options.serve_hmr != null && !vm.transpiler.options.transform_options.serve_hmr.?)
             .development_without_hmr
@@ -652,12 +655,14 @@ pub static fn fromJS(
         }
     }
 
-    if (strings.eqlComptime(env.get("NODE_ENV") ?? "", "production") || strings.eqlComptime(env.get("BUN_ENV") ?? "", "production")) {
-        args.development = .production;
-    }
+    if (opts.previous_development == null) {
+        if (strings.eqlComptime(env.get("NODE_ENV") ?? "", "production") || strings.eqlComptime(env.get("BUN_ENV") ?? "", "production")) {
+            args.development = .production;
+        }
 
-    if (arguments.vm.transpiler.options.production) {
-        args.development = .production;
+        if (arguments.vm.transpiler.options.production) {
+            args.development = .production;
+        }
     }
 
     if (is_dev_mode && args.development != .production) {

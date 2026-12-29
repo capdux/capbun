@@ -359,54 +359,65 @@ export function initializeNextTickQueue(
 
   const { validateFunction } = require("internal/validators");
 
+  var tickInitHooks;
+  var newAsyncId;
+  var draining = false;
   var setup;
   setup = () => {
-    const { FixedQueue } = require("internal/fixed_queue");
-    queue = new FixedQueue();
+    const fq = require("internal/fixed_queue");
+    queue = new fq.FixedQueue();
+    tickInitHooks = fq.tickInitHooks;
+    newAsyncId = fq.newAsyncId;
 
     function processTicksAndRejections() {
       var tock;
-      do {
-        while ((tock = queue.shift()) !== null) {
-          var callback = tock.callback;
-          var args = tock.args;
-          var frame = tock.frame;
-          var restore = $getInternalField($asyncContext, 0);
-          $putInternalField($asyncContext, 0, frame);
-          try {
-            if (callNextTickCallback) {
-              callNextTickCallback(callback, args);
-            } else if (args === undefined) {
-              callback();
-            } else {
-              switch (args.length) {
-                case 1:
-                  callback(args[0]);
-                  break;
-                case 2:
-                  callback(args[0], args[1]);
-                  break;
-                case 3:
-                  callback(args[0], args[1], args[2]);
-                  break;
-                case 4:
-                  callback(args[0], args[1], args[2], args[3]);
-                  break;
-                default:
-                  callback.$apply(undefined, args);
-                  break;
+      draining = true;
+      try {
+        do {
+          while ((tock = queue.shift()) !== null) {
+            var callback = tock.callback;
+            var args = tock.args;
+            var frame = tock.frame;
+            var restore = $getInternalField($asyncContext, 0);
+            $putInternalField($asyncContext, 0, frame);
+            try {
+              if (callNextTickCallback) {
+                callNextTickCallback(callback, args);
+              } else if (args === undefined) {
+                callback();
+              } else {
+                switch (args.length) {
+                  case 1:
+                    callback(args[0]);
+                    break;
+                  case 2:
+                    callback(args[0], args[1]);
+                    break;
+                  case 3:
+                    callback(args[0], args[1], args[2]);
+                    break;
+                  case 4:
+                    callback(args[0], args[1], args[2], args[3]);
+                    break;
+                  default:
+                    callback.$apply(undefined, args);
+                    break;
+                }
               }
+            } catch (e) {
+              reportUncaughtException(e);
+            } finally {
+              $putInternalField($asyncContext, 0, restore);
             }
-          } catch (e) {
-            reportUncaughtException(e);
-          } finally {
-            $putInternalField($asyncContext, 0, restore);
           }
-        }
 
-        drainMicrotasks();
-      } while (!queue.isEmpty());
-      $putInternalField(nextTickQueue, 0, 0);
+          $putInternalField(nextTickQueue, 0, 0);
+          drainMicrotasks();
+        } while (!queue.isEmpty());
+      } finally {
+        draining = false;
+        $putInternalField(nextTickQueue, 0, queue.isEmpty() ? 0 : 1);
+      }
     }
 
     $putInternalField(nextTickQueue, 0, 0);
@@ -422,14 +433,24 @@ export function initializeNextTickQueue(
     }
     if (process._exiting) return;
 
-    queue.push({
+    const tock = {
       callback: cb,
       // We want to avoid materializing the args if there are none because it's
       // a waste of memory and Array.prototype.slice shows up in profiling.
       args: $argumentCount() > 1 ? args : undefined,
       frame: $getInternalField($asyncContext, 0),
-    });
-    $putInternalField(nextTickQueue, 0, 1);
+    };
+    if (tickInitHooks.length !== 0) {
+      const asyncId = newAsyncId();
+      const hooks = tickInitHooks.slice();
+      for (let i = 0; i < hooks.length; i++) {
+        hooks[i](asyncId, "TickObject", 0, tock);
+      }
+    }
+    queue.push(tock);
+    if (!draining) {
+      $putInternalField(nextTickQueue, 0, 1);
+    }
   }
 
   return nextTick;

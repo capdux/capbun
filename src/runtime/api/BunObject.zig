@@ -1840,19 +1840,19 @@ pub fn doResolve(globalThis: *jsc.JSGlobalObject, arguments: []const JSValue) bu
         defer if (!__args_g_moved) { __args_g_moved = true; const __T = @TypeOf(args_g); if (@typeInfo(__T) == .optional) { if (args_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { args_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = args_g; _drop_val.__cp_deinit(); } };
         const specifier_opt = args_g.val.protectEatNext();
         if ((specifier_opt == null)) {
-            return globalThis.throwInvalidArguments("Expected a specifier and a from path", .{});
+            return globalThis.throwInvalidArguments("moduleId must be a string", .{});
         }
         const specifier = specifier_opt.?;
         if (specifier.isUndefinedOrNull()) {
-            return globalThis.throwInvalidArguments("specifier must be a string", .{});
+            return globalThis.throwInvalidArguments("moduleId must be a string", .{});
         }
         const from_opt = args_g.val.protectEatNext();
         if ((from_opt == null)) {
-            return globalThis.throwInvalidArguments("Expected a from path", .{});
+            return globalThis.throwInvalidArguments("parent must be a string", .{});
         }
         const from_val = from_opt.?;
         if (from_val.isUndefinedOrNull()) {
-            return globalThis.throwInvalidArguments("from must be a string", .{});
+            return globalThis.throwInvalidArguments("parent must be a string", .{});
         }
         var is_esm = true;
         _ = &is_esm;

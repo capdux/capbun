@@ -363,6 +363,10 @@ else => false,
 });
     }
 
+pub fn readsRawBytes(self: Loader) bool {
+            return ((self.shouldCopyForBundling() or (self == .base64)) or (self == .dataurl));
+    }
+
 pub fn handlesEmptyFile(self: Loader) bool {
             return (switch (self) {
 .wasm, .file, .text => true,
