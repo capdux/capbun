@@ -4933,3 +4933,4 @@
 - [W527] `src/js_parser/ast/lowerDecorators.cp`: lift `.continuation` `.e_dot` accesses inside the `no` branch of lowered optional-chain `E.If` nodes.
 - [W528] `src/js_parser/ast/lowerDecorators.cp`: inject `constructor_inject_stmts` after nested `super()` calls in `try`/`if`/`block`/`local`.
 - [W529] `src/js_parser/ast/lowerDecorators.cp`: wrap `const { a } = super()` initializers so `constructor_inject_stmts` run before destructuring reads `this`.
+- [W530] `src/js_parser/ast/lowerDecorators.cp`: emit `let` instead of `var` in `varDecl`/`varDecl2` so loop iterations get distinct `WeakMap`/`WeakSet` storage.

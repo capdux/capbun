@@ -91,19 +91,19 @@ pub fn LowerDecorators(
             return sym_ref;
         }
 
-        /// Single var declaration statement.
+        /// Single block-scoped let declaration statement.
         static fn varDecl(p: *P, sym_ref: Ref, value: Expr?, l: logger.Loc): Stmt {
             let decls = bun.handleOom(p.allocator.alloc(G.Decl, 1));
             decls[0] = { binding: p.b(B.Identifier{ ref: sym_ref }, l), value: value };
-            return p.s(S.Local{ decls: Decl.List.fromOwnedSlice(decls) }, l);
+            return p.s(S.Local{ kind: .k_let, decls: Decl.List.fromOwnedSlice(decls) }, l);
         }
 
-        /// Two-variable declaration statement.
+        /// Two-variable block-scoped let declaration statement.
         static fn varDecl2(p: *P, r1: Ref, v1: Expr?, r2: Ref, v2: Expr?, l: logger.Loc): Stmt {
             let decls = bun.handleOom(p.allocator.alloc(G.Decl, 2));
             decls[0] = { binding: p.b(B.Identifier{ ref: r1 }, l), value: v1 };
             decls[1] = { binding: p.b(B.Identifier{ ref: r2 }, l), value: v2 };
-            return p.s(S.Local{ decls: Decl.List.fromOwnedSlice(decls) }, l);
+            return p.s(S.Local{ kind: .k_let, decls: Decl.List.fromOwnedSlice(decls) }, l);
         }
 
         /// recordUsage + Expr.assign.

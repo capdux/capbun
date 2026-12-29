@@ -232,7 +232,7 @@ pub fn varDecl(p: *P, sym_ref: Ref, value: ?Expr, l: logger.Loc) Stmt {
             var decls = bun.handleOom(p.allocator.alloc(G.Decl, 1));
             _ = &decls;
             decls[cp_cast_int(usize, 0)] = .{ .binding = p.b(B.Identifier{ .ref = sym_ref }, l), .value = value };
-            return p.s(S.Local{ .decls = Decl.List.fromOwnedSlice(decls) }, l);
+            return p.s(S.Local{ .kind = .k_let, .decls = Decl.List.fromOwnedSlice(decls) }, l);
     }
 
 pub fn varDecl2(p: *P, r1: Ref, v1: ?Expr, r2: Ref, v2: ?Expr, l: logger.Loc) Stmt {
@@ -240,7 +240,7 @@ pub fn varDecl2(p: *P, r1: Ref, v1: ?Expr, r2: Ref, v2: ?Expr, l: logger.Loc) St
             _ = &decls;
             decls[cp_cast_int(usize, 0)] = .{ .binding = p.b(B.Identifier{ .ref = r1 }, l), .value = v1 };
             decls[cp_cast_int(usize, 1)] = .{ .binding = p.b(B.Identifier{ .ref = r2 }, l), .value = v2 };
-            return p.s(S.Local{ .decls = Decl.List.fromOwnedSlice(decls) }, l);
+            return p.s(S.Local{ .kind = .k_let, .decls = Decl.List.fromOwnedSlice(decls) }, l);
     }
 
 pub fn assignTo(p: *P, sym_ref: Ref, value: Expr, l: logger.Loc) Expr {
