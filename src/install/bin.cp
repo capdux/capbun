@@ -880,11 +880,7 @@ pub struct BinLinker {
         }
 
         const abs_dest_dir = path.dirname(abs_dest, .auto);
-        let dest_dir_buf: bun.PathBuffer = undefined;
-        let target_buf: bun.PathBuffer = undefined;
-        const real_dest_dir = std.fs.cwd().realpath(abs_dest_dir, &dest_dir_buf) catch abs_dest_dir;
-        const real_target = std.fs.cwd().realpath(abs_target, &target_buf) catch abs_target;
-        const rel_target = path.relativeBufZ(_.rel_buf, real_dest_dir, real_target);
+        const rel_target = path.relativeBufZ(_.rel_buf, abs_dest_dir, abs_target);
 
         bun.assertWithLocation(strings.hasPrefixComptime(rel_target, ".."), @src());
 

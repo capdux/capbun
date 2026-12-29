@@ -361,10 +361,11 @@ fn warnSelectorError(
         if (Environment.allow_assert) {
             assert(_.map.entries.len == 0 && _.scoped.items.len == 0);
         }
+        const has_workspaces = expr.asProperty("workspaces") != null;
         if (overrides := expr.asProperty("overrides")) {
-            _.parseFromOverrides(pm, lockfile, root_package, json_source, log, overrides.expr, builder)?;
+            _.parseFromOverrides(pm, lockfile, root_package, json_source, log, overrides.expr, builder, has_workspaces)?;
         } else if (resolutions := expr.asProperty("resolutions")) {
-            _.parseFromResolutions(pm, lockfile, root_package, json_source, log, resolutions.expr, builder)?;
+            _.parseFromResolutions(pm, lockfile, root_package, json_source, log, resolutions.expr, builder, has_workspaces)?;
         }
         debug("parsed {d} overrides ({d} scoped)", .{ _.map.entries.len, _.scoped.items.len });
     }
@@ -379,6 +380,7 @@ fn warnSelectorError(
         log: *logger.Log,
         expr: Expr,
         builder: *Lockfile.StringBuilder,
+        has_workspaces: bool,
     )! {
         if (expr.data != .e_object) {
             log.addErrorFmt(
@@ -427,6 +429,7 @@ fn warnSelectorError(
                     selector.target.name,
                     version_str,
                     builder,
+                    has_workspaces,
                 )?)) {
                     _.addRule(lockfile.allocator, selector, version, builder)?;
                 }
@@ -484,6 +487,7 @@ fn warnSelectorError(
                         child_sel.target.name,
                         version_str,
                         builder,
+                        has_workspaces,
                     )?)) {
                         _.addRule(lockfile.allocator, child_sel, version, builder)?;
                     }
@@ -505,6 +509,7 @@ fn warnSelectorError(
         log: *logger.Log,
         expr: Expr,
         builder: *Lockfile.StringBuilder,
+        has_workspaces: bool,
     )! {
         if (expr.data != .e_object) {
             log.addErrorFmt(
@@ -553,6 +558,7 @@ fn warnSelectorError(
                 selector.target.name,
                 version_str,
                 builder,
+                has_workspaces,
             )?)) {
                 _.addRule(lockfile.allocator, selector, version, builder)?;
             }
@@ -570,6 +576,7 @@ fn warnSelectorError(
         key: []const u8,
         value: []const u8,
         builder: *Lockfile.StringBuilder,
+        has_workspaces: bool,
     ): Dependency?! {
         if (value.len == 0) {
             log.addWarningFmt(source, loc, lockfile.allocator, "Missing " ++ field ++ " value", {})?;
@@ -681,6 +688,17 @@ fn warnSelectorError(
         if (parsed_version == null) {
             log.addWarningFmt(source, loc, lockfile.allocator, "Invalid " ++ field ++ " value \"{s}\"", .{value})?;
             return null;
+        }
+
+        if (parsed_version.?.tag == .catalog) {
+            if (lockfile.catalogs.get(lockfile, parsed_version.?.value.catalog, name) == null) {
+                const suffix = if (!has_workspaces)
+                    ": catalogs require a \"workspaces\" field in the root package.json"
+                else
+                    "";
+                log.addWarningFmt(source, loc, lockfile.allocator, "{s}@{s} not in catalog{s}", .{ key, value, suffix })?;
+                return null;
+            }
         }
 
         return Dependency{

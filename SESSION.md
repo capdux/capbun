@@ -4073,3 +4073,4 @@
 - [W621] 验收通过（+3 subtest PASS，0 回归）：`npmrc.test.ts` `618/8` -> **`621/5`**（**99.2%**，较早期 212 fails 已清零 207 项！）。
 - [W623] 验收通过（+8 subtest PASS，0 回归）：`bun-install-registry.test.ts` `349/143` -> **`357/135`**（**72.6%**，expects `4471`->`4483`，`binaries` 批量清零）；含 W622 `bun.lock.cp`（使 `bun-workspaces` 12 例 `--frozen-lockfile` 全部转 PASS）。
 - [W624] 验收通过（+12 subtest PASS，+168 expects，0 回归）：`bun-workspaces.test.ts` `275/110` -> **`287/98`**（**74.5%**，首次跌破 100 fails！expects `3867`->`4035`，`an override for the name of a member` 升至 `54 pass / 36 fail`）。
+- [W625] 验收通过（+12 subtest PASS，0 回归）：`bun-install-registry.test.ts` `357/135` -> **`365/127`**（**74.2%**，+8 PASS，snapshots `18/2`，expects `4515`）；`nested-overrides.test.ts` `169/149` -> **`173/145`**（**54.4%**，+4 PASS，snapshots `29/7`）。

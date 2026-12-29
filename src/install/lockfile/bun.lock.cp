@@ -144,7 +144,17 @@ pub struct Stringifier {
         writer.writeAll("{\n")?;
         incIndent(writer, indent)?;
         {
-            const output_version: Version = if (lockfile.overrides.scoped.items.len > 0)
+            let has_unverified_npm_tarball = false;
+            for (_pkg_id of 0..pkgs.len) {
+                const res = pkg_resolutions[_pkg_id];
+                if (res.tag == .npm && !res.value.npm.url.isEmpty() && !pkg_metas[_pkg_id].integrity.tag.isSupported()) {
+                    has_unverified_npm_tarball = true;
+                    break;
+                }
+            }
+            const output_version: Version = if (has_unverified_npm_tarball)
+                .v1
+            else if (lockfile.overrides.scoped.items.len > 0)
                 .v3
             else if (lockfile.text_lockfile_version == .v0)
                 .v1

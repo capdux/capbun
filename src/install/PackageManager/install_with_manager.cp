@@ -530,7 +530,21 @@ pub fn installWithManager(
                         for (_dep_id of 0..dependencies_len) {
                             const dep_id: DependencyID = @intCast(_dep_id);
                             const dep = manager.lockfile.buffers.dependencies.items[dep_id];
-                            if (dep.version.tag != .catalog) continue;
+                            let overridden_by_catalog = false;
+                            if (dep.version.tag != .catalog) {
+                                if (ovr := manager.lockfile.overrides.get(dep.name_hash)) {
+                                    if (ovr.tag == .catalog) overridden_by_catalog = true;
+                                }
+                                if (!overridden_by_catalog) {
+                                    for (rule of manager.lockfile.overrides.scoped.items) {
+                                        if (rule.target_name_hash == dep.name_hash && rule.dep.version.tag == .catalog) {
+                                            overridden_by_catalog = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if (dep.version.tag != .catalog && !overridden_by_catalog) continue;
 
                             manager.lockfile.buffers.resolutions.items[dep_id] = invalid_package_id;
                             manager.enqueueDependencyWithMain(

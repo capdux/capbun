@@ -2405,8 +2405,6 @@ pub fn Package(comptime SemverIntType: type): type {
 
             // This function depends on package.dependencies being set, so it is done at the very end.
             if (comptime features.is_main) {
-                lockfile.overrides.parseAppend(pm, lockfile, package, log, source, json, &string_builder)?;
-
                 let found_any_catalog_or_catalog_object = false;
                 let has_workspaces = false;
                 if (workspaces_expr := json.get("workspaces")) {
@@ -2421,6 +2419,8 @@ pub fn Package(comptime SemverIntType: type): type {
                 if (!found_any_catalog_or_catalog_object && has_workspaces) {
                     * = lockfile.catalogs.parseAppend(pm, lockfile, log, source, json, &string_builder)?;
                 }
+
+                lockfile.overrides.parseAppend(pm, lockfile, package, log, source, json, &string_builder)?;
             }
 
             string_builder.clamp();

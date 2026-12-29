@@ -2001,7 +2001,6 @@ _ = unreachable;
             lockfile.buffers.dependencies.items = lockfile.buffers.dependencies.items.ptr[0..new_len];
             lockfile.buffers.resolutions.items = lockfile.buffers.resolutions.items.ptr[0..new_len];
             if (comptime features.is_main) {
-                _ = try lockfile.overrides.parseAppend(pm, lockfile, package, log, source, json, (&string_builder));
                 var found_any_catalog_or_catalog_object = false;
                 _ = &found_any_catalog_or_catalog_object;
                 var has_workspaces = false;
@@ -2014,6 +2013,7 @@ _ = unreachable;
                 if (((!found_any_catalog_or_catalog_object) and has_workspaces)) {
                     _ = try lockfile.catalogs.parseAppend(pm, lockfile, log, source, json, (&string_builder));
                 }
+                _ = try lockfile.overrides.parseAppend(pm, lockfile, package, log, source, json, (&string_builder));
             }
             _ = string_builder.clamp();
     }

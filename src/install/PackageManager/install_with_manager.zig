@@ -657,7 +657,26 @@ if ((ctx.log.errors > 0)) {
                     while (_dep_id < __end_16) : (_dep_id += 1) {
                         const dep_id: DependencyID = @intCast(_dep_id);
                         const dep = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
+                        var overridden_by_catalog = false;
+                        _ = &overridden_by_catalog;
                         if ((dep.version.tag != .catalog)) {
+                            if (manager.lockfile.overrides.get(dep.name_hash)) |ovr| {
+                                _ = &ovr;
+                                if ((ovr.tag == .catalog)) {
+                                    overridden_by_catalog = true;
+                                }
+                            }
+                            if ((!overridden_by_catalog)) {
+                                for (manager.lockfile.overrides.scoped.items) |rule| {
+                                    _ = &rule;
+                                    if (((rule.target_name_hash == dep.name_hash) and (rule.dep.version.tag == .catalog))) {
+                                        overridden_by_catalog = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (((dep.version.tag != .catalog) and (!overridden_by_catalog))) {
                             continue;
                         }
                         manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dep_id)] = invalid_package_id;
@@ -672,8 +691,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var counter_i: i32 = 0;
                     _ = &counter_i;
-                    const __end_17 = changes;
-                    while (counter_i < __end_17) : (counter_i += 1) {
+                    const __end_18 = changes;
+                    while (counter_i < __end_18) : (counter_i += 1) {
                         if ((mapping[@as(usize, @intCast(counter_i))] == invalid_package_id)) {
                             const dependency_i = (@as(u32, @intCast(counter_i)) + off);
                             const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
@@ -730,19 +749,19 @@ else => {
             }
             const root_package_json_entry = (switch (manager.workspace_package_json_cache.getWithPath(manager.allocator, manager.log, root_package_json_path, .{})) {
 .entry => |entry| entry,
-.read_err => |e| blk_sw_arm_18: {
+.read_err => |e| blk_sw_arm_19: {
 if ((ctx.log.errors > 0)) {
                 _ = try manager.log.print(Output.errorWriter());
             }
             _ = Output.err(e, "failed to read '{s}'", .{ root_package_json_path });
-            break :blk_sw_arm_18 Global.exit(1);
+            break :blk_sw_arm_19 Global.exit(1);
 },
-.parse_err => |e| blk_sw_arm_19: {
+.parse_err => |e| blk_sw_arm_20: {
 if ((ctx.log.errors > 0)) {
                 _ = try manager.log.print(Output.errorWriter());
             }
             _ = Output.err(e, "failed to parse '{s}'", .{ root_package_json_path });
-            break :blk_sw_arm_19 Global.exit(1);
+            break :blk_sw_arm_20 Global.exit(1);
 },
 });
             const source_copy = root_package_json_entry.source;
@@ -928,8 +947,8 @@ else => false,
             {
                 var pkg_i: usize = 0;
                 _ = &pkg_i;
-                const __end_21 = resolutions.len;
-                while (pkg_i < __end_21) : (pkg_i += 1) {
+                const __end_22 = resolutions.len;
+                while (pkg_i < __end_22) : (pkg_i += 1) {
                     const resolution = resolutions[@as(usize, @intCast(pkg_i))];
                     const meta_item = metas[@as(usize, @intCast(pkg_i))];
                     const scripts = all_scripts[@as(usize, @intCast(pkg_i))];
