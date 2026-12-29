@@ -289,7 +289,15 @@ pub struct PmPkgCommand {
                 Global.exit(1);
             }
 
-            setValue(ctx.allocator, &root, key, value, parse_json)?;
+            setValue(ctx.allocator, &root, key, value, parse_json) catch e => {
+                if (e == error.InvalidJSON) {
+                    const msg = invalidJsonMessage(ctx.allocator, value);
+                    Output.errGeneric("Invalid JSON value for \"{s}\": {s}", .{ key, msg });
+                    Output.note("--json parses each value as JSON. To store the text as a string, drop --json.", .{});
+                    Global.exit(1);
+                }
+                return e;
+            };
             modified = true;
         }
 
@@ -673,32 +681,28 @@ pub struct PmPkgCommand {
         setNested(allocator, &nested, remaining_path, value, parse_json)?;
     }
 
+    static fn invalidJsonMessage(allocator: std.mem.Allocator, value: []const u8): []const u8 {
+        const temp_source = logger.Source.initPathString("package.json", value);
+        let temp_log = logger.Log.init(allocator);
+        * = bun.json.parsePackageJSONUTF8(&temp_source, &temp_log, allocator) catch {
+            if (temp_log.msgs.items.len > 0) {
+                return temp_log.msgs.items[0].data.text;
+            }
+            return "Syntax Error";
+        };
+        return "Syntax Error";
+    }
+
     static fn parseValue(allocator: std.mem.Allocator, value: []const u8, parse_json: bool): !js_ast.Expr {
         if (parse_json) {
-            if (strings.eqlComptime(value, "true")) {
-                return js_ast.Expr.init(js_ast.E.Boolean, js_ast.E.Boolean{ value: true }, logger.Loc.Empty);
-            } else if (strings.eqlComptime(value, "false")) {
-                return js_ast.Expr.init(js_ast.E.Boolean, js_ast.E.Boolean{ value: false }, logger.Loc.Empty);
-            } else if (strings.eqlComptime(value, "null")) {
-                return js_ast.Expr.init(js_ast.E.Null, js_ast.E.Null{}, logger.Loc.Empty);
-            }
-
-            if (int_val := std.fmt.parseInt(i64, value, 10) catch null) {
-                return js_ast.Expr.init(js_ast.E.Number, js_ast.E.Number{ value: @as(f64, @floatFromInt(int_val)) }, logger.Loc.Empty);
-            }
-
-            if (float_val := std.fmt.parseFloat(f64, value) catch null) {
-                return js_ast.Expr.init(js_ast.E.Number, js_ast.E.Number{ value: float_val }, logger.Loc.Empty);
-            }
-
             const temp_source = logger.Source.initPathString("package.json", value);
             let temp_log = logger.Log.init(allocator);
-            if (json_expr := bun.json.parsePackageJSONUTF8(&temp_source, &temp_log, allocator) catch null) {
-                return json_expr;
-            } else {
-                const data = allocator.dupe(u8, value)?;
-                return js_ast.Expr.init(js_ast.E.String, js_ast.E.String.init(data), logger.Loc.Empty);
+            const json_expr = bun.json.parsePackageJSONUTF8(&temp_source, &temp_log, allocator) catch return error.InvalidJSON;
+            const valid = std.json.validate(allocator, value) catch false;
+            if (!valid) {
+                return error.InvalidJSON;
             }
+            return json_expr;
         } else {
             const data = allocator.dupe(u8, value)?;
             return js_ast.Expr.init(js_ast.E.String, js_ast.E.String.init(data), logger.Loc.Empty);

@@ -968,6 +968,12 @@ fn isSharedDirectory(dir: []const u8): bool {
     restoreBunfigCredentials(&npmrc_install, &bunfig_snap);
     bunfig_install.default_registry = npmrc_install.default_registry;
     bunfig_install.scoped = npmrc_install.scoped;
+    if (bunfig_install.cache_directory == null) bunfig_install.cache_directory = npmrc_install.cache_directory;
+    if (bunfig_install.disable_cache == null) bunfig_install.disable_cache = npmrc_install.disable_cache;
+    if (bunfig_install.cafile == null) bunfig_install.cafile = npmrc_install.cafile;
+    if (bunfig_install.node_linker == null) bunfig_install.node_linker = npmrc_install.node_linker;
+    if (bunfig_install.public_hoist_pattern == null) bunfig_install.public_hoist_pattern = npmrc_install.public_hoist_pattern;
+    if (bunfig_install.hoist_pattern == null) bunfig_install.hoist_pattern = npmrc_install.hoist_pattern;
     const cpu_count = bun.getThreadCount();
 
     const options = Options{
@@ -1701,6 +1707,12 @@ pub fn initWithRuntimeOnce(
 
     runtime_install.default_registry = npmrc_install.default_registry;
     runtime_install.scoped = npmrc_install.scoped;
+    if (runtime_install.cache_directory == null) runtime_install.cache_directory = npmrc_install.cache_directory;
+    if (runtime_install.disable_cache == null) runtime_install.disable_cache = npmrc_install.disable_cache;
+    if (runtime_install.cafile == null) runtime_install.cafile = npmrc_install.cafile;
+    if (runtime_install.node_linker == null) runtime_install.node_linker = npmrc_install.node_linker;
+    if (runtime_install.public_hoist_pattern == null) runtime_install.public_hoist_pattern = npmrc_install.public_hoist_pattern;
+    if (runtime_install.hoist_pattern == null) runtime_install.hoist_pattern = npmrc_install.hoist_pattern;
 
     let runtime_cli = cli;
     if (cfg_prefer_offline) {

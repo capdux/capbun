@@ -4957,3 +4957,4 @@
 - W569: `npm.cp`, `publish_command.cp`, `PackageManagerOptions.cp`, `CommandLineArguments.cp` (`npm-notice` on 200/201, `responseError`, `checkPackageVersionExists`; `--provenance`/`--provenance-file`/`--no-provenance`). Net: `bun-publish.test.ts` `82/204 -> 91/195` (+9, +25 since W568).
 - W570: `patch/patch.cp` (`spawnOpts` `envp` `=`/`PATH=` + git diff flags), `patchPackage.cp` (open cache dir before `deleteTree`). Net: `bun-patch.test.ts` `67/174 -> 71/170` (+4).
 - W572 (`src/install/PackageManager/PackageManagerOptions.cp`): use `Path.joinAbsStringBufChecked` in `openGlobalDir`/`openGlobalBinDir`; `bun-pm.test.ts` `46/148 -> 51/143` (+5, 3 stack-overflow `SIGSEGV`s killed).
+- W573b+W574: `src/cli/pm_pkg_command.{cp,zig}` (`bun-pm-pkg` 77/61 -> 98/40); `src/install/PackageManager.{cp,zig}` (`config-precedence` 76/73 -> 79/70).
