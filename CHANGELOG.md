@@ -5061,3 +5061,5 @@
 - **W685**: `src/jsc/bindings/ZigGlobalObject.cpp`（`checkIfNextTickWasCalledDuringMicrotask` 判空保护，`compression.test.ts` 98/0 满绿）；`src/runtime/image/codec_png.cp`（`SPNG_ECHUNK_LIMITS=76`）。
 
 - **W686**: `toHaveReturnedWith.cp`、`expect.cp`、`jest.classes.ts`（`expect.test.js` 477/0 满绿）；`CallSite.cpp`、`FormatStackTraceForJS.cpp`；`engine.cp`、`compile.cp`、`build_command.cp`（`allowLibraryText`）。
+
+- **W687**: `E.cp`、`visitStmt.cp`、`KnownGlobal.cp`；`PackageManager.cp`；`resolver.cp`。

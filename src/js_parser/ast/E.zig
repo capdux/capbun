@@ -292,6 +292,7 @@ pub const New = struct {
     target: ExprNodeIndex,
     args: ExprNodeList = ExprNodeList{  },
     can_be_unwrapped_if_unused: CallUnwrap = .never,
+    is_in_tail_position: bool = false,
     close_parens_loc: logger.Loc,
 };
 

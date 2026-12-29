@@ -23,7 +23,8 @@ pub enum KnownGlobal {
 
     pub const map = bun.ComptimeEnumMap(KnownGlobal);
 
-    static fn callFromNew(e: *E.New, loc: logger.Loc): js_ast.Expr {
+    static fn callFromNew(e: *E.New, loc: logger.Loc): js_ast.Expr? {
+        if (e.is_in_tail_position) return null;
         const call = E.Call{
             target: e.target,
             args: e.args,

@@ -998,6 +998,7 @@ fn VisitStmtVisitors(
             }
 
             if (val := data.value) {
+                markTailPositionNew(val);
                 data.value = p.visitExpr(val);
 
                 // "return undefined;" can safely just always be "return;",
@@ -1641,6 +1642,27 @@ const logger = bun.logger;
 const strings = bun.strings;
 
 const js_ast = bun.ast;
+fn markTailPositionNew(expr: Expr) {
+    switch (expr.data) {
+        .e_new => |n| {
+            n.is_in_tail_position = true;
+        },
+        .e_if => |cond| {
+            markTailPositionNew(cond.yes);
+            markTailPositionNew(cond.no);
+        },
+        .e_binary => |bin| {
+            switch (bin.op) {
+                .bin_logical_and, .bin_logical_or, .bin_nullish_coalescing, .bin_comma => {
+                    markTailPositionNew(bin.right);
+                },
+                else => {},
+            }
+        },
+        else => {},
+    }
+}
+
 const B = js_ast.B;
 const Binding = js_ast.Binding;
 const E = js_ast.E;

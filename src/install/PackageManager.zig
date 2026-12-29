@@ -2481,6 +2481,28 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
             switch (load_result) {
 .ok => |load| {
 manager.lockfile = load.lockfile;
+            const deps = manager.lockfile.buffers.dependencies.items;
+            var res = manager.lockfile.buffers.resolutions.items;
+            _ = &res;
+            const pkgs_res = manager.lockfile.packages.items(.resolution);
+            {
+                var i: i32 = 0;
+                _ = &i;
+                const __end_44 = @min(deps.len, res.len);
+                while (i < __end_44) : (i += 1) {
+                    const dep = deps[@as(usize, @intCast(i))];
+                    const pkg_id = res[@as(usize, @intCast(i))];
+                    if ((pkg_id >= pkgs_res.len)) {
+                        continue;
+                    }
+                    if (((dep.version.tag == .npm) or (dep.version.tag == .dist_tag))) {
+                        const rtag = pkgs_res[@as(usize, @intCast(pkg_id))].tag;
+                        if ((((rtag != .npm) and (rtag != .workspace)) and (rtag != .root))) {
+                            res[cp_cast_int(usize, i)] = bun.install.invalid_package_id;
+                        }
+                    }
+                }
+            }
 },
 else => {
 _ = manager.lockfile.initEmpty(allocator);

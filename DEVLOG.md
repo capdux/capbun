@@ -3793,3 +3793,5 @@
 - **W685**: 在 `ZigGlobalObject.cpp:446` 增加 `!queue->isEmpty()` 守卫，彻底切断 `MicrotaskQueue::drainImpl → JSNextTickQueue::drain → vm.drainMicrotasks` 空队列递归栈溢出，`compression.test.ts` 从 TIMEOUT 直接 98/0 满绿。
 
 - **W686**: 补齐 `toHaveResolvedWith`/`toHaveLastResolvedWith` 与 `settledResults` 匹配使 `expect.test.js` 477/0 满绿；在 `FormatStackTraceForJS.cpp` 使用 `OverflowPolicy::RecordOverflow` + `stackTraceHeaderOnly` 根治超长栈溢出崩溃。
+
+- **W687**: 在 `PackageManager.cp` 加载 `bun.lock` 时清除 npm 依赖指向非 npm/workspace/root 的残留 resolution，修复 `run-autoinstall.test.ts` 中 `overrides/resolutions with file:` 用例。

@@ -2056,7 +2056,23 @@ pub fn initWithRuntimeOnce(
             );
         }
         switch (load_result) {
-            .ok => |load| manager.lockfile = load.lockfile,
+            .ok => |load| {
+                manager.lockfile = load.lockfile;
+                const deps = manager.lockfile.buffers.dependencies.items;
+                let res = manager.lockfile.buffers.resolutions.items;
+                const pkgs_res = manager.lockfile.packages.items(.resolution);
+                for (i of 0..@min(deps.len, res.len)) {
+                    const dep = deps[i];
+                    const pkg_id = res[i];
+                    if (pkg_id >= pkgs_res.len) continue;
+                    if (dep.version.tag == .npm || dep.version.tag == .dist_tag) {
+                        const rtag = pkgs_res[pkg_id].tag;
+                        if (rtag != .npm && rtag != .workspace && rtag != .root) {
+                            res[i] = bun.install.invalid_package_id;
+                        }
+                    }
+                }
+            },
             else => manager.lockfile.initEmpty(allocator),
         }
     } else {

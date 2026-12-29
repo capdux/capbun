@@ -3062,7 +3062,8 @@ pub struct Resolver {
                             }
                         }
 
-                        const abs_path_opt = r.fs.absBufChecked(&[pkg_dir_info.abs_path, esm.subpath], bufs(.node_modules_check));
+                        const abs_parts: [2]string = [ pkg_dir_info.abs_path, esm.subpath ];
+                        const abs_path_opt = ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.node_modules_check), abs_parts[0..2], .auto);
                         if (abs_path_opt == null) return .not_found;
                         const abs_path = abs_path_opt.?;
                         if (*debug := r.debug_logs) {

@@ -2792,7 +2792,8 @@ else => r.opts.conditions.@"import",
                             return .not_found;
                         }
                     }
-                    const abs_path_opt = r.fs.absBufChecked((&.{ pkg_dir_info.abs_path, esm.subpath }), bufs(.node_modules_check));
+                    const abs_parts: [2][]const u8 = [2][]const u8{ pkg_dir_info.abs_path, esm.subpath };
+                    const abs_path_opt = ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.node_modules_check), abs_parts[0..2], .auto);
                     if ((abs_path_opt == null)) {
                         return .not_found;
                     }

@@ -160,6 +160,7 @@ pub struct New {
     // True if there is a comment containing "@__PURE__" or "#__PURE__" preceding
     // this call expression. See the comment inside ECall for more details.
     can_be_unwrapped_if_unused: CallUnwrap = .never,
+    is_in_tail_position: bool = false,
 
     close_parens_loc: logger.Loc,
 }
