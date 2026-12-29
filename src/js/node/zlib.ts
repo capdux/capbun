@@ -19,7 +19,7 @@ const MathMax = Math.max;
 
 const ArrayBufferIsView = ArrayBuffer.isView;
 const isArrayBufferView = ArrayBufferIsView;
-const isAnyArrayBuffer = b => b instanceof ArrayBuffer || b instanceof SharedArrayBuffer;
+const { isAnyArrayBuffer } = require("node:util/types");
 const kMaxLength = $requireMap.$get("buffer")?.exports.kMaxLength ?? BufferModule.kMaxLength;
 
 const { Transform, finished } = require("node:stream");
@@ -123,8 +123,8 @@ function zlibBufferOnEnd() {
   this._outBuffer = null;
   this.cb = null;
   this.close();
-  if (this._info) cb(null, { buffer: buf, engine: this });
-  else cb(null, buf);
+  if (this._info) cb.$call(this, null, { buffer: buf, engine: this });
+  else cb.$call(this, null, buf);
 }
 
 function zlibBufferSync(engine, buffer) {
@@ -669,7 +669,7 @@ Zlib.prototype.params = function params(level, strategy, callback) {
     }
     if (this.writableEnded) {
       if (callback) {
-        this.once("end", () => {
+        process.nextTick(() => {
           if (!this.destroyed) {
             this._level = level;
             this._strategy = strategy;
@@ -771,7 +771,7 @@ function createConvenienceMethod(ctor, sync, methodName, isZstd) {
           bufferSize = 0;
         }
         // Set pledgedSrcSize if not already set
-        if (!opts?.pledgedSrcSize && bufferSize > 0) {
+        if (opts?.pledgedSrcSize === undefined && bufferSize > 0) {
           opts = { ...opts, pledgedSrcSize: bufferSize };
         }
       }

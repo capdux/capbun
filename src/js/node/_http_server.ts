@@ -3675,7 +3675,12 @@ Object.defineProperty(ServerResponse.prototype, "writableNeedDrain", {
 
 Object.defineProperty(ServerResponse.prototype, "writableFinished", {
   get() {
-    return !!(this.finished && (!this[kHandle] || this[kHandle].finished || this.destroyed));
+    return !!(
+      this.finished &&
+      (!this[kHandle] ||
+        this.destroyed ||
+        (this[kHandle].finished && !this[kPendingEndFinish] && !(this[kHandle].bufferedAmount > 0)))
+    );
   },
 });
 

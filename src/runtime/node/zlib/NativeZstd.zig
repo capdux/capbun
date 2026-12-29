@@ -32,6 +32,7 @@ pub const Err = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -90,10 +91,19 @@ pub const Context = struct {
     pledged_src_size: u64 = std.math.maxInt(u64),
     remaining: u64 = 0,
     started: bool = false,
+    ignore_trailing: bool = false,
+    frame_ended: bool = false,
+    incomplete_frame: bool = false,
+    magic_buf: [4]u8 = [4]u8{ 0, 0, 0, 0 },
+    magic_len: u8 = 0,
 
 pub fn init(self: *Context, pledged_src_size: u64) Error {
             self.remaining = 0;
             self.started = false;
+            self.ignore_trailing = false;
+            self.frame_ended = false;
+            self.incomplete_frame = false;
+            self.magic_len = 0;
             switch (self.mode) {
 .ZSTD_COMPRESS => {
 self.pledged_src_size = pledged_src_size;
@@ -175,7 +185,16 @@ pub fn reset(self: *Context) Error {
             if ((self.state == null)) {
                 return .ok;
             }
+            if (self.incomplete_frame) {
+                return (blk_u_7: {
+                break :blk_u_7 .init(@constCast("Cannot reset stream while a frame is incomplete"), -1, @constCast("ERR_ZLIB_INCOMPLETE_FRAME"));
+
+});
+            }
             self.remaining = 0;
+            self.ignore_trailing = false;
+            self.frame_ended = false;
+            self.magic_len = 0;
             _ = self.deinitState();
             return self.init(self.pledged_src_size);
     }
@@ -230,18 +249,14 @@ pub fn flushValueIsValid(flush: u32) bool {
             return (flush <= 2);
     }
 
-pub fn hasZstdFrameMagic(src: [*]const u8, pos: usize, size: usize) bool {
-            const rem = (size - pos);
-            {
-                if ((rem >= 4)) {
-                    const magic = std.mem.readInt(u32, src[pos..][0..4], .little);
-                    return ((magic == 4247762216) or ((magic >= 407710288) and (magic <= 407710303)));
-                }
-                const b0 = src[@as(usize, @intCast(pos))];
-                const is_zstd = (((b0 == 40) and ((rem < 2) or (src[@as(usize, @intCast((pos + 1)))] == 181))) and ((rem < 3) or (src[@as(usize, @intCast((pos + 2)))] == 47)));
-                const is_skip = ((((b0 >= 80) and (b0 <= 95)) and ((rem < 2) or (src[@as(usize, @intCast((pos + 1)))] == 42))) and ((rem < 3) or (src[@as(usize, @intCast((pos + 2)))] == 77)));
-                return (is_zstd or is_skip);
+pub fn isZstdMagicPrefix(buf: []const u8) bool {
+            if ((buf.len == 0)) {
+                return true;
             }
+            const b0 = buf[0];
+            const is_zstd = ((((b0 == 40) and ((buf.len < 2) or (buf[1] == 181))) and ((buf.len < 3) or (buf[2] == 47))) and ((buf.len < 4) or (buf[3] == 253)));
+            const is_skip = (((((b0 >= 80) and (b0 <= 95)) and ((buf.len < 2) or (buf[1] == 42))) and ((buf.len < 3) or (buf[2] == 77))) and ((buf.len < 4) or (buf[3] == 24)));
+            return (is_zstd or is_skip);
     }
 
 pub fn doWork(self: *Context) void {
@@ -262,17 +277,64 @@ if ((((!self.started) and (self.pledged_src_size != std.math.maxInt(u64))) and (
                 }
                 self.started = true;
                 self.remaining = c.ZSTD_compressStream2(@ptrCast(self.state), (&self.output), (&self.input), @intCast(self.flush));
+                self.incomplete_frame = ((c.ZSTD_isError(self.remaining) == 0) and (self.remaining != 0));
 },
 .ZSTD_DECOMPRESS => {
-while (true) {
+if (self.ignore_trailing) {
+                    self.remaining = 0;
+                    self.incomplete_frame = false;
+                    return;
+                }
+                while (true) {
+                    if (self.frame_ended) {
+                        if ((self.input.pos >= self.input.size)) {
+                            self.remaining = 0;
+                            break;
+                        }
+                        const src: [*]const u8 = @ptrCast(self.input.src.?);
+                        const start_pos = self.input.pos;
+                        while (((self.magic_len < 4) and (self.input.pos < self.input.size))) {
+                            self.magic_buf[cp_cast_int(usize, self.magic_len)] = src[@as(usize, @intCast(self.input.pos))];
+                            self.magic_len = (self.magic_len + 1);
+                            self.input.pos = (self.input.pos + 1);
+                            if ((!Context.isZstdMagicPrefix(self.magic_buf[0..self.magic_len]))) {
+                                self.input.pos = start_pos;
+                                self.magic_len = 0;
+                                self.ignore_trailing = true;
+                                self.remaining = 0;
+                                self.incomplete_frame = false;
+                                return;
+                            }
+                        }
+                        if ((self.magic_len < 4)) {
+                            self.remaining = 0;
+                            self.incomplete_frame = false;
+                            return;
+                        }
+                        var magic_in: c.ZSTD_inBuffer = .{ .src = (&self.magic_buf), .size = 4, .pos = 0 };
+                        _ = &magic_in;
+                        self.remaining = c.ZSTD_decompressStream(@ptrCast(self.state), (&self.output), (&magic_in));
+                        self.magic_len = 0;
+                        self.frame_ended = (self.remaining == 0);
+                        self.incomplete_frame = ((c.ZSTD_isError(self.remaining) == 0) and (self.remaining != 0));
+                        if (((c.ZSTD_isError(self.remaining) > 0) or ((self.remaining == 0) and (self.output.pos >= self.output.size)))) {
+                            break;
+                        }
+                        if (((self.input.pos >= self.input.size) or (self.output.pos >= self.output.size))) {
+                            break;
+                        }
+                        continue;
+                    }
                     self.remaining = c.ZSTD_decompressStream(@ptrCast(self.state), (&self.output), (&self.input));
-                    if ((((self.remaining != 0) or (self.input.pos >= self.input.size)) or (self.output.pos >= self.output.size))) {
-                        break;
+                    self.incomplete_frame = ((c.ZSTD_isError(self.remaining) == 0) and (self.remaining != 0));
+                    if ((self.remaining == 0)) {
+                        self.frame_ended = true;
+                        if (((self.input.pos >= self.input.size) or (self.output.pos >= self.output.size))) {
+                            break;
+                        }
+                        continue;
                     }
-                    const src: [*]const u8 = @ptrCast(self.input.src.?);
-                    if ((!Context.hasZstdFrameMagic(src, self.input.pos, self.input.size))) {
-                        break;
-                    }
+                    break;
                 }
 },
 else => {
@@ -293,6 +355,12 @@ pub fn getErrorInfo(self: *Context) Error {
             }
             const e = c.ZSTD_getErrorCode(self.remaining);
             if ((e == 0)) {
+                if ((((((self.mode == .ZSTD_DECOMPRESS) and (self.remaining != 0)) and (self.flush == c.ZSTD_e_end)) and (self.input.pos >= self.input.size)) and (self.output.pos < self.output.size))) {
+                    return (blk_u_8: {
+                    break :blk_u_8 .init(@constCast("unexpected end of file"), @intFromEnum(bun.zlib.ReturnCode.BufError), @constCast("Z_BUF_ERROR"));
+
+});
+                }
                 return .ok;
             }
             const code_str: [:0]const u8 = (switch (e) {
@@ -345,6 +413,10 @@ else => unreachable,
             }
             _ = self.deinitState();
             self.started = false;
+            self.ignore_trailing = false;
+            self.frame_ended = false;
+            self.incomplete_frame = false;
+            self.magic_len = 0;
             self.mode = .NONE;
     }
     const c = bun.c;
@@ -427,8 +499,18 @@ pub fn init(self: *NativeZstd, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
         _ = js.writeCallbackSetCached(this_value, globalThis, write_js_callback.withAsyncContextIfNeeded(globalThis));
         var pledged_src_size: u64 = std.math.maxInt(u64);
         _ = &pledged_src_size;
-        if (pledgedSrcSize_value.isNumber()) {
-            pledged_src_size = try validators.validateUint32(globalThis, pledgedSrcSize_value, "pledgedSrcSize", .{}, false);
+        if ((!pledgedSrcSize_value.isUndefined())) {
+            if ((!pledgedSrcSize_value.isNumber())) {
+                return globalThis.ERR(.INVALID_ARG_TYPE, "pledgedSrcSize must be a number", .{}).throw();
+            }
+            const n = pledgedSrcSize_value.asNumber();
+            if ((((!std.math.isFinite(n)) or (@floor(n) != n)) or (@abs(n) > 9007199254740991.0))) {
+                return globalThis.ERR(.OUT_OF_RANGE, "pledgedSrcSize must be a safe integer", .{}).throw();
+            }
+            if ((n < 0.0)) {
+                return globalThis.ERR(.OUT_OF_RANGE, "pledgedSrcSize must be non-negative", .{}).throw();
+            }
+            pledged_src_size = @intFromFloat(n);
         }
         var e = self.stream.init(pledged_src_size);
         _ = &e;
@@ -450,8 +532,8 @@ pub fn init(self: *NativeZstd, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
         {
             var i: usize = 0;
             _ = &i;
-            const __end_7 = params_u32.len;
-            while (i < __end_7) : (i += 1) {
+            const __end_9 = params_u32.len;
+            while (i < __end_9) : (i += 1) {
                 const x = params_u32[@as(usize, @intCast(i))];
                 if ((x == std.math.maxInt(u32))) {
                     continue;
@@ -472,8 +554,8 @@ pub fn init(self: *NativeZstd, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
         if ((((argc == 5) and (!arguments[4].isUndefined())) and (!arguments[4].isNull()))) {
             const dict_ab = ((arguments[4].asArrayBuffer(globalThis)) orelse { return globalThis.throwInvalidArgumentTypeValue("dictionary", "Buffer, TypedArray, or DataView", arguments[4]); });
             const dict_slice = dict_ab.byteSlice();
-            const dict_res = (blk_u_8: {
-            break :blk_u_8 (switch (self.stream.mode) {
+            const dict_res = (blk_u_10: {
+            break :blk_u_10 (switch (self.stream.mode) {
 .ZSTD_COMPRESS => Context.c.ZSTD_CCtx_loadDictionary(@ptrCast(self.stream.state), dict_slice.ptr, dict_slice.len),
 .ZSTD_DECOMPRESS => Context.c.ZSTD_DCtx_loadDictionary(@ptrCast(self.stream.state), dict_slice.ptr, dict_slice.len),
 else => unreachable,

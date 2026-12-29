@@ -21,6 +21,7 @@ pub struct Context {
     e: c.ReturnCode = .Ok,
     flush: c.FlushValue = .NoFlush,
     dictionary: []const u8 = "",
+    owned_dictionary: bool = false,
     gzip_id_bytes_read: u8 = 0,
 
     fn endState(*_) {
@@ -64,8 +65,18 @@ pub struct Context {
             .ZSTD_COMPRESS, .ZSTD_DECOMPRESS => unreachable,
         };
 
+        if (_.owned_dictionary && _.dictionary.len > 0) {
+            unsafe { bun.default_allocator.free(_.dictionary); }
+            _.dictionary = "";
+            _.owned_dictionary = false;
+        }
         if (d := dict_opt) {
-            _.dictionary = d;
+            if (d.len > 0) {
+                _.dictionary = bun.default_allocator.dupe(u8, d) catch d;
+                _.owned_dictionary = (_.dictionary.ptr != d.ptr);
+            } else {
+                _.dictionary = "";
+            }
         } else {
             _.dictionary = "";
         }
@@ -108,7 +119,7 @@ pub struct Context {
     pub fn setParams(*_, level: c_int, strategy: c_int): Error {
         _.e = .Ok;
         switch (_.mode) {
-            .DEFLATE, .DEFLATERAW => {
+            .DEFLATE, .GZIP, .DEFLATERAW => {
                 _.e = c.deflateParams(&_.state, level, strategy);
             },
             else => {},
@@ -284,6 +295,11 @@ pub struct Context {
 
     pub fn close(*_) {
         _.endState();
+        if (_.owned_dictionary && _.dictionary.len > 0) {
+            unsafe { bun.default_allocator.free(_.dictionary); }
+            _.dictionary = "";
+            _.owned_dictionary = false;
+        }
         _.mode = .NONE;
     }
 }

@@ -90,6 +90,7 @@ pub const Context = struct {
     e: c.ReturnCode = .Ok,
     flush: c.FlushValue = .NoFlush,
     dictionary: []const u8 = "",
+    owned_dictionary: bool = false,
     gzip_id_bytes_read: u8 = 0,
 
 pub fn endState(self: *Context) void {
@@ -139,9 +140,21 @@ else => unreachable,
 .BROTLI_DECODE, .BROTLI_ENCODE => unreachable,
 .ZSTD_COMPRESS, .ZSTD_DECOMPRESS => unreachable,
 });
+            if ((self.owned_dictionary and (self.dictionary.len > 0))) {
+                {
+                    _ = bun.default_allocator.free(self.dictionary);
+                }
+                self.dictionary = "";
+                self.owned_dictionary = false;
+            }
             if (dict_opt) |d| {
                 _ = &d;
-                self.dictionary = d;
+                if ((d.len > 0)) {
+                    self.dictionary = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupe(u8, d)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 d; }); });
+                    self.owned_dictionary = (self.dictionary.ptr != d.ptr);
+                } else {
+                    self.dictionary = "";
+                }
             } else {
                 self.dictionary = "";
             }
@@ -196,7 +209,7 @@ else => {
 pub fn setParams(self: *Context, level: c_int, strategy: c_int) Error {
             self.e = .Ok;
             switch (self.mode) {
-.DEFLATE, .DEFLATERAW => {
+.DEFLATE, .GZIP, .DEFLATERAW => {
 self.e = c.deflateParams((&self.state), level, strategy);
 },
 else => {
@@ -402,6 +415,13 @@ return self.error_for_message("Zlib error");
 
 pub fn close(self: *Context) void {
             _ = self.endState();
+            if ((self.owned_dictionary and (self.dictionary.len > 0))) {
+                {
+                    _ = bun.default_allocator.free(self.dictionary);
+                }
+                self.dictionary = "";
+                self.owned_dictionary = false;
+            }
             self.mode = .NONE;
     }
     const c = bun.zlib;

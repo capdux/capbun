@@ -4459,3 +4459,8 @@
 ## W790-W792 (2026-12-30) — PASS: 2,739 → 2,740 (+1 FULL PASS, TIMEOUT: 76 → 74, FAIL: 245 → 246)
 - Full PASS: `test/js/bun/spawn/spawnSync.test.ts` (`TIMEOUT 14/0 → 21/0/2`).
 - Major progress: `process-stdin.test.ts` (`75/49 → 96/28/8`, +21 pass!), `node-net.test.ts` (`leave the event loop idle` `0/3 → 3/0`, `unix socket` `4/1 → 5/0`, 7 timeout/RST fixed), `structured-clone.test.ts` (`File` × 2 PASS, `0xfffffffd` hang gone, `ed25519` + `deserialize` `0/6 → 6/0`), `coverage.test.ts` (`33/10 → 34/9`), `node-http-backpressure.test.ts` (`86/10 → 87/9`), `diagnostics_channel.test.ts` (`ObjectGetPrototypeOf`/`ObjectSetPrototypeOf` unblocked).
+
+## W793 (2026-12-30) — PASS: 2,740 (S3 SIGABRT eliminated, zlib.test.js ~20+ fixes!)
+- `structured-clone.test.ts`: `the record of an S3 file is not read` `SIGABRT (RC=134) → 1/0`.
+- `zlib.test.js`: `dictionary buffer lifetime` (1), `params() after 'finish'` (2), `zlibBufferOnEnd` `this.destroyed` (7), cross-realm `ArrayBuffer`/`SharedArrayBuffer` (4), `pledgedSrcSize` (5), `ignore_trailing` & `incomplete_frame` all fixed (plus `output.pos < output.size` guard on `unexpected end of file`).
+- `_http_server.ts`: `writableFinished` checks `!this[kPendingEndFinish] && !(bufferedAmount > 0)` (queued for next build).
