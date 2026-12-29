@@ -1339,6 +1339,14 @@ else => null,
                 }
             }
             _ = try BunArguments.loadConfig(ctx.allocator, cfg_arg, ctx, .InstallCommand);
+        } else {
+            if ((cli.config == null)) {
+                var global_cfg_buf: bun.PathBuffer = undefined;
+                _ = &global_cfg_buf;
+                const global_cfg_parts: [1][]const u8 = [1][]const u8{ "bunfig.toml" };
+                const global_cfg_path = Path.joinAbsStringBufZ(fs.top_level_dir, (&global_cfg_buf), (&global_cfg_parts), .auto);
+                _ = try BunArguments.loadConfigPath(ctx.allocator, true, global_cfg_path, ctx, .InstallCommand);
+            }
         }
         _ = bun.copy(u8, (&cwd_buf), fs.top_level_dir);
         cwd_buf[cp_cast_int(usize, fs.top_level_dir.len)] = 0;
@@ -1428,6 +1436,9 @@ else => null,
             } else {
                 _ = try env.load(dir_keys, resolved_env_files_list.items, .production, skip_default_env);
             }
+        }
+        if (bun.ParentDeathWatchdog.isEnabled()) {
+            _ = try env.map.put("BUN_FEATURE_FLAG_NO_ORPHANS", "1");
         }
         _ = initializeStore();
         var bunfig_install = ((ctx.install) orelse (brk: {

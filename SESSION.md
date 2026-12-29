@@ -4093,3 +4093,4 @@
 - [W642] `bun-install-env-file` `8/38` → `33/13` (**+25 PASS**), `bun-workspaces` `341/44` → `344/41` (**+3 PASS**); 合计 **+28 PASS**，0 回退；`cpc_brief` + `build:release` (1m40s) + `stats.db` 同步。
 - [W643] `bun-install-env-file` `33/13` → `43/3` (**+10**), `bun-install-without-fd-paths` `1/14` → `4/11` (**+3**, 0.36s), `bun-install-patch` `26/27` → `27/26` (**+1**), `npmrc` `621/5` → `622/4` (**+1**); 合计 **+15 PASS**，0 回退。
 - [W644] `bun-install-without-fd-paths` `4/11` → `12/3` (**+8**, 404ms), `bun-install-security-provider` `98/4` → `99/3` (**+1**, 97.1%); 合计 **+9 PASS**，0 回退。
+- [W645] **`bun-install-env-file.test.ts` `43/3` → `46/0 FULL PASS`** (`rc=0`, 1.11s, **+3 PASS**, 较 `8/38` 累计 **+38 PASS**), 0 回退。

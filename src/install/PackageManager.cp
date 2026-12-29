@@ -1006,6 +1006,11 @@ fn isSharedDirectory(dir: []const u8): bool {
             }
         }
         BunArguments.loadConfig(ctx.allocator, cfg_arg, ctx, .InstallCommand)?;
+    } else if (cli.config == null) {
+        let global_cfg_buf: bun.PathBuffer = undefined;
+        const global_cfg_parts: [1]string = [ "bunfig.toml" ];
+        const global_cfg_path = Path.joinAbsStringBufZ(fs.top_level_dir, &global_cfg_buf, &global_cfg_parts, .auto);
+        BunArguments.loadConfigPath(ctx.allocator, true, global_cfg_path, ctx, .InstallCommand)?;
     }
     bun.copy(u8, &cwd_buf, fs.top_level_dir);
     cwd_buf[fs.top_level_dir.len] = 0;
@@ -1083,6 +1088,10 @@ fn isSharedDirectory(dir: []const u8): bool {
         env.load(dir_keys, resolved_env_files_list.items, .development, skip_default_env)?;
     } else {
         env.load(dir_keys, resolved_env_files_list.items, .production, skip_default_env)?;
+    }
+
+    if (bun.ParentDeathWatchdog.isEnabled()) {
+        env.map.put("BUN_FEATURE_FLAG_NO_ORPHANS", "1")?;
     }
 
     initializeStore();
