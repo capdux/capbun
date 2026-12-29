@@ -1785,10 +1785,110 @@ fn depMatchesRemoteTarballUrl(lockfile: *const Lockfile, dep: Dependency, url: s
         std.mem.eql(u8, lockfile.str(&dep.version.value.tarball.uri.remote), url);
 }
 
+fn isWorkspaceDeclaredPath(lockfile: *const Lockfile, id: PackageID): bool {
+    const pkg_resolutions = lockfile.packages.items(.resolution);
+    const pkg_deps = lockfile.packages.items(.dependencies);
+    const pkg_name_hashes = lockfile.packages.items(.name_hash);
+    if (id >= pkg_resolutions.len) return false;
+    const target_res = pkg_resolutions[id];
+    if (target_res.tag != .folder) return false;
+    const buf = lockfile.buffers.string_bytes.items;
+    const deps_buf = lockfile.buffers.dependencies.items;
+    const res_buf = lockfile.buffers.resolutions.items;
+
+    let folder_buf: bun.PathBuffer = undefined;
+    const folder_parts: [1][]const u8 = [target_res.value.folder.slice(buf)];
+    const folder_abs = Path.joinAbsStringBufChecked(
+        FileSystem.instance.top_level_dir,
+        &folder_buf,
+        &folder_parts,
+        .auto,
+    ) ?? return false;
+
+    let declarer_id: PackageID = @as(PackageID, 0);
+    while (declarer_id < pkg_resolutions.len) : (declarer_id += @as(PackageID, 1)) {
+        const declarer_res = pkg_resolutions[declarer_id];
+        const declarer_dir: string = switch (declarer_res.tag) {
+            .root => "",
+            .workspace => declarer_res.value.workspace.slice(buf),
+            else => continue,
+        };
+        const dep_slice = pkg_deps[declarer_id];
+        const start: usize = @intCast(dep_slice.off);
+        const end: usize = start + @as(usize, @intCast(dep_slice.len));
+        let row: usize = start;
+        while (row < end) : (row += 1) {
+            if (row >= res_buf.len || row >= deps_buf.len) break;
+            if (res_buf[row] != id) continue;
+            const dep = &deps_buf[row];
+            let effective_ver: Dependency.Version = dep.version;
+            if (!dep.behavior.isWorkspace()) {
+                const parent_name_hash = pkg_name_hashes[declarer_id];
+                const parent_version: Semver.Version? = if (declarer_res.tag == .workspace)
+                    lockfile.workspace_versions.get(parent_name_hash)
+                else
+                    null;
+                const target_version: Semver.Version? = if (dep.version.tag == .npm)
+                    dep.version.value.npm.version.getExactVersion()
+                else
+                    null;
+                const target_query: (*const Semver.Query.Group)? = if (dep.version.tag == .npm)
+                    &dep.version.value.npm.version
+                else
+                    null;
+                if (ovr := lockfile.overrides.getScoped(
+                    lockfile.allocator,
+                    buf,
+                    parent_name_hash,
+                    parent_version,
+                    dep.name_hash,
+                    target_version,
+                    target_query,
+                    dep.version,
+                )) {
+                    effective_ver = ovr;
+                }
+            }
+            if (effective_ver.tag == .catalog) {
+                if (catalog_dep := lockfile.catalogs.get(lockfile, effective_ver.value.catalog, dep.name)) {
+                    effective_ver = catalog_dep.version;
+                } else {
+                    continue;
+                }
+            }
+            if (effective_ver.tag != .folder) continue;
+            const path = effective_ver.value.folder.slice(buf);
+            let named_buf: bun.PathBuffer = undefined;
+            const root_parts: [1][]const u8 = [path];
+            if (named := Path.joinAbsStringBufChecked(
+                FileSystem.instance.top_level_dir,
+                &named_buf,
+                &root_parts,
+                .auto,
+            )) {
+                if (std.mem.eql(u8, named, folder_abs)) return true;
+            }
+            if (declarer_dir.len > 0) {
+                const rel_parts: [2][]const u8 = [declarer_dir, path];
+                if (named := Path.joinAbsStringBufChecked(
+                    FileSystem.instance.top_level_dir,
+                    &named_buf,
+                    &rel_parts,
+                    .auto,
+                )) {
+                    if (std.mem.eql(u8, named, folder_abs)) return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 fn isTarballAuthAllowed(lockfile: *const Lockfile, id: DependencyID, url: string): bool {
     if (declarer := lockfile.getParentPkgOfDependency(id)) {
         const tag = lockfile.packages.items(.resolution)[declarer].tag;
         if (tag == .root || tag == .workspace) return true;
+        if (tag == .folder && isWorkspaceDeclaredPath(lockfile, declarer)) return true;
     } else {
         return true;
     }
@@ -1803,6 +1903,23 @@ fn isTarballAuthAllowed(lockfile: *const Lockfile, id: DependencyID, url: string
     }
     for (group of lockfile.catalogs.groups.values()) {
         for (dep of group.values()) {
+            if (depMatchesRemoteTarballUrl(lockfile, dep, url)) return true;
+        }
+    }
+    const pkg_resolutions = lockfile.packages.items(.resolution);
+    const pkg_deps = lockfile.packages.items(.dependencies);
+    const deps_buf = lockfile.buffers.dependencies.items;
+    let pkg_id: PackageID = @as(PackageID, 0);
+    while (pkg_id < pkg_resolutions.len) : (pkg_id += @as(PackageID, 1)) {
+        const tag = pkg_resolutions[pkg_id].tag;
+        if (tag != .root && tag != .workspace && !(tag == .folder && isWorkspaceDeclaredPath(lockfile, pkg_id))) {
+            continue;
+        }
+        const dep_slice = pkg_deps[pkg_id];
+        const start: usize = @intCast(dep_slice.off);
+        const end: usize = start + @as(usize, @intCast(dep_slice.len));
+        if (end > deps_buf.len) continue;
+        for (dep of deps_buf[start..end]) {
             if (depMatchesRemoteTarballUrl(lockfile, dep, url)) return true;
         }
     }

@@ -2960,16 +2960,16 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         defer {
         _ = tf_slices.deinit();
         }
-        for (cp_iter_slice(test_files)) |tf| {
-            _ = &tf;
-            _ = bun.handleOom(ep_slices.append(tf.slice()));
-            _ = bun.handleOom(tf_slices.append(tf.slice()));
-        }
         for (cp_iter_slice(ctx.preloads)) |pre| {
             _ = &pre;
             if ((pre.len > 0)) {
                 _ = bun.handleOom(ep_slices.append(pre));
             }
+        }
+        for (cp_iter_slice(test_files)) |tf| {
+            _ = &tf;
+            _ = bun.handleOom(ep_slices.append(tf.slice()));
+            _ = bun.handleOom(tf_slices.append(tf.slice()));
         }
         const carrier = build_command.readCarrierIdentity(null);
         const aot_cwd: []const u8 = (if ((FileSystem.instance.top_level_dir.len > 0)) FileSystem.instance.top_level_dir else ".");

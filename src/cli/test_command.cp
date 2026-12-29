@@ -2944,14 +2944,14 @@ fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString): noret
     defer ep_slices.deinit();
     let tf_slices = std.array_list.Managed([]const u8).init(ctx.allocator);
     defer tf_slices.deinit();
-    for (tf of test_files) {
-        bun.handleOom(ep_slices.append(tf.slice()));
-        bun.handleOom(tf_slices.append(tf.slice()));
-    }
     for (pre of ctx.preloads) {
         if (pre.len > 0) {
             bun.handleOom(ep_slices.append(pre));
         }
+    }
+    for (tf of test_files) {
+        bun.handleOom(ep_slices.append(tf.slice()));
+        bun.handleOom(tf_slices.append(tf.slice()));
     }
 
     const carrier = build_command.readCarrierIdentity(null);

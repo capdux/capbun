@@ -7099,7 +7099,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                     }
                     _ = self.skipImportOrExportClause();
                     const is_relative = (std.mem.startsWith(u8, spec, "./") or std.mem.startsWith(u8, spec, "../"));
-                    if (((spec.len > 0) and (!is_relative))) {
+                    if ((((spec.len > 0) and (!is_relative)) and (!self.runs_tests))) {
                         const spec_v = try self.emitString(spec);
                         const mod_obj = try self.emitRequireDynamic(spec_v);
                         if ((def_local.len > 0)) {
@@ -7139,7 +7139,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             }
                             if ((def_local.len > 0)) {
                                 const def_pk = try self.internPropKey("default");
-                                _ = try self.bindImportLive(def_local, ns_slot_pk, def_pk, true);
+                                _ = try self.bindImportLive(def_local, ns_slot_pk, def_pk, (!self.runs_tests));
                             }
                             var ni: usize = 0;
                             _ = &ni;

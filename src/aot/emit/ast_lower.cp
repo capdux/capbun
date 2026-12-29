@@ -6352,7 +6352,7 @@ pub const LoweredModule = struct {
                 }
                 _.skipImportOrExportClause();
                 const is_relative = std.mem.startsWith(u8, spec, "./") || std.mem.startsWith(u8, spec, "../");
-                if (spec.len > 0 && !is_relative) {
+                if (spec.len > 0 && !is_relative && !_.runs_tests) {
                     const spec_v = _.emitString(spec)?;
                     const mod_obj = _.emitRequireDynamic(spec_v)?;
                     if (def_local.len > 0) {
@@ -6389,7 +6389,7 @@ pub const LoweredModule = struct {
                     }
                     if (def_local.len > 0) {
                         const def_pk = _.internPropKey("default")?;
-                        _.bindImportLive(def_local, ns_slot_pk, def_pk, true)?;
+                        _.bindImportLive(def_local, ns_slot_pk, def_pk, !_.runs_tests)?;
                     }
                     let ni: usize = 0;
                     while (ni < named_imported.items.len) : (ni += 1) {

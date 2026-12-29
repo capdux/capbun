@@ -1263,11 +1263,101 @@ pub fn depMatchesRemoteTarballUrl(lockfile: *const Lockfile, dep: Dependency, ur
         return (((dep.version.tag == .tarball) and ((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).tarball.uri == .remote)) and std.mem.eql(u8, lockfile.str((&dep.version.value.tarball.uri.remote)), url));
 }
 
+pub fn isWorkspaceDeclaredPath(lockfile: *const Lockfile, id: PackageID) bool {
+        const pkg_resolutions = lockfile.packages.items(.resolution);
+        const pkg_deps = lockfile.packages.items(.dependencies);
+        const pkg_name_hashes = lockfile.packages.items(.name_hash);
+        if ((id >= pkg_resolutions.len)) {
+            return false;
+        }
+        const target_res = pkg_resolutions[@as(usize, @intCast(id))];
+        if ((target_res.tag != .folder)) {
+            return false;
+        }
+        const buf = lockfile.buffers.string_bytes.items;
+        const deps_buf = lockfile.buffers.dependencies.items;
+        const res_buf = lockfile.buffers.resolutions.items;
+        var folder_buf: bun.PathBuffer = undefined;
+        _ = &folder_buf;
+        const folder_parts: [1][]const u8 = [1][]const u8{ (if (@typeInfo(@TypeOf(target_res)) == .@"enum") @intFromEnum(target_res) else target_res.value).folder.slice(buf) };
+        const folder_abs = ((Path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, (&folder_buf), (&folder_parts), .auto)) orelse { return false; });
+        var declarer_id: PackageID = (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(PackageID, @enumFromInt(0)) else @as(PackageID, 0));
+        _ = &declarer_id;
+        while ((declarer_id < pkg_resolutions.len)) : (declarer_id = (declarer_id + (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(PackageID, @enumFromInt(1)) else @as(PackageID, 1)))) {
+            const declarer_res = pkg_resolutions[@as(usize, @intCast(declarer_id))];
+            const declarer_dir: []const u8 = (switch (declarer_res.tag) {
+.root => "",
+.workspace => (if (@typeInfo(@TypeOf(declarer_res)) == .@"enum") @intFromEnum(declarer_res) else declarer_res.value).workspace.slice(buf),
+else => continue,
+});
+            const dep_slice = pkg_deps[@as(usize, @intCast(declarer_id))];
+            const start: usize = @intCast(dep_slice.off);
+            const end: usize = (start + @as(usize, @intCast(dep_slice.len)));
+            var row: usize = start;
+            _ = &row;
+            while ((row < end)) : (row = (row + 1)) {
+                if (((row >= res_buf.len) or (row >= deps_buf.len))) {
+                    break;
+                }
+                if ((res_buf[@as(usize, @intCast(row))] != id)) {
+                    continue;
+                }
+                const dep = (&deps_buf[@as(usize, @intCast(row))]);
+                var effective_ver: Dependency.Version = dep.version;
+                _ = &effective_ver;
+                if ((!dep.behavior.isWorkspace())) {
+                    const parent_name_hash = pkg_name_hashes[@as(usize, @intCast(declarer_id))];
+                    const parent_version: ?Semver.Version = (if ((declarer_res.tag == .workspace)) lockfile.workspace_versions.get(parent_name_hash) else null);
+                    const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
+                    const target_query: ?*const Semver.Query.Group = (if ((dep.version.tag == .npm)) (&dep.version.value.npm.version) else null);
+                    if (lockfile.overrides.getScoped(lockfile.allocator, buf, parent_name_hash, parent_version, dep.name_hash, target_version, target_query, dep.version)) |ovr| {
+                        _ = &ovr;
+                        effective_ver = ovr;
+                    }
+                }
+                if ((effective_ver.tag == .catalog)) {
+                    if (lockfile.catalogs.get(lockfile, (if (@typeInfo(@TypeOf(effective_ver)) == .@"enum") @intFromEnum(effective_ver) else effective_ver.value).catalog, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name))) |catalog_dep| {
+                        _ = &catalog_dep;
+                        effective_ver = catalog_dep.version;
+                    } else {
+                        continue;
+                    }
+                }
+                if ((effective_ver.tag != .folder)) {
+                    continue;
+                }
+                const path = (if (@typeInfo(@TypeOf(effective_ver)) == .@"enum") @intFromEnum(effective_ver) else effective_ver.value).folder.slice(buf);
+                var named_buf: bun.PathBuffer = undefined;
+                _ = &named_buf;
+                const root_parts: [1][]const u8 = [1][]const u8{ path };
+                if (Path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, (&named_buf), (&root_parts), .auto)) |named| {
+                    _ = &named;
+                    if (std.mem.eql(u8, named, folder_abs)) {
+                        return true;
+                    }
+                }
+                if ((declarer_dir.len > 0)) {
+                    const rel_parts: [2][]const u8 = [2][]const u8{ declarer_dir, path };
+                    if (Path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, (&named_buf), (&rel_parts), .auto)) |named| {
+                        _ = &named;
+                        if (std.mem.eql(u8, named, folder_abs)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+}
+
 pub fn isTarballAuthAllowed(lockfile: *const Lockfile, id: DependencyID, url: []const u8) bool {
         if (lockfile.getParentPkgOfDependency(id)) |declarer| {
             _ = &declarer;
             const tag = lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))].tag;
             if (((tag == .root) or (tag == .workspace))) {
+                return true;
+            }
+            if (((tag == .folder) and isWorkspaceDeclaredPath(lockfile, declarer))) {
                 return true;
             }
         } else {
@@ -1294,6 +1384,29 @@ pub fn isTarballAuthAllowed(lockfile: *const Lockfile, id: DependencyID, url: []
         for (lockfile.catalogs.groups.values()) |group| {
             _ = &group;
             for (group.values()) |dep| {
+                _ = &dep;
+                if (depMatchesRemoteTarballUrl(lockfile, dep, url)) {
+                    return true;
+                }
+            }
+        }
+        const pkg_resolutions = lockfile.packages.items(.resolution);
+        const pkg_deps = lockfile.packages.items(.dependencies);
+        const deps_buf = lockfile.buffers.dependencies.items;
+        var pkg_id: PackageID = (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(PackageID, @enumFromInt(0)) else @as(PackageID, 0));
+        _ = &pkg_id;
+        while ((pkg_id < pkg_resolutions.len)) : (pkg_id = (pkg_id + (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(PackageID, @enumFromInt(1)) else @as(PackageID, 1)))) {
+            const tag = pkg_resolutions[@as(usize, @intCast(pkg_id))].tag;
+            if ((((tag != .root) and (tag != .workspace)) and (!((tag == .folder) and isWorkspaceDeclaredPath(lockfile, pkg_id))))) {
+                continue;
+            }
+            const dep_slice = pkg_deps[@as(usize, @intCast(pkg_id))];
+            const start: usize = @intCast(dep_slice.off);
+            const end: usize = (start + @as(usize, @intCast(dep_slice.len)));
+            if ((end > deps_buf.len)) {
+                continue;
+            }
+            for (cp_iter_slice(deps_buf[start..end])) |dep| {
                 _ = &dep;
                 if (depMatchesRemoteTarballUrl(lockfile, dep, url)) {
                     return true;
@@ -1496,8 +1609,8 @@ pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: Pa
         if (unplaced) {
             break :calc_patch ResolvedPackageResult{ .package = package, .is_first_time = true };
         }
-        break :calc_patch ResolvedPackageResult{ .package = package, .is_first_time = true, .task = ResolvedPackageTask{ .patch_task = PatchTask.newCalcPatchHash(mgr, name_and_version_hash.?, .{ .pkg_id = package.@"meta".id, .dependency_id = dependency_id, .url = (blk_u_15: {
-        break :blk_u_15 bun.handleOom(mgr.allocator.dupe(u8, manifest.str((&find_result.package.tarball_url))));
+        break :calc_patch ResolvedPackageResult{ .package = package, .is_first_time = true, .task = ResolvedPackageTask{ .patch_task = PatchTask.newCalcPatchHash(mgr, name_and_version_hash.?, .{ .pkg_id = package.@"meta".id, .dependency_id = dependency_id, .url = (blk_u_16: {
+        break :blk_u_16 bun.handleOom(mgr.allocator.dupe(u8, manifest.str((&find_result.package.tarball_url))));
 
 }) }) } };
 },
@@ -1584,8 +1697,8 @@ const workspace_path = (if ((mgr.lockfile.workspace_paths.count() > 0)) mgr.lock
                     {
                         var dep_i: usize = 0;
                         _ = &dep_i;
-                        const __end_17 = root_dependencies.len;
-                        while (dep_i < __end_17) : (dep_i += 1) {
+                        const __end_18 = root_dependencies.len;
+                        while (dep_i < __end_18) : (dep_i += 1) {
                             const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                             const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                             if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {
@@ -1669,8 +1782,8 @@ return error.TooRecentVersion;
                         {
                             var dep_i: usize = 0;
                             _ = &dep_i;
-                            const __end_18 = root_dependencies.len;
-                            while (dep_i < __end_18) : (dep_i += 1) {
+                            const __end_19 = root_dependencies.len;
+                            while (dep_i < __end_19) : (dep_i += 1) {
                                 const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                                 const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                                 if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {
@@ -1704,8 +1817,8 @@ else => unreachable,
                             {
                                 var dep_i: usize = 0;
                                 _ = &dep_i;
-                                const __end_19 = root_dependencies.len;
-                                while (dep_i < __end_19) : (dep_i += 1) {
+                                const __end_20 = root_dependencies.len;
+                                while (dep_i < __end_20) : (dep_i += 1) {
                                     const root_dep = root_dependencies[@as(usize, @intCast(dep_i))];
                                     const workspace_package_id = root_resolutions[@as(usize, @intCast(dep_i))];
                                     if ((((workspace_package_id != invalid_package_id) and (root_dep.version.tag == .workspace)) and (root_dep.name_hash == name_hash))) {

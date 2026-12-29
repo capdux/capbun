@@ -4351,3 +4351,7 @@
 - `src/options_types/import_record.{cp,zig}` + `src/bundler/{barrel_imports,bundle_v2}.{cp,zig}`（`is_barrel_deferred` 独立标记 + `is_star` 传播 + 失败 barrel 清理）→ `bundler_barrel.test.ts` **60/10 → 61/9**（全部 `*SkipsUnusedTypeScriptImport`/`MacroImport`/`NamespaceImport*` 转绿，待补循环守卫）。
 - `src/aot/emit/ast_lower.{cp,zig}`（`import.meta.require(spec)` → `OPCODE_REQUIRE_DYNAMIC`）→ `mocks-over-failing-module-{2,5,8,11}` 达 **42/24, 36/30, 36/30, 36/30**。
 - `src/install/PackageManager/PackageManagerEnqueue.{cp,zig}`（`isTarballAuthAllowed` 初版）。当前 **`PASS: 2,630`**（距 3,000 还差 **370**）。
+
+### 2026-12-30 W735 `npmrc` `isWorkspaceDeclaredPath` (624/2!) + `test_command` preload order + non-relative `import` in `runs_tests`
+- `src/install/PackageManager/PackageManagerEnqueue.{cp,zig}`（补齐 `isWorkspaceDeclaredPath` 与 `.root`/`.workspace`/`.folder` 扫描）→ **`test/cli/install/npmrc.test.ts` 621/5 → 624/2**（631 用例中仅剩 2 个未实现的 `packageExtensions`）。
+- `src/cli/test_command.{cp,zig}`（`compileAndExecAotTests` 中将 `ctx.preloads` 提前至 `test_files` 之前）+ `src/aot/emit/ast_lower.{cp,zig}`（`_.runs_tests` 下非相对 `import` 共享 `emitAwait(emitImportDynamic)` + `bindImportLive`）。当前 **`PASS: 2,630`**。
