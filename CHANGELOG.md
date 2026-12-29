@@ -5057,3 +5057,5 @@
 - **W683**: `Timer.cp`、`TimerObjectInternals.cp`、`test_command.cp`（`setTimeout.test.js` 55/0 满绿）；`wire_records.cp`、`compile.cp`、`ast_lower.cp`（AOT 动态 require/resolve/import/await 与内置模块加载、链式赋值）；`crypto.ts`、`src/js/node/_http_server.ts`。
 
 - **W684**: `bundle_v2.cp`（`bundler_html_server` 6/0 满绿）；`defines.cp`、`foldStringAddition.cp`（`bundler_string` 66/3）；`packages/bun-usockets/src/crypto/openssl.c`；`E.cp`、`parseSuffix.cp`、`Expr.cp`、`js_printer.cp`。
+
+- **W685**: `src/jsc/bindings/ZigGlobalObject.cpp`（`checkIfNextTickWasCalledDuringMicrotask` 判空保护，`compression.test.ts` 98/0 满绿）；`src/runtime/image/codec_png.cp`（`SPNG_ECHUNK_LIMITS=76`）。

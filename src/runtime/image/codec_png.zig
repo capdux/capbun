@@ -180,7 +180,7 @@ const SPNG_IMG_COMPRESSION_LEVEL = 2;
 const SPNG_ENCODE_TO_BUFFER = 12;
 const SPNG_COLOR_TYPE_INDEXED = 3;
 const SPNG_COLOR_TYPE_TRUECOLOR_ALPHA = 6;
-const SPNG_ECHUNK_LIMITS: c_int = 77;
+const SPNG_ECHUNK_LIMITS: c_int = 76;
 const ANCILLARY_CHUNK_LIMIT: usize = cp_shl(8, 20);
 
 extern "c" fn spng_ctx_new(flags: c_int) callconv(.c) ?*spng_ctx;
@@ -291,8 +291,20 @@ return error.DecodeFailed;
         _ = spng_set_chunk_limits(ctx, ANCILLARY_CHUNK_LIMIT, ANCILLARY_CHUNK_LIMIT);
         var iccp: Iccp = std.mem.zeroes(Iccp);
         _ = &iccp;
+        const iccp_rc = spng_get_iccp(ctx, (&iccp));
+        if ((allow_strip_iccp and (iccp_rc == SPNG_ECHUNK_LIMITS))) {
+            if (try stripIccpChunks(bytes)) |stripped| {
+                _ = &stripped;
+                defer {
+                {
+                    _ = bun.default_allocator.free(stripped);
+                }
+                }
+                return decodeInner(stripped, max_pixels, false);
+            }
+        }
         const icc: ?[]u8 = icc_blk: {
-        if ((((spng_get_iccp(ctx, (&iccp)) == 0) and (iccp.profile_len > 0)) and (iccp.profile != null))) {
+        if ((((iccp_rc == 0) and (iccp.profile_len > 0)) and (iccp.profile != null))) {
             var icc_list = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, iccp.profile_len);
             _ = &icc_list;
             errdefer {
@@ -318,7 +330,25 @@ return error.DecodeFailed;
         }
         var size: usize = 0;
         _ = &size;
-        if ((spng_decoded_image_size(ctx, SPNG_FMT_RGBA8, (&size)) != 0)) {
+        const size_rc = spng_decoded_image_size(ctx, SPNG_FMT_RGBA8, (&size));
+        if ((size_rc != 0)) {
+            if ((allow_strip_iccp and (size_rc == SPNG_ECHUNK_LIMITS))) {
+                if (try stripIccpChunks(bytes)) |stripped| {
+                    _ = &stripped;
+                    defer {
+                    {
+                        _ = bun.default_allocator.free(stripped);
+                    }
+                    }
+                    if (icc) |icc_slice| {
+                        _ = &icc_slice;
+                        {
+                            _ = bun.default_allocator.free(icc_slice);
+                        }
+                    }
+                    return decodeInner(stripped, max_pixels, false);
+                }
+            }
             return error.DecodeFailed;
         }
         var out_list = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, size);

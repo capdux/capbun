@@ -3789,3 +3789,5 @@
 - **W683**: 完整移植 `zero_delay_is_due_when_idle` 与 `isDueWhenIdle`/`isIdle`/`drain_epoch` 门控使 `setTimeout.test.js` 55/0 满绿；在 `ast_lower.cp` + `compile.cp` 接入 `OPCODE_REQUIRE_DYNAMIC` (149) 后 `test/aot/` 编译程序已开始真正执行内置模块加载，下一步开启 AOT module-loader 保留位即可批量通过。
 
 - **W684**: 在 `BundleV2.generateFromCLI` 入口压入 arena-backed `ASTMemoryAllocator` 根治多路由 HTML 模块 `E.String` 槽位覆写，使 `bundler_html_server.test.ts` 6/0 满绿；`defines.cp` 对非 ASCII define 强制 `initReEncodeUTF8` 推进 `bundler_string.test.ts` 至 66/3。
+
+- **W685**: 在 `ZigGlobalObject.cpp:446` 增加 `!queue->isEmpty()` 守卫，彻底切断 `MicrotaskQueue::drainImpl → JSNextTickQueue::drain → vm.drainMicrotasks` 空队列递归栈溢出，`compression.test.ts` 从 TIMEOUT 直接 98/0 满绿。

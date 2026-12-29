@@ -443,7 +443,7 @@ static void checkIfNextTickWasCalledDuringMicrotask(JSC::VM& vm)
     auto* globalObject = defaultGlobalObject();
     auto queue = globalObject->m_nextTickQueue.get();
     globalObject->resetOnEachMicrotaskTick();
-    if (queue) {
+    if (queue && !queue->isEmpty()) {
         queue->drain(vm, globalObject);
     }
 }
