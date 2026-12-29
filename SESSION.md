@@ -4414,3 +4414,7 @@
 ## 2026-12-30 W755 (+2 FULL PASS -> 2,713)
 - `test/aot/` 中等收益切片零构建收割：+2 FULL PASS（`compiler/independence.test.ts`, `test-run-function-source-bun-pragma.test.ts`）。
 - `node-tls-server.test.ts`: `selectALPNCallback` 传入 `this_arg`（`TLSSocket` JS `self`）后突破此前全部 8 个 SNI/ALPN 失败。
+
+## 2026-12-30 W756 (+14 FULL PASS -> 2,727)
+- `test/aot/` (`hardened-*` 8/10 + `trim-*` 6/16) 零构建收割：**+14 FULL PASS**（命中率 22.6%！）。
+- 修复 `parseFn.cp` (`popAndDiscardScope(ifStmtScopeIndex)`) 与 `resolve_path.cp` (`top_level_dir` 入口快照防数据竞争)。

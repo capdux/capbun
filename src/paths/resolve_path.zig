@@ -915,7 +915,8 @@ pub fn relativeBufZ(buf: []u8, from_: []const u8, to_: []const u8) [:0]const u8 
 }
 
 pub fn relativePlatformBuf(buf: []u8, from_: []const u8, to_: []const u8, comptime platform: Platform, comptime always_copy: bool) []const u8 {
-        const from_needed = ((from_.len + Fs.FileSystem.instance.top_level_dir.len) + 16);
+        const top_level_dir = Fs.FileSystem.instance.top_level_dir;
+        const from_needed = ((from_.len + top_level_dir.len) + 16);
         const heap_from: ?[]u8 = (if ((from_needed > 4096)) bun.handleOom(bun.default_allocator.alloc(u8, from_needed)) else null);
         defer {
         if (heap_from) |hf| {
@@ -925,7 +926,7 @@ pub fn relativePlatformBuf(buf: []u8, from_: []const u8, to_: []const u8, compti
         }
         var relative_from_buf: []u8 = ((heap_from) orelse ((&relative_bufs.get().relative_from_buf)[0..]));
         _ = &relative_from_buf;
-        const to_needed = ((to_.len + Fs.FileSystem.instance.top_level_dir.len) + 16);
+        const to_needed = ((to_.len + top_level_dir.len) + 16);
         const heap_to: ?[]u8 = (if ((to_needed > 4096)) bun.handleOom(bun.default_allocator.alloc(u8, to_needed)) else null);
         defer {
         if (heap_to) |ht| {
@@ -947,7 +948,7 @@ pub fn relativePlatformBuf(buf: []u8, from_: []const u8, to_: []const u8, compti
         }
         relative_from_buf[cp_cast_int(usize, 0)] = platform.separator();
         break :brk relative_from_buf[0..(path.len + 1)];
-} else joinAbsStringBuf(Fs.FileSystem.instance.top_level_dir, relative_from_buf, (&.{ normalizeStringBuf(from_, relative_from_buf[1..], true, platform, true) }), platform));
+} else joinAbsStringBuf(top_level_dir, relative_from_buf, (&.{ normalizeStringBuf(from_, relative_from_buf[1..], true, platform, true) }), platform));
         const normalized_to = (if (platform.isAbsolute(to_)) brk: {
         if (((platform == .loose) and bun.Environment.isWindows)) {
             const normalized = normalizeStringBuf(to_, relative_to_buf[1..], true, .windows, true);
@@ -960,7 +961,7 @@ pub fn relativePlatformBuf(buf: []u8, from_: []const u8, to_: []const u8, compti
         }
         relative_to_buf[cp_cast_int(usize, 0)] = platform.separator();
         break :brk relative_to_buf[0..(path.len + 1)];
-} else joinAbsStringBuf(Fs.FileSystem.instance.top_level_dir, relative_to_buf, (&.{ normalizeStringBuf(to_, relative_to_buf[1..], true, platform, true) }), platform));
+} else joinAbsStringBuf(top_level_dir, relative_to_buf, (&.{ normalizeStringBuf(to_, relative_to_buf[1..], true, platform, true) }), platform));
         return (blk_u_5: {
         break :blk_u_5 relativeNormalizedBuf(buf, normalized_from, normalized_to, platform, always_copy);
 

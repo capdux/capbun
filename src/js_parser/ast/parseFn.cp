@@ -81,9 +81,9 @@ pub fn ParseFn(
                 if ((opts.is_typescript_declare || func.flags.contains(.is_forward_declaration))) {
                     p.popAndDiscardScope(scopeIndex);
 
-                    // Balance the fake block scope introduced above
+                    // Discard the fake block scope introduced above (S.TypeScript is not visited)
                     if (hasIfScope) {
-                        p.popScope();
+                        p.popAndDiscardScope(ifStmtScopeIndex);
                     }
 
                     if (opts.is_typescript_declare && opts.is_namespace_scope && opts.is_export) {
