@@ -232,15 +232,19 @@ pub fn boot(ctx: Command.Context, entry_path: []const u8, loader: ?bun.options.L
                 _ = Global.exit(exit_code);
                 return;
             }
+            if (((ctx.test_options.aot_graph_fd == null) and ctx.bundler_options.aot)) {
+                _ = compileAndExecAotRun(ctx, entry_path);
+            }
+            const is_aot_second_process = (ctx.test_options.aot_graph_fd != null);
+            _ = bun.jsc.initializeWithOptions((ctx.runtime_options.eval.eval_and_print or (ctx.runtime_options.eval.script.len > 0)), false, is_aot_second_process);
             if (ctx.test_options.aot_graph_fd) |aot_fd| {
                 _ = &aot_fd;
-                _ = aot_embed.activateFromFd(@intCast(aot_fd), (!ctx.bundler_options.aot_refuse_code_from_disk));
-            } else {
-                if (ctx.bundler_options.aot) {
-                    _ = compileAndExecAotRun(ctx, entry_path);
+                if ((!aot_embed.activateFromFd(@intCast(aot_fd), (!ctx.bundler_options.aot_refuse_code_from_disk)))) {
+                    _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to activate AOT run image from fd {d}", .{ aot_fd });
+                    _ = Output.flush();
+                    _ = Global.exit(1);
                 }
             }
-            _ = bun.jsc.initialize((ctx.runtime_options.eval.eval_and_print or (ctx.runtime_options.eval.script.len > 0)));
             _ = js_ast.Expr.Data.Store.create();
             _ = js_ast.Stmt.Data.Store.create();
             const arena_ = Arena.init();

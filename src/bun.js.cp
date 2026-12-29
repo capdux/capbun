@@ -186,13 +186,19 @@ pub struct Run {
             return;
         }
 
-        if (aot_fd := ctx.test_options.aot_graph_fd) {
-            * = aot_embed.activateFromFd(@intCast(aot_fd), !ctx.bundler_options.aot_refuse_code_from_disk);
-        } else if (ctx.bundler_options.aot) {
+        if (ctx.test_options.aot_graph_fd == null && ctx.bundler_options.aot) {
             compileAndExecAotRun(ctx, entry_path);
         }
 
-        bun.jsc.initialize(ctx.runtime_options.eval.eval_and_print || ctx.runtime_options.eval.script.len > 0);
+        const is_aot_second_process = ctx.test_options.aot_graph_fd != null;
+        bun.jsc.initializeWithOptions(ctx.runtime_options.eval.eval_and_print || ctx.runtime_options.eval.script.len > 0, false, is_aot_second_process);
+        if (aot_fd := ctx.test_options.aot_graph_fd) {
+            if (!aot_embed.activateFromFd(@intCast(aot_fd), !ctx.bundler_options.aot_refuse_code_from_disk)) {
+                Output.prettyErrorln("<r><red>error<r><d>:<r> failed to activate AOT run image from fd {d}", .{aot_fd});
+                Output.flush();
+                Global.exit(1);
+            }
+        }
 
         js_ast.Expr.Data.Store.create();
         js_ast.Stmt.Data.Store.create();
