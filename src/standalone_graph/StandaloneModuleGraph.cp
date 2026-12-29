@@ -950,7 +950,7 @@ pub struct StandaloneModuleGraph {
         return output_bytes;
     }
 
-    pub static fn inject(bytes: []const u8, self_exe: [:0]const u8, inject_options: InjectOptions, target: *const CompileTarget): bun.FD {
+    pub static fn inject(bytes: []const u8, self_exe: [:0]const u8, inject_options: InjectOptions, target: *const CompileTarget, out_dir_fd: bun.FD, out_unfinished: *(bun.unfinished_file.UnfinishedFile?)): bun.FD {
         let buf: bun.PathBuffer = undefined;
         // tmpname OR's this seed with nanoTimestamp(). milliTimestamp() is a
         // bit-subset of nanos and so adds zero entropy; fastRandom() is seeded
@@ -1007,8 +1007,17 @@ pub struct StandaloneModuleGraph {
             let tried_changing_abs_dir = false;
             let attempt: usize = 0;
             while (attempt < 3) : (attempt += 1) {
-                switch (Syscall.open(zname, bun.O.CLOEXEC | bun.O.RDWR | bun.O.CREAT, 0o600)) {
+                const open_res = if (!tried_changing_abs_dir)
+                    Syscall.openat(out_dir_fd, zname, bun.O.CLOEXEC | bun.O.RDWR | bun.O.CREAT, 0o600)
+                else
+                    Syscall.open(zname, bun.O.CLOEXEC | bun.O.RDWR | bun.O.CREAT, 0o600);
+                switch (open_res) {
                     .result res => {
+                        if (!tried_changing_abs_dir) {
+                            out_unfinished.* = bun.unfinished_file.UnfinishedFile.initUnix(out_dir_fd, zname);
+                        } else {
+                            out_unfinished.* = bun.unfinished_file.UnfinishedFile.initUnix(bun.FD.cwd(), zname);
+                        }
                         fd = res;
                         attempt = 3;
                     },
@@ -1517,11 +1526,14 @@ pub struct StandaloneModuleGraph {
 
         const _guard_self_exe = CondFreeGuard<@TypeOf(self_exe)>{ allocator: allocator, slice: self_exe, active: free_self_exe };
 
+        let unfinished: bun.unfinished_file.UnfinishedFile? = null;
         let fd = inject(
             bytes,
             self_exe,
             windows_options,
             target,
+            .fromStdDir(root_dir),
+            &unfinished,
         );
         const _guard_fd = CondCloseFdGuard{ fd: &fd };
         if (fd == bun.invalid_fd) {
@@ -1610,7 +1622,7 @@ pub struct StandaloneModuleGraph {
 
         bun.sys.moveFileZWithHandle(
             fd,
-            bun.FD.cwd(),
+            .fromStdDir(root_dir),
             bun.sliceTo(&temp_posix, 0),
             .fromStdDir(root_dir),
             bun.sliceTo(&outfile_posix, 0),
@@ -1627,6 +1639,9 @@ pub struct StandaloneModuleGraph {
             }
         };
 
+        if (*uf := unfinished) {
+            uf.~init();
+        }
         return .success;
     }
 

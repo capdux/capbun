@@ -236,7 +236,9 @@ pub fn embedIntoExecutable(allocator: std.mem.Allocator, image: []const u8, raw_
             carrier_exe = (blk_catch_4: { break :blk_catch_4 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
             return false; }); });
         }
-        var fd = bun.StandaloneModuleGraph.inject(payload, carrier_exe, windows_options, target);
+        var unfinished: ?bun.unfinished_file.UnfinishedFile = null;
+        _ = &unfinished;
+        var fd = bun.StandaloneModuleGraph.inject(payload, carrier_exe, windows_options, target, bun.FD.cwd(), (&unfinished));
         _ = &fd;
         var _guard_fd = CondCloseFdGuard{ .fd = (&fd) };
         _ = &_guard_fd;

@@ -3813,3 +3813,5 @@
 - **W695**: 完整移植上游 Bun 1.5 `BunPlugin.h/.cpp`（含全部 23 个 `Zig::*` AOT mock 钩子与 `JSMock__putModuleMockFunctions`）并接入 `test_command.cp` 单文件生命周期（`didBeginTestFile` / `undoModuleMocksOfTestFile`）与 `Bun__resolveSyncWithSourceIfExists`；修复 `fetchCommonJSModule` 未判 `isNumber()` 导致的 `plugins.test.ts` 空指针崩溃；为 `Bun__AOT__evaluateEntryModule` 增加 `vm.drainMicrotasks()`。
 
 - **W696**: 修正 `URL.parseProtocol` 仅匹配 `://` 使无协议 `host:port/path` 走 HTTP（`fetch-args` 132/0）；`moduleLoaderImportModule` 传入 `loader->asyncEvaluationOrderForKey(referrerKey)` 解除顶层 `await` 环死锁（`bun-server` 100/0）；实现 `--isolate=modules` 保留主全局对象同时退休 `node:vm` 衍生域（`fetch.tls` 68/0）；`ClientSession` 仅对非 `UnableToEncode` 置毒编码器（`fetch-http2-adversarial` 64/1）；`P.substituteSingleUseSymbolInStmt` 禁止把非尾调用内联至 `return` 尾位置（`capture-stack-trace` 112/1）。
+
+- **W697**: 导出 `bun.unfinished_file` 并在输出目录创建临时编译文件及注册信号/退出清理（`compile-interrupted` 5/2）；修复 `fs.cp` `.loose`→`.auto` 使 Linux 下含 `\` 的 `HOME` 自动安装通过（`run-autoinstall` 297/1）；`ncrypto.cpp` 补全 `sha3-224/384/512` 与 `sha512-224` 别名。

@@ -297,6 +297,7 @@ pub fn raiseIgnoringPanicHandler(sig: bun.SignalCode) noreturn {
 }
 
 pub export fn Bun__raiseDefaultAction(sig: c_int) callconv(.c) noreturn {
+        _ = bun.unfinished_file.Bun__removeUnfinishedFiles();
         if ((bun.Environment.os != .windows)) {
             var sa = bun.sys.Sigaction{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = bun.sys.sigemptyset(), .flags = std.posix.SA.RESETHAND };
             _ = &sa;

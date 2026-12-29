@@ -2523,7 +2523,7 @@ if ((!retry_on_not_found)) {
                     break;
                 }
             }
-            const src_busted = jsc_vm.transpiler.resolver.bustDirCache(src_key);
+            const src_busted = jsc_vm.transpiler.resolver.refreshDirEntries(src_key);
             break :brk (pkg_busted or src_busted);
 } else jsc_vm.transpiler.resolver.bustDirCacheOfNewFile(bun.strings.withoutTrailingSlashWindowsPath(source_to_use), buster_key));
             _ = &did_bust;

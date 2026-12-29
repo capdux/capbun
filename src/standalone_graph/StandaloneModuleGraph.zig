@@ -1080,7 +1080,7 @@ else => .none,
             return output_bytes;
     }
 
-pub fn inject(bytes: []const u8, self_exe: [:0]const u8, inject_options: InjectOptions, target: *const CompileTarget) bun.FD {
+pub fn inject(bytes: []const u8, self_exe: [:0]const u8, inject_options: InjectOptions, target: *const CompileTarget, out_dir_fd: bun.FD, out_unfinished: *?bun.unfinished_file.UnfinishedFile) bun.FD {
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const ts_u64: u64 = bun.fastRandom();
@@ -1124,9 +1124,15 @@ break :brk res;
             var attempt: usize = 0;
             _ = &attempt;
             while ((attempt < 3)) : (attempt = (attempt + 1)) {
-                switch (Syscall.open(zname, ((bun.O.CLOEXEC | bun.O.RDWR) | bun.O.CREAT), 384)) {
+                const open_res = (if ((!tried_changing_abs_dir)) Syscall.openat(out_dir_fd, zname, ((bun.O.CLOEXEC | bun.O.RDWR) | bun.O.CREAT), 384) else Syscall.open(zname, ((bun.O.CLOEXEC | bun.O.RDWR) | bun.O.CREAT), 384));
+                switch (open_res) {
 .result => |res| {
-fd = res;
+if ((!tried_changing_abs_dir)) {
+                    out_unfinished.* = bun.unfinished_file.UnfinishedFile.initUnix(out_dir_fd, zname);
+                } else {
+                    out_unfinished.* = bun.unfinished_file.UnfinishedFile.initUnix(bun.FD.cwd(), zname);
+                }
+                fd = res;
                 attempt = 3;
 },
 .err => |e| {
@@ -1627,7 +1633,9 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
             _ = &_guard_self_exe;
             var ___guard_self_exe_moved = false; _ = &___guard_self_exe_moved;
             defer if (!___guard_self_exe_moved) { ___guard_self_exe_moved = true; const __T = @TypeOf(_guard_self_exe); if (@typeInfo(__T) == .optional) { if (_guard_self_exe) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_self_exe.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_self_exe; _drop_val.__cp_deinit(); } };
-            var fd = inject(bytes, self_exe, windows_options, target);
+            var unfinished: ?bun.unfinished_file.UnfinishedFile = null;
+            _ = &unfinished;
+            var fd = inject(bytes, self_exe, windows_options, target, .fromStdDir(root_dir), (&unfinished));
             _ = &fd;
             var _guard_fd = CondCloseFdGuard{ .fd = (&fd) };
             _ = &_guard_fd;
@@ -1686,7 +1694,7 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
             const temp_posix = (blk_catch_27: { break :blk_catch_27 ((std.posix.toPosixPath(temp_location)) catch |e| { _ = &e; return StandaloneCompileResult.failFmt("path too long: {s}", .{ @errorName(e) }); }); });
             const outfile_basename = std.fs.path.basename(outfile);
             const outfile_posix = (blk_catch_28: { break :blk_catch_28 ((std.posix.toPosixPath(outfile_basename)) catch |e| { _ = &e; return StandaloneCompileResult.failFmt("outfile name too long: {s}", .{ @errorName(e) }); }); });
-            if (bun.sys.moveFileZWithHandle(fd, bun.FD.cwd(), bun.sliceTo((&temp_posix), 0), .fromStdDir(root_dir), bun.sliceTo((&outfile_posix), 0))) |_| {} else |e| { _ = &e; _ = fd.close();
+            if (bun.sys.moveFileZWithHandle(fd, .fromStdDir(root_dir), bun.sliceTo((&temp_posix), 0), .fromStdDir(root_dir), bun.sliceTo((&outfile_posix), 0))) |_| {} else |e| { _ = &e; _ = fd.close();
             fd = bun.invalid_fd;
             _ = Syscall.unlink((&temp_posix));
             if (((e == error.IsDir) or (e == error.EISDIR))) {
@@ -1694,6 +1702,10 @@ pub fn toExecutable(target: *const CompileTarget, allocator: std.mem.Allocator, 
             } else {
                 return StandaloneCompileResult.failFmt("failed to rename {s} to {s}: {s}", .{ temp_location, outfile, @errorName(e) });
             } }
+            if (unfinished) |*uf| {
+                _ = &uf;
+                _ = (uf.*).__cp_deinit();
+            }
             return .success;
     }
 

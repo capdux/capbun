@@ -2265,11 +2265,20 @@ const EVP_MD* getDigestByName(const WTF::StringView name)
     if (lv == "sha512-256" || lv == "sha2-512/256" || lv == "rsa-sha512/256" || lv == "sha512-256withrsaencryption" || lv == "sha-512_256" || lv == "sha-512256") {
         return EVP_sha512_256();
     }
-    if (lv == "sha512-224" || lv == "sha-512_224" || lv == "sha-512224") {
+    if (lv == "sha512-224" || lv == "sha2-512/224" || lv == "rsa-sha512/224" || lv == "sha512-224withrsaencryption" || lv == "sha-512/224" || lv == "sha-512_224" || lv == "sha-512224") {
         return EVP_sha512_224();
+    }
+    if (lv == "sha3-224" || lv == "rsa-sha3-224" || lv == "id-rsassa-pkcs1-v1_5-with-sha3-224") {
+        return EVP_sha3_224();
     }
     if (lv == "sha3-256" || lv == "rsa-sha3-256" || lv == "id-rsassa-pkcs1-v1_5-with-sha3-256") {
         return EVP_sha3_256();
+    }
+    if (lv == "sha3-384" || lv == "rsa-sha3-384" || lv == "id-rsassa-pkcs1-v1_5-with-sha3-384") {
+        return EVP_sha3_384();
+    }
+    if (lv == "sha3-512" || lv == "rsa-sha3-512" || lv == "id-rsassa-pkcs1-v1_5-with-sha3-512") {
+        return EVP_sha3_512();
     }
     if (lv == "md5-sha1") {
         return EVP_md5_sha1();

@@ -10,12 +10,12 @@ fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(v
 pub const bun = @import("bun");
 pub const signal = @import("./signal.zig");
 pub const OwnedPathUnix = struct {
-    directory: bun.FileDescriptor,
+    directory: bun.FD,
     name: [:0]const u8,
 
 pub fn remove(self: OwnedPathUnix) void {
             {
-                _ = unlinkat(@as(c_int, @intCast(bun.FD.cast(self.directory).native())), self.name.ptr, 0);
+                _ = unlinkat(@as(c_int, @intCast(self.directory.cast())), self.name.ptr, 0);
             }
     }
 };
@@ -42,7 +42,7 @@ pub const UnfinishedFile = struct {
     entry: *const Entry,
     __cp_dropped: bool = false,
 
-pub fn initUnix(directory: bun.FileDescriptor, name: [:0]const u8) UnfinishedFile {
+pub fn initUnix(directory: bun.FD, name: [:0]const u8) UnfinishedFile {
             const owned_name = (blk_u_0: {
             break :blk_u_0 bun.handleOom(bun.default_allocator.dupeZ(u8, name));
 
@@ -80,6 +80,7 @@ pub fn add(path: OwnedPath) UnfinishedFile {
                 entry_ptr.* = Entry{ .path = path, .is_finished = std.atomic.Value(bool).init(false), .previous = getLast() };
             }
             _ = last_entry.store(entry_ptr, .release);
+            _ = bun.Global.addExitCallback(Bun__removeUnfinishedFiles);
             return UnfinishedFile{ .entry = entry_ptr };
     }
 

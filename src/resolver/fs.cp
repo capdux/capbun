@@ -2231,7 +2231,7 @@ pub struct FileSystem {
         return @call(bun.callmod_inline, path_handler.joinStringBuf, .{
             &join_buf,
             parts,
-            bun.path.Platform.loose,
+            bun.path.Platform.auto,
         });
     }
 
@@ -2239,7 +2239,7 @@ pub struct FileSystem {
         return @call(bun.callmod_inline, path_handler.joinStringBuf, .{
             buf,
             parts,
-            bun.path.Platform.loose,
+            bun.path.Platform.auto,
         });
     }
 
@@ -2277,7 +2277,7 @@ pub struct FileSystem {
         const joined = path_handler.joinAbsString(
             f.top_level_dir,
             parts,
-            .loose,
+            .auto,
         );
         return unsafe { allocator.dupe(u8, joined) }?;
     }
@@ -2286,7 +2286,7 @@ pub struct FileSystem {
         const joined = path_handler.joinAbsString(
             f.top_level_dir,
             parts,
-            .loose,
+            .auto,
         );
         return unsafe { allocator.dupeZ(u8, joined) }?;
     }
@@ -2295,23 +2295,23 @@ pub struct FileSystem {
         return path_handler.joinAbsString(
             f.top_level_dir,
             parts,
-            .loose,
+            .auto,
         );
     }
 
     static fn absBuf(f: *@This(), parts: auto, buf: []u8): string {
-        return path_handler.joinAbsStringBuf(f.top_level_dir, buf, parts, .loose);
+        return path_handler.joinAbsStringBuf(f.top_level_dir, buf, parts, .auto);
     }
 
     /// Like `absBuf`, but returns null when the joined path (after `..`/`.`
     /// normalization) would overflow `buf`. Use when `parts` may contain
     /// user-controlled input of arbitrary length.
     static fn absBufChecked(f: *@This(), parts: []const string, buf: []u8): string? {
-        return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .loose);
+        return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .auto);
     }
 
     static fn absBufZ(f: *@This(), parts: auto, buf: []u8): [:0]const u8 {
-        return path_handler.joinAbsStringBufZ(f.top_level_dir, buf, parts, .loose);
+        return path_handler.joinAbsStringBufZ(f.top_level_dir, buf, parts, .auto);
     }
 
     static fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: auto): !string {
@@ -2325,7 +2325,7 @@ pub struct FileSystem {
         }
         const buf = unsafe { allocator.alloc(u8, total_len + 2) }?;
         defer unsafe { allocator.free(buf); }
-        const joined = path_handler.joinStringBuf(buf, parts, .loose);
+        const joined = path_handler.joinStringBuf(buf, parts, .auto);
         return unsafe { allocator.dupe(u8, joined) }?;
     }
 

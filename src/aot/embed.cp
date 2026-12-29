@@ -160,7 +160,8 @@ pub fn embedIntoExecutable(
         };
     }
 
-    let fd = bun.StandaloneModuleGraph.inject(payload, carrier_exe, windows_options, target);
+    let unfinished: bun.unfinished_file.UnfinishedFile? = null;
+    let fd = bun.StandaloneModuleGraph.inject(payload, carrier_exe, windows_options, target, bun.FD.cwd(), &unfinished);
     const _guard_fd = CondCloseFdGuard{ fd: &fd };
     if (fd == bun.invalid_fd) {
         Output.prettyErrorln("<r><red>error<r><d>:<r> failed to inject AOT image into executable", {});

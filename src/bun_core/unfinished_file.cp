@@ -12,14 +12,14 @@ import signal from "./signal.zig";
 const OwnedPath = if (bun.Environment.isWindows) OwnedPathWindows else OwnedPathUnix;
 
 struct OwnedPathUnix {
-    directory: bun.FileDescriptor,
+    directory: bun.FD,
     name: [:0]const u8,
 
     fn remove() {
         // Safety: `name` is NUL-terminated and leaked for signal-handler visibility.
         unsafe {
             * = unlinkat(
-                @as(c_int, @intCast(bun.FD.cast(_.directory).native())),
+                @as(c_int, @intCast(_.directory.cast())),
                 _.name.ptr,
                 0,
             );
@@ -63,7 +63,7 @@ pub struct UnfinishedFile {
     entry: *const Entry!,
 
     /// To be called before the file is made. `directory` stays open until this drops.
-    static fn initUnix(directory: bun.FileDescriptor, name: [:0]const u8): UnfinishedFile {
+    static fn initUnix(directory: bun.FD, name: [:0]const u8): UnfinishedFile {
         const owned_name = unsafe { bun.handleOom(bun.default_allocator.dupeZ(u8, name)) };
         const file = UnfinishedFile.add(OwnedPathUnix{
             directory: directory,
@@ -94,6 +94,7 @@ pub struct UnfinishedFile {
             };
         }
         last_entry.store(entry_ptr, .release);
+        bun.Global.addExitCallback(Bun__removeUnfinishedFiles);
         return UnfinishedFile{
             entry: entry_ptr,
         };

@@ -223,6 +223,7 @@ pub const handle_oom_mod = @import("./crash_handler/handle_oom.zig");
 pub const tmpfile_mod = @import("./sys/tmp.zig");
 pub const cli_arguments_mod = @import("./cli/Arguments.zig");
 pub const config_version_mod = @import("./install/ConfigVersion.zig");
+pub const unfinished_file_mod = @import("./bun_core/unfinished_file.zig");
 pub const PollFlag = enum {
     ready,
     not_ready,
@@ -1337,6 +1338,7 @@ const OptCStr = ?[*:0]const u8;
 const ArgvPtr = [*:null]OptCStr;
 const SliceZ = [:0]u8;
 const bun = @This();
+pub const unfinished_file = unfinished_file_mod;
 pub const @"meta" = meta_mod;
 pub const @"trait" = trait_mod;
 pub const @"string" = string_mod;

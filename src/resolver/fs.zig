@@ -2098,12 +2098,12 @@ pub fn normalizeBuf(self: *FileSystem, buf: []u8, str: []const u8) []const u8 {
 
 pub fn join(self: *FileSystem, parts: anytype) []const u8 {
         _ = self;
-            return @call(bun.callmod_inline, path_handler.joinStringBuf, .{ (&join_buf), parts, bun.path.Platform.loose });
+            return @call(bun.callmod_inline, path_handler.joinStringBuf, .{ (&join_buf), parts, bun.path.Platform.auto });
     }
 
 pub fn joinBuf(self: *FileSystem, parts: anytype, buf: []u8) []const u8 {
         _ = self;
-            return @call(bun.callmod_inline, path_handler.joinStringBuf, .{ buf, parts, bun.path.Platform.loose });
+            return @call(bun.callmod_inline, path_handler.joinStringBuf, .{ buf, parts, bun.path.Platform.auto });
     }
 
 pub fn relative(self: *FileSystem, from_path: []const u8, to: []const u8) []const u8 {
@@ -2125,7 +2125,7 @@ pub fn relativeFrom(f: *@This(), from_path: []const u8) []const u8 {
     }
 
 pub fn absAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]const u8 {
-            const joined = path_handler.joinAbsString(f.top_level_dir, parts, .loose);
+            const joined = path_handler.joinAbsString(f.top_level_dir, parts, .auto);
             return try (blk_u_12: {
             break :blk_u_12 allocator.dupe(u8, joined);
 
@@ -2133,7 +2133,7 @@ pub fn absAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]co
     }
 
 pub fn absAllocZ(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![*:0]const u8 {
-            const joined = path_handler.joinAbsString(f.top_level_dir, parts, .loose);
+            const joined = path_handler.joinAbsString(f.top_level_dir, parts, .auto);
             return try (blk_u_13: {
             break :blk_u_13 allocator.dupeZ(u8, joined);
 
@@ -2141,19 +2141,19 @@ pub fn absAllocZ(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![*:
     }
 
 pub fn abs(f: *@This(), parts: anytype) []const u8 {
-            return path_handler.joinAbsString(f.top_level_dir, parts, .loose);
+            return path_handler.joinAbsString(f.top_level_dir, parts, .auto);
     }
 
 pub fn absBuf(f: *@This(), parts: anytype, buf: []u8) []const u8 {
-            return path_handler.joinAbsStringBuf(f.top_level_dir, buf, parts, .loose);
+            return path_handler.joinAbsStringBuf(f.top_level_dir, buf, parts, .auto);
     }
 
 pub fn absBufChecked(f: *@This(), parts: []const []const u8, buf: []u8) ?[]const u8 {
-            return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .loose);
+            return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .auto);
     }
 
 pub fn absBufZ(f: *@This(), parts: anytype, buf: []u8) [:0]const u8 {
-            return path_handler.joinAbsStringBufZ(f.top_level_dir, buf, parts, .loose);
+            return path_handler.joinAbsStringBufZ(f.top_level_dir, buf, parts, .auto);
     }
 
 pub fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]const u8 {
@@ -2179,7 +2179,7 @@ pub fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: anytype) ![]c
                 _ = allocator.free(buf);
             }
             }
-            const joined = path_handler.joinStringBuf(buf, parts, .loose);
+            const joined = path_handler.joinStringBuf(buf, parts, .auto);
             return try (blk_u_17: {
             break :blk_u_17 allocator.dupe(u8, joined);
 

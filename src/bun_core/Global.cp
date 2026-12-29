@@ -231,6 +231,7 @@ pub fn raiseIgnoringPanicHandler(sig: bun.SignalCode): noreturn {
 }
 
 @export @c fn Bun__raiseDefaultAction(sig: c_int): noreturn {
+    bun.unfinished_file.Bun__removeUnfinishedFiles();
     if (bun.Environment.os != .windows) {
         let sa = bun.sys.Sigaction{
             handler: { handler: std.posix.SIG.DFL },
