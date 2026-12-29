@@ -4464,3 +4464,10 @@
 - `structured-clone.test.ts`: `the record of an S3 file is not read` `SIGABRT (RC=134) → 1/0`.
 - `zlib.test.js`: `dictionary buffer lifetime` (1), `params() after 'finish'` (2), `zlibBufferOnEnd` `this.destroyed` (7), cross-realm `ArrayBuffer`/`SharedArrayBuffer` (4), `pledgedSrcSize` (5), `ignore_trailing` & `incomplete_frame` all fixed (plus `output.pos < output.size` guard on `unexpected end of file`).
 - `_http_server.ts`: `writableFinished` checks `!this[kPendingEndFinish] && !(bufferedAmount > 0)` (queued for next build).
+
+## W794 (2026-12-30) — PASS: 2,740 (`TIMEOUT: 74 → 72`, `FAIL: 246 → 248`)
+- `node-http-server-abort-events.test.ts`: `TIMEOUT (101/31) → 117 pass / 27 fail` (all 4 timeouts + 2 fixes eliminated!).
+- `serve-direct-readable-stream.test.ts`: `TIMEOUT (76/7) → 171 pass / 4 skip / 4 fail` (11.27s).
+- `glob/match.test.ts`: `+(a*)c` on 100 KB `"ab"` `38,148 ms TIMEOUT → instant PASS`.
+- `node-http-backpressure.test.ts`: `87/9 → 88/8` (`HEAD`/`204` PASS).
+- `zlib.test.js -t "takes writes of all lengths"`: `21/0 PASS`.

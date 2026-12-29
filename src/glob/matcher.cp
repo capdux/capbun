@@ -1019,30 +1019,24 @@ struct ExtRunner {
                     }
                 },
                 .star => {
-                    let q = p;
-                    while (true) {
-                        stack.append(RunFrame{ node_idx: node.next, p: q }) catch return false;
-                        if (q >= target_end || isSeparator(_.path[q], _.style)) break;
-                        q += runeLenAt(_.path, q);
+                    stack.append(RunFrame{ node_idx: node.next, p: p }) catch return false;
+                    if (p < target_end && !isSeparator(_.path[p], _.style)) {
+                        stack.append(RunFrame{ node_idx: node_idx, p: p + runeLenAt(_.path, p) }) catch return false;
                     }
                 },
                 .globstar => {
+                    stack.append(RunFrame{ node_idx: node.next, p: p }) catch return false;
                     if (node.b == 1) {
-                        stack.append(RunFrame{ node_idx: node.next, p: p }) catch return false;
                         let q = p;
                         while (q < target_end) {
                             if (isSeparator(_.path[q], _.style)) {
-                                stack.append(RunFrame{ node_idx: node.next, p: q + 1 }) catch return false;
+                                stack.append(RunFrame{ node_idx: node_idx, p: q + 1 }) catch return false;
+                                break;
                             }
                             q += runeLenAt(_.path, q);
                         }
-                    } else {
-                        let q = p;
-                        while (true) {
-                            stack.append(RunFrame{ node_idx: node.next, p: q }) catch return false;
-                            if (q >= target_end) break;
-                            q += runeLenAt(_.path, q);
-                        }
+                    } else if (p < target_end) {
+                        stack.append(RunFrame{ node_idx: node_idx, p: p + runeLenAt(_.path, p) }) catch return false;
                     }
                 },
                 .char_class => {

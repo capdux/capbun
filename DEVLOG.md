@@ -3887,3 +3887,5 @@
 - W790-W792: Restoring deleted `source?.setFlowing?.(true)` in `ProcessObjectInternals.ts:own()` fixed the 256 KiB post-backpressure stall across `process-stdin` and `spawn`. Handling `!poll_events && (events & EPOLLRDHUP)` as EOF eliminated 100% CPU busy-spin on paused Linux sockets. Deferring `outArray->setLength` in `SerializedScriptValue.cpp` dropped deserialize RSS from 2,307 MB to 1 MB.
 
 - W793: `MessagePort::tryTakeMessage` lacked `ThrowScope` check after `deserialize()` threw, passing empty `JSValue()` to `putDirect` and aborting. `NativeZlib.cp` borrowed dictionary slice causing UAF on detach. `NativeZstd.cp` needed cross-chunk magic prefix matching and `output.pos < output.size` guard on `ZSTD_e_end` unexpected EOF.
+
+- W794: Eager `.star`/`.globstar` loops in `glob/matcher.cp` pushed ~2.5B frames on 100 KB `"ab"` for `+(a*)c`; 1-step transitions reduce it to O(N). External HTTP/1 `onClose()` leaked completed held pipelined `req`s causing 4 timeouts in `node-http-server-abort-events`.

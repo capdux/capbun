@@ -1107,6 +1107,14 @@ function attachExternalSocketParser(
       const err = $ERR_STREAM_DESTROYED("write");
       const activeRes = socket._httpMessage;
       for (let i = 0; i < externalPipelineQueue.length; i++) {
+        const queuedReq = externalPipelineQueue[i].req;
+        if (queuedReq && !queuedReq.destroyed) {
+          if (!queuedReq.complete && queuedReq.listenerCount("error") > 0) {
+            queuedReq.destroy(new ConnResetException("aborted"));
+          } else {
+            queuedReq.destroy();
+          }
+        }
         const queuedRes = externalPipelineQueue[i].res;
         if (!queuedRes) continue;
         queuedRes[kQueued] = false;
@@ -1129,6 +1137,14 @@ function attachExternalSocketParser(
         }
       }
       externalPipelineQueue.length = 0;
+    }
+    const activeHttpReq = socket._httpMessage?.req;
+    if (activeHttpReq && !activeHttpReq.destroyed) {
+      if (!activeHttpReq.complete && activeHttpReq.listenerCount("error") > 0) {
+        activeHttpReq.destroy(new ConnResetException("aborted"));
+      } else {
+        activeHttpReq.destroy();
+      }
     }
     const req = activeReq || parser.incoming;
     if (req && !req.complete && !req.destroyed) {
@@ -1856,10 +1872,10 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
   let err;
   switch (errorCode) {
     case HttpParserError.HTTP_PARSER_ERROR_INVALID_CONTENT_LENGTH:
-      err = $HPE_UNEXPECTED_CONTENT_LENGTH("Parse Error");
+      err = $HPE_INVALID_CONTENT_LENGTH("Parse Error");
       break;
     case HttpParserError.HTTP_PARSER_ERROR_TRAILER_CONTENT_LENGTH:
-      err = $HPE_INVALID_CONTENT_LENGTH("Parse Error");
+      err = $HPE_UNEXPECTED_CONTENT_LENGTH("Parse Error");
       break;
     case HttpParserError.HTTP_PARSER_ERROR_INVALID_TRANSFER_ENCODING:
       err = $HPE_INVALID_TRANSFER_ENCODING("Parse Error");
@@ -2681,8 +2697,8 @@ function _writeHead(statusCode, reason, obj, response) {
         response._trailer = "";
       } else {
         response.removeHeader("content-length");
+        throw $ERR_HTTP_TRAILER_INVALID("Trailers are invalid with this transfer encoding");
       }
-      throw $ERR_HTTP_TRAILER_INVALID("Trailers are invalid with this transfer encoding");
     }
   }
 
@@ -2899,11 +2915,11 @@ ServerResponse.prototype.writeContinue = function (cb) {
     return;
   }
   if (this.socket?.destroyed || this.socket?.writableEnded) {
-    cb?.();
+    if ($isCallable(cb)) process.nextTick(cb);
     return;
   }
   this.socket?.[kHandle]?.response?.writeContinue();
-  cb?.();
+  if ($isCallable(cb)) process.nextTick(cb);
 };
 
 // This end method is actually on the OutgoingMessage prototype in Node.js
@@ -3123,6 +3139,9 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
     return false;
   }
   if (this.socket?.destroyed || this.socket?.writableEnded) {
+    if (callback) {
+      process.nextTick(callback, $ERR_STREAM_DESTROYED("write"));
+    }
     return false;
   }
   const headerState = this[headerStateSymbol];
