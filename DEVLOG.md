@@ -3668,3 +3668,4 @@
 - [W533] Cleared `staticScopes` (`line 7166 -> 7202`). Next is `namedExprNested`: extracted `static {}` block needs `replace_ref` for `Named` -> `class_name_ref`.
 - [W534] Cleared `namedExprNested` (`line 7202 -> 7356`, +154 lines). Next is `issue31921` (`replace_ref` + `replace_this` on `static_init_entries` initializers emitted to `suffix_exprs`).
 - [W535] `es-decorators.test.ts` matrix fixture jumped +369 lines (`7356 -> 7725`). Only ~300 lines remain before the entire matrix fixture executes end-to-end.
+- [W537] The entire 8,034-line `es-decorators.test.ts` `.js bundled` matrix fixture now runs with `RC=0` and empty stderr (+26 PASS, `83/390`). Only `_{s}_src` duplicate name blocks unbundled `.js` and `.ts` modes (W538 fixes it in 2 lines).

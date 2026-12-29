@@ -1907,7 +1907,13 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         if ((!prop.flags.contains(.is_static))) {
                             _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })) }, loc))) catch unreachable;
                         } else {
-                            _ = (suffix_exprs.append(callRt(p, loc, "__privateAdd", (&.{ useRef(p, class_name_ref, class_name_loc), useRef(p, wm_ref, loc), init_val })))) catch unreachable;
+                            var sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+                            _ = &sb_stmts;
+                            sb_stmts[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })) }, loc);
+                            const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
+                            sb.* = .{ .loc = loc, .stmts = bun.BabyList(Stmt).fromOwnedSlice(sb_stmts) };
+                            _ = (static_element_order.append(.{ .kind = .block, .index = extracted_static_blocks.items.len })) catch unreachable;
+                            _ = (extracted_static_blocks.append(sb)) catch unreachable;
                         }
                         continue;
                     }
@@ -2495,7 +2501,23 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                     result = p.newExpr(E.Binary{ .op = .bin_comma, .left = result, .right = part }, loc);
                 }
                 if ((expr_var_decls.items.len > 0)) {
-                    const var_decl_stmt = p.s(S.Local{ .decls = Decl.List.fromOwnedSlice(expr_var_decls.items) }, loc);
+                    var unique_decls = ((ListManaged(G.Decl).initCapacity(p.allocator, expr_var_decls.items.len)) catch unreachable);
+                    _ = &unique_decls;
+                    var seen_refs = std.AutoHashMapUnmanaged(u32, void){  };
+                    _ = &seen_refs;
+                    for (expr_var_decls.items) |decl| {
+                        _ = &decl;
+                        if ((decl.binding.data == .b_identifier)) {
+                            const r_idx = decl.binding.data.b_identifier.ref.innerIndex();
+                            if (seen_refs.contains(r_idx)) {
+                                continue;
+                            }
+                            const v: void = undefined;
+                            _ = (seen_refs.put(p.allocator, r_idx, v)) catch unreachable;
+                        }
+                        _ = (unique_decls.append(decl)) catch unreachable;
+                    }
+                    const var_decl_stmt = p.s(S.Local{ .kind = .k_let, .decls = Decl.List.fromOwnedSlice(unique_decls.items) }, loc);
                     if (p.nearest_stmt_list) |stmt_list| {
                         _ = &stmt_list;
                         _ = (stmt_list.append(var_decl_stmt)) catch unreachable;

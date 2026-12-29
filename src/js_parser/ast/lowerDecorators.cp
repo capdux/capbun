@@ -1592,11 +1592,18 @@ pub fn LowerDecorators(
                                 ]),
                             }, loc)) catch unreachable;
                         } else {
-                            suffix_exprs.append(callRt(p, loc, "__privateAdd", &[
-                                useRef(p, class_name_ref, class_name_loc),
-                                useRef(p, wm_ref, loc),
-                                init_val,
-                            ])) catch unreachable;
+                            let sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+                            sb_stmts[0] = p.s(S.SExpr{
+                                value: callRt(p, loc, "__privateAdd", &[
+                                    p.newExpr(E.This{}, loc),
+                                    useRef(p, wm_ref, loc),
+                                    init_val,
+                                ]),
+                            }, loc);
+                            const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
+                            sb.* = { loc: loc, stmts: bun.BabyList(Stmt).fromOwnedSlice(sb_stmts) };
+                            static_element_order.append({ kind: .block, index: extracted_static_blocks.items.len }) catch unreachable;
+                            extracted_static_blocks.append(sb) catch unreachable;
                         }
                         continue;
                     }
@@ -2207,10 +2214,22 @@ pub fn LowerDecorators(
                     }, loc);
                 }
 
-                // Emit var declarations
+                // Emit block-scoped let declarations (deduplicated)
                 if (expr_var_decls.items.len > 0) {
+                    let unique_decls = ListManaged(G.Decl).initCapacity(p.allocator, expr_var_decls.items.len) catch unreachable;
+                    let seen_refs = std.AutoHashMapUnmanaged(u32, void){};
+                    for (decl of expr_var_decls.items) {
+                        if (decl.binding.data == .b_identifier) {
+                            const r_idx = decl.binding.data.b_identifier.ref.innerIndex();
+                            if (seen_refs.contains(r_idx)) continue;
+                            const v: void = undefined;
+                            seen_refs.put(p.allocator, r_idx, v) catch unreachable;
+                        }
+                        unique_decls.append(decl) catch unreachable;
+                    }
                     const var_decl_stmt = p.s(S.Local{
-                        decls: Decl.List.fromOwnedSlice(expr_var_decls.items),
+                        kind: .k_let,
+                        decls: Decl.List.fromOwnedSlice(unique_decls.items),
                     }, loc);
                     if (stmt_list := p.nearest_stmt_list) {
                         stmt_list.append(var_decl_stmt) catch unreachable;
