@@ -299,7 +299,12 @@ pub struct SerializedSourceMapLoaded {
             return if (decompressed.len == 0) null else decompressed;
         }
 
-        const compressed_file = _.map.compressedSourceFileAt(index).slice(_.map.bytes);
+        const compressed_file_opt = _.map.get(_.map.compressedSourceFileAt(index));
+        if (compressed_file_opt == null) {
+            _.decompressed_files[index] = "";
+            return null;
+        }
+        const compressed_file = compressed_file_opt.?;
         const size = bun.zstd.getDecompressedSize(compressed_file);
 
         const bytes = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, size) });
@@ -328,12 +333,21 @@ pub struct StandaloneSerializedSourceMap {
         return std.mem.bytesToValue(Header, _.bytes[0..@sizeOf(Header)]);
     }
 
+    pub fn get(ptr: StringPointer): ([]const u8)? {
+        const off: usize = ptr.offset;
+        const len: usize = ptr.length;
+        if (off > _.bytes.len || len > _.bytes.len - off) return null;
+        return _.bytes[off..][0..len];
+    }
+
     pub fn mappingBlob(): ([]const u8)? {
         if (_.bytes.len < @sizeOf(Header)) return null;
         const head = _.header();
-        const start = @sizeOf(Header) + head.source_files_count * @sizeOf(StringPointer) * 2;
-        if (start > _.bytes.len || head.map_bytes_length > _.bytes.len - start) return null;
-        return _.bytes[start..][0..head.map_bytes_length];
+        const table = std.math.mul(usize, @as(usize, head.source_files_count), @sizeOf(StringPointer)) catch return null;
+        const tables = std.math.mul(usize, table, 2) catch return null;
+        const start = std.math.add(usize, @sizeOf(Header), tables) catch return null;
+        if (start > _.bytes.len || @as(usize, head.map_bytes_length) > _.bytes.len - start) return null;
+        return _.bytes[start..][0..@as(usize, head.map_bytes_length)];
     }
 
     pub fn sourceFileNamesCount(): usize {
@@ -347,7 +361,7 @@ pub struct StandaloneSerializedSourceMap {
 
     pub fn compressedSourceFileAt(index: usize): StringPointer {
         const head = _.header();
-        const start = @sizeOf(Header) + (head.source_files_count + index) * @sizeOf(StringPointer);
+        const start = @sizeOf(Header) + (@as(usize, head.source_files_count) + index) * @sizeOf(StringPointer);
         return std.mem.bytesToValue(StringPointer, _.bytes[start..][0..@sizeOf(StringPointer)]);
     }
 }
@@ -392,7 +406,7 @@ pub enum StandaloneLazySourceMap {
                 }
                 const decompressed_contents_slice = slices[count..][0..count];
                 for (i of 0..count) {
-                    file_names[@as(usize, @intCast(i))] = serialized.sourceFileNameAt(@as(usize, @intCast(i))).slice(serialized.bytes);
+                    file_names[@as(usize, @intCast(i))] = serialized.get(serialized.sourceFileNameAt(@as(usize, @intCast(i)))) ?? "";
                 }
 
                 @memset(decompressed_contents_slice, null);
@@ -534,12 +548,16 @@ pub enum StandaloneCompileResult {
     }
 }
 
-fn cleanupTempFile(name: [:0]const u8, fd: bun.FD) {
+fn cleanupTempFile(dir_fd: bun.FD, name: [:0]const u8, fd: bun.FD) {
     if (Environment.isPosix) {
         * = Syscall.fchmod(fd, 0o777);
     }
     fd.close();
-    * = Syscall.unlink(name);
+    if (comptime Environment.isPosix) {
+        * = Syscall.unlinkat(dir_fd, name);
+    } else {
+        * = Syscall.unlink(name);
+    }
 }
 
 pub struct StandaloneModuleGraph {
@@ -727,7 +745,7 @@ pub struct StandaloneModuleGraph {
         const modules_list_bytes = sliceTo(raw_bytes, offsets.modules_ptr);
         const modules_list = std.mem.bytesAsSlice(StandaloneCompiledModuleGraphFile, modules_list_bytes);
 
-        if (offsets.entry_point_id > modules_list.len) {
+        if (offsets.entry_point_id >= modules_list.len) {
             return error.@"Corrupted module graph: entry point ID is greater than module list count";
         }
 
@@ -1033,6 +1051,7 @@ pub struct StandaloneModuleGraph {
             return bun.invalid_fd;
         };
 
+        let temp_dir_fd: bun.FD = out_dir_fd;
         const cloned_executable_fd: bun.FD = brk: {
             if (comptime Environment.isWindows) {
                 let in_buf: bun.WPathBuffer = undefined;
@@ -1067,7 +1086,10 @@ pub struct StandaloneModuleGraph {
             if (comptime Environment.isMac) {
                 if (Syscall.clonefile(self_exe, zname) == .result) {
                     switch (Syscall.open(zname, bun.O.RDWR | bun.O.CLOEXEC, 0)) {
-                        .result res => break :brk res,
+                        .result res => {
+                            temp_dir_fd = bun.FD.cwd();
+                            break :brk res;
+                        },
                         .err => {},
                     }
                 }
@@ -1095,6 +1117,7 @@ pub struct StandaloneModuleGraph {
                         if (attempt < 2) {
                             if (!tried_changing_abs_dir) {
                                 tried_changing_abs_dir = true;
+                                temp_dir_fd = bun.FD.cwd();
                                 const zero_byte: [1]u8 = [0];
                                 const zname_z = bun.strings.concat(bun.default_allocator, &[
                                     bun.fs.FileSystem.RealFS.tmpdirPath(),
@@ -1134,7 +1157,7 @@ pub struct StandaloneModuleGraph {
                         }
 
                         Output.prettyErrorln("<r><red>error<r><d>:<r> failed to open bun executable to copy from as read-only\n{f}", [e]);
-                        cleanupTempFile(zname, fd);
+                        cleanupTempFile(temp_dir_fd, zname, fd);
                         return bun.invalid_fd;
                     },
                 }
@@ -1144,7 +1167,7 @@ pub struct StandaloneModuleGraph {
 
             bun.copyFile(self_fd, fd).unwrap() catch e => {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> failed to copy bun executable into temporary file: {s}", [@errorName(e)]);
-                cleanupTempFile(zname, fd);
+                cleanupTempFile(temp_dir_fd, zname, fd);
                 return bun.invalid_fd;
             };
 
@@ -1156,13 +1179,13 @@ pub struct StandaloneModuleGraph {
                 let input_result = bun.sys.File.readToEnd({ handle: cloned_executable_fd }, bun.default_allocator);
                 if (e := input_result.err) {
                     Output.prettyErrorln("Error reading standalone module graph: {f}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 }
                 const _guard_input = DeinitGuard<@TypeOf(input_result.bytes)>{ ptr: &input_result.bytes };
                 let macho_file = bun.macho.MachoFile.init(bun.default_allocator, input_result.bytes.items, bytes.len) catch e => {
                     Output.prettyErrorln("Error initializing standalone module graph: {}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
                 const _guard_macho = DeinitGuard<bun.macho.MachoFile>{ ptr: macho_file };
@@ -1172,14 +1195,14 @@ pub struct StandaloneModuleGraph {
                     } else {
                         Output.prettyErrorln("Error writing standalone module graph: {}", [e]);
                     }
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
 
                 switch (Syscall.setFileOffset(cloned_executable_fd, 0)) {
                     .err e => {
                         Output.prettyErrorln("Error seeking to start of temporary file: {f}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     else => {},
@@ -1195,19 +1218,19 @@ pub struct StandaloneModuleGraph {
                     } else {
                         Output.prettyErrorln("Error writing standalone module graph: {}", [e]);
                     }
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
                 buffered_writer.new_interface.flush() catch e => {
                     Output.prettyErrorln("Error flushing standalone module graph: {}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
                 // Truncate to the exact written size; the template's signature may be larger.
                 switch (Syscall.ftruncate(cloned_executable_fd, written_len as i64)) {
                     .err e => {
                         Output.prettyErrorln("Error truncating standalone module graph: {f}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     .result => {},
@@ -1221,33 +1244,33 @@ pub struct StandaloneModuleGraph {
                 let input_result = bun.sys.File.readToEnd({ handle: cloned_executable_fd }, bun.default_allocator);
                 if (e := input_result.err) {
                     Output.prettyErrorln("Error reading standalone module graph: {f}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 }
                 const _guard_input = DeinitGuard<@TypeOf(input_result.bytes)>{ ptr: &input_result.bytes };
                 let pe_file = bun.pe.PEFile.init(bun.default_allocator, input_result.bytes.items) catch e => {
                     Output.prettyErrorln("Error initializing PE file: {}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
                 const _guard_pe = DeinitGuard<bun.pe.PEFile>{ ptr: pe_file };
                 if (inject_options.hide_console) {
                     pe_file.setSubsystem(bun.pe.IMAGE_SUBSYSTEM_WINDOWS_GUI) catch e => {
                         Output.prettyErrorln("Error setting PE subsystem: {}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     };
                 }
                 pe_file.addBunSection(bytes, .strip_always) catch e => {
                     Output.prettyErrorln("Error adding Bun section to PE file: {}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
 
                 switch (Syscall.setFileOffset(cloned_executable_fd, 0)) {
                     .err e => {
                         Output.prettyErrorln("Error seeking to start of temporary file: {f}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     else => {},
@@ -1257,14 +1280,14 @@ pub struct StandaloneModuleGraph {
                 const writer = file.writer();
                 pe_file.write(writer) catch e => {
                     Output.prettyErrorln("Error writing PE file: {}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
                 // Truncate to the in-memory PE size; Authenticode strip can make it shorter than the base.
                 switch (Syscall.ftruncate(cloned_executable_fd, pe_file.len() as i64)) {
                     .err e => {
                         Output.prettyErrorln("Error truncating PE file: {f}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     .result => {},
@@ -1278,7 +1301,7 @@ pub struct StandaloneModuleGraph {
                 let input_result = bun.sys.File.readToEnd({ handle: cloned_executable_fd }, bun.default_allocator);
                 if (e := input_result.err) {
                     Output.prettyErrorln("Error reading executable: {f}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 }
                 let input_buf = bun.elf.ElfByteBuf{
@@ -1291,7 +1314,7 @@ pub struct StandaloneModuleGraph {
 
                 let elf_file = bun.elf.ElfFile.initOwned(move input_buf) catch e => {
                     Output.prettyErrorln("Error initializing ELF file: {}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
                 const _guard_elf = DeinitGuard<bun.elf.ElfFile>{ ptr: unsafe { &elf_file } };
@@ -1300,7 +1323,7 @@ pub struct StandaloneModuleGraph {
 
                 const plan = elf_payload.planPayloadOfBytes(elf_file.data.slice(), @intCast(bytes.len), null) catch e => {
                     Output.prettyErrorln("Error planning .bun section for ELF: {}", [e]);
-                    cleanupTempFile(zname, cloned_executable_fd);
+                    cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                     return bun.invalid_fd;
                 };
                 elf_payload.writePayloadHeadersInBytes(elf_file.data.sliceMut(), plan);
@@ -1308,7 +1331,7 @@ pub struct StandaloneModuleGraph {
                 switch (Syscall.setFileOffset(cloned_executable_fd, 0)) {
                     .err e => {
                         Output.prettyErrorln("Error seeking to start of temporary file: {f}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     else => {},
@@ -1326,7 +1349,7 @@ pub struct StandaloneModuleGraph {
                 switch (write_file.writeAll(elf_data[0..head_end])) {
                     .err e => {
                         Output.prettyErrorln("Error writing ELF file: {f}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     .result => {},
@@ -1337,7 +1360,7 @@ pub struct StandaloneModuleGraph {
                     switch (write_file.writeAll(zero_chunk[0..n])) {
                         .err e => {
                             Output.prettyErrorln("Error writing ELF file: {f}", [e]);
-                            cleanupTempFile(zname, cloned_executable_fd);
+                            cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                             return bun.invalid_fd;
                         },
                         .result => {},
@@ -1347,7 +1370,7 @@ pub struct StandaloneModuleGraph {
                 switch (write_file.writeAll(&len_bytes)) {
                     .err e => {
                         Output.prettyErrorln("Error writing ELF file: {f}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     .result => {},
@@ -1355,7 +1378,7 @@ pub struct StandaloneModuleGraph {
                 switch (write_file.writeAll(bytes)) {
                     .err e => {
                         Output.prettyErrorln("Error writing ELF file: {f}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     .result => {},
@@ -1366,7 +1389,7 @@ pub struct StandaloneModuleGraph {
                     switch (write_file.writeAll(zero_chunk[0..n])) {
                         .err e => {
                             Output.prettyErrorln("Error writing ELF file: {f}", [e]);
-                            cleanupTempFile(zname, cloned_executable_fd);
+                            cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                             return bun.invalid_fd;
                         },
                         .result => {},
@@ -1377,7 +1400,7 @@ pub struct StandaloneModuleGraph {
                     switch (write_file.writeAll(elf_data[tail_start..tail_end])) {
                         .err e => {
                             Output.prettyErrorln("Error writing ELF file: {f}", [e]);
-                            cleanupTempFile(zname, cloned_executable_fd);
+                            cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                             return bun.invalid_fd;
                         },
                         .result => {},
@@ -1387,7 +1410,7 @@ pub struct StandaloneModuleGraph {
                 switch (Syscall.ftruncate(cloned_executable_fd, total_elf_size as i64)) {
                     .err e => {
                         Output.prettyErrorln("Error truncating ELF file: {f}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     },
                     .result => {},
@@ -1403,7 +1426,7 @@ pub struct StandaloneModuleGraph {
                 if (Environment.isWindows) {
                     const end_offset = Syscall.setFileOffsetToEndWindows(cloned_executable_fd).unwrap() catch e => {
                         Output.prettyErrorln("<r><red>error<r><d>:<r> failed to seek to end of temporary file\n{}", [e]);
-                        cleanupTempFile(zname, cloned_executable_fd);
+                        cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                         return bun.invalid_fd;
                     };
                     total_byte_count = bytes.len + 8 + end_offset;
@@ -1412,7 +1435,7 @@ pub struct StandaloneModuleGraph {
                         .result res => res,
                         .err e => {
                             Output.prettyErrorln("{f}", [e]);
-                            cleanupTempFile(zname, cloned_executable_fd);
+                            cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                             return bun.invalid_fd;
                         },
                     };
@@ -1429,7 +1452,7 @@ pub struct StandaloneModuleGraph {
                                     seek_position,
                                 ],
                             );
-                            cleanupTempFile(zname, cloned_executable_fd);
+                            cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                             return bun.invalid_fd;
                         },
                         else => {},
@@ -1442,7 +1465,7 @@ pub struct StandaloneModuleGraph {
                         .result written => remain = remain[written..],
                         .err e => {
                             Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write to temporary file\n{f}", [e]);
-                            cleanupTempFile(zname, cloned_executable_fd);
+                            cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                             return bun.invalid_fd;
                         },
                     }
@@ -1460,7 +1483,7 @@ pub struct StandaloneModuleGraph {
         if (Environment.isWindows && inject_options.hide_console) {
             bun.windows.editWin32BinarySubsystem({ handle: cloned_executable_fd }, .windows_gui) catch e => {
                 Output.err(e, "failed to disable console on executable", []);
-                cleanupTempFile(zname, cloned_executable_fd);
+                cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                 return bun.invalid_fd;
             };
         }
@@ -1475,7 +1498,7 @@ pub struct StandaloneModuleGraph {
             let zname_buf: bun.OSPathBuffer = undefined;
             const zname_w = bun.strings.toWPathNormalized(&zname_buf, zname) catch e => {
                 Output.err(e, "failed to resolve executable path", []);
-                cleanupTempFile(zname, cloned_executable_fd);
+                cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                 return bun.invalid_fd;
             };
 
@@ -1489,7 +1512,7 @@ pub struct StandaloneModuleGraph {
                 inject_options.copyright,
             ) catch e => {
                 Output.err(e, "failed to set Windows metadata on executable", []);
-                cleanupTempFile(zname, cloned_executable_fd);
+                cleanupTempFile(temp_dir_fd, zname, cloned_executable_fd);
                 return bun.invalid_fd;
             };
         }

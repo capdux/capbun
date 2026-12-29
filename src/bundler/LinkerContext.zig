@@ -413,25 +413,44 @@ pub fn appendSyncDependency(self: *_InsideWrapperPrefix, call_expr: Expr) OOM!vo
     }
 
 pub fn appendAsyncDependency(self: *_InsideWrapperPrefix, call_expr: Expr, promise_all_ref: Ref) OOM!void {
-            return self.appendAsyncDependencyEx(call_expr, promise_all_ref, false);
+            return self.appendToAwaited(call_expr, true, promise_all_ref);
     }
 
-pub fn appendAsyncDependencyEx(self: *_InsideWrapperPrefix, call_expr: Expr, promise_all_ref: Ref, starts_beside: bool) OOM!void {
+pub fn appendDependencyInOrder(self: *_InsideWrapperPrefix, call_expr: Expr, is_async: bool, starts_beside: bool, promise_all_ref: Ref) OOM!void {
+            const dependencies = (self.sync_dependencies_end + (if (comptime @typeInfo(@TypeOf(@intFromBool(self.has_async_dependency))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(self.has_async_dependency))) else if (comptime @typeInfo(@TypeOf(@intFromBool(self.has_async_dependency))) == .pointer and @typeInfo(@TypeOf(@intFromBool(self.has_async_dependency))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(self.has_async_dependency))) else cp_cast_int(usize, @intFromBool(self.has_async_dependency))));
+            if (((self.stmts.items.len == dependencies) or (is_async and starts_beside))) {
+                if ((is_async or self.has_async_dependency)) {
+                    return self.appendToAwaited(call_expr, is_async, promise_all_ref);
+                } else {
+                    return self.appendSyncDependency(call_expr);
+                }
+            }
+            const loc = call_expr.loc;
+            const value = (if (is_async) Expr.init(E.Await, .{ .value = call_expr }, loc) else call_expr);
+            return self.appendNonDependency(Stmt.alloc(S.SExpr, .{ .value = value }, loc));
+    }
+
+pub fn appendToAwaited(self: *_InsideWrapperPrefix, call_expr_: Expr, is_async: bool, promise_all_ref: Ref) OOM!void {
+            var call_expr = call_expr_;
+            _ = &call_expr;
             if ((!self.has_async_dependency)) {
                 self.has_async_dependency = true;
                 _ = try self.stmts.insert(self.allocator, self.sync_dependencies_end, Stmt.alloc(S.SExpr, .{ .value = Expr.init(E.Await, .{ .value = call_expr }, .Empty) }, .Empty));
                 return;
             }
-            if (starts_beside) {
-                _ = try self.stmts.insert(self.allocator, self.sync_dependencies_end, Stmt.alloc(S.SExpr, .{ .value = call_expr }, call_expr.loc));
-                self.sync_dependencies_end = (self.sync_dependencies_end + 1);
-                return;
-            }
             const first_dep_call_expr = (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(self.stmts.items[@as(usize, @intCast(self.sync_dependencies_end))].data.s_expr)) == .@"enum") @intFromEnum(self.stmts.items[@as(usize, @intCast(self.sync_dependencies_end))].data.s_expr) else self.stmts.items[@as(usize, @intCast(self.sync_dependencies_end))].data.s_expr.value).data.e_await)) == .@"enum") @intFromEnum((if (@typeInfo(@TypeOf(self.stmts.items[@as(usize, @intCast(self.sync_dependencies_end))].data.s_expr)) == .@"enum") @intFromEnum(self.stmts.items[@as(usize, @intCast(self.sync_dependencies_end))].data.s_expr) else self.stmts.items[@as(usize, @intCast(self.sync_dependencies_end))].data.s_expr.value).data.e_await) else (if (@typeInfo(@TypeOf(self.stmts.items[@as(usize, @intCast(self.sync_dependencies_end))].data.s_expr)) == .@"enum") @intFromEnum(self.stmts.items[@as(usize, @intCast(self.sync_dependencies_end))].data.s_expr) else self.stmts.items[@as(usize, @intCast(self.sync_dependencies_end))].data.s_expr.value).data.e_await.value);
             const call = first_dep_call_expr.data.e_call;
             if (call.target.data.e_identifier.ref.eql(promise_all_ref)) {
-                _ = try call.args.at(0).data.e_array.items.append(self.allocator, call_expr);
+                var items = (&call.args.at(0).data.e_array.items);
+                _ = &items;
+                if (((!is_async) or ((items.len > 0) and (items.at((items.len - 1)).data != .e_call)))) {
+                    call_expr = call_expr.data.e_call.target;
+                }
+                _ = try items.append(self.allocator, call_expr);
             } else {
+                if ((!is_async)) {
+                    call_expr = call_expr.data.e_call.target;
+                }
                 const promise_all = Expr.init(E.Identifier, .{ .ref = promise_all_ref }, .Empty);
                 var items: BabyList(Expr) = try BabyList(Expr).initCapacity(self.allocator, 2);
                 _ = &items;
@@ -1241,6 +1260,47 @@ if ((!self.graph.files_live.isSet(record.source_index.get()))) {
             return true;
     }
 
+pub fn waitsForImporter(self: *LinkerContext, file: u32, importer: u32) bool {
+            if ((file == importer)) {
+                return true;
+            }
+            const meta_flags = self.graph.@"meta".items(.flags);
+            const import_records_all = self.graph.ast.items(.import_records);
+            var visited = std.AutoHashMap(u32, void).init(self.allocator());
+            _ = &visited;
+            defer {
+            _ = visited.deinit();
+            }
+            var stack = std.array_list.Managed(u32).init(self.allocator());
+            _ = &stack;
+            defer {
+            _ = stack.deinit();
+            }
+            if (stack.append(file)) |_| {} else |__ce_11| { _ = &__ce_11; return false; }
+            while ((stack.items.len > 0)) {
+                const cur = (stack.pop()).?;
+                if (visited.contains(cur)) {
+                    continue;
+                }
+                if (visited.put(cur, {})) |_| {} else |__ce_12| { _ = &__ce_12; return false; }
+                const recs = import_records_all[@as(usize, @intCast(cur))].slice();
+                for (cp_iter_slice(recs)) |rec| {
+                    _ = &rec;
+                    if (((rec.kind != .stmt) or (!rec.source_index.isValid()))) {
+                        continue;
+                    }
+                    const next = rec.source_index.get();
+                    if ((next == importer)) {
+                        return true;
+                    }
+                    if ((meta_flags[@as(usize, @intCast(next))].is_async_or_has_async_dependency and (!visited.contains(next)))) {
+                        if (stack.append(next)) |_| {} else |__ce_13| { _ = &__ce_13; return false; }
+                    }
+                }
+            }
+            return false;
+    }
+
 pub fn runtimeFunction(self: *LinkerContext, name: []const u8) Ref {
             return self.graph.runtimeFunction(name);
     }
@@ -1283,8 +1343,8 @@ pub fn mangleLocalCss(self: *LinkerContext) void {
             const alloc = sfb.get();
             var local_css_names = std.AutoHashMap(bun.bundle_v2.Ref, void).init(alloc);
             _ = &local_css_names;
-            var _local_css_names_guard = DeinitGuard(@TypeOf(local_css_names)){ .ptr = (blk_u_28: {
-            break :blk_u_28 (&local_css_names);
+            var _local_css_names_guard = DeinitGuard(@TypeOf(local_css_names)){ .ptr = (blk_u_29: {
+            break :blk_u_29 (&local_css_names);
 
 }) };
             _ = &_local_css_names_guard;
@@ -1959,7 +2019,23 @@ var async_import_count: usize = 0;
                     }
                 }
             }
-            const needs_promise_all = (async_import_count >= 2);
+            var calls_wrapper_beside = false;
+            _ = &calls_wrapper_beside;
+            if ((async_import_count == 1)) {
+                const stars = self.graph.ast.items(.export_star_import_records)[@as(usize, @intCast(source_index))];
+                for (cp_iter_slice(stars)) |star| {
+                    _ = &star;
+                    const other = import_records[@as(usize, @intCast(star))].source_index;
+                    if (other.isValid()) {
+                        const other_flags = meta_flags[@as(usize, @intCast(other.get()))];
+                        if (((other_flags.wrap == .esm) and (!other_flags.is_async_or_has_async_dependency))) {
+                            calls_wrapper_beside = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            const needs_promise_all = ((async_import_count >= 2) or ((async_import_count == 1) and calls_wrapper_beside));
             const esm_parts = (if ((wrapper_ref.isValid() and (self.options.output_format != .internal_bake_dev))) self.topLevelSymbolsToPartsForRuntime(self.esm_runtime_ref) else (&.{}));
             const promise_all_parts = (if (((needs_promise_all and wrapper_ref.isValid()) and (self.options.output_format != .internal_bake_dev))) self.topLevelSymbolsToPartsForRuntime(self.promise_all_runtime_ref) else (&.{}));
             var dependencies = ((self.allocator().alloc(js_ast.Dependency, (esm_parts.len + promise_all_parts.len))) catch unreachable);
@@ -2111,8 +2187,8 @@ const source = (&self.parse_graph.input_files.items(.source)[@as(usize, @intCast
 pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: *StringJoiner, count: u32) !Chunk.IntermediateOutput {
             var trace = bun.perf.trace("Bundler.breakOutputIntoPieces");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_57: {
-            break :blk_u_57 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_59: {
+            break :blk_u_59 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -2123,8 +2199,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
                 return .{ .joiner = j.* };
             }
             var pieces = brk: {
-            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_58: {
-            break :blk_u_58 @as(*StringJoiner, @ptrCast(@alignCast(j)));
+            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_60: {
+            break :blk_u_60 @as(*StringJoiner, @ptrCast(@alignCast(j)));
 
 }) };
             _ = &_j_err_guard;
@@ -2133,8 +2209,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
             break :brk try std.array_list.Managed(OutputPiece).initCapacity(alloc, count);
 };
             _ = &pieces;
-            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_59: {
-            break :blk_u_59 (&pieces);
+            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_61: {
+            break :blk_u_61 (&pieces);
 
 }) };
             _ = &_pieces_err_guard;
@@ -2261,12 +2337,12 @@ _ = unreachable;
 const string = []const u8;
 const _debug = Output.scoped(.LinkerCtx, .visible);
 const debug = _debug;
-const ArrayListUnmanaged = (blk_u_61: {
-    break :blk_u_61 std.ArrayListUnmanaged;
+const ArrayListUnmanaged = (blk_u_63: {
+    break :blk_u_63 std.ArrayListUnmanaged;
 
 });
-const AutoHashMapUnmanaged = (blk_u_62: {
-    break :blk_u_62 std.AutoHashMapUnmanaged;
+const AutoHashMapUnmanaged = (blk_u_64: {
+    break :blk_u_64 std.AutoHashMapUnmanaged;
 
 });
 pub const Ref = bun.ast.Ref;

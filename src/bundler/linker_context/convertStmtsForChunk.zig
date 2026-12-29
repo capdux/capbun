@@ -203,11 +203,9 @@ if (s.alias) |alias| {
                     const wrapper_ref = c.graph.ast.items(.wrapper_ref)[@as(usize, @intCast(record.source_index.get()))];
                     if (((flag.wrap == .esm) and wrapper_ref.isValid())) {
                         const init_call = Expr.init(E.Call, .{ .target = Expr.init(E.Identifier, E.Identifier{ .ref = wrapper_ref }, stmt.loc) }, stmt.loc);
-                        if (flag.is_async_or_has_async_dependency) {
-                            _ = try stmts.inside_wrapper_prefix.appendAsyncDependency(init_call, c.promise_all_runtime_ref);
-                        } else {
-                            _ = try stmts.inside_wrapper_prefix.appendSyncDependency(init_call);
-                        }
+                        const is_async = flag.is_async_or_has_async_dependency;
+                        const starts_beside = (is_async and c.waitsForImporter(record.source_index.get(), source_index));
+                        _ = try stmts.inside_wrapper_prefix.appendDependencyInOrder(init_call, is_async, starts_beside, c.promise_all_runtime_ref);
                     }
                 }
                 if ((record.flags.calls_runtime_re_export_fn and has_namespace_object)) {

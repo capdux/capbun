@@ -1067,7 +1067,7 @@ export @root @value struct HTTPClient {
     }
 
     pub fn holdsOffReceiving(): bool {
-        return false;
+        return _.state.hasPendingCompressed() || _.signals.isReceivePaused();
     }
 
     fn isKeepAlivePossible(): bool {

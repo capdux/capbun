@@ -4225,3 +4225,9 @@
 - **AOT Rocket #2**：`build_command.cp` / `JSBundleCompletionTask.cp`（放行 `node:*`/`bun:*` 的 `OPCODE_REQUIRE_DYNAMIC`）、`wire_records.cp` + `compile.cp` + `ast_lower.cp`（`OPCODE_MODULE_BUILTIN` / `import.meta.*` / `require.cache` / `require`、TS `as`/`satisfies`/`!` 剥离、局部可变闭包装箱 `[val]`）→ 首轮 60 套件探针直接解冻 **+5 `test/aot/` FULL PASS**：`cpu.test.ts` (1/0)、`low-pages.test.ts` (1/0)、`fake-clock.test.ts` (2/0)、`place-code.test.ts` (1/0)、`mock-star-as.test.ts` (9/0)。
 - **+3 非 AOT FULL PASS**：`encoding.cp` + `TextDecoder.cp` → `test/js/web/encoding/text-decoder.test.js` **154/0**；`JSGlobalObject.cp` (`Bun__hasOnLoad`) + `VirtualMachine.cp` → `test/js/bun/resolve/build-error.test.ts` **19/0**；`fs.cp` + `bun.cp` (`PrehashedCaseInsensitive.hash` 44MB 内存泄漏根治) + `resolver.cp` → `test/cli/run/run-autoinstall.test.ts` **298/0**。
 - 当前 `PASS: 2,423`（距 3,000 还差 577）。
+
+### 2026-12-29 W706 (+3 FULL PASS → 2,426)
+- `StandaloneModuleGraph.cp`（`cleanupTempFile` 改走 `Syscall.unlinkat(temp_dir_fd, zname)` + `entry_point_id >= len` + checked `mappingBlob()`）→ `test/bundler/compile-interrupted.test.ts` **7/0 FULL PASS**。
+- `src/http/http.cp`（`holdsOffReceiving()` 返回 `hasPendingCompressed() || isReceivePaused()`）→ `test/js/web/fetch/fetch-http2-adversarial.test.ts` **65/0 FULL PASS**。
+- 零编译收获 `test/js/bun/net/tls-close-notify-backpressure.test.ts` **15/0 FULL PASS**。
+- `LinkerContext.cp` + `convertStmtsForChunk.cp`（`appendDependencyInOrder` + `waitsForImporter` + `needs_promise_all`）→ `bundler_export_star_top_level_await.test.ts` 4/5→7/2；`JSWorker.cpp`、`ErrorCode.cpp`（`Bun__inspect_singleline`）、`StrongRef.cpp`（`SetRootMarkReasonScope`）。当前 `PASS: 2,426`（距 3,000 还差 574）。

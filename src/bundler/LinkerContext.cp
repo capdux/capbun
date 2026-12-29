@@ -272,11 +272,25 @@ struct _InsideWrapperPrefix {
     }
 
     pub fn appendAsyncDependency(*_, call_expr: Expr, promise_all_ref: Ref): OOM!void {
-        return _.appendAsyncDependencyEx(call_expr, promise_all_ref, false);
+        return _.appendToAwaited(call_expr, true, promise_all_ref);
     }
 
-    /// `starts_beside`: the dependency waits for this module. Behind an `await`, they would wait for each other.
-    pub fn appendAsyncDependencyEx(*_, call_expr: Expr, promise_all_ref: Ref, starts_beside: bool): OOM!void {
+    pub fn appendDependencyInOrder(*_, call_expr: Expr, is_async: bool, starts_beside: bool, promise_all_ref: Ref): OOM!void {
+        const dependencies = _.sync_dependencies_end + @as(usize, @intFromBool(_.has_async_dependency));
+        if (_.stmts.items.len == dependencies || (is_async && starts_beside)) {
+            if (is_async || _.has_async_dependency) {
+                return _.appendToAwaited(call_expr, is_async, promise_all_ref);
+            } else {
+                return _.appendSyncDependency(call_expr);
+            }
+        }
+        const loc = call_expr.loc;
+        const value = if (is_async) Expr.init(E.Await, .{ .value = call_expr }, loc) else call_expr;
+        return _.appendNonDependency(Stmt.alloc(S.SExpr, .{ .value = value }, loc));
+    }
+
+    pub fn appendToAwaited(*_, call_expr_: Expr, is_async: bool, promise_all_ref: Ref): OOM!void {
+        let call_expr = call_expr_;
         if (!_.has_async_dependency) {
             _.has_async_dependency = true;
             _.stmts.insert(
@@ -287,25 +301,19 @@ struct _InsideWrapperPrefix {
             return;
         }
 
-        if (starts_beside) {
-            _.stmts.insert(
-                _.allocator,
-                _.sync_dependencies_end,
-                Stmt.alloc(S.SExpr, .{ .value = call_expr }, call_expr.loc),
-            )?;
-            _.sync_dependencies_end += 1;
-            return;
-        }
-
         const first_dep_call_expr = _.stmts.items[_.sync_dependencies_end].data.s_expr.value.data.e_await.value;
         const call = first_dep_call_expr.data.e_call;
 
         if (call.target.data.e_identifier.ref.eql(promise_all_ref)) {
-            // `await __promiseAll` already in place, append to the array argument
-            call.args.at(0).data.e_array.items.append(_.allocator, call_expr)?;
+            let items = &call.args.at(0).data.e_array.items;
+            if (!is_async || (items.len > 0 && items.at(items.len - 1).data != .e_call)) {
+                call_expr = call_expr.data.e_call.target;
+            }
+            items.append(_.allocator, call_expr)?;
         } else {
-            // convert single `await init_` to `await __promiseAll([init_1(), init_2()])`
-
+            if (!is_async) {
+                call_expr = call_expr.data.e_call.target;
+            }
             const promise_all = Expr.init(E.Identifier, .{ .ref = promise_all_ref }, .Empty);
 
             let items: BabyList(Expr) = BabyList(Expr).initCapacity(_.allocator, 2)?;
@@ -316,7 +324,6 @@ struct _InsideWrapperPrefix {
 
             const promise_all_call = Expr.init(E.Call, .{ .target = promise_all, .args = args }, .Empty);
 
-            // replace the `await init_` expr with `await __promiseAll`
             _.stmts.items[_.sync_dependencies_end] = Stmt.alloc(S.SExpr, .{ .value = Expr.init(E.Await, .{ .value = promise_all_call }, .Empty) }, .Empty);
         }
     }
@@ -1464,6 +1471,32 @@ pub struct LinkerContext {
     pub const convertStmtsForChunk = convertStmtsForChunkModule.convertStmtsForChunk;
     pub const convertStmtsForChunkForDevServer = convertStmtsForChunkForDevServerModule.convertStmtsForChunkForDevServer;
 
+    pub fn waitsForImporter(*_, file: u32, importer: u32): bool {
+        if (file == importer) return true;
+        const meta_flags = _.graph.@"meta".items(.flags);
+        const import_records_all = _.graph.ast.items(.import_records);
+        let visited = std.AutoHashMap(u32, void).init(_.allocator());
+        defer visited.deinit();
+        let stack = std.array_list.Managed(u32).init(_.allocator());
+        defer stack.deinit();
+        stack.append(file) catch return false;
+        while (stack.items.len > 0) {
+            const cur = stack.pop().?;
+            if (visited.contains(cur)) continue;
+            visited.put(cur, {}) catch return false;
+            const recs = import_records_all[cur].slice();
+            for (rec of recs) {
+                if (rec.kind != .stmt || !rec.source_index.isValid()) continue;
+                const next = rec.source_index.get();
+                if (next == importer) return true;
+                if (meta_flags[next].is_async_or_has_async_dependency && !visited.contains(next)) {
+                    stack.append(next) catch return false;
+                }
+            }
+        }
+        return false;
+    }
+
     pub fn runtimeFunction(*_, name: []const u8): Ref {
         return _.graph.runtimeFunction(name);
     }
@@ -2607,7 +2640,21 @@ pub struct LinkerContext {
                     }
                 }
 
-                const needs_promise_all = async_import_count >= 2;
+                let calls_wrapper_beside = false;
+                if (async_import_count == 1) {
+                    const stars = _.graph.ast.items(.export_star_import_records)[source_index];
+                    for (star of stars) {
+                        const other = import_records[star].source_index;
+                        if (other.isValid()) {
+                            const other_flags = meta_flags[other.get()];
+                            if (other_flags.wrap == .esm && !other_flags.is_async_or_has_async_dependency) {
+                                calls_wrapper_beside = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                const needs_promise_all = async_import_count >= 2 || (async_import_count == 1 && calls_wrapper_beside);
 
                 const esm_parts = if (wrapper_ref.isValid() && _.options.output_format != .internal_bake_dev)
                     _.topLevelSymbolsToPartsForRuntime(_.esm_runtime_ref)

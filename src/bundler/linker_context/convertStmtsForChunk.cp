@@ -237,11 +237,14 @@ pub fn convertStmtsForChunk(
                                         stmt.loc,
                                     ),
                                 }, stmt.loc);
-                                if (flag.is_async_or_has_async_dependency) {
-                                    stmts.inside_wrapper_prefix.appendAsyncDependency(init_call, c.promise_all_runtime_ref)?;
-                                } else {
-                                    stmts.inside_wrapper_prefix.appendSyncDependency(init_call)?;
-                                }
+                                const is_async = flag.is_async_or_has_async_dependency;
+                                const starts_beside = is_async && c.waitsForImporter(record.source_index.get(), source_index);
+                                stmts.inside_wrapper_prefix.appendDependencyInOrder(
+                                    init_call,
+                                    is_async,
+                                    starts_beside,
+                                    c.promise_all_runtime_ref,
+                                )?;
                             }
                         }
 

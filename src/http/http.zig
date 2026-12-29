@@ -441,8 +441,7 @@ pub fn bypassesPool(self: HTTPClient) bool {
 }
 
 pub fn holdsOffReceiving(self: HTTPClient) bool {
-    _ = self;
-        return false;
+        return (self.state.hasPendingCompressed() or self.signals.isReceivePaused());
 }
 
 pub fn isKeepAlivePossible(self: HTTPClient) bool {

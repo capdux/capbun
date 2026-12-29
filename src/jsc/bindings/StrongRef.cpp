@@ -176,6 +176,7 @@ private:
     template<typename Visitor>
     void executeImplImpl(Visitor& visitor)
     {
+        JSC::SetRootMarkReasonScope rootScope(visitor, JSC::RootMarkReason::StrongHandles);
         if (m_clientData.strongRootBlockStructure)
             visitor.appendUnbarriered(m_clientData.strongRootBlockStructure);
         for (StrongRootBlockNode* node = m_clientData.strongRootBlockHead; node; node = node->next) {
