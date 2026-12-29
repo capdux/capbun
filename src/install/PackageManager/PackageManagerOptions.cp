@@ -441,9 +441,10 @@ pub union(enum) PatchFeatures {
             for (i of 0.._.npmrc_hosts.len) {
                 const entry = &_.npmrc_hosts[i];
                 if (entry.token.len == 0 && entry.auth.len == 0) continue;
-                const entry_is_https = entry.url.href.len >= 8 && std.ascii.eqlIgnoreCase(entry.url.href[0..8], "https://");
+                const entry_is_https = !entry.any_scheme && entry.url.href.len >= 8 && std.ascii.eqlIgnoreCase(entry.url.href[0..8], "https://");
                 if (entry_is_https && !target_is_https) continue;
-                if (!bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, entry.url.href, entry.url.host)) continue;
+                const entry_href = if (entry.any_scheme) "" else entry.url.href;
+                if (!bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, entry_href, entry.url.host)) continue;
                 const entry_path = strings.withoutTrailingSlash(entry.url.pathname);
                 if (!bun.ini.isSegmentAncestorPath(entry_path, next_scope.url.pathname)) continue;
                 if (!has_best || entry_path.len >= best_path_len) {

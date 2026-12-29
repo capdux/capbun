@@ -1139,7 +1139,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                     resolution: res,
                 },
                 null,
-                .allow_authorization,
+                .no_authorization,
             )?) {
                 mgr.enqueueNetworkTask(network_task);
             }
@@ -2221,17 +2221,17 @@ fn getOrPutResolvedPackage(
 
     switch (version.tag) {
         .npm, .dist_tag => {
-            if (version.tag == .npm) {
-                const workspace_path = if (mgr.lockfile.workspace_paths.count() > 0) mgr.lockfile.workspace_paths.get(name_hash) else null;
+            const workspace_path = if (mgr.lockfile.workspace_paths.count() > 0) mgr.lockfile.workspace_paths.get(name_hash) else null;
+            if (workspace_path != null && mgr.options.link_workspace_packages) {
                 const workspace_version = mgr.lockfile.workspace_versions.get(name_hash);
                 const buf = mgr.lockfile.buffers.string_bytes.items;
-                if (mgr.options.link_workspace_packages &&
-                    (((workspace_version != null && version.value.npm.version.satisfies(workspace_version.?, buf, buf)) ||
-                        // https://github.com/oven-sh/bun/pull/10899#issuecomment-2099609419
-                        // if the workspace doesn't have a version, it can still be used if
-                        // dependency version is wildcard
-                        (workspace_path != null && version.value.npm.version.@"is *"()))))
-                {
+                const link_from_workspace = switch (version.tag) {
+                    .npm => (workspace_version != null && version.value.npm.version.satisfies(workspace_version.?, buf, buf)) ||
+                        version.value.npm.version.@"is *"(),
+                    .dist_tag => version.literal.isEmpty(),
+                    else => false,
+                };
+                if (link_from_workspace) {
                     if (root_package := mgr.lockfile.rootPackage()) {
                         const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
                         const root_resolutions = root_package.resolutions.get(mgr.lockfile.buffers.resolutions.items);
@@ -2261,7 +2261,28 @@ fn getOrPutResolvedPackage(
                 name_hash,
                 .load_from_memory_fallback_to_disk,
                 mgr.options.minimum_release_age_ms != null,
-            ) ?? return null; // manifest might still be downloading. This feels unreliable.
+            ) ?? brk: {
+                if (version.tag == .dist_tag) {
+                    if (workspace_path != null) {
+                        if (root_package := mgr.lockfile.rootPackage()) {
+                            const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
+                            const root_resolutions = root_package.resolutions.get(mgr.lockfile.buffers.resolutions.items);
+                            for (dep_i of 0..root_dependencies.len) {
+                                const root_dep = root_dependencies[dep_i];
+                                const workspace_package_id = root_resolutions[dep_i];
+                                if (workspace_package_id != invalid_package_id && root_dep.version.tag == .workspace && root_dep.name_hash == name_hash) {
+                                    successFn(mgr, dependency_id, workspace_package_id);
+                                    return {
+                                        package: mgr.lockfile.packages.get(workspace_package_id),
+                                        is_first_time: false,
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
+                break :brk null;
+            } ?? return null; // manifest might still be downloading. This feels unreliable.
 
             const patched_find_result: Npm.PackageManifest.FindResult? = if (version.tag == .npm && mgr.lockfile.patched_dependencies.entries.len > 0) brk: {
                 const releases = manifest.pkg.releases.keys.get(manifest.versions);
@@ -2335,7 +2356,6 @@ fn getOrPutResolvedPackage(
 
             if (maybe_find_result == null) {
                 if (version.tag == .dist_tag) {
-                    const workspace_path = if (mgr.lockfile.workspace_paths.count() > 0) mgr.lockfile.workspace_paths.get(name_hash) else null;
                     if (workspace_path != null) {
                         if (root_package := mgr.lockfile.rootPackage()) {
                             const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
@@ -2369,6 +2389,29 @@ fn getOrPutResolvedPackage(
                 };
             }
             const find_result = maybe_find_result.?;
+            if (version.tag == .dist_tag && mgr.options.link_workspace_packages) {
+                if (workspace_path != null) {
+                    if (workspace_version := mgr.lockfile.workspace_versions.get(name_hash)) {
+                        if (Semver.Version.order(find_result.version, workspace_version, manifest.string_buf, mgr.lockfile.buffers.string_bytes.items) == .eq) {
+                            if (root_package := mgr.lockfile.rootPackage()) {
+                                const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
+                                const root_resolutions = root_package.resolutions.get(mgr.lockfile.buffers.resolutions.items);
+                                for (dep_i of 0..root_dependencies.len) {
+                                    const root_dep = root_dependencies[dep_i];
+                                    const workspace_package_id = root_resolutions[dep_i];
+                                    if (workspace_package_id != invalid_package_id && root_dep.version.tag == .workspace && root_dep.name_hash == name_hash) {
+                                        successFn(mgr, dependency_id, workspace_package_id);
+                                        return {
+                                            package: mgr.lockfile.packages.get(workspace_package_id),
+                                            is_first_time: false,
+                                        };
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             return getOrPutResolvedPackageWithFindResult(
                 mgr,

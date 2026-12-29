@@ -1410,10 +1410,10 @@ else => null,
         if (user_npmrc_path) |up| {
             _ = &up;
             const npmrc_paths: [2][:0]const u8 = .{ up, proj_npmrc_path };
-            _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, .discard, (&npmrc_paths), (&host_creds));
+            _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, .print, (&npmrc_paths), (&host_creds));
         } else {
             const default_npmrc: [1][:0]const u8 = .{ proj_npmrc_path };
-            _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, .discard, (&default_npmrc), (&host_creds));
+            _ = bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, (&npmrc_install), env, true, .print, (&default_npmrc), (&host_creds));
         }
         _ = restoreBunfigCredentials((&npmrc_install), (&bunfig_snap));
         bunfig_install.default_registry = npmrc_install.default_registry;
@@ -1522,25 +1522,37 @@ else => null,
                             hc_url = rest;
                         }
                     }
-                    const url_with_proto = (if ((((hc_url.len >= 7) and std.ascii.eqlIgnoreCase(hc_url[0..7], "http://")) or ((hc_url.len >= 8) and std.ascii.eqlIgnoreCase(hc_url[0..8], "https://")))) hc_url else (if (strings.hasPrefixComptime(hc_url, "//")) bun.handleOom(std.fmt.allocPrint(ctx.allocator, "https:{s}", .{ hc_url })) else bun.handleOom(std.fmt.allocPrint(ctx.allocator, "https://{s}", .{ hc_url }))));
+                    const has_explicit_proto = (((hc_url.len >= 7) and std.ascii.eqlIgnoreCase(hc_url[0..7], "http://")) or ((hc_url.len >= 8) and std.ascii.eqlIgnoreCase(hc_url[0..8], "https://")));
+                    const url_with_proto = (if (has_explicit_proto) hc_url else (if (strings.hasPrefixComptime(hc_url, "//")) bun.handleOom(std.fmt.allocPrint(ctx.allocator, "https:{s}", .{ hc_url })) else bun.handleOom(std.fmt.allocPrint(ctx.allocator, "https://{s}", .{ hc_url }))));
                     host_scopes[cp_cast_int(usize, i)] = (blk_catch_13: { break :blk_catch_13 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, ctx.allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_13 bun.handleOom(e); }); });
+                    host_scopes[@as(usize, @intCast(i))].any_scheme = (!has_explicit_proto);
                 }
             }
             manager.options.npmrc_hosts = host_scopes;
         }
         _ = try manager.options.load(ctx.allocator, ctx.log, env, cli, ctx.install, subcommand);
+        if (((((cli.cache_dir != null) and (invocation_cwd.len > 0)) and (manager.options.cache_directory.len > 0)) and (!std.fs.path.isAbsolute(manager.options.cache_directory)))) {
+            var cache_cwd_buf: bun.PathBuffer = undefined;
+            _ = &cache_cwd_buf;
+            const cache_parts: [1][]const u8 = [1][]const u8{ manager.options.cache_directory };
+            const joined_cache = bun.path.joinAbsStringBuf(invocation_cwd, (&cache_cwd_buf), (&cache_parts), .auto);
+            manager.options.cache_directory = bun.handleOom((blk_u_21: {
+            break :blk_u_21 ctx.allocator.dupe(u8, joined_cache);
+
+}));
+        }
         var ca: []stringZ = &.{};
         _ = &ca;
         if ((manager.options.ca.len > 0)) {
-            ca = try (blk_u_21: {
-            break :blk_u_21 manager.allocator.alloc(stringZ, manager.options.ca.len);
+            ca = try (blk_u_22: {
+            break :blk_u_22 manager.allocator.alloc(stringZ, manager.options.ca.len);
 
 });
             var ca_i: usize = 0;
             _ = &ca_i;
             while ((ca_i < ca.len)) : (ca_i = (ca_i + 1)) {
-                ca[cp_cast_int(usize, ca_i)] = try (blk_u_22: {
-                break :blk_u_22 manager.allocator.dupeZ(u8, manager.options.ca[@as(usize, @intCast(ca_i))]);
+                ca[cp_cast_int(usize, ca_i)] = try (blk_u_23: {
+                break :blk_u_23 manager.allocator.dupeZ(u8, manager.options.ca[@as(usize, @intCast(ca_i))]);
 
 });
             }
@@ -1549,8 +1561,8 @@ else => null,
         _ = &abs_ca_file_name;
         if ((manager.options.ca_file_name.len > 0)) {
             if (std.fs.path.isAbsolute(manager.options.ca_file_name)) {
-                abs_ca_file_name = try (blk_u_23: {
-                break :blk_u_23 manager.allocator.dupeZ(u8, manager.options.ca_file_name);
+                abs_ca_file_name = try (blk_u_24: {
+                break :blk_u_24 manager.allocator.dupeZ(u8, manager.options.ca_file_name);
 
 });
             } else {
@@ -1573,8 +1585,8 @@ else => null,
                     _ = &path_buf2;
                     joined = bun.path.joinAbsStringBuf(ca_base, (&path_buf2), (&.{ norm_slice }), .auto);
                 }
-                abs_ca_file_name = try (blk_u_24: {
-                break :blk_u_24 manager.allocator.dupeZ(u8, joined);
+                abs_ca_file_name = try (blk_u_25: {
+                break :blk_u_25 manager.allocator.dupeZ(u8, joined);
 
 });
             }
@@ -1620,16 +1632,16 @@ pub fn snapshotAndResolveBunfig(allocator: std.mem.Allocator, install: *Api.BunI
         if ((install.scoped != null)) {
             const k_slice = install.scoped.?.scopes.keys();
             const v_slice = install.scoped.?.scopes.values();
-            var snap_vals = bun.handleOom((blk_u_25: {
-            break :blk_u_25 allocator.alloc(Api.NpmRegistry, v_slice.len);
+            var snap_vals = bun.handleOom((blk_u_26: {
+            break :blk_u_26 allocator.alloc(Api.NpmRegistry, v_slice.len);
 
 }));
             _ = &snap_vals;
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_26 = v_slice.len;
-                while (i < __end_26) : (i += 1) {
+                const __end_27 = v_slice.len;
+                while (i < __end_27) : (i += 1) {
                     _ = Options.resolveBunfigRegistryEnvVars((&v_slice[@as(usize, @intCast(i))]), env, warn_unset);
                     snap_vals[cp_cast_int(usize, i)] = v_slice[@as(usize, @intCast(i))];
                 }
@@ -1658,8 +1670,8 @@ pub fn clearBunfigCredentialsForNpmrc(allocator: std.mem.Allocator, install: *co
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_27 = k_slice.len;
-                while (i < __end_27) : (i += 1) {
+                const __end_28 = k_slice.len;
+                while (i < __end_28) : (i += 1) {
                     var v = v_slice[@as(usize, @intCast(i))];
                     _ = &v;
                     v.token = "";
@@ -1709,8 +1721,8 @@ pub fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCred
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_28 = snap.scoped_keys.len;
-                while (i < __end_28) : (i += 1) {
+                const __end_29 = snap.scoped_keys.len;
+                while (i < __end_29) : (i += 1) {
                     const v = snap.scoped_vals[@as(usize, @intCast(i))];
                     if (target.scoped.?.scopes.getPtr(snap.scoped_keys[@as(usize, @intCast(i))])) |entry| {
                         _ = &entry;
@@ -2050,8 +2062,8 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = .{ .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))), .runtime_auto_install = true }, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .allocator = allocator, .log = log, .root_dir = root_dir.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .lockfile = undefined, .root_package_json_file = undefined, .event_loop = .{ .mini = jsc.MiniEventLoop.initIsolated(bun.default_allocator) }, .original_package_json_path = original_package_json_path[0..original_package_json_path.len :0], .subcommand = .install };
         _ = manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init((&manager.event_loop)));
         manager.event_loop.loop().internal_loop_data.jsc_vm = null;
-        manager.lockfile = bun.handleOom((blk_u_33: {
-        break :blk_u_33 allocator.create(Lockfile);
+        manager.lockfile = bun.handleOom((blk_u_34: {
+        break :blk_u_34 allocator.create(Lockfile);
 
 }));
         _ = manager.lockfile.initEmpty(allocator);
@@ -2111,8 +2123,8 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
             }
         }
         const project_root = try findRuntimeProjectRoot(allocator, start_dir, effective_referrer, log);
-        manager.project_root = bun.handleOom((blk_u_34: {
-        break :blk_u_34 allocator.dupe(u8, project_root);
+        manager.project_root = bun.handleOom((blk_u_35: {
+        break :blk_u_35 allocator.dupe(u8, project_root);
 
 }));
         var dir_chain = std.array_list.Managed([]const u8).init(allocator);
@@ -2199,8 +2211,8 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
                     {
                         var i: usize = 0;
                         _ = &i;
-                        const __end_36 = keys.len;
-                        while (i < __end_36) : (i += 1) {
+                        const __end_37 = keys.len;
+                        while (i < __end_37) : (i += 1) {
                             _ = bun.handleOom(cloned_map.scopes.put(allocator, keys[@as(usize, @intCast(i))], values[@as(usize, @intCast(i))]));
                         }
                     }
@@ -2298,8 +2310,8 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         runtime_install.default_registry = npmrc_install.default_registry;
         runtime_install.scoped = npmrc_install.scoped;
         if ((host_creds.items.len > 0)) {
-            var host_scopes = bun.handleOom((blk_u_39: {
-            break :blk_u_39 allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len);
+            var host_scopes = bun.handleOom((blk_u_40: {
+            break :blk_u_40 allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len);
 
 }));
             _ = &host_scopes;
@@ -2310,11 +2322,21 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_40 = host_creds.items.len;
-                while (i < __end_40) : (i += 1) {
+                const __end_41 = host_creds.items.len;
+                while (i < __end_41) : (i += 1) {
                     const hc = host_creds.items[@as(usize, @intCast(i))];
-                    const url_with_proto = (if ((strings.hasPrefixComptime(hc.url, "http://") or strings.hasPrefixComptime(hc.url, "https://"))) hc.url else (if (strings.hasPrefixComptime(hc.url, "//")) bun.handleOom(std.fmt.allocPrint(allocator, "https:{s}", .{ hc.url })) else bun.handleOom(std.fmt.allocPrint(allocator, "https://{s}", .{ hc.url }))));
+                    var hc_url = hc.url;
+                    _ = &hc_url;
+                    if ((((hc_url.len >= 2) and (hc_url[0] == 47)) and (hc_url[1] == 47))) {
+                        const rest = hc_url[2..];
+                        if ((((rest.len >= 7) and std.ascii.eqlIgnoreCase(rest[0..7], "http://")) or ((rest.len >= 8) and std.ascii.eqlIgnoreCase(rest[0..8], "https://")))) {
+                            hc_url = rest;
+                        }
+                    }
+                    const has_explicit_proto = (((hc_url.len >= 7) and std.ascii.eqlIgnoreCase(hc_url[0..7], "http://")) or ((hc_url.len >= 8) and std.ascii.eqlIgnoreCase(hc_url[0..8], "https://")));
+                    const url_with_proto = (if (has_explicit_proto) hc_url else (if (strings.hasPrefixComptime(hc_url, "//")) bun.handleOom(std.fmt.allocPrint(allocator, "https:{s}", .{ hc_url })) else bun.handleOom(std.fmt.allocPrint(allocator, "https://{s}", .{ hc_url }))));
                     host_scopes[cp_cast_int(usize, i)] = (blk_catch_31: { break :blk_catch_31 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_31 bun.handleOom(e); }); });
+                    host_scopes[@as(usize, @intCast(i))].any_scheme = (!has_explicit_proto);
                 }
             }
             manager.options.npmrc_hosts = host_scopes;

@@ -1041,8 +1041,10 @@ struct _Internal {
                     if (v := std.fmt.parseInt(u64, s[2..], 8) catch null) break :brk v != 0;
                 } else if (std.mem.startsWith(u8, s, "0b") || std.mem.startsWith(u8, s, "0B")) {
                     if (v := std.fmt.parseInt(u64, s[2..], 2) catch null) break :brk v != 0;
-                } else if (v := std.fmt.parseFloat(f64, s) catch null) {
-                    break :brk v != 0;
+                } else if (std.mem.indexOfAny(u8, s, "xXoObB") == null) {
+                    if (v := std.fmt.parseFloat(f64, s) catch null) {
+                        break :brk v != 0;
+                    }
                 }
                 break :brk true;
             },

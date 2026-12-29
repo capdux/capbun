@@ -79,15 +79,28 @@ fn warnSelectorError(
     loc: logger.Loc,
     allocator: Allocator,
     key: string,
+    is_resolution: bool,
 )! {
     if (e == error.EmptyName) {
-        log.addWarningFmt(source, loc, allocator, "Missing overridden package name", {})?;
+        if (is_resolution) {
+            log.addWarningFmt(source, loc, allocator, "Missing resolution package name", {})?;
+        } else {
+            log.addWarningFmt(source, loc, allocator, "Missing overridden package name", {})?;
+        }
     } else if (e == error.TooDeep) {
-        log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested override selector \"{s}\"", .{key})?;
+        if (is_resolution) {
+            log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested resolution selector \"{s}\"", .{key})?;
+        } else {
+            log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested override selector \"{s}\"", .{key})?;
+        }
     } else if (e == error.EmptyRange) {
         log.addWarningFmt(source, loc, allocator, "Invalid version range in selector \"{s}\"", .{key})?;
     } else {
-        log.addWarningFmt(source, loc, allocator, "Invalid override selector \"{s}\"", .{key})?;
+        if (is_resolution) {
+            log.addWarningFmt(source, loc, allocator, "Invalid resolution selector \"{s}\"", .{key})?;
+        } else {
+            log.addWarningFmt(source, loc, allocator, "Invalid override selector \"{s}\"", .{key})?;
+        }
     }
 }
 
@@ -347,7 +360,7 @@ fn warnSelectorError(
             }
 
             const selector = override_selector.parseSelector(k) catch e => {
-                warnSelectorError(e, log, source, key.loc, lockfile.allocator, k)?;
+                warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, false)?;
                 continue;
             };
 
@@ -393,7 +406,7 @@ fn warnSelectorError(
                     let child_sel = selector;
                     if (!strings.eqlComptime(ck, ".")) {
                         const target_seg = override_selector.parsePackageSegment(ck) catch e => {
-                            warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck)?;
+                            warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck, false)?;
                             continue;
                         };
                         child_sel = override_selector.Selector{
@@ -446,13 +459,16 @@ fn warnSelectorError(
                 log.addWarningFmt(source, key.loc, lockfile.allocator, "Missing resolution package name", {})?;
                 continue;
             }
+            if (strings.hasPrefixComptime(k, "//")) {
+                continue;
+            }
             const value = prop.value.?;
             if (value.data != .e_string) {
                 log.addWarningFmt(source, key.loc, lockfile.allocator, "Expected string value for resolution \"{s}\"", .{k})?;
                 continue;
             }
             const selector = override_selector.parseSelector(k) catch e => {
-                warnSelectorError(e, log, source, key.loc, lockfile.allocator, k)?;
+                warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, true)?;
                 continue;
             };
             const version_str = value.data.e_string.data;
@@ -491,6 +507,10 @@ fn warnSelectorError(
     ): Dependency?! {
         if (value.len == 0) {
             log.addWarningFmt(source, loc, lockfile.allocator, "Missing " ++ field ++ " value", {})?;
+            return null;
+        }
+        if (strings.eqlComptime(value, "-")) {
+            log.addWarningFmt(source, loc, lockfile.allocator, "Removing \"{s}\" with \"-\" is not supported", .{key})?;
             return null;
         }
 

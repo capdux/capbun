@@ -1064,10 +1064,10 @@ fn isSharedDirectory(dir: []const u8): bool {
     const proj_npmrc_path: [:0]const u8 = Path.joinAbsStringBufZ(fs.top_level_dir, &proj_npmrc_buf, &proj_npmrc_parts, .auto);
     if (up := user_npmrc_path) {
         const npmrc_paths: [2][:0]const u8 = .{ up, proj_npmrc_path };
-        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, .discard, &npmrc_paths, &host_creds);
+        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, .print, &npmrc_paths, &host_creds);
     } else {
         const default_npmrc: [1][:0]const u8 = .{ proj_npmrc_path };
-        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, .discard, &default_npmrc, &host_creds);
+        bun.ini.loadNpmrcConfigWithDiagnostics(ctx.allocator, &npmrc_install, env, true, .print, &default_npmrc, &host_creds);
     }
     restoreBunfigCredentials(&npmrc_install, &bunfig_snap);
     bunfig_install.default_registry = npmrc_install.default_registry;
@@ -1190,8 +1190,9 @@ fn isSharedDirectory(dir: []const u8): bool {
                     hc_url = rest;
                 }
             }
-            const url_with_proto = if ((hc_url.len >= 7 && std.ascii.eqlIgnoreCase(hc_url[0..7], "http://")) ||
-                (hc_url.len >= 8 && std.ascii.eqlIgnoreCase(hc_url[0..8], "https://")))
+            const has_explicit_proto = (hc_url.len >= 7 && std.ascii.eqlIgnoreCase(hc_url[0..7], "http://")) ||
+                (hc_url.len >= 8 && std.ascii.eqlIgnoreCase(hc_url[0..8], "https://"));
+            const url_with_proto = if (has_explicit_proto)
                 hc_url
             else if (strings.hasPrefixComptime(hc_url, "//"))
                 bun.handleOom(std.fmt.allocPrint(ctx.allocator, "https:{s}", .{hc_url}))
@@ -1205,6 +1206,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                 auth: hc.auth,
                 email: "",
             }, ctx.allocator, &empty_env) catch e => bun.handleOom(e);
+            host_scopes[i].any_scheme = !has_explicit_proto;
         }
         manager.options.npmrc_hosts = host_scopes;
     }
@@ -1217,6 +1219,13 @@ fn isSharedDirectory(dir: []const u8): bool {
         ctx.install,
         subcommand,
     )?;
+
+    if (cli.cache_dir != null && invocation_cwd.len > 0 && manager.options.cache_directory.len > 0 && !std.fs.path.isAbsolute(manager.options.cache_directory)) {
+        let cache_cwd_buf: bun.PathBuffer = undefined;
+        const cache_parts: [1]string = [manager.options.cache_directory];
+        const joined_cache = bun.path.joinAbsStringBuf(invocation_cwd, &cache_cwd_buf, &cache_parts, .auto);
+        manager.options.cache_directory = bun.handleOom(unsafe { ctx.allocator.dupe(u8, joined_cache) });
+    }
 
     let ca: []stringZ = [];
     if (manager.options.ca.len > 0) {
@@ -1887,12 +1896,23 @@ pub fn initWithRuntimeOnce(
         let empty_env = DotEnv.Loader.init(&empty_map, allocator);
         for (i of 0..host_creds.items.len) {
             const hc = host_creds.items[i];
-            const url_with_proto = if (strings.hasPrefixComptime(hc.url, "http://") || strings.hasPrefixComptime(hc.url, "https://"))
-                hc.url
-            else if (strings.hasPrefixComptime(hc.url, "//"))
-                bun.handleOom(std.fmt.allocPrint(allocator, "https:{s}", .{hc.url}))
+            let hc_url = hc.url;
+            if (hc_url.len >= 2 && hc_url[0] == '/' && hc_url[1] == '/') {
+                const rest = hc_url[2..];
+                if ((rest.len >= 7 && std.ascii.eqlIgnoreCase(rest[0..7], "http://")) ||
+                    (rest.len >= 8 && std.ascii.eqlIgnoreCase(rest[0..8], "https://")))
+                {
+                    hc_url = rest;
+                }
+            }
+            const has_explicit_proto = (hc_url.len >= 7 && std.ascii.eqlIgnoreCase(hc_url[0..7], "http://")) ||
+                (hc_url.len >= 8 && std.ascii.eqlIgnoreCase(hc_url[0..8], "https://"));
+            const url_with_proto = if (has_explicit_proto)
+                hc_url
+            else if (strings.hasPrefixComptime(hc_url, "//"))
+                bun.handleOom(std.fmt.allocPrint(allocator, "https:{s}", .{hc_url}))
             else
-                bun.handleOom(std.fmt.allocPrint(allocator, "https://{s}", .{hc.url}));
+                bun.handleOom(std.fmt.allocPrint(allocator, "https://{s}", .{hc_url}));
             host_scopes[i] = bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{
                 url: url_with_proto,
                 token: hc.token,
@@ -1901,6 +1921,7 @@ pub fn initWithRuntimeOnce(
                 auth: hc.auth,
                 email: "",
             }, allocator, &empty_env) catch e => bun.handleOom(e);
+            host_scopes[i].any_scheme = !has_explicit_proto;
         }
         manager.options.npmrc_hosts = host_scopes;
     }

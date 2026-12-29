@@ -869,7 +869,36 @@ pub fn edit(
                     }
                     break :npm unsafe { allocator.dupe(u8, request.version.literal.slice(request.version_buf))? };
                 },
-                .workspace => unsafe { allocator.dupe(u8, "workspace:*")? },
+                .workspace => ws: {
+                    if (ws_ver := manager.lockfile.workspace_versions.get(request.name_hash)) {
+                        const version_fmt = ws_ver.fmt(manager.lockfile.buffers.string_bytes.items);
+                        if (manager.subcommand == .update && (request.version.tag == .dist_tag || request.version.tag == .npm)) {
+                            if (entry := manager.updating_packages.fetchSwapRemove(request.name)) {
+                                if (options.exact_versions) {
+                                    break :ws std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?;
+                                }
+                                const version_literal = if (entry.value.is_alias) brk: {
+                                    if (at_index := strings.lastIndexOfChar(entry.value.original_version_literal, '@')) {
+                                        break :brk entry.value.original_version_literal[at_index + 1 ..];
+                                    }
+                                    break :brk entry.value.original_version_literal;
+                                } else entry.value.original_version_literal;
+                                break :ws switch (Semver.Version.whichVersionIsPinned(version_literal)) {
+                                    .patch => std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?,
+                                    .minor => std.fmt.allocPrint(allocator, "~{f}", .{version_fmt})?,
+                                    .major => std.fmt.allocPrint(allocator, "^{f}", .{version_fmt})?,
+                                };
+                            }
+                        }
+                        if (manager.subcommand == .add && request.version.tag == .dist_tag && !request.version.literal.isEmpty()) {
+                            break :ws if (options.exact_versions)
+                                std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?
+                            else
+                                std.fmt.allocPrint(allocator, "^{f}", .{version_fmt})?;
+                        }
+                    }
+                    break :ws unsafe { allocator.dupe(u8, "workspace:*")? };
+                },
                 else => unsafe { allocator.dupe(u8, request.version.literal.slice(request.version_buf))? },
             };
         }

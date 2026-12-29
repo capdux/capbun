@@ -1123,9 +1123,11 @@ pub fn coerceNpmrcBool(expr: Expr, allocator: std.mem.Allocator) ?bool {
                             break :brk (v != 0);
                         }
                     } else {
-                        if (((std.fmt.parseFloat(f64, s)) catch null)) |v| {
-                            _ = &v;
-                            break :brk (v != 0);
+                        if ((std.mem.indexOfAny(u8, s, "xXoObB") == null)) {
+                            if (((std.fmt.parseFloat(f64, s)) catch null)) |v| {
+                                _ = &v;
+                                break :brk (v != 0);
+                            }
                         }
                     }
                 }

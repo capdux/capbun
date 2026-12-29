@@ -1021,10 +1021,39 @@ inline else => |exact_versions| try std.fmt.allocPrint(allocator, (if (comptime 
 
 });
 },
-.workspace => (blk_u_33: {
+.workspace => ws: {
+                if (manager.lockfile.workspace_versions.get((request.*).name_hash)) |ws_ver| {
+                    _ = &ws_ver;
+                    const version_fmt = ws_ver.fmt(manager.lockfile.buffers.string_bytes.items);
+                    if (((manager.subcommand == .update) and (((request.*).version.tag == .dist_tag) or ((request.*).version.tag == .npm)))) {
+                        if (manager.updating_packages.fetchSwapRemove((if (@typeInfo(@TypeOf((request.*))) == .@"enum" or @typeInfo(@TypeOf((request.*))) == .@"union") @tagName((request.*)) else if (@typeInfo(@TypeOf((request.*))) == .pointer and @typeInfo(@TypeOf((request.*))).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((request.*))).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((request.*))).pointer.child) == .@"union")) @tagName((request.*).*) else (request.*).name))) |entry| {
+                            _ = &entry;
+                            if (options.exact_versions) {
+                                break :ws try std.fmt.allocPrint(allocator, "{f}", .{ version_fmt });
+                            }
+                            const version_literal = (if ((if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).is_alias) brk: {
+                            if (strings.lastIndexOfChar((if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).original_version_literal, 64)) |at_index| {
+                                _ = &at_index;
+                                break :brk (if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).original_version_literal[(at_index + 1)..];
+                            }
+                            break :brk (if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).original_version_literal;
+} else (if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).original_version_literal);
+                            break :ws (switch (Semver.Version.whichVersionIsPinned(version_literal)) {
+.patch => try std.fmt.allocPrint(allocator, "{f}", .{ version_fmt }),
+.minor => try std.fmt.allocPrint(allocator, "~{f}", .{ version_fmt }),
+.major => try std.fmt.allocPrint(allocator, "^{f}", .{ version_fmt }),
+});
+                        }
+                    }
+                    if ((((manager.subcommand == .add) and ((request.*).version.tag == .dist_tag)) and (!(request.*).version.literal.isEmpty()))) {
+                        break :ws (if (options.exact_versions) try std.fmt.allocPrint(allocator, "{f}", .{ version_fmt }) else try std.fmt.allocPrint(allocator, "^{f}", .{ version_fmt }));
+                    }
+                }
+                break :ws (blk_u_33: {
                 break :blk_u_33 try allocator.dupe(u8, "workspace:*");
 
-}),
+});
+},
 else => (blk_u_34: {
                 break :blk_u_34 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
 

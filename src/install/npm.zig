@@ -518,6 +518,7 @@ pub const RegistryScope = struct {
     url_hash: u64,
     token: []const u8 = "",
     user: []const u8 = "",
+    any_scheme: bool = false,
 
 pub fn hash(str: []const u8) u64 {
             return String.Builder.stringHash(str);

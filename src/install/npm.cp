@@ -443,6 +443,10 @@ pub struct RegistryScope {
     // username and password combo, `user:pass`
     user: string = "",
 
+    // True when parsed from a protocol-relative `.npmrc` entry (`//host/...`),
+    // so it matches both `http:` and `https:` without refusing downgrade.
+    any_scheme: bool = false,
+
     static fn hash(str: string): u64 {
         return String.Builder.stringHash(str);
     }

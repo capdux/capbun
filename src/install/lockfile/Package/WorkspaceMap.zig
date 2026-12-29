@@ -576,8 +576,7 @@ return addGlobError(log, source, loc, allocator, user_pattern, cwd, e);
                                 const abs_dir = strings.withoutTrailingSlash(abs_workspace_dir_path);
                                 const gop = bun.handleOom(warned_no_name.val.getOrPut(std.hash.Wyhash.hash(0, abs_dir)));
                                 if ((!gop.found_existing)) {
-                                    const entry_base: []const u8 = Path.basename(matched_path);
-                                    if (log.addWarningFmt(source, logger.Loc.Empty, allocator, "skipping workspace \"{s}/{s}\": package.json has no \"name\"", .{ entry_dir, entry_base })) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                                    if (log.addWarningFmt(source, logger.Loc.Empty, allocator, "skipping workspace \"{s}\": package.json has no \"name\"", .{ entry_dir })) |_| {} else |__ce_10| { _ = &__ce_10;  }
                                 }
                             } else {
                                 if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "{s} reading package.json for workspace package \"{s}\"", .{ @errorName(e), entry_dir })) |_| {} else |__ce_11| { _ = &__ce_11;  }

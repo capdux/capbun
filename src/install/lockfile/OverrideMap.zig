@@ -339,7 +339,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Missing overridden package name", .{});
                 continue;
             }
-            const selector = (blk_catch_3: { break :blk_catch_3 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k);
+            const selector = (blk_catch_3: { break :blk_catch_3 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, false);
             continue; }); });
             const value_expr = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;
             if ((value_expr.data == .e_string)) {
@@ -375,7 +375,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                         var child_sel = selector;
                         _ = &child_sel;
                         if ((!strings.eqlComptime(ck, "."))) {
-                            const target_seg = (blk_catch_4: { break :blk_catch_4 ((override_selector.parsePackageSegment(ck)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck);
+                            const target_seg = (blk_catch_4: { break :blk_catch_4 ((override_selector.parsePackageSegment(ck)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck, false);
                             continue; }); });
                             child_sel = override_selector.Selector{ .parent = selector.target, .target = target_seg };
                         }
@@ -405,12 +405,15 @@ pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Missing resolution package name", .{});
                 continue;
             }
+            if (strings.hasPrefixComptime(k, "//")) {
+                continue;
+            }
             const value = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;
             if ((value.data != .e_string)) {
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Expected string value for resolution \"{s}\"", .{ k });
                 continue;
             }
-            const selector = (blk_catch_5: { break :blk_catch_5 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k);
+            const selector = (blk_catch_5: { break :blk_catch_5 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k, true);
             continue; }); });
             const version_str = value.data.e_string.data;
             if (strings.hasPrefixComptime(version_str, "patch:")) {
@@ -427,6 +430,10 @@ pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *
 pub fn parseOverrideValue(comptime field: []const u8, lockfile: *Lockfile, package_manager: *PackageManager, root_package: *Lockfile.Package, source: *const logger.Source, loc: logger.Loc, log: *logger.Log, key: []const u8, value: []const u8, builder: *Lockfile.StringBuilder) !?Dependency {
         if ((value.len == 0)) {
             _ = try log.addWarningFmt(source, loc, lockfile.allocator, (("Missing " ++ field) ++ " value"), .{});
+            return null;
+        }
+        if (strings.eqlComptime(value, "-")) {
+            _ = try log.addWarningFmt(source, loc, lockfile.allocator, "Removing \"{s}\" with \"-\" is not supported", .{ key });
             return null;
         }
         if ((value[0] == 36)) {
@@ -491,17 +498,29 @@ pub fn selectorRangeString(range: []const u8, builder: *Lockfile.StringBuilder) 
         return builder.append(String, range);
 }
 
-pub fn warnSelectorError(e: override_selector.SelectorError, log: *logger.Log, source: *const logger.Source, loc: logger.Loc, allocator: Allocator, key: []const u8) !void {
+pub fn warnSelectorError(e: override_selector.SelectorError, log: *logger.Log, source: *const logger.Source, loc: logger.Loc, allocator: Allocator, key: []const u8, is_resolution: bool) !void {
         if ((e == error.EmptyName)) {
-            _ = try log.addWarningFmt(source, loc, allocator, "Missing overridden package name", .{});
+            if (is_resolution) {
+                _ = try log.addWarningFmt(source, loc, allocator, "Missing resolution package name", .{});
+            } else {
+                _ = try log.addWarningFmt(source, loc, allocator, "Missing overridden package name", .{});
+            }
         } else {
             if ((e == error.TooDeep)) {
-                _ = try log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested override selector \"{s}\"", .{ key });
+                if (is_resolution) {
+                    _ = try log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested resolution selector \"{s}\"", .{ key });
+                } else {
+                    _ = try log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested override selector \"{s}\"", .{ key });
+                }
             } else {
                 if ((e == error.EmptyRange)) {
                     _ = try log.addWarningFmt(source, loc, allocator, "Invalid version range in selector \"{s}\"", .{ key });
                 } else {
-                    _ = try log.addWarningFmt(source, loc, allocator, "Invalid override selector \"{s}\"", .{ key });
+                    if (is_resolution) {
+                        _ = try log.addWarningFmt(source, loc, allocator, "Invalid resolution selector \"{s}\"", .{ key });
+                    } else {
+                        _ = try log.addWarningFmt(source, loc, allocator, "Invalid override selector \"{s}\"", .{ key });
+                    }
                 }
             }
         }

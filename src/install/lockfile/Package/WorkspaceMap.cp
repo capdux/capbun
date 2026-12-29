@@ -513,13 +513,12 @@ pub fn processNamesArray(
                         const abs_dir = strings.withoutTrailingSlash(abs_workspace_dir_path);
                         const gop = bun.handleOom(warned_no_name.val.getOrPut(std.hash.Wyhash.hash(0, abs_dir)));
                         if (!gop.found_existing) {
-                            const entry_base: []const u8 = Path.basename(matched_path);
                             log.addWarningFmt(
                                 source,
                                 logger.Loc.Empty,
                                 allocator,
-                                "skipping workspace \"{s}/{s}\": package.json has no \"name\"",
-                                [ entry_dir, entry_base ],
+                                "skipping workspace \"{s}\": package.json has no \"name\"",
+                                [entry_dir],
                             ) catch {};
                         }
                     } else {

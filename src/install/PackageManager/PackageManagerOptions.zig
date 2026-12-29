@@ -519,11 +519,12 @@ pub fn resolveRegistryOverride(self: *Options, raw_registry_url: []const u8, sou
                     if (((entry.token.len == 0) and (entry.auth.len == 0))) {
                         continue;
                     }
-                    const entry_is_https = ((entry.url.href.len >= 8) and std.ascii.eqlIgnoreCase(entry.url.href[0..8], "https://"));
+                    const entry_is_https = (((!entry.any_scheme) and (entry.url.href.len >= 8)) and std.ascii.eqlIgnoreCase(entry.url.href[0..8], "https://"));
                     if ((entry_is_https and (!target_is_https))) {
                         continue;
                     }
-                    if ((!bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, entry.url.href, entry.url.host))) {
+                    const entry_href = (if (entry.any_scheme) "" else entry.url.href);
+                    if ((!bun.ini.hostsMatch(next_scope.url.href, next_scope.url.host, entry_href, entry.url.host))) {
                         continue;
                     }
                     const entry_path = strings.withoutTrailingSlash(entry.url.pathname);
