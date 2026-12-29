@@ -505,7 +505,11 @@ if ((ctx.log.errors > 0)) {
             if ((!manager.summary.overrides_changed)) {
                 break :brk &.{};
             }
-            const hashes_len = (manager.lockfile.overrides.map.entries.len + lockfile.overrides.map.entries.len);
+            const old_map = manager.lockfile.overrides.map.keys();
+            const new_map = lockfile.overrides.map.keys();
+            const old_scoped = manager.lockfile.overrides.scoped.items;
+            const new_scoped = lockfile.overrides.scoped.items;
+            const hashes_len = (((old_map.len + new_map.len) + old_scoped.len) + new_scoped.len);
             if ((hashes_len == 0)) {
                 break :brk &.{};
             }
@@ -514,9 +518,23 @@ if ((ctx.log.errors > 0)) {
 
 });
             _ = &all_name_hashes;
-            _ = @memcpy(all_name_hashes[0..manager.lockfile.overrides.map.entries.len], manager.lockfile.overrides.map.keys());
-            _ = @memcpy(all_name_hashes[manager.lockfile.overrides.map.entries.len..], lockfile.overrides.map.keys());
-            var i = manager.lockfile.overrides.map.entries.len;
+            var write_i: usize = 0;
+            _ = &write_i;
+            _ = @memcpy(all_name_hashes[write_i..(write_i + old_map.len)], old_map);
+            write_i = (write_i + old_map.len);
+            _ = @memcpy(all_name_hashes[write_i..(write_i + new_map.len)], new_map);
+            write_i = (write_i + new_map.len);
+            for (cp_iter_slice(old_scoped)) |rule| {
+                _ = &rule;
+                all_name_hashes[cp_cast_int(usize, write_i)] = rule.target_name_hash;
+                write_i = (write_i + 1);
+            }
+            for (cp_iter_slice(new_scoped)) |rule| {
+                _ = &rule;
+                all_name_hashes[cp_cast_int(usize, write_i)] = rule.target_name_hash;
+                write_i = (write_i + 1);
+            }
+            var i = old_map.len;
             _ = &i;
             while ((i < all_name_hashes.len)) {
                 if ((std.mem.indexOfScalar(PackageNameHash, all_name_hashes[0..i], all_name_hashes[@as(usize, @intCast(i))]) != null)) {
@@ -557,8 +575,8 @@ if ((ctx.log.errors > 0)) {
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_13 = new_dependencies.len;
-                while (i < __end_13) : (i += 1) {
+                const __end_15 = new_dependencies.len;
+                while (i < __end_15) : (i += 1) {
                     const new_dep = new_dependencies[@as(usize, @intCast(i))];
                     dependencies[cp_cast_int(usize, i)] = try new_dep.clone(manager, lockfile.buffers.string_bytes.items, *Lockfile.StringBuilder, builder);
                     if ((mapping[@as(usize, @intCast(i))] != invalid_package_id)) {
@@ -638,8 +656,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var dependency_i: usize = 0;
                     _ = &dependency_i;
-                    const __end_15 = dependencies_len;
-                    while (dependency_i < __end_15) : (dependency_i += 1) {
+                    const __end_17 = dependencies_len;
+                    while (dependency_i < __end_17) : (dependency_i += 1) {
                         if (((dependency_i >= old_resolutions_list.off) and (dependency_i < (old_resolutions_list.off + old_resolutions_list.len)))) {
                             continue;
                         }
@@ -656,8 +674,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var _dep_id: usize = 0;
                     _ = &_dep_id;
-                    const __end_16 = dependencies_len;
-                    while (_dep_id < __end_16) : (_dep_id += 1) {
+                    const __end_18 = dependencies_len;
+                    while (_dep_id < __end_18) : (_dep_id += 1) {
                         const dep_id: DependencyID = @intCast(_dep_id);
                         const dep = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
                         var overridden_by_catalog = false;
@@ -694,8 +712,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var counter_i: i32 = 0;
                     _ = &counter_i;
-                    const __end_18 = changes;
-                    while (counter_i < __end_18) : (counter_i += 1) {
+                    const __end_20 = changes;
+                    while (counter_i < __end_20) : (counter_i += 1) {
                         if ((mapping[@as(usize, @intCast(counter_i))] == invalid_package_id)) {
                             const dependency_i = (@as(u32, @intCast(counter_i)) + off);
                             const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
@@ -752,19 +770,19 @@ else => {
             }
             const root_package_json_entry = (switch (manager.workspace_package_json_cache.getWithPath(manager.allocator, manager.log, root_package_json_path, .{})) {
 .entry => |entry| entry,
-.read_err => |e| blk_sw_arm_19: {
+.read_err => |e| blk_sw_arm_21: {
 if ((ctx.log.errors > 0)) {
                 _ = try manager.log.print(Output.errorWriter());
             }
             _ = Output.err(e, "failed to read '{s}'", .{ root_package_json_path });
-            break :blk_sw_arm_19 Global.exit(1);
+            break :blk_sw_arm_21 Global.exit(1);
 },
-.parse_err => |e| blk_sw_arm_20: {
+.parse_err => |e| blk_sw_arm_22: {
 if ((ctx.log.errors > 0)) {
                 _ = try manager.log.print(Output.errorWriter());
             }
             _ = Output.err(e, "failed to parse '{s}'", .{ root_package_json_path });
-            break :blk_sw_arm_20 Global.exit(1);
+            break :blk_sw_arm_22 Global.exit(1);
 },
 });
             const source_copy = root_package_json_entry.source;
@@ -952,8 +970,8 @@ else => false,
             {
                 var pkg_i: usize = 0;
                 _ = &pkg_i;
-                const __end_22 = resolutions.len;
-                while (pkg_i < __end_22) : (pkg_i += 1) {
+                const __end_24 = resolutions.len;
+                while (pkg_i < __end_24) : (pkg_i += 1) {
                     const resolution = resolutions[@as(usize, @intCast(pkg_i))];
                     const meta_item = metas[@as(usize, @intCast(pkg_i))];
                     const scripts = all_scripts[@as(usize, @intCast(pkg_i))];

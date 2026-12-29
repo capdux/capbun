@@ -377,6 +377,10 @@ pub struct Stringifier {
                             const gop = groups.getOrPut(p_key)?;
                             if (!gop.found_existing) gop.value_ptr.* = {};
                             gop.value_ptr.append(allocator, .{ c_key, rule.dep.version.literal })?;
+                        } else if (!rule.target_range.isEmpty()) {
+                            const gop = groups.getOrPut(c_key)?;
+                            if (!gop.found_existing) gop.value_ptr.* = {};
+                            gop.value_ptr.append(allocator, .{ ".", rule.dep.version.literal })?;
                         }
                     }
 
@@ -388,13 +392,6 @@ pub struct Stringifier {
                             writeIndent(writer, indent)?;
                             writer.print("{f}: {f},\n", .{ override_dep.name.fmtJson(buf, {}), override_dep.version.literal.fmtJson(buf, {}) })?;
                         }
-                    }
-                    for (rule of lockfile.overrides.scoped.items) {
-                        if (rule.parent_name_hash != null) continue;
-                        const c_key = std.fmt.allocPrint(allocator, "{s}@{s}", .{ rule.dep.name.slice(buf), rule.target_range.slice(buf) })?;
-                        defer unsafe { allocator.free(c_key); }
-                        writeIndent(writer, indent)?;
-                        writer.print("{f}: {f},\n", .{ bun.fmt.formatJSONStringUTF8(c_key, {}), rule.dep.version.literal.fmtJson(buf, {}) })?;
                     }
                     let g_keys = std.ArrayListUnmanaged(string){};
                     defer g_keys.deinit(allocator);

@@ -455,6 +455,14 @@ _ = try temp_writer.print("{f}", .{ res.fmt(buf, .posix) });
                                     gop.value_ptr.* = .{};
                                 }
                                 _ = try gop.value_ptr.append(allocator, .{ c_key, rule.dep.version.literal });
+                            } else {
+                                if ((!rule.target_range.isEmpty())) {
+                                    const gop = try groups.getOrPut(c_key);
+                                    if ((!gop.found_existing)) {
+                                        gop.value_ptr.* = .{};
+                                    }
+                                    _ = try gop.value_ptr.append(allocator, .{ ".", rule.dep.version.literal });
+                                }
                             }
                         }
                         for (lockfile.overrides.map.values()) |override_dep| {
@@ -467,20 +475,6 @@ _ = try temp_writer.print("{f}", .{ res.fmt(buf, .posix) });
                                 _ = try writeIndent(writer, indent);
                                 _ = try writer.print("{f}: {f},\n", .{ (if (@typeInfo(@TypeOf(override_dep)) == .@"enum" or @typeInfo(@TypeOf(override_dep)) == .@"union") @tagName(override_dep) else if (@typeInfo(@TypeOf(override_dep)) == .pointer and @typeInfo(@TypeOf(override_dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(override_dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(override_dep)).pointer.child) == .@"union")) @tagName(override_dep.*) else override_dep.name).fmtJson(buf, .{}), override_dep.version.literal.fmtJson(buf, .{}) });
                             }
-                        }
-                        for (lockfile.overrides.scoped.items) |rule| {
-                            _ = &rule;
-                            if ((rule.parent_name_hash != null)) {
-                                continue;
-                            }
-                            const c_key = try std.fmt.allocPrint(allocator, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(rule.dep)) == .@"enum" or @typeInfo(@TypeOf(rule.dep)) == .@"union") @tagName(rule.dep) else if (@typeInfo(@TypeOf(rule.dep)) == .pointer and @typeInfo(@TypeOf(rule.dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(rule.dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(rule.dep)).pointer.child) == .@"union")) @tagName(rule.dep.*) else rule.dep.name).slice(buf), rule.target_range.slice(buf) });
-                            defer {
-                            {
-                                _ = allocator.free(c_key);
-                            }
-                            }
-                            _ = try writeIndent(writer, indent);
-                            _ = try writer.print("{f}: {f},\n", .{ bun.fmt.formatJSONStringUTF8(c_key, .{}), rule.dep.version.literal.fmtJson(buf, .{}) });
                         }
                         var g_keys = std.ArrayListUnmanaged(string){  };
                         _ = &g_keys;
@@ -803,8 +797,8 @@ pub fn writeWorkspaceDeps(writer: anytype, indent: *u32, pkg_id: PackageID, res:
             if ((pkg_id == 0)) {
                 _ = try writer.writeAll("\"\": {");
                 const str_slice = String.slice;
-                const root_name = str_slice((blk_u_23: {
-                break :blk_u_23 (&pkg_names[0]);
+                const root_name = str_slice((blk_u_22: {
+                break :blk_u_22 (&pkg_names[0]);
 
 }), buf);
                 if ((root_name.len > 0)) {
@@ -815,14 +809,14 @@ pub fn writeWorkspaceDeps(writer: anytype, indent: *u32, pkg_id: PackageID, res:
                 }
             } else {
                 const str_slice = String.slice;
-                _ = try writer.print("{f}: {{", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_24: {
-                break :blk_u_24 (&res);
+                _ = try writer.print("{f}: {{", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_23: {
+                break :blk_u_23 (&res);
 
 }), buf), .{}) });
                 _ = try writer.writeByte(10);
                 _ = try incIndent(writer, indent);
-                _ = try writer.print("\"name\": {f}", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_25: {
-                break :blk_u_25 (&pkg_names[@as(usize, @intCast(pkg_id))]);
+                _ = try writer.print("\"name\": {f}", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_24: {
+                break :blk_u_24 (&pkg_names[@as(usize, @intCast(pkg_id))]);
 
 }), buf), .{}) });
                 if (workspace_versions.get(pkg_name_hashes[@as(usize, @intCast(pkg_id))])) |version| {
@@ -933,8 +927,8 @@ pub fn writeIndent(writer: *std.Io.Writer, indent: *const u32) !void {
             {
                 var i: u32 = 0;
                 _ = &i;
-                const __end_28 = indent.*;
-                while (i < __end_28) : (i += 1) {
+                const __end_27 = indent.*;
+                while (i < __end_27) : (i += 1) {
                     _ = try writer.splatByteAll(32, indent_scalar);
                 }
             }
@@ -945,8 +939,8 @@ pub fn incIndent(writer: *std.Io.Writer, indent: *u32) !void {
             {
                 var i: u32 = 0;
                 _ = &i;
-                const __end_29 = indent.*;
-                while (i < __end_29) : (i += 1) {
+                const __end_28 = indent.*;
+                while (i < __end_28) : (i += 1) {
                     _ = try writer.splatByteAll(32, indent_scalar);
                 }
             }
@@ -957,8 +951,8 @@ pub fn decIndent(writer: *std.Io.Writer, indent: *u32) !void {
             {
                 var i: u32 = 0;
                 _ = &i;
-                const __end_30 = indent.*;
-                while (i < __end_30) : (i += 1) {
+                const __end_29 = indent.*;
+                while (i < __end_29) : (i += 1) {
                     _ = try writer.splatByteAll(32, indent_scalar);
                 }
             }
@@ -1483,8 +1477,8 @@ else => {
         }
         var bundled_pkgs = PkgPathSet.init(allocator);
         _ = &bundled_pkgs;
-        var _guard_bundled_pkgs = DeinitGuard(PkgPathSet){ .ptr = (blk_u_39: {
-        break :blk_u_39 (&bundled_pkgs);
+        var _guard_bundled_pkgs = DeinitGuard(PkgPathSet){ .ptr = (blk_u_38: {
+        break :blk_u_38 (&bundled_pkgs);
 
 }) };
         _ = &_guard_bundled_pkgs;
@@ -1528,8 +1522,8 @@ else => {
         }
         var pkg_map = PkgMap(PackageID).init(allocator);
         _ = &pkg_map;
-        var _guard_pkg_map = DeinitGuard(PkgMap(PackageID)){ .ptr = (blk_u_40: {
-        break :blk_u_40 (&pkg_map);
+        var _guard_pkg_map = DeinitGuard(PkgMap(PackageID)){ .ptr = (blk_u_39: {
+        break :blk_u_39 (&pkg_map);
 
 }) };
         _ = &_guard_pkg_map;
@@ -1714,8 +1708,8 @@ else => {
                         {
                             var _workspace_pkg_id: u32 = workspace_pkgs_off;
                             _ = &_workspace_pkg_id;
-                            const __end_46 = (workspace_pkgs_off + workspace_pkgs_len);
-                            while (_workspace_pkg_id < __end_46) : (_workspace_pkg_id += 1) {
+                            const __end_45 = (workspace_pkgs_off + workspace_pkgs_len);
+                            while (_workspace_pkg_id < __end_45) : (_workspace_pkg_id += 1) {
                                 const workspace_pkg_id: PackageID = @intCast(_workspace_pkg_id);
                                 if (res.eql((&pkg_resolutions[@as(usize, @intCast(workspace_pkg_id))]), string_buf.bytes.items, string_buf.bytes.items)) {
                                     if (comptime Environment.isDebug) {
@@ -1952,8 +1946,8 @@ else => {
                 {
                     var _pkg_id: u32 = workspace_pkgs_off;
                     _ = &_pkg_id;
-                    const __end_47 = (workspace_pkgs_off + workspace_pkgs_len);
-                    while (_pkg_id < __end_47) : (_pkg_id += 1) {
+                    const __end_46 = (workspace_pkgs_off + workspace_pkgs_len);
+                    while (_pkg_id < __end_46) : (_pkg_id += 1) {
                         const pkg_id: PackageID = @intCast(_pkg_id);
                         const workspace_name = pkg_names[@as(usize, @intCast(pkg_id))].slice(lockfile.buffers.string_bytes.items);
                         _ = seen_deps.clearRetainingCapacity();
@@ -2057,8 +2051,8 @@ else => dep.name_hash,
             return null;
         }
         const entry = ((package_index.get(name_hash)) orelse { return null; });
-        const candidates: []const PackageID = (if ((entry == .id)) (blk_u_49: {
-        break :blk_u_49 @as(*const [1]PackageID, @ptrCast(@alignCast(&(entry.id))))[0..1];
+        const candidates: []const PackageID = (if ((entry == .id)) (blk_u_48: {
+        break :blk_u_48 @as(*const [1]PackageID, @ptrCast(@alignCast(&(entry.id))))[0..1];
 
 }) else entry.ids.items);
         for (cp_iter_slice(candidates)) |id| {

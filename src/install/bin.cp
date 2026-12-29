@@ -1020,10 +1020,42 @@ pub struct BinLinker {
             trimmed = trimmed[0 .. trimmed.len - 1];
         }
         if (trimmed.len == 0) return null;
-        if (package_dir.len + 1 + trimmed.len >= MAX_PATH_BYTES) {
+        if (package_dir.len + 1 + trimmed.len < MAX_PATH_BYTES) {
+            return path.joinAbsStringZ(package_dir, &.{trimmed}, .auto);
+        }
+        // Raw relative path is >= MAX_PATH_BYTES; collapse `.` / `..` segments first.
+        let norm_buf: [MAX_PATH_BYTES]u8 = undefined;
+        let norm_len: usize = 0;
+        let seg_starts: [1024]usize = undefined;
+        let depth: usize = 0;
+        let it = std.mem.tokenizeAny(u8, trimmed, "/\\");
+        while (seg := it.next()) {
+            if (strings.eqlComptime(seg, ".")) continue;
+            if (strings.eqlComptime(seg, "..")) {
+                if (depth > 0 && !strings.eqlComptime(norm_buf[seg_starts[depth - 1]..norm_len], "..")) {
+                    depth -= 1;
+                    norm_len = seg_starts[depth];
+                    if (norm_len > 0 && norm_buf[norm_len - 1] == '/') norm_len -= 1;
+                    continue;
+                }
+            }
+            const sep: usize = if (norm_len > 0) 1 else 0;
+            if (norm_len + sep + seg.len >= norm_buf.len || depth >= seg_starts.len) {
+                return null;
+            }
+            if (sep == 1) {
+                norm_buf[norm_len] = '/';
+                norm_len += 1;
+            }
+            seg_starts[depth] = norm_len;
+            depth += 1;
+            @memcpy(norm_buf[norm_len .. norm_len + seg.len], seg);
+            norm_len += seg.len;
+        }
+        if (norm_len == 0 || package_dir.len + 1 + norm_len >= MAX_PATH_BYTES) {
             return null;
         }
-        return path.joinAbsStringZ(package_dir, &.{trimmed}, .auto);
+        return path.joinAbsStringZ(package_dir, &.{norm_buf[0..norm_len]}, .auto);
     }
 
     fn resolveBinTarget(package_dir: []const u8, target: []const u8, bin_name: []const u8): ([:0]const u8)? {

@@ -948,10 +948,50 @@ pub fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8) ?[:0]const u8 
             if ((trimmed.len == 0)) {
                 return null;
             }
-            if ((((package_dir.len + 1) + trimmed.len) >= MAX_PATH_BYTES)) {
+            if ((((package_dir.len + 1) + trimmed.len) < MAX_PATH_BYTES)) {
+                return path.joinAbsStringZ(package_dir, (&.{ trimmed }), .auto);
+            }
+            var norm_buf: [MAX_PATH_BYTES]u8 = undefined;
+            _ = &norm_buf;
+            var norm_len: usize = 0;
+            _ = &norm_len;
+            var seg_starts: [1024]usize = undefined;
+            _ = &seg_starts;
+            var depth: usize = 0;
+            _ = &depth;
+            var it = std.mem.tokenizeAny(u8, trimmed, "/\\");
+            _ = &it;
+            while (it.next()) |seg| {
+                if (strings.eqlComptime(seg, ".")) {
+                    continue;
+                }
+                if (strings.eqlComptime(seg, "..")) {
+                    if (((depth > 0) and (!strings.eqlComptime(norm_buf[seg_starts[@as(usize, @intCast((depth - 1)))]..norm_len], "..")))) {
+                        depth = (depth - 1);
+                        norm_len = seg_starts[@as(usize, @intCast(depth))];
+                        if (((norm_len > 0) and (norm_buf[@as(usize, @intCast((norm_len - 1)))] == 47))) {
+                            norm_len = (norm_len - 1);
+                        }
+                        continue;
+                    }
+                }
+                const sep: usize = (if ((norm_len > 0)) @as(usize, 1) else 0);
+                if (((((norm_len + sep) + seg.len) >= norm_buf.len) or (depth >= seg_starts.len))) {
+                    return null;
+                }
+                if ((sep == 1)) {
+                    norm_buf[cp_cast_int(usize, norm_len)] = 47;
+                    norm_len = (norm_len + 1);
+                }
+                seg_starts[cp_cast_int(usize, depth)] = norm_len;
+                depth = (depth + 1);
+                _ = @memcpy(norm_buf[norm_len..(norm_len + seg.len)], seg);
+                norm_len = (norm_len + seg.len);
+            }
+            if (((norm_len == 0) or (((package_dir.len + 1) + norm_len) >= MAX_PATH_BYTES))) {
                 return null;
             }
-            return path.joinAbsStringZ(package_dir, (&.{ trimmed }), .auto);
+            return path.joinAbsStringZ(package_dir, (&.{ norm_buf[0..norm_len] }), .auto);
     }
 
 pub fn resolveBinTarget(self: *const BinLinker, package_dir: []const u8, target: []const u8, bin_name: []const u8) ?[:0]const u8 {

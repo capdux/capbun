@@ -370,12 +370,27 @@ pub fn installWithManager(
 
                     const all_name_hashes: []PackageNameHash = brk: {
                         if (!manager.summary.overrides_changed) break :brk [];
-                        const hashes_len = manager.lockfile.overrides.map.entries.len + lockfile.overrides.map.entries.len;
+                        const old_map = manager.lockfile.overrides.map.keys();
+                        const new_map = lockfile.overrides.map.keys();
+                        const old_scoped = manager.lockfile.overrides.scoped.items;
+                        const new_scoped = lockfile.overrides.scoped.items;
+                        const hashes_len = old_map.len + new_map.len + old_scoped.len + new_scoped.len;
                         if (hashes_len == 0) break :brk [];
                         let all_name_hashes = unsafe { bun.default_allocator.alloc(PackageNameHash, hashes_len) }?;
-                        @memcpy(all_name_hashes[0..manager.lockfile.overrides.map.entries.len], manager.lockfile.overrides.map.keys());
-                        @memcpy(all_name_hashes[manager.lockfile.overrides.map.entries.len..], lockfile.overrides.map.keys());
-                        let i = manager.lockfile.overrides.map.entries.len;
+                        let write_i: usize = 0;
+                        @memcpy(all_name_hashes[write_i .. write_i + old_map.len], old_map);
+                        write_i += old_map.len;
+                        @memcpy(all_name_hashes[write_i .. write_i + new_map.len], new_map);
+                        write_i += new_map.len;
+                        for (rule of old_scoped) {
+                            all_name_hashes[write_i] = rule.target_name_hash;
+                            write_i += 1;
+                        }
+                        for (rule of new_scoped) {
+                            all_name_hashes[write_i] = rule.target_name_hash;
+                            write_i += 1;
+                        }
+                        let i = old_map.len;
                         while (i < all_name_hashes.len) {
                             if (std.mem.indexOfScalar(PackageNameHash, all_name_hashes[0..i], all_name_hashes[i]) != null) {
                                 all_name_hashes[i] = all_name_hashes[all_name_hashes.len - 1];

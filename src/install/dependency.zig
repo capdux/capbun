@@ -591,6 +591,7 @@ const slice_fn = @TypeOf(lhs.literal).slice;
 }), rhs_buf), true) or lhs.value.npm.eql(rhs.value.npm, lhs_buf, rhs_buf));
 },
 .folder, .dist_tag => lhs.literal.eql(rhs.literal, lhs_buf, rhs_buf),
+.catalog => lhs.value.catalog.eql(rhs.value.catalog, lhs_buf, rhs_buf),
 .git => lhs.value.git.eql((&rhs.value.git), lhs_buf, rhs_buf),
 .github => lhs.value.github.eql((&rhs.value.github), lhs_buf, rhs_buf),
 .tarball => lhs.value.tarball.eql(rhs.value.tarball, lhs_buf, rhs_buf),

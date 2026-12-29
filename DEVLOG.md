@@ -3738,3 +3738,4 @@
 - [W629] `PackageManagerEnqueue.cp` 预链接工作区仅限 `.npm`，`.dist_tag` fallback 补齐 `mgr.options.link_workspace_packages`；`PackageJSONEditor.cp` `bun update --latest` 回写支持 `.workspace`。
 - [W630] `OverrideMap.cp` 删除缺失 `catalog:` 警告后的 `return null;` 并对 `addRule` 就地去重；`install_with_manager.cp` 跳过 `old_resolutions_list` 旧根行并在 `--frozen-lockfile` 校验 `!manager.summary.overrides_changed`；`SemverQuery.cp` 对跳过无效 token 置 `GroupFlags.skipped = true`。
 - [W631] `PackageManagerEnqueue.cp` 移除 manifest 未加载前的 `?? brk:` 抢跑工作区 fallback 并放宽 HTTP 200 缺失 tag fallback；`runTasks.cp` 对全 `dist_tag` 等待者的 HTTP 404 静默回退到同名工作区。
+- [W632] `bin.cp` `tryJoinInPathBuf` 折叠 `.`/`..` 后再判超长；`install_with_manager.cp` `all_name_hashes` 补齐 `old_scoped`/`new_scoped`；`bun.lock.cp` 将 flat ranged rule 序列化为 `"name@range": { ".": "val" }`（44/44 snapshots 全过）；`dependency.cp` `DependencyVersion.eql` 补齐 `.catalog`。
