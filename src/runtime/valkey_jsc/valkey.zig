@@ -991,8 +991,13 @@ else => try self.fail("Received non-SELECT response while in the SELECT state.",
             _ = &should_consume_promise_pair;
             var pair_maybe: ?ValkeyCommand.PromisePair = null;
             _ = &pair_maybe;
+            var effective_value = value;
+            _ = &effective_value;
+            while ((effective_value.* == .Attribute)) {
+                effective_value = (if (@typeInfo(@TypeOf(effective_value.Attribute)) == .@"enum") @intFromEnum(effective_value.Attribute) else effective_value.Attribute.value);
+            }
             if (self.parent().isSubscriber()) {
-                switch (value.*) {
+                switch (effective_value.*) {
 .Push => |push| {
 if (protocol.SubscriptionPushMessage.map.get(push.kind)) |msg_type| {
                     _ = &msg_type;
@@ -1013,7 +1018,7 @@ else => {
 },
 }
             } else {
-                switch (value.*) {
+                switch (effective_value.*) {
 .Push => |push| {
 if (protocol.SubscriptionPushMessage.map.get(push.kind)) |msg_type| {
                     _ = &msg_type;
@@ -1048,7 +1053,7 @@ else => {
             }
             if ((self.parent().isSubscriber() or request_is_subscribe)) {
                 _ = debug("This client is a subscriber. Handling as subscriber...", .{});
-                switch (value.*) {
+                switch (effective_value.*) {
 .Error => |err_str| {
 const globalThis: *jsc.JSGlobalObject = (blk_u_16: {
                 break :blk_u_16 self.globalObject();
@@ -1090,9 +1095,9 @@ else => {
             _ = &pair;
             const meta = pair.meta;
             if (meta.return_as_bool) {
-                if ((value.* == .Integer)) {
-                    const int_value = value.Integer;
-                    value.* = .{ .Boolean = (int_value > 0) };
+                if ((effective_value.* == .Integer)) {
+                    const int_value = effective_value.Integer;
+                    effective_value.* = .{ .Boolean = (int_value > 0) };
                 }
             }
             var promise_ptr = (&pair.promise);
@@ -1103,10 +1108,10 @@ else => {
             defer {
             _ = loop.exit();
             }
-            if ((value.* == .Error)) {
-                _ = try promise_ptr.reject(globalThis, (blk_catch_13: { break :blk_catch_13 ((value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_13 globalThis.takeError(e); }); }));
+            if ((effective_value.* == .Error)) {
+                _ = try promise_ptr.reject(globalThis, (blk_catch_13: { break :blk_catch_13 ((effective_value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_13 globalThis.takeError(e); }); }));
             } else {
-                _ = try promise_ptr.resolve(globalThis, value);
+                _ = try promise_ptr.resolve(globalThis, effective_value);
             }
     }
 

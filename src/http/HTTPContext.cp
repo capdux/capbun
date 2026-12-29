@@ -460,7 +460,7 @@ export class HTTPContext<const ssl: bool> {
 
     pub static fn closeSocket(socket: HTTPSocket) {
         markSocketAsDead(socket);
-        socket.closeNow();
+        socket.close(.normal);
     }
 
     pub static fn getTagged(ptr: AnyPtr): ActiveSocket {

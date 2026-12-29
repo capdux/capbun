@@ -2340,7 +2340,7 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
     }
 
     // easymode: regular property, custom property (e.g. Bun.sql), or missing property
-    if (!hasValue || slot.isValue() || slot.isCustom()) {
+    if (!hasAccessType && (!hasValue || slot.isValue() || slot.isCustom())) {
         JSValue value = jsUndefined();
         bool hasOwnRegular = false;
         if (hasValue) {

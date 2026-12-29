@@ -5162,3 +5162,17 @@
 ### W746-W747 (2026-12-30, +6 FULL PASS -> 2,657)
 - `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`: set `syscall: "connect"` for `error.ConnectionRefused`.
 - `src/picohttp/picohttp.{cp,zig}`: escape `request.path` and `--data-raw` with `writeCurlEscaped`.
+
+### W760-W782 (2026-12-30, +6 FULL PASS -> 2,733; TIMEOUT 90 -> 79)
+- `packages/bun-uws/src/{HttpContextData.h,App.h,HttpContext.h}`, `src/jsc/bindings/NodeHTTP.cpp`, `src/jsc/bindings/node/JSNodeHTTPServerSocket{.h,.cpp}`, `src/jsc/bindings/node/JSNodeHTTPServerSocketPrototype.cpp`, `src/js/node/_http_server.ts`: wire `onSocketEnd` callback so `req.socket` emits `end` under 16MB backpressure (`node-http-reset-behind-end.test.ts` 8/0 FULL PASS).
+- `src/runtime/webcore/ReadableStream.{cp,zig}`: guard `toAnyBlob()` `.Bytes` fast path with `has_received_last_chunk` and `tryLockNative` (`body.test.ts` 904/0/2 FULL PASS).
+- `src/sql_jsc/mysql/{MySQLRequestQueue,MySQLQuery}.{cp,zig}`, `src/js/internal/sql/mysql.ts`: preserve `#is_ready_for_query` during pipelining, pipeline simple queries without `;`, and forward `allowPublicKeyRetrieval` as arg 15 (`sql-mysql-connection.test.ts` 11/0/1 & `sql-mysql.auth.test.ts` 13/0 FULL PASS).
+- `src/runtime/node/zlib/NativeBrotli.{cp,zig}`, `src/js/builtins/DecompressionStream.ts`, `src/runtime/node/node_zlib_binding.{cp,zig}`: emit `ERR__{s}`, drain `BrotliEncoderIsFinished` on `.finish`, guard detached `in_len == 0` chunks.
+- `src/runtime/socket/{ssl_wrapper,socket}.{cp,zig}`, `src/js/node/{net,tls}.ts`: forward `checkServerIdentity` in `kUpgradeClientTLS`, avoid suppressing non-cert `ERR_LIB_SSL` errors, swap buffer in `internalFlush`, restore `allowHalfOpen` + `nextTick` close in `tls.ts`, clear `_handle === upgraded` in `_destroy` (`node-tls-duplex-end-verify` 91/36, `node-tls-wrapped-socket-close` 26.78s→6.71s).
+- `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`: move `sink.cancel(js_err)` after `toErrorInstance` to fix ASAN `use-after-poison` (RC=132).
+- `src/runtime/server/{server,RequestContext}.{cp,zig}`: pass `did_throw` flag so falsy throws (`null`/`undefined`/`false`) hit `runErrorHandler`.
+- `src/sql_jsc/postgres/PostgresSQLConnection.{cp,zig}`: skip stale retry when `cancel_requested`.
+- `src/runtime/valkey_jsc/{valkey,js_valkey_functions}.{cp,zig}`: unwrap `.Attribute` in `handleResponse`, `continue` on null/undefined in `srem`/`sadd`.
+- `src/test_runner/expect.{cp,zig}`: fix inverted `custom_label.isEmpty()` check.
+- `src/jsc/modules/ObjectModule.{h,cpp}`, `src/jsc/bindings/BunPlugin.cpp`: lazy exports for `mock.module` factory getters.
+- `src/runtime/api/bun/h2_frame_parser.{cp,zig}`: `streamIdentifier: 0` on `sendGoAway`.

@@ -558,8 +558,7 @@ pub struct Define {
             if (name_ptr := entry.value_ptr.original_name_ptr) {
                 h.update(name_ptr[0..entry.value_ptr.original_name_len]);
             }
-            const tag: u8 = @intFromEnum(std.meta.activeTag(entry.value_ptr.value));
-            h.update(std.mem.asBytes(&tag));
+            hashDefineExprData(&h, &entry.value_ptr.value);
             acc ^= h.final();
         }
         let dot_iter = _.dots.iterator();
@@ -575,6 +574,7 @@ pub struct Define {
                 if (name_ptr := part.data.original_name_ptr) {
                     h.update(name_ptr[0..part.data.original_name_len]);
                 }
+                hashDefineExprData(&h, &part.data.value);
             }
             acc ^= h.final();
         }
@@ -587,6 +587,62 @@ pub struct Define {
         _.dots.clearAndFree();
         _.identifiers.clearAndFree();
         unsafe { _.allocator.destroy(_); }
+    }
+}
+
+fn hashDefineExprData(hasher: *std.hash.Wyhash, data: *const js_ast.Expr.Data) {
+    const tag: u8 = @intFromEnum(std.meta.activeTag(data.*));
+    hasher.update(std.mem.asBytes(&tag));
+    switch (data.*) {
+        .e_string s => {
+            hasher.update(std.mem.asBytes(&s.is_utf16));
+            const len: u64 = s.data.len;
+            hasher.update(std.mem.asBytes(&len));
+            hasher.update(s.data);
+        },
+        .e_boolean b => {
+            const v: u8 = if (b.value) 1 else 0;
+            hasher.update(std.mem.asBytes(&v));
+        },
+        .e_branch_boolean b => {
+            const v: u8 = if (b.value) 1 else 0;
+            hasher.update(std.mem.asBytes(&v));
+        },
+        .e_number n => {
+            const bits: u64 = @bitCast(n.value);
+            hasher.update(std.mem.asBytes(&bits));
+        },
+        .e_big_int bi => {
+            const len: u64 = bi.value.len;
+            hasher.update(std.mem.asBytes(&len));
+            hasher.update(bi.value);
+        },
+        .e_array arr => {
+            const items = arr.items.slice();
+            const len: u64 = items.len;
+            hasher.update(std.mem.asBytes(&len));
+            for (item of items) {
+                hashDefineExprData(hasher, &item.data);
+            }
+        },
+        .e_object obj => {
+            const props = obj.properties.slice();
+            const len: u64 = props.len;
+            hasher.update(std.mem.asBytes(&len));
+            for (prop of props) {
+                if (k := prop.key) {
+                    hashDefineExprData(hasher, &k.data);
+                } else {
+                    hasher.update("\x00");
+                }
+                if (v := prop.value) {
+                    hashDefineExprData(hasher, &v.data);
+                } else {
+                    hasher.update("\x00");
+                }
+            }
+        },
+        else => {},
     }
 }
 

@@ -157,12 +157,17 @@ fn BindAndExecuteCtx(comptime WriterType: type): type {
     }
 
     fn runSimpleQuery(*_, connection: *MySQLConnection): void! {
-        if (_.#status != .pending || !connection.canExecuteQuery()) {
+        if (_.#status != .pending) {
             debug("cannot execute query", .{});
             return;
         }
         let query_str = _.#query.toUTF8(bun.default_allocator);
         const _query_guard = DeinitGuard<bun.ZigString.Slice>{ ptr: unsafe { &query_str } };
+        const pipelinable = std.mem.indexOfScalar(u8, query_str.slice(), ';') == null && connection.canPipeline();
+        if (!pipelinable && !connection.canExecuteQuery()) {
+            debug("cannot execute query", .{});
+            return;
+        }
         const writer = connection.getWriter();
         if (_.#statement == null) {
             const stmt = bun.new(MySQLStatement, {
@@ -173,6 +178,7 @@ fn BindAndExecuteCtx(comptime WriterType: type): type {
             _.#statement = stmt;
         }
         MySQLRequest.executeQuery(query_str.slice(), MySQLConnection.Writer, writer)?;
+        _.#flags.pipelined = pipelinable;
         _.#status = .running;
     }
 

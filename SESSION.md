@@ -4428,3 +4428,8 @@
 - `test/js/node/tls/node-tls-server.test.ts`: `handshakeTimeout` + `tlsClientError` 锁存修复，推进至第 5,054 行！
 - `test/cli/install/bun-install-streaming-extract.test.ts`: 越过长路径溢出与 `..` 穿越防护，推进至第 693 行！
 - `test/js/bun/plugin/plugins.test.ts`: `0/1` → **`58 pass / 227 fail` (3.84s)**。
+
+## 2026-12-30 W760–W782 (+6 FULL PASS -> 2,733; TIMEOUT 90 -> 79; CRASH: 0)
+- **FULL PASS（4 项实测转绿 + 1 项解冻转绿）**：`bundler_export_star_top_level_await.test.ts` (9/0)、`sql-mysql-connection.test.ts` (11/0/1, 697ms)、`sql-mysql.auth.test.ts` (13/0, 848ms)、`node-http-reset-behind-end.test.ts` (8/0, 410ms)、`test/js/web/fetch/body.test.ts` (**904/0/2, 1.57s**)。
+- **关键进展**：`node-tls-duplex-end-verify.test.ts` `45/47 TIMEOUT` → `91/36` (1.30s)；`node-tls-wrapped-socket-close.test.ts` 4 个 5s 超时清零（**26.78s → 6.71s**）；`brotli.test.ts` `173/342` → `219/297`（`finishes while a flush` 4/0）；`zlib.test.js -t "detached"` 3/3 全过；`unbrotli.test.ts` part 8–32 全过；`postgres-connection.test.ts` 消除 `RC=132`（`41/10`）；`resp-nesting-depth.test.ts` `a reply behind an attribute` 转绿；`error-handling.test.ts -t "sadd|srem"` 9/0/55；`node-http2.test.js -t "rejects a stream"` 1/0；`mock-module.test.ts -t "factory export getter"` 2/0。
+- **统计库同步**：`PASS: 2,733` | `FAIL: 248` | `TIMEOUT: 79` | `FROZEN_WEBKIT: 1,292` | `FROZEN_UNIMPLEMENTED: 462` | `FROZEN_DEP: 16` | `FROZEN_ENV: 3` | `CRASH: 0`。

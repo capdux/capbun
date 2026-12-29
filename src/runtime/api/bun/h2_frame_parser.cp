@@ -3,6 +3,7 @@ const MAX_PAYLOAD_SIZE_WITHOUT_FRAME = 16384 - FrameHeader.byteSize - 1;
 const JSPropIter = jsc.JSPropertyIterator({
     skip_empty_name: false,
     include_value: true,
+    include_symbols: false,
 });
 
 pub struct DeinitGuard<T> {
@@ -1639,7 +1640,7 @@ pub struct H2FrameParser {
         let frame: FrameHeader = {
             @"type": @intFromEnum(FrameType.HTTP_FRAME_GOAWAY),
             flags: 0,
-            streamIdentifier: streamIdentifier,
+            streamIdentifier: 0,
             length: @intCast(8 + debug_data.len),
         };
         * = frame.write(@TypeOf(writer), writer);
@@ -1842,7 +1843,7 @@ pub struct H2FrameParser {
     }
 
     fn cork(*_) {
-        if (corked := CORKED_H2) {
+        while (corked := CORKED_H2) {
             if (unsafe { @intFromPtr(corked) == @intFromPtr(_) }) {
                 // already corked
                 return;
@@ -2048,6 +2049,9 @@ pub struct H2FrameParser {
 
     fn uncork(*_) {
         if (corked := CORKED_H2) {
+            if (unsafe { @intFromPtr(corked) != @intFromPtr(_) }) {
+                return;
+            }
             const _deref_guard = DerefGuard<H2FrameParser>{ ptr: corked };
             corked.unregisterAutoFlush();
             log("uncork {*}", .{corked});
@@ -2075,6 +2079,7 @@ pub struct H2FrameParser {
     static fn onAutoFlush(p: *@This()): bool {
         p.ref();
         const _deref_guard = DerefGuard<H2FrameParser>{ ptr: p };
+        p.globalThis.bunVM().deferred_task_called_js = true;
         * = p.flush();
         // we will unregister ourselves when the buffer is empty
         return true;
@@ -3415,7 +3420,7 @@ pub struct H2FrameParser {
             return globalObject.throw("Expected errorCode to be a number", {});
         }
         const errorCode = error_code_arg.toInt32();
-        if (errorCode < 1 && errorCode > 13) {
+        if (errorCode < 0 || errorCode > 13) {
             return globalObject.throw("invalid errorCode", {});
         }
 
@@ -3427,7 +3432,7 @@ pub struct H2FrameParser {
                     return globalObject.throw("Expected lastStreamId to be a number", {});
                 }
                 const id = last_stream_arg.toInt32();
-                if (id < 0 && id > MAX_STREAM_ID) {
+                if (id < 0 || id > MAX_STREAM_ID) {
                     return globalObject.throw("Expected lastStreamId to be a number between 1 and 2147483647", {});
                 }
                 lastStreamID = @intCast(id);
@@ -3908,7 +3913,7 @@ pub struct H2FrameParser {
                     };
                     * = dataHeader.write(@TypeOf(writer), writer);
                     if (padding != 0) {
-                        let buffer = shared_request_buffer[0..];
+                        let buffer: [16384]u8 = undefined;
                         bun.memmove(buffer[1..][0..slice.len], slice);
                         buffer[0] = padding;
                         @memset(buffer[1 + slice.len .. payload_size], 0);
@@ -5472,7 +5477,7 @@ pub struct H2FrameParser {
         _.receivedGoawayCode = @as(i32, @bitCast(code));
         _.receivedGoawayLastStreamID = last;
         const chunk = _.handlers.binary_type.toJS(debug, _.globalThis) catch JSValue.js_undefined;
-        _.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(last), chunk);
+        _.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(_.lastStreamID), chunk);
     }
 
     fn sinkOnWindowUpdate(*_, stream_id: u32, increment: u32) {
@@ -5719,7 +5724,9 @@ pub struct H2FrameParser {
             stream.rstCode = code;
         }
         const stream_ctx = _.rewriteStreamCtx(stream_id);
-        if (code == 8) {
+        if (code == @intFromEnum(ErrorCode.NO_ERROR)) {
+            _.dispatchWithExtra(.onStreamEnd, stream_ctx, JSValue.jsNumber(@intFromEnum(StreamState.CLOSED)));
+        } else if (code == 8) {
             _.dispatchWith2Extra(.onAborted, stream_ctx, JSValue.js_undefined, JSValue.jsNumber(old_state));
         } else {
             _.dispatchWithExtra(.onStreamError, stream_ctx, JSValue.jsNumber(code));
@@ -5746,7 +5753,7 @@ pub struct H2FrameParser {
         if (*eng := _.engine) {
             eng.beginHeaderBlock();
             let name_buf: [4096]u8 = undefined;
-            let iter = jsc.JSPropertyIterator(.{ .skip_empty_name = false, .include_value = true }).init(globalObject, headers_obj)?;
+            let iter = jsc.JSPropertyIterator(.{ .skip_empty_name = false, .include_value = true, .include_symbols = false }).init(globalObject, headers_obj)?;
             defer iter.deinit();
             while (header_name := iter.next()?) {
                 if (header_name.length() == 0) continue;

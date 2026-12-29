@@ -507,7 +507,7 @@ pub fn terminateSocketAfterFin(socket: HTTPSocket) void {
 
 pub fn closeSocket(socket: HTTPSocket) void {
                 _ = markSocketAsDead(socket);
-                _ = socket.closeNow();
+                _ = socket.close(.normal);
         }
 
 pub fn getTagged(ptr: AnyPtr) ActiveSocket {

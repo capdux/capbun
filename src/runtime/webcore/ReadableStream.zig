@@ -231,10 +231,14 @@ if ((blobby.lazy == .blob)) {
         }
 },
 .Bytes => |bytes| {
-if (bytes.toAnyBlob()) |blob| {
-            _ = &blob;
-            _ = self.done(globalThis);
-            return blob;
+if (((bytes.has_received_last_chunk and (bytes.pending_err == null)) and (bytes.pending.result != .err))) {
+            if (self.tryLockNative(globalThis)) {
+                if (bytes.toAnyBlob()) |blob| {
+                    _ = &blob;
+                    _ = self.done(globalThis);
+                    return blob;
+                }
+            }
         }
         return null;
 },

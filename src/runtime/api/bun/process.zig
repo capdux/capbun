@@ -2670,8 +2670,20 @@ if (((i == 1) and (dup2.to == .stderr))) {
                 }
 },
 .inherit => {
-_ = bun.sys.updateNonblocking(fileno, false);
-                _ = try actions.inherit(fileno);
+switch (bun.sys.updateNonblocking(fileno, false)) {
+.err => |e| {
+_ = (if ((e.getErrno() == .BADF)) blk: {
+                break :blk try actions.openZ(fileno, "/dev/null", (flag | bun.O.CREAT), 436);
+
+} else blk: {
+                break :blk try actions.inherit(fileno);
+
+});
+},
+.result => {
+_ = try actions.inherit(fileno);
+},
+}
 },
 .ipc, .ignore => {
 _ = try actions.openZ(fileno, "/dev/null", (flag | bun.O.CREAT), 436);

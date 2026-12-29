@@ -360,7 +360,7 @@ pub struct Expect {
                     .rejects => if (flags.not) Output.prettyFmt("rejects<d>.<r>not<d>.<r>", colors) else Output.prettyFmt("rejects<d>.<r>", colors),
                     .none => if (flags.not) Output.prettyFmt("not<d>.<r>", colors) else "",
                 };
-                switch (!custom_label.isEmpty()) {
+                switch (custom_label.isEmpty()) {
                     inline else => |use_default_label| {
                         if (use_default_label) {
                             const fmt = comptime Output.prettyFmt("<d>expect(<r><red>received<r><d>).<r>" ++ bun.deprecated.autoFormatLabel(@TypeOf(chain)) ++ bun.deprecated.autoFormatLabel(@TypeOf(matcher_name)) ++ "<d>(<r>" ++ bun.deprecated.autoFormatLabel(@TypeOf(matcher_params)) ++ "<d>)<r>\n\n" ++ message_fmt, colors);

@@ -1858,10 +1858,13 @@ pub fn doResolve(globalThis: *jsc.JSGlobalObject, arguments: []const JSValue) bu
         _ = &is_esm;
         if (args_g.val.nextEat()) |next| {
             _ = &next;
-            if (next.isBoolean()) {
-                is_esm = next.toBoolean();
+            if (next.isUndefined()) {
             } else {
-                return globalThis.throwInvalidArguments("esm must be a boolean", .{});
+                if (next.isBoolean()) {
+                    is_esm = next.toBoolean();
+                } else {
+                    return globalThis.throwInvalidArguments("esm must be a boolean", .{});
+                }
             }
         }
         const specifier_str = try specifier.toBunString(globalThis);

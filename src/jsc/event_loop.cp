@@ -87,6 +87,7 @@ pub struct EventLoopEnterGuard {
     waker: Waker? = null,
     forever_timer: (*uws.Timer)? = null,
     deferred_tasks: DeferredTaskQueue = {},
+    owes_checkpoint: bool = false,
     uws_loop: (*uws.Loop)? = null,
 
     debug: Debug = {},
@@ -171,6 +172,17 @@ pub struct EventLoopEnterGuard {
         _.virtual_machine.is_inside_deferred_task_queue = true;
         _.deferred_tasks.run();
         _.virtual_machine.is_inside_deferred_task_queue = false;
+
+        if (_.virtual_machine.deferred_task_called_js) {
+            _.virtual_machine.deferred_task_called_js = false;
+            _.entered_event_loop_count += 1;
+            defer _.entered_event_loop_count -= 1;
+            switch (JSC__JSGlobalObject__drainMicrotasks(globalObject)) {
+                .success => {},
+                .JSTerminated => return error.JSTerminated,
+            }
+        }
+        _.owes_checkpoint = _.deferred_tasks.mayHaveUnrunTasks();
 
         if (_.virtual_machine.event_loop_handle != null) {
             _.virtual_machine.uwsLoop().drainQuicIfNecessary();

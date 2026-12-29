@@ -270,6 +270,7 @@ class PooledMySQLConnection {
       maxLifetime = 0,
       prepare = true,
       path,
+      allowPublicKeyRetrieval = false,
     } = ownOptions;
 
     let password: Bun.MaybePromise<string> | string | undefined | (() => Bun.MaybePromise<string>) = ownOptions.password;
@@ -368,6 +369,7 @@ class PooledMySQLConnection {
         normalizedConnectionTimeout,
         normalizedMaxLifetime,
         !prepare,
+        !!allowPublicKeyRetrieval,
       );
     } catch (e) {
       process.nextTick(closeNT, onClose, e);
@@ -390,6 +392,9 @@ class PooledMySQLConnection {
   retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   #onConnected(err, connection) {
+    if (!err && this.state === PooledConnectionState.closed) {
+      return;
+    }
     if (err) {
       err = wrapError(err);
     } else {

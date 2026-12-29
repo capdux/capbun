@@ -287,6 +287,10 @@ statements: PreparedStatementsMap = PreparedStatementsMap{  },
 @"#is_unix_socket": bool = false,
 @"#flags": ConnectionFlags = ConnectionFlags{  },
 
+pub fn isUnixSocket(self: MySQLConnection) bool {
+        return self.@"#is_unix_socket";
+}
+
 pub fn init(database: []const u8, username: []const u8, password: []const u8, options: []const u8, options_buf: []const u8, tls_config: SSLConfig, secure: ?*uws.SslCtx, ssl_mode: SSLMode, allow_public_key_retrieval: bool, is_unix_socket: bool) MySQLConnection {
         return MySQLConnection{ .@"#database" = database, .@"#user" = username, .@"#password" = password, .@"#options" = options, .@"#options_buf" = options_buf, .@"#socket" = Socket{ .SocketTCP = .{ .socket = .{ .detached = undefined } } }, .queue = MySQLRequestQueue.init(), .statements = PreparedStatementsMap{  }, .@"#tls_config" = tls_config, .@"#secure" = secure, .@"#ssl_mode" = ssl_mode, .@"#allow_public_key_retrieval" = allow_public_key_retrieval, .@"#is_unix_socket" = is_unix_socket, .@"#tls_status" = (if ((ssl_mode != .disable)) .pending else .none), .@"#character_set" = CharacterSet.default };
 }
@@ -631,6 +635,7 @@ pub fn processPackets(self: *MySQLConnection, comptime Context: type, reader: Ne
             _ = reader.setOffsetFromStart(packet_length);
             }
             _ = reader.skip(PacketHeader.size);
+            const expected_seq = self.@"#sequence_id";
             self.@"#sequence_id" = (header.sequence_id +% 1);
             switch (self.status) {
 .handshaking => {
@@ -650,7 +655,25 @@ _ = try self.handleAuth(Context, reader, header_length);
 _ = try self.handleSessionSetup(Context, reader, header_length);
 },
 .connected => {
-_ = try self.handleCommand(Context, reader, header_length);
+if ((header.sequence_id != expected_seq)) {
+                if ((header_length > 0)) {
+                    const first_byte = try reader.int(u8);
+                    _ = reader.skip(-1);
+                    if ((first_byte == 255)) {
+                        var err_pkt = ErrorPacket{  };
+                        _ = &err_pkt;
+                        _ = try err_pkt.decode(reader);
+                        var _guard_err_pkt = DeinitGuard(ErrorPacket){ .ptr = (&err_pkt) };
+                        _ = &_guard_err_pkt;
+                        var ___guard_err_pkt_moved = false; _ = &___guard_err_pkt_moved;
+                        defer if (!___guard_err_pkt_moved) { ___guard_err_pkt_moved = true; const __T = @TypeOf(_guard_err_pkt); if (@typeInfo(__T) == .optional) { if (_guard_err_pkt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_err_pkt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_err_pkt; _drop_val.__cp_deinit(); } };
+                        _ = self.getJSConnection().onErrorPacket(null, err_pkt);
+                        return;
+                    }
+                }
+                return error.UnexpectedPacket;
+            }
+            _ = try self.handleCommand(Context, reader, header_length);
 },
 else => {
 _ = debug("Unexpected packet in state {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(self.status)) == .pointer) self.status.* else self.status) });
@@ -661,6 +684,18 @@ _ = debug("Unexpected packet in state {s}", .{ @tagName(if (comptime @typeInfo(@
 }
 
 pub fn handleHandshake(self: *MySQLConnection, comptime Context: type, reader: NewReader(Context)) anyerror!void {
+        const peek_bytes: []const u8 = reader.peek();
+        if (((peek_bytes.len > 0) and (peek_bytes[0] == @intFromEnum(PacketType.ERROR)))) {
+            var err_pkt = ErrorPacket{  };
+            _ = &err_pkt;
+            _ = try err_pkt.decode(reader);
+            var _guard_err_pkt = DeinitGuard(ErrorPacket){ .ptr = (&err_pkt) };
+            _ = &_guard_err_pkt;
+            var ___guard_err_pkt_moved = false; _ = &___guard_err_pkt_moved;
+            defer if (!___guard_err_pkt_moved) { ___guard_err_pkt_moved = true; const __T = @TypeOf(_guard_err_pkt); if (@typeInfo(__T) == .optional) { if (_guard_err_pkt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_err_pkt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_err_pkt; _drop_val.__cp_deinit(); } };
+            _ = self.getJSConnection().onErrorPacket(null, err_pkt);
+            return error.AuthenticationFailed;
+        }
         var handshake = HandshakeV10{  };
         _ = &handshake;
         _ = try handshake.decode(reader);
@@ -879,6 +914,7 @@ var auth_switch = AuthSwitchRequest{ .packet_size = header_length };
                 return error.MissingAuthData;
             }
             self.@"#auth_plugin" = auth_method;
+            _ = self.setStatus(.authenticating);
             _ = self.@"#auth_data".clearRetainingCapacity();
             const nonce = auth_data[0..20];
             _ = try self.@"#auth_data".appendSlice(nonce);
@@ -909,6 +945,7 @@ var ok = OKPacket{ .packet_size = header_length };
         self.@"#status_flags" = ok.status_flags;
         _ = self.setStatus(.connected);
         self.@"#flags".is_ready_for_query = true;
+        self.@"#sequence_id" = 1;
         _ = self.queue.markAsReadyForQuery();
         _ = self.queue.advance(self.getJSConnection());
 },
@@ -984,6 +1021,7 @@ defer {
             }
             }
             self.@"#flags".is_ready_for_query = true;
+            self.@"#sequence_id" = 1;
             _ = self.queue.markAsReadyForQuery();
             _ = self.queue.markCurrentRequestAsFinished(request);
             _ = self.getJSConnection().onErrorPacket(request, statement.error_response);
@@ -1110,6 +1148,7 @@ pub fn checkIfPreparedStatementIsDone(self: *MySQLConnection, statement: *MySQLS
             statement.status = .prepared;
             self.@"#flags".waiting_to_prepare = false;
             self.@"#flags".is_ready_for_query = true;
+            self.@"#sequence_id" = 1;
             _ = self.queue.markAsReadyForQuery();
             _ = self.queue.markAsPrepared();
             _ = statement.reset();
@@ -1207,6 +1246,7 @@ _ = debug("handlePreparedStatement ERROR", .{});
         var ___guard_err_pkt_moved = false; _ = &___guard_err_pkt_moved;
         defer if (!___guard_err_pkt_moved) { ___guard_err_pkt_moved = true; const __T = @TypeOf(_guard_err_pkt); if (@typeInfo(__T) == .optional) { if (_guard_err_pkt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_err_pkt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_err_pkt; _drop_val.__cp_deinit(); } };
         self.@"#flags".is_ready_for_query = true;
+        self.@"#sequence_id" = 1;
         statement.status = .failed;
         _ = statement.error_response.deinit();
         statement.error_response = err_pkt;
@@ -1238,6 +1278,7 @@ pub fn handleResultSetOK(self: *MySQLConnection, request: *JSMySQLQuery, stateme
         }
         self.@"#flags".is_ready_for_query = is_last_result;
         if (is_last_result) {
+            self.@"#sequence_id" = 1;
             _ = self.queue.markAsReadyForQuery();
             _ = self.queue.markCurrentRequestAsFinished(request);
         }
@@ -1269,6 +1310,9 @@ pub fn handleResultSet(self: *MySQLConnection, comptime Context: type, reader: N
         _ = &ok;
         const pkt_type = @as(PacketType, @enumFromInt(first_byte));
         switch (pkt_type) {
+.LOCAL_INFILE => {
+return error.UnexpectedPacket;
+},
 .ERROR => {
 var err_pkt = ErrorPacket{  };
         _ = &err_pkt;
@@ -1287,6 +1331,7 @@ var err_pkt = ErrorPacket{  };
             _ = statement.reset();
         }
         self.@"#flags".is_ready_for_query = true;
+        self.@"#sequence_id" = 1;
         _ = self.queue.markAsReadyForQuery();
         _ = self.queue.markCurrentRequestAsFinished(request);
         _ = self.getJSConnection().onErrorPacket(request, err_pkt);

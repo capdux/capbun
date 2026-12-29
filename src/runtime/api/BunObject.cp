@@ -1000,7 +1000,9 @@ fn doResolve(globalThis: *jsc.JSGlobalObject, arguments: []const JSValue): bun.J
 
     let is_esm = true;
     if (next := args_g.val.nextEat()) {
-        if (next.isBoolean()) {
+        if (next.isUndefined()) {
+            // default is_esm = true
+        } else if (next.isBoolean()) {
             is_esm = next.toBoolean();
         } else {
             return globalThis.throwInvalidArguments("esm must be a boolean", .{});

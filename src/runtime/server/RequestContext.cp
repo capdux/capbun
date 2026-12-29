@@ -1212,10 +1212,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.flags.is_waiting_for_request_body = false;
                 resp.clearOnData();
             }
-            if (_.flags.has_timeout_handler) {
-                resp.clearTimeout();
-                _.flags.has_timeout_handler = false;
-            }
             FileResponseStream.start(.{
                 .fd = fd,
                 .auto_close = auto_close,
@@ -1378,7 +1374,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 response_stream.detach(globalThis);
                 req_ctx.sink = null;
                 response_stream.sink.destroy();
-                return req_ctx.handleReject(err_value);
+                req_ctx.handleRejectStream(globalThis, err_value, true);
+                return;
             }
             if (App.Response.hasResponded(resp)) {
                 streamLog("done", .{});
@@ -1405,7 +1402,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     streamLog("returned a promise", .{});
                     let promise_handled = promise;
                     promise_handled.setHandled(globalThis.vm());
-                    req_ctx.drainMicrotasks();
+                    globalThis.vm().drainMicrotasks();
                     if (req_ctx.resp == null) {
                         discardStreamAfterAbort(req_ctx, stream, globalThis);
                         return;
@@ -1497,7 +1494,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     response_stream.detach(globalThis);
                     req_ctx.sink = null;
                     response_stream.sink.destroy();
-                    return req_ctx.handleReject(effective_result);
+                    req_ctx.handleRejectStream(globalThis, effective_result, true);
+                    return;
                 }
             }
             if (req_ctx.server == null) return;
@@ -1789,6 +1787,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             req_ctx: *ThisServer,
             request_value: JSValue,
             response_value: JSValue,
+            did_throw: bool,
         ) {
             request_value.ensureStillAlive();
             response_value.ensureStillAlive();
@@ -1808,6 +1807,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     ctx.onConnectionClosedDuringDispatch(req_ctx, response_value);
                     return;
                 }
+            }
+            if (did_throw) {
+                ctx.runErrorHandler(response_value);
+                return;
             }
             if (err_value := response_value.toError()) {
                 ctx.runErrorHandler(err_value);
@@ -1910,7 +1913,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         return;
                     },
                     .rejected => |err| {
-                        ctx.handleReject(err);
+                        ctx.handleReject(if (err != .zero) err else .js_undefined);
                         return;
                     },
                 }
@@ -2065,7 +2068,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     }
                 }
             } else {
-                // Production mode: stream errors close the connection without dumping to stderr.
+                if (server := req.server) {
+                    if (!err.isEmptyOrUndefinedOrNull()) {
+                        server.vm.runErrorHandler(err, null);
+                    }
+                }
             }
             req.forceClose();
         }
@@ -2123,8 +2130,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     if (stream := readable_stream) {
                         value.* = .Used;
                         const is_locked_fn = jsc.WebCore.ReadableStream.isLocked;
-                        const is_disturbed_fn = jsc.WebCore.ReadableStream.isDisturbed;
-                        if (is_locked_fn(stream, globalThis) || is_disturbed_fn(stream, globalThis)) {
+                        if (is_locked_fn(stream, globalThis)) {
                             streamLog("was locked but it shouldn't be", .{});
                             let err = jsc.SystemError{
                                 .code = bun.String.static(@tagName(jsc.Node.ErrorCode.ERR_STREAM_CANNOT_PIPE)),
@@ -3353,7 +3359,14 @@ fn cancelUnreadBody(response: *Response, globalThis: *jsc.JSGlobalObject) {
     const bv = response.getBodyValue();
     if (bv.* == .Locked) {
         const lock = &bv.Locked;
-        if (lock.onReceiveValue != null || lock.task != null || lock.action != .none || lock.promise != null) {
+        if (lock.onReceiveValue != null || lock.action != .none || lock.promise != null) {
+            return;
+        }
+        if (task := lock.task) {
+            if (onCancelled := lock.onStreamCancelled) {
+                lock.onStreamCancelled = null;
+                onCancelled(task);
+            }
             return;
         }
     }

@@ -3965,15 +3965,20 @@ pub fn onUserRouteRequestFor(comptime Ctx: type, user_route: *UserRoute, req: *C
             }
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
             const callRoute = (if (Ctx.is_h3) Bun__ServerRouteList__callRouteH3 else Bun__ServerRouteList__callRoute);
-            const response_value = (blk_catch_24: { break :blk_catch_24 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_24 server.globalThis.takeException(err); }); });
-            _ = server.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value);
+            var did_throw = false;
+            _ = &did_throw;
+            const response_value = (blk_catch_24: { break :blk_catch_24 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_24 blk: {
+            did_throw = true;
+            break :blk server.globalThis.takeException(err);
+}; }); });
+            _ = server.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value, did_throw);
     }
 
-pub fn handleRequest(self: *@This(), should_deinit_context: *bool, prepared: PreparedRequest, req: *uws.Request, response_value: jsc.JSValue) void {
-            _ = self.handleRequestFor(RequestContext, should_deinit_context, prepared, req, response_value);
+pub fn handleRequest(self: *@This(), should_deinit_context: *bool, prepared: PreparedRequest, req: *uws.Request, response_value: jsc.JSValue, did_throw: bool) void {
+            _ = self.handleRequestFor(RequestContext, should_deinit_context, prepared, req, response_value, did_throw);
     }
 
-pub fn handleRequestFor(self: *@This(), comptime Ctx: type, should_deinit_context: *bool, prepared: PreparedRequestFor(Ctx), req: *Ctx.Req, response_value: jsc.JSValue) void {
+pub fn handleRequestFor(self: *@This(), comptime Ctx: type, should_deinit_context: *bool, prepared: PreparedRequestFor(Ctx), req: *Ctx.Req, response_value: jsc.JSValue, did_throw: bool) void {
             const ctx = prepared.ctx;
             if (comptime (Ctx == RequestContext)) {
                 self.active_dispatch_ctx = ctx;
@@ -3988,7 +3993,7 @@ pub fn handleRequestFor(self: *@This(), comptime Ctx: type, should_deinit_contex
                 _ = prepared.request_object.request_context.detachRequest();
             }
             }
-            _ = ctx.onResponse(self, prepared.js_request, response_value);
+            _ = ctx.onResponse(self, prepared.js_request, response_value, did_throw);
             _ = prepared.js_request.ensureStillAlive();
             ctx.defer_deinit_until_callback_completes = null;
             if (should_deinit_context.*) {
@@ -4033,8 +4038,13 @@ pub fn onRequestFor(self: *@This(), comptime Ctx: type, req: *Ctx.Req, resp: *Ct
             }
             _ = bun.assert((self.config.onRequest != .zero));
             const js_value = self.jsValueAssertAlive();
-            const response_value = (blk_catch_25: { break :blk_catch_25 ((self.config.onRequest.call(self.globalThis, js_value, (&.{ prepared.js_request, js_value }))) catch |err| { _ = &err; break :blk_catch_25 self.globalThis.takeException(err); }); });
-            _ = self.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value);
+            var did_throw = false;
+            _ = &did_throw;
+            const response_value = (blk_catch_25: { break :blk_catch_25 ((self.config.onRequest.call(self.globalThis, js_value, (&.{ prepared.js_request, js_value }))) catch |err| { _ = &err; break :blk_catch_25 blk: {
+            did_throw = true;
+            break :blk self.globalThis.takeException(err);
+}; }); });
+            _ = self.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value, did_throw);
     }
 
 pub fn onSavedRequest(self: *@This(), req: SavedRequest.Union, resp: *App.Response, callback: JSValue, comptime arg_count: comptime_int, extra_args: [arg_count]JSValue) void {
@@ -4061,7 +4071,12 @@ pub fn onSavedRequest(self: *@This(), req: SavedRequest.Union, resp: *App.Respon
             }
             _ = bun.assert((callback != .zero));
             const args = (.{ prepared.js_request } ++ extra_args);
-            const response_value = (blk_catch_26: { break :blk_catch_26 ((callback.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_26 self.globalThis.takeException(err); }); });
+            var did_throw = false;
+            _ = &did_throw;
+            const response_value = (blk_catch_26: { break :blk_catch_26 ((callback.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_26 blk: {
+            did_throw = true;
+            break :blk self.globalThis.takeException(err);
+}; }); });
             defer {
             {
                 if ((req == .stack)) {
@@ -4073,7 +4088,7 @@ pub fn onSavedRequest(self: *@This(), req: SavedRequest.Union, resp: *App.Respon
             var should_deinit_context = false;
             _ = &should_deinit_context;
             ctx.defer_deinit_until_callback_completes = (&should_deinit_context);
-            _ = ctx.onResponse(self, prepared.js_request, response_value);
+            _ = ctx.onResponse(self, prepared.js_request, response_value, did_throw);
             ctx.defer_deinit_until_callback_completes = original_state;
             _ = prepared.js_request.ensureStillAlive();
             if (should_deinit_context) {
@@ -4249,8 +4264,13 @@ pub fn upgradeWebSocketUserRoute(ctx_ptr: *UserRoute, resp: *App.Response, req: 
             }
             prepared.ctx.upgrade_context = upgrade_ctx;
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
-            const response_value = (blk_catch_30: { break :blk_catch_30 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_30 server.globalThis.takeException(err); }); });
-            _ = server.handleRequest((&should_deinit_context), prepared, req, response_value);
+            var did_throw = false;
+            _ = &did_throw;
+            const response_value = (blk_catch_30: { break :blk_catch_30 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_30 blk: {
+            did_throw = true;
+            break :blk server.globalThis.takeException(err);
+}; }); });
+            _ = server.handleRequest((&should_deinit_context), prepared, req, response_value, did_throw);
     }
 
 pub fn onWebSocketUpgrade(self: *@This(), resp: *App.Response, req: *uws.Request, upgrade_ctx: *uws.WebSocketUpgradeContext, id: usize) void {
@@ -4304,13 +4324,18 @@ pub fn onWebSocketUpgrade(self: *@This(), resp: *App.Response, req: *uws.Request
             _ = &args;
             const request_value = args[0];
             _ = request_value.ensureStillAlive();
-            const response_value = (blk_catch_32: { break :blk_catch_32 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_32 self.globalThis.takeException(err); }); });
+            var did_throw = false;
+            _ = &did_throw;
+            const response_value = (blk_catch_32: { break :blk_catch_32 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_32 blk: {
+            did_throw = true;
+            break :blk self.globalThis.takeException(err);
+}; }); });
             defer {
             {
                 _ = request_object.request_context.detachRequest();
             }
             }
-            _ = ctx.onResponse(self, request_value, response_value);
+            _ = ctx.onResponse(self, request_value, response_value, did_throw);
             ctx.defer_deinit_until_callback_completes = null;
             if (should_deinit_context) {
                 _ = ctx.deinit();

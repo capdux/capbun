@@ -27,11 +27,7 @@ pub fn toIncludeRepeated(client: *Expect, globalThis: *JSGlobalObject, callFrame
 
     const countAsNum = count.toU32();
 
-    const expect_string_opt = Expect.js.capturedValueGetCached(thisValue);
-    if (expect_string_opt == null) {
-        return globalThis.throw("Internal consistency error: the expect(value) was garbage collected but it should not have been!", .{});
-    }
-    const expect_string = expect_string_opt.?;
+    const expect_string = client.getValue(globalThis, thisValue, "toIncludeRepeated", "<green>expected<r>")?;
 
     if (!expect_string.isString()) {
         return globalThis.throw("toIncludeRepeated() requires the expect(value) to be a string", .{});
@@ -54,7 +50,12 @@ pub fn toIncludeRepeated(client: *Expect, globalThis: *JSGlobalObject, callFrame
     pass = actual_count == countAsNum;
 
     if (not) pass = !pass;
-    if (pass) return JSValue.js_undefined;
+    if (pass) {
+        if (client.flags.promise != .none) {
+            return jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.js_undefined);
+        }
+        return JSValue.js_undefined;
+    }
 
     let formatter_guard = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
     const expect_string_fmt = expect_string.toFmt(&formatter_guard.val);

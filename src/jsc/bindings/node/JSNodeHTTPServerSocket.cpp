@@ -442,6 +442,47 @@ void JSNodeHTTPServerSocket::onHeadersStart()
     }
 }
 
+void JSNodeHTTPServerSocket::onEnd()
+{
+    Zig::GlobalObject* globalObject = static_cast<Zig::GlobalObject*>(this->globalObject());
+    auto* callbackObject = functionToCallOnEnd.get();
+    if (!callbackObject) {
+        return;
+    }
+
+    WebCore::ScriptExecutionContext* scriptExecutionContext = globalObject->scriptExecutionContext();
+    if (!scriptExecutionContext) {
+        return;
+    }
+
+    auto& vm = globalObject->vm();
+    if (vm.heap.currentThreadIsDoingGCWork()) {
+        scriptExecutionContext->postTask([protectedThis = JSC::Strong<JSNodeHTTPServerSocket>(vm, this)](ScriptExecutionContext& context) {
+            auto* globalObject = defaultGlobalObject(context.globalObject());
+            auto* thisObject = protectedThis.get();
+            auto* callbackObject = thisObject->functionToCallOnEnd.get();
+            if (!callbackObject) {
+                return;
+            }
+
+            MarkedArgumentBuffer args;
+            EnsureStillAliveScope ensureStillAlive(thisObject);
+
+            if (globalObject->scriptExecutionStatus(globalObject, thisObject) == ScriptExecutionStatus::Running) {
+                callStoredCallback(globalObject, callbackObject, thisObject, args);
+            }
+        });
+        return;
+    }
+
+    MarkedArgumentBuffer args;
+    EnsureStillAliveScope ensureStillAlive(this);
+
+    if (globalObject->scriptExecutionStatus(globalObject, this) == ScriptExecutionStatus::Running) {
+        callStoredCallback(globalObject, callbackObject, this, args);
+    }
+}
+
 JSC::Structure* JSNodeHTTPServerSocket::createStructure(JSC::VM& vm, JSC::JSGlobalObject* globalObject)
 {
     auto* structure = JSC::Structure::create(vm, globalObject, globalObject->objectPrototype(), JSC::TypeInfo(JSC::ObjectType, StructureFlags), JSNodeHTTPServerSocketPrototype::info());
@@ -466,6 +507,7 @@ void JSNodeHTTPServerSocket::visitChildrenImpl(JSCell* cell, Visitor& visitor)
     visitor.append(fn->functionToCallOnDrain);
     visitor.append(fn->functionToCallOnData);
     visitor.append(fn->functionToCallOnHeadersStart);
+    visitor.append(fn->functionToCallOnEnd);
     visitor.append(fn->m_remoteAddress);
     visitor.append(fn->m_localAddress);
     visitor.append(fn->m_duplex);

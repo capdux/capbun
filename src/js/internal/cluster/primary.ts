@@ -3,6 +3,7 @@ const Worker = require("internal/cluster/Worker");
 const RoundRobinHandle = require("internal/cluster/RoundRobinHandle");
 const path = require("node:path");
 const { throwNotImplemented, kHandle } = require("internal/shared");
+const { UV_EINVAL } = process.binding("uv");
 
 const sendHelper = $newZigFunction("node_cluster_binding.zig", "sendHelperPrimary", 4);
 const onInternalMessage = $newZigFunction("node_cluster_binding.zig", "onInternalMessagePrimary", 3);
@@ -257,8 +258,8 @@ function queryServer(worker, message) {
     handles.set(key, handle);
   } else if (Boolean(handle.isTLS) !== Boolean(message.isTLS)) {
     send(worker, {
-      errno: -4071, // UV_EINVAL
-      errorMessage: "TLS and non-TLS cluster workers cannot share the same handle",
+      errno: UV_EINVAL,
+      errorMessage: "http, https and TLS cluster workers cannot share the same address:port with a net worker",
       key,
       ack: message.seq,
     });

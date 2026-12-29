@@ -279,7 +279,12 @@ pub const ForTarballError = OOM || error{
             // error-reporting code in runTasks.zig keeps working.
             const ok_status = stream.status_code >= 200 && stream.status_code <= 299;
             const big_enough = switch (result.body_size) {
-                .content_length => |len| len >= TarballStream.minSize(),
+                .content_length => |len| blk: {
+                    if (stream.expected_bytes == 0 && len > 0) {
+                        stream.expected_bytes = len;
+                    }
+                    break :blk len >= TarballStream.minSize();
+                },
                 // No Content-Length (chunked encoding): we can't know up
                 // front, so stream — it avoids an unbounded buffer.
                 else => true,
@@ -706,7 +711,11 @@ pub const ForTarballError = OOM || error{
     /// retry can still benefit from streaming.
     pub fn resetStreamingForRetry(*_) {
         bun.debugAssert(!_.streaming_committed);
-        if (stream := _.tarball_stream) stream.resetForRetry();
+        if (stream := _.tarball_stream) {
+            stream.resetForRetry();
+        } else {
+            _.signal_store.response_body_streaming.store(false, .monotonic);
+        }
         _.response = {};
     }
 }

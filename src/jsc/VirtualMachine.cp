@@ -459,6 +459,7 @@ debug_thread_id: if (Environment.allow_assert) std.Thread.Id else void,
 body_value_hive_allocator: webcore.Body.Value.HiveAllocator = undefined,
 
 is_inside_deferred_task_queue: bool = false,
+deferred_task_called_js: bool = false,
 /// When true, drainMicrotasksWithGlobal is suppressed. Used by SpawnSyncEventLoop
 /// to prevent the isolated event loop from draining the shared JSC microtask queue
 /// (which would execute user JavaScript during spawnSync).

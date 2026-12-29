@@ -212,7 +212,6 @@ pub fn advance(self: *MySQLRequestQueue, connection: *MySQLConnection) void {
                 if (request.isRunning()) {
                     _ = connection.resetConnectionTimeout();
                     _ = debug("isRunning after run", .{});
-                    self.@"#is_ready_for_query" = false;
                     if (request.isPipelined()) {
                         self.@"#pipelined_requests" = (self.@"#pipelined_requests" + 1);
                         if (self.canPipeline(connection)) {
@@ -222,6 +221,7 @@ pub fn advance(self: *MySQLRequestQueue, connection: *MySQLConnection) void {
                         }
                         return;
                     }
+                    self.@"#is_ready_for_query" = false;
                     _ = debug("nonpipelinable requests", .{});
                     self.@"#nonpipelinable_requests" = (self.@"#nonpipelinable_requests" + 1);
                 }
@@ -245,10 +245,10 @@ pub fn add(self: *MySQLRequestQueue, request: *JSMySQLQuery) void {
             self.@"#waiting_to_prepare" = true;
         } else {
             if (request.isRunning()) {
-                self.@"#is_ready_for_query" = false;
                 if (request.isPipelined()) {
                     self.@"#pipelined_requests" = (self.@"#pipelined_requests" + 1);
                 } else {
+                    self.@"#is_ready_for_query" = false;
                     self.@"#nonpipelinable_requests" = (self.@"#nonpipelinable_requests" + 1);
                 }
             }

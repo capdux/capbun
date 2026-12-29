@@ -747,12 +747,40 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
             const import_records: []ImportRecord = import_records_list[id].slice();
             debug("Binding {d} imports for file {s} (#{d})", [ import_records.len, source.path.text, id ]);
 
+            let waits_for_several = false;
+            if (flags[id].wrap == .none) {
+                let async_dep_count: usize = 0;
+                for (rec of import_records) {
+                    if (rec.kind == .stmt && rec.source_index.isValid()) {
+                        const o = flags[rec.source_index.value];
+                        if (o.wrap == .esm && o.is_async_or_has_async_dependency) {
+                            async_dep_count += 1;
+                        }
+                    }
+                }
+                if (async_dep_count >= 2) {
+                    waits_for_several = true;
+                } else if (async_dep_count >= 1) {
+                    for (es_idx of export_star_import_records[id]) {
+                        const rec = import_records[es_idx];
+                        if (rec.source_index.isValid()) {
+                            const o = flags[rec.source_index.value];
+                            if (o.wrap == .esm && !o.is_async_or_has_async_dependency) {
+                                waits_for_several = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
             let part_index: usize = 0;
             while (part_index < parts.len) : (part_index += 1) {
                 let part: *Part = &parts[part_index];
                 let to_esm_uses: u32 = 0;
                 let to_common_js_uses: u32 = 0;
                 let runtime_require_uses: u32 = 0;
+                let promise_all_uses: u32 = 0;
 
                 // Imports of wrapped files must depend on the wrapper
                 for (import_record_index of part.import_record_indices.slice()) {
@@ -837,6 +865,9 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
                     const other_flags = flags[other_id];
                     const other_export_kind = exports_kind[other_id];
                     const other_source_index = other_id;
+                    if (waits_for_several && kind == .stmt && other_flags.wrap == .esm && other_flags.is_async_or_has_async_dependency) {
+                        promise_all_uses += 1;
+                    }
 
                     if (other_flags.wrap != .none) {
                         // Depend on the automatically-generated require wrapper symbol
@@ -987,6 +1018,14 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
                         "__reExport",
                         re_export_uses,
                     )?;
+                    if (promise_all_uses > 0) {
+                        client.graph.generateRuntimeSymbolImportAndUse(
+                            source_index,
+                            Index.part(part_index),
+                            "__promiseAll",
+                            promise_all_uses,
+                        )?;
+                    }
                 }
             }
         }

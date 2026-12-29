@@ -340,6 +340,7 @@ resolved_github_dirname: []const u8 = "",
 want_first_dirname: bool = false,
 npm_mode: bool = true,
 bytes_received: usize = 0,
+expected_bytes: usize = 0,
 entry_count: u32 = 0,
 fail: ?anyerror = null,
 fail_detail: []const u8 = "",
@@ -483,7 +484,6 @@ pub fn takePending(client: *TarballStream) bool {
             return client.closed;
         }
         _ = client.hasher.update(client.pending.items);
-        client.bytes_received = (client.bytes_received + client.pending.items.len);
         if ((client.reading.items.len == client.read_pos)) {
             _ = client.reading.clearRetainingCapacity();
             _ = std.mem.swap(std.array_list.Managed(u8), (&client.reading), (&client.pending));
@@ -973,6 +973,7 @@ pub fn finish(client: *TarballStream) void {
                 network.response.fail = http_err;
                 network.streaming_committed = false;
                 network.tarball_stream = null;
+                _ = network.signal_store.response_body_streaming.store(false, .monotonic);
                 _ = client.deinit();
                 _ = manager.async_network_task_queue.push(network);
                 _ = manager.wake();
@@ -998,7 +999,11 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
         if (client.fail) |e| {
             _ = &e;
             const sep: []const u8 = (if ((client.fail_detail.len > 0)) ": " else "");
-            _ = (task.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "{s} extracting tarball for \"{s}\"{s}{s} (at byte {d})", .{ @errorName(e), (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else if (@typeInfo(@TypeOf(tarball)) == .pointer and @typeInfo(@TypeOf(tarball)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"union")) @tagName(tarball.*) else tarball.name).slice(), sep, client.fail_detail, client.bytes_received })) catch unreachable;
+            if ((client.expected_bytes > 0)) {
+                _ = (task.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "{s} extracting tarball for \"{s}\"{s}{s} (at byte {d} of {d})", .{ @errorName(e), (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else if (@typeInfo(@TypeOf(tarball)) == .pointer and @typeInfo(@TypeOf(tarball)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"union")) @tagName(tarball.*) else tarball.name).slice(), sep, client.fail_detail, client.bytes_received, client.expected_bytes })) catch unreachable;
+            } else {
+                _ = (task.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "{s} extracting tarball for \"{s}\"{s}{s} (at byte {d})", .{ @errorName(e), (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else if (@typeInfo(@TypeOf(tarball)) == .pointer and @typeInfo(@TypeOf(tarball)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"union")) @tagName(tarball.*) else tarball.name).slice(), sep, client.fail_detail, client.bytes_received })) catch unreachable;
+            }
             task.err = e;
             task.status = .fail;
             return;
@@ -1021,13 +1026,13 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
             if ((client.resolved_github_dirname.len > 0)) {
                 _ = insert_tag: {
                 const tag_flags = (((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC) | (if (comptime Environment.isWindows) 0 else bun.O.NOFOLLOW));
-                const gh_tag = (blk_catch_17: { break :blk_catch_17 ((bun.sys.openat(client.dest.?, ".bun-tag", tag_flags, 420).unwrap()) catch |__ce_17| { _ = &__ce_17; break :insert_tag; }); });
+                const gh_tag = (blk_catch_18: { break :blk_catch_18 ((bun.sys.openat(client.dest.?, ".bun-tag", tag_flags, 420).unwrap()) catch |__ce_18| { _ = &__ce_18; break :insert_tag; }); });
                 var _guard_gh_tag = CloseValGuard(@TypeOf(gh_tag)){ .val = gh_tag };
                 _ = &_guard_gh_tag;
                 var ___guard_gh_tag_moved = false; _ = &___guard_gh_tag_moved;
                 defer if (!___guard_gh_tag_moved) { ___guard_gh_tag_moved = true; const __T = @TypeOf(_guard_gh_tag); if (@typeInfo(__T) == .optional) { if (_guard_gh_tag) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_gh_tag.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_gh_tag; _drop_val.__cp_deinit(); } };
                 const gh_file = bun.sys.File{ .handle = gh_tag };
-                break :insert_tag (blk_catch_18: { break :blk_catch_18 ((gh_file.writeAll(client.resolved_github_dirname).unwrap()) catch |__ce_18| { _ = &__ce_18; _ = bun.sys.unlinkat(client.dest.?, ".bun-tag"); }); });
+                break :insert_tag (blk_catch_19: { break :blk_catch_19 ((gh_file.writeAll(client.resolved_github_dirname).unwrap()) catch |__ce_19| { _ = &__ce_19; _ = bun.sys.unlinkat(client.dest.?, ".bun-tag"); }); });
 
 };
             }
@@ -1040,7 +1045,7 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
         const nb_pair = tarball.nameAndBasename();
         const name = nb_pair[0];
         const basename = nb_pair[1];
-        var result = (blk_catch_19: { break :blk_catch_19 ((tarball.moveToCacheDirectory((&task.log), client.tmpname, name, basename, client.resolved_github_dirname)) catch |e| { _ = &e; task.err = e;
+        var result = (blk_catch_20: { break :blk_catch_20 ((tarball.moveToCacheDirectory((&task.log), client.tmpname, name, basename, client.resolved_github_dirname)) catch |e| { _ = &e; task.err = e;
         task.status = .fail;
         return; }); });
         _ = &result;
@@ -1072,6 +1077,7 @@ pub fn resetForRetry(client: *TarballStream) void {
         client.http_err = null;
         client.status_code = 0;
         client.bytes_received = 0;
+        client.expected_bytes = 0;
         _ = (if (comptime @typeInfo(@TypeOf(client.mutex)) == .pointer) (client.mutex) else &(client.mutex)).unlock();
 }
 pub const new = bun.TrivialNew(@This());

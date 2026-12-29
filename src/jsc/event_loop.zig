@@ -160,6 +160,7 @@ virtual_machine: *VirtualMachine = undefined,
 waker: ?Waker = null,
 forever_timer: ?*uws.Timer = null,
 deferred_tasks: DeferredTaskQueue = .{},
+owes_checkpoint: bool = false,
 uws_loop: ?*uws.Loop = null,
 debug: Debug = .{},
 entered_event_loop_count: isize = 0,
@@ -250,6 +251,22 @@ return error.JSTerminated;
         self.virtual_machine.is_inside_deferred_task_queue = true;
         _ = self.deferred_tasks.run();
         self.virtual_machine.is_inside_deferred_task_queue = false;
+        if (self.virtual_machine.deferred_task_called_js) {
+            self.virtual_machine.deferred_task_called_js = false;
+            self.entered_event_loop_count = (self.entered_event_loop_count + 1);
+            defer {
+            self.entered_event_loop_count = (self.entered_event_loop_count - 1);
+            }
+            switch (JSC__JSGlobalObject__drainMicrotasks(globalObject)) {
+.success => {
+
+},
+.JSTerminated => {
+return error.JSTerminated;
+},
+}
+        }
+        self.owes_checkpoint = self.deferred_tasks.mayHaveUnrunTasks();
         if ((self.virtual_machine.event_loop_handle != null)) {
             _ = self.virtual_machine.uwsLoop().drainQuicIfNecessary();
         }

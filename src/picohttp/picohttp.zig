@@ -192,12 +192,15 @@ pub fn format(self: RequestCURLFormatter, writer: *std.Io.Writer) !void {
             if (Output.enable_ansi_colors_stderr) {
                 _ = try writer.write(Output.prettyFmt("<r><d>[fetch] $<r> ", true));
                 _ = try writer.writeAll(Output.prettyFmt("<b><cyan>curl<r> <d>--http1.1<r> <b>\"", true));
-                _ = try writeCurlEscaped(writer, request.path);
+                _ = try writeCurlUrl(writer, request.path);
                 _ = try writer.writeAll(Output.prettyFmt("\"<r>", true));
             } else {
                 _ = try writer.writeAll("curl --http1.1 \"");
-                _ = try writeCurlEscaped(writer, request.path);
+                _ = try writeCurlUrl(writer, request.path);
                 _ = try writer.writeAll("\"");
+            }
+            if ((std.mem.indexOfAny(u8, request.path, "[]{}") != null)) {
+                _ = try writer.writeAll(" --globoff");
             }
             if ((!bun.strings.eqlComptime(request.method, "GET"))) {
                 _ = try writer.print(" -X {s}", .{ request.method });
@@ -453,6 +456,32 @@ pub const phr_parse_response = c.phr_parse_response;
 pub const phr_parse_headers = c.phr_parse_headers;
 pub const phr_decode_chunked = c.phr_decode_chunked;
 pub const phr_decode_chunked_is_in_data = c.phr_decode_chunked_is_in_data;
+
+pub fn writeCurlUrl(writer: *std.Io.Writer, bytes: []const u8) !void {
+        var start: usize = 0;
+        _ = &start;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < bytes.len)) {
+            const ch = bytes[@as(usize, @intCast(i))];
+            switch (ch) {
+'"', '\\', '$', '`', '!' => {
+if ((i > start)) {
+                _ = try writeCurlEscaped(writer, bytes[start..i]);
+            }
+            _ = try writer.print("%{X:0>2}", .{ ch });
+            i = (i + 1);
+            start = i;
+},
+else => {
+i = (i + 1);
+},
+}
+        }
+        if ((start < bytes.len)) {
+            _ = try writeCurlEscaped(writer, bytes[start..bytes.len]);
+        }
+}
 
 pub fn writeCurlEscaped(writer: *std.Io.Writer, bytes: []const u8) !void {
         var i: usize = 0;

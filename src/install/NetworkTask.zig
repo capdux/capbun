@@ -180,7 +180,12 @@ pub fn notify(self: *NetworkTask, async_http: *AsyncHTTP, result: bun.http.HTTPC
             const chunk = self.response_buffer.list.items;
             const ok_status = ((stream.status_code >= 200) and (stream.status_code <= 299));
             const big_enough = (switch (result.body_size) {
-.content_length => |len| (len >= TarballStream.minSize()),
+.content_length => |len| blk: {
+            if (((stream.expected_bytes == 0) and (len > 0))) {
+                stream.expected_bytes = len;
+            }
+            break :blk (len >= TarballStream.minSize());
+},
 else => true,
 });
             const committed = self.streaming_committed;
@@ -506,6 +511,8 @@ pub fn resetStreamingForRetry(self: *NetworkTask) void {
         if (self.tarball_stream) |stream| {
             _ = &stream;
             _ = stream.resetForRetry();
+        } else {
+            _ = self.signal_store.response_body_streaming.store(false, .monotonic);
         }
         self.response = .{};
 }

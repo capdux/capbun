@@ -136,35 +136,15 @@ NodeVMSourceTextModule* NodeVMSourceTextModule::create(VM& vm, JSGlobalObject* g
     }
 
     ptr->m_cachedExecutable.set(vm, ptr, executable);
-    LexicallyScopedFeatures lexicallyScopedFeatures = StrictModeLexicallyScopedFeature | (globalObject->globalScopeExtension() ? TaintedByWithScopeLexicallyScopedFeature : NoLexicallyScopedFeatures);
+    LexicallyScopedFeatures lexicallyScopedFeatures = StrictModeLexicallyScopedFeature;
     SourceCodeKey key(ptr->sourceCode(), {}, SourceCodeType::ModuleType, lexicallyScopedFeatures, JSParserScriptMode::Module, DerivedContextType::None, EvalContextType::None, false, {}, std::nullopt);
     Ref<CachedBytecode> cachedBytecode = CachedBytecode::create(std::span(cachedData), nullptr, {});
     RETURN_IF_EXCEPTION(scope, nullptr);
     UnlinkedModuleProgramCodeBlock* unlinkedBlock = decodeCodeBlock<UnlinkedModuleProgramCodeBlock>(vm, key, WTF::move(cachedBytecode));
     RETURN_IF_EXCEPTION(scope, nullptr);
 
-    if (unlinkedBlock) {
-        JSScope* jsScope = globalObject->globalScope();
-        CodeBlock* codeBlock = nullptr;
-        {
-            // JSC::ProgramCodeBlock::create() requires GC to be deferred.
-            DeferGC deferGC(vm);
-            codeBlock = ModuleProgramCodeBlock::create(vm, executable, unlinkedBlock, jsScope);
-            RETURN_IF_EXCEPTION(scope, nullptr);
-        }
-        if (codeBlock) {
-            if (JSC::Options::useJIT()) {
-                CompilationResult compilationResult = JIT::compileSync(vm, codeBlock, JITCompilationEffort::JITCompilationCanFail);
-                RETURN_IF_EXCEPTION(scope, nullptr);
-                if (compilationResult != CompilationResult::CompilationFailed) {
-                    executable->installCode(codeBlock);
-                    return ptr;
-                }
-            } else {
-                return ptr;
-            }
-        }
-    }
+    if (unlinkedBlock)
+        return ptr;
 
     throwError(globalObject, scope, ErrorCode::ERR_VM_MODULE_CACHED_DATA_REJECTED, "cachedData buffer was rejected"_s);
     return nullptr;
@@ -515,6 +495,10 @@ RefPtr<CachedBytecode> NodeVMSourceTextModule::bytecode(JSGlobalObject* globalOb
         }
         m_bytecode = getBytecode(globalObject, m_cachedExecutable.get(), m_sourceCode);
         RETURN_IF_EXCEPTION(scope, nullptr);
+        if (!m_bytecode) {
+            throwSyntaxError(globalObject, scope, "Failed to create cached data"_s);
+            return nullptr;
+        }
     }
 
     return m_bytecode;
@@ -528,6 +512,10 @@ JSUint8Array* NodeVMSourceTextModule::cachedData(JSGlobalObject* globalObject)
     if (!m_cachedBytecodeBuffer) {
         RefPtr<CachedBytecode> cachedBytecode = bytecode(globalObject);
         RETURN_IF_EXCEPTION(scope, nullptr);
+        if (!cachedBytecode) [[unlikely]] {
+            throwVMError(globalObject, scope, "createCachedData failed"_s);
+            return nullptr;
+        }
         std::span<const uint8_t> bytes = cachedBytecode->span();
         JSUint8Array* buffer = WebCore::createBuffer(globalObject, bytes);
         RETURN_IF_EXCEPTION(scope, nullptr);

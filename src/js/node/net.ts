@@ -986,6 +986,12 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
         if (self[kStandaloneWrap] || self._readableState?.endEmitted) {
           onConnectEnd.$call(self);
         }
+      } else if (self.writableEnded && !self._hadError && !self.secureConnecting && !self[kwriteCallback]) {
+        const onEnd = () => {
+          if (!self.destroyed) self.destroy();
+        };
+        if (self.readableEnded) onEnd();
+        else self.once("end", onEnd);
       } else if (wasEnded && !self._hadError && !self.secureConnecting && err) {
         // Peer already sent FIN: a reset arriving behind it belongs to an
         // in-flight write or the next write, not to the finished read side.
@@ -1500,13 +1506,27 @@ function onUpgradedError(self, err) {
   }
 }
 
+function isStreamLike(socket) {
+  return (
+    socket != null &&
+    typeof socket === "object" &&
+    (socket instanceof Duplex ||
+      (typeof socket.on === "function" &&
+        typeof socket.write === "function" &&
+        typeof socket.end === "function" &&
+        typeof socket.pause === "function" &&
+        typeof socket.resume === "function"))
+  );
+}
+
 function linkUpgraded(self, connection) {
   const isSocket = connection instanceof Socket;
+  const isHTTPServerSocket = isSocket && !connection.connecting && connection._handle === undefined;
   self[kupgraded] = connection;
   self._parent = isSocket ? connection : null;
   destroyWhenUpgradedCloses(self, connection);
   connection.on("error", onUpgradedError.bind(null, self));
-  self.connecting = isSocket && (connection.connecting || !connection._handle);
+  self.connecting = isSocket && !isHTTPServerSocket && (connection.connecting || !connection._handle);
 }
 
 function onUpgradedConnect(self, connection) {
@@ -1662,7 +1682,7 @@ Socket.prototype.connect = function connect(...args) {
     }
     if (
       // TLSSocket already created a socket and is forwarding it here. This is a private API.
-      !(socket && $isObject(socket) && socket instanceof Duplex) &&
+      !(socket && $isObject(socket) && isStreamLike(socket)) &&
       // public api for net.Socket.connect
       port === undefined &&
       path == null
@@ -1695,12 +1715,15 @@ Socket.prototype.connect = function connect(...args) {
         }
       }
       if (connection) {
+        const isHTTPServerSocket =
+          connection instanceof Socket && !connection.connecting && connection._handle === undefined;
         if (
           typeof connection !== "object" ||
           !(connection instanceof Socket) ||
+          isHTTPServerSocket ||
           typeof connection[bunTlsSymbol] === "function"
         ) {
-          if (connection instanceof Duplex) {
+          if (isStreamLike(connection)) {
             upgradeDuplex = true;
           } else {
             throw new TypeError("socket must be an instance of net.Socket or Duplex");
@@ -1797,6 +1820,9 @@ Socket.prototype._destroy = function _destroy(err, callback) {
 
   const upgraded = this[kupgraded];
   if (upgraded) {
+    if (this._handle === upgraded) {
+      this._handle = null;
+    }
     if (this[kOnUpgradedClose]) {
       upgraded.removeListener("close", this[kOnUpgradedClose]);
     }
@@ -1809,7 +1835,7 @@ Socket.prototype._destroy = function _destroy(err, callback) {
     }
   }
 
-  for (let s = this; s !== null; s = s._parent) {
+  for (let s = this; s != null; s = s._parent) {
     clearTimeout(s[kTimeout]);
   }
 
@@ -1979,6 +2005,9 @@ Socket.prototype.pause = function pause() {
 
 Socket.prototype[kUpgradeServerTLS] = function (connection, tls, socketHandlers) {
   linkUpgraded(this, connection);
+  if (this.connecting) {
+    connection.once("connect", onUpgradedConnect.bind(null, this, connection));
+  }
   const options = {
     isServer: true,
     tls,
@@ -1997,6 +2026,7 @@ Socket.prototype[kUpgradeClientTLS] = function (connection, servername) {
     socket: connection,
     servername,
     rejectUnauthorized: this._rejectUnauthorized,
+    checkServerIdentity: this[kcheckServerIdentity],
   });
 };
 
@@ -2184,7 +2214,7 @@ Socket.prototype.setTimeout = {
 }.setTimeout;
 
 Socket.prototype._unrefTimer = function _unrefTimer() {
-  for (let s = this; s !== null; s = s._parent) {
+  for (let s = this; s != null; s = s._parent) {
     if (s[kTimeout]) s[kTimeout].refresh();
   }
 };

@@ -566,7 +566,21 @@ WTF::String ERR_INVALID_ARG_TYPE(JSC::ThrowScope& scope, JSC::JSGlobalObject* gl
     WTF::StringBuilder result;
     result.append("The "_s);
     addParameter(result, arg_name);
-    result.append(" must be of type "_s);
+    result.append(" must be "_s);
+    bool isPhrase = expected_type.contains(' ') && !expected_type.contains(", "_s) && !expected_type.contains(" or "_s);
+    if (isPhrase) {
+        bool hasUppercase = false;
+        for (unsigned i = 0; i < expected_type.length(); i++) {
+            if (isASCIIUpper(expected_type[i])) {
+                hasUppercase = true;
+                break;
+            }
+        }
+        if (hasUppercase)
+            result.append("an "_s);
+    } else {
+        result.append("of type "_s);
+    }
     result.append(expected_type);
     result.append(". Received "_s);
     determineSpecificType(JSC::getVM(globalObject), globalObject, result, actual_value);
@@ -578,6 +592,27 @@ WTF::String ERR_INVALID_ARG_TYPE(JSC::ThrowScope& scope, JSC::JSGlobalObject* gl
     return result.toString();
 }
 
+// Matches Node's kTypes list: primitive type names accepted by ERR_INVALID_ARG_TYPE.
+// https://github.com/nodejs/node/blob/v26.3.0/lib/internal/errors.js#L72
+static bool isPrimitiveTypeName(const WTF::String& type)
+{
+    return type == "string"_s || type == "function"_s || type == "number"_s
+        || type == "object"_s || type == "Function"_s || type == "Object"_s
+        || type == "boolean"_s || type == "bigint"_s || type == "symbol"_s;
+}
+
+// Matches Node's classRegExp /^[A-Z][a-zA-Z0-9]*$/.
+static bool isClassName(const WTF::String& type)
+{
+    if (type.isEmpty() || !isASCIIUpper(type[0]))
+        return false;
+    for (unsigned i = 1; i < type.length(); i++) {
+        if (!isASCIIAlphanumeric(type[i]))
+            return false;
+    }
+    return true;
+}
+
 WTF::String ERR_INVALID_ARG_TYPE(JSC::ThrowScope& scope, JSC::JSGlobalObject* globalObject, const StringView& arg_name, ArgList expected_types, JSValue actual_value)
 {
     WTF::StringBuilder result;
@@ -585,38 +620,56 @@ WTF::String ERR_INVALID_ARG_TYPE(JSC::ThrowScope& scope, JSC::JSGlobalObject* gl
     result.append("The "_s);
     addParameter(result, arg_name);
     result.append(" must be "_s);
-    result.append("of type "_s);
 
-    unsigned length = expected_types.size();
-    if (length == 1) {
-        auto* str = expected_types.at(0).toString(globalObject);
+    WTF::Vector<WTF::String> types;
+    WTF::Vector<WTF::String> instances;
+    WTF::Vector<WTF::String> other;
+
+    for (unsigned i = 0, length = expected_types.size(); i < length; i++) {
+        auto* str = expected_types.at(i).toString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
-        result.append(str->view(globalObject));
+        auto view = str->view(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
-    } else if (length == 2) {
-        auto* str1 = expected_types.at(0).toString(globalObject);
-        RETURN_IF_EXCEPTION(scope, {});
-        result.append(str1->view(globalObject));
-        RETURN_IF_EXCEPTION(scope, {});
-        result.append(" or "_s);
-        auto* str2 = expected_types.at(1).toString(globalObject);
-        RETURN_IF_EXCEPTION(scope, {});
-        result.append(str2->view(globalObject));
-        RETURN_IF_EXCEPTION(scope, {});
-    } else {
-        for (unsigned i = 0, end = length - 1; i < end; i++) {
-            JSValue expected_type = expected_types.at(i);
-            auto* str = expected_type.toString(globalObject);
-            RETURN_IF_EXCEPTION(scope, {});
-            result.append(str->view(globalObject));
-            RETURN_IF_EXCEPTION(scope, {});
-            result.append(", "_s);
+        WTF::String value = view->toString();
+        if (isPrimitiveTypeName(value))
+            types.append(value.convertToASCIILowercase());
+        else if (isClassName(value))
+            instances.append(value);
+        else
+            other.append(value);
+    }
+
+    if (!instances.isEmpty()) {
+        size_t pos = types.find("object"_s);
+        if (pos != WTF::notFound) {
+            types.removeAt(pos);
+            instances.append("Object"_s);
         }
-        result.append("or "_s);
-        auto* str = expected_types.at(length - 1).toString(globalObject);
-        RETURN_IF_EXCEPTION(scope, {});
-        result.append(str->view(globalObject));
-        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    if (!types.isEmpty()) {
+        result.append(types.size() > 1 ? "one of type "_s : "of type "_s);
+        addList(result, types);
+        if (!instances.isEmpty() || !other.isEmpty())
+            result.append(" or "_s);
+    }
+
+    if (!instances.isEmpty()) {
+        result.append("an instance of "_s);
+        addList(result, instances);
+        if (!other.isEmpty())
+            result.append(" or "_s);
+    }
+
+    if (!other.isEmpty()) {
+        if (other.size() > 1) {
+            result.append("one of "_s);
+            addList(result, other);
+        } else {
+            if (other.at(0).convertToASCIILowercase() != other.at(0))
+                result.append("an "_s);
+            result.append(other.at(0));
+        }
     }
 
     result.append(". Received "_s);

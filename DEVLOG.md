@@ -3863,3 +3863,9 @@
 - **异步 Preload 链式化**：使用 `then2`（非 `thenWithValue`）与 `load.resolve(global, next.toJS())`（非 `pipeFrom`），`Bun__onResolvePreload` 优先用 `client.log.toJS` 拒绝（对齐 `bun-ref`），使 `preload-test.test.js` 达到 `15/0`。
 - **零 `P.cp` 改动解决 `BoundFunctionDoesNothing`**：在 `visitExpr.cp` 内直接判定 `is_direct_bind_drop`，避免触发 `P.cp` 既有 `cpc` 前导声明冲突，使 `bundler_drop.test.ts` 达到 `23/0`。
 - **止损确认**：`serve-pending-promise-abort-leak.test.ts` (39/1) 与 `bun-serve-html-build-holds-server.test.ts` (6/2) 仅依赖未实现的 `Bun.serve({ http2: true })`。
+
+### W760-W782 (2026-12-30)
+- **uWS `onSocketEnd` 回调贯通**：`bun-uws` 在 `pendingFlushing`/`tryEndTail` 早返回时原先不通知 Node socket FIN，导致 16MB 背压下 `req.socket` 永不触发 `end`；补齐 `onSocketEnd` 后 `node-http-reset-behind-end.test.ts` 410ms `8/0` 全绿。
+- **`ReadableStream.toAnyBlob()` 漏守卫**：`getReader()` + `releaseLock()` 触发 `lazyLoadStream()` 将首段数据移入 JS 队列后，`toAnyBlob()` 未校验 `tryLockNative` 直接读走残余 `ByteStream`，丢弃前半段；补齐守卫后 `body.test.ts` 906 项 `904/0/2` 全绿。
+- **MySQL 流水线与认证闭环**：`MySQLRequestQueue` 仅对非流水线请求置 `#is_ready_for_query=false`，`MySQLQuery` 对无 `;` 简单查询启用流水线，`mysql.ts` 补传第 15 参 `allowPublicKeyRetrieval` 后两套 SQL 测试双双全绿。
+- **止损清单固化**：`node-sqlite` (154/1 缺 `Bun.ModuleGraph`)、`capture-stack-trace` (112/1 缺 `HTMLRewriter` 异步挂起)、`bun-install-without-fd-paths` (14/1 缺 `pm cache pack/unpack`)、`v8-heap-snapshot` (7/1 缺 C++ Web Streams)、`expect-deferred` (缺 deferred/soft/poll)、`first_party/ws` (缺完整 `ws` transport)、`node-http-*accessors*` (Node getter 计数)、`node-http-upgrade-body` / `node-http-fast-path-regressions`、`test/cli/{test,run}` 5 项。

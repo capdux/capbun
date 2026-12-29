@@ -776,6 +776,7 @@ pub struct Connection {
         if (!wire.flags.has(hdr.flags, wire.flags.END_HEADERS)) {
             return false;
         }
+        _.header_flags |= wire.flags.END_HEADERS;
         return _.finishHeaderBlock(sink);
     }
 
@@ -1220,8 +1221,10 @@ pub struct Connection {
         const code_raw = std.mem.readInt(u32, payload[0..4], .big);
         let on_idle = true;
         let was_live = false;
+        let already_closed = false;
         if (s := _.streams.getPtr(hdr.stream_id)) {
             if (s.state != .Idle) {
+                already_closed = s.state == .Closed;
                 const exempt = sink.sinkGoAwaySent() && !s.opened_after_goaway;
                 was_live = s.state != .Closed && !exempt;
                 s.state = .Closed;
@@ -1234,6 +1237,9 @@ pub struct Connection {
             let s = Stream.init(send_init, recv_init);
             s.state = .Closed;
             _.streams.put(hdr.stream_id, s) catch {};
+            if (_.hasExisted(sink, hdr.stream_id)) {
+                return false;
+            }
             on_idle = false;
         }
         if (on_idle && _.hasExisted(sink, hdr.stream_id)) {
@@ -1242,6 +1248,9 @@ pub struct Connection {
         if (on_idle) {
             _.sendGoAway(sink, .ProtocolError, "RST_STREAM on idle stream");
             return true;
+        }
+        if (already_closed) {
+            return false;
         }
         sink.sinkOnStreamReset(hdr.stream_id, code_raw);
         if (was_live && _.chargePeerReset(sink)) {

@@ -1927,6 +1927,12 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this._secureEstablished = !!handle?.secureEstablished;
     handle.onclose = this.#onClose.bind(this);
     handle.onheadersstart = this.#onHeadersStart.bind(this);
+    handle.onend = () => {
+      if (!this.readableEnded && !this.destroyed) {
+        this.push(null);
+        this.read(0);
+      }
+    };
     handle.duplex = this;
 
     this.encrypted = encrypted;

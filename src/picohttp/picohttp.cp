@@ -38,6 +38,30 @@ export struct HeaderList {
     }
 }
 
+fn writeCurlUrl(writer: *std.Io.Writer, bytes: []const u8): ! {
+    let start: usize = 0;
+    let i: usize = 0;
+    while (i < bytes.len) {
+        const ch = bytes[i];
+        switch (ch) {
+            '"', '\\', '$', '`', '!' => {
+                if (i > start) {
+                    writeCurlEscaped(writer, bytes[start..i])?;
+                }
+                writer.print("%{X:0>2}", [ch])?;
+                i += 1;
+                start = i;
+            },
+            else => {
+                i += 1;
+            },
+        }
+    }
+    if (start < bytes.len) {
+        writeCurlEscaped(writer, bytes[start..bytes.len])?;
+    }
+}
+
 fn writeCurlEscaped(writer: *std.Io.Writer, bytes: []const u8): ! {
     let i: usize = 0;
     while (i < bytes.len) {
@@ -167,12 +191,16 @@ export struct RequestCURLFormatter {
             * = writer.write(Output.prettyFmt("<r><d>[fetch] $<r> ", true))?;
 
             * = writer.writeAll(Output.prettyFmt("<b><cyan>curl<r> <d>--http1.1<r> <b>\"", true))?;
-            writeCurlEscaped(writer, request.path)?;
+            writeCurlUrl(writer, request.path)?;
             * = writer.writeAll(Output.prettyFmt("\"<r>", true))?;
         } else {
             * = writer.writeAll("curl --http1.1 \"")?;
-            writeCurlEscaped(writer, request.path)?;
+            writeCurlUrl(writer, request.path)?;
             * = writer.writeAll("\"")?;
+        }
+
+        if (std.mem.indexOfAny(u8, request.path, "[]{}") != null) {
+            * = writer.writeAll(" --globoff")?;
         }
 
         if (!bun.strings.eqlComptime(request.method, "GET")) {

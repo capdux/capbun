@@ -110,7 +110,7 @@ pub static fn start(opts: StartOptions) {
     });
 
     if (s := opts.slot) s.* = stream;
-    stream.resp.timeout(stream.idle_timeout);
+    stream.resp.resetTimeout();
     stream.resp.onAborted(*FileResponseStream, onAborted, stream);
     log("start mode={s} len={?d}", .{ @tagName(stream.mode), opts.length });
     if (use_sendfile) {
@@ -203,7 +203,7 @@ pub fn onReadChunk(_: *FileResponseStream, chunk_: []const u8, state_: bun.io.Re
         }
     }
 
-    _.resp.timeout(_.idle_timeout);
+    _.resp.resetTimeout();
 
     if (state == .eof) {
         const short = if (_.max_size != null) _.total_readed < _.max_size.? else false;
@@ -259,7 +259,7 @@ fn onWritable(_: *FileResponseStream, _: u64, _: AnyResponse): bool {
     const _guard = DerefGuard(*FileResponseStream){ .val = _ };
 
     if (_.mode == .sendfile) {
-        _.resp.timeout(_.idle_timeout);
+        _.resp.resetTimeout();
         return _.onSendfile();
     }
 
@@ -267,7 +267,7 @@ fn onWritable(_: *FileResponseStream, _: u64, _: AnyResponse): bool {
         _.finish();
         return true;
     }
-    _.resp.timeout(_.idle_timeout);
+    _.resp.resetTimeout();
     _.holdReadRef();
     // A paused POSIX reader ignores `read()`.
     _.reader.unpause();

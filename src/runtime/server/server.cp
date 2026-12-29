@@ -3084,16 +3084,20 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             const server_request_list = js.routeListGetCached(server.jsValueAssertAlive()).?;
             const callRoute = if (Ctx.is_h3) Bun__ServerRouteList__callRouteH3 else Bun__ServerRouteList__callRoute;
-            const response_value = bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, &prepared.js_request, req }) catch |err| server.globalThis.takeException(err);
+            let did_throw = false;
+            const response_value = bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, &prepared.js_request, req }) catch |err| blk: {
+                did_throw = true;
+                break :blk server.globalThis.takeException(err);
+            };
 
-            server.handleRequestFor(Ctx, &should_deinit_context, prepared, req, response_value);
+            server.handleRequestFor(Ctx, &should_deinit_context, prepared, req, response_value, did_throw);
         }
 
-        fn handleRequest(*_, should_deinit_context: *bool, prepared: PreparedRequest, req: *uws.Request, response_value: jsc.JSValue) {
-            _.handleRequestFor(RequestContext, should_deinit_context, prepared, req, response_value);
+        fn handleRequest(*_, should_deinit_context: *bool, prepared: PreparedRequest, req: *uws.Request, response_value: jsc.JSValue, did_throw: bool) {
+            _.handleRequestFor(RequestContext, should_deinit_context, prepared, req, response_value, did_throw);
         }
 
-        fn handleRequestFor(*_, comptime Ctx: type, should_deinit_context: *bool, prepared: PreparedRequestFor(Ctx), req: *Ctx.Req, response_value: jsc.JSValue) {
+        fn handleRequestFor(*_, comptime Ctx: type, should_deinit_context: *bool, prepared: PreparedRequestFor(Ctx), req: *Ctx.Req, response_value: jsc.JSValue, did_throw: bool) {
             const ctx = prepared.ctx;
 
             if (comptime Ctx == RequestContext) {
@@ -3109,7 +3113,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 prepared.request_object.request_context.detachRequest();
             }
 
-            ctx.onResponse(_, prepared.js_request, response_value);
+            ctx.onResponse(_, prepared.js_request, response_value, did_throw);
             // Reference in the stack here in case it is not for whatever reason
             prepared.js_request.ensureStillAlive();
 
@@ -3161,14 +3165,17 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             bun.assert(_.config.onRequest != .zero);
 
             const js_value = _.jsValueAssertAlive();
+            let did_throw = false;
             const response_value = _.config.onRequest.call(
                 _.globalThis,
                 js_value,
                 &.{ prepared.js_request, js_value },
-            ) catch |err|
-                _.globalThis.takeException(err);
+            ) catch |err| blk: {
+                did_throw = true;
+                break :blk _.globalThis.takeException(err);
+            };
 
-            _.handleRequestFor(Ctx, &should_deinit_context, prepared, req, response_value);
+            _.handleRequestFor(Ctx, &should_deinit_context, prepared, req, response_value, did_throw);
         }
 
         pub fn onSavedRequest(*_, req: SavedRequest.Union,
@@ -3201,12 +3208,15 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             bun.assert(callback != .zero);
             const args = .{prepared.js_request} ++ extra_args;
+            let did_throw = false;
             const response_value = callback.call(
                 _.globalThis,
                 _.jsValueAssertAlive(),
                 &args,
-            ) catch |err|
-                _.globalThis.takeException(err);
+            ) catch |err| blk: {
+                did_throw = true;
+                break :blk _.globalThis.takeException(err);
+            };
 
             defer {
                 if (req == .stack) {
@@ -3217,7 +3227,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             const original_state = ctx.defer_deinit_until_callback_completes;
             let should_deinit_context = false;
             ctx.defer_deinit_until_callback_completes = &should_deinit_context;
-            ctx.onResponse(_, prepared.js_request, response_value);
+            ctx.onResponse(_, prepared.js_request, response_value, did_throw);
             ctx.defer_deinit_until_callback_completes = original_state;
 
             // Reference in the stack here in case it is not for whatever reason
@@ -3458,9 +3468,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             }
             prepared.ctx.upgrade_context = upgrade_ctx; // set the upgrade context
             const server_request_list = js.routeListGetCached(server.jsValueAssertAlive()).?;
-            const response_value = bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, &prepared.js_request, req }) catch |err| server.globalThis.takeException(err);
+            let did_throw = false;
+            const response_value = bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, &prepared.js_request, req }) catch |err| blk: {
+                did_throw = true;
+                break :blk server.globalThis.takeException(err);
+            };
 
-            server.handleRequest(&should_deinit_context, prepared, req, response_value);
+            server.handleRequest(&should_deinit_context, prepared, req, response_value, did_throw);
         }
 
         pub fn onWebSocketUpgrade(*_, resp: *App.Response, req: *uws.Request, upgrade_ctx: *uws.WebSocketUpgradeContext, id: usize) {
@@ -3520,8 +3534,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             const request_value = args[0];
             request_value.ensureStillAlive();
 
-            const response_value = _.config.onRequest.call(_.globalThis, _.jsValueAssertAlive(), &args) catch |err|
-                _.globalThis.takeException(err);
+            let did_throw = false;
+            const response_value = _.config.onRequest.call(_.globalThis, _.jsValueAssertAlive(), &args) catch |err| blk: {
+                did_throw = true;
+                break :blk _.globalThis.takeException(err);
+            };
             defer {
                 // uWS request will not live longer than this function
                 request_object.request_context.detachRequest();
@@ -3530,6 +3547,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 _,
                 request_value,
                 response_value,
+                did_throw,
             );
 
             ctx.defer_deinit_until_callback_completes = null;

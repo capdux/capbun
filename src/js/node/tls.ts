@@ -639,14 +639,29 @@ function TLSSocket(socket?, options?) {
   this.clientRenegotiationLimit = undefined;
   this.clientRenegotiationWindow = undefined;
 
-  const isNetSocketOrDuplex = socket instanceof Duplex;
+  const isStreamLike = s =>
+    s != null &&
+    typeof s === "object" &&
+    (s instanceof Duplex ||
+      (typeof s.on === "function" &&
+        typeof s.write === "function" &&
+        typeof s.end === "function" &&
+        typeof s.pause === "function" &&
+        typeof s.resume === "function"));
+
+  const isNetSocketOrDuplex = isStreamLike(socket);
 
   if (isNetSocketOrDuplex) {
     options = { ...options, allowHalfOpen: socket.allowHalfOpen, onread: null };
+  } else if (socket !== undefined && options !== undefined) {
+    throw new TypeError("socket must be an instance of net.Socket or Duplex");
   } else {
     options = options || socket || {};
     const wrapped = options.socket;
-    if (wrapped instanceof Duplex) {
+    if (wrapped !== undefined && !isStreamLike(wrapped)) {
+      throw new TypeError("socket must be an instance of net.Socket or Duplex");
+    }
+    if (wrapped) {
       options = { ...options, allowHalfOpen: wrapped.allowHalfOpen, onread: null };
     }
   }
@@ -799,7 +814,7 @@ function TLSSocket(socket?, options?) {
             const self = s.data?.self;
             if (!self) return;
             if (!err && !self.destroyed && !self._hadError) {
-              if (!self._readableState?.ended && (self._readableState?.flowing !== null || self.writableEnded)) {
+              if (!self._readableState?.ended) {
                 self.push(null);
                 self.read(0);
               }
@@ -807,15 +822,25 @@ function TLSSocket(socket?, options?) {
                 return;
               }
               const onEnd = () => {
-                if (!self.destroyed) {
-                  if (!self.writableFinished) {
+                if (self.destroyed) return;
+                if (!self.writableFinished) {
+                  if (self.writableEnded || self.writableEnding) {
                     self.once("finish", () => !self.destroyed && self.destroy());
-                    if (!self.writableEnded) {
-                      self.end();
-                    }
                   } else {
-                    self.destroy();
+                    process.nextTick(() => {
+                      if (self.destroyed) return;
+                      if (!self.writableFinished) {
+                        self.once("finish", () => !self.destroyed && self.destroy());
+                        if (!self.writableEnded) {
+                          self.end();
+                        }
+                      } else {
+                        self.destroy();
+                      }
+                    });
                   }
+                } else {
+                  self.destroy();
                 }
               };
               if (self.readableEnded) {
@@ -1229,7 +1254,7 @@ function Server(options, secureConnectionListener): void {
   this._handshakeTimeout = handshakeTimeout;
 
   this.on("connection", socket => {
-    if (socket instanceof TLSSocket) {
+    if (socket instanceof TLSSocket && !socket._secureEstablished && !socket._controlReleased) {
       initAcceptedTLSSocket(this, socket);
       return;
     }

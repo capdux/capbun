@@ -291,7 +291,7 @@ extern "C" ssize_t posix_spawn_bun(
                         return childFailed();
                     }
                     current_max_fd = std::max(current_max_fd, action.fds[0]);
-                    if (close(opened)) {
+                    if (opened != action.fds[0] && close(opened)) {
                         return childFailed();
                     }
                 }

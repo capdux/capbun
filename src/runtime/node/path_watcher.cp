@@ -755,7 +755,7 @@ struct Linux {
                         for (o of owners.items) {
                             const w = o.watcher;
                             if (o.subpath.len == 0 && (w.is_file || !w.recursive)) {
-                                w.emitUnsuppressed(.rename, bun.path.basename(w.path), w.is_file);
+                                w.emitUnsuppressed(.rename, std.fs.path.basenamePosix(w.path), w.is_file);
                                 * = bun.handleOom(touched.getOrPut(w));
                             }
                             bun.freeSensitive(bun.default_allocator, o.subpath);
@@ -802,7 +802,7 @@ struct Linux {
 
                     // Build the path relative to this owner's root.
                     const rel: []const u8 = if (watcher.is_file || (owner.subpath.len == 0 && name.len == 0 && !watcher.recursive))
-                        bun.path.basename(watcher.path)
+                        std.fs.path.basenamePosix(watcher.path)
                     else if (owner.subpath.len == 0)
                         name
                     else if (name.len == 0)
@@ -1100,7 +1100,7 @@ struct Kqueue {
                 // kqueue has no filenames. For a file watch, report the basename; for a
                 // directory, report the subpath (empty for root → caller re-scans).
                 const rel: []const u8 = if (entry.is_file && entry.subpath.len == 0)
-                    bun.path.basename(watcher.path)
+                    std.fs.path.basenamePosix(watcher.path)
                 else
                     entry.subpath;
 

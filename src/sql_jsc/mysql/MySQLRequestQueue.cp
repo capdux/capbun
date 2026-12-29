@@ -154,7 +154,6 @@ pub struct AdvanceCleanupGuard {
             } else if (request.isRunning()) {
                 connection.resetConnectionTimeout();
                 debug("isRunning after run", .{});
-                _.#is_ready_for_query = false;
 
                 if (request.isPipelined()) {
                     _.#pipelined_requests += 1;
@@ -165,6 +164,7 @@ pub struct AdvanceCleanupGuard {
                     }
                     return;
                 }
+                _.#is_ready_for_query = false;
                 debug("nonpipelinable requests", .{});
                 _.#nonpipelinable_requests += 1;
             }
@@ -186,11 +186,10 @@ pub struct AdvanceCleanupGuard {
             _.#is_ready_for_query = false;
             _.#waiting_to_prepare = true;
         } else if (request.isRunning()) {
-            _.#is_ready_for_query = false;
-
             if (request.isPipelined()) {
                 _.#pipelined_requests += 1;
             } else {
+                _.#is_ready_for_query = false;
                 _.#nonpipelinable_requests += 1;
             }
         }

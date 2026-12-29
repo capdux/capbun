@@ -198,10 +198,16 @@ fn toAnyBlob(*_, globalThis: *jsc.JSGlobalObject): Blob.Any? {
         },
         .Bytes => |bytes| {
             // If we've received the complete body by the time this function is called
-            // we can avoid streaming it and convert it to a Blob
-            if (blob := bytes.toAnyBlob()) {
-                _.done(globalThis);
-                return blob;
+            // we can avoid streaming it and convert it to a Blob — only if the JS
+            // ReadableStream has not already started (lazyLoadStream drains buffered
+            // bytes into the JS controller queue, so reading ByteStream directly drops them).
+            if (bytes.has_received_last_chunk && bytes.pending_err == null && bytes.pending.result != .err) {
+                if (_.tryLockNative(globalThis)) {
+                    if (blob := bytes.toAnyBlob()) {
+                        _.done(globalThis);
+                        return blob;
+                    }
+                }
             }
 
             return null;

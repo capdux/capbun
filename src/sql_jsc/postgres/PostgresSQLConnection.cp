@@ -952,7 +952,11 @@ pub enum ChannelBinding: u8 {
     }
 
     pub fn onConnectError(*_)  {
-        if (_.hostname.len > 0 && _.port > 0) {
+        if (_.path.len > 0) {
+            const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ _.path }));
+            defer bun.default_allocator.free(msg);
+            _.handleSocketFailure(msg, error.ConnectionRefused);
+        } else if (_.hostname.len > 0 && _.port > 0) {
             const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ _.hostname, _.port }));
             defer bun.default_allocator.free(msg);
             _.handleSocketFailure(msg, error.ConnectionRefused);
@@ -1480,6 +1484,12 @@ pub enum ChannelBinding: u8 {
                 uws.SocketTCP.connectGroup(group, .postgres, null, hostname.slice(), port, ptr, false);
 
             const tcp_sock = result catch e => {
+                if (path.len > 0) {
+                    const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ path }));
+                    defer bun.default_allocator.free(msg);
+                    ptr.deref();
+                    return globalObject.throwValue(postgresErrorToJS(globalObject, msg, error.ConnectionRefused));
+                }
                 ptr.deref();
                 return globalObject.throwError(e, "failed to connect to postgresql");
             };
@@ -2288,7 +2298,7 @@ pub enum ChannelBinding: u8 {
                                     stmt.deref();
                                 }
                             }
-                            if (request.flags.can_retry_stale && ready_for_query.status == .I && !request.flags.retried && _.pipelined_requests == 0 && _.nonpipelinable_requests == 0) {
+                            if (request.flags.can_retry_stale && !request.flags.cancel_requested && ready_for_query.status == .I && !request.flags.retried && _.pipelined_requests == 0 && _.nonpipelinable_requests == 0) {
                                 if (thisValue := request.thisValue.tryGet()) {
                                     const binding_value = PostgresSQLQuery.js.bindingGetCached(thisValue) ?? .zero;
                                     const columns_value = PostgresSQLQuery.js.columnsGetCached(thisValue) ?? .zero;

@@ -1372,7 +1372,7 @@ pub fn sendGoAway(self: *H2FrameParser, streamIdentifier: u32, rstCode: ErrorCod
             var stream = std.io.fixedBufferStream((&buffer));
             _ = &stream;
             const writer = stream.writer();
-            var frame: FrameHeader = .{ .@"type" = @intFromEnum(FrameType.HTTP_FRAME_GOAWAY), .flags = 0, .streamIdentifier = streamIdentifier, .length = @intCast((8 + debug_data.len)) };
+            var frame: FrameHeader = .{ .@"type" = @intFromEnum(FrameType.HTTP_FRAME_GOAWAY), .flags = 0, .streamIdentifier = 0, .length = @intCast((8 + debug_data.len)) };
             _ = &frame;
             _ = frame.write(@TypeOf(writer), writer);
             var last_id = UInt31WithReserved.init(@truncate(lastStreamID), false);
@@ -1583,8 +1583,7 @@ pub fn dispatchWith3Extra(self: *H2FrameParser, comptime event: js.gc, value: js
     }
 
 pub fn cork(self: *H2FrameParser) void {
-            if (CORKED_H2) |corked| {
-                _ = &corked;
+            while (CORKED_H2) |corked| {
                 if ((blk_u_3: {
                 break :blk_u_3 (@intFromPtr(corked) == @intFromPtr(self));
 
@@ -1793,9 +1792,14 @@ pub fn hasBackpressure(self: *H2FrameParser) bool {
     }
 
 pub fn uncork(self: *H2FrameParser) void {
-        _ = self;
             if (CORKED_H2) |corked| {
                 _ = &corked;
+                if ((blk_u_4: {
+                break :blk_u_4 (@intFromPtr(corked) != @intFromPtr(self));
+
+})) {
+                    return;
+                }
                 var _deref_guard = DerefGuard(H2FrameParser){ .ptr = corked };
                 _ = &_deref_guard;
                 var ___deref_guard_moved = false; _ = &___deref_guard_moved;
@@ -1833,6 +1837,7 @@ pub fn onAutoFlush(p: *@This()) bool {
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+            p.globalThis.bunVM().deferred_task_called_js = true;
             _ = p.flush();
             return true;
     }
@@ -3159,7 +3164,7 @@ pub fn goaway(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callframe
                 return globalObject.throw("Expected errorCode to be a number", .{});
             }
             const errorCode = error_code_arg.toInt32();
-            if (((errorCode < 1) and (errorCode > 13))) {
+            if (((errorCode < 0) or (errorCode > 13))) {
                 return globalObject.throw("invalid errorCode", .{});
             }
             var lastStreamID = self.lastStreamID;
@@ -3171,7 +3176,7 @@ pub fn goaway(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callframe
                         return globalObject.throw("Expected lastStreamId to be a number", .{});
                     }
                     const id = last_stream_arg.toInt32();
-                    if (((id < 0) and (id > MAX_STREAM_ID))) {
+                    if (((id < 0) or (id > MAX_STREAM_ID))) {
                         return globalObject.throw("Expected lastStreamId to be a number between 1 and 2147483647", .{});
                     }
                     lastStreamID = @intCast(id);
@@ -3621,7 +3626,7 @@ pub fn sendData(self: *H2FrameParser, stream: *Stream, payload: []const u8, clos
                         _ = &dataHeader;
                         _ = dataHeader.write(@TypeOf(writer), writer);
                         if ((padding != 0)) {
-                            var buffer = shared_request_buffer[0..];
+                            var buffer: [16384]u8 = undefined;
                             _ = &buffer;
                             _ = bun.memmove(buffer[1..][0..slice.len], slice);
                             buffer[cp_cast_int(usize, 0)] = padding;
@@ -4187,8 +4192,8 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
             {
                 var ignore_pseudo_headers: i32 = 0;
                 _ = &ignore_pseudo_headers;
-                const __end_4 = 2;
-                while (ignore_pseudo_headers < __end_4) : (ignore_pseudo_headers += 1) {
+                const __end_5 = 2;
+                while (ignore_pseudo_headers < __end_5) : (ignore_pseudo_headers += 1) {
                     _ = iter_guard.val.reset();
                     while (try iter_guard.val.next()) |header_name| {
                         if ((header_name.length() == 0)) {
@@ -4714,8 +4719,8 @@ pub fn constructor(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame,
             var parser = brk: {
             if (ENABLE_ALLOCATOR_POOL) {
                 if ((h2_pool == null)) {
-                    h2_pool = bun.handleOom((blk_u_5: {
-                    break :blk_u_5 bun.default_allocator.create(H2FrameParserHiveAllocator);
+                    h2_pool = bun.handleOom((blk_u_6: {
+                    break :blk_u_6 bun.default_allocator.create(H2FrameParserHiveAllocator);
 
 }));
                     (h2_pool.?).* = H2FrameParserHiveAllocator.init(bun.default_allocator);
@@ -5118,7 +5123,7 @@ pub fn sinkOnGoAway(self: *H2FrameParser, code: u32, last: u32, debug: []const u
             self.receivedGoawayCode = @as(i32, @bitCast(code));
             self.receivedGoawayLastStreamID = last;
             const chunk = (blk_catch_68: { break :blk_catch_68 ((self.handlers.binary_type.toJS(debug, self.globalThis)) catch |__ce_68| { _ = &__ce_68; break :blk_catch_68 JSValue.js_undefined; }); });
-            _ = self.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(last), chunk);
+            _ = self.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(self.lastStreamID), chunk);
     }
 
 pub fn sinkOnWindowUpdate(self: *H2FrameParser, stream_id: u32, increment: u32) void {
@@ -5244,12 +5249,12 @@ pub fn sinkOnStreamOpen(self: *H2FrameParser, stream_id: u32) void {
 
 pub fn sinkOnHeader(self: *H2FrameParser, _stream_id: u32, name: []const u8, value: []const u8, never_index: bool) void {
             _ = &_stream_id;
-            const name_copy = (blk_catch_73: { break :blk_catch_73 (((blk_u_7: {
-            break :blk_u_7 self.allocator.dupe(u8, name);
+            const name_copy = (blk_catch_73: { break :blk_catch_73 (((blk_u_8: {
+            break :blk_u_8 self.allocator.dupe(u8, name);
 
 })) catch |__ce_73| { _ = &__ce_73; return; }); });
-            const value_copy = (blk_catch_74: { break :blk_catch_74 (((blk_u_8: {
-            break :blk_u_8 self.allocator.dupe(u8, value);
+            const value_copy = (blk_catch_74: { break :blk_catch_74 (((blk_u_9: {
+            break :blk_u_9 self.allocator.dupe(u8, value);
 
 })) catch |__ce_74| { _ = &__ce_74; {
                 _ = self.allocator.free(name_copy);
@@ -5422,10 +5427,14 @@ pub fn sinkOnStreamReset(self: *H2FrameParser, stream_id: u32, code: u32) void {
                 stream.rstCode = code;
             }
             const stream_ctx = self.rewriteStreamCtx(stream_id);
-            if ((code == 8)) {
-                _ = self.dispatchWith2Extra(.onAborted, stream_ctx, JSValue.js_undefined, JSValue.jsNumber(old_state));
+            if ((code == @intFromEnum(ErrorCode.NO_ERROR))) {
+                _ = self.dispatchWithExtra(.onStreamEnd, stream_ctx, JSValue.jsNumber(@intFromEnum(StreamState.CLOSED)));
             } else {
-                _ = self.dispatchWithExtra(.onStreamError, stream_ctx, JSValue.jsNumber(code));
+                if ((code == 8)) {
+                    _ = self.dispatchWith2Extra(.onAborted, stream_ctx, JSValue.js_undefined, JSValue.jsNumber(old_state));
+                } else {
+                    _ = self.dispatchWithExtra(.onStreamError, stream_ctx, JSValue.jsNumber(code));
+                }
             }
             if (self.streams.get(stream_id)) |stream| {
                 _ = &stream;
@@ -5456,7 +5465,7 @@ pub fn pushPromise(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, call
                 _ = (eng.*).beginHeaderBlock();
                 var name_buf: [4096]u8 = undefined;
                 _ = &name_buf;
-                var iter = try jsc.JSPropertyIterator(.{ .skip_empty_name = false, .include_value = true }).init(globalObject, headers_obj);
+                var iter = try jsc.JSPropertyIterator(.{ .skip_empty_name = false, .include_value = true, .include_symbols = false }).init(globalObject, headers_obj);
                 _ = &iter;
                 defer {
                 _ = iter.deinit();
@@ -5549,7 +5558,7 @@ pub fn finalize(self: *H2FrameParser) void {
 };
 
 const MAX_PAYLOAD_SIZE_WITHOUT_FRAME = ((16384 - FrameHeader.byteSize) - 1);
-const JSPropIter = jsc.JSPropertyIterator(.{ .skip_empty_name = false, .include_value = true });
+const JSPropIter = jsc.JSPropertyIterator(.{ .skip_empty_name = false, .include_value = true, .include_symbols = false });
 const MAX_WINDOW_SIZE = std.math.maxInt(i32);
 const MAX_HEADER_TABLE_SIZE = std.math.maxInt(u32);
 const MAX_STREAM_ID = std.math.maxInt(i32);

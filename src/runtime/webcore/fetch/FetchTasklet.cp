@@ -605,16 +605,23 @@ export class FetchTasklet {
                     }
                 }
             } else _.clearStreamCancelHandler();
+            if (_.sink != null && js_err == .zero) {
+                js_err = err.toJS(globalThis);
+                js_err.ensureStillAlive();
+            }
+            if (response := current_response) {
+                _guard_err.active = false;
+                response.getBodyValue().toErrorInstance(err, globalThis)?;
+            }
+            // Cancel the request-body sink last: closing the sink signal fires
+            // the controller's onClose synchronously, which can re-enter the
+            // tasklet (e.g. ignoreRemainingResponseBody -> response.unref()).
             if (sink := _.sink) {
                 if (js_err == .zero) {
                     js_err = err.toJS(globalThis);
                     js_err.ensureStillAlive();
                 }
                 sink.cancel(js_err);
-            }
-            if (response := current_response) {
-                _guard_err.active = false;
-                response.getBodyValue().toErrorInstance(err, globalThis)?;
             }
             return;
         }

@@ -928,6 +928,38 @@ else => {
                 }
                 const import_records: []ImportRecord = import_records_list[@as(usize, @intCast(id))].slice();
                 _ = debug("Binding {d} imports for file {s} (#{d})", .{ import_records.len, source.path.text, id });
+                var waits_for_several = false;
+                _ = &waits_for_several;
+                if ((flags[@as(usize, @intCast(id))].wrap == .none)) {
+                    var async_dep_count: usize = 0;
+                    _ = &async_dep_count;
+                    for (cp_iter_slice(import_records)) |rec| {
+                        _ = &rec;
+                        if (((rec.kind == .stmt) and rec.source_index.isValid())) {
+                            const o = flags[@as(usize, @intCast((if (@typeInfo(@TypeOf(rec.source_index)) == .@"enum") @intFromEnum(rec.source_index) else rec.source_index.value)))];
+                            if (((o.wrap == .esm) and o.is_async_or_has_async_dependency)) {
+                                async_dep_count = (async_dep_count + 1);
+                            }
+                        }
+                    }
+                    if ((async_dep_count >= 2)) {
+                        waits_for_several = true;
+                    } else {
+                        if ((async_dep_count >= 1)) {
+                            for (cp_iter_slice(export_star_import_records[@as(usize, @intCast(id))])) |es_idx| {
+                                _ = &es_idx;
+                                const rec = import_records[@as(usize, @intCast(es_idx))];
+                                if (rec.source_index.isValid()) {
+                                    const o = flags[@as(usize, @intCast((if (@typeInfo(@TypeOf(rec.source_index)) == .@"enum") @intFromEnum(rec.source_index) else rec.source_index.value)))];
+                                    if (((o.wrap == .esm) and (!o.is_async_or_has_async_dependency))) {
+                                        waits_for_several = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 var part_index: usize = 0;
                 _ = &part_index;
                 while ((part_index < parts.len)) : (part_index = (part_index + 1)) {
@@ -939,6 +971,8 @@ else => {
                     _ = &to_common_js_uses;
                     var runtime_require_uses: u32 = 0;
                     _ = &runtime_require_uses;
+                    var promise_all_uses: u32 = 0;
+                    _ = &promise_all_uses;
                     for (cp_iter_slice(part.import_record_indices.slice())) |import_record_index| {
                         _ = &import_record_index;
                         var record = (&import_records[@as(usize, @intCast(import_record_index))]);
@@ -981,6 +1015,9 @@ else => {
                         const other_flags = flags[@as(usize, @intCast(other_id))];
                         const other_export_kind = exports_kind[@as(usize, @intCast(other_id))];
                         const other_source_index = other_id;
+                        if ((((waits_for_several and (kind == .stmt)) and (other_flags.wrap == .esm)) and other_flags.is_async_or_has_async_dependency)) {
+                            promise_all_uses = (promise_all_uses + 1);
+                        }
                         if ((other_flags.wrap != .none)) {
                             const wrapper_ref = wrapper_refs[@as(usize, @intCast(other_id))];
                             if (wrapper_ref.isValid()) {
@@ -1038,6 +1075,9 @@ else => {
                         _ = try client.graph.generateRuntimeSymbolImportAndUse(source_index, Index.part(part_index), "__toCommonJS", to_common_js_uses);
                         _ = try client.graph.generateRuntimeSymbolImportAndUse(source_index, Index.part(part_index), "__require", runtime_require_uses);
                         _ = try client.graph.generateRuntimeSymbolImportAndUse(source_index, Index.part(part_index), "__reExport", re_export_uses);
+                        if ((promise_all_uses > 0)) {
+                            _ = try client.graph.generateRuntimeSymbolImportAndUse(source_index, Index.part(part_index), "__promiseAll", promise_all_uses);
+                        }
                     }
                 }
             }
@@ -1054,8 +1094,8 @@ pub fn validateComposesFromProperties(client: *LinkerContext, index: Index.Int, 
         const temp_allocator = sfb.get();
         var visitor = Visitor{ .visited = std.AutoArrayHashMap(Ref, void).init(temp_allocator), .properties = bun.StringArrayHashMap(PropertyInFile).init(temp_allocator), .all_import_records = import_records_list, .all_css_asts = all_css_asts, .all_symbols = (&client.graph.symbols), .all_sources = client.parse_graph.input_files.items(.source), .temp_allocator = temp_allocator, .allocator = client.graph.allocator, .log = client.log };
         _ = &visitor;
-        var visitor_guard = DeinitGuard(Visitor){ .ptr = (blk_u_37: {
-        break :blk_u_37 (&visitor);
+        var visitor_guard = DeinitGuard(Visitor){ .ptr = (blk_u_39: {
+        break :blk_u_39 (&visitor);
 
 }) };
         _ = &visitor_guard;

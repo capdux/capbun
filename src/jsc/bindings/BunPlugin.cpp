@@ -10211,23 +10211,6 @@ __attribute__((minsize)) static JSC::JSObject* generateSettledModuleMock(JSValue
     return mock;
 }
 
-static void generateSettledModuleMockVoid(JSC::JSValue val, JSC::JSGlobalObject* globalObject, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues)
-{
-    auto& vm = JSC::getVM(globalObject);
-    auto scope = DECLARE_THROW_SCOPE(vm);
-    JSC::JSObject* mock = generateSettledModuleMock(val, globalObject, exportNames, exportValues);
-    RETURN_IF_EXCEPTION(scope, );
-    if (!mock)
-        return;
-    for (size_t i = 0; i < exportNames.size(); ++i) {
-        if (!exportValues.at(i)) {
-            JSValue v = mock->get(globalObject, exportNames[i]);
-            RETURN_IF_EXCEPTION(scope, );
-            exportValues.at(i) = v;
-        }
-    }
-}
-
 __attribute__((minsize)) JSC::JSSourceCode* sourceCodeOfModuleMock(Zig::GlobalObject* globalObject, JSC::JSObject* moduleMock, const String& key, const String& typeAttribute)
 {
     auto& vm = JSC::getVM(globalObject);
@@ -10236,7 +10219,7 @@ __attribute__((minsize)) JSC::JSSourceCode* sourceCodeOfModuleMock(Zig::GlobalOb
     RETURN_IF_EXCEPTION(scope, nullptr);
 
     if (mock->state == Zig::JSModuleMock::State::Settled)
-        return Zig::createSyntheticSourceCode(vm, mock, generateSettledModuleMockVoid, key);
+        return Zig::createSyntheticSourceCode(vm, mock, generateSettledModuleMock, key, true);
 
     String dependency = Zig::dependencyKeyOfModuleMock(globalObject, mock);
     RETURN_IF_EXCEPTION(scope, nullptr);

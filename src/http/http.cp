@@ -2106,6 +2106,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     }
                     proxy.has_backpressure = false;
                 }
+                _.state.request_stage = .done;
                 stream_buffer.release();
                 _.state.original_request_body.stream.detach();
                 if (_.flags.upgrade_state == .upgraded) {
@@ -2480,7 +2481,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 ) catch (e) {
                     if (e == error.ShortRead) {
                         const is_http_prefix = to_read.len == 0 ||
-                            (to_read.len <= 7 && std.mem.startsWith(u8, "HTTP/1.", to_read)) ||
+                            (to_read.len <= 8 && (std.mem.startsWith(u8, "HTTP/1.1", to_read) || std.mem.startsWith(u8, "HTTP/1.0", to_read))) ||
                             (to_read.len <= 5 && std.mem.startsWith(u8, "0\r\n\r\n", to_read)) ||
                             (to_read.len <= 2 && std.mem.startsWith(u8, "\r\n", to_read));
                         if (to_read.len < 9 && !is_http_prefix && !_.retriesOnClose()) {

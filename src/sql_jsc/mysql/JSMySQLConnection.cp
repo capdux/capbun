@@ -67,6 +67,7 @@ struct TlsSetupGuard {
     #connection: MySQLConnection,
 
     hostname: []const u8 = "",
+    path: []const u8 = "",
     port: i32 = 0,
 
     auto_flusher: AutoFlusher = .{},
@@ -367,6 +368,9 @@ struct TlsSetupGuard {
                 conn.#connection.setSocket(socket);
 
                 if (socket == .SocketTCP) {
+                    if (!conn.#connection.isUnixSocket()) {
+                        * = socket.SocketTCP.socket.setKeepAlive(true, 60);
+                    }
                     conn.#connection.status = .handshaking;
                     conn.ref();
                 }
@@ -434,7 +438,11 @@ struct TlsSetupGuard {
                 // The dispatch trampoline already closed the connecting socket; it is
                 // freed at end-of-tick, so detach before any user-visible callback.
                 conn.#connection.setSocket(uws.AnySocket{ SocketTCP: { socket: .detached } });
-                if (conn.hostname.len > 0 && conn.port > 0) {
+                if (conn.path.len > 0) {
+                    const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ conn.path }));
+                    defer bun.default_allocator.free(msg);
+                    conn.fail(msg, err.ConnectionRefused);
+                } else if (conn.hostname.len > 0 && conn.port > 0) {
                     const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ conn.hostname, conn.port }));
                     defer bun.default_allocator.free(msg);
                     conn.fail(msg, err.ConnectionRefused);
@@ -635,6 +643,7 @@ struct TlsSetupGuard {
             max_lifetime_interval_ms: timeoutMs(max_lifetime),
             #connection: MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode, allow_public_key_retrieval, is_unix_socket),
             hostname: saved_hostname,
+            path: path,
             port: port,
         });
         check_server_identity = .empty;
@@ -653,6 +662,12 @@ struct TlsSetupGuard {
             else
                 uws.SocketTCP.connectGroup(group, .mysql, null, hostname.slice(), port, ptr, false);
             const tcp_sock = result catch e => {
+                if (path.len > 0) {
+                    const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ path }));
+                    defer bun.default_allocator.free(msg);
+                    ptr.deref();
+                    return globalObject.throwValue(AnyMySQLError.mysqlErrorToJS(globalObject, msg, error.ConnectionRefused));
+                }
                 ptr.deref();
                 return globalObject.throwError(e, "failed to connect to mysql");
             };

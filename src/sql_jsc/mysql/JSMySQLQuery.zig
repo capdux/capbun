@@ -271,6 +271,10 @@ pub fn doRun(self: *JSMySQLQuery, globalObject: *jsc.JSGlobalObject, callframe: 
         if ((!target.isObject())) {
             return globalObject.throwInvalidArgumentType("run", "query", "Query");
         }
+        if ((((!self.@"#query".isPending()) or self.@"#query".isBeingPrepared()) or (self.@"#query".getStatement() != null))) {
+            _ = debug("doRun already running or being prepared", .{});
+            return JSValue.js_undefined;
+        }
         _ = self.setTarget(target);
         if (self.run(connection)) |_| {} else |e| { _ = &e; if ((!globalObject.hasException())) {
             return globalObject.throwValue(AnyMySQLError.mysqlErrorToJS(globalObject, "failed to execute query", e));

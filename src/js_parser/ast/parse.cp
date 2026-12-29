@@ -1241,6 +1241,9 @@ pub fn Parse(
                                                 stmt = Stmt.alloc(S.Directive, S.Directive{
                                                     value: str.slice(p.allocator),
                                                 }, stmt.loc);
+                                            } else {
+                                                skip = true;
+                                                stmt.data = Prefill.Data.SEmpty;
                                             }
                                         } else if (str.eqlComptime("use asm")) {
                                             skip = true;

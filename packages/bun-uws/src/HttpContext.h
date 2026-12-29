@@ -265,8 +265,22 @@ private:
             && httpResponseData->inStream == nullptr) {
             httpResponseData->parkBytes(data, (size_t) length);
             if (httpResponseData->parkedRequestBytes.size() >= LIBUS_RECV_BUFFER_LENGTH) {
+                if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) != 0
+                    && (httpResponseData->state & HttpResponseData<SSL>::HTTP_END_CALLED) == 0) {
+                    us_socket_unref(s);
+                    bool isOpenCloseDelimited =
+                        (httpResponseData->fromAncientRequest || httpResponseData->closeDelimited)
+                        && !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER)
+                        && !httpResponseData->noBodyStatus;
+                    if (isOpenCloseDelimited) {
+                        return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET, nullptr);
+                    }
+                    us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
+                    return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
+                }
                 us_socket_pause(s);
             }
+            us_socket_unref(s);
             return s;
         }
 
@@ -533,6 +547,20 @@ private:
             if (data && length > 0 && consumed < (unsigned int) length) {
                 httpResponseData->parkBytes(data + consumed, (size_t) (length - (int) consumed));
                 if (httpResponseData->parkedRequestBytes.size() >= LIBUS_RECV_BUFFER_LENGTH) {
+                    if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) != 0
+                        && (httpResponseData->state & HttpResponseData<SSL>::HTTP_END_CALLED) == 0) {
+                        us_socket_unref(s);
+                        ((AsyncSocket<SSL> *) s)->uncork();
+                        bool isOpenCloseDelimited =
+                            (httpResponseData->fromAncientRequest || httpResponseData->closeDelimited)
+                            && !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER)
+                            && !httpResponseData->noBodyStatus;
+                        if (isOpenCloseDelimited) {
+                            return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET, nullptr);
+                        }
+                        us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
+                        return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
+                    }
                     us_socket_pause(s);
                 }
             }
@@ -686,6 +714,7 @@ private:
             /* The developer indicated that their onWritable failed. */
             if (!success) {
                 /* Skip testing if we can drain anything since that might perform an extra syscall */
+                reinterpret_cast<HttpResponse<SSL> *>(s)->resetTimeout();
                 return s;
             }
 
@@ -770,6 +799,9 @@ private:
         bool pendingHalfOpen = httpContextData->flags.httpAllowHalfOpen
             && (state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING);
         if (tryEndTail || doneButBuffered || pendingFlushing || pendingHalfOpen) {
+            if (httpResponseData->socketData && httpContextData->onSocketEnd) {
+                httpContextData->onSocketEnd(httpResponseData->socketData, SSL, s);
+            }
             return s;
         }
         asyncSocket->uncorkWithoutSending();

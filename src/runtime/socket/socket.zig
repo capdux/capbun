@@ -913,7 +913,7 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             const args = .{ arg_obj };
             var this_arg: jsc.JSValue = .js_undefined;
             _ = &this_arg;
-            const js_val = this_ptr.this_value;
+            const js_val = this_ptr.this_value.get();
             if (((js_val != .zero) and (!js_val.isUndefinedOrNull()))) {
                 if (TLSSocket.js.dataGetCached(js_val)) |data_val| {
                     _ = &data_val;
@@ -2748,22 +2748,36 @@ pub fn internalFlush(self: *@This()) void {
                 if (comptime Environment.isPosix) {
                     (std.c._errno()).* = 0;
                 }
-                const written: usize = @intCast(@max(self.doSocketWrite(self.buffered_data_for_node_net.slice()), 0));
+                var pending = self.buffered_data_for_node_net;
+                _ = &pending;
+                self.buffered_data_for_node_net = .{};
+                const written: usize = @intCast(@max(self.doSocketWrite(pending.slice()), 0));
                 self.bytes_written = (self.bytes_written + written);
                 if ((written > 0)) {
-                    if ((self.buffered_data_for_node_net.len > written)) {
-                        const remaining = self.buffered_data_for_node_net.slice()[written..];
-                        _ = bun.c.memmove(self.buffered_data_for_node_net.ptr, remaining.ptr, remaining.len);
-                        self.buffered_data_for_node_net.len = @truncate(remaining.len);
+                    if ((pending.len > written)) {
+                        const remaining = pending.slice()[written..];
+                        if ((self.buffered_data_for_node_net.len == 0)) {
+                            _ = bun.c.memmove(pending.ptr, remaining.ptr, remaining.len);
+                            pending.len = @truncate(remaining.len);
+                            self.buffered_data_for_node_net = pending;
+                        } else {
+                            var new_buf = bun.ByteList.empty;
+                            _ = &new_buf;
+                            _ = bun.handleOom(new_buf.appendSlice(bun.default_allocator, remaining));
+                            _ = bun.handleOom(new_buf.appendSlice(bun.default_allocator, self.buffered_data_for_node_net.slice()));
+                            _ = self.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                            _ = pending.clearAndFree(bun.default_allocator);
+                            self.buffered_data_for_node_net = new_buf;
+                        }
                     } else {
-                        _ = self.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                        _ = pending.clearAndFree(bun.default_allocator);
                     }
                 } else {
                     if (comptime Environment.isPosix) {
                         const err_no = (std.c._errno()).*;
                         const wouldblock = (if (@hasField(std.posix.E, "WOULDBLOCK")) @intFromEnum(std.posix.E.WOULDBLOCK) else @intFromEnum(std.posix.E.AGAIN));
                         if ((((err_no != 0) and (err_no != @intFromEnum(std.posix.E.AGAIN))) and (err_no != wouldblock))) {
-                            _ = self.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                            _ = pending.clearAndFree(bun.default_allocator);
                             if (self.handlers) |h| {
                                 _ = &h;
                                 if (((h.vm.scriptExecutionStatus() == .running) and (h.onError != .zero))) {
@@ -3025,6 +3039,9 @@ pub fn upgradeTLSImpl(self: *@This(), globalObject: *jsc.JSGlobalObject, opts: J
             const raw_socket = ((self.socket.socket.get()) orelse {
             return globalObject.throwInvalidArguments("upgradeTLS requires an established socket", .{});
 });
+            if ((!self.socket.isEstablished())) {
+                return globalObject.throwInvalidArguments("upgradeTLS requires an established socket", .{});
+            }
             if (((opts.isEmptyOrUndefinedOrNull() or opts.isBoolean()) or (!opts.isObject()))) {
                 return globalObject.throw("Expected options object", .{});
             }
@@ -3336,18 +3353,31 @@ pub fn tcp_socket_function_that_returns_null(self: *@This(), _: *jsc.JSGlobalObj
 };
 }
 
+pub fn hasCustomCheckServerIdentity(globalObject: *jsc.JSGlobalObject, opts: JSValue) bool {
+        if ((!opts.isObject())) {
+            return false;
+        }
+        const tls_val = (((blk_catch_16: { break :blk_catch_16 ((opts.getTruthy(globalObject, "tls")) catch |__ce_16| { _ = &__ce_16; return false; }); })) orelse { return false; });
+        if ((!tls_val.isObject())) {
+            return false;
+        }
+        const csi = (((blk_catch_17: { break :blk_catch_17 ((tls_val.getTruthy(globalObject, "checkServerIdentity")) catch |__ce_17| { _ = &__ce_17; return false; }); })) orelse { return false; });
+        return csi.isCallable();
+}
+
 pub fn jsUpgradeTLSDeferred(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
         _ = jsc.markBinding(@src());
         const args = callframe.argumentsAsArray(2);
         const socket = args[0];
         const opts = args[1];
+        const defer_csi = hasCustomCheckServerIdentity(globalObject, opts);
         if (socket.@"as"(TCPSocket)) |tcp| {
             _ = &tcp;
-            return tcp.upgradeTLSImpl(globalObject, opts, true);
+            return tcp.upgradeTLSImpl(globalObject, opts, defer_csi);
         }
         if (socket.@"as"(TLSSocket)) |tls| {
             _ = &tls;
-            return tls.upgradeTLSImpl(globalObject, opts, true);
+            return tls.upgradeTLSImpl(globalObject, opts, defer_csi);
         }
         return globalObject.throw("Expected a socket instance", .{});
 }
@@ -3518,7 +3548,7 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
             }
         }
         const reject_unauthorized = upgradeRejectPolicy(handlers.vm, socket_config, is_server, _ctx_guard.ctx);
-        var tls = bun.new(TLSSocket, .{ .ref_count = .init(), .handlers = handlers_ptr, .socket = TLSSocket.Socket.detached, .connection = null, .protos = duped_protos, .alpn_callback = alpn_callback_strong, .sni_callback = sni_callback_strong, .sni_contexts = sni_contexts, .server_name = duped_server_name, .flags = .{ .reject_unauthorized = reject_unauthorized, .defers_server_identity = (!is_server) } });
+        var tls = bun.new(TLSSocket, .{ .ref_count = .init(), .handlers = handlers_ptr, .socket = TLSSocket.Socket.detached, .connection = null, .protos = duped_protos, .alpn_callback = alpn_callback_strong, .sni_callback = sni_callback_strong, .sni_contexts = sni_contexts, .server_name = duped_server_name, .flags = .{ .reject_unauthorized = reject_unauthorized, .defers_server_identity = ((!is_server) and hasCustomCheckServerIdentity(globalObject, opts)) } });
         _ = &tls;
         const tls_js_value = tls.getThisValue(globalObject);
         _ = TLSSocket.js.dataSetCached(tls_js_value, globalObject, default_data);

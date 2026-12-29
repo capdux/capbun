@@ -228,6 +228,10 @@ export struct Reader {
     @"#is_unix_socket": bool = false,
     @"#flags": ConnectionFlags = ConnectionFlags{},
 
+    pub fn isUnixSocket(): bool {
+        return _.@"#is_unix_socket";
+    }
+
     pub static fn init(
         database: []const u8,
         username: []const u8,
@@ -586,6 +590,7 @@ export struct Reader {
             defer reader.setOffsetFromStart(packet_length);
             reader.skip(PacketHeader.size);
 
+            const expected_seq = _.@"#sequence_id";
             _.@"#sequence_id" = header.sequence_id +% 1;
 
             switch (_.status) {
@@ -606,7 +611,23 @@ export struct Reader {
                 },
                 .authenticating, .authentication_awaiting_pk => _.handleAuth(Context, reader, header_length)?,
                 .session_setup => _.handleSessionSetup(Context, reader, header_length)?,
-                .connected => _.handleCommand(Context, reader, header_length)?,
+                .connected => {
+                    if (header.sequence_id != expected_seq) {
+                        if (header_length > 0) {
+                            const first_byte = reader.int(u8)?;
+                            reader.skip(-1);
+                            if (first_byte == 0xff) {
+                                let err_pkt = ErrorPacket{};
+                                err_pkt.decode(reader)?;
+                                const _guard_err_pkt = DeinitGuard<ErrorPacket>{ ptr: &err_pkt };
+                                _.getJSConnection().onErrorPacket(null, err_pkt);
+                                return;
+                            }
+                        }
+                        return error.UnexpectedPacket;
+                    }
+                    _.handleCommand(Context, reader, header_length)?;
+                },
                 else => {
                     debug("Unexpected packet in state {s}", .{@tagName(_.status)});
                     return error.UnexpectedPacket;
@@ -616,6 +637,14 @@ export struct Reader {
     }
 
     pub fn handleHandshake(*_, comptime Context: type, reader: NewReader(Context)): anyerror!void {
+        const peek_bytes: []const u8 = reader.peek();
+        if (peek_bytes.len > 0 && peek_bytes[0] == @intFromEnum(PacketType.ERROR)) {
+            let err_pkt = ErrorPacket{};
+            err_pkt.decode(reader)?;
+            const _guard_err_pkt = DeinitGuard<ErrorPacket>{ ptr: &err_pkt };
+            _.getJSConnection().onErrorPacket(null, err_pkt);
+            return error.AuthenticationFailed;
+        }
         let handshake = HandshakeV10{};
         handshake.decode(reader)?;
         const _guard_handshake = DeinitGuard<HandshakeV10>{ ptr: &handshake };
@@ -837,6 +866,7 @@ export struct Reader {
                         return error.MissingAuthData;
                     }
                     _.@"#auth_plugin" = auth_method;
+                    _.setStatus(.authenticating);
                     _.@"#auth_data".clearRetainingCapacity();
                     const nonce = auth_data[0..20];
                     _.@"#auth_data".appendSlice(nonce)?;
@@ -867,6 +897,7 @@ export struct Reader {
                 _.@"#status_flags" = ok.status_flags;
                 _.setStatus(.connected);
                 _.@"#flags".is_ready_for_query = true;
+_.@"#sequence_id" = 1;
                 _.queue.markAsReadyForQuery();
                 _.queue.advance(_.getJSConnection());
             },
@@ -923,6 +954,7 @@ export struct Reader {
                         _.flushQueue() catch {};
                     }
                     _.@"#flags".is_ready_for_query = true;
+_.@"#sequence_id" = 1;
                     _.queue.markAsReadyForQuery();
                     _.queue.markCurrentRequestAsFinished(request);
                     _.getJSConnection().onErrorPacket(request, statement.error_response);
@@ -1047,6 +1079,7 @@ export struct Reader {
             statement.status = .prepared;
             _.@"#flags".waiting_to_prepare = false;
             _.@"#flags".is_ready_for_query = true;
+_.@"#sequence_id" = 1;
             _.queue.markAsReadyForQuery();
             _.queue.markAsPrepared();
             statement.reset();
@@ -1134,6 +1167,7 @@ export struct Reader {
                 err_pkt.decode(reader)?;
                 const _guard_err_pkt = DeinitGuard<ErrorPacket>{ ptr: &err_pkt };
                 _.@"#flags".is_ready_for_query = true;
+_.@"#sequence_id" = 1;
                 statement.status = .failed;
                 statement.error_response.deinit();
                 statement.error_response = err_pkt;
@@ -1162,6 +1196,7 @@ export struct Reader {
         }
         _.@"#flags".is_ready_for_query = is_last_result;
         if (is_last_result) {
+            _.@"#sequence_id" = 1;
             _.queue.markAsReadyForQuery();
             _.queue.markCurrentRequestAsFinished(request);
         }
@@ -1199,6 +1234,7 @@ export struct Reader {
         };
         const pkt_type = @as(PacketType, @enumFromInt(first_byte));
         switch (pkt_type) {
+            .LOCAL_INFILE => return error.UnexpectedPacket,
             .ERROR => {
                 let err_pkt = ErrorPacket{};
                 err_pkt.decode(reader)?;
@@ -1211,6 +1247,7 @@ export struct Reader {
                 }
 
                 _.@"#flags".is_ready_for_query = true;
+_.@"#sequence_id" = 1;
                 _.queue.markAsReadyForQuery();
                 _.queue.markCurrentRequestAsFinished(request);
 

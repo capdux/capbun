@@ -409,7 +409,13 @@ static int BIO_s_custom_write(BIO *bio, const char *data, int length) {
 
   struct us_socket_t *s = loop_ssl_data->ssl_socket;
   BIO_clear_retry_flags(bio);
-  if (us_socket_is_closed(s) || us_internal_poll_type(&s->p) == POLL_TYPE_SOCKET_SHUT_DOWN || s->ssl_close_pending) {
+  if (us_socket_is_closed(s) || s->ssl_close_pending) {
+    return -1;
+  }
+  if (us_internal_poll_type(&s->p) == POLL_TYPE_SOCKET_SHUT_DOWN) {
+    if (s->ssl_handshake_state == HANDSHAKE_PENDING && !SSL_is_server(s_ssl(s))) {
+      return length;
+    }
     return -1;
   }
   if (s->ssl_has_spill || loop_ssl_data->cork_handshake_write) {
@@ -1917,11 +1923,18 @@ struct us_socket_t *us_internal_ssl_on_close(struct us_socket_t *s, int code, vo
 struct us_socket_t *us_internal_ssl_on_end(struct us_socket_t *s) {
   ssl_set_loop_data(s);
   s->ssl_received_eof = 1;
-  if (!ssl_gone(s) && !(SSL_get_shutdown(s_ssl(s)) & SSL_SENT_SHUTDOWN) && s->ssl_handshake_state == HANDSHAKE_COMPLETED) {
-    if (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN) {
-      return s;
+  if (!ssl_gone(s) && s->ssl_handshake_state == HANDSHAKE_COMPLETED) {
+    int shutdown_flags = SSL_get_shutdown(s_ssl(s));
+    if (!(shutdown_flags & SSL_SENT_SHUTDOWN)) {
+      if (shutdown_flags & SSL_RECEIVED_SHUTDOWN) {
+        return s;
+      }
+      return us_dispatch_end(s);
     }
-    return us_dispatch_end(s);
+    if (!(shutdown_flags & SSL_RECEIVED_SHUTDOWN)) {
+      s = us_dispatch_end(s);
+      if (!s || ssl_gone(s) || us_socket_is_closed(s)) return s;
+    }
   }
   /* If a TLS Alert arrived right before TCP FIN while the handshake was still
    * in progress, drain any pending buffered data in BoringSSL/rbio so the
@@ -2145,6 +2158,11 @@ restart:
             s->ssl_fatal_error = 1;
             ssl_trigger_handshake_econnreset(s);
             if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+                     has_peer_cert &&
+                     us_internal_ssl_verify_error(s).error != 0) {
+            ssl_trigger_handshake(s, 0);
+            if (ssl_gone(s)) return NULL;
           } else if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
                      ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
             if (read) {
@@ -2154,11 +2172,6 @@ restart:
             }
             s->ssl_fatal_error = 1;
             ssl_dispatch_protocol_error(s, ssl_err);
-            if (ssl_gone(s)) return NULL;
-          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-                     has_peer_cert &&
-                     us_internal_ssl_verify_error(s).error != 0) {
-            ssl_trigger_handshake(s, 0);
             if (ssl_gone(s)) return NULL;
           }
           s->ssl_fatal_error = 1;
@@ -2338,9 +2351,13 @@ void us_internal_ssl_shutdown(struct us_socket_t *s) {
     s->ssl_shutdown_pending = 1;
     return;
   }
+  if (SSL_in_init(s_ssl(s))) {
+    us_internal_socket_raw_shutdown(s);
+    return;
+  }
   int ret = SSL_shutdown(s_ssl(s));
 
-  if (SSL_in_init(s_ssl(s)) || SSL_get_quiet_shutdown(s_ssl(s))) {
+  if (SSL_get_quiet_shutdown(s_ssl(s))) {
     us_internal_socket_raw_shutdown(s);
     return;
   }

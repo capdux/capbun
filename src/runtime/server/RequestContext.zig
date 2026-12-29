@@ -1759,10 +1759,6 @@ if (auto_close) {
                 self.flags.is_waiting_for_request_body = false;
                 _ = resp.clearOnData();
             }
-            if (self.flags.has_timeout_handler) {
-                _ = resp.clearTimeout();
-                self.flags.has_timeout_handler = false;
-            }
             _ = FileResponseStream.start(.{ .fd = fd, .auto_close = auto_close, .resp = anyResponse(resp), .vm = self.server.?.vm, .file_type = file_type, .pollable = pollable, .offset = self.sendfile.offset, .length = (if (is_regular) (if (comptime @typeInfo(@TypeOf(self.sendfile.remain)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.sendfile.remain)) else if (comptime @typeInfo(@TypeOf(self.sendfile.remain)) == .pointer and @typeInfo(@TypeOf(self.sendfile.remain)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(self.sendfile.remain)) else cp_cast_int(u64, self.sendfile.remain)) else null), .idle_timeout = self.server.?.config.idleTimeout, .ctx = self, .on_complete = onFileStreamComplete, .on_abort = onFileStreamAbort, .on_error = onFileStreamError, .slot = (&self.file_stream) });
     }
 
@@ -1935,7 +1931,8 @@ pub fn doRenderStream(pair: *StreamPair) void {
                 _ = response_stream.detach(globalThis);
                 req_ctx.sink = null;
                 _ = response_stream.sink.destroy();
-                return req_ctx.handleReject(err_value);
+                _ = req_ctx.handleRejectStream(globalThis, err_value, true);
+                return;
             }
             if (App.Response.hasResponded(resp)) {
                 _ = streamLog("done", .{});
@@ -1969,7 +1966,7 @@ pub fn doRenderStream(pair: *StreamPair) void {
                     var promise_handled = promise;
                     _ = &promise_handled;
                     _ = promise_handled.setHandled(globalThis.vm());
-                    _ = req_ctx.drainMicrotasks();
+                    _ = globalThis.vm().drainMicrotasks();
                     if ((req_ctx.resp == null)) {
                         _ = discardStreamAfterAbort(req_ctx, stream, globalThis);
                         return;
@@ -2062,7 +2059,8 @@ _ = streamLog("promise Rejected", .{});
                     _ = response_stream.detach(globalThis);
                     req_ctx.sink = null;
                     _ = response_stream.sink.destroy();
-                    return req_ctx.handleReject(effective_result);
+                    _ = req_ctx.handleRejectStream(globalThis, effective_result, true);
+                    return;
                 }
             }
             if ((req_ctx.server == null)) {
@@ -2412,7 +2410,7 @@ pub fn onConnectionClosedDuringDispatch(self: *@This(), server: *ThisServer, res
             _ = self.setAbortHandler();
     }
 
-pub fn onResponse(ctx: *RequestContext, req_ctx: *ThisServer, request_value: JSValue, response_value: JSValue) void {
+pub fn onResponse(ctx: *RequestContext, req_ctx: *ThisServer, request_value: JSValue, response_value: JSValue, did_throw: bool) void {
             _ = request_value.ensureStillAlive();
             _ = response_value.ensureStillAlive();
             _ = ctx.drainMicrotasks();
@@ -2432,6 +2430,10 @@ pub fn onResponse(ctx: *RequestContext, req_ctx: *ThisServer, request_value: JSV
                     _ = ctx.onConnectionClosedDuringDispatch(req_ctx, response_value);
                     return;
                 }
+            }
+            if (did_throw) {
+                _ = ctx.runErrorHandler(response_value);
+                return;
             }
             if (response_value.toError()) |err_value| {
                 _ = &err_value;
@@ -2549,7 +2551,7 @@ else => {
                 return;
 },
 .rejected => |err| {
-_ = ctx.handleReject(err);
+_ = ctx.handleReject((if ((err != .zero)) err else .js_undefined));
                 return;
 },
 }
@@ -2729,6 +2731,12 @@ pub fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: J
                     }
                 }
             } else {
+                if (req.server) |server| {
+                    _ = &server;
+                    if ((!err.isEmptyOrUndefinedOrNull())) {
+                        _ = server.vm.runErrorHandler(err, null);
+                    }
+                }
             }
             _ = req.forceClose();
     }
@@ -2790,8 +2798,7 @@ if (self.isAbortedOrEnded()) {
                 _ = &stream;
                 value.* = .Used;
                 const is_locked_fn = jsc.WebCore.ReadableStream.isLocked;
-                const is_disturbed_fn = jsc.WebCore.ReadableStream.isDisturbed;
-                if ((is_locked_fn(stream, globalThis) or is_disturbed_fn(stream, globalThis))) {
+                if (is_locked_fn(stream, globalThis)) {
                     _ = streamLog("was locked but it shouldn't be", .{});
                     var err = jsc.SystemError{ .code = bun.String.static(@tagName(if (comptime @typeInfo(@TypeOf(jsc.Node.ErrorCode.ERR_STREAM_CANNOT_PIPE)) == .pointer) jsc.Node.ErrorCode.ERR_STREAM_CANNOT_PIPE.* else jsc.Node.ErrorCode.ERR_STREAM_CANNOT_PIPE)), .message = bun.String.static("Stream already used, please create a new one") };
                     _ = &err;
@@ -4264,7 +4271,16 @@ pub fn cancelUnreadBody(response: *Response, globalThis: *jsc.JSGlobalObject) vo
         const bv = response.getBodyValue();
         if ((bv.* == .Locked)) {
             const lock = (&bv.Locked);
-            if (((((lock.onReceiveValue != null) or (lock.task != null)) or (lock.action != .none)) or (lock.promise != null))) {
+            if ((((lock.onReceiveValue != null) or (lock.action != .none)) or (lock.promise != null))) {
+                return;
+            }
+            if (lock.task) |task| {
+                _ = &task;
+                if (lock.onStreamCancelled) |onCancelled| {
+                    _ = &onCancelled;
+                    lock.onStreamCancelled = null;
+                    _ = onCancelled(task);
+                }
                 return;
             }
         }

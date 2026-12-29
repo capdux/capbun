@@ -234,12 +234,6 @@ pub struct BodyAbortListener {
         const global = listener.global;
         const body_val = response.getBodyValue();
         if (body_val.* != .Used && body_val.* != .Error && body_val.* != .Null && body_val.* != .Empty) {
-            if (body_val.* == .Locked) {
-                if (readable := response.getBodyReadableStream(global)) {
-                    readable.value.ensureStillAlive();
-                    readable.@"error"(global, reason);
-                }
-            }
             const err_val = Body.Value.ValueError{ JSValue: jsc.Strong.Optional.create(reason, global) };
             response.getBodyValue().toErrorInstance(err_val, global) catch e => {
                 * = global.takeException(e);
@@ -1041,10 +1035,12 @@ pub enum ResponseType: u8 {
         }
 
         if (response.#body.value == .Blob &&
-            response.#init.headers != null &&
             response.#body.value.Blob.content_type.len > 0 &&
-            !response.#init.headers.?.fastHas(.ContentType))
+            (response.#init.headers == null || !response.#init.headers.?.fastHas(.ContentType)))
         {
+            if (response.#init.headers == null) {
+                response.#init.headers = FetchHeaders.createEmpty();
+            }
             const raw_ct = response.#body.value.Blob.content_type;
             const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
             response.#init.headers.?.put(.ContentType, content_type, globalThis)?;

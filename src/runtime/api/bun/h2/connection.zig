@@ -700,6 +700,7 @@ pub fn handleContinuation(self: *Connection, sink: anytype, hdr: FrameHeader, pa
             if ((!wire.flags.has(hdr.flags, wire.flags.END_HEADERS))) {
                 return false;
             }
+            self.header_flags = (self.header_flags | wire.flags.END_HEADERS);
             return self.finishHeaderBlock(sink);
     }
 
@@ -1206,9 +1207,12 @@ pub fn handleRstStream(self: *Connection, sink: anytype, hdr: FrameHeader, paylo
             _ = &on_idle;
             var was_live = false;
             _ = &was_live;
+            var already_closed = false;
+            _ = &already_closed;
             if (self.streams.getPtr(hdr.stream_id)) |s| {
                 _ = &s;
                 if ((s.state != .Idle)) {
+                    already_closed = (s.state == .Closed);
                     const exempt = (sink.sinkGoAwaySent() and (!s.opened_after_goaway));
                     was_live = ((s.state != .Closed) and (!exempt));
                     s.state = .Closed;
@@ -1222,6 +1226,9 @@ pub fn handleRstStream(self: *Connection, sink: anytype, hdr: FrameHeader, paylo
                 _ = &s;
                 s.state = .Closed;
                 if (self.streams.put(hdr.stream_id, s)) |_| {} else |__ce_14| { _ = &__ce_14;  }
+                if (self.hasExisted(sink, hdr.stream_id)) {
+                    return false;
+                }
                 on_idle = false;
             }
             if ((on_idle and self.hasExisted(sink, hdr.stream_id))) {
@@ -1230,6 +1237,9 @@ pub fn handleRstStream(self: *Connection, sink: anytype, hdr: FrameHeader, paylo
             if (on_idle) {
                 _ = self.sendGoAway(sink, .ProtocolError, "RST_STREAM on idle stream");
                 return true;
+            }
+            if (already_closed) {
+                return false;
             }
             _ = sink.sinkOnStreamReset(hdr.stream_id, code_raw);
             if ((was_live and self.chargePeerReset(sink))) {

@@ -461,8 +461,8 @@ EventEmitterPrototype.removeAllListeners = function removeAllListeners(type) {
       if (events[type]) {
         delete events[type];
         this._eventsCount--;
-        this[kShapeMode] = false;
       }
+      this[kShapeMode] = false;
     } else {
       this._events = Object.create(null);
       this._eventsCount = 0;

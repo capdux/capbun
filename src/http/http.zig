@@ -1443,6 +1443,7 @@ pub fn writeToStream(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
                 }
                 proxy.has_backpressure = false;
             }
+            self.state.request_stage = .done;
             _ = stream_buffer.release();
             _ = self.state.original_request_body.stream.detach();
             if ((self.flags.upgrade_state == .upgraded)) {
@@ -1784,7 +1785,7 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
             _ = &amount_read;
             self.state.pending_response = picohttp.Response{  };
             const response = (blk_catch_15: { break :blk_catch_15 ((picohttp.Response.parseParts(to_read, (&shared_response_headers_buf), (&amount_read))) catch |e| { _ = &e; if ((e == error.ShortRead)) {
-                const is_http_prefix = ((((to_read.len == 0) or ((to_read.len <= 7) and std.mem.startsWith(u8, "HTTP/1.", to_read))) or ((to_read.len <= 5) and std.mem.startsWith(u8, "0\r\n\r\n", to_read))) or ((to_read.len <= 2) and std.mem.startsWith(u8, "\r\n", to_read)));
+                const is_http_prefix = ((((to_read.len == 0) or ((to_read.len <= 8) and (std.mem.startsWith(u8, "HTTP/1.1", to_read) or std.mem.startsWith(u8, "HTTP/1.0", to_read)))) or ((to_read.len <= 5) and std.mem.startsWith(u8, "0\r\n\r\n", to_read))) or ((to_read.len <= 2) and std.mem.startsWith(u8, "\r\n", to_read)));
                 if ((((to_read.len < 9) and (!is_http_prefix)) and (!self.retriesOnClose()))) {
                     _ = self.closeAndFail(error.Malformed_HTTP_Response, is_ssl, socket);
                     return;

@@ -20,24 +20,19 @@ const int4 = int_types.int4;
     ): void! {
         const user = _.user.slice();
         const database = _.database.slice();
+        const db = if (database.len == 0) user else database;
         const options = _.options.slice();
-        const count: usize = @sizeOf(int4) + @sizeOf(int4) + zFieldCount("user", user) + zFieldCount("database", database) + zFieldCount("client_encoding", "UTF8") + zFieldCount("DateStyle", "ISO, MDY") + options.len + 1;
+        const count: usize = @sizeOf(int4) + @sizeOf(int4) + ("user".len + 1) + (user.len + 1) + ("database".len + 1) + (db.len + 1) + zFieldCount("client_encoding", "UTF8") + zFieldCount("DateStyle", "ISO, MDY") + options.len + 1;
 
         const header = toBytes(Int32(@as(u32, @truncate(count))));
         writer.write(&header)?;
         writer.int4(196608)?;
 
         writer.@"string"("user")?;
-        if (user.len > 0) {
-            writer.@"string"(user)?;
-        }
+        writer.@"string"(user)?;
 
         writer.@"string"("database")?;
-        if (database.len == 0) {
-            writer.@"string"(user)?;
-        } else {
-            writer.@"string"(database)?;
-        }
+        writer.@"string"(db)?;
         writer.@"string"("client_encoding")?;
         writer.@"string"("UTF8")?;
         // Pin the session DateStyle so date/timestamp text is always ISO

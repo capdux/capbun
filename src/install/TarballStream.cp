@@ -139,6 +139,7 @@ want_first_dirname: bool = false,
 npm_mode: bool = true,
 
 bytes_received: usize = 0,
+expected_bytes: usize = 0,
 entry_count: u32 = 0,
 fail: anyerror? = null,
 fail_detail: []const u8 = "",
@@ -344,7 +345,6 @@ static fn takePending(client: *TarballStream): bool {
     // Hash before libarchive sees the bytes so integrity covers exactly
     // what came off the socket.
     client.hasher.update(client.pending.items);
-    client.bytes_received += client.pending.items.len;
 
     if (client.reading.items.len == client.read_pos) {
         // Previous buffer fully consumed — swap so the HTTP thread can
@@ -864,6 +864,7 @@ static fn finish(client: *TarballStream) {
             network.response.fail = http_err;
             network.streaming_committed = false;
             network.tarball_stream = null;
+            network.signal_store.response_body_streaming.store(false, .monotonic);
             client.deinit();
             manager.async_network_task_queue.push(network);
             manager.wake();
@@ -907,13 +908,23 @@ static fn populateResult(client: *TarballStream, task: *Task) {
 
     if (e := client.fail) {
         const sep: []const u8 = if (client.fail_detail.len > 0) ": " else "";
-        task.log.addErrorFmt(
-            null,
-            logger.Loc.Empty,
-            client.allocator,
-            "{s} extracting tarball for \"{s}\"{s}{s} (at byte {d})",
-            .{ @errorName(e), tarball.name.slice(), sep, client.fail_detail, client.bytes_received },
-        ) catch unreachable;
+        if (client.expected_bytes > 0) {
+            task.log.addErrorFmt(
+                null,
+                logger.Loc.Empty,
+                client.allocator,
+                "{s} extracting tarball for \"{s}\"{s}{s} (at byte {d} of {d})",
+                .{ @errorName(e), tarball.name.slice(), sep, client.fail_detail, client.bytes_received, client.expected_bytes },
+            ) catch unreachable;
+        } else {
+            task.log.addErrorFmt(
+                null,
+                logger.Loc.Empty,
+                client.allocator,
+                "{s} extracting tarball for \"{s}\"{s}{s} (at byte {d})",
+                .{ @errorName(e), tarball.name.slice(), sep, client.fail_detail, client.bytes_received },
+            ) catch unreachable;
+        }
         task.err = e;
         task.status = .fail;
         return;
@@ -1012,6 +1023,7 @@ pub static fn resetForRetry(client: *TarballStream) {
     client.http_err = null;
     client.status_code = 0;
     client.bytes_received = 0;
+    client.expected_bytes = 0;
     client.mutex.unlock();
 }
 

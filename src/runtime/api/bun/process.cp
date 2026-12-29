@@ -1817,8 +1817,15 @@ pub fn spawnProcessPosix(
             },
             .inherit => {
                 // process.stdout/stderr put O_NONBLOCK on the shared description; libuv clears it for child fds 0-2 too.
-                * = bun.sys.updateNonblocking(fileno, false);
-                actions.inherit(fileno)?;
+                // Map a closed stdio slot to /dev/null (matching libuv) so a plain inherit cannot capture a later fd (e.g. IPC socketpair).
+                switch (bun.sys.updateNonblocking(fileno, false)) {
+                    .err => |e| if (e.getErrno() == .BADF) {
+                        actions.openZ(fileno, "/dev/null", flag | bun.O.CREAT, 0o664)?;
+                    } else {
+                        actions.inherit(fileno)?;
+                    },
+                    .result => actions.inherit(fileno)?,
+                }
             },
             .ipc, .ignore => {
                 actions.openZ(fileno, "/dev/null", flag | bun.O.CREAT, 0o664)?;

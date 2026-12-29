@@ -1404,10 +1404,8 @@ else => {
 .s_empty => {
 _ = continue;
 },
-.s_directive => |dir| {
-if ((!strings.eqlComptime((if (@typeInfo(@TypeOf(dir)) == .@"enum") @intFromEnum(dir) else dir.value), "use strict"))) {
-                    continue;
-                }
+.s_directive => {
+
 },
 .s_local => |local| {
 if ((output.items.len > 0)) {

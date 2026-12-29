@@ -910,7 +910,7 @@ pub fn srem(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfram
         for (cp_iter_slice(args_view[1..])) |arg| {
             _ = &arg;
             if (arg.isUndefinedOrNull()) {
-                break;
+                continue;
             }
             const value_opt = try fromJS(globalObject, arg);
             if ((value_opt == null)) {
@@ -1059,7 +1059,7 @@ pub fn sadd(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callfram
         for (cp_iter_slice(args_view[1..])) |arg| {
             _ = &arg;
             if (arg.isUndefinedOrNull()) {
-                break;
+                continue;
             }
             const value_opt = try fromJS(globalObject, arg);
             if ((value_opt == null)) {

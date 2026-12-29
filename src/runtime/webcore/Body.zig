@@ -1093,13 +1093,14 @@ pub fn toErrorInstance(self: *Value, e: ValueError, global: *JSGlobalObject) bun
                         was_disturbed = true;
                     }
                     if ((readable.ptr == .Bytes)) {
+                        const js_err = self.Error.toJS(global);
                         var stream_err = self.Error.toStreamError(global);
                         _ = &stream_err;
                         if ((stream_err == .JSValue)) {
                             _ = stream_err.JSValue.protect();
                         }
                         _ = try readable.ptr.Bytes.onData(.{ .err = stream_err }, bun.default_allocator);
-                        _ = readable.@"error"(global, self.Error.toJS(global));
+                        _ = readable.@"error"(global, js_err);
                     } else {
                         _ = readable.@"error"(global, self.Error.toJS(global));
                     }
@@ -1107,11 +1108,16 @@ pub fn toErrorInstance(self: *Value, e: ValueError, global: *JSGlobalObject) bun
                 if (locked.onReceiveValue) |onReceiveValue| {
                     _ = &onReceiveValue;
                     locked.onReceiveValue = null;
-                    _ = onReceiveValue(locked.task.?, self);
+                    if (locked.task) |task| {
+                        _ = &task;
+                        _ = onReceiveValue(task, self);
+                    }
                 }
                 if (was_disturbed) {
-                    _ = self.Error.deinit();
-                    self.* = .Used;
+                    if ((self.* == .Error)) {
+                        _ = self.Error.deinit();
+                        self.* = .Used;
+                    }
                 }
                 return;
             }
@@ -1800,6 +1806,9 @@ pub fn getText(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe: *j
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
+                        if ((value.Locked.action != .none)) {
+                            return handleBodyAlreadyUsed(globalObject);
+                        }
                         _ = value.toBlobIfPossibleWithStream(readable, globalObject);
                         if ((value.* == .Locked)) {
                             return try value.Locked.setPromise(globalObject, .getText, readable);
@@ -1844,6 +1853,9 @@ pub fn getTextStream(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callfra
             _ = &value;
             if ((value.* == .Used)) {
                 return globalObject.throwTypeError("Body already used", .{});
+            }
+            if ((value.* == .Error)) {
+                return globalObject.throwValue(value.Error.toJS(globalObject));
             }
             if ((value.* == .Null)) {
                 return jsc.WebCore.ReadableStream.empty(globalObject);
@@ -2080,6 +2092,16 @@ pub fn getFormData(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe
                     }
                 }
                 if ((value.* == .Locked)) {
+                    if (value.Locked.readable.get(globalObject)) |readable| {
+                        _ = &readable;
+                        if (readable.isDisturbed(globalObject)) {
+                            return handleBodyAlreadyUsed(globalObject);
+                        }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(readable, globalObject)) {
+                            return handleBodyStreamLocked(globalObject);
+                        }
+                    }
                     if (((value.Locked.action != .none) or value.Locked.isDisturbed(Type, globalObject, callframe.this()))) {
                         return handleBodyAlreadyUsed(globalObject);
                     }

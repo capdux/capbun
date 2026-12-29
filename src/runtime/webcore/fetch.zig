@@ -2167,34 +2167,38 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             break :brk fullpath;
 };
             url_string.val = jsc.URL.fileURLFromString(bun.String.borrowUTF8(temp_file_path));
-            var stat_buf: bun.PathBuffer = undefined;
-            _ = &stat_buf;
-            if ((temp_file_path.len < stat_buf.len)) {
-                _ = bun.copy(u8, stat_buf[0..temp_file_path.len], temp_file_path);
-                stat_buf[cp_cast_int(usize, temp_file_path.len)] = 0;
-                const stat_path: [:0]const u8 = stat_buf[0..temp_file_path.len :0];
-                switch (bun.sys.stat(stat_path)) {
-.@"err" => |e| {
-var sys_err = e.withPathAndSyscall(temp_file_path, .stat).toSystemError();
-                _ = &sys_err;
-                return JSPromise.rejectedPromise(globalThis, sys_err.toTypeErrorInstance(globalThis)).toJS();
-},
-.result => |stat| {
-if (bun.S.ISDIR(stat.mode)) {
-                    const dir_err = bun.sys.Error{ .errno = @intFromEnum(bun.sys.E.ISDIR), .syscall = .read, .path = temp_file_path };
-                    var sys_err = dir_err.toSystemError();
-                    _ = &sys_err;
-                    return JSPromise.rejectedPromise(globalThis, sys_err.toTypeErrorInstance(globalThis)).toJS();
-                }
-},
-}
-            }
             var pathlike = jsc.Node.PathOrFileDescriptor{ .path = .{ .encoded_slice = ZigString.Slice.init(bun.default_allocator, try (blk_u_28: {
             break :blk_u_28 bun.default_allocator.dupe(u8, temp_file_path);
 
 })) } };
             _ = &pathlike;
-            break :blob Blob.findOrCreateFileFromPath((&pathlike), globalThis, true);
+            const file_blob = Blob.findOrCreateFileFromPath((&pathlike), globalThis, true);
+            const should_stat = (if (file_blob.store) |s| (s.data == .file) else true);
+            if (should_stat) {
+                var stat_buf: bun.PathBuffer = undefined;
+                _ = &stat_buf;
+                if ((temp_file_path.len < stat_buf.len)) {
+                    _ = bun.copy(u8, stat_buf[0..temp_file_path.len], temp_file_path);
+                    stat_buf[cp_cast_int(usize, temp_file_path.len)] = 0;
+                    const stat_path: [:0]const u8 = stat_buf[0..temp_file_path.len :0];
+                    switch (bun.sys.stat(stat_path)) {
+.@"err" => |e| {
+var sys_err = e.withPathAndSyscall(temp_file_path, .stat).toSystemError();
+                    _ = &sys_err;
+                    return JSPromise.rejectedPromise(globalThis, sys_err.toTypeErrorInstance(globalThis)).toJS();
+},
+.result => |stat| {
+if (bun.S.ISDIR(stat.mode)) {
+                        const dir_err = bun.sys.Error{ .errno = @intFromEnum(bun.sys.E.ISDIR), .syscall = .read, .path = temp_file_path };
+                        var sys_err = dir_err.toSystemError();
+                        _ = &sys_err;
+                        return JSPromise.rejectedPromise(globalThis, sys_err.toTypeErrorInstance(globalThis)).toJS();
+                    }
+},
+}
+                }
+            }
+            break :blob file_blob;
 };
             const response = bun.new(Response, Response.init(Response.Init{ .status_code = 200 }, Body{ .value = .{ .Blob = blob_to_use } }, url_string.val.clone(), false));
             _ = response.setResponseType(.basic);

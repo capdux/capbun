@@ -184,6 +184,10 @@ struct RunErrGuard<T> {
         if (!target.isObject()) {
             return globalObject.throwInvalidArgumentType("run", "query", "Query");
         }
+        if (!_.#query.isPending() || _.#query.isBeingPrepared() || _.#query.getStatement() != null) {
+            debug("doRun already running or being prepared", .{});
+            return JSValue.js_undefined;
+        }
         _.setTarget(target);
         _.run(connection) catch e => {
             if (!globalObject.hasException()) {

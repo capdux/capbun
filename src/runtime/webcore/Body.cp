@@ -1048,6 +1048,7 @@ pub union(enum) Value {
                     was_disturbed = true;
                 }
                 if (readable.ptr == .Bytes) {
+                    const js_err = _.Error.toJS(global);
                     let stream_err = _.Error.toStreamError(global);
                     if (stream_err == .JSValue) {
                         stream_err.JSValue.protect();
@@ -1056,7 +1057,7 @@ pub union(enum) Value {
                         { err: stream_err },
                         bun.default_allocator,
                     )?;
-                    readable.@"error"(global, _.Error.toJS(global));
+                    readable.@"error"(global, js_err);
                 } else {
                     readable.@"error"(global, _.Error.toJS(global));
                 }
@@ -1064,12 +1065,16 @@ pub union(enum) Value {
 
             if (onReceiveValue := locked.onReceiveValue) {
                 locked.onReceiveValue = null;
-                onReceiveValue(locked.task.?, _);
+                if (task := locked.task) {
+                    onReceiveValue(task, _);
+                }
             }
 
             if (was_disturbed) {
-                _.Error.deinit();
-                _.* = .Used;
+                if (_.* == .Error) {
+                    _.Error.deinit();
+                    _.* = .Used;
+                }
             }
             return;
         }
@@ -1782,6 +1787,9 @@ static fn Mixin(comptime Type: type): type {
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
+                        if (value.Locked.action != .none) {
+                            return handleBodyAlreadyUsed(globalObject);
+                        }
                         value.toBlobIfPossibleWithStream(readable, globalObject);
                         if (value.* == .Locked) {
                             return value.Locked.setPromise(globalObject, .getText, readable)?;
@@ -1825,6 +1833,9 @@ static fn Mixin(comptime Type: type): type {
             let value: *Body.Value = this_obj.getBodyValue();
             if (value.* == .Used) {
                 return globalObject.throwTypeError("Body already used", {});
+            }
+            if (value.* == .Error) {
+                return globalObject.throwValue(value.Error.toJS(globalObject));
             }
             if (value.* == .Null) {
                 return jsc.WebCore.ReadableStream.empty(globalObject);
@@ -2067,6 +2078,15 @@ static fn Mixin(comptime Type: type): type {
                     }
                 }
                 if (value.* == .Locked) {
+                    if (readable := value.Locked.readable.get(globalObject)) {
+                        if (readable.isDisturbed(globalObject)) {
+                            return handleBodyAlreadyUsed(globalObject);
+                        }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(readable, globalObject)) {
+                            return handleBodyStreamLocked(globalObject);
+                        }
+                    }
                     if (value.Locked.action != .none || value.Locked.isDisturbed(Type, globalObject, callframe.this())) {
                         return handleBodyAlreadyUsed(globalObject);
                     }

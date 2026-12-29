@@ -178,19 +178,14 @@ fn copyFilesCopyfile(
             PackageInstall.debug("createFile {} {s}\n", .{ destination_dir_.fd, entry.path });
             // The file can be a hardlink of `in_file`, and O_TRUNC would empty both.
             let outfile = createFile(destination_dir_, entry.path, .{ .exclusive = true }) catch e => brk: {
+                if (e == error.NameTooLong) return e;
                 if (e == error.PathAlreadyExists) {
                     destination_dir_.deleteFile(entry.path) catch {};
                 } else if (entry_dirname := bun.Dirname.dirname(bun.OSPathChar, entry.path)) {
                     bun.MakePath.makePath(bun.OSPathChar, destination_dir_, entry_dirname) catch {};
                 }
                 break :brk createFile(destination_dir_, entry.path, .{ .exclusive = true }) catch e2 => {
-                    if (progress := progress_) {
-                        progress.root.end();
-                        progress.refresh();
-                    }
-
-                    Output.prettyErrorln("<r><red>error<r>: could not copy {f}: {s}", .{ bun.fmt.fmtOSPath(entry.path, .{}), @errorName(e2) });
-                    Global.crash();
+                    return e2;
                 };
             };
             const _guard_outfile = CloseGuard<@TypeOf(&outfile)>{ ptr: &outfile };
@@ -230,7 +225,7 @@ fn copyFilesHardlink(
         if (comptime Environment.isPosix) {
             switch (entry.kind) {
                 .directory => {
-                    bun.MakePath.makePath(std.meta.Elem(@TypeOf(entry.path)), destination_dir, entry.path) catch {};
+                    bun.MakePath.makePath(std.meta.Elem(@TypeOf(entry.path)), destination_dir, entry.path)?;
                 },
                 .file => {
                     switch (bun.sys.linkatZ(entry.dir, entry.basename, bun.FD.fromStdDir(destination_dir), entry.path)) {
@@ -313,7 +308,7 @@ fn copyFilesSymlink(
         if (comptime Environment.isPosix) {
             switch (entry.kind) {
                 .directory => {
-                    bun.MakePath.makePath(std.meta.Elem(@TypeOf(entry.path)), destination_dir, entry.path) catch {};
+                    bun.MakePath.makePath(std.meta.Elem(@TypeOf(entry.path)), destination_dir, entry.path)?;
                 },
                 .file => {
                     @memcpy(to_copy_into2[0..entry.path.len], entry.path);

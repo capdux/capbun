@@ -178,7 +178,7 @@ pub fn CompressionStream(comptime T: type): type {
             if (out_len > 0) {
                 if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) } == 0) return globalThis.throwOutOfMemory();
             }
-            if (!arguments[1].isNull()) {
+            if (!arguments[1].isNull() && in_len > 0) {
                 if (unsafe { JSC__JSValue__isWasmMemory(arguments[1]) }) {
                     const in_buf = arguments[1].asArrayBuffer(globalThis).?;
                     const wasm_copy = unsafe { bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]) } catch {
@@ -329,11 +329,11 @@ pub fn CompressionStream(comptime T: type): type {
                 if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) } == 0) return globalThis.throwOutOfMemory();
             }
             defer if (out_len > 0) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
-            if (!arguments[1].isNull()) {
+            if (!arguments[1].isNull() && in_len > 0) {
                 if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[1]) } == 0) return globalThis.throwOutOfMemory();
                 in_slice = arguments[1].asArrayBuffer(globalThis).?.byteSlice()[in_off..][0..in_len];
             }
-            defer if (!arguments[1].isNull()) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[1]); }
+            defer if (!arguments[1].isNull() && in_len > 0) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[1]); }
             if (out_len > 0) {
                 out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
             } else {

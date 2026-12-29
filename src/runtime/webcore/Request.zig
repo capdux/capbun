@@ -360,7 +360,7 @@ pub inline fn detachReadableStream(client: *Request, globalObject: *jsc.JSGlobal
             var old = (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Locked.readable;
             _ = &old;
             _ = old.deinit();
-            (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Locked.readable = .{};
+            client.@"#body".value.Locked.readable = .{};
         }
 }
 
@@ -737,7 +737,7 @@ pub fn checkBodyStreamRef(client: *Request, globalObject: *JSGlobalObject) void 
                     _ = (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value).ensureStillAlive();
                     _ = js.gc.stream.set(js_value, globalObject, (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value));
                     _ = (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Locked.readable.deinit();
-                    (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Locked.readable = .{};
+                    client.@"#body".value.Locked.readable = .{};
                 }
             }
         }
@@ -858,21 +858,21 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
 _ = fields.insert(.body);
 },
 .Empty => {
-(if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = .Empty;
+req.@"#body".value = .Empty;
                         _ = fields.insert(.body);
 },
 else => {
 if (request.getBodyReadableStream(globalThis)) |src_stream| {
                             _ = &src_stream;
                             if ((src_stream.isLocked(globalThis) and (src_stream.ptr == .Blob))) {
-                                (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = .Used;
+                                req.@"#body".value = .Used;
                             } else {
                                 var readable = src_stream;
                                 _ = &readable;
-                                (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).cloneWithReadableStream(globalThis, (&readable));
+                                req.@"#body".value = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).cloneWithReadableStream(globalThis, (&readable));
                             }
                         } else {
-                            (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).clone(globalThis);
+                            req.@"#body".value = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).clone(globalThis);
                         }
                         if (request.@"#js_ref".tryGet()) |js_ref| {
                             _ = &js_ref;
@@ -920,7 +920,7 @@ if (request.getBodyReadableStream(globalThis)) |src_stream| {
 _ = fields.insert(.body);
 },
 .Empty => {
-(if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = .Empty;
+req.@"#body".value = .Empty;
                         _ = fields.insert(.body);
 },
 else => {
@@ -928,9 +928,9 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
                             _ = &src_stream;
                             var readable = src_stream;
                             _ = &readable;
-                            (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try bodyValue.cloneWithReadableStream(globalThis, (&readable));
+                            req.@"#body".value = try bodyValue.cloneWithReadableStream(globalThis, (&readable));
                         } else {
-                            (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try bodyValue.clone(globalThis);
+                            req.@"#body".value = try bodyValue.clone(globalThis);
                         }
                         _ = response.syncBodyStreamAfterClone(globalThis);
                         _ = fields.insert(.body);
@@ -954,7 +954,7 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
                             }
                         }
                     }
-                    (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try Body.Value.fromJS(globalThis, body_);
+                    req.@"#body".value = try Body.Value.fromJS(globalThis, body_);
                 }
                 if (globalThis.hasException()) {
                     return error.JSError;
@@ -1121,7 +1121,10 @@ if (response.getBodyReadableStream(globalThis)) |src_stream| {
         }
         _ = req.url.deref();
         req.url = href;
-        if ((((((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) == .Blob) and (req.@"#headers" != null)) and ((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type.len > 0)) and (!req.@"#headers".?.fastHas(.ContentType)))) {
+        if (((((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) == .Blob) and ((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type.len > 0)) and ((req.@"#headers" == null) or (!req.@"#headers".?.fastHas(.ContentType))))) {
+            if ((req.@"#headers" == null)) {
+                req.@"#headers" = FetchHeaders.createEmpty();
+            }
             const raw_ct = (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type;
             const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
             _ = try req.@"#headers".?.put(.ContentType, content_type, globalThis);
@@ -1147,7 +1150,7 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, t
 }
 
 pub fn getBodyValue(self: *Request) *Body.Value {
-        return (&(if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value));
+        return (&self.@"#body".value);
 }
 
 pub fn doClone(self: *Request, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -1292,18 +1295,9 @@ pub fn preserveStreamContentType(self: *Request, globalThis: *JSGlobalObject, re
         }
         var content_type: []const u8 = "";
         _ = &content_type;
-        if ((readable.ptr == .File)) {
-            if ((readable.ptr.File.lazy == .blob)) {
-                const store = readable.ptr.File.lazy.blob;
-                if ((store.data == .file)) {
-                    content_type = (if (@typeInfo(@TypeOf(store.data.file.mime_type)) == .@"enum") @intFromEnum(store.data.file.mime_type) else store.data.file.mime_type.value);
-                }
-            }
-        } else {
-            if ((readable.ptr == .Blob)) {
-                const raw_ct = readable.ptr.Blob.content_type;
-                content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
-            }
+        if ((readable.ptr == .Blob)) {
+            const raw_ct = readable.ptr.Blob.content_type;
+            content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
         }
         if ((content_type.len > 0)) {
             if ((self.@"#headers" == null)) {

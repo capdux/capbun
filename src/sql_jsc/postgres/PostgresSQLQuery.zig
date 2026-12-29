@@ -580,12 +580,15 @@ pub fn setModeFromJS(self: *PostgresSQLQuery, globalObject: *jsc.JSGlobalObject,
 pub fn doRun(self: *PostgresSQLQuery, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
         var arguments = callframe.arguments();
         _ = &arguments;
-        const connection: *PostgresSQLConnection = ((arguments[0].as(PostgresSQLConnection)) orelse { return globalObject.throw("connection must be a PostgresSQLConnection", .{}); });
-        var query = arguments[1];
-        _ = &query;
-        if ((!query.isObject())) {
+        if ((arguments.len < 1)) {
+            return globalObject.throw("connection must be an instance of PostgresSQLConnection", .{});
+        }
+        const connection: *PostgresSQLConnection = ((arguments[0].as(PostgresSQLConnection)) orelse { return globalObject.throw("connection must be an instance of PostgresSQLConnection", .{}); });
+        if (((arguments.len < 2) or (!arguments[1].isObject()))) {
             return globalObject.throwInvalidArgumentType("run", "query", "Query");
         }
+        var query = arguments[1];
+        _ = &query;
         const this_value = callframe.this();
         if ((self.status != .pending)) {
             return globalObject.throwValue((blk_catch_4: { break :blk_catch_4 ((createPostgresError(globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED" })) catch |e| { _ = &e; break :blk_catch_4 globalObject.takeError(e); }); }));

@@ -101,6 +101,9 @@ pub fn toContainKey(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Ca
             pass = (!pass);
         }
         if (pass) {
+            if ((client.flags.promise != .none)) {
+                return jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.js_undefined);
+            }
             return thisValue;
         }
         const value_fmt = value.toFmt((&formatter));

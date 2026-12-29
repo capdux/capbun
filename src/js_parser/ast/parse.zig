@@ -1057,6 +1057,9 @@ const raw_start: usize = (if ((stmt.loc.start >= 0)) @as(usize, @intCast(stmt.lo
                                     p.module_scope_directive_loc = stmt.loc;
                                 }
                                 stmt = Stmt.alloc(S.Directive, S.Directive{ .value = str.slice(p.allocator) }, stmt.loc);
+                            } else {
+                                skip = true;
+                                stmt.data = Prefill.Data.SEmpty;
                             }
                         } else {
                             if (str.eqlComptime("use asm")) {

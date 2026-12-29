@@ -831,6 +831,9 @@ public:
     void setOnSocketClosed(HttpContextData<SSL>::OnSocketClosedCallback onClose) {
         httpContext->getSocketContextData()->onSocketClosed = onClose;
     }
+    void setOnSocketEnd(HttpContextData<SSL>::OnSocketEndCallback onEnd) {
+        httpContext->getSocketContextData()->onSocketEnd = onEnd;
+    }
     void setOnSocketDrain(HttpContextData<SSL>::OnSocketDrainCallback onDrain) {
         httpContext->getSocketContextData()->onSocketDrain = onDrain;
     }

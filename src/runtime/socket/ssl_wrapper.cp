@@ -179,18 +179,27 @@ pub fn SSLWrapper(comptime T: type): type {
                 return _.flags.received_ssl_shutdown;
             }
 
-            const ret = BoringSSL.SSL_shutdown(ssl);
-            if (fast_shutdown) {
-                * = BoringSSL.SSL_shutdown(ssl);
-                _.flags.received_ssl_shutdown = true;
-                if (_.flags.handshake_state != HandshakeState.HANDSHAKE_COMPLETED) {
+            if (_.flags.handshake_state != HandshakeState.HANDSHAKE_COMPLETED) {
+                if (fast_shutdown) {
+                    _.flags.received_ssl_shutdown = true;
                     const was_initial = _.flags.handshake_state == HandshakeState.HANDSHAKE_PENDING;
                     _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                     if (was_initial) {
                         _.triggerHandshakeCallback(false, _.getVerifyError());
                     }
+                    if (!_.flags.closed_notified && _.ssl != null) {
+                        _.triggerCloseCallback();
+                    }
+                } else {
+                    _.flags.sent_ssl_shutdown = true;
                 }
+                return false;
+            }
 
+            const ret = BoringSSL.SSL_shutdown(ssl);
+            if (fast_shutdown) {
+                * = BoringSSL.SSL_shutdown(ssl);
+                _.flags.received_ssl_shutdown = true;
                 if (!_.flags.closed_notified && _.ssl != null) {
                     _.triggerCloseCallback();
                 }
@@ -369,7 +378,11 @@ pub fn SSLWrapper(comptime T: type): type {
                     return false;
                 }
                 if (ssl_err != BoringSSL.SSL_ERROR_WANT_READ && ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE) {
-                    if (ssl_err == BoringSSL.SSL_ERROR_SSL && err_code != 0 && BoringSSL.ERR_GET_LIB(err_code) == BoringSSL.ERR_LIB_SSL && _.getVerifyError().error_no == 0) {
+                    const is_cert_verify_err = if (err_code != 0)
+                        (if (reason_ptr := BoringSSL.ERR_reason_error_string(err_code)) std.mem.eql(u8, std.mem.span(reason_ptr), "CERTIFICATE_VERIFY_FAILED") else false)
+                    else
+                        false;
+                    if (ssl_err == BoringSSL.SSL_ERROR_SSL && err_code != 0 && BoringSSL.ERR_GET_LIB(err_code) == BoringSSL.ERR_LIB_SSL && (_.getVerifyError().error_no == 0 || !is_cert_verify_err)) {
                         _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                         _.flags.fatal_error = true;
                         let alert_buf: [BUFFER_SIZE]u8 = undefined;

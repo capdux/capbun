@@ -1468,12 +1468,7 @@ pub fn Visit(
                 switch (stmt.data) {
                     .s_empty => continue,
 
-                    .s_directive => |dir| {
-                        // Preserve "use strict" directives so function/namespace/module prologues keep strict mode.
-                        if (!strings.eqlComptime(dir.value, "use strict")) {
-                            continue;
-                        }
-                    },
+                    .s_directive => {},
 
                     .s_local => |local| {
                         // Merge adjacent local statements

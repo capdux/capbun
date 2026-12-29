@@ -1106,14 +1106,22 @@ pub fn onClose(self: *PostgresSQLConnection) void {
 }
 
 pub fn onConnectError(self: *PostgresSQLConnection) void {
-        if (((self.hostname.len > 0) and (self.port > 0))) {
-            const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ self.hostname, self.port }));
+        if ((self.path.len > 0)) {
+            const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ self.path }));
             defer {
             _ = bun.default_allocator.free(msg);
             }
             _ = self.handleSocketFailure(msg, error.ConnectionRefused);
         } else {
-            _ = self.handleSocketFailure("Failed to connect", error.ConnectionRefused);
+            if (((self.hostname.len > 0) and (self.port > 0))) {
+                const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ self.hostname, self.port }));
+                defer {
+                _ = bun.default_allocator.free(msg);
+                }
+                _ = self.handleSocketFailure(msg, error.ConnectionRefused);
+            } else {
+                _ = self.handleSocketFailure("Failed to connect", error.ConnectionRefused);
+            }
         }
 }
 
@@ -1662,7 +1670,15 @@ else => .disable,
             defer if (!___hostname_deinit_guard_moved) { ___hostname_deinit_guard_moved = true; const __T = @TypeOf(_hostname_deinit_guard); if (@typeInfo(__T) == .optional) { if (_hostname_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hostname_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hostname_deinit_guard; _drop_val.__cp_deinit(); } };
             const group = vm.rareData().postgresGroup(vm, false);
             const result = (if ((path.len > 0)) uws.SocketTCP.connectUnixGroup(group, .postgres, null, path, ptr, false) else uws.SocketTCP.connectGroup(group, .postgres, null, hostname.slice(), port, ptr, false));
-            const tcp_sock = (blk_catch_21: { break :blk_catch_21 ((result) catch |e| { _ = &e; _ = ptr.deref();
+            const tcp_sock = (blk_catch_21: { break :blk_catch_21 ((result) catch |e| { _ = &e; if ((path.len > 0)) {
+                const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ path }));
+                defer {
+                _ = bun.default_allocator.free(msg);
+                }
+                _ = ptr.deref();
+                return globalObject.throwValue(postgresErrorToJS(globalObject, msg, error.ConnectionRefused));
+            }
+            _ = ptr.deref();
             return globalObject.throwError(e, "failed to connect to postgresql"); }); });
             ptr.socket = .{ .SocketTCP = tcp_sock };
         }
@@ -2500,7 +2516,7 @@ else => {
                             _ = stmt.deref();
                         }
                     }
-                    if (((((request.flags.can_retry_stale and (ready_for_query.status == .I)) and (!request.flags.retried)) and (self.pipelined_requests == 0)) and (self.nonpipelinable_requests == 0))) {
+                    if ((((((request.flags.can_retry_stale and (!request.flags.cancel_requested)) and (ready_for_query.status == .I)) and (!request.flags.retried)) and (self.pipelined_requests == 0)) and (self.nonpipelinable_requests == 0))) {
                         if (request.thisValue.tryGet()) |thisValue| {
                             _ = &thisValue;
                             const binding_value = ((PostgresSQLQuery.js.bindingGetCached(thisValue)) orelse (.zero));

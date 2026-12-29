@@ -141,6 +141,9 @@ pub struct Context {
             .BROTLI_ENCODE => {
                 let next_in = _.next_in;
                 _.last_result.e = unsafe { c.BrotliEncoderCompressStream(@ptrCast(_.state), _.flush, &_.avail_in, &next_in, &_.avail_out, &_.next_out, null) };
+                while (_.last_result.e != 0 && _.flush == .finish && _.avail_in == 0 && _.avail_out > 0 && unsafe { c.BrotliEncoderIsFinished(@ptrCast(_.state)) } == 0) {
+                    _.last_result.e = unsafe { c.BrotliEncoderCompressStream(@ptrCast(_.state), _.flush, &_.avail_in, &next_in, &_.avail_out, &_.next_out, null) };
+                }
                 if (base := _.next_in) {
                     if (cur := next_in) {
                         unsafe {
@@ -213,7 +216,7 @@ pub struct Context {
         const values = comptime std.enums.values(E);
         inline for (i of 0..names.len) {
             if (err_code == values[i]) {
-                return comptime std.fmt.comptimePrint("ERR_BROTLI_DECODER_{s}", [names[i]]);
+                return comptime std.fmt.comptimePrint("ERR__{s}", [names[i]]);
             }
         }
         unreachable;

@@ -18,11 +18,7 @@ pub fn toSatisfy(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallF
         return globalThis.throw("toSatisfy() argument must be a function", .{});
     }
 
-    const value_opt = Expect.js.capturedValueGetCached(thisValue);
-    if (value_opt == null) {
-        return globalThis.throw("Internal consistency error: the expect(value) was garbage collected but it should not have been!", .{});
-    }
-    const value = value_opt.?;
+    const value = client.getValue(globalThis, thisValue, "toSatisfy", "<green>expected<r>")?;
     value.ensureStillAlive();
 
     const result = predicate.call(globalThis, .js_undefined, &.{ value })?;
@@ -30,7 +26,12 @@ pub fn toSatisfy(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallF
     const not = client.flags.not;
     const pass = (result.isBoolean() && result.toBoolean()) != not;
 
-    if (pass) return JSValue.js_undefined;
+    if (pass) {
+        if (client.flags.promise != .none) {
+            return jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.js_undefined);
+        }
+        return JSValue.js_undefined;
+    }
 
     let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
     const _formatter_guard = DeinitGuard<jsc.ConsoleObject.Formatter>{ ptr: unsafe { &formatter } };

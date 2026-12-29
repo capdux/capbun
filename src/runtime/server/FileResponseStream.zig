@@ -253,7 +253,7 @@ pub fn start(opts: StartOptions) void {
             _ = &s;
             s.* = stream;
         }
-        _ = stream.resp.timeout(stream.idle_timeout);
+        _ = stream.resp.resetTimeout();
         _ = stream.resp.onAborted(*FileResponseStream, onAborted, stream);
         _ = log("start mode={s} len={?d}", .{ @tagName(if (comptime @typeInfo(@TypeOf(stream.mode)) == .pointer) stream.mode.* else stream.mode), opts.length });
         if (use_sendfile) {
@@ -365,7 +365,7 @@ pub fn onReadChunk(self: *FileResponseStream, chunk_: []const u8, state_: bun.io
                 state = .eof;
             }
         }
-        _ = self.resp.timeout(self.idle_timeout);
+        _ = self.resp.resetTimeout();
         if ((state == .eof)) {
             const short = (if ((self.max_size != null)) (self.total_readed < self.max_size.?) else false);
             self.state.response_done = true;
@@ -437,14 +437,14 @@ pub fn onWritable(self: *FileResponseStream, _: u64, _: AnyResponse) bool {
         var ___guard_moved = false; _ = &___guard_moved;
         defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
         if ((self.mode == .sendfile)) {
-            _ = self.resp.timeout(self.idle_timeout);
+            _ = self.resp.resetTimeout();
             return self.onSendfile();
         }
         if (self.reader.isDone()) {
             _ = self.finish();
             return true;
         }
-        _ = self.resp.timeout(self.idle_timeout);
+        _ = self.resp.resetTimeout();
         _ = self.holdReadRef();
         _ = self.reader.unpause();
         _ = self.reader.read();

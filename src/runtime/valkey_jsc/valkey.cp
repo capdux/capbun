@@ -1012,10 +1012,14 @@ pub struct ValkeyClient {
         // Check if this is a subscription push message that might not need a promise pair
         let should_consume_promise_pair = true;
         let pair_maybe: ValkeyCommand.PromisePair? = null;
+        let effective_value = value;
+        while (effective_value.* == .Attribute) {
+            effective_value = effective_value.Attribute.value;
+        }
 
         // For subscription clients, check if this is a push message that doesn't need a promise pair
         if (_.parent().isSubscriber()) {
-            switch (value.*) {
+            switch (effective_value.*) {
                 .Push push => {
                     if (msg_type := protocol.SubscriptionPushMessage.map.get(push.kind)) {
                         switch (msg_type) {
@@ -1035,7 +1039,7 @@ pub struct ValkeyClient {
                 else => {},
             }
         } else {
-            switch (value.*) {
+            switch (effective_value.*) {
                 .Push push => {
                     if (msg_type := protocol.SubscriptionPushMessage.map.get(push.kind)) {
                         switch (msg_type) {
@@ -1082,7 +1086,7 @@ pub struct ValkeyClient {
         if (_.parent().isSubscriber() || request_is_subscribe) {
             debug("This client is a subscriber. Handling as subscriber...", .{});
 
-            switch (value.*) {
+            switch (effective_value.*) {
                 .Error err_str => {
                     const globalThis: *jsc.JSGlobalObject! = unsafe { _.globalObject() };
                     const err_val = protocol.valkeyErrorToJS(globalThis, err_str, protocol.RedisError.ServerError);
@@ -1129,9 +1133,9 @@ pub struct ValkeyClient {
         // Handle the response based on command type
         if (meta.return_as_bool) {
             // EXISTS returns 1 if key exists, 0 if not - we convert to boolean
-            if (value.* == .Integer) {
-                const int_value = value.Integer;
-                value.* = .{ .Boolean = int_value > 0 };
+            if (effective_value.* == .Integer) {
+                const int_value = effective_value.Integer;
+                effective_value.* = .{ .Boolean = int_value > 0 };
             }
         }
 
@@ -1143,10 +1147,10 @@ pub struct ValkeyClient {
         loop.enter();
         defer loop.exit();
 
-        if (value.* == .Error) {
-            promise_ptr.reject(globalThis, value.toJS(globalThis) catch e => globalThis.takeError(e))?;
+        if (effective_value.* == .Error) {
+            promise_ptr.reject(globalThis, effective_value.toJS(globalThis) catch e => globalThis.takeError(e))?;
         } else {
-            promise_ptr.resolve(globalThis, value)?;
+            promise_ptr.resolve(globalThis, effective_value)?;
         }
     }
 

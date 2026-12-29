@@ -1127,10 +1127,12 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
     req.url = href;
 
     if (req.#body.value == .Blob &&
-        req.#headers != null &&
         req.#body.value.Blob.content_type.len > 0 &&
-        !req.#headers.?.fastHas(.ContentType))
+        (req.#headers == null || !req.#headers.?.fastHas(.ContentType)))
     {
+        if (req.#headers == null) {
+            req.#headers = FetchHeaders.createEmpty();
+        }
         const raw_ct = req.#body.value.Blob.content_type;
         const content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
         req.#headers.?.put(.ContentType, content_type, globalThis)?;
@@ -1328,14 +1330,7 @@ pub static fn cloneHeaders(client: *Request, globalThis: *JSGlobalObject): bun.J
 fn preserveStreamContentType(*_, globalThis: *JSGlobalObject, readable: jsc.WebCore.ReadableStream): bun.JSError!void {
     if (_.#headers != null && _.#headers.?.fastHas(.ContentType)) return;
     let content_type: []const u8 = "";
-    if (readable.ptr == .File) {
-        if (readable.ptr.File.lazy == .blob) {
-            const store = readable.ptr.File.lazy.blob;
-            if (store.data == .file) {
-                content_type = store.data.file.mime_type.value;
-            }
-        }
-    } else if (readable.ptr == .Blob) {
+    if (readable.ptr == .Blob) {
         const raw_ct = readable.ptr.Blob.content_type;
         content_type = if (mime := globalThis.bunVM().mimeType(raw_ct)) mime.value else raw_ct;
     }

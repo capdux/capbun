@@ -166,7 +166,7 @@ pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen:
         arg_obj.put(g, ZigString.static("protocols"), proto_array);
         const args = [ arg_obj ];
         let this_arg: jsc.JSValue = .js_undefined;
-        const js_val = this_ptr.this_value;
+        const js_val = this_ptr.this_value.get();
         if (js_val != .zero && !js_val.isUndefinedOrNull()) {
             if (data_val := TLSSocket.js.dataGetCached(js_val)) {
                 if (data_val.isObject()) {
@@ -1920,21 +1920,33 @@ pub fn NewSocket(comptime ssl: bool): type {
                 if (comptime Environment.isPosix) {
                     std.c._errno().* = 0;
                 }
-                const written: usize = @intCast(@max(_.doSocketWrite(_.buffered_data_for_node_net.slice()), 0));
+                let pending = _.buffered_data_for_node_net;
+                _.buffered_data_for_node_net = .{};
+                const written: usize = @intCast(@max(_.doSocketWrite(pending.slice()), 0));
                 _.bytes_written += written;
                 if (written > 0) {
-                    if (_.buffered_data_for_node_net.len > written) {
-                        const remaining = _.buffered_data_for_node_net.slice()[written..];
-                        * = bun.c.memmove(_.buffered_data_for_node_net.ptr, remaining.ptr, remaining.len);
-                        _.buffered_data_for_node_net.len = @truncate(remaining.len);
+                    if (pending.len > written) {
+                        const remaining = pending.slice()[written..];
+                        if (_.buffered_data_for_node_net.len == 0) {
+                            * = bun.c.memmove(pending.ptr, remaining.ptr, remaining.len);
+                            pending.len = @truncate(remaining.len);
+                            _.buffered_data_for_node_net = pending;
+                        } else {
+                            let new_buf = bun.ByteList.empty;
+                            bun.handleOom(new_buf.appendSlice(bun.default_allocator, remaining));
+                            bun.handleOom(new_buf.appendSlice(bun.default_allocator, _.buffered_data_for_node_net.slice()));
+                            _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                            pending.clearAndFree(bun.default_allocator);
+                            _.buffered_data_for_node_net = new_buf;
+                        }
                     } else {
-                        _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                        pending.clearAndFree(bun.default_allocator);
                     }
                 } else if (comptime Environment.isPosix) {
                     const err_no = std.c._errno().*;
                     const wouldblock = if (@hasField(std.posix.E, "WOULDBLOCK")) @intFromEnum(std.posix.E.WOULDBLOCK) else @intFromEnum(std.posix.E.AGAIN);
                     if (err_no != 0 && err_no != @intFromEnum(std.posix.E.AGAIN) && err_no != wouldblock) {
-                        _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                        pending.clearAndFree(bun.default_allocator);
                         if (h := _.handlers) {
                             if (h.vm.scriptExecutionStatus() == .running && h.onError != .zero) {
                                 _.ref();
@@ -2168,6 +2180,9 @@ pub fn NewSocket(comptime ssl: bool): type {
             const raw_socket = _.socket.socket.get() ?? {
                 return globalObject.throwInvalidArguments("upgradeTLS requires an established socket", .{});
             };
+            if (!_.socket.isEstablished()) {
+                return globalObject.throwInvalidArguments("upgradeTLS requires an established socket", .{});
+            }
 
             if (opts.isEmptyOrUndefinedOrNull() || opts.isBoolean() || !opts.isObject()) {
                 return globalObject.throw("Expected options object", .{});
@@ -2735,18 +2750,28 @@ pub class DuplexUpgradeContext {
     }
 }
 
+fn hasCustomCheckServerIdentity(globalObject: *jsc.JSGlobalObject, opts: JSValue): bool {
+    if (!opts.isObject()) return false;
+    const tls_val = (opts.getTruthy(globalObject, "tls") catch return false) ?? return false;
+    if (!tls_val.isObject()) return false;
+    const csi = (tls_val.getTruthy(globalObject, "checkServerIdentity") catch return false) ?? return false;
+    return csi.isCallable();
+}
+
 /// node:tls's `tls.connect({ socket })` entry point: same upgrade as the
-/// public `upgradeTLS`, but hostname policy stays with node's JS layer.
+/// public `upgradeTLS`, but hostname policy stays with node's JS layer only
+/// when a custom `checkServerIdentity` callback is supplied.
 pub fn jsUpgradeTLSDeferred(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
     jsc.markBinding(@src());
     const args = callframe.argumentsAsArray(2);
     const socket = args[0];
     const opts = args[1];
+    const defer_csi = hasCustomCheckServerIdentity(globalObject, opts);
     if (tcp := socket.@"as"(TCPSocket)) {
-        return tcp.upgradeTLSImpl(globalObject, opts, true);
+        return tcp.upgradeTLSImpl(globalObject, opts, defer_csi);
     }
     if (tls := socket.@"as"(TLSSocket)) {
-        return tls.upgradeTLSImpl(globalObject, opts, true);
+        return tls.upgradeTLSImpl(globalObject, opts, defer_csi);
     }
     return globalObject.throw("Expected a socket instance", .{});
 }
@@ -2889,7 +2914,7 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         .server_name = duped_server_name,
         .flags = .{
             .reject_unauthorized = reject_unauthorized,
-            .defers_server_identity = !is_server,
+            .defers_server_identity = !is_server && hasCustomCheckServerIdentity(globalObject, opts),
         },
     });
     const tls_js_value = tls.getThisValue(globalObject);

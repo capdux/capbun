@@ -311,13 +311,6 @@ pub fn onAbort(listener: *BodyAbortListener, reason: JSValue) void {
             const global = listener.global;
             const body_val = response.getBodyValue();
             if (((((body_val.* != .Used) and (body_val.* != .Error)) and (body_val.* != .Null)) and (body_val.* != .Empty))) {
-                if ((body_val.* == .Locked)) {
-                    if (response.getBodyReadableStream(global)) |readable| {
-                        _ = &readable;
-                        _ = (if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value).ensureStillAlive();
-                        _ = readable.@"error"(global, reason);
-                    }
-                }
                 const err_val = Body.Value.ValueError{ .JSValue = jsc.Strong.Optional.create(reason, global) };
                 if (response.getBodyValue().toErrorInstance(err_val, global)) |_| {} else |e| { _ = &e; _ = global.takeException(e); }
             }
@@ -1168,7 +1161,10 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, j
                 }
             }
         }
-        if ((((((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) == .Blob) and (response.@"#init".headers != null)) and ((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type.len > 0)) and (!response.@"#init".headers.?.fastHas(.ContentType)))) {
+        if (((((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) == .Blob) and ((if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type.len > 0)) and ((response.@"#init".headers == null) or (!response.@"#init".headers.?.fastHas(.ContentType))))) {
+            if ((response.@"#init".headers == null)) {
+                response.@"#init".headers = FetchHeaders.createEmpty();
+            }
             const raw_ct = (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value).Blob.content_type;
             const content_type = (if (globalThis.bunVM().mimeType(raw_ct)) |mime| (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value) else raw_ct);
             _ = try response.@"#init".headers.?.put(.ContentType, content_type, globalThis);

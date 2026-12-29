@@ -591,7 +591,7 @@ const e: bun.sys.Error = .{ .errno = @truncate(@intFromEnum(errno)), .syscall = 
                                 _ = &o;
                                 const w = o.watcher;
                                 if (((o.subpath.len == 0) and (w.is_file or (!w.recursive)))) {
-                                    _ = w.emitUnsuppressed(.rename, bun.path.basename(w.path), w.is_file);
+                                    _ = w.emitUnsuppressed(.rename, std.fs.path.basenamePosix(w.path), w.is_file);
                                     _ = bun.handleOom(touched.getOrPut(w));
                                 }
                                 _ = bun.freeSensitive(bun.default_allocator, o.subpath);
@@ -630,7 +630,7 @@ const e: bun.sys.Error = .{ .errno = @truncate(@intFromEnum(errno)), .syscall = 
                         }
                         const owner = owners.items[@as(usize, @intCast(oi))];
                         const watcher = owner.watcher;
-                        const rel: []const u8 = (if ((watcher.is_file or (((owner.subpath.len == 0) and (name.len == 0)) and (!watcher.recursive)))) bun.path.basename(watcher.path) else (if ((owner.subpath.len == 0)) name else (if ((name.len == 0)) owner.subpath else joinZBufSpill((&path_buf), (&rel_spill), (&.{ owner.subpath, name })))));
+                        const rel: []const u8 = (if ((watcher.is_file or (((owner.subpath.len == 0) and (name.len == 0)) and (!watcher.recursive)))) std.fs.path.basenamePosix(watcher.path) else (if ((owner.subpath.len == 0)) name else (if ((name.len == 0)) owner.subpath else joinZBufSpill((&path_buf), (&rel_spill), (&.{ owner.subpath, name })))));
                         _ = watcher.emit(event_type, rel, ((!is_dir_child) and (!(((ev.mask & (IN.DELETE_SELF | IN.MOVE_SELF)) != 0) and (!watcher.is_file)))));
                         _ = bun.handleOom(touched.getOrPut(watcher));
                         if ((((watcher.recursive and is_dir_child) and ((ev.mask & (IN.CREATE | IN.MOVED_TO)) != 0)) and (name.len > 0))) {
@@ -915,7 +915,7 @@ pub fn threadMain(manager: *PathWatcherManager) void {
                     }
                     const watcher = entry.watcher;
                     const event_type: PathWatcher.EventType = (if ((kev.fflags & ((((std.c.NOTE.DELETE | std.c.NOTE.RENAME) | std.c.NOTE.REVOKE) | std.c.NOTE.LINK) != 0))) .rename else .change);
-                    const rel: []const u8 = (if ((entry.is_file and (entry.subpath.len == 0))) bun.path.basename(watcher.path) else entry.subpath);
+                    const rel: []const u8 = (if ((entry.is_file and (entry.subpath.len == 0))) std.fs.path.basenamePosix(watcher.path) else entry.subpath);
                     _ = watcher.emit(event_type, rel, entry.is_file);
                     _ = bun.handleOom(touched.getOrPut(watcher));
                 }

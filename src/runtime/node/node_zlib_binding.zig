@@ -358,7 +358,7 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                     return globalThis.throwOutOfMemory();
                 }
             }
-            if ((!arguments[1].isNull())) {
+            if (((!arguments[1].isNull()) and (in_len > 0))) {
                 if ((blk_u_4: {
                 break :blk_u_4 JSC__JSValue__isWasmMemory(arguments[1]);
 
@@ -564,7 +564,7 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                 }
             }
             }
-            if ((!arguments[1].isNull())) {
+            if (((!arguments[1].isNull()) and (in_len > 0))) {
                 if (((blk_u_11: {
                 break :blk_u_11 JSC__JSValue__pinArrayBuffer(arguments[1]);
 
@@ -574,7 +574,7 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                 in_slice = (arguments[1].asArrayBuffer(globalThis)).?.byteSlice()[in_off..][0..in_len];
             }
             defer {
-            if ((!arguments[1].isNull())) {
+            if (((!arguments[1].isNull()) and (in_len > 0))) {
                 {
                     _ = JSC__JSValue__unpinArrayBuffer(arguments[1]);
                 }

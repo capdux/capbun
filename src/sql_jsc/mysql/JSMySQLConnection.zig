@@ -245,6 +245,7 @@ __ref_count: RefCount = RefCount.init(),
 @"#poll_ref": bun.Async.KeepAlive = .{},
 @"#connection": MySQLConnection,
 hostname: []const u8 = "",
+path: []const u8 = "",
 port: i32 = 0,
 auto_flusher: AutoFlusher = .{},
 check_server_identity: jsc.Strong.Optional = .empty,
@@ -550,6 +551,9 @@ pub fn onOpen(conn: *JSMySQLConnection, s: SocketType) void {
             const socket = _socket(s);
             _ = conn.@"#connection".setSocket(socket);
             if ((socket == .SocketTCP)) {
+                if ((!conn.@"#connection".isUnixSocket())) {
+                    _ = socket.SocketTCP.socket.setKeepAlive(true, 60);
+                }
                 conn.@"#connection".status = .handshaking;
                 _ = conn.ref();
             }
@@ -609,14 +613,22 @@ pub fn onConnectError(conn: *JSMySQLConnection, s: SocketType, code: i32) void {
             _ = &s;
             _ = &code;
             _ = conn.@"#connection".setSocket(uws.AnySocket{ .SocketTCP = .{ .socket = .detached } });
-            if (((conn.hostname.len > 0) and (conn.port > 0))) {
-                const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ conn.hostname, conn.port }));
+            if ((conn.path.len > 0)) {
+                const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ conn.path }));
                 defer {
                 _ = bun.default_allocator.free(msg);
                 }
                 _ = conn.fail(msg, error.ConnectionRefused);
             } else {
-                _ = conn.fail("Failed to connect", error.ConnectionRefused);
+                if (((conn.hostname.len > 0) and (conn.port > 0))) {
+                    const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}:{d}", .{ conn.hostname, conn.port }));
+                    defer {
+                    _ = bun.default_allocator.free(msg);
+                    }
+                    _ = conn.fail(msg, error.ConnectionRefused);
+                } else {
+                    _ = conn.fail("Failed to connect", error.ConnectionRefused);
+                }
             }
     }
 
@@ -896,7 +908,7 @@ else => .disable,
         _ = arguments[14].asBoolean();
         const allow_public_key_retrieval = (if ((arguments.len > 15)) arguments[15].toBoolean() else false);
         const is_unix_socket = (path.len > 0);
-        var ptr = bun.new(JSMySQLConnection, .{ .@"#globalObject" = globalObject, .@"#vm" = vm, .check_server_identity = check_server_identity, .idle_timeout_interval_ms = timeoutMs(idle_timeout), .connection_timeout_ms = timeoutMs(connection_timeout), .max_lifetime_interval_ms = timeoutMs(max_lifetime), .@"#connection" = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode, allow_public_key_retrieval, is_unix_socket), .hostname = saved_hostname, .port = port });
+        var ptr = bun.new(JSMySQLConnection, .{ .@"#globalObject" = globalObject, .@"#vm" = vm, .check_server_identity = check_server_identity, .idle_timeout_interval_ms = timeoutMs(idle_timeout), .connection_timeout_ms = timeoutMs(connection_timeout), .max_lifetime_interval_ms = timeoutMs(max_lifetime), .@"#connection" = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode, allow_public_key_retrieval, is_unix_socket), .hostname = saved_hostname, .path = path, .port = port });
         _ = &ptr;
         check_server_identity = .empty;
         _guard_tls.committed = true;
@@ -915,7 +927,15 @@ else => .disable,
             _ = (&_guard_hostname);
             const group = vm.rareData().mysqlGroup(vm, false);
             const result = (if ((path.len > 0)) uws.SocketTCP.connectUnixGroup(group, .mysql, null, path, ptr, false) else uws.SocketTCP.connectGroup(group, .mysql, null, hostname.slice(), port, ptr, false));
-            const tcp_sock = (blk_catch_8: { break :blk_catch_8 ((result) catch |e| { _ = &e; _ = ptr.deref();
+            const tcp_sock = (blk_catch_8: { break :blk_catch_8 ((result) catch |e| { _ = &e; if ((path.len > 0)) {
+                const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ path }));
+                defer {
+                _ = bun.default_allocator.free(msg);
+                }
+                _ = ptr.deref();
+                return globalObject.throwValue(AnyMySQLError.mysqlErrorToJS(globalObject, msg, error.ConnectionRefused));
+            }
+            _ = ptr.deref();
             return globalObject.throwError(e, "failed to connect to mysql"); }); });
             _ = ptr.@"#connection".setSocket(uws.AnySocket{ .SocketTCP = tcp_sock });
         }

@@ -17,19 +17,21 @@ public:
     }
 };
 
-JSC::JSSourceCode* createSyntheticSourceCode(JSC::VM& vm, JSC::JSValue source, SyntheticModuleGenerator generator, const WTF::String& moduleKey)
+JSC::JSSourceCode* createSyntheticSourceCode(JSC::VM& vm, JSC::JSValue source, SyntheticModuleGenerator generator, const WTF::String& moduleKey, bool hasLiveExports)
 {
     static NeverDestroyed<SyntheticSourceOwner> owner;
     JSC::EnsureStillAliveScope stillAlive(source);
 
     auto handle = makeUniqueRefWithoutFastMallocCheck<JSC::Weak<JSC::JSCell>>();
     JSC::Weak<JSC::JSCell>& weak = handle.get();
-    Ref provider = JSC::SyntheticSourceProvider::create(
-        [source, generator, handle = WTF::move(handle)](JSC::JSGlobalObject* globalObject, JSC::Identifier, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues) -> void {
+    Ref provider = JSC::SyntheticSourceProvider::createWithLazyExports(
+        [source, generator, handle = WTF::move(handle)](JSC::JSGlobalObject* globalObject, JSC::Identifier, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues) -> JSC::JSObject* {
             RELEASE_ASSERT(!source.isCell() || handle->get() == source.asCell());
-            generator(source, globalObject, exportNames, exportValues);
+            return generator(source, globalObject, exportNames, exportValues);
         },
         JSC::SourceOrigin(), moduleKey);
+    if (hasLiveExports)
+        provider->setModuleHasLiveExports();
 
     auto* sourceCode = JSC::JSSourceCode::create(vm, JSC::SourceCode(WTF::move(provider)));
     // `sourceCode` is the provider's only owner, so its destructor destroys this Weak before the cell's memory is reused.
@@ -40,7 +42,7 @@ JSC::JSSourceCode* createSyntheticSourceCode(JSC::VM& vm, JSC::JSValue source, S
 
 JSC::JSSourceCode* createObjectModuleSourceCode(JSC::VM& vm, JSC::JSObject* object, const WTF::String& moduleKey)
 {
-    return createSyntheticSourceCode(vm, object, [](JSC::JSValue source, JSC::JSGlobalObject* lexicalGlobalObject, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues) -> void {
+    return createSyntheticSourceCode(vm, object, [](JSC::JSValue source, JSC::JSGlobalObject* lexicalGlobalObject, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues) -> JSC::JSObject* {
         auto& vm = JSC::getVM(lexicalGlobalObject);
         auto throwScope = DECLARE_THROW_SCOPE(vm);
         GlobalObject* globalObject = defaultGlobalObject(lexicalGlobalObject);
@@ -49,21 +51,22 @@ JSC::JSSourceCode* createObjectModuleSourceCode(JSC::VM& vm, JSC::JSObject* obje
         PropertyNameArrayBuilder properties(vm, PropertyNameMode::Strings,
             PrivateSymbolMode::Exclude);
         object->methodTable()->getOwnPropertyNames(object, globalObject, properties, DontEnumPropertiesMode::Exclude);
-        RETURN_IF_EXCEPTION(throwScope, void());
+        RETURN_IF_EXCEPTION(throwScope, nullptr);
 
         for (auto& entry : properties.releaseData()->propertyNameVector()) {
             exportNames.append(entry);
 
             JSValue value = object->get(globalObject, entry);
-            RETURN_IF_EXCEPTION(throwScope, void());
+            RETURN_IF_EXCEPTION(throwScope, nullptr);
             exportValues.append(value);
         }
+        return nullptr;
     }, moduleKey);
 }
 
 static JSC::JSSourceCode* createObjectModuleSourceCodeForJSON(JSC::VM& vm, JSC::JSObject* object, const WTF::String& moduleKey)
 {
-    return createSyntheticSourceCode(vm, object, [](JSC::JSValue source, JSC::JSGlobalObject* lexicalGlobalObject, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues) -> void {
+    return createSyntheticSourceCode(vm, object, [](JSC::JSValue source, JSC::JSGlobalObject* lexicalGlobalObject, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues) -> JSC::JSObject* {
         auto& vm = JSC::getVM(lexicalGlobalObject);
         auto scope = DECLARE_THROW_SCOPE(vm);
         GlobalObject* globalObject = reinterpret_cast<GlobalObject*>(lexicalGlobalObject);
@@ -72,7 +75,7 @@ static JSC::JSSourceCode* createObjectModuleSourceCodeForJSON(JSC::VM& vm, JSC::
         PropertyNameArrayBuilder properties(vm, PropertyNameMode::Strings,
             PrivateSymbolMode::Exclude);
         object->getPropertyNames(globalObject, properties, DontEnumPropertiesMode::Exclude);
-        RETURN_IF_EXCEPTION(scope, void());
+        RETURN_IF_EXCEPTION(scope, nullptr);
 
         exportNames.append(vm.propertyNames->defaultKeyword);
         exportValues.append(object);
@@ -85,9 +88,10 @@ static JSC::JSSourceCode* createObjectModuleSourceCodeForJSON(JSC::VM& vm, JSC::
             exportNames.append(entry);
 
             JSValue value = object->get(globalObject, entry);
-            RETURN_IF_EXCEPTION(scope, void());
+            RETURN_IF_EXCEPTION(scope, nullptr);
             exportValues.append(value);
         }
+        return nullptr;
     }, moduleKey);
 }
 
@@ -102,13 +106,14 @@ JSC::JSSourceCode* createJSValueModuleSourceCode(JSC::VM& vm, JSC::JSValue value
 
 JSC::JSSourceCode* createJSValueExportDefaultObjectSourceCode(JSC::VM& vm, JSC::JSValue value, const WTF::String& moduleKey)
 {
-    return createSyntheticSourceCode(vm, value, [](JSC::JSValue source, JSC::JSGlobalObject* lexicalGlobalObject, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues) -> void {
+    return createSyntheticSourceCode(vm, value, [](JSC::JSValue source, JSC::JSGlobalObject* lexicalGlobalObject, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues) -> JSC::JSObject* {
         auto& vm = JSC::getVM(lexicalGlobalObject);
         exportNames.append(vm.propertyNames->defaultKeyword);
         exportValues.append(source);
         const Identifier& esModuleMarker = vm.propertyNames->__esModule;
         exportNames.append(esModuleMarker);
         exportValues.append(jsBoolean(true));
+        return nullptr;
     }, moduleKey);
 }
 } // namespace Zig

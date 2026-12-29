@@ -433,8 +433,7 @@ pub fn hashForRuntimeTranspiler(self: Define, hasher: *std.hash.Wyhash) void {
                     _ = &name_ptr;
                     _ = h.update(name_ptr[0..entry.value_ptr.original_name_len]);
                 }
-                const tag: u8 = @intFromEnum(std.meta.activeTag((if (@typeInfo(@TypeOf(entry.value_ptr)) == .@"enum") @intFromEnum(entry.value_ptr) else entry.value_ptr.value)));
-                _ = h.update(std.mem.asBytes((&tag)));
+                _ = hashDefineExprData((&h), (&entry.value_ptr.value));
                 acc = (acc ^ h.final());
             }
             var dot_iter = self.dots.iterator();
@@ -455,6 +454,7 @@ pub fn hashForRuntimeTranspiler(self: Define, hasher: *std.hash.Wyhash) void {
                         _ = &name_ptr;
                         _ = h.update(name_ptr[0..part.data.original_name_len]);
                     }
+                    _ = hashDefineExprData((&h), (&part.data.value));
                 }
                 acc = (acc ^ h.final());
             }
@@ -603,6 +603,68 @@ arr.close_bracket_loc = logger.Loc.Empty;
             _ = &item;
             (item.*).loc = logger.Loc.Empty;
             _ = clearLocs((&(item.*).data));
+        }
+},
+else => {
+
+},
+}
+}
+
+pub fn hashDefineExprData(hasher: *std.hash.Wyhash, data: *const js_ast.Expr.Data) void {
+        const tag: u8 = @intFromEnum(std.meta.activeTag(data.*));
+        _ = hasher.update(std.mem.asBytes((&tag)));
+        switch (data.*) {
+.e_string => |s| {
+_ = hasher.update(std.mem.asBytes((&s.is_utf16)));
+        const len: u64 = s.data.len;
+        _ = hasher.update(std.mem.asBytes((&len)));
+        _ = hasher.update(s.data);
+},
+.e_boolean => |b| {
+const v: u8 = (if ((if (@typeInfo(@TypeOf(b)) == .@"enum") @intFromEnum(b) else b.value)) @as(u8, 1) else 0);
+        _ = hasher.update(std.mem.asBytes((&v)));
+},
+.e_branch_boolean => |b| {
+const v: u8 = (if ((if (@typeInfo(@TypeOf(b)) == .@"enum") @intFromEnum(b) else b.value)) @as(u8, 1) else 0);
+        _ = hasher.update(std.mem.asBytes((&v)));
+},
+.e_number => |n| {
+const bits: u64 = @bitCast((if (@typeInfo(@TypeOf(n)) == .@"enum") @intFromEnum(n) else n.value));
+        _ = hasher.update(std.mem.asBytes((&bits)));
+},
+.e_big_int => |bi| {
+const len: u64 = (if (@typeInfo(@TypeOf(bi)) == .@"enum") @intFromEnum(bi) else bi.value).len;
+        _ = hasher.update(std.mem.asBytes((&len)));
+        _ = hasher.update((if (@typeInfo(@TypeOf(bi)) == .@"enum") @intFromEnum(bi) else bi.value));
+},
+.e_array => |arr| {
+const items = arr.items.slice();
+        const len: u64 = items.len;
+        _ = hasher.update(std.mem.asBytes((&len)));
+        for (cp_iter_slice(items)) |item| {
+            _ = &item;
+            _ = hashDefineExprData(hasher, (&item.data));
+        }
+},
+.e_object => |obj| {
+const props = obj.properties.slice();
+        const len: u64 = props.len;
+        _ = hasher.update(std.mem.asBytes((&len)));
+        for (cp_iter_slice(props)) |prop| {
+            _ = &prop;
+            if (prop.key) |k| {
+                _ = &k;
+                _ = hashDefineExprData(hasher, (&k.data));
+            } else {
+                _ = hasher.update("\x00");
+            }
+            if ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) |v| {
+                _ = &v;
+                _ = hashDefineExprData(hasher, (&v.data));
+            } else {
+                _ = hasher.update("\x00");
+            }
         }
 },
 else => {

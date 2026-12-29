@@ -393,11 +393,14 @@ pub struct ResultDescription {
     }
     pub fn doRun(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
         let arguments = callframe.arguments();
-        const connection: *PostgresSQLConnection = arguments[0].as(PostgresSQLConnection) ?? return globalObject.throw("connection must be a PostgresSQLConnection", .{});
-        let query = arguments[1];
-        if (!query.isObject()) {
+        if (arguments.len < 1) {
+            return globalObject.throw("connection must be an instance of PostgresSQLConnection", .{});
+        }
+        const connection: *PostgresSQLConnection = arguments[0].as(PostgresSQLConnection) ?? return globalObject.throw("connection must be an instance of PostgresSQLConnection", .{});
+        if (arguments.len < 2 || !arguments[1].isObject()) {
             return globalObject.throwInvalidArgumentType("run", "query", "Query");
         }
+        let query = arguments[1];
         const this_value = callframe.this();
         if (_.status != .pending) {
             return globalObject.throwValue(createPostgresError(globalObject, "Query cancelled", .{

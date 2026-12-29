@@ -24,7 +24,12 @@ pub fn toContainKey(
     let pass = value.hasOwnPropertyValue(globalThis, expected)?;
 
     if (not) pass = !pass;
-    if (pass) return thisValue;
+    if (pass) {
+        if (client.flags.promise != .none) {
+            return jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.js_undefined);
+        }
+        return thisValue;
+    }
 
     // handle failure
 
