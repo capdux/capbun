@@ -199,15 +199,16 @@ pub fn editUpdateNoArgs(
                         const value = dep.value ?? continue;
                         if (value.data != .e_string) continue;
                         const version_literal = (value.asStringCloned(allocator)?) ?? bun.outOfMemory()?;
-                        let tag = Dependency.Version.Tag.infer(version_literal);
+                        const trimmed_literal = strings.trim(version_literal, strings.whitespace_chars);
+                        let tag = Dependency.Version.Tag.infer(trimmed_literal);
                         // only updating dependencies with npm versions, dist-tags if `--latest`, and catalog versions.
                         if (tag != .npm && (tag != .dist_tag || !manager.options.do.update_to_latest) && tag != .catalog) continue;
                         let alias_at_index: usize? = null;
-                        if (strings.hasPrefixComptime(strings.trim(version_literal, strings.whitespace_chars), "npm:")) {
+                        if (strings.hasPrefixComptime(trimmed_literal, "npm:")) {
                             // negative because the real package might have a scope
                             // e.g. "dep": "npm:@foo/bar@1.2.3"
-                            if (at_index := strings.lastIndexOfChar(version_literal, '@')) {
-                                tag = Dependency.Version.Tag.infer(version_literal[at_index + 1 ..]);
+                            if (at_index := strings.lastIndexOfChar(trimmed_literal, '@')) {
+                                tag = Dependency.Version.Tag.infer(trimmed_literal[at_index + 1 ..]);
                                 if (tag != .npm && (tag != .dist_tag || !manager.options.do.update_to_latest) && tag != .catalog) continue;
                                 alias_at_index = at_index;
                             }
@@ -219,7 +220,7 @@ pub fn editUpdateNoArgs(
                         // order used to choose which version to install.
                         if (entry.found_existing) continue;
                         entry.value_ptr.* = {
-                            original_version_literal: version_literal,
+                            original_version_literal: trimmed_literal,
                             is_alias: alias_at_index != null,
                             original_version: null,
                         };
@@ -227,7 +228,7 @@ pub fn editUpdateNoArgs(
                             // is it an aliased package
                             let temp_version: []u8 = undefined;
                             if (at_index := alias_at_index) {
-                                temp_version = bun.handleOom(std.fmt.allocPrint(allocator, "{s}@latest", .{version_literal[0..at_index]}));
+                                temp_version = bun.handleOom(std.fmt.allocPrint(allocator, "{s}@latest", .{trimmed_literal[0..at_index]}));
                             } else {
                                 temp_version = unsafe { bun.handleOom(allocator.dupe(u8, "latest")) };
                             }
@@ -533,20 +534,20 @@ pub fn edit(
                                             * = removeEntry(current_package_json, list, name);
                                         }
                                     } else {
-                                        if (manager.subcommand == .update && manager.options.do.update_to_latest && options.before_install) add_packages_to_update: {
+                                        if (manager.subcommand == .update && options.before_install) add_packages_to_update: {
                                             const maybe_version_literal = value.expr.asStringCloned(allocator)?;
                                             if (maybe_version_literal == null) break :add_packages_to_update;
-                                            const version_literal = maybe_version_literal.?;
+                                            const version_literal = strings.trim(maybe_version_literal.?, strings.whitespace_chars);
                                             let tag = Dependency.Version.Tag.infer(version_literal);
-                                            if (tag != .npm && tag != .dist_tag) break :add_packages_to_update;
+                                            if (tag != .npm && (tag != .dist_tag || !manager.options.do.update_to_latest)) break :add_packages_to_update;
                                             const entry = bun.handleOom(manager.updating_packages.getOrPut(allocator, name));
                                             // first come, first serve
                                             if (entry.found_existing) break :add_packages_to_update;
                                             let is_alias = false;
-                                            if (strings.hasPrefixComptime(strings.trim(version_literal, strings.whitespace_chars), "npm:")) {
+                                            if (strings.hasPrefixComptime(version_literal, "npm:")) {
                                                 if (at_index := strings.lastIndexOfChar(version_literal, '@')) {
                                                     tag = Dependency.Version.Tag.infer(version_literal[at_index + 1 ..]);
-                                                    if (tag != .npm && tag != .dist_tag) break :add_packages_to_update;
+                                                    if (tag != .npm && (tag != .dist_tag || !manager.options.do.update_to_latest)) break :add_packages_to_update;
                                                     is_alias = true;
                                                 }
                                             }
@@ -829,7 +830,7 @@ pub fn edit(
                                 };
                             };
                             if (entry.value.is_alias) {
-                                const dep_literal = entry.value.original_version_literal;
+                                const dep_literal = strings.trim(entry.value.original_version_literal, strings.whitespace_chars);
                                 if (at_index := strings.lastIndexOfChar(dep_literal, '@')) {
                                     break :npm std.fmt.allocPrint(allocator, "{s}@{s}", .{
                                         dep_literal[0..at_index],

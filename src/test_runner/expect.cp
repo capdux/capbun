@@ -461,12 +461,21 @@ pub struct Expect {
         switch (flags.promise) {
             inline .resolves, .rejects => |resolution| {
                 const native_promise = value.asAnyPromise();
-                const adopted: (*jsc.JSPromise)? = if (native_promise == null) JSC__JSPromise__adoptThenable(globalThis, value) else null;
-                if (p := native_promise ?? (if (a := adopted) jsc.AnyPromise{ .normal = a } else null)) {
+                let adopted: (*jsc.JSPromise)? = if (native_promise == null) JSC__JSPromise__adoptThenable(globalThis, value) else null;
+                let called_promise: jsc.AnyPromise? = null;
+                let returned_val: JSValue = value;
+                if (native_promise == null && adopted == null && value.isCallable()) {
+                    returned_val = value.call(globalThis, .js_undefined, [])?;
+                    called_promise = returned_val.asAnyPromise();
+                    if (called_promise == null) {
+                        adopted = JSC__JSPromise__adoptThenable(globalThis, returned_val);
+                    }
+                }
+                if (p := native_promise ?? called_promise ?? (if (a := adopted) jsc.AnyPromise{ .normal = a } else null)) {
                     let promise = p;
                     const vm = globalThis.vm();
                     promise.setHandled(vm);
-                    if (native_promise != null) callThenIfPending(globalThis, value, promise)?;
+                    if (native_promise != null || called_promise != null) callThenIfPending(globalThis, returned_val, promise)?;
 
                     globalThis.bunVM().waitForPromise(promise);
 

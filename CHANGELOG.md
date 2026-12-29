@@ -4959,3 +4959,4 @@
 - W572 (`src/install/PackageManager/PackageManagerOptions.cp`): use `Path.joinAbsStringBufChecked` in `openGlobalDir`/`openGlobalBinDir`; `bun-pm.test.ts` `46/148 -> 51/143` (+5, 3 stack-overflow `SIGSEGV`s killed).
 - W573b+W574: `src/cli/pm_pkg_command.{cp,zig}` (`bun-pm-pkg` 77/61 -> 98/40); `src/install/PackageManager.{cp,zig}` (`config-precedence` 76/73 -> 79/70).
 - W575: `src/install/PackageManager.{cp,zig}`, `src/js_parser/ast/lowerDecorators.{cp,zig}`, `src/ini/ini.{cp,zig}`, `src/install/PackageManager/PackageManagerOptions.{cp,zig}` (`npmrc` 414/212 -> 426/200, `run-autoinstall` 294/4 -> 296/2).
+- W576: `src/test_runner/expect.{cp,zig}`, `src/jsc/bindings/bindings.cpp`, `src/install/PackageManager/PackageJSONEditor.{cp,zig}` (`expect` 471/6 -> 474/3, `bun-install-registry` 271/221 -> 275/217).

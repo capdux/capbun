@@ -292,17 +292,18 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                                 continue;
                             }
                             const version_literal = ((try value.asStringCloned(allocator)) orelse (try bun.outOfMemory()));
-                            var tag = Dependency.Version.Tag.infer(version_literal);
+                            const trimmed_literal = strings.trim(version_literal, strings.whitespace_chars);
+                            var tag = Dependency.Version.Tag.infer(trimmed_literal);
                             _ = &tag;
                             if ((((tag != .npm) and ((tag != .dist_tag) or (!manager.options.do.update_to_latest))) and (tag != .catalog))) {
                                 continue;
                             }
                             var alias_at_index: ?usize = null;
                             _ = &alias_at_index;
-                            if (strings.hasPrefixComptime(strings.trim(version_literal, strings.whitespace_chars), "npm:")) {
-                                if (strings.lastIndexOfChar(version_literal, 64)) |at_index| {
+                            if (strings.hasPrefixComptime(trimmed_literal, "npm:")) {
+                                if (strings.lastIndexOfChar(trimmed_literal, 64)) |at_index| {
                                     _ = &at_index;
-                                    tag = Dependency.Version.Tag.infer(version_literal[(at_index + 1)..]);
+                                    tag = Dependency.Version.Tag.infer(trimmed_literal[(at_index + 1)..]);
                                     if ((((tag != .npm) and ((tag != .dist_tag) or (!manager.options.do.update_to_latest))) and (tag != .catalog))) {
                                         continue;
                                     }
@@ -314,20 +315,20 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                             if (entry.found_existing) {
                                 continue;
                             }
-                            entry.value_ptr.* = .{ .original_version_literal = version_literal, .is_alias = (alias_at_index != null), .original_version = null };
+                            entry.value_ptr.* = .{ .original_version_literal = trimmed_literal, .is_alias = (alias_at_index != null), .original_version = null };
                             if (manager.options.do.update_to_latest) {
                                 var temp_version: []u8 = undefined;
                                 _ = &temp_version;
                                 if (alias_at_index) |at_index| {
                                     _ = &at_index;
-                                    temp_version = bun.handleOom(std.fmt.allocPrint(allocator, "{s}@latest", .{ version_literal[0..at_index] }));
+                                    temp_version = bun.handleOom(std.fmt.allocPrint(allocator, "{s}@latest", .{ trimmed_literal[0..at_index] }));
                                 } else {
                                     temp_version = (blk_u_9: {
                                     break :blk_u_9 bun.handleOom(allocator.dupe(u8, "latest"));
 
 });
                                 }
-                                (if (@typeInfo(@TypeOf((dep.*))) == .@"enum") @intFromEnum((dep.*)) else (dep.*).value) = Expr.allocate(allocator, E.String, .{ .data = temp_version }, logger.Loc.Empty);
+                                (dep.*).value = Expr.allocate(allocator, E.String, .{ .data = temp_version }, logger.Loc.Empty);
                             }
                         }
                     } else {
@@ -408,11 +409,11 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                                             const dep_literal = workspace_dep.version.literal.slice(string_buf);
                                             if (strings.lastIndexOfChar(dep_literal, 64)) |at_index| {
                                                 _ = &at_index;
-                                                (if (@typeInfo(@TypeOf((dep.*))) == .@"enum") @intFromEnum((dep.*)) else (dep.*).value) = Expr.allocate(allocator, E.String, .{ .data = try std.fmt.allocPrint(allocator, "{s}@{s}", .{ dep_literal[0..at_index], new_version }) }, logger.Loc.Empty);
+                                                (dep.*).value = Expr.allocate(allocator, E.String, .{ .data = try std.fmt.allocPrint(allocator, "{s}@{s}", .{ dep_literal[0..at_index], new_version }) }, logger.Loc.Empty);
                                                 break :updated;
                                             }
                                         }
-                                        (if (@typeInfo(@TypeOf((dep.*))) == .@"enum") @intFromEnum((dep.*)) else (dep.*).value) = Expr.allocate(allocator, E.String, .{ .data = new_version }, logger.Loc.Empty);
+                                        (dep.*).value = Expr.allocate(allocator, E.String, .{ .data = new_version }, logger.Loc.Empty);
                                         break :updated;
                                     }
                                 }
@@ -657,16 +658,16 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
                                                     _ = removeEntry(current_package_json, list, name);
                                                 }
                                             } else {
-                                                if ((((manager.subcommand == .update) and manager.options.do.update_to_latest) and options.before_install)) {
+                                                if (((manager.subcommand == .update) and options.before_install)) {
                                                     _ = add_packages_to_update: {
                                                     const maybe_version_literal = try value.expr.asStringCloned(allocator);
                                                     if ((maybe_version_literal == null)) {
                                                         break :add_packages_to_update;
                                                     }
-                                                    const version_literal = maybe_version_literal.?;
+                                                    const version_literal = strings.trim(maybe_version_literal.?, strings.whitespace_chars);
                                                     var tag = Dependency.Version.Tag.infer(version_literal);
                                                     _ = &tag;
-                                                    if (((tag != .npm) and (tag != .dist_tag))) {
+                                                    if (((tag != .npm) and ((tag != .dist_tag) or (!manager.options.do.update_to_latest)))) {
                                                         break :add_packages_to_update;
                                                     }
                                                     const entry = bun.handleOom(manager.updating_packages.getOrPut(allocator, name));
@@ -675,11 +676,11 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
                                                     }
                                                     var is_alias = false;
                                                     _ = &is_alias;
-                                                    if (strings.hasPrefixComptime(strings.trim(version_literal, strings.whitespace_chars), "npm:")) {
+                                                    if (strings.hasPrefixComptime(version_literal, "npm:")) {
                                                         if (strings.lastIndexOfChar(version_literal, 64)) |at_index| {
                                                             _ = &at_index;
                                                             tag = Dependency.Version.Tag.infer(version_literal[(at_index + 1)..]);
-                                                            if (((tag != .npm) and (tag != .dist_tag))) {
+                                                            if (((tag != .npm) and ((tag != .dist_tag) or (!manager.options.do.update_to_latest)))) {
                                                                 break :add_packages_to_update;
                                                             }
                                                             is_alias = true;
@@ -835,7 +836,7 @@ if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
                     break :blk_u_24 try allocator.dupe(u8, (request.*).getResolvedName(manager.lockfile));
 
 }) }, logger.Loc.Empty);
-                    (if (@typeInfo(@TypeOf(new_dependencies.items[@as(usize, @intCast(k))])) == .@"enum") @intFromEnum(new_dependencies.items[@as(usize, @intCast(k))]) else new_dependencies.items[@as(usize, @intCast(k))].value) = JSAst.Expr.allocate(allocator, JSAst.E.String, .{ .data = "" }, logger.Loc.Empty);
+                    new_dependencies.items[@as(usize, @intCast(k))].value = JSAst.Expr.allocate(allocator, JSAst.E.String, .{ .data = "" }, logger.Loc.Empty);
                     (request.*).e_string = (if (@typeInfo(@TypeOf(new_dependencies.items[@as(usize, @intCast(k))])) == .@"enum") @intFromEnum(new_dependencies.items[@as(usize, @intCast(k))]) else new_dependencies.items[@as(usize, @intCast(k))].value).?.data.e_string;
                     if (((!(request.*).is_aliased) and (k < new_dependencies.items.len))) {
                         const resolved_name = (request.*).getResolvedName(manager.lockfile);
@@ -995,7 +996,7 @@ else => (blk_u_31: {
 });
 };
                         if ((if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).is_alias) {
-                            const dep_literal = (if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).original_version_literal;
+                            const dep_literal = strings.trim((if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).original_version_literal, strings.whitespace_chars);
                             if (strings.lastIndexOfChar(dep_literal, 64)) |at_index| {
                                 _ = &at_index;
                                 break :npm try std.fmt.allocPrint(allocator, "{s}@{s}", .{ dep_literal[0..at_index], new_version });

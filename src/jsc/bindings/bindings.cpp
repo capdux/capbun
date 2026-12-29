@@ -1098,6 +1098,23 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
                         JSValue inherited = o2->getIfPropertyExists(globalObject, propertyName1);
                         RETURN_IF_EXCEPTION(scope, false);
                         if (!inherited.isEmpty() && prop1.isObject()) {
+                            auto hasCustomMatcher = [&](JSValue v) -> bool {
+                                if (v.isEmpty() || !v.isObject()) return false;
+                                if (v.asCell()->type() == JSC::JSType(JSDOMWrapperType)) return false;
+                                JSValue fn = v.getObject()->getIfPropertyExists(globalObject, Identifier::fromString(vm, "asymmetricMatch"_s));
+                                return !scope.exception() && fn && fn.isCallable();
+                            };
+                            bool p1Custom = hasCustomMatcher(prop1);
+                            RETURN_IF_EXCEPTION(scope, false);
+                            bool inhCustom = hasCustomMatcher(inherited);
+                            RETURN_IF_EXCEPTION(scope, false);
+                            if (p1Custom && inhCustom) {
+                                if (Bun__deepEquals<isStrict, enableAsymmetricMatchers, skipPrototype>(globalObject, prop1, inherited, gcBuffer, stack, scope, true)) {
+                                    continue;
+                                }
+                                RETURN_IF_EXCEPTION(scope, false);
+                                return false;
+                            }
                             switch (matchAsymmetricMatcher(globalObject, prop1, inherited, scope)) {
                             case AsymmetricMatcherResult::PASS:
                                 continue;
@@ -2018,7 +2035,13 @@ bool Bun__deepMatch(
     bool subsetIsArray = isArray(globalObject, subsetValue);
     RETURN_IF_EXCEPTION(throwScope, false);
     if (objIsArray != subsetIsArray) {
-        return false;
+        if constexpr (enableAsymmetricMatchers) {
+            if (isMatchingObjectContaining || subsetIsArray) {
+                return false;
+            }
+        } else {
+            return false;
+        }
     }
     if (objIsArray && subsetIsArray) {
         if (obj->getArrayLength() != subsetObj->getArrayLength()) {

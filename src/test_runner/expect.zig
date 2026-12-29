@@ -579,15 +579,27 @@ pub fn processPromise(custom_label: bun.String, flags: Expect.Flags, globalThis:
             switch (flags.promise) {
 inline .resolves, .rejects => |resolution| {
 const native_promise = value.asAnyPromise();
-            const adopted: ?*jsc.JSPromise = (if ((native_promise == null)) JSC__JSPromise__adoptThenable(globalThis, value) else null);
-            if (((native_promise) orelse ((if (adopted) |a| jsc.AnyPromise{ .normal = a } else null)))) |p| {
+            var adopted: ?*jsc.JSPromise = (if ((native_promise == null)) JSC__JSPromise__adoptThenable(globalThis, value) else null);
+            _ = &adopted;
+            var called_promise: ?jsc.AnyPromise = null;
+            _ = &called_promise;
+            var returned_val: JSValue = value;
+            _ = &returned_val;
+            if ((((native_promise == null) and (adopted == null)) and value.isCallable())) {
+                returned_val = try value.call(globalThis, .js_undefined, &.{});
+                called_promise = returned_val.asAnyPromise();
+                if ((called_promise == null)) {
+                    adopted = JSC__JSPromise__adoptThenable(globalThis, returned_val);
+                }
+            }
+            if (((native_promise) orelse (((called_promise) orelse ((if (adopted) |a| jsc.AnyPromise{ .normal = a } else null)))))) |p| {
                 _ = &p;
                 var promise = p;
                 _ = &promise;
                 const vm = globalThis.vm();
                 _ = promise.setHandled(vm);
-                if ((native_promise != null)) {
-                    _ = try callThenIfPending(globalThis, value, promise);
+                if (((native_promise != null) or (called_promise != null))) {
+                    _ = try callThenIfPending(globalThis, returned_val, promise);
                 }
                 _ = globalThis.bunVM().waitForPromise(promise);
                 const newValue = promise.result(vm);
