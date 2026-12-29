@@ -956,7 +956,7 @@ if ((dependency_tag == .symlink)) {
         }
         if ((e == error.NameTooLong)) {
             if (dependency.behavior.isRequired()) {
-                _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "refusing to install dependency {s} with unsafe folder path", .{ mgr.lockfile.str((&name)) })) catch unreachable;
+                _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Dependency \"{s}\" has an unsafe folder path", .{ mgr.lockfile.str((&name)) })) catch unreachable;
             }
             return;
         }

@@ -5031,3 +5031,4 @@
 - W661: `src/install/resolvers/folder_resolver.cp` (manifest-less `.symlink` dir, `NotDir`/`ENOTDIR` → `MissingPackageJSON`, disambiguate `manager.folders` hash for `.symlink` vs `.folder`).
 - W662: `src/install/PackageManager.cp:719` (`cli.global` uses `env_file_base_dir` for `original_cwd_clone`), `src/install/PackageManager/add_remove_with_filter.cp:417` (strip leading slashes on `file:/..`, `file://..`, `file:///..`).
 - W663: `src/install/lockfile/Package.cp` (`.symlink` normalized relative to `base_dir`, `string_builder.cap` reserved), `src/install/bin.cp` + `PackageInstaller.cp` + `isolated_install/Installer.cp` (skip `chmod` & shebang normalization for `.symlink` bins).
+- W664: `src/install/PackageManager/PackageManagerEnqueue.cp:1213` (`Dependency "{s}" has an unsafe folder path`), `src/install/isolated_install/Installer.cp:1432` (`ENAMETOOLONG: link path for package {s} is too long`).

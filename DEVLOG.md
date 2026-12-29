@@ -3763,3 +3763,4 @@
 - W661: `bun-install-link-path.test.ts` 38/13 (+4). Both `fails when the target is a file` and `one directory as link: and as file:` pairs now pass.
 - W662: `bun-add.test.ts` 177/47 (+14, 0 regressions on `env-file` 46/0 and `config-precedence` 149/0).
 - W663: `bun-install-link-path.test.ts` 48/3 (+10, 94.1%). Only 3 `ENAMETOOLONG` tests remain before `51/0 FULL PASS`.
+- W664: **`bun-install-link-path.test.ts` 51/0 FULL PASS** (from 18/33 = +33 PASS).

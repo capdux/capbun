@@ -1430,10 +1430,17 @@ pub struct Installer {
 
         switch (err) {
             .link_package => |link_err| {
-                Output.err(link_err, "failed to link package: {s}@{f}", .{
-                    pkg_name.slice(string_buf),
-                    bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)),
-                });
+                if (pkg_res.tag == .symlink && pkg_res.value.symlink.slice(string_buf).len >= bun.MAX_PATH_BYTES) {
+                    Output.prettyErrorln(
+                        "<r><red>error<r>: <b>ENAMETOOLONG<r>: link path for package <b>{s}<r> is too long",
+                        .{pkg_name.slice(string_buf)},
+                    );
+                } else {
+                    Output.err(link_err, "failed to link package: {s}@{f}", .{
+                        pkg_name.slice(string_buf),
+                        bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)),
+                    });
+                }
             },
             .symlink_dependencies => |symlink_err| {
                 Output.err(symlink_err, "failed to symlink dependencies for package: {s}@{f}", .{
