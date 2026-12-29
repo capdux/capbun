@@ -161,6 +161,7 @@ pub const HoistDependencyResult = union(enum) {
     hoisted: void,
     resolve: PackageID,
     resolve_replace: ResolveReplace,
+    replace_workspace: ResolveReplace,
     resolve_later: void,
     placement: Placement,
     pub const ResolveReplace = HoistResolveReplace;
@@ -363,6 +364,18 @@ _ = bun.debugAssert((pkg_id != invalid_package_id));
                 _ = try builder.queue.writeItem(.{ .tree_id = replace.id, .dependency_id = dep_id, .hoist_root_id = hoist_root_id });
             }
 },
+.replace_workspace => |replace| {
+_ = bun.debugAssert((pkg_id != invalid_package_id));
+            for (dependency_lists[@as(usize, @intCast(replace.id))].items) |*placed_dep_id| {
+                _ = &placed_dep_id;
+                if (((placed_dep_id.*) == replace.dep_id)) {
+                    (placed_dep_id.*) = dep_id;
+                }
+            }
+            if (((pkg_id != invalid_package_id) and (builder.resolution_lists[@as(usize, @intCast(pkg_id))].len > 0))) {
+                _ = try builder.queue.writeItem(.{ .tree_id = replace.id, .dependency_id = dep_id, .hoist_root_id = hoist_root_id });
+            }
+},
 .resolve_later => {
 const entry = try builder.pending_optional_peers.getOrPut(dependency.name_hash);
             if ((!entry.found_existing)) {
@@ -392,8 +405,8 @@ pub fn hoistDependency(self: Tree, comptime as_defined: bool, hoist_root_id: Id,
         {
             var i: usize = 0;
             _ = &i;
-            const __end_5 = this_dependencies.len;
-            while (i < __end_5) : (i += 1) {
+            const __end_6 = this_dependencies.len;
+            while (i < __end_6) : (i += 1) {
                 const dep_id = this_dependencies[@as(usize, @intCast(i))];
                 const dep = builder.dependencies[@as(usize, @intCast(dep_id))];
                 if ((dep.name_hash != dependency.name_hash)) {
@@ -418,6 +431,9 @@ pub fn hoistDependency(self: Tree, comptime as_defined: bool, hoist_root_id: Id,
                     return .hoisted;
                 }
                 if (comptime as_defined) {
+                    if ((dep.behavior.isWorkspace() and (!dependency.behavior.isWorkspace()))) {
+                        return .{ .replace_workspace = .{ .id = self.id, .dep_id = dep_id } };
+                    }
                     if ((dep.behavior.isDev() != dependency.behavior.isDev())) {
                         return .hoisted;
                     }

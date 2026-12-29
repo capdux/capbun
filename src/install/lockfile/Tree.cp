@@ -73,6 +73,7 @@ pub union(enum) HoistDependencyResult {
     hoisted: void,
     resolve: PackageID,
     resolve_replace: ResolveReplace,
+    replace_workspace: ResolveReplace,
     resolve_later: void,
     placement: Placement,
 
@@ -741,6 +742,21 @@ pub fn isFilteredDependencyOrWorkspace(
                         })?;
                     }
                 },
+                .replace_workspace => |replace| {
+                    bun.debugAssert(pkg_id != invalid_package_id);
+                    for (*placed_dep_id of dependency_lists[replace.id].items) {
+                        if (placed_dep_id == replace.dep_id) {
+                            placed_dep_id = dep_id;
+                        }
+                    }
+                    if (pkg_id != invalid_package_id && builder.resolution_lists[pkg_id].len > 0) {
+                        builder.queue.writeItem({
+                            tree_id: replace.id,
+                            dependency_id: dep_id,
+                            hoist_root_id: hoist_root_id,
+                        })?;
+                    }
+                },
                 .resolve_later => {
                     // `dep_id` is an unresolved optional peer. while hoisting it deduplicated
                     // with another unresolved optional peer. save it so we remember resolve it
@@ -822,6 +838,9 @@ pub fn isFilteredDependencyOrWorkspace(
             }
 
             if (comptime as_defined) {
+                if (dep.behavior.isWorkspace() && !dependency.behavior.isWorkspace()) {
+                    return { replace_workspace: { id: _.id, dep_id: dep_id } };
+                }
                 if (dep.behavior.isDev() != dependency.behavior.isDev()) {
                     // will only happen in workspaces and root package because
                     // dev dependencies won't be included in other types of

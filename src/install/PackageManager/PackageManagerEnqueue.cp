@@ -2236,9 +2236,10 @@ fn getOrPutResolvedPackage(
             if (workspace_path != null && mgr.options.link_workspace_packages) {
                 const workspace_version = mgr.lockfile.workspace_versions.get(name_hash);
                 const buf = mgr.lockfile.buffers.string_bytes.items;
-                const link_from_workspace = version.tag == .npm &&
+                const link_from_workspace = (version.tag == .npm &&
                     ((workspace_version != null && version.value.npm.version.satisfies(workspace_version.?, buf, buf)) ||
-                        version.value.npm.version.@"is *"());
+                        version.value.npm.version.@"is *"())) ||
+                    (mgr.subcommand == .add && version.tag == .dist_tag && version.literal.isEmpty());
                 if (link_from_workspace) {
                     if (root_package := mgr.lockfile.rootPackage()) {
                         const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);

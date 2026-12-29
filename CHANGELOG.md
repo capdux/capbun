@@ -5007,3 +5007,4 @@
 - [W630] `src/install/lockfile/OverrideMap.cp` (`.zig`), `src/install/PackageManager/install_with_manager.cp` (`.zig`), `src/semver/SemverQuery.cp` (`.zig`), `test/stats.db`.
 - [W631] `src/install/PackageManager/PackageManagerEnqueue.cp` (`.zig`), `src/install/PackageManager/runTasks.cp` (`.zig`), `test/stats.db`.
 - [W632] `src/install/bin.cp` (`.zig`), `src/install/PackageManager/install_with_manager.cp` (`.zig`), `src/install/lockfile/bun.lock.cp` (`.zig`), `src/install/dependency.cp` (`.zig`), `test/stats.db`.
+- [W633] `src/install/PackageManager/PackageManagerEnqueue.cp` (`.zig`), `src/install/lockfile/Tree.cp` (`.zig`), `test/stats.db`.

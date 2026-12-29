@@ -1498,7 +1498,7 @@ const workspace_path = (if ((mgr.lockfile.workspace_paths.count() > 0)) mgr.lock
         if (((workspace_path != null) and mgr.options.link_workspace_packages)) {
             const workspace_version = mgr.lockfile.workspace_versions.get(name_hash);
             const buf = mgr.lockfile.buffers.string_bytes.items;
-            const link_from_workspace = ((version.tag == .npm) and (((workspace_version != null) and (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.satisfies(workspace_version.?, buf, buf)) or (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.@"is *"()));
+            const link_from_workspace = (((version.tag == .npm) and (((workspace_version != null) and (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.satisfies(workspace_version.?, buf, buf)) or (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.@"is *"())) or (((mgr.subcommand == .add) and (version.tag == .dist_tag)) and version.literal.isEmpty()));
             if (link_from_workspace) {
                 if (mgr.lockfile.rootPackage()) |root_package| {
                     _ = &root_package;

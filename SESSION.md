@@ -4081,3 +4081,4 @@
 - [W630] 验收通过（+6 subtest PASS，+76 expects，0 回归）：`nested-overrides.test.ts` `185/133` -> **`191/127`**（**60.1%**，snapshots `34/6`->`36/7`，expects `2573`->`2649`！）。
 - [W631] 验收通过（+8 subtest PASS，+1 snapshot，0 回归）：`bun-workspaces.test.ts` `315/70` -> **`323/62`**（**83.9%**，snapshots `1/2`->`2/1`，expects `4333`->`4372`！）。
 - [W632] 验收通过（+13 subtest PASS，+7 snapshots，0 回归）：`nested-overrides.test.ts` `191/127` -> **`202/116`**（**63.5%**，**44/44 snapshots 全过**！expects `2649`->`2740`）；`bun-install-registry.test.ts` `368/124` -> **`370/122`**（**75.2%**，+2 PASS）。
+- [W633] 验收通过（+4 subtest PASS，+72 expects）：`bun-workspaces.test.ts` `323/62` -> **`327/58`**（**84.9%**，expects `4372`->`4444`！）；顺带收割复测发现 `bun-install-native-binlink` 1 例需用 Option B（`realpath(dirname)`）恢复目录越界防护。
