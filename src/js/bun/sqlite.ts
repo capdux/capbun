@@ -135,7 +135,12 @@ interface CppSQL {
   isInTransaction(handle: TODO): boolean;
   loadExtension(handle: TODO, name: string, entryPoint: string): void;
   serialize(handle: TODO, name: string): Buffer;
-  deserialize(serialized: NodeJS.TypedArray | ArrayBufferLike, openFlags: number, deserializeFlags: number, finalizationTarget?: Database): TODO;
+  deserialize(
+    serialized: NodeJS.TypedArray | ArrayBufferLike,
+    openFlags: number,
+    deserializeFlags: number,
+    finalizationTarget?: Database,
+  ): TODO;
   fcntl(handle: TODO, ...args: TODO[]): TODO;
   close(handle: TODO, throwOnError: boolean): void;
   setCustomSQLite(path: string): void;
@@ -375,6 +380,10 @@ class Statement {
 
   get paramsCount() {
     return this.#raw.paramsCount;
+  }
+
+  get reader() {
+    return this.#raw.columnsCount > 0;
   }
 
   get readonly() {

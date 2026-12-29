@@ -721,12 +721,12 @@ extern "C" BunString URL__href(WTF::URL* url)
 
 extern "C" BunString URL__username(WTF::URL* url)
 {
-    return Bun::toStringRef(url->user());
+    return Bun::toStringRef(url->encodedUser().toStringWithoutCopying());
 }
 
 extern "C" BunString URL__password(WTF::URL* url)
 {
-    return Bun::toStringRef(url->password());
+    return Bun::toStringRef(url->encodedPassword().toStringWithoutCopying());
 }
 
 extern "C" BunString URL__search(WTF::URL* url)

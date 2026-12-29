@@ -160,28 +160,56 @@ pub fn parseStandardDecorator(p: *P) !ExprNodeIndex {
             _ = try p.lexer.next();
             if (is_typescript_enabled) {
                 _ = try p.skipTypeScriptTypeArguments(false);
+                if ((p.lexer.token == .t_exclamation)) {
+                    _ = try p.lexer.next();
+                }
+            } else {
+                if ((p.lexer.token == .t_exclamation)) {
+                    _ = try p.log.addError(p.source, p.lexer.loc(), "Unexpected !");
+                    return error.SyntaxError;
+                }
             }
             while (((p.lexer.token == .t_dot) or (p.lexer.token == .t_question_dot))) {
                 if ((p.lexer.token == .t_question_dot)) {
-                    _ = try p.log.addError(p.source, p.lexer.loc(), "Optional chaining is not allowed in decorator expressions");
+                    _ = try p.log.addError(p.source, p.lexer.loc(), "Optional chaining is not allowed in decorator expressions; wrap the expression in parentheses");
                     return error.SyntaxError;
                 }
                 _ = try p.lexer.next();
-                if ((!p.lexer.isIdentifierOrKeyword())) {
-                    _ = try p.lexer.expect(.t_identifier);
-                    return error.SyntaxError;
+                if ((p.lexer.token == .t_private_identifier)) {
+                    const pname = p.lexer.identifier;
+                    const pname_loc = p.lexer.loc();
+                    const pref = try p.storeNameInRef(pname);
+                    _ = try p.lexer.next();
+                    expr = p.newExpr(E.Index{ .target = expr, .index = p.newExpr(E.PrivateIdentifier{ .@"ref" = pref }, pname_loc) }, loc);
+                } else {
+                    if ((!p.lexer.isIdentifierOrKeyword())) {
+                        _ = try p.lexer.expect(.t_identifier);
+                        return error.SyntaxError;
+                    }
+                    const name = p.lexer.identifier;
+                    const name_loc = p.lexer.loc();
+                    _ = try p.lexer.next();
+                    expr = p.newExpr(E.Dot{ .target = expr, .name = name, .name_loc = name_loc }, loc);
                 }
-                const name = p.lexer.identifier;
-                const name_loc = p.lexer.loc();
-                _ = try p.lexer.next();
-                expr = p.newExpr(E.Dot{ .target = expr, .name = name, .name_loc = name_loc }, loc);
                 if (is_typescript_enabled) {
                     _ = try p.skipTypeScriptTypeArguments(false);
+                    if ((p.lexer.token == .t_exclamation)) {
+                        _ = try p.lexer.next();
+                    }
+                } else {
+                    if ((p.lexer.token == .t_exclamation)) {
+                        _ = try p.log.addError(p.source, p.lexer.loc(), "Unexpected !");
+                        return error.SyntaxError;
+                    }
                 }
             }
             if ((p.lexer.token == .t_open_paren)) {
                 const args = try p.parseCallArgs();
                 expr = p.newExpr(E.Call{ .target = expr, .args = args.list, .close_paren_loc = args.loc }, loc);
+                if ((((p.lexer.token == .t_dot) or (p.lexer.token == .t_question_dot)) or (p.lexer.token == .t_open_paren))) {
+                    _ = try p.log.addError(p.source, p.lexer.loc(), "Property access or call after a decorator call is not allowed; wrap the expression in parentheses");
+                    return error.SyntaxError;
+                }
             }
             return expr;
     }
@@ -409,11 +437,11 @@ pub fn parseTypescriptEnumStmt(p: *P, loc: logger.Loc, opts: *ParseStatementOpti
                 _ = &needs_symbol;
                 if ((p.lexer.token == .t_string_literal)) {
                     const utf8_str = try p.lexer.toUTF8EString();
-                    (if (@typeInfo(@TypeOf(value)) == .@"enum" or @typeInfo(@TypeOf(value)) == .@"union") @tagName(value) else if (@typeInfo(@TypeOf(value)) == .pointer and @typeInfo(@TypeOf(value)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"union")) @tagName(value.*) else value.name) = utf8_str.slice8();
+                    value.name = utf8_str.slice8();
                     needs_symbol = js_lexer.isIdentifier((if (@typeInfo(@TypeOf(value)) == .@"enum" or @typeInfo(@TypeOf(value)) == .@"union") @tagName(value) else if (@typeInfo(@TypeOf(value)) == .pointer and @typeInfo(@TypeOf(value)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"union")) @tagName(value.*) else value.name));
                 } else {
                     if (p.lexer.isIdentifierOrKeyword()) {
-                        (if (@typeInfo(@TypeOf(value)) == .@"enum" or @typeInfo(@TypeOf(value)) == .@"union") @tagName(value) else if (@typeInfo(@TypeOf(value)) == .pointer and @typeInfo(@TypeOf(value)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"union")) @tagName(value.*) else value.name) = p.lexer.identifier;
+                        value.name = p.lexer.identifier;
                         needs_symbol = true;
                     } else {
                         _ = try p.lexer.expect(.t_identifier);
@@ -426,7 +454,7 @@ pub fn parseTypescriptEnumStmt(p: *P, loc: logger.Loc, opts: *ParseStatementOpti
                 }
                 if ((p.lexer.token == .t_equals)) {
                     _ = try p.lexer.next();
-                    (if (@typeInfo(@TypeOf(value)) == .@"enum") @intFromEnum(value) else value.value) = try p.parseExpr(.comma);
+                    value.value = try p.parseExpr(.comma);
                 }
                 _ = (values.append(value)) catch unreachable;
                 if (exported_members.put(p.allocator, (if (@typeInfo(@TypeOf(value)) == .@"enum" or @typeInfo(@TypeOf(value)) == .@"union") @tagName(value) else if (@typeInfo(@TypeOf(value)) == .pointer and @typeInfo(@TypeOf(value)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"union")) @tagName(value.*) else value.name), .{ .loc = value.loc, .data = .enum_property })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }

@@ -611,24 +611,28 @@ pub struct JSValkeyClient {
         const username_raw = username_utf8.slice();
         let username_owned: ([]u8)? = null;
         defer if (u := username_owned) { this_allocator.free(u); }
-        const username_slice: []const u8 = if (std.mem.indexOfScalar(u8, username_raw, '%') != null) brk: {
-            const decoded = decodeUrlCredential(this_allocator, username_raw)? ?? {
+        let username_slice: []const u8 = username_raw;
+        if (std.mem.indexOfScalar(u8, username_raw, '%') != null) {
+            if (decoded := decodeUrlCredential(this_allocator, username_raw)?) {
+                username_owned = decoded;
+                username_slice = decoded;
+            } else {
                 return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{"username"}).throw();
-            };
-            username_owned = decoded;
-            break :brk decoded;
-        } else username_raw;
+            }
+        }
 
         const password_raw = password_utf8.slice();
         let password_owned: ([]u8)? = null;
         defer if (p := password_owned) { this_allocator.free(p); }
-        const password_slice: []const u8 = if (std.mem.indexOfScalar(u8, password_raw, '%') != null) brk: {
-            const decoded = decodeUrlCredential(this_allocator, password_raw)? ?? {
+        let password_slice: []const u8 = password_raw;
+        if (std.mem.indexOfScalar(u8, password_raw, '%') != null) {
+            if (decoded := decodeUrlCredential(this_allocator, password_raw)?) {
+                password_owned = decoded;
+                password_slice = decoded;
+            } else {
                 return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{"password"}).throw();
-            };
-            password_owned = decoded;
-            break :brk decoded;
-        } else password_raw;
+            }
+        }
 
         if (username_slice.len > 0 || password_slice.len > 0 || hostname_slice.len > 0) {
             let b = bun.StringBuilder{};

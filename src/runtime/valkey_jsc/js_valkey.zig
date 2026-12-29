@@ -682,13 +682,17 @@ else => brk: {
                 _ = this_allocator.free(u);
             }
             }
-            const username_slice: []const u8 = (if ((std.mem.indexOfScalar(u8, username_raw, 37) != null)) brk: {
-            const decoded = ((try decodeUrlCredential(this_allocator, username_raw)) orelse {
-            return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{ "username" }).throw();
-});
-            username_owned = decoded;
-            break :brk decoded;
-} else username_raw);
+            var username_slice: []const u8 = username_raw;
+            _ = &username_slice;
+            if ((std.mem.indexOfScalar(u8, username_raw, 37) != null)) {
+                if (try decodeUrlCredential(this_allocator, username_raw)) |decoded| {
+                    _ = &decoded;
+                    username_owned = decoded;
+                    username_slice = decoded;
+                } else {
+                    return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{ "username" }).throw();
+                }
+            }
             const password_raw = password_utf8.slice();
             var password_owned: ?[]u8 = null;
             _ = &password_owned;
@@ -698,13 +702,17 @@ else => brk: {
                 _ = this_allocator.free(p);
             }
             }
-            const password_slice: []const u8 = (if ((std.mem.indexOfScalar(u8, password_raw, 37) != null)) brk: {
-            const decoded = ((try decodeUrlCredential(this_allocator, password_raw)) orelse {
-            return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{ "password" }).throw();
-});
-            password_owned = decoded;
-            break :brk decoded;
-} else password_raw);
+            var password_slice: []const u8 = password_raw;
+            _ = &password_slice;
+            if ((std.mem.indexOfScalar(u8, password_raw, 37) != null)) {
+                if (try decodeUrlCredential(this_allocator, password_raw)) |decoded| {
+                    _ = &decoded;
+                    password_owned = decoded;
+                    password_slice = decoded;
+                } else {
+                    return globalObject.ERR(.INVALID_URI, "The {s} in the Redis URL does not decode to UTF-8. Encode it with encodeURIComponent().", .{ "password" }).throw();
+                }
+            }
             if ((((username_slice.len > 0) or (password_slice.len > 0)) or (hostname_slice.len > 0))) {
                 var b = bun.StringBuilder{  };
                 _ = &b;

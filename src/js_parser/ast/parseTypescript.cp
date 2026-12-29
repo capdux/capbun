@@ -74,32 +74,55 @@ pub fn ParseTypescript(
             // Skip TypeScript type arguments after the identifier (e.g., @foo<T>)
             if (is_typescript_enabled) {
                 * = p.skipTypeScriptTypeArguments(false)?;
+                if (p.lexer.token == .t_exclamation) {
+                    p.lexer.next()?;
+                }
+            } else if (p.lexer.token == .t_exclamation) {
+                p.log.addError(p.source, p.lexer.loc(), "Unexpected !")?;
+                return error.SyntaxError;
             }
 
             // DecoratorMemberExpression: Identifier (.Identifier)*
             while (p.lexer.token == .t_dot || p.lexer.token == .t_question_dot) {
                 // Forbid optional chaining in decorators
                 if (p.lexer.token == .t_question_dot) {
-                    p.log.addError(p.source, p.lexer.loc(), "Optional chaining is not allowed in decorator expressions")?;
+                    p.log.addError(p.source, p.lexer.loc(), "Optional chaining is not allowed in decorator expressions; wrap the expression in parentheses")?;
                     return error.SyntaxError;
                 }
 
                 p.lexer.next()?;
 
-                if (!p.lexer.isIdentifierOrKeyword()) {
-                    p.lexer.expect(.t_identifier)?;
-                    return error.SyntaxError;
+                if (p.lexer.token == .t_private_identifier) {
+                    const pname = p.lexer.identifier;
+                    const pname_loc = p.lexer.loc();
+                    const pref = p.storeNameInRef(pname)?;
+                    p.lexer.next()?;
+                    expr = p.newExpr(E.Index{
+                        target: expr,
+                        index: p.newExpr(E.PrivateIdentifier{ @"ref": pref }, pname_loc),
+                    }, loc);
+                } else {
+                    if (!p.lexer.isIdentifierOrKeyword()) {
+                        p.lexer.expect(.t_identifier)?;
+                        return error.SyntaxError;
+                    }
+
+                    const name = p.lexer.identifier;
+                    const name_loc = p.lexer.loc();
+                    p.lexer.next()?;
+
+                    expr = p.newExpr(E.Dot{ target: expr, name: name, name_loc: name_loc }, loc);
                 }
-
-                const name = p.lexer.identifier;
-                const name_loc = p.lexer.loc();
-                p.lexer.next()?;
-
-                expr = p.newExpr(E.Dot{ target: expr, name: name, name_loc: name_loc }, loc);
 
                 // Skip TypeScript type arguments after member access (e.g., @foo.bar<T>)
                 if (is_typescript_enabled) {
                     * = p.skipTypeScriptTypeArguments(false)?;
+                    if (p.lexer.token == .t_exclamation) {
+                        p.lexer.next()?;
+                    }
+                } else if (p.lexer.token == .t_exclamation) {
+                    p.log.addError(p.source, p.lexer.loc(), "Unexpected !")?;
+                    return error.SyntaxError;
                 }
             }
 
@@ -112,6 +135,10 @@ pub fn ParseTypescript(
                     args: args.list,
                     close_paren_loc: args.loc,
                 }, loc);
+                if (p.lexer.token == .t_dot || p.lexer.token == .t_question_dot || p.lexer.token == .t_open_paren) {
+                    p.log.addError(p.source, p.lexer.loc(), "Property access or call after a decorator call is not allowed; wrap the expression in parentheses")?;
+                    return error.SyntaxError;
+                }
             }
 
             return expr;

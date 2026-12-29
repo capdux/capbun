@@ -427,9 +427,10 @@ public:
                 bindingNames.resize(count);
                 hasLoadedBindingNames = true;
             }
+            bool isPositional = name[0] == '?';
             name += prefixOffset;
             size_t namelen = strlen(reinterpret_cast<const char*>(name));
-            if (prefixOffset == 1 && name[0] >= '0' && name[0] <= '9') {
+            if (isPositional && prefixOffset == 1 && name[0] >= '0' && name[0] <= '9') {
                 auto integer = WTF::parseInteger<uint64_t>(StringView(std::span<const Latin1Character>(byteCast<Latin1Character>(name), namelen)), 10);
                 if (integer.has_value()) {
                     hasOutOfOrderNames = true;
@@ -1064,7 +1065,7 @@ static JSC::JSValue rebindObject(JSC::JSGlobalObject* globalObject, SQLiteBindin
                 return {};
             if (!value && !scope.exception()) {
                 if (throwOnMissing) {
-                    throwException(globalObject, scope, createError(globalObject, makeString("Missing parameter \""_s, i + 1, "\""_s)));
+                    throwException(globalObject, scope, createError(globalObject, makeString("Missing parameter \"?"_s, i + 1, "\""_s)));
                 } else {
                     continue;
                 }
@@ -1112,9 +1113,35 @@ static JSC::JSValue rebindObject(JSC::JSGlobalObject* globalObject, SQLiteBindin
                 canUseFastPath = target->canUseFastGetOwnProperty(*structure);
             }
 
+            if (!value && !scope.exception() && !property.isEmpty()) {
+                if (const char* rawName = sqlite3_bind_parameter_name(stmt, i + 1)) {
+                    size_t rawLen = strlen(rawName);
+                    if (rawLen > 1 && (rawName[0] == '$' || rawName[0] == ':' || rawName[0] == '@')) {
+                        const char* altPtr = trimLeadingPrefix ? rawName : rawName + 1;
+                        size_t altLen = trimLeadingPrefix ? rawLen : rawLen - 1;
+                        Identifier altProp = Identifier::fromString(vm, WTF::String::fromUTF8ReplacingInvalidSequences({ reinterpret_cast<const uint8_t*>(altPtr), altLen }));
+                        if (canUseFastPath) {
+                            value = target->fastGetOwnProperty(vm, *structure, altProp);
+                        } else {
+                            PropertySlot slot(target, PropertySlot::InternalMethodType::GetOwnProperty);
+                            if (target->methodTable()->getOwnPropertySlot(target, globalObject, altProp, slot) && !scope.exception()) {
+                                if (!slot.isTaintedByOpaqueObject()) [[likely]]
+                                    value = slot.getValue(globalObject, altProp);
+                                else
+                                    value = target->get(globalObject, altProp);
+                            }
+                            if (!statementStillAlive())
+                                return {};
+                            structure = target->structure();
+                            canUseFastPath = target->canUseFastGetOwnProperty(*structure);
+                        }
+                    }
+                }
+            }
+
             if (!value && !scope.exception()) {
                 if (throwOnMissing) {
-                    throwException(globalObject, scope, createError(globalObject, makeString("Missing parameter \""_s, property.isEmpty() ? String::number(i) : property.string(), "\""_s)));
+                    throwException(globalObject, scope, createError(globalObject, makeString("Missing parameter \""_s, property.isEmpty() ? makeString('?', i + 1) : property.string(), "\""_s)));
                 } else {
                     continue;
                 }
