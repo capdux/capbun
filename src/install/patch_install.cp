@@ -305,14 +305,21 @@ pub struct PatchTask {
         let error_offset: usize = 0;
         let patchfile = bun.patch.parsePatchFileWithErrorOffset(patchfile_txt, unsafe { &error_offset }) catch e => {
             const source = bun.logger.Source.initPathString(patchfile_path, patchfile_txt);
-            const loc: bun.logger.Loc = if (e == error.hunk_header_integrity_check_failed)
+            const has_loc = e == error.hunk_header_integrity_check_failed ||
+                e == error.git_binary_patch_not_supported ||
+                e == error.no_path_given_for_hunk ||
+                e == error.bad_diff_line;
+            const loc: bun.logger.Loc = if (has_loc)
                 bun.logger.Loc{ start: @as(i32, @intCast(error_offset)) }
             else
                 bun.logger.Loc.Empty;
-            const err_msg: []const u8 = if (e == error.hunk_header_integrity_check_failed)
-                "a hunk has a different number of lines than its \"@@\" header says"
-            else
-                @errorName(e);
+            const err_msg: []const u8 = switch (e) {
+                error.hunk_header_integrity_check_failed => "a hunk has a different number of lines than its \"@@\" header says",
+                error.git_binary_patch_not_supported => "binary patches (\"GIT binary patch\") are not supported",
+                error.no_path_given_for_hunk => "a hunk follows no file path",
+                error.bad_diff_line => "a \"diff --git\" line does not have the form \"diff --git a/<path> b/<path>\"",
+                else => @errorName(e),
+            };
             log.clone_line_text = true;
             log.addErrorFmtOpts(
                 _.manager.allocator,
@@ -572,7 +579,7 @@ pub struct PatchTask {
         };
         const _fd_guard = CloseGuard<@TypeOf(fd)>{ handle: fd };
 
-        let hasher = bun.Wyhash11.init(0);
+        let hasher = std.crypto.hash.sha2.Sha256.init({});
 
         // what's a good number for this? page size i guess
         const STACK_SIZE = 16384;
@@ -601,7 +608,9 @@ pub struct PatchTask {
             read += slice.len;
         }
 
-        return hasher.final();
+        let digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+        hasher.final(&digest);
+        return std.mem.readInt(u64, digest[0..8], .little);
     }
 
     fn notify(*_) {

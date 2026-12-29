@@ -390,11 +390,12 @@ _ = try log.addSysError(self.manager.allocator, e, "failed to read patchfile", .
             break :blk_u_0 (&error_offset);
 
 }))) catch |e| { _ = &e; const source = bun.logger.Source.initPathString(patchfile_path, patchfile_txt);
-            const loc: bun.logger.Loc = (if ((e == error.hunk_header_integrity_check_failed)) bun.logger.Loc{ .start = @as(i32, @intCast(error_offset)) } else bun.logger.Loc.Empty);
-            const err_msg: []const u8 = (if ((e == error.hunk_header_integrity_check_failed)) "a hunk has a different number of lines than its \"@@\" header says" else @errorName(e));
+            const has_loc = ((((e == error.hunk_header_integrity_check_failed) or (e == error.git_binary_patch_not_supported)) or (e == error.no_path_given_for_hunk)) or (e == error.bad_diff_line));
+            const loc: bun.logger.Loc = (if (has_loc) bun.logger.Loc{ .start = @as(i32, @intCast(error_offset)) } else bun.logger.Loc.Empty);
+            const err_msg: []const u8 = (__sw_blk_1: { const __disc_1 = e; _ = &__disc_1; if ((!cp_has_ok_val(__disc_1) and !cp_is_null_val(__disc_1))) { const __err_v_1 = cp_unwrap_err_val(__disc_1); _ = &__err_v_1; if (cp_match_tag(__err_v_1, .hunk_header_integrity_check_failed)) {  break :__sw_blk_1 cp_val("a hunk has a different number of lines than its \"@@\" header says"); } } if ((!cp_has_ok_val(__disc_1) and !cp_is_null_val(__disc_1))) { const __err_v_1 = cp_unwrap_err_val(__disc_1); _ = &__err_v_1; if (cp_match_tag(__err_v_1, .git_binary_patch_not_supported)) {  break :__sw_blk_1 cp_val("binary patches (\"GIT binary patch\") are not supported"); } } if ((!cp_has_ok_val(__disc_1) and !cp_is_null_val(__disc_1))) { const __err_v_1 = cp_unwrap_err_val(__disc_1); _ = &__err_v_1; if (cp_match_tag(__err_v_1, .no_path_given_for_hunk)) {  break :__sw_blk_1 cp_val("a hunk follows no file path"); } } if ((!cp_has_ok_val(__disc_1) and !cp_is_null_val(__disc_1))) { const __err_v_1 = cp_unwrap_err_val(__disc_1); _ = &__err_v_1; if (cp_match_tag(__err_v_1, .bad_diff_line)) {  break :__sw_blk_1 cp_val("a \"diff --git\" line does not have the form \"diff --git a/<path> b/<path>\""); } } {  break :__sw_blk_1 cp_val(@errorName(e)); }  unreachable; });
             log.clone_line_text = true;
-            _ = try log.addErrorFmtOpts(self.manager.allocator, "failed to parse patchfile: {s}", .{ err_msg }, .{ .loc = loc, .source = (blk_u_1: {
-            break :blk_u_1 (&source);
+            _ = try log.addErrorFmtOpts(self.manager.allocator, "failed to parse patchfile: {s}", .{ err_msg }, .{ .loc = loc, .source = (blk_u_2: {
+            break :blk_u_2 (&source);
 
 }) });
             return; }); });
@@ -416,8 +417,8 @@ _ = try log.addSysError(self.manager.allocator, e, "failed to read patchfile", .
                     var notes = bun.handleOom(self.manager.allocator.alloc(logger.Data, 1));
                     _ = &notes;
                     notes[cp_cast_int(usize, 0)] = logger.rangeData(null, logger.Range.None, "recreate the patch with bun patch, or delete these lines");
-                    _ = try log.addRangeWarningFmtWithNotes((blk_u_3: {
-                    break :blk_u_3 (&source);
+                    _ = try log.addRangeWarningFmtWithNotes((blk_u_4: {
+                    break :blk_u_4 (&source);
 
 }), logger.Range{ .loc = logger.Loc{ .start = @as(i32, @intCast(skip.offset)) } }, self.manager.allocator, notes, "skipping {s}: {s}", .{ what, reason });
                 }
@@ -563,7 +564,7 @@ _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "fail
             _ = &_fd_guard;
             var ___fd_guard_moved = false; _ = &___fd_guard_moved;
             defer if (!___fd_guard_moved) { ___fd_guard_moved = true; const __T = @TypeOf(_fd_guard); if (@typeInfo(__T) == .optional) { if (_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fd_guard; _drop_val.__cp_deinit(); } };
-            var hasher = bun.Wyhash11.init(0);
+            var hasher = std.crypto.hash.sha2.Sha256.init(.{});
             _ = &hasher;
             const STACK_SIZE: i32 = 16384;
             _ = &STACK_SIZE;
@@ -585,7 +586,10 @@ _ = bun.handleOom(log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "fail
                 _ = hasher.update(slice);
                 read = (read + slice.len);
             }
-            return hasher.final();
+            var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+            _ = &digest;
+            _ = hasher.final((&digest));
+            return std.mem.readInt(u64, digest[0..8], .little);
     }
 
 pub fn notify(self: *PatchTask) void {
@@ -601,8 +605,8 @@ pub fn schedule(self: *PatchTask, batch: *ThreadPool.Batch) void {
 
 pub fn newCalcPatchHash(manager: *PackageManager, name_and_version_hash: u64, state: ?PatchEnqueueAfterState) *PatchTask {
             const patchdep = ((manager.lockfile.patched_dependencies.get(name_and_version_hash)) orelse (@panic("This is a bug")));
-            const patchfile_path = bun.handleOom((blk_u_4: {
-            break :blk_u_4 manager.allocator.dupeZ(u8, patchdep.path.slice(manager.lockfile.buffers.string_bytes.items));
+            const patchfile_path = bun.handleOom((blk_u_5: {
+            break :blk_u_5 manager.allocator.dupeZ(u8, patchdep.path.slice(manager.lockfile.buffers.string_bytes.items));
 
 }));
             const pt = bun.new(PatchTask, .{ .tempdir = manager.getTemporaryDirectory().handle, .callback = .{ .calc_hash = .{ .state = state, .patchfile_path = patchfile_path, .name_and_version_hash = name_and_version_hash, .logger = logger.Log.init(manager.allocator) } }, .manager = manager, .project_dir = FileSystem.instance.top_level_dir });
@@ -615,15 +619,15 @@ pub fn newApplyPatchHash(pkg_manager: *PackageManager, pkg_id: PackageID, patch_
             var folder_path_buf: bun.PathBuffer = undefined;
             _ = &folder_path_buf;
             const stuff = pkg_manager.computeCacheDirAndSubpath(pkg_name.slice(pkg_manager.lockfile.buffers.string_bytes.items), resolution, (&folder_path_buf), patch_hash);
-            const patchfilepath = bun.handleOom((blk_u_5: {
-            break :blk_u_5 pkg_manager.allocator.dupe(u8, (pkg_manager.lockfile.patched_dependencies.get(name_and_version_hash)).?.path.slice(pkg_manager.lockfile.buffers.string_bytes.items));
+            const patchfilepath = bun.handleOom((blk_u_6: {
+            break :blk_u_6 pkg_manager.allocator.dupe(u8, (pkg_manager.lockfile.patched_dependencies.get(name_and_version_hash)).?.path.slice(pkg_manager.lockfile.buffers.string_bytes.items));
 
 }));
-            const pt = bun.new(PatchTask, .{ .tempdir = pkg_manager.getTemporaryDirectory().handle, .callback = .{ .apply = .{ .pkg_id = pkg_id, .patch_hash = patch_hash, .name_and_version_hash = name_and_version_hash, .cache_dir = stuff.cache_dir, .patchfilepath = patchfilepath, .pkgname = pkg_name, .logger = logger.Log.init(pkg_manager.allocator), .cache_dir_subpath = bun.handleOom((blk_u_6: {
-            break :blk_u_6 pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath);
+            const pt = bun.new(PatchTask, .{ .tempdir = pkg_manager.getTemporaryDirectory().handle, .callback = .{ .apply = .{ .pkg_id = pkg_id, .patch_hash = patch_hash, .name_and_version_hash = name_and_version_hash, .cache_dir = stuff.cache_dir, .patchfilepath = patchfilepath, .pkgname = pkg_name, .logger = logger.Log.init(pkg_manager.allocator), .cache_dir_subpath = bun.handleOom((blk_u_7: {
+            break :blk_u_7 pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath);
 
-})), .cache_dir_subpath_without_patch_hash = bun.handleOom((blk_u_7: {
-            break :blk_u_7 pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath[0..((std.mem.indexOf(u8, stuff.cache_dir_subpath, "_patch_hash=")) orelse (@panic("This is a bug in Bun.")))]);
+})), .cache_dir_subpath_without_patch_hash = bun.handleOom((blk_u_8: {
+            break :blk_u_8 pkg_manager.allocator.dupeZ(u8, stuff.cache_dir_subpath[0..((std.mem.indexOf(u8, stuff.cache_dir_subpath, "_patch_hash=")) orelse (@panic("This is a bug in Bun.")))]);
 
 })) } }, .manager = pkg_manager, .project_dir = FileSystem.instance.top_level_dir });
             return pt;

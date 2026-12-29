@@ -1753,6 +1753,17 @@ if (log.addErrorFmt(source, q.loc, allocator, "trustedDependencies expects an ar
                         }
                     }
                 }
+            } else {
+                if (comptime (features.trusted_dependencies and (!features.is_main))) {
+                    if (json.asProperty("patchedDependencies")) |patched_deps| {
+                        _ = &patched_deps;
+                        const path_hash = std.hash.Wyhash.hash(0, source.path.text);
+                        const gop = bun.handleOom(pm.warned_workspace_patched_deps.getOrPut(pm.allocator, path_hash));
+                        if ((!gop.found_existing)) {
+                            if (log.addWarning(source, patched_deps.loc, "ignoring \"patchedDependencies\" in workspace package, move it to the root package.json")) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                        }
+                    }
+                }
             }
             _ = bin: {
             if (json.asProperty("bin")) |bin| {
@@ -1909,7 +1920,7 @@ else => {
                                     break :blk_u_27 allocator.dupeZ(u8, Path.joinAbsStringZ(cwd, .{ note_path, "package.json" }, .auto));
 
 }));
-                                    const note_src = (blk_catch_13: { break :blk_catch_13 ((bun.sys.File.toSource(note_abs_path, allocator, .{}).unwrap()) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 logger.Source.initEmptyFile(note_abs_path); }); });
+                                    const note_src = (blk_catch_14: { break :blk_catch_14 ((bun.sys.File.toSource(note_abs_path, allocator, .{}).unwrap()) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 logger.Source.initEmptyFile(note_abs_path); }); });
                                     notes[cp_cast_int(usize, i)] = .{ .text = "Package name is also declared here", .location = logger.Location.initOrNull((&note_src), nameRangeOnDisk(allocator, (&note_src))) };
                                     i = (i + 1);
                                 }
@@ -1917,8 +1928,8 @@ else => {
                             break :notes notes[0..i];
 };
                             const abs_path = Path.joinAbsStringZ(cwd, .{ path, "package.json" }, .auto);
-                            const src = (blk_catch_14: { break :blk_catch_14 ((bun.sys.File.toSource(abs_path, allocator, .{}).unwrap()) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 logger.Source.initEmptyFile(abs_path); }); });
-                            if (log.addRangeErrorFmtWithNotes((&src), nameRangeOnDisk(allocator, (&src)), allocator, notes, "Workspace name \"{s}\" already exists", .{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) })) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                            const src = (blk_catch_15: { break :blk_catch_15 ((bun.sys.File.toSource(abs_path, allocator, .{}).unwrap()) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 logger.Source.initEmptyFile(abs_path); }); });
+                            if (log.addRangeErrorFmtWithNotes((&src), nameRangeOnDisk(allocator, (&src)), allocator, notes, "Workspace name \"{s}\" already exists", .{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) })) |_| {} else |__ce_16| { _ = &__ce_16;  }
                             return error.InstallFailed;
                         }
                         const external_name = string_builder.append(ExternalString, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name));

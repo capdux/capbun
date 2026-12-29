@@ -431,7 +431,23 @@ else => (comptime (Output.color_map.get("d")).?),
                             }
                             line_offset_for_second_line = (line_offset_for_second_line + std.fmt.count("{d} | ", .{ location.line }));
                         }
-                        _ = try to.print("{f}\n", .{ bun.fmt.fmtJavaScript(line_text, .{ .enable_colors = enable_ansi_colors, .redact_sensitive_information = redact_sensitive_information }) });
+                        if ((std.mem.indexOfScalar(u8, line_text, 27) != null)) {
+                            var start: usize = 0;
+                            _ = &start;
+                            var idx: usize = 0;
+                            _ = &idx;
+                            while ((idx < line_text.len)) : (idx = (idx + 1)) {
+                                if ((line_text[@as(usize, @intCast(idx))] == 27)) {
+                                    _ = try to.writeAll(line_text[start..idx]);
+                                    _ = try to.writeAll("\\x1b");
+                                    start = (idx + 1);
+                                }
+                            }
+                            _ = try to.writeAll(line_text[start..]);
+                            _ = try to.writeByte(10);
+                        } else {
+                            _ = try to.print("{f}\n", .{ bun.fmt.fmtJavaScript(line_text, .{ .enable_colors = enable_ansi_colors, .redact_sensitive_information = redact_sensitive_information }) });
+                        }
                         _ = try to.splatByteAll(32, line_offset_for_second_line);
                         if (((comptime enable_ansi_colors) and (message_color.len > 0))) {
                             _ = try to.writeAll(message_color);

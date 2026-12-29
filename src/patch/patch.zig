@@ -1339,6 +1339,9 @@ const line_offset: usize = (blk_u_18: {
                         self.current_file_patch.first_line_offset = line_offset;
                         const matched_opt = PatchLinesParser.parseDiffLinePaths(line);
                         if ((matched_opt == null)) {
+                            {
+                                error_offset.* = line_offset;
+                            }
                             return error.bad_diff_line;
                         }
                         const matched = matched_opt.?;
@@ -1384,6 +1387,9 @@ const line_offset: usize = (blk_u_18: {
                                                                 self.current_file_patch.is_binary = true;
                                                             } else {
                                                                 if (std.mem.eql(u8, std.mem.trimRight(u8, line, WHITESPACE), "GIT binary patch")) {
+                                                                    {
+                                                                        error_offset.* = line_offset;
+                                                                    }
                                                                     return error.git_binary_patch_not_supported;
                                                                 } else {
                                                                     if (((self.current_file_patch.first_line_offset == null) and (std.mem.trim(u8, line, WHITESPACE).len > 0))) {
@@ -1903,10 +1909,10 @@ pub fn parsePatchFileWithErrorOffset(file: []const u8, error_offset: *usize) Par
         defer if (!__lines_parser_guard_moved) { __lines_parser_guard_moved = true; const __T = @TypeOf(lines_parser_guard); if (@typeInfo(__T) == .optional) { if (lines_parser_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { lines_parser_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = lines_parser_guard; _drop_val.__cp_deinit(); } };
         _ = try lines_parser.parse(file, .{}, error_offset);
         const files = lines_parser.result.items;
-        return try patchFileSecondPass(files);
+        return try patchFileSecondPass(files, error_offset);
 }
 
-pub fn patchFileSecondPass(files: []FileDeets) ParseErr!PatchFile {
+pub fn patchFileSecondPass(files: []FileDeets, error_offset: *usize) ParseErr!PatchFile {
         var result: PatchFile = .{};
         _ = &result;
         for (cp_mut_slice(&files)) |*file| {
@@ -1960,6 +1966,9 @@ destination_file_path = (((file.*).to_path) orelse ((file.*).diff_line_to_path))
                 _ = (result.parts.append(bun.default_allocator, .{ .file_patch = bun.new(FilePatch, FilePatch{ .path = destination_file_path.?, .hunks = (file.*).takeHunks(), .before_hash = (file.*).before_hash, .after_hash = (file.*).after_hash }) })) catch unreachable;
             } else {
                 if (((ty == .file_patch) and ((file.*).hunks.items.len > 0))) {
+                    {
+                        error_offset.* = (file.*).hunks.items[0].header_offset;
+                    }
                     return error.no_path_given_for_hunk;
                 }
             }

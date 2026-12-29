@@ -342,10 +342,24 @@ pub struct Data {
                         line_offset_for_second_line += std.fmt.count("{d} | ", [location.line]);
                     }
 
-                    to.print("{f}\n", [bun.fmt.fmtJavaScript(line_text, {
-                        enable_colors: enable_ansi_colors,
-                        redact_sensitive_information: redact_sensitive_information,
-                    })])?;
+                    if (std.mem.indexOfScalar(u8, line_text, 0x1b) != null) {
+                        let start: usize = 0;
+                        let idx: usize = 0;
+                        while (idx < line_text.len) : (idx += 1) {
+                            if (line_text[idx] == 0x1b) {
+                                to.writeAll(line_text[start..idx])?;
+                                to.writeAll("\\x1b")?;
+                                start = idx + 1;
+                            }
+                        }
+                        to.writeAll(line_text[start..])?;
+                        to.writeByte('\n')?;
+                    } else {
+                        to.print("{f}\n", [bun.fmt.fmtJavaScript(line_text, {
+                            enable_colors: enable_ansi_colors,
+                            redact_sensitive_information: redact_sensitive_information,
+                        })])?;
+                    }
 
                     to.splatByteAll(' ', line_offset_for_second_line)?;
                     if ((comptime enable_ansi_colors) && message_color.len > 0) {

@@ -1616,7 +1616,8 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
         const syntax_tokens = "*[{?!\\";
 
         static fn checkSpecialSyntax(pattern: []const u8): bool {
-            return bun.strings.indexOfAny(pattern, syntax_tokens) != null;
+            if (bun.strings.indexOfAny(pattern, syntax_tokens) != null) return true;
+            return bun.strings.indexOf(pattern, "@(") != null || bun.strings.indexOf(pattern, "+(") != null;
         }
 
         static fn makeComponent(

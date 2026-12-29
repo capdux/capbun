@@ -182,6 +182,7 @@ workspace_package_json_cache: WorkspacePackageJSONCache = {},
 updating_packages: bun.StringArrayHashMapUnmanaged(PackageUpdateInfo) = {},
 
 patched_dependencies_to_remove: PatchedDepsToRemoveMap = {},
+warned_workspace_patched_deps: std.AutoHashMapUnmanaged(u64, void) = {},
 
 active_lifecycle_scripts: LifecycleScriptSubprocess.List,
 last_reported_slow_lifecycle_script_at: u64 = 0,

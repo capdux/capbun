@@ -1662,7 +1662,10 @@ pub inline fn startsWithDot(filepath: []const u8) bool {
     }
 
 pub fn checkSpecialSyntax(pattern: []const u8) bool {
-            return (bun.strings.indexOfAny(pattern, syntax_tokens) != null);
+            if ((bun.strings.indexOfAny(pattern, syntax_tokens) != null)) {
+                return true;
+            }
+            return ((bun.strings.indexOf(pattern, "@(") != null) or (bun.strings.indexOf(pattern, "+(") != null));
     }
 
 pub fn makeComponent(pattern: []const u8, start_byte: u32, end_byte: u32, has_relative_patterns: *bool) ?Component {

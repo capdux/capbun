@@ -2065,6 +2065,18 @@ pub fn Package(comptime SemverIntType: type): type {
                         }
                     }
                 }
+            } else if (comptime features.trusted_dependencies && !features.is_main) {
+                if (patched_deps := json.asProperty("patchedDependencies")) {
+                    const path_hash = std.hash.Wyhash.hash(0, source.path.text);
+                    const gop = bun.handleOom(pm.warned_workspace_patched_deps.getOrPut(pm.allocator, path_hash));
+                    if (!gop.found_existing) {
+                        log.addWarning(
+                            source,
+                            patched_deps.loc,
+                            "ignoring \"patchedDependencies\" in workspace package, move it to the root package.json",
+                        ) catch e => bun.handleOom(e);
+                    }
+                }
             }
 
             bin: {

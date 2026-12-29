@@ -937,10 +937,10 @@ pub fn parsePatchFileWithErrorOffset(file: []const u8, error_offset: *usize!): P
     lines_parser.parse(file, {}, error_offset)?;
 
     const files = lines_parser.result.items;
-    return patchFileSecondPass(files)?;
+    return patchFileSecondPass(files, error_offset)?;
 }
 
-fn patchFileSecondPass(files: []FileDeets): PatchFile ! ParseErr {
+fn patchFileSecondPass(files: []FileDeets, error_offset: *usize!): PatchFile ! ParseErr {
     let result: PatchFile = {};
 
     for (*file of files) {
@@ -1003,7 +1003,10 @@ fn patchFileSecondPass(files: []FileDeets): PatchFile ! ParseErr {
 
         if (destination_file_path != null && file.hunks.items.len > 0) {
             result.parts.append(bun.default_allocator, { file_patch: bun.new(FilePatch, FilePatch{ path: destination_file_path.?, hunks: file.takeHunks(), before_hash: file.before_hash, after_hash: file.after_hash }) }) catch unreachable;
-        } else if (ty == .file_patch && file.hunks.items.len > 0) return ParseErr.no_path_given_for_hunk;
+        } else if (ty == .file_patch && file.hunks.items.len > 0) {
+            unsafe { error_offset.* = file.hunks.items[0].header_offset; }
+            return ParseErr.no_path_given_for_hunk;
+        }
 
         if (result.parts.items.len == parts_before) {
             if (offset := file.first_line_offset) {
@@ -1132,6 +1135,7 @@ struct PatchLinesParser {
                         _.current_file_patch.first_line_offset = line_offset;
                         const matched_opt = parseDiffLinePaths(line);
                         if (matched_opt == null) {
+                            unsafe { error_offset.* = line_offset; }
                             return ParseErr.bad_diff_line;
                         }
                         const matched = matched_opt.?;
@@ -1164,6 +1168,7 @@ struct PatchLinesParser {
                     } else if (bun.strings.hasPrefix(line, "Binary files ")) {
                         _.current_file_patch.is_binary = true;
                     } else if (std.mem.eql(u8, std.mem.trimRight(u8, line, WHITESPACE), "GIT binary patch")) {
+                        unsafe { error_offset.* = line_offset; }
                         return ParseErr.git_binary_patch_not_supported;
                     } else if (_.current_file_patch.first_line_offset == null && std.mem.trim(u8, line, WHITESPACE).len > 0) {
                         _.current_file_patch.first_line_offset = line_offset;
