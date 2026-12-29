@@ -4101,3 +4101,4 @@
 - [W654+W655] **`bun-install-patch.test.ts` `39/14` → `43/10`** (**+4 PASS**, 较 `26/27` 累计 **+17 PASS**, 81.1%；**6/6 isolated `bun patch` 全绿**)。
 - [W657] **`bun-install-patch.test.ts` `43/10` → `51/2`** (**+8 PASS**, 96.2%, 较 `26/27` 累计 **+25 PASS**)，**`bun-workspaces.test.ts` `356/29` → `357/28`** (**+1 PASS**, 92.7%)；合计 **+9 PASS**，0 回退。
 - [W659] **`bun-install-patch.test.ts` `51/2` → `53/0 FULL PASS`** (`rc=0`, **599ms**, **19/19 快照**, **506 expect()**, 较 `26/27` 累计 **+27 PASS**)，0 回退。
+- [W659-resweep] 重扫 5 个陈旧 `test/cli/install/` 套件收获 **+79 PASS**：`bun-install-git-deps` `6/197`→`27/176` (+21)、`bun-add` `144/80`→`163/61` (+19)、`bun-patch` `71/170`→`89/152` (+18)、`bun-install-link-path` `18/33`→`32/19` (+14)、`isolated-install` `119/211`→`126/204` (+7)。
