@@ -776,6 +776,14 @@ pub enum ResponseType: u8 {
         const json_value = args.nextEat() ?? jsc.JSValue.zero;
 
         if (@intFromEnum(json_value) != 0) {
+            if (json_value.isUndefined() || json_value.isSymbol() || json_value.jsType() == .JSFunction) {
+                const e_val = globalThis.createTypeErrorInstance("Value is not JSON serializable", .{});
+                return globalThis.throwValue(e_val);
+            }
+            if (json_value.isBigInt()) {
+                const e_val = globalThis.createTypeErrorInstance("Do not know how to serialize a BigInt", .{});
+                return globalThis.throwValue(e_val);
+            }
             let str = bun.String.empty;
             json_value.jsonStringifyFast(globalThis, &str)?;
 

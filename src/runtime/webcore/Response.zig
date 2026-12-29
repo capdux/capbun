@@ -441,7 +441,7 @@ pub fn checkBodyStreamRef(self: *Response, globalObject: *JSGlobalObject) void {
                     _ = (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value).ensureStillAlive();
                     _ = js.gc.stream.set(js_value, globalObject, (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value));
                     _ = (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.readable.deinit();
-                    (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.readable = .{};
+                    self.@"#body".value.Locked.readable = .{};
                 }
             }
         }
@@ -472,7 +472,7 @@ pub fn toJS(self: *Response, globalObject: *JSGlobalObject) JSValue {
 }
 
 pub fn getBodyValue(self: *Response) *Body.Value {
-        return (&(if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value));
+        return (&self.@"#body".value);
 }
 
 pub fn getBodyReadableStream(self: *Response, globalObject: *JSGlobalObject) ?jsc.WebCore.ReadableStream {
@@ -511,13 +511,13 @@ pub fn detachReadableStream(self: *Response, globalObject: *jsc.JSGlobalObject) 
             var old = (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.readable;
             _ = &old;
             _ = old.deinit();
-            (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.readable = .{};
+            self.@"#body".value.Locked.readable = .{};
         }
 }
 
 pub fn setSizeHint(self: *Response, size_hint: Blob.SizeType) void {
         if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Locked)) {
-            (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.size_hint = size_hint;
+            self.@"#body".value.Locked.size_hint = size_hint;
             if (self.getBodyReadableStream((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.global)) |readable| {
                 _ = &readable;
                 if ((readable.ptr == .Bytes)) {
@@ -862,6 +862,14 @@ pub fn constructJSON(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame)
         defer if (!__init_guard_moved) { __init_guard_moved = true; const __T = @TypeOf(init_guard); if (@typeInfo(__T) == .optional) { if (init_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { init_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = init_guard; _drop_val.__cp_deinit(); } };
         const json_value = ((args.nextEat()) orelse (jsc.JSValue.zero));
         if ((@intFromEnum(json_value) != 0)) {
+            if (((json_value.isUndefined() or json_value.isSymbol()) or (json_value.jsType() == .JSFunction))) {
+                const e_val = globalThis.createTypeErrorInstance("Value is not JSON serializable", .{});
+                return globalThis.throwValue(e_val);
+            }
+            if (json_value.isBigInt()) {
+                const e_val = globalThis.createTypeErrorInstance("Do not know how to serialize a BigInt", .{});
+                return globalThis.throwValue(e_val);
+            }
             var str = bun.String.empty;
             _ = &str;
             _ = try json_value.jsonStringifyFast(globalThis, (&str));
@@ -882,12 +890,12 @@ pub fn constructJSON(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame)
                 _ = &str_guard;
                 var __str_guard_moved = false; _ = &__str_guard_moved;
                 defer if (!__str_guard_moved) { __str_guard_moved = true; const __T = @TypeOf(str_guard); if (@typeInfo(__T) == .optional) { if (str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = str_guard; _drop_val.__cp_deinit(); } };
-                (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) = .{ .InternalBlob = InternalBlob{ .bytes = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, (blk_u_9: {
+                response.@"#body".value = .{ .InternalBlob = InternalBlob{ .bytes = std.array_list.Managed(u8).fromOwnedSlice(bun.default_allocator, (blk_u_9: {
                 break :blk_u_9 @constCast(bytes.slice());
 
 })), .was_string = true } };
             } else {
-                (if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value) = Body.Value{ .WTFStringImpl = (if (@typeInfo(@TypeOf(str)) == .@"enum") @intFromEnum(str) else str.value).WTFStringImpl };
+                response.@"#body".value = Body.Value{ .WTFStringImpl = (if (@typeInfo(@TypeOf(str)) == .@"enum") @intFromEnum(str) else str.value).WTFStringImpl };
             }
         }
         if (args.nextEat()) |arg_init| {
@@ -1254,7 +1262,7 @@ pub export fn jsFunctionGetCompleteRequestOrResponseBodyValueAsArrayBuffer(globa
         _ = &body_opt;
         if (this_value.as(Response)) |response| {
             _ = &response;
-            body_opt = (&(if (@typeInfo(@TypeOf(response.@"#body")) == .@"enum") @intFromEnum(response.@"#body") else response.@"#body".value));
+            body_opt = (&response.@"#body".value);
         } else {
             if (this_value.as(Request)) |request| {
                 _ = &request;

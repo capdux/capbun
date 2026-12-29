@@ -649,13 +649,17 @@ pub fn getNonEmptyEnv(self: *const Loader, lower: []const u8, upper: []const u8)
 
 pub fn getHttpProxy(self: *Loader, is_http: bool, hostname: ?[]const u8, host: ?[]const u8) ?URL {
             const scheme_proxy = (if (is_http) self.getNonEmptyEnv("http_proxy", "HTTP_PROXY") else self.getNonEmptyEnv("https_proxy", "HTTPS_PROXY"));
-            const proxy = ((scheme_proxy) orelse (self.getNonEmptyEnv("all_proxy", "ALL_PROXY")));
             var http_proxy: ?URL = null;
             _ = &http_proxy;
-            if (proxy) |p| {
+            if (scheme_proxy) |p| {
                 _ = &p;
-                if ((!self.isSocksProxy(p))) {
-                    http_proxy = URL.parse(p);
+                http_proxy = URL.parse(p);
+            } else {
+                if (self.getNonEmptyEnv("all_proxy", "ALL_PROXY")) |p| {
+                    _ = &p;
+                    if ((!self.isSocksProxy(p))) {
+                        http_proxy = URL.parse(p);
+                    }
                 }
             }
             if (((http_proxy != null) and (hostname != null))) {

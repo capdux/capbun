@@ -984,7 +984,7 @@ export class FetchTasklet {
             } else {
                 headers_js = FetchHeaders.createEmpty().toJS(globalThis);
             }
-            const msg = handleOom(BunString.createFormat("Proxy connection failed with status {d}", .{status_code}));
+            const msg = handleOom(BunString.createFormat("Proxy refused to open a tunnel: {d} {s}", .{ status_code, status_text }));
             const js_err = msg.toErrorInstance(globalThis);
             let code_str = BunString.static("ERR_PROXY_TUNNEL");
             const code_js = code_str.toJS(globalThis) catch .js_undefined;
@@ -1040,7 +1040,7 @@ export class FetchTasklet {
                 error.ConnectionClosed => BunString.static("ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"),
                 error.EPROTO => BunString.static("EPROTO: The TLS handshake failed. Does the server speak TLS on this port?"),
                 error.SSLNoRenegotiation => BunString.static("error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION"),
-                error.FailedToOpenSocket => BunString.static("Was there a typo in the url or port?"),
+                error.FailedToOpenSocket => BunString.static("FailedToOpenSocket: Was there a typo in the url or port?"),
                 error.ENOSPC => BunString.static("ENOSPC: no space left on device"),
                 error.InvalidCRL => BunString.static("Invalid CRL"),
                 error.TooManyRedirects => BunString.static("TooManyRedirects: The response redirected too many times. For more information, pass `verbose: true` in the second argument to fetch()"),

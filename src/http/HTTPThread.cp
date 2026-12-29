@@ -375,7 +375,7 @@ export @root @value struct HTTPThread {
         }
         if (url := client.http_proxy) {
             if (url.href.len > 0) {
-                if (url.protocol.len == 0 || bun.strings.eqlComptime(url.protocol, "https") || bun.strings.eqlComptime(url.protocol, "http")) {
+                if (url.protocol.len == 0 || bun.strings.eqlCaseInsensitiveASCII(url.protocol, "https", true) || bun.strings.eqlCaseInsensitiveASCII(url.protocol, "http", true)) {
                     return ctx.connect(client, url.hostname, url.getPortAuto())?;
                 }
                 return error.UnsupportedProxyProtocol;

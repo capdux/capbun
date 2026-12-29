@@ -443,7 +443,7 @@ pub fn dial(comptime is_ssl: bool, ctx: *NewHTTPContext(is_ssl), client: *bun.ht
         if (client.http_proxy) |url| {
             _ = &url;
             if ((url.href.len > 0)) {
-                if ((((url.protocol.len == 0) or bun.strings.eqlComptime(url.protocol, "https")) or bun.strings.eqlComptime(url.protocol, "http"))) {
+                if ((((url.protocol.len == 0) or bun.strings.eqlCaseInsensitiveASCII(url.protocol, "https", true)) or bun.strings.eqlCaseInsensitiveASCII(url.protocol, "http", true))) {
                     return try ctx.connect(client, url.hostname, url.getPortAuto());
                 }
                 return error.UnsupportedProxyProtocol;

@@ -167,6 +167,8 @@ pub struct ProxyEnvStorage {
     http_proxy: (*RefCountedEnvValue)? = null,
     HTTPS_PROXY: (*RefCountedEnvValue)? = null,
     https_proxy: (*RefCountedEnvValue)? = null,
+    ALL_PROXY: (*RefCountedEnvValue)? = null,
+    all_proxy: (*RefCountedEnvValue)? = null,
     NO_PROXY: (*RefCountedEnvValue)? = null,
     no_proxy: (*RefCountedEnvValue)? = null,
 

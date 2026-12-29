@@ -4374,3 +4374,8 @@
 - `test/aot/` 零构建收割 `mock-*` + `what-*`：+2 FULL PASS（`mock-behind-load.test.ts`, `mock-ends-for-require.test.ts`）。
 - `test/js/bun/http/proxy.test.ts`: `SyntaxError: proxyInternals` → **`68 pass / 40 fail / 1 skip` (13.64s)**（补齐 `internal-for-testing.ts` + `ProxyTunnel.cp` 导出与 `env_loader.cp` 完整纯 CP `NO_PROXY`/CIDR/IPv4-mapped IPv6/`ALL_PROXY` 实现）。
 - `src/install/PackageManager/runTasks.cp`: 修正 `Output.flush()` 顺序及 manifest 重试日志 `in {d}ms...`。
+
+## 2026-12-30 W744 (+4 FULL PASS -> 2,647)
+- `test/aot/the-*` 零构建收割：+4 FULL PASS（`the-first-require-behind-a-mock-of-a-data-file-gets-the-mock`, `the-socket-of-an-http-server-has-the-layout-of-the-socket-of-net`, `the-table-of-section-headers-has-room-on-windows`, `the-word-unlikely-is-read-in-the-modules-of-bun-alone`）。
+- `test/js/bun/http/proxy.test.ts`: `68/40/1` → **`75 pass / 33 fail / 1 skip` (13.27s)**（`ALL_PROXY`、大小写不敏感 `HTTP://`、`socks5://` 拒绝、`non-2xx CONNECT` 均已转绿）。
+- `test/js/web/fetch/fetch.test.ts`: `396/12/4` → **`397 pass / 11 fail / 4 skip` (18.93s)**（`Response.json` 非法顶层值 `TypeError` 转绿；`picohttp.cp` 需补控制字符转义）。

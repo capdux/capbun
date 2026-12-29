@@ -669,6 +669,8 @@ JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject)
         "http_proxy"_s,
         "HTTPS_PROXY"_s,
         "https_proxy"_s,
+        "ALL_PROXY"_s,
+        "all_proxy"_s,
         "NO_PROXY"_s,
         "no_proxy"_s,
     };

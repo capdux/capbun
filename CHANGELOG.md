@@ -5145,3 +5145,11 @@
 - `src/js/internal-for-testing.ts`, `src/http/ProxyTunnel.{cp,zig}`: export `noProxyMatches`, `proxyFor`, `parseURL`.
 - `src/dotenv/env_loader.{cp,zig}`: pure-CP `NO_PROXY` whitespace/strict IPv4/IPv6/CIDR/mapped-IPv4, `ALL_PROXY` fallback, `socks*://` rejection, default-port normalization.
 - `src/install/PackageManager/runTasks.{cp,zig}`: flush after retry warning log and include `in {d}ms...` in manifest retry warning.
+
+### W744 (2026-12-30, +4 FULL PASS -> 2,647)
+- `src/jsc/rare_data.{cp,zig}`, `src/jsc/bindings/JSEnvironmentVariableMap.cpp`: add `ALL_PROXY`/`all_proxy` to `ProxyEnvStorage` and `proxyVarNames`.
+- `src/http/HTTPThread.{cp,zig}`, `src/dotenv/env_loader.{cp,zig}`: case-insensitive proxy scheme; apply `isSocksProxy` only to `ALL_PROXY` fallback.
+- `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`: align `ERR_PROXY_TUNNEL` message and prefix `FailedToOpenSocket` error code.
+- `src/http/http.{cp,zig}`: CONNECT `101` guard and `2xx` status check.
+- `src/runtime/webcore/Response.{cp,zig}`: restore `Response.json` pre-checks for `undefined`/`symbol`/`function`/`BigInt`.
+- `src/picohttp/picohttp.{cp,zig}`: escape shell double-quotes in `HeaderCURLFormatter`.

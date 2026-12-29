@@ -1803,7 +1803,7 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
             }
             self.state.pending_response = response;
             to_read = to_read[@min(@as(usize, @intCast(response.bytes_read)), to_read.len)..];
-            if ((response.status_code == 101)) {
+            if (((response.status_code == 101) and (!(self.flags.proxy_tunneling and (self.proxy_tunnel == null))))) {
                 if ((self.flags.upgrade_state == .none)) {
                     _ = self.closeAndFail(error.UnrequestedUpgrade, is_ssl, socket);
                     return;
@@ -2733,7 +2733,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
         var is_proxy_connect_failure = false;
         _ = &is_proxy_connect_failure;
         if ((self.flags.proxy_tunneling and (self.proxy_tunnel == null))) {
-            if ((response.status_code == 200)) {
+            if (((response.status_code >= 200) and (response.status_code < 300))) {
                 return ShouldContinue.continue_streaming;
             }
             self.flags.proxy_tunneling = false;

@@ -2505,7 +2505,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 _.state.pending_response = response;
                 to_read = to_read[@min(@as(usize, @intCast(response.bytes_read)), to_read.len)..];
 
-                if (response.status_code == 101) {
+                if (response.status_code == 101 && !(_.flags.proxy_tunneling && _.proxy_tunnel == null)) {
                     if (_.flags.upgrade_state == .none) {
                         _.closeAndFail(error.UnrequestedUpgrade, is_ssl, socket);
                         return;
@@ -3515,7 +3515,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             let is_proxy_connect_failure = false;
             if (_.flags.proxy_tunneling && _.proxy_tunnel == null) {
-                if (response.status_code == 200) {
+                if (response.status_code >= 200 && response.status_code < 300) {
                     // signal to continue the proxing
                     return ShouldContinue.continue_streaming;
                 }

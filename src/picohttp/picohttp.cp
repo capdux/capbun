@@ -38,16 +38,32 @@ export struct HeaderList {
     }
 }
 
+fn writeCurlEscaped(writer: *std.Io.Writer, bytes: []const u8): ! {
+    for (ch of bytes) {
+        switch (ch) {
+            '"' => writer.writeAll("\\\"")?,
+            '\\' => writer.writeAll("\\\\")?,
+            '$' => writer.writeAll("\\$")?,
+            '`' => writer.writeAll("\\`")?,
+            '\n' => writer.writeAll("\\n")?,
+            '\r' => writer.writeAll("\\r")?,
+            else => writer.writeByte(ch)?,
+        }
+    }
+}
+
 export struct HeaderCURLFormatter {
     header: Header,
 
     pub fn format(writer: *std.Io.Writer): ! {
         const header = _.header;
+        writer.writeAll("-H \"")?;
+        writeCurlEscaped(writer, header.name)?;
         if (header.value.len > 0) {
-            writer.print("-H \"{f}: {f}\"", [bun.fmt.forTerminal(header.name), bun.fmt.forTerminal(header.value)])?;
-        } else {
-            writer.print("-H \"{f}\"", [bun.fmt.forTerminal(header.name)])?;
+            writer.writeAll(": ")?;
+            writeCurlEscaped(writer, header.value)?;
         }
+        writer.writeAll("\"")?;
     }
 }
 

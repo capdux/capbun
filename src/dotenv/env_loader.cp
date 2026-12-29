@@ -442,10 +442,10 @@ pub struct Loader {
             _.getNonEmptyEnv("http_proxy", "HTTP_PROXY")
         else
             _.getNonEmptyEnv("https_proxy", "HTTPS_PROXY");
-        const proxy = scheme_proxy ?? _.getNonEmptyEnv("all_proxy", "ALL_PROXY");
-
         let http_proxy: URL? = null;
-        if (p := proxy) {
+        if (p := scheme_proxy) {
+            http_proxy = URL.parse(p);
+        } else if (p := _.getNonEmptyEnv("all_proxy", "ALL_PROXY")) {
             if (!isSocksProxy(p)) {
                 http_proxy = URL.parse(p);
             }
