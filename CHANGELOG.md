@@ -5071,3 +5071,5 @@
 - **W690**: `src/runtime/image/codec_png.cp`（`image-adversarial` 109/0 满绿）；`src/js_parser/ast/E.cp`、`src/js_parser/ast/foldStringAddition.cp`（`bundler_string` 68/1）。
 
 - **W691**: `src/aot/emit/wire_records.cp`、`src/aot/emit/ast_lower.cp`、`src/aot/compile.cp`、`src/cli/test_command.cp`（AOT 全异步函数与 `FUNCTION_FLAG_IS_ASYNC` 支持）。
+
+- **W692**: `packages/bun-usockets/src/quic.c`（`fetch-http3-syscall-fault` 2/0 满绿）；`src/http/h2_client/dispatch.cp`、`src/http/h2_client/ClientSession.cp`（`fetch-http2-adversarial` 63/2）。

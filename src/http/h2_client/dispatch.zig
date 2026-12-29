@@ -199,8 +199,15 @@ if ((((if (@typeInfo(@TypeOf(unit)) == .@"enum") @intFromEnum(unit) else unit.va
 .SETTINGS_MAX_CONCURRENT_STREAMS => {
 session.remote_max_concurrent_streams = (if (@typeInfo(@TypeOf(unit)) == .@"enum") @intFromEnum(unit) else unit.value);
 },
+.SETTINGS_ENABLE_PUSH => {
+if (((if (@typeInfo(@TypeOf(unit)) == .@"enum") @intFromEnum(unit) else unit.value) > 1)) {
+                session.fatal_error = error.HTTP2ProtocolError;
+                return;
+            }
+},
 .SETTINGS_HEADER_TABLE_SIZE => {
-session.pending_hpack_enc_capacity = @min(((session.pending_hpack_enc_capacity) orelse ((if (@typeInfo(@TypeOf(unit)) == .@"enum") @intFromEnum(unit) else unit.value))), (if (@typeInfo(@TypeOf(unit)) == .@"enum") @intFromEnum(unit) else unit.value));
+const capped = @min((if (@typeInfo(@TypeOf(unit)) == .@"enum") @intFromEnum(unit) else unit.value), 4096);
+            session.pending_hpack_enc_capacity = @min(((session.pending_hpack_enc_capacity) orelse (capped)), capped);
 },
 .SETTINGS_INITIAL_WINDOW_SIZE => {
 if (((if (@typeInfo(@TypeOf(unit)) == .@"enum") @intFromEnum(unit) else unit.value) > wire.MAX_WINDOW_SIZE)) {
@@ -220,7 +227,10 @@ if (((if (@typeInfo(@TypeOf(unit)) == .@"enum") @intFromEnum(unit) else unit.val
             }
 },
 else => {
-
+if (((unit.type == 8) and ((if (@typeInfo(@TypeOf(unit)) == .@"enum") @intFromEnum(unit) else unit.value) > 1))) {
+                session.fatal_error = error.HTTP2ProtocolError;
+                return;
+            }
 },
 }
             i = (i + wire.SettingsPayloadUnit.byteSize);
@@ -326,7 +336,7 @@ session.continuation_count = 0;
             }
             if (((header.flags & @intFromEnum(wire.HeadersFrameFlags.PRIORITY)) != 0)) {
                 if ((fragment.len < wire.StreamPriority.byteSize)) {
-                    session.fatal_error = error.HTTP2ProtocolError;
+                    session.fatal_error = error.HTTP2FrameSizeError;
                     return;
                 }
                 fragment = fragment[wire.StreamPriority.byteSize..];
@@ -367,7 +377,7 @@ session.continuation_count = 0;
             }
             if (((header.flags & @intFromEnum(wire.HeadersFrameFlags.PRIORITY)) != 0)) {
                 if ((fragment.len < wire.StreamPriority.byteSize)) {
-                    session.fatal_error = error.HTTP2ProtocolError;
+                    session.fatal_error = error.HTTP2FrameSizeError;
                     return;
                 }
                 fragment = fragment[wire.StreamPriority.byteSize..];
@@ -430,6 +440,17 @@ session.conn_unacked_bytes = (session.conn_unacked_bytes + header.length);
             return;
         }
         session.liveness_ping_used = false;
+        var fragment = payload;
+        _ = &fragment;
+        if (((header.flags & @intFromEnum(wire.DataFrameFlags.PADDED)) != 0)) {
+            if (stripPadding(fragment)) |stripped| {
+                _ = &stripped;
+                fragment = stripped;
+            } else {
+                session.fatal_error = error.HTTP2ProtocolError;
+                return;
+            }
+        }
         if (session.streams.get(stream_id)) |stream| {
             _ = &stream;
             session.stream_progressed = true;
@@ -444,17 +465,6 @@ session.conn_unacked_bytes = (session.conn_unacked_bytes + header.length);
                 return;
             }
             stream.unacked_bytes = (stream.unacked_bytes + header.length);
-            var fragment = payload;
-            _ = &fragment;
-            if (((header.flags & @intFromEnum(wire.DataFrameFlags.PADDED)) != 0)) {
-                if (stripPadding(fragment)) |stripped| {
-                    _ = &stripped;
-                    fragment = stripped;
-                } else {
-                    session.fatal_error = error.HTTP2ProtocolError;
-                    return;
-                }
-            }
             if (((header.flags & @intFromEnum(wire.DataFrameFlags.END_STREAM)) != 0)) {
                 _ = stream.recvEndStream();
             }
@@ -649,6 +659,11 @@ pub fn decodeHeaderBlock(session: *ClientSession, stream: *Stream) void {
         }
         if (((status >= 100) and (status < 200))) {
             stream.decoded_bytes.items.len = start_len;
+            if ((status == 101)) {
+                _ = stream.rst(.PROTOCOL_ERROR);
+                stream.fatal_error = error.HTTP2ProtocolError;
+                return;
+            }
             if ((status == 100)) {
                 stream.awaiting_continue = false;
             }

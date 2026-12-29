@@ -871,15 +871,27 @@ pub fn deliverStream(self: *ClientSession, stream: *Stream) bool {
             return false;
         }
         if ((stream.body_buffer.items.len > 0)) {
+            if (client.state.content_length) |cl| {
+                _ = &cl;
+                if ((stream.data_bytes_received > cl)) {
+                    _ = stream.body_buffer.clearRetainingCapacity();
+                    _ = stream.rst(.PROTOCOL_ERROR);
+                    if (self.flush()) |_| {} else |__ce_18| { _ = &__ce_18;  }
+                    stream.client = null;
+                    client.h2 = null;
+                    _ = client.failFromH2(error.HTTP2ContentLengthMismatch);
+                    return true;
+                }
+            }
             const terminal = stream.remoteClosed();
             if (terminal) {
                 client.state.flags.received_last_chunk = true;
                 stream.client = null;
                 client.h2 = null;
             }
-            const report = (blk_catch_18: { break :blk_catch_18 ((client.handleResponseBody(stream.body_buffer.items, false)) catch |e| { _ = &e; _ = stream.body_buffer.clearRetainingCapacity();
+            const report = (blk_catch_19: { break :blk_catch_19 ((client.handleResponseBody(stream.body_buffer.items, false)) catch |e| { _ = &e; _ = stream.body_buffer.clearRetainingCapacity();
             _ = stream.rst(.CANCEL);
-            if (self.flush()) |_| {} else |__ce_19| { _ = &__ce_19;  }
+            if (self.flush()) |_| {} else |__ce_20| { _ = &__ce_20;  }
             if ((!terminal)) {
                 stream.client = null;
                 client.h2 = null;

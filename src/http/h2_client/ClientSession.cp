@@ -801,6 +801,17 @@ export @root struct ClientSession {
         }
 
         if (stream.body_buffer.items.len > 0) {
+            if (cl := client.state.content_length) {
+                if (stream.data_bytes_received > cl) {
+                    stream.body_buffer.clearRetainingCapacity();
+                    stream.rst(.PROTOCOL_ERROR);
+                    _.flush() catch {};
+                    stream.client = null;
+                    client.h2 = null;
+                    client.failFromH2(error.HTTP2ContentLengthMismatch);
+                    return true;
+                }
+            }
             const terminal = stream.remoteClosed();
             if (terminal) {
                 client.state.flags.received_last_chunk = true;

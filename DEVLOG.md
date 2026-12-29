@@ -3803,3 +3803,5 @@
 - **W690**: 修正 `codec_png.cp` `SPNG_ECHUNK_LIMITS` 精确枚举值 `77`（`spng.h` 行号 114-37）使 `image-adversarial.test.ts` 109/0 全绿；`E.Template.fold` 与 `foldStringAddition` 恢复 UTF-8 守卫修复 `StringAddition`/`StringAddition6`。
 
 - **W691**: 为 `FunctionWireRecord.moduleBody`/`plain` 接通 `FUNCTION_FLAG_IS_ASYNC` 并在 `ast_lower.cp` 完整支持所有 JS `async` 语法形式及 `cur_fn_has_await` 自动检测，彻底消除 AOT 引擎 `kind=36 (Await)` 内部错误。
+
+- **W692**: `us_quic_packets_out` 正确处理 `EMSGSIZE` 与非背压发送错误使 `fetch-http3-syscall-fault.test.ts` 2/0 满绿；H2 客户端 `dispatch.cp`/`ClientSession.cp` 补齐 101 拒绝、`ENABLE_PUSH`/`SETTINGS` 边界、`HEADERS` PRIORITY 长度校验、padding 剥离及 `data_bytes_received > cl` 防护，`fetch-http2-adversarial.test.ts` 推进至 63/2。

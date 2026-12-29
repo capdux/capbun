@@ -104,8 +104,15 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     .SETTINGS_MAX_CONCURRENT_STREAMS => {
                         session.remote_max_concurrent_streams = unit.value;
                     },
+                    .SETTINGS_ENABLE_PUSH => {
+                        if (unit.value > 1) {
+                            session.fatal_error = error.HTTP2ProtocolError;
+                            return;
+                        }
+                    },
                     .SETTINGS_HEADER_TABLE_SIZE => {
-                        session.pending_hpack_enc_capacity = @min(session.pending_hpack_enc_capacity ?? unit.value, unit.value);
+                        const capped = @min(unit.value, 4096);
+                        session.pending_hpack_enc_capacity = @min(session.pending_hpack_enc_capacity ?? capped, capped);
                     },
                     .SETTINGS_INITIAL_WINDOW_SIZE => {
                         if (unit.value > wire.MAX_WINDOW_SIZE) {
@@ -123,7 +130,12 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                             s.send_window = @intCast(next);
                         }
                     },
-                    else => {}
+                    else => {
+                        if (unit.type == 0x8 && unit.value > 1) {
+                            session.fatal_error = error.HTTP2ProtocolError;
+                            return;
+                        }
+                    }
                 }
                 i += wire.SettingsPayloadUnit.byteSize;
             }
@@ -222,7 +234,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 }
                 if ((header.flags & @intFromEnum(wire.HeadersFrameFlags.PRIORITY)) != 0) {
                     if (fragment.len < wire.StreamPriority.byteSize) {
-                        session.fatal_error = error.HTTP2ProtocolError;
+                        session.fatal_error = error.HTTP2FrameSizeError;
                         return;
                     }
                     fragment = fragment[wire.StreamPriority.byteSize..];
@@ -262,7 +274,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 }
                 if ((header.flags & @intFromEnum(wire.HeadersFrameFlags.PRIORITY)) != 0) {
                     if (fragment.len < wire.StreamPriority.byteSize) {
-                        session.fatal_error = error.HTTP2ProtocolError;
+                        session.fatal_error = error.HTTP2FrameSizeError;
                         return;
                     }
                     fragment = fragment[wire.StreamPriority.byteSize..];
@@ -324,6 +336,15 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 return;
             }
             session.liveness_ping_used = false;
+            let fragment = payload;
+            if ((header.flags & @intFromEnum(wire.DataFrameFlags.PADDED)) != 0) {
+                if (stripped := stripPadding(fragment)) {
+                    fragment = stripped;
+                } else {
+                    session.fatal_error = error.HTTP2ProtocolError;
+                    return;
+                }
+            }
             if (stream := session.streams.get(stream_id)) {
                 session.stream_progressed = true;
                 if (stream.status_code == 0) {
@@ -337,15 +358,6 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     return;
                 }
                 stream.unacked_bytes += header.length;
-                let fragment = payload;
-                if ((header.flags & @intFromEnum(wire.DataFrameFlags.PADDED)) != 0) {
-                    if (stripped := stripPadding(fragment)) {
-                        fragment = stripped;
-                    } else {
-                        session.fatal_error = error.HTTP2ProtocolError;
-                        return;
-                    }
-                }
                 if ((header.flags & @intFromEnum(wire.DataFrameFlags.END_STREAM)) != 0) {
                     stream.recvEndStream();
                 }
@@ -519,6 +531,11 @@ pub fn decodeHeaderBlock(session: *ClientSession, stream: *Stream) {
     }
     if (status >= 100 && status < 200) {
         stream.decoded_bytes.items.len = start_len;
+        if (status == 101) {
+            stream.rst(.PROTOCOL_ERROR);
+            stream.fatal_error = error.HTTP2ProtocolError;
+            return;
+        }
         if (status == 100) {
             stream.awaiting_continue = false;
         }

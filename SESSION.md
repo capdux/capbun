@@ -4191,3 +4191,5 @@
 - **W690 (`2026-12-29`)**: 落盘并构建 W690（1m41s）：`codec_png.cp:63` `SPNG_ECHUNK_LIMITS=77` → **`image-adversarial.test.ts` 109/0 FULL PASS**；`E.cp`/`foldStringAddition.cp` UTF-8 守卫 → `bundler_string.test.ts` 68/1；同步解冻 **`a-mock-of-a-built-in-module-keeps-the-real-module-from-running.test.ts` 14/0 FULL PASS** 与 **`ci-unpacks-the-tools-of-the-engine-for-every-test-that-imports-them.test.ts` 3/0 FULL PASS**。`test/stats.db` `PASS` 突破 **2,402**！
 
 - **W691 (`2026-12-29`)**: 落盘并构建 W691（1m41s）：AOT 异步函数全链路补丁（`wire_records.cp` `FUNCTION_FLAG_IS_ASYNC` + `ast_lower.cp` 20 处覆盖 `async function`/`async (...) =>`/`async x =>`/`async method`/`export [default] async function`/顶层 `await` + `compile.cp` + `test_command.cp` 透传内部错误），消除 `kind=36 (Await)` 引擎阻断。
+
+- **W692 (`2026-12-29`)**: 落盘并构建 W692（1m41s）：`packages/bun-usockets/src/quic.c`（`us_quic_packets_out` 丢弃非背压错误并向 lsquic 透传 `EMSGSIZE`）→ **`fetch-http3-syscall-fault.test.ts` 2/0 FULL PASS**；`src/http/h2_client/{dispatch,ClientSession}.cp`（HTTP/2 异常报文校验、`SETTINGS_HEADER_TABLE_SIZE` 上限、`stripPadding`、Content-Length 溢出防护）→ `fetch-http2-adversarial.test.ts` 56/9 → **63/2**。`test/stats.db` `PASS` 升至 **2,403**。
