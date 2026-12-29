@@ -659,9 +659,9 @@ pub fn normalizeTarballUrlPath(allocator: std.mem.Allocator, url: []const u8) OO
         _ = &segs;
         var depth: usize = 0;
         _ = &depth;
-        var changed = false;
+        var changed = (std.mem.indexOfScalar(u8, path, 92) != null);
         _ = &changed;
-        var it = std.mem.splitScalar(u8, path, 47);
+        var it = std.mem.splitAny(u8, path, "/\\");
         _ = &it;
         var first = true;
         _ = &first;

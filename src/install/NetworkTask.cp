@@ -141,8 +141,8 @@ fn normalizeTarballUrlPath(allocator: std.mem.Allocator, url: []const u8): OOM!(
 
     let segs: [256][]const u8 = undefined;
     let depth: usize = 0;
-    let changed = false;
-    let it = std.mem.splitScalar(u8, path, '/');
+    let changed = std.mem.indexOfScalar(u8, path, '\\') != null;
+    let it = std.mem.splitAny(u8, path, "/\\");
     let first = true;
     while (seg := it.next()) {
         if (first) {

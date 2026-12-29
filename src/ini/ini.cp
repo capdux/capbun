@@ -58,6 +58,8 @@ struct PathCred {
     has_token: bool = false,
     auth: []const u8 = "",
     has_auth: bool = false,
+    has_empty_auth: bool = false,
+    empty_auth_loc: Loc = Loc.Empty,
     username: []const u8 = "",
     has_username: bool = false,
     password: []const u8 = "",
@@ -1756,12 +1758,14 @@ struct _Internal {
                 },
                 ._auth => {
                     if (conf_item.value.len == 0) {
-                        log.addErrorOpts("ignoring empty _auth value", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true })?;
                         pc.auth = "";
                         pc.has_auth = false;
+                        pc.has_empty_auth = true;
+                        pc.empty_auth_loc = conf_item.loc;
                     } else {
                         pc.auth = allocator.dupe(u8, conf_item.value)?;
                         pc.has_auth = true;
+                        pc.has_empty_auth = false;
                     }
                 },
                 .username => {
@@ -1793,6 +1797,17 @@ struct _Internal {
         }
 
         if (paths.items.len == 0) return existing;
+
+        let target_norm_buf: [4096]u8 = undefined;
+        const target_norm_raw = _Internal.normalizePathForMatch(target_url.pathname, &target_norm_buf) ?? target_url.pathname;
+        const target_trimmed = if (std.mem.eql(u8, target_norm_raw, "/")) "" else bun.strings.withoutTrailingSlash(target_norm_raw);
+        for (pc of paths.items) {
+            if (!pc.has_empty_auth) continue;
+            const pc_trimmed = if (std.mem.eql(u8, pc.path, "/")) "" else bun.strings.withoutTrailingSlash(pc.path);
+            if (std.mem.eql(u8, pc_trimmed, target_trimmed)) {
+                log.addErrorOpts("ignoring empty _auth value", .{ .source = source, .loc = pc.empty_auth_loc, .redact_sensitive_information = true })?;
+            }
+        }
 
         let best_cred_idx: usize? = null;
         let best_email_idx: usize? = null;

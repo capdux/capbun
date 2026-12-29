@@ -1133,7 +1133,7 @@ pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, 
             }
         }
         network_task.* = .{ .task_id = task_id, .callback = undefined, .allocator = client.allocator, .package_manager = client, .apply_patch_task = apply_patch_task };
-        const scope = client.scopeForPackageName(client.lockfile.str((&package.name)));
+        const scope = (if ((package.resolution.tag == .remote_tarball)) (&client.options.scope) else client.scopeForPackageName(client.lockfile.str((&package.name))));
         _ = try network_task.forTarball(client.allocator, (&.{ .package_manager = client, .name = (blk_catch_29: { break :blk_catch_29 ((strings.StringOrTinyString.initAppendIfNeeded(client.lockfile.str((&package.name)), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_29 bun.handleOom(oom_err); }); }), .resolution = package.resolution, .cache_dir = cache_dir, .temp_dir = temp_dir.handle, .dependency_id = dependency_id, .integrity = package.@"meta".integrity, .url = (blk_catch_30: { break :blk_catch_30 ((strings.StringOrTinyString.initAppendIfNeeded(url, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_30 bun.handleOom(oom_err); }); }) }), scope, authorization);
         if (ExtractTarball.usesStreamingExtraction()) {
             const extract_task = client.createExtractTaskForStreaming((&network_task.callback.extract), network_task);

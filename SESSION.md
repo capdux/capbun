@@ -4057,3 +4057,4 @@
 - [W601-W603] 2026-12-29: 验收并推送 **+12 净 PASS**：`npmrc.test.ts` `564/62` → **`567/59` (+3, 90.6%, 跌破 60 fail!)**，`nested-overrides.test.ts` `108/210` → **`115/203` (+7, snapshot 6/2)**，`config-precedence.test.ts` `116/33` → **`118/31` (+2, 79.2%)**，`bun-workspaces.test.ts` `263/122`。
 - [W604A] 2026-12-29: 验收并推送 `bun.lock.cp` `v3` 与 `overrides.scoped` 嵌套对象序列化/解析：**`nested-overrides.test.ts` `115/203` → `140/178`（+25 PASS，snapshots `6/2` → `22/7`！）**；`bun-workspaces.test.ts` `262/123`（1 snapshot 因 v3）。
 - [W605] 2026-12-29: 验收并推送 **`npmrc.test.ts` `567/59` → `576/50`（+9 PASS，92.0%！累计从 212 fail 降至 50 fail，共 +162 PASS！）**；已同步 `test/stats.db` 与四线文档。
+- [W606-W607] 2026-12-29: 验收并推送：**`npmrc.test.ts` `576/50` → `593/33`（+17 PASS，94.7%！累计从 212 fail 降至 33 fail，共 +179 PASS！）**，**`nested-overrides.test.ts` `140/178` → `148/170`（+8 PASS，snapshots 23/7，累计 +73 PASS！）**，`bun-install-registry.test.ts` `320/172`（-6 待查）。

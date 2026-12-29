@@ -265,7 +265,9 @@ pub fn enqueueTarballForDownload(mgr: *PackageManager, dependency_id: Dependency
         if (task_queue.found_existing) {
             return;
         }
-        if ((blk_catch_5: { break :blk_catch_5 ((mgr.generateNetworkTaskForTarball(task_id, url, mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))].behavior.isRequired(), dependency_id, mgr.lockfile.packages.get(package_id), patch_name_and_version_hash, .allow_authorization)) catch |e| { _ = &e; _ = mgr.task_queue.remove(task_id);
+        const pkg = mgr.lockfile.packages.get(package_id);
+        const auth: NetworkTask.Authorization = (if (((pkg.resolution.tag == .remote_tarball) and isTrustedFolderDependency(mgr.lockfile, dependency_id))) .allow_authorization else .no_authorization);
+        if ((blk_catch_5: { break :blk_catch_5 ((mgr.generateNetworkTaskForTarball(task_id, url, mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))].behavior.isRequired(), dependency_id, pkg, patch_name_and_version_hash, auth)) catch |e| { _ = &e; _ = mgr.task_queue.remove(task_id);
         return e; }); })) |task| {
             _ = &task;
             _ = task.schedule((&mgr.network_tarball_batch));
@@ -1043,7 +1045,8 @@ if ((!version_was_replaced)) {
         _ = mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueLocalTarball(mgr, task_id, id, mgr.lockfile.str((&dependency.name)), url, res, .{})));
 },
 .remote => {
-if (try mgr.generateNetworkTaskForTarball(task_id, url, dependency.behavior.isRequired(), id, .{ .name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name), .name_hash = dependency.name_hash, .resolution = res }, null, .allow_authorization)) |network_task| {
+const auth: NetworkTask.Authorization = (if (isTrustedFolderDependency(mgr.lockfile, id)) .allow_authorization else .no_authorization);
+        if (try mgr.generateNetworkTaskForTarball(task_id, url, dependency.behavior.isRequired(), id, .{ .name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name), .name_hash = dependency.name_hash, .resolution = res }, null, auth)) |network_task| {
             _ = &network_task;
             _ = mgr.enqueueNetworkTask(network_task);
         }

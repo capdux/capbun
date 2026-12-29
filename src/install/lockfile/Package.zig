@@ -430,6 +430,27 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                             break;
                         }
                     }
+                    if ((!summary.overrides_changed)) {
+                        const from_buf = from_lockfile.buffers.string_bytes.items;
+                        const to_buf = to_lockfile.buffers.string_bytes.items;
+                        const from_scoped = from_lockfile.overrides.scoped.items;
+                        const to_scoped = to_lockfile.overrides.scoped.items;
+                        var si: usize = 0;
+                        _ = &si;
+                        while ((si < from_scoped.len)) : (si = (si + 1)) {
+                            const fr = (&from_scoped[@as(usize, @intCast(si))]);
+                            const tr = (&to_scoped[@as(usize, @intCast(si))]);
+                            const parent_same = ((fr.parent_name_hash == tr.parent_name_hash) and std.mem.eql(u8, fr.parent_range.slice(from_buf), tr.parent_range.slice(to_buf)));
+                            const target_same = ((fr.target_name_hash == tr.target_name_hash) and std.mem.eql(u8, fr.target_range.slice(from_buf), tr.target_range.slice(to_buf)));
+                            if ((((!parent_same) or (!target_same)) or (!fr.dep.eql((&tr.dep), from_buf, to_buf)))) {
+                                summary.overrides_changed = true;
+                                if (PackageManager.verbose_install) {
+                                    _ = Output.prettyErrorln("Overrides changed since last install", .{});
+                                }
+                                break;
+                            }
+                        }
+                    }
                 }
                 if (is_root) {
                     _ = catalogs: {

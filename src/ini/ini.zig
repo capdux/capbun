@@ -203,6 +203,8 @@ pub const PathCred = struct {
     has_token: bool = false,
     auth: []const u8 = "",
     has_auth: bool = false,
+    has_empty_auth: bool = false,
+    empty_auth_loc: Loc = Loc.Empty,
     username: []const u8 = "",
     has_username: bool = false,
     password: []const u8 = "",
@@ -1888,12 +1890,14 @@ if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
 },
 ._auth => {
 if (((if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value).len == 0)) {
-                    _ = try log.addErrorOpts("ignoring empty _auth value", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true });
                     pc.auth = "";
                     pc.has_auth = false;
+                    pc.has_empty_auth = true;
+                    pc.empty_auth_loc = conf_item.loc;
                 } else {
                     pc.auth = try allocator.dupe(u8, (if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value));
                     pc.has_auth = true;
+                    pc.has_empty_auth = false;
                 }
 },
 .username => {
@@ -1931,6 +1935,20 @@ _ = unreachable;
             if ((paths.items.len == 0)) {
                 return existing;
             }
+            var target_norm_buf: [4096]u8 = undefined;
+            _ = &target_norm_buf;
+            const target_norm_raw = ((_Internal.normalizePathForMatch(target_url.pathname, (&target_norm_buf))) orelse (target_url.pathname));
+            const target_trimmed = (if (std.mem.eql(u8, target_norm_raw, "/")) "" else bun.strings.withoutTrailingSlash(target_norm_raw));
+            for (paths.items) |pc| {
+                _ = &pc;
+                if ((!pc.has_empty_auth)) {
+                    continue;
+                }
+                const pc_trimmed = (if (std.mem.eql(u8, pc.path, "/")) "" else bun.strings.withoutTrailingSlash(pc.path));
+                if (std.mem.eql(u8, pc_trimmed, target_trimmed)) {
+                    _ = try log.addErrorOpts("ignoring empty _auth value", .{ .source = source, .loc = pc.empty_auth_loc, .redact_sensitive_information = true });
+                }
+            }
             var best_cred_idx: ?usize = null;
             _ = &best_cred_idx;
             var best_email_idx: ?usize = null;
@@ -1938,8 +1956,8 @@ _ = unreachable;
             {
                 var j: usize = 0;
                 _ = &j;
-                const __end_21 = paths.items.len;
-                while (j < __end_21) : (j += 1) {
+                const __end_22 = paths.items.len;
+                while (j < __end_22) : (j += 1) {
                     const pc = (&paths.items[@as(usize, @intCast(j))]);
                     if (((pc.has_token or pc.has_auth) or (pc.has_username and pc.has_password))) {
                         if (best_cred_idx) |b_idx| {

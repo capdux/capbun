@@ -360,6 +360,28 @@ pub struct PackageDiff<PackageType> {
                     break;
                 }
             }
+            if (!summary.overrides_changed) {
+                const from_buf = from_lockfile.buffers.string_bytes.items;
+                const to_buf = to_lockfile.buffers.string_bytes.items;
+                const from_scoped = from_lockfile.overrides.scoped.items;
+                const to_scoped = to_lockfile.overrides.scoped.items;
+                let si: usize = 0;
+                while (si < from_scoped.len) : (si += 1) {
+                    const fr = &from_scoped[si];
+                    const tr = &to_scoped[si];
+                    const parent_same = fr.parent_name_hash == tr.parent_name_hash &&
+                        std.mem.eql(u8, fr.parent_range.slice(from_buf), tr.parent_range.slice(to_buf));
+                    const target_same = fr.target_name_hash == tr.target_name_hash &&
+                        std.mem.eql(u8, fr.target_range.slice(from_buf), tr.target_range.slice(to_buf));
+                    if (!parent_same || !target_same || !fr.dep.eql(&tr.dep, from_buf, to_buf)) {
+                        summary.overrides_changed = true;
+                        if (PackageManager.verbose_install) {
+                            Output.prettyErrorln("Overrides changed since last install", {});
+                        }
+                        break;
+                    }
+                }
+            }
         }
 
         if (is_root) catalogs: {

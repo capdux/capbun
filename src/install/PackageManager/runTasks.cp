@@ -1425,7 +1425,10 @@ pub fn generateNetworkTaskForTarball(
         apply_patch_task: apply_patch_task,
     };
 
-    const scope = client.scopeForPackageName(client.lockfile.str(&package.name));
+    const scope = if (package.resolution.tag == .remote_tarball)
+        &client.options.scope
+    else
+        client.scopeForPackageName(client.lockfile.str(&package.name));
 
     network_task.forTarball(
         client.allocator,

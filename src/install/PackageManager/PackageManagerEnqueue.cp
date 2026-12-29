@@ -143,14 +143,19 @@ pub fn enqueueTarballForDownload(
         task_context,
     )?;
     if (task_queue.found_existing) return;
+    const pkg = mgr.lockfile.packages.get(package_id);
+    const auth: NetworkTask.Authorization = if (pkg.resolution.tag == .remote_tarball && isTrustedFolderDependency(mgr.lockfile, dependency_id))
+        .allow_authorization
+    else
+        .no_authorization;
     if (task := mgr.generateNetworkTaskForTarball(
         task_id,
         url,
         mgr.lockfile.buffers.dependencies.items[dependency_id].behavior.isRequired(),
         dependency_id,
-        mgr.lockfile.packages.get(package_id),
+        pkg,
         patch_name_and_version_hash,
-        .allow_authorization,
+        auth,
     ) catch e => {
         * = mgr.task_queue.remove(task_id);
         return e;
@@ -1367,6 +1372,10 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                     )));
                 },
                 .remote => {
+                    const auth: NetworkTask.Authorization = if (isTrustedFolderDependency(mgr.lockfile, id))
+                        .allow_authorization
+                    else
+                        .no_authorization;
                     if (network_task := mgr.generateNetworkTaskForTarball(
                         task_id,
                         url,
@@ -1378,7 +1387,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                             resolution: res,
                         },
                         null,
-                        .allow_authorization,
+                        auth,
                     )?) {
                         mgr.enqueueNetworkTask(network_task);
                     }

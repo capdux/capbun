@@ -901,6 +901,10 @@ pub fn installWithManager(
 
         if (log_level != .silent) {
             Output.prettyErrorln("<r><red>error<r><d>:<r> lockfile had changes, but lockfile is frozen", {});
+            if (manager.summary.overrides_changed) {
+                const field: []const u8 = if (manager.lockfile.overrides.from_resolutions) "resolutions" else "overrides";
+                Output.note("{s} in package.json changed since bun.lock was saved", .{field});
+            }
             Output.note("try re-running without <d>--frozen-lockfile<r> and commit the updated lockfile", {});
         }
         Global.crash();

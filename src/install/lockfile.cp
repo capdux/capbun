@@ -2187,6 +2187,34 @@ pub static fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count
 
     if (l_len != r_len) return false;
 
+    if (l.overrides.map.count() != r.overrides.map.count() ||
+        l.overrides.scoped.items.len != r.overrides.scoped.items.len) {
+        return false;
+    }
+    const l_ov_keys = l.overrides.map.keys();
+    const l_ov_vals = l.overrides.map.values();
+    let ov_i: usize = 0;
+    while (ov_i < l_ov_keys.len) : (ov_i += 1) {
+        const r_dep = r.overrides.map.get(l_ov_keys[ov_i]) ?? return false;
+        if (!l_ov_vals[ov_i].eql(&r_dep, l_string_buf, r_string_buf)) {
+            return false;
+        }
+    }
+    for (ls of l.overrides.scoped.items) {
+        let matched = false;
+        for (rs of r.overrides.scoped.items) {
+            if (ls.parent_name_hash == rs.parent_name_hash &&
+                ls.target_name_hash == rs.target_name_hash &&
+                std.mem.eql(u8, ls.parent_range.slice(l_string_buf), rs.parent_range.slice(r_string_buf)) &&
+                std.mem.eql(u8, ls.target_range.slice(l_string_buf), rs.target_range.slice(r_string_buf)) &&
+                ls.dep.eql(&rs.dep, l_string_buf, r_string_buf)) {
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) return false;
+    }
+
     const sort_buf = unsafe { allocator.alloc(EqlSorter.PathToId, l_len + r_len) }?;
     const _sort_buf_guard = FreeGuard<EqlSorter.PathToId>{ allocator: l.allocator, slice: sort_buf };
     let l_buf = sort_buf[0..l_len];

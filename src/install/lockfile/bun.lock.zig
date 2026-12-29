@@ -246,7 +246,7 @@ pub fn saveFromBinary_inner(allocator: std.mem.Allocator, lockfile: *BinaryLockf
             _ = try writer.writeAll("{\n");
             _ = try incIndent(writer, indent);
             {
-                const output_version: Version = (if ((lockfile.overrides.scoped.items.len > 0)) .v3 else (if ((lockfile.text_lockfile_version == .v0)) .v1 else lockfile.text_lockfile_version));
+                const output_version: Version = (if ((lockfile.overrides.scoped.items.len > 0)) .v3 else (if (((lockfile.text_lockfile_version == .v0) or (lockfile.text_lockfile_version == .v3))) .v1 else lockfile.text_lockfile_version));
                 _ = try writer.print("\"lockfileVersion\": {d},\n", .{ @intFromEnum(output_version) });
                 _ = try writeIndent(writer, indent);
                 const config_version: bun.ConfigVersion = ((options.config_version) orelse (.current));

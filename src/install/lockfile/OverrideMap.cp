@@ -108,6 +108,7 @@ fn warnSelectorError(
 @root struct OverrideMap {
     map: Map = {},
     scoped: std.ArrayListUnmanaged(ScopedRule) = {},
+    from_resolutions: bool = false,
 
     fn hasAny(): bool {
         return _.map.count() > 0 || _.scoped.items.len > 0;
@@ -244,7 +245,7 @@ fn warnSelectorError(
     }
 
     fn clone(pm: *PackageManager, old_lockfile: *Lockfile, new_lockfile: *Lockfile, new_builder: *Lockfile.StringBuilder): OverrideMap! {
-        let cloned = OverrideMap{};
+        let cloned = OverrideMap{ from_resolutions: _.from_resolutions };
         const old_buf = old_lockfile.buffers.string_bytes.items;
         cloned.map.ensureTotalCapacity(new_lockfile.allocator, _.map.entries.len)?;
 
@@ -484,6 +485,7 @@ fn warnSelectorError(
             log.addWarningFmt(source, expr.loc, lockfile.allocator, "\"resolutions\" must be an object with string values", {})?;
             return;
         }
+        _.from_resolutions = true;
         _.map.ensureUnusedCapacity(lockfile.allocator, expr.data.e_object.properties.len)?;
         for (prop of expr.data.e_object.properties.slice()) {
             const key = prop.key.?;
@@ -553,15 +555,78 @@ fn warnSelectorError(
         // This is why a `*Lockfile.Package` is needed here.
         if (value[0] == '$') {
             const ref_name = value[1..];
-            // This is fine for this string to not share the string pool, because it's only used for .eql()
             const ref_name_str = String.init(ref_name, ref_name);
+            const name_hash = String.Builder.stringHash(key);
             const pkg_deps: []const Dependency = root_package.dependencies.get(lockfile.buffers.dependencies.items);
             for (dep of pkg_deps) {
                 if (dep.name.eql(ref_name_str, lockfile.buffers.string_bytes.items, ref_name)) {
-                    return dep;
+                    const name = builder.appendWithHash(String, key, name_hash);
+                    return Dependency{
+                        name: name,
+                        name_hash: name_hash,
+                        version: dep.version,
+                    };
                 }
             }
-            log.addWarningFmt(source, loc, lockfile.allocator, "Could not resolve " ++ field ++ " \"{s}\" (you need \"{s}\" in your dependencies)", .{ value, ref_name })?;
+            let ws_spec: ([]const u8)? = null;
+            const dep_groups: [4][]const u8 = .{ "dependencies", "devDependencies", "optionalDependencies", "peerDependencies" };
+            for (ws_path of lockfile.workspace_paths.values()) {
+                let pkg_json_path: bun.AbsPath(.{ .sep = .auto }) = .initTopLevelDir();
+                defer pkg_json_path.deinit();
+                pkg_json_path.append(ws_path.slice(lockfile.buffers.string_bytes.items));
+                pkg_json_path.append("package.json");
+                const entry = switch (package_manager.workspace_package_json_cache.getWithPath(
+                    lockfile.allocator,
+                    log,
+                    pkg_json_path.sliceZ(),
+                    {},
+                )) {
+                    .entry e => e,
+                    else => continue,
+                };
+                for (group_name of dep_groups) {
+                    if (group_prop := entry.root.asProperty(group_name)) {
+                        if (group_prop.expr.data == .e_object) {
+                            if (dep_prop := group_prop.expr.asProperty(ref_name)) {
+                                if (dep_prop.expr.data == .e_string) {
+                                    const spec = dep_prop.expr.data.e_string.slice(lockfile.allocator);
+                                    if (prev := ws_spec) {
+                                        if (!strings.eqlLong(prev, spec, true)) {
+                                            log.addWarningFmt(source, loc, lockfile.allocator, "Could not resolve \"{s}\": workspaces declare different versions of \"{s}\"", .{ value, ref_name })?;
+                                            return null;
+                                        }
+                                    } else {
+                                        ws_spec = spec;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (spec := ws_spec) {
+                const spec_str = builder.append(String, spec);
+                const spec_sliced = spec_str.sliced(lockfile.buffers.string_bytes.items);
+                const name = builder.appendWithHash(String, key, name_hash);
+                if (parsed_ws_version := Dependency.parse(
+                    lockfile.allocator,
+                    name,
+                    name_hash,
+                    spec_sliced.slice,
+                    &spec_sliced,
+                    log,
+                    package_manager,
+                )) {
+                    return Dependency{
+                        name: name,
+                        name_hash: name_hash,
+                        version: parsed_ws_version,
+                    };
+                }
+                log.addWarningFmt(source, loc, lockfile.allocator, "Invalid " ++ field ++ " value \"{s}\"", .{spec})?;
+                return null;
+            }
+            log.addWarningFmt(source, loc, lockfile.allocator, "Could not resolve \"{s}\": \"{s}\" is not in dependencies", .{ value, ref_name })?;
             return null;
         }
 
