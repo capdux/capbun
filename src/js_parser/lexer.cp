@@ -774,7 +774,11 @@ fn NewLexer_(
 
                         // Non-ASCII strings need the slow path
                         if (lexer.code_point >= 0x80) {
-                            needs_decode = true;
+                            if (comptime is_json) {
+                                lexer.is_ascii_only = false;
+                            } else {
+                                needs_decode = true;
+                            }
                         } else if (is_json && lexer.code_point < 0x20) {
                             lexer.syntaxError()?;
                         } else if (comptime (quote == '"' || quote == '\'') && Environment.isNative) {

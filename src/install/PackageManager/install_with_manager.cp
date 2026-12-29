@@ -1029,6 +1029,7 @@ pub fn installWithManager(
         // check `save_lockfile` after checking if loaded from binary and save format is text
         // because `save_lockfile` is set to false for `--frozen-lockfile`
         (manager.options.do.save_lockfile &&
+            manager.options.local_package_features.dev_dependencies &&
             (did_meta_hash_change ||
                 had_any_diffs ||
                 manager.update_requests.len > 0 ||

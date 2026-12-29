@@ -156,7 +156,7 @@ pub struct ArenaResetGuard {
 
 fn isGlobMetaChar(ch: u8): bool {
     return switch (ch) {
-        '*', '?', '[', ']', '!', '.', '{', '}', '(', ')' => true,
+        '?', '[', ']', '!', '.', '{', '}', '(', ')' => true,
         else => false,
     };
 }

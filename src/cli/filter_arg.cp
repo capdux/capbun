@@ -67,14 +67,35 @@ pub fn getCandidatePackagePatterns(allocator: std.mem.Allocator, log: *bun.logge
         for (expr of json_array.slice()) {
             switch (expr.data) {
                 .e_string => |pattern_expr| {
-                    if (pattern_expr.data.len > 0 && pattern_expr.data[0] == '!') {
-                        const pattern = allocator.dupe(u8, pattern_expr.data)?;
+                    let norm_buf: bun.PathBuffer = undefined;
+                    let norm_data: []const u8 = pattern_expr.data;
+                    if (comptime !bun.Environment.isWindows) {
+                        if (strings.indexOfChar(pattern_expr.data, '\\') != null && pattern_expr.data.len <= norm_buf.len) {
+                            let ni: usize = 0;
+                            while (ni < pattern_expr.data.len) : (ni += 1) {
+                                const ch = pattern_expr.data[ni];
+                                if (ch == '\\' && ni + 1 < pattern_expr.data.len && switch (pattern_expr.data[ni + 1]) {
+                                    '?', '[', ']', '!', '.', '{', '}', '(', ')' => true,
+                                    else => false,
+                                }) {
+                                    norm_buf[ni] = '\\';
+                                    norm_buf[ni + 1] = pattern_expr.data[ni + 1];
+                                    ni += 1;
+                                } else {
+                                    norm_buf[ni] = if (ch == '\\') '/' else ch;
+                                }
+                            }
+                            norm_data = norm_buf[0..pattern_expr.data.len];
+                        }
+                    }
+                    if (norm_data.len > 0 && norm_data[0] == '!') {
+                        const pattern = allocator.dupe(u8, norm_data)?;
                         out_patterns.append(pattern)?;
                     } else {
-                        const size = pattern_expr.data.len + "/package.json".len;
+                        const size = norm_data.len + "/package.json".len;
                         let pattern = allocator.alloc(u8, size)?;
-                        @memcpy(pattern[0..pattern_expr.data.len], pattern_expr.data);
-                        @memcpy(pattern[pattern_expr.data.len..size], "/package.json");
+                        @memcpy(pattern[0..norm_data.len], norm_data);
+                        @memcpy(pattern[norm_data.len..size], "/package.json");
 
                         out_patterns.append(pattern)?;
                     }

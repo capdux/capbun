@@ -1024,7 +1024,11 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
 else => unreachable,
 })), width, i32, 0) else 0);
                     if ((decoded == 0)) {
-                        _ = try writer.writeAll("\\ufffd");
+                        if (comptime json) {
+                            _ = try writer.writeByte(text[@as(usize, @intCast(i))]);
+                        } else {
+                            _ = try writer.writeAll("\\ufffd");
+                        }
                         i = (i + 1);
                         continue;
                     }

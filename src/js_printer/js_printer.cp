@@ -227,7 +227,11 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
                 else
                     0;
                 if (decoded == 0) {
-                    writer.writeAll("\\ufffd")?;
+                    if (comptime json) {
+                        writer.writeByte(text[i])?;
+                    } else {
+                        writer.writeAll("\\ufffd")?;
+                    }
                     i += 1;
                     continue;
                 }

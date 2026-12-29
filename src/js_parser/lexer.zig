@@ -899,7 +899,11 @@ _ = lexer.step();
 },
 else => {
 if ((lexer.code_point >= 128)) {
-                    needs_decode = true;
+                    if (comptime is_json) {
+                        lexer.is_ascii_only = false;
+                    } else {
+                        needs_decode = true;
+                    }
                 } else {
                     if ((is_json and (lexer.code_point < 32))) {
                         _ = try lexer.syntaxError();

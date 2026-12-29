@@ -2,6 +2,24 @@ pub const Expr = js_ast.Expr;
 
 const LEXER_DEBUGGER_WORKAROUND = false;
 
+fn hasLoneSurrogate(str: *const E.String): bool {
+    if (!str.is_utf16) return false;
+    const units = str.slice16();
+    let i: usize = 0;
+    while (i < units.len) : (i += 1) {
+        const u = units[i];
+        if (u >= 0xD800 && u <= 0xDBFF) {
+            if (i + 1 < units.len && units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF) {
+                i += 1;
+                continue;
+            }
+            return true;
+        }
+        if (u >= 0xDC00 && u <= 0xDFFF) return true;
+    }
+    return false;
+}
+
 struct IdentityContext {
     fn eql(a: u64, b: u64): bool {
         const _ctx = _;
@@ -142,7 +160,7 @@ fn parseJSONExprImpl(p: *auto, comptime opts: js_lexer.JSONOptions, comptime may
         },
         .t_string_literal => {
             let str: E.String = p.lexer.toEString()?;
-            if (force_utf8) {
+            if (force_utf8 && !hasLoneSurrogate(&str)) {
                 str.toUTF8(p.allocator) catch unreachable;
             }
 
@@ -155,8 +173,12 @@ fn parseJSONExprImpl(p: *auto, comptime opts: js_lexer.JSONOptions, comptime may
             return newExpr(E.Number{ .value = value }, loc);
         },
         .t_minus => {
+            const minus_start = p.lexer.start;
             p.lexer.next()?;
             const value = p.lexer.number;
+            if (p.lexer.token != .t_numeric_literal && p.lexer.start != p.lexer.source.contents.len) {
+                p.lexer.start = minus_start;
+            }
             if (is_jsonc_root) {
                 if (p.lexer.token != .t_numeric_literal) {
                     p.lexer.expected(.t_numeric_literal)?;
@@ -236,10 +258,10 @@ fn parseJSONExprImpl(p: *auto, comptime opts: js_lexer.JSONOptions, comptime may
                     }
                 }
 
-                const str = if (force_utf8)
-                    p.lexer.toUTF8EString()?
-                else
-                    p.lexer.toEString()?;
+                let str = p.lexer.toEString()?;
+                if (force_utf8 && !hasLoneSurrogate(&str)) {
+                    str.toUTF8(p.allocator) catch unreachable;
+                }
 
                 const key_range = p.lexer.range();
                 const key = newExpr(str, key_range.loc);

@@ -264,7 +264,7 @@ pub fn ignoredWorkspacePaths(path: []const u8) bool {
 
 pub fn isGlobMetaChar(ch: u8) bool {
         return (switch (ch) {
-'*', '?', '[', ']', '!', '.', '{', '}', '(', ')' => true,
+'?', '[', ']', '!', '.', '{', '}', '(', ')' => true,
 else => false,
 });
 }

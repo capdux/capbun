@@ -429,15 +429,39 @@ else => break :workspace_search,
                 _ = &expr;
                 switch (expr.data) {
 .e_string => |pattern_expr| {
-if (((pattern_expr.data.len > 0) and (pattern_expr.data[0] == 33))) {
-                    const pattern = try allocator.dupe(u8, pattern_expr.data);
+var norm_buf: bun.PathBuffer = undefined;
+                _ = &norm_buf;
+                var norm_data: []const u8 = pattern_expr.data;
+                _ = &norm_data;
+                if (comptime (!bun.Environment.isWindows)) {
+                    if (((strings.indexOfChar(pattern_expr.data, 92) != null) and (pattern_expr.data.len <= norm_buf.len))) {
+                        var ni: usize = 0;
+                        _ = &ni;
+                        while ((ni < pattern_expr.data.len)) : (ni = (ni + 1)) {
+                            const ch = pattern_expr.data[@as(usize, @intCast(ni))];
+                            if ((((ch == 92) and ((ni + 1) < pattern_expr.data.len)) and (switch (pattern_expr.data[@as(usize, @intCast((ni + 1)))]) {
+'?', '[', ']', '!', '.', '{', '}', '(', ')' => true,
+else => false,
+}))) {
+                                norm_buf[cp_cast_int(usize, ni)] = 92;
+                                norm_buf[cp_cast_int(usize, (ni + 1))] = pattern_expr.data[@as(usize, @intCast((ni + 1)))];
+                                ni = (ni + 1);
+                            } else {
+                                norm_buf[cp_cast_int(usize, ni)] = (if ((ch == 92)) 47 else ch);
+                            }
+                        }
+                        norm_data = norm_buf[0..pattern_expr.data.len];
+                    }
+                }
+                if (((norm_data.len > 0) and (norm_data[0] == 33))) {
+                    const pattern = try allocator.dupe(u8, norm_data);
                     _ = try out_patterns.append(pattern);
                 } else {
-                    const size = (pattern_expr.data.len + "/package.json".len);
+                    const size = (norm_data.len + "/package.json".len);
                     var pattern = try allocator.alloc(u8, size);
                     _ = &pattern;
-                    _ = @memcpy(pattern[0..pattern_expr.data.len], pattern_expr.data);
-                    _ = @memcpy(pattern[pattern_expr.data.len..size], "/package.json");
+                    _ = @memcpy(pattern[0..norm_data.len], norm_data);
+                    _ = @memcpy(pattern[norm_data.len..size], "/package.json");
                     _ = try out_patterns.append(pattern);
                 }
 },

@@ -352,6 +352,29 @@ const Stmt = js_ast.Stmt;
 const js_lexer = bun.js_lexer;
 const Token = js_lexer.T;
 
+pub fn hasLoneSurrogate(str: *const E.String) bool {
+        if ((!str.is_utf16)) {
+            return false;
+        }
+        const units = str.slice16();
+        var i: usize = 0;
+        _ = &i;
+        while ((i < units.len)) : (i = (i + 1)) {
+            const u = units[@as(usize, @intCast(i))];
+            if (((u >= 55296) and (u <= 56319))) {
+                if (((((i + 1) < units.len) and (units[@as(usize, @intCast((i + 1)))] >= 56320)) and (units[@as(usize, @intCast((i + 1)))] <= 57343))) {
+                    i = (i + 1);
+                    continue;
+                }
+                return true;
+            }
+            if (((u >= 56320) and (u <= 57343))) {
+                return true;
+            }
+        }
+        return false;
+}
+
 pub fn releaseDuplicateNode(comptime Enabled: bool, node: anytype, duplicates: anytype) void {
         if (comptime (!Enabled)) {
             return;
@@ -429,7 +452,7 @@ if ((!is_jsonc_root)) {
 .t_string_literal => {
 var str: E.String = try p.lexer.toEString();
         _ = &str;
-        if (force_utf8) {
+        if ((force_utf8 and (!hasLoneSurrogate((&str))))) {
             _ = (str.toUTF8(p.allocator)) catch unreachable;
         }
         if ((!is_jsonc_root)) {
@@ -445,8 +468,12 @@ const value = p.lexer.number;
         return newExpr(E.Number{ .value = value }, loc);
 },
 .t_minus => {
-_ = try p.lexer.next();
+const minus_start = p.lexer.start;
+        _ = try p.lexer.next();
         const value = p.lexer.number;
+        if (((p.lexer.token != .t_numeric_literal) and (p.lexer.start != p.lexer.source.contents.len))) {
+            p.lexer.start = minus_start;
+        }
         if (is_jsonc_root) {
             if ((p.lexer.token != .t_numeric_literal)) {
                 _ = try p.lexer.expected(.t_numeric_literal);
@@ -525,7 +552,11 @@ _ = try p.lexer.next();
                     is_single_line = false;
                 }
             }
-            const str = (if (force_utf8) try p.lexer.toUTF8EString() else try p.lexer.toEString());
+            var str = try p.lexer.toEString();
+            _ = &str;
+            if ((force_utf8 and (!hasLoneSurrogate((&str))))) {
+                _ = (str.toUTF8(p.allocator)) catch unreachable;
+            }
             const key_range = p.lexer.range();
             const key = newExpr(str, key_range.loc);
             _ = try p.lexer.expect(.t_string_literal);
@@ -697,7 +728,7 @@ if (value) |_value| {
         }
 },
 .@"enum" => {
-if (std.meta.intToEnum(Type, @intFromEnum(value))) |_| {} else |__ce_9| { _ = &__ce_9; return Expr{ .data = .{ .e_null = .{} }, .loc = logger.Loc{  } }; }
+if (std.meta.intToEnum(Type, @intFromEnum(value))) |_| {} else |__ce_10| { _ = &__ce_10; return Expr{ .data = .{ .e_null = .{} }, .loc = logger.Loc{  } }; }
         return toAST(allocator, string, @as([]const u8, @tagName(value)));
 },
 .error_set => {
@@ -1022,16 +1053,16 @@ pub fn validateJSONCTrailing(source: *const logger.Source, log: *logger.Log, sta
                         }
                     }
                     if ((!closed)) {
-                        if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unterminated comment")) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                        if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unterminated comment")) |_| {} else |__ce_11| { _ = &__ce_11;  }
                         return error.SyntaxError;
                     }
                     continue;
                 }
-                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected '/'")) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected '/'")) |_| {} else |__ce_12| { _ = &__ce_12;  }
                 return error.SyntaxError;
             }
             if ((c == 0)) {
-                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected null byte")) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected null byte")) |_| {} else |__ce_13| { _ = &__ce_13;  }
                 return error.SyntaxError;
             }
             break;
@@ -1045,7 +1076,7 @@ pub fn parseJSONC(source: *const logger.Source, log: *logger.Log, allocator: std
         if (((expr.data == .e_number) and (parser.lexer.end < source.contents.len))) {
             const next_ch = source.contents[@as(usize, @intCast(parser.lexer.end))];
             if (((((((((next_ch != 32) and (next_ch != 9)) and (next_ch != 10)) and (next_ch != 13)) and (next_ch != 47)) and (next_ch != 93)) and (next_ch != 125)) and (next_ch != 44))) {
-                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(parser.lexer.end)) }, "Unexpected trailing token")) |_| {} else |__ce_13| { _ = &__ce_13;  }
+                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(parser.lexer.end)) }, "Unexpected trailing token")) |_| {} else |__ce_14| { _ = &__ce_14;  }
                 return error.SyntaxError;
             }
         }
