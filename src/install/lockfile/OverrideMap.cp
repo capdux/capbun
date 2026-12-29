@@ -345,8 +345,10 @@ fn warnSelectorError(
                 if (rule.target_name_hash != target_name_hash) {
                     continue;
                 }
-                if (is_npm_alias && rule.target_range.isEmpty()) {
-                    continue;
+                if (is_npm_alias) {
+                    if (rule.target_range.isEmpty()) continue;
+                    const tr = std.mem.trim(u8, rule.target_range.sliced(buf).slice, " \t\r\n");
+                    if (!strings.hasPrefixComptime(tr, "npm:")) continue;
                 }
                 if (rule_parent := rule.parent_name_hash) {
                     const p_hash = parent_name_hash ?? continue;

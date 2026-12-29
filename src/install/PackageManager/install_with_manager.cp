@@ -524,11 +524,35 @@ pub fn installWithManager(
                     // ever reads through a pointer into the old backing storage.
                     if (manager.summary.overrides_changed && all_name_hashes.len > 0) {
                         const dependencies_len = manager.lockfile.buffers.dependencies.items.len;
+                        // Pass 1: clear all affected dependency resolutions first.
                         for (dependency_i of 0..dependencies_len) {
                             if (dependency_i >= old_resolutions_list.off && dependency_i < old_resolutions_list.off + old_resolutions_list.len) continue;
                             const dependency = manager.lockfile.buffers.dependencies.items[dependency_i];
                             if (_ := std.mem.indexOfScalar(PackageNameHash, all_name_hashes, dependency.name_hash)) {
                                 manager.lockfile.buffers.resolutions.items[dependency_i] = invalid_package_id;
+                            }
+                        }
+                        // Pass 2: drop affected name_hashes from package_index if no remaining resolution points to them,
+                        // so peer resolution doesn't reuse a stale peer-only package.
+                        for (nh of all_name_hashes) {
+                            let still_referenced = false;
+                            for (res_pkg_id of manager.lockfile.buffers.resolutions.items) {
+                                if (res_pkg_id != invalid_package_id && res_pkg_id < manager.lockfile.packages.len) {
+                                    if (manager.lockfile.packages.items(.name_hash)[res_pkg_id] == nh) {
+                                        still_referenced = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!still_referenced) {
+                                * = manager.lockfile.package_index.remove(nh);
+                            }
+                        }
+                        // Pass 3: re-enqueue affected dependencies.
+                        for (dependency_i of 0..dependencies_len) {
+                            if (dependency_i >= old_resolutions_list.off && dependency_i < old_resolutions_list.off + old_resolutions_list.len) continue;
+                            const dependency = manager.lockfile.buffers.dependencies.items[dependency_i];
+                            if (_ := std.mem.indexOfScalar(PackageNameHash, all_name_hashes, dependency.name_hash)) {
                                 manager.enqueueDependencyWithMain(
                                     @as(u32, @intCast(dependency_i)),
                                     &dependency,

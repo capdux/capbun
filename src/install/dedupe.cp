@@ -921,8 +921,7 @@ pub fn effectiveVersion(
         &dep.version.value.npm.version
     else
         null;
-    let version = if (dep.behavior.isWorkspace() ||
-        (dep.version.tag == .npm && dep.version.value.npm.is_alias))
+    let version = if (dep.behavior.isWorkspace())
         dep.version
     else
         (lockfile.overrides.getScoped(
