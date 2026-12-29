@@ -1302,6 +1302,14 @@ if ((!Environment.isDebug)) {
         }
         return jsSyntheticModule(.@"bun:internal-for-testing", specifier);
 },
+.@"internal/test/binding" => {
+if ((!Environment.isDebug)) {
+            if ((!is_allowed_to_use_internal_testing_apis)) {
+                return null;
+            }
+        }
+        return jsSyntheticModule(.@"internal:test/binding", specifier);
+},
 .@"bun:wrap" => ResolvedSource{ .allocator = null, .source_code = String.init(Runtime.Runtime.sourceCode()), .specifier = specifier, .source_url = specifier },
 .@"node:stream/iter" => {
 if ((!hardcoded_module_mod.streamIterEnabled())) {

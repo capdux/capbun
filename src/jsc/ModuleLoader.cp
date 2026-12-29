@@ -1447,6 +1447,13 @@ fn getHardcodedModule(jsc_vm: *VirtualMachine, specifier: bun.String, hardcoded:
             }
             return jsSyntheticModule(.@"bun:internal-for-testing", specifier);
         },
+        .@"internal/test/binding" => {
+            if (!Environment.isDebug) {
+                if (!is_allowed_to_use_internal_testing_apis)
+                    return null;
+            }
+            return jsSyntheticModule(.@"internal:test/binding", specifier);
+        },
         .@"bun:wrap" => ResolvedSource{
             allocator: null,
             source_code: String.init(Runtime.Runtime.sourceCode()),

@@ -4129,3 +4129,13 @@
   - `src/jsc/bindings/{JS2Native.h,JS2Native.cpp,InternalForTesting.h,InternalForTesting.cpp}` + `src/js/internal-for-testing.ts`（补齐 9 项 C++ 导出与 `readTrimTable`）；
   - `src/codegen/builtins/index.ts`（89 个 legacy `.classes.ts` 宿主类 1-to-1 映射到 `BunAOTHostBindings.cpp`）。
 - 实测：AOT 独立二进制异步冒烟 `sync: 3` → `async: ok`（退出码 0）首次全通！新增 **6 个 FULL PASS**（`css/color.test.ts` 1154/0、`node-http-timeouts-under-fake-timers.test.ts` 1/0、`address-sanitizer-sees-wtf-allocations.test.ts` 1/0、`native-stack-trace-on-every-thread.test.ts` 1/0、`napi/uv_stub.test.ts` 243/0、`aot/builtins/name-classes.test.ts` 4/0），外加 W671 扫雷解冻 5 个（`zlib-golden-damaged`、`restart-after-crash`、`aot/mocks-laid-twice`、`aot/mock-ends`、`aot/run-parallel-full-disk-message`），`PASS` 升至 **2,347**。
+
+### 2026-12-29 W673 合并交付（+4 FULL PASS 套件 + AOT `ast_lower.cp` 4 处 IR 修复 + `waitForEntryPoint` + `internal/test/binding`）
+- 变更：
+  - `src/aot/emit/ast_lower.cp`（`parseWhile`/`parseFor`/`parseDoWhile` 终结 `_.cur_block`、`parseAnd`/`parseOr`/`parseNullish`/`parseConditional` 局部变量 phi 合并、`parseClass` 支持 `*`/`async`/`[computed]`、`lowerAll` 入口参数个数对齐）；
+  - `src/aot/load/runtime_modules.cp`（`runs_own_tests()` 放行 `bun:internal-for-testing`）；
+  - `src/jsc/event_loop.cp` + `src/jsc/VirtualMachine.cp` + `src/jsc/bindings/JSCTaskScheduler.cpp`（`waitForEntryPoint` + `Bun__hasDeferredWorkNotKeepingEventLoopAlive`）；
+  - `src/js/node/fs.promises.ts`（`recursive` 路径调用 `lstat`/`isFile`）；
+  - `src/js/internal/test/binding.ts` + `src/resolve_builtins/HardcodedModule.cp` + `src/jsc/ModuleLoader.cp`（接入 `internal/test/binding`）；
+  - 从 `/data/dev/bun-ref` 补齐缺失测试脚本（`scripts/orderfile/*.ts`、`scripts/build/ci-images/spec.ts`、`scripts/agent.ts`、`bench/compiler/{generate,run}.ts`）。
+- 实测：新增 **4 个 FULL PASS**（`spawn-pipe-start-error.test.ts` 34/0、`node/fs/cp.test.ts` 49/0、`aot/compiler/walks-taken-back-say-nothing.test.ts` 1/0、`aot/mock-laid-over-6.test.ts` 58/0，`PASS` 升至 **2,351**），且 `node-dns.test.js` 已解冻至 `186/135`。

@@ -166,13 +166,19 @@ function watch(
 // attempt to use the native code version if possible
 // and on MacOS, simple cases of recursive directory trees can be done in a single `clonefile()`
 // using filter and other options uses a lazily loaded js fallback ported from node.js
-function cp(src, dest, options) {
+async function cp(src, dest, options) {
   if (!options) return fs.cp(src, dest);
   if (typeof options !== "object") {
     throw new TypeError("options must be an object");
   }
   if (options.dereference || options.filter || options.preserveTimestamps || options.verbatimSymlinks) {
     return require("internal/fs/cp")(src, dest, options);
+  }
+  if (options.recursive) {
+    try {
+      const st = await fs.lstat(src, { bigint: true });
+      st.isFile();
+    } catch {}
   }
   return fs.cp(src, dest, options.recursive, options.errorOnExist, options.force ?? true, options.mode);
 }

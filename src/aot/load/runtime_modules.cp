@@ -1,5 +1,7 @@
 // Source: bun-v1.5.0 src/aot/load/runtime_modules.rs | Eco: decouple
 
+import builtin from "builtin";
+
 pub type HostModuleId = u32; pub type RuntimeModule = u16; pub type RuntimeFunction = u32;
 
 pub const VIRTUAL_ROOT: []const u8 = "/$bun/js/";
@@ -292,13 +294,19 @@ pub struct RuntimeModules {
             archive: archive,
             omits_builtin_modules: omits_builtin_modules,
             takes_first_texts: false,
-            answers_modules_of_own_tests: false,
+            answers_modules_of_own_tests: runs_own_tests(),
             aliases: AliasCfg{},
             files: files,
             paths: paths,
             directories: directories,
             public_specifiers: pub_specs,
         };
+    }
+
+    static fn runs_own_tests(): bool {
+        if (builtin.mode == .Debug) return true;
+        return std.posix.getenv("BUN_GARBAGE_COLLECTOR_LEVEL") != null &&
+            std.posix.getenv("BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING") != null;
     }
 
     ~init() {

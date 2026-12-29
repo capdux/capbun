@@ -243,7 +243,7 @@ const common_alias_kvs: [[string, HardcodedModuleAlias]; 143] = [
     ["_tls_common", HardcodedModuleAlias{ path: "node:_tls_common", node_builtin: true }],
 ];
 
-const bun_extra_alias_kvs: [[string, HardcodedModuleAlias]; 23] = [
+const bun_extra_alias_kvs: [[string, HardcodedModuleAlias]; 24] = [
     ["bun", HardcodedModuleAlias{ path: "bun", tag: .bun }],
     ["bun:test", HardcodedModuleAlias{ path: "bun:test" }],
     ["bun:test/vitest", HardcodedModuleAlias{ path: "bun:test/vitest" }],
@@ -254,6 +254,7 @@ const bun_extra_alias_kvs: [[string, HardcodedModuleAlias]; 23] = [
     ["bun:sqlite", HardcodedModuleAlias{ path: "bun:sqlite" }],
     ["bun:wrap", HardcodedModuleAlias{ path: "bun:wrap" }],
     ["bun:internal-for-testing", HardcodedModuleAlias{ path: "bun:internal-for-testing" }],
+    ["internal/test/binding", HardcodedModuleAlias{ path: "internal/test/binding" }],
     ["ffi", HardcodedModuleAlias{ path: "bun:ffi" }],
 
     // Thirdparty packages we override
@@ -280,7 +281,7 @@ const bun_test_extra_alias_kvs: [[string, HardcodedModuleAlias]; 2] = [
     ["vitest", HardcodedModuleAlias{ path: "bun:test/vitest" }],
 ];
 
-const hardcoded_module_map_kvs: [[string, HardcodedModule]; 88] = [
+const hardcoded_module_map_kvs: [[string, HardcodedModule]; 89] = [
     // Bun
     ["bun", .bun],
     ["bun:app", .@"bun:app"],
@@ -292,6 +293,7 @@ const hardcoded_module_map_kvs: [[string, HardcodedModule]; 88] = [
     ["bun:sqlite", .@"bun:sqlite"],
     ["bun:wrap", .@"bun:wrap"],
     ["bun:internal-for-testing", .@"bun:internal-for-testing"],
+    ["internal/test/binding", .@"internal/test/binding"],
     // Node.js
     ["node:assert", .@"node:assert"],
     ["node:assert/strict", .@"node:assert/strict"],
@@ -463,6 +465,7 @@ pub enum HardcodedModule {
     @"node:_http_outgoing",
     @"node:_http_server",
     @"bun:internal-for-testing",
+    @"internal/test/binding",
 
     pub const map = bun.ComptimeStringMap(HardcodedModule, hardcoded_module_map_kvs);
     pub const Alias = HardcodedModuleAlias;

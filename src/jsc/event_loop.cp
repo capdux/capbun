@@ -575,6 +575,36 @@ pub struct EventLoopEnterGuard {
         }
     }
 
+    fn waitForEntryPoint(*_, promise: jsc.AnyPromise) {
+        const jsc_vm = _.virtual_machine.jsc_vm;
+        switch (promise.status()) {
+            .pending => {
+                while (promise.status() == .pending) {
+                    if (jsc_vm.executionForbidden()) {
+                        break;
+                    }
+                    _.tick();
+
+                    if (promise.status() != .pending) {
+                        break;
+                    }
+                    _.tickImmediateTasks(_.virtual_machine);
+                    if (promise.status() != .pending) {
+                        break;
+                    }
+                    if (_.virtual_machine.isEventLoopAliveDespiteErrors()) {
+                        _.autoTickImpl(false);
+                    } else if (_.virtual_machine.hasWorkLeft()) {
+                        _.autoTickImpl(false);
+                    } else {
+                        break;
+                    }
+                }
+            },
+            else => {},
+        }
+    }
+
     fn waitForPromiseWithTermination(*_, promise: jsc.AnyPromise) {
         const worker = _.virtual_machine.worker ?? @panic("EventLoop.waitForPromiseWithTermination: worker is not initialized");
         switch (promise.status()) {

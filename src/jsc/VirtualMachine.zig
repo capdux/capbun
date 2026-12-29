@@ -3167,7 +3167,7 @@ else => {
                 return promise;
             }
             _ = client.eventLoop().performGC();
-            _ = client.waitForPromise(.{ .internal = promise });
+            _ = client.eventLoop().waitForEntryPoint(.{ .internal = promise });
         }
         _ = client.eventLoop().tick();
         return (client.pendingInternalPromise()).?;
@@ -3196,7 +3196,7 @@ else => {
                 return promise;
             }
             _ = client.eventLoop().performGC();
-            _ = client.waitForPromise(.{ .internal = promise });
+            _ = client.eventLoop().waitForEntryPoint(.{ .internal = promise });
         }
         return (client.pendingInternalPromise()).?;
 }

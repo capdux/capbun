@@ -3122,7 +3122,7 @@ pub fn loadEntryPointForTestRunner(client: *VirtualMachine, entry_path: string):
         }
 
         client.eventLoop().performGC();
-        client.waitForPromise({ internal: promise });
+        client.eventLoop().waitForEntryPoint({ internal: promise });
     }
 
     client.eventLoop().tick();
@@ -3154,7 +3154,7 @@ pub fn loadEntryPoint(client: *VirtualMachine, entry_path: string): anyerror!*JS
         }
 
         client.eventLoop().performGC();
-        client.waitForPromise({ internal: promise });
+        client.eventLoop().waitForEntryPoint({ internal: promise });
     }
 
     return client.pendingInternalPromise().?;

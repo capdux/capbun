@@ -140,4 +140,11 @@ extern "C" void Bun__runDeferredWork(Bun::JSCDeferredWorkTask* job)
     runPendingWork(job->clientData->bunVM, job->clientData->deferredWorkTimer, job);
 }
 
+extern "C" bool Bun__hasDeferredWorkNotKeepingEventLoopAlive(Zig::GlobalObject* globalObject)
+{
+    auto& scheduler = WebCore::clientData(globalObject->vm())->deferredWorkTimer;
+    Locker locker { scheduler.m_lock };
+    return !scheduler.m_pendingTicketsOther.isEmpty();
+}
+
 }

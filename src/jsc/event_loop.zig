@@ -670,6 +670,39 @@ else => {
 }
 }
 
+pub fn waitForEntryPoint(self: *EventLoop, promise: jsc.AnyPromise) void {
+        const jsc_vm = self.virtual_machine.jsc_vm;
+        switch (promise.status()) {
+.pending => {
+while ((promise.status() == .pending)) {
+            if (jsc_vm.executionForbidden()) {
+                break;
+            }
+            _ = self.tick();
+            if ((promise.status() != .pending)) {
+                break;
+            }
+            _ = self.tickImmediateTasks(self.virtual_machine);
+            if ((promise.status() != .pending)) {
+                break;
+            }
+            if (self.virtual_machine.isEventLoopAliveDespiteErrors()) {
+                _ = self.autoTickImpl(false);
+            } else {
+                if (self.virtual_machine.hasWorkLeft()) {
+                    _ = self.autoTickImpl(false);
+                } else {
+                    break;
+                }
+            }
+        }
+},
+else => {
+
+},
+}
+}
+
 pub fn waitForPromiseWithTermination(self: *EventLoop, promise: jsc.AnyPromise) void {
         const worker = ((self.virtual_machine.worker) orelse (@panic("EventLoop.waitForPromiseWithTermination: worker is not initialized")));
         switch (promise.status()) {
