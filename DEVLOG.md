@@ -3893,3 +3893,5 @@
 - W795: Replacing O(N³) per-`q` `_.run(..., false)` in `.group_neg` with DSU `next_unvisited` + single-pass generation-stamped `markNegMatches` turned `glob/match.test.ts` from timeout to ~1s (561/17). Emitting `"connect"` on `FakeSocket` via `setImmediate` eliminated 6 timeouts in `node-http-transfer-encoding`.
 
 - W796: `ExtRunner.markNegMatches` sliced `_.glob[sn.a..sn.b]` for `.lit` and followed `sn.next` for `.jump`, whereas `ExtCompiler` stores both in `sn.a`. Fixing that achieved 570/570 `Glob.match` tests passing in ~1s.
+
+- W797: `OutgoingMessage.prototype._headerNames` setter wrote onto `headers[key]` instead of `this[rawHeaderNamesSymbol]`, hiding unprintable header names from `materializeDeferredHeaders`. `NativeBrotli.cp:Context.reset()` wrongly cleared `_.error_` and re-attached dictionaries.

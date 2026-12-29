@@ -5210,3 +5210,5 @@
 - W795: `glob/matcher.cp` O(N) DSU skip-table + generation-stamped `sub_memo`/`sub_matched` + lazy `next_sep` for `.group_neg`, `_http_client.ts` emit `"connect"` on `FakeSocket` via `setImmediate` + drain remaining `kBodyChunks` after `self.finished`.
 
 - W796: `glob/matcher.cp` fix `markNegMatches` `.lit`/`.jump` field layout (`sn.a`), `_http_server.ts` corked `writableLength` guard & empty-chunk `flushHeaders?.()`.
+
+- W797: `_http_outgoing.ts` fix `_headerNames` setter to write `this[rawHeaderNamesSymbol]` (`node-http-header-text-and-parse-errors` 4/0 FULL PASS), `NativeBrotli.cp` fix `Context.reset()` to preserve error state & drop dictionaries.

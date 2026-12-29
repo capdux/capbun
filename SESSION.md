@@ -4480,3 +4480,9 @@
 ## W796 (2026-12-30) — `glob/match.test.ts` 570/570 `Glob.match` PASS (`561/17 → 570/8`)
 - Fixed `src/glob/matcher.cp` `markNegMatches` `.lit`/`.jump` reading `sn.a`. Remaining 8 failures are unimplemented `bun lint` CLI.
 - Queued `_http_server.ts` `:736` (`!socket.writableCorked`) + `:3214` (`flushHeaders?.()` on empty chunk) for `node-http-transfer-encoding` (4 fixes).
+
+## W797 (2026-12-30) — PASS: 2,740 → 2,741 (+1 FULL PASS, FROZEN_UNIMPLEMENTED: 462 → 461, TIMEOUT: 68)
+- Full PASS: `test/js/node/http/node-http-header-text-and-parse-errors.test.ts` (`FROZEN_UNIMPLEMENTED 2/2 → 4/0`).
+- `node-http-transfer-encoding.test.ts`: `147/41 → 149/39` (both `res.uncork()` 5s timeouts eliminated).
+- `spawn.ipc.test.ts`: `TIMEOUT (21/5) → FAIL (58/30/24)`.
+- Queued `NativeBrotli.cp` `Context.reset()` fix (preserves `_.error_`, drops dict — fixes all 3 real bugs in `brotli.test.ts`).

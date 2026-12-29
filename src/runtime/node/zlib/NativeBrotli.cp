@@ -81,24 +81,15 @@ pub struct Context {
         if (_.state != null) {
             _.deinitState();
         }
-        _.error_ = .NO_ERROR;
-        const e = _.init();
-        if (!e.isError()) {
-            if (_.mode == .BROTLI_DECODE) {
-                if (buf := _.dict) {
-                    if (unsafe { c.BrotliDecoderAttachDictionary(@ptrCast(_.state), @intCast(c.BROTLI_SHARED_DICTIONARY_RAW), buf.len, buf.ptr) } == 0) {
-                        return unsafe { Error.init(@constCast("Failed to attach brotli dictionary"), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED")) };
-                    }
-                }
-            } else if (_.mode == .BROTLI_ENCODE) {
-                if (pd := _.prepared_dict) {
-                    if (unsafe { c.BrotliEncoderAttachPreparedDictionary(@ptrCast(_.state), pd) } == 0) {
-                        return unsafe { Error.init(@constCast("Failed to attach brotli dictionary"), -1, @constCast("ERR_ZLIB_DICTIONARY_LOAD_FAILED")) };
-                    }
-                }
-            }
+        if (pd := _.prepared_dict) {
+            unsafe { c.BrotliEncoderDestroyPreparedDictionary(pd); }
+            _.prepared_dict = null;
         }
-        return e;
+        if (buf := _.dict) {
+            bun.default_allocator.free(buf);
+            _.dict = null;
+        }
+        return _.init();
     }
 
     fn deinitState(*_) {

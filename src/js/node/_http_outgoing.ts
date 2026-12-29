@@ -584,12 +584,16 @@ ObjectDefineProperty(OutgoingMessage.prototype, "_headerNames", {
       if (typeof val === "object" && val !== null) {
         const headers = this.getHeaders();
         if (!headers) return;
+        const rawNames = (this[rawHeaderNamesSymbol] ??= Object.create(null));
         const keys = ObjectKeys(val);
         // Retain for(;;) loop for performance reasons
         // Refs: https://github.com/nodejs/node/pull/30958
         for (let i = 0; i < keys.length; ++i) {
-          const header = headers[keys[i]];
-          if (header && typeof header === "object") header[keys[i]] = val[keys[i]];
+          const key = keys[i];
+          const lower = key.toLowerCase();
+          if (headers[lower] !== undefined) {
+            rawNames[lower] = val[key];
+          }
         }
       }
     },
