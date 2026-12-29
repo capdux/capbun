@@ -4391,3 +4391,6 @@
 
 ## 2026-12-30 W748 (+5 FULL PASS -> 2,662)
 - `test/aot/a-*` (offset 120..180) 零构建收割：+5 FULL PASS（`a-name-is-not-looked-for-below-the-working-directory-of-an-executable`, `a-native-module-imported-for-its-effects-in-a-trimmed-executable`, `a-neighbor-that-stores-under-the-same-name-changes-nothing-of-what-is-expected-of-an-appended-field`, `a-neighbor-that-treats-its-own-record-changes-nothing-of-a-read-that-finds-nothing`, `a-process-that-goes-on-gives-the-memory-of-its-build-back`）。
+
+## 2026-12-30 W749 (+7 FULL PASS -> 2,669)
+- `test/aot/a-*` (offset 180..264) 零构建收割：+7 FULL PASS（`a-require-beside-an-unsettled-mock-of-what-a-preload-hook-ran-is-told`, `a-row-filled-once-by-a-definition-keeps-what-it-is-held-to`, `a-test-file-binds-to-what-the-loader-holds`, `a-trimmed-executable-keeps-what-its-own-build-asks-for`, `a-value-that-the-host-computes-is-held-against-its-row`, `a-weak-map-given-new-keys-for-ever-stays-small`, `a-wider-record-arrives-where-a-narrower-one-is-written`）。
