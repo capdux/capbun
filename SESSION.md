@@ -4271,3 +4271,8 @@
 - `src/jsc/modules/NodeModuleModule.cpp`（实现 `jsFunctionSyncBuiltinESMExports`/`changedBuiltinExport`/`bindInheritedMethod`）→ `sync-builtin-esm-exports.test.ts` **2/35→35/2**（+33 pass）。
 - `src/js/internal/shared.ts`（新增 `withMembers`）+ `src/js/thirdparty/node-fetch.ts`（`kFetched`、`withWebBody`/`lazyWebStreamFromOldStyleStream`、`compress`、`toNodeFetchError`、`AbortError`/`FetchBaseError`/`FetchError`）→ `node-fetch.test.js` **63/25→79/9**（+16 pass）。
 - `src/jsc/bindings/{JSCommonJSModule.{h,cpp},ZigSourceProvider.{h,cpp},BunAnalyzeTranspiledModule.cpp}`（`hasCommonJSExtension`/`hasRunAsCommonJS`/`willRunModuleText`）；零编译收割 **`test/napi/node-napi-tests/test/node-api/test_callback_scope/do.test.ts` 3/0 FULL PASS**。当前 **`PASS: 2,526`**（距 3,000 还差 **474**）。
+
+### 2026-12-29 W715 closeFinThenReset + defaultCASources + bundler_files + node-fetch (+34 subtest passes)
+- `packages/bun-usockets/src/{libusockets.h,socket.c}` + `src/http/{HTTPContext,http}.{cp,zig}`（实现 `us_socket_close_fin_then_reset` 并接入 `terminateSocketAfterFin`/`closeAndFail`）→ `fetch-abort-stream-body.test.ts` 中 19/19 `how a fetch that gives up closes its connection` 子测试全部转绿。
+- `packages/bun-usockets/src/crypto/root_certs.cpp` + `src/bun.{cp,zig}` + `src/js/node/tls.ts` + `src/cli/Arguments.{cp,zig}`（统一接入 `Bun__defaultCASources()` 与 `base_params_` CA 选项）→ `test-use-system-ca.test.ts` **40/32→50/22**（+10 pass）。
+- `src/bundler/bundle_v2.{cp,zig}`（`file_map_result.path_pair.primary = path_primary`）→ `bundler_files.test.ts` **36/13→37/12**；`src/js/thirdparty/node-fetch.ts`（`withMembers`）→ `node-fetch.test.js` **79/9→83/5**（+4 pass）。当前 **`PASS: 2,526`**。

@@ -32,21 +32,11 @@ extern "C" void BUN__warn__extra_ca_load_failed(const char* filename, const char
 // Forward declarations for platform-specific functions
 // (Actual implementations are in platform-specific files)
 
-// External variable from Zig CLI arguments
-extern "C" bool Bun__Node__UseSystemCA;
-
-// Helper function to check if system CA should be used
-// Checks both CLI flag (--use-system-ca) and environment variable (NODE_USE_SYSTEM_CA=1)
-static bool us_should_use_system_ca() {
-  // Check CLI flag first
-  if (Bun__Node__UseSystemCA) {
-    return true;
-  }
-  
-  // Check environment variable
-  const char *use_system_ca = getenv("NODE_USE_SYSTEM_CA");
-  return use_system_ca && strcmp(use_system_ca, "1") == 0;
-}
+struct us_default_ca_sources {
+  bool bundled;
+  bool system;
+};
+extern "C" us_default_ca_sources Bun__defaultCASources();
 
 // Platform-specific system certificate loading implementations are separated:
 // - macOS: root_certs_darwin.cpp (Security framework with dynamic loading)
@@ -381,17 +371,20 @@ extern "C" X509_STORE *us_get_default_ca_store() {
     ERR_clear_error();
   }
 
+  const us_default_ca_sources sources = Bun__defaultCASources();
   us_default_ca_certificates *default_ca_certificates = us_get_default_ca_certificates();
   X509** root_cert_instances = default_ca_certificates->root_cert_instances;
   STACK_OF(X509) *root_extra_cert_instances = default_ca_certificates->root_extra_cert_instances;
 
-  // load all root_cert_instances on the default ca store
-  for (size_t i = 0; i < root_certs_size; i++) {
-    X509 *cert = root_cert_instances[i];
-    if (cert == NULL)
-      continue;
-    X509_up_ref(cert);
-    X509_STORE_add_cert(store, cert);
+  if (sources.bundled) {
+    // load all root_cert_instances on the default ca store
+    for (size_t i = 0; i < root_certs_size; i++) {
+      X509 *cert = root_cert_instances[i];
+      if (cert == NULL)
+        continue;
+      X509_up_ref(cert);
+      X509_STORE_add_cert(store, cert);
+    }
   }
 
   if (root_extra_cert_instances) {
@@ -402,7 +395,7 @@ extern "C" X509_STORE *us_get_default_ca_store() {
     }
   }
 
-  if (us_should_use_system_ca()) {
+  if (sources.system) {
     STACK_OF(X509) *root_system_cert_instances = us_get_root_system_cert_instances();
     if (root_system_cert_instances) {
       for (int i = 0; i < sk_X509_num(root_system_cert_instances); i++) {

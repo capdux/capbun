@@ -889,6 +889,7 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                         break :blk_u_18 self.allocator().dupe(u8, path_primary.text);
 
 }));
+                        file_map_result.path_pair.primary = path_primary;
                         const idx = (blk_catch_6: { break :blk_catch_6 ((self.enqueueParseTask((&file_map_result), (&.{ .path = path_primary, .contents = "" }), loader, import_record.original_target)) catch |oom_err| { _ = &oom_err; break :blk_catch_6 @as(Index.Int, bun.handleOom(oom_err)); }); });
                         entry.value_ptr.* = idx;
                         const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
@@ -2796,6 +2797,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                         break :blk_u_83 self.allocator().dupe(u8, path_primary.text);
 
 }));
+                        file_map_result.path_pair.primary = path_primary;
                         (import_record.*).path = path_primary;
                         resolve_entry.key_ptr.* = path_primary.text;
                         _ = debug("created ParseTask from FileMap: {s}", .{ path_primary.text });

@@ -3995,12 +3995,13 @@ pub fn contains(item: auto, list: *const std.ArrayListUnmanaged(@TypeOf(item))):
 
 err UseSystemCAError { JSError, OutOfMemory }
 
-// Export function to check if --use-system-ca flag is set
+// Export function to check default CA sources (0=bundled, 1=openssl, 2=system)
 pub fn getUseSystemCA(globalObject: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame): jsc.JSValue ! UseSystemCAError {
     * = globalObject;
     * = callFrame;
-    const Arguments = cli_arguments_mod;
-    return jsc.JSValue.jsBoolean(Arguments.Bun__Node__UseSystemCA);
+    const sources = Global.Bun__defaultCASources();
+    const store: i32 = if (!sources.bundled) 1 else if (sources.system) 2 else 0;
+    return jsc.JSValue.jsNumber(store);
 }
 
 // Claude thinks its bun.JSC when we renamed it to bun.jsc months ago.

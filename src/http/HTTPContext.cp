@@ -455,7 +455,7 @@ export class HTTPContext<const ssl: bool> {
 
     pub static fn terminateSocketAfterFin(socket: HTTPSocket) {
         markSocketAsDead(socket);
-        socket.close(.fast_shutdown);
+        socket.closeFinThenReset();
     }
 
     pub static fn closeSocket(socket: HTTPSocket) {

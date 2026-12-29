@@ -3676,6 +3676,7 @@ pub fn contains(item: anytype, list: *const std.ArrayListUnmanaged(@TypeOf(item)
 pub fn getUseSystemCA(globalObject: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame) UseSystemCAError!jsc.JSValue {
         _ = &globalObject;
         _ = &callFrame;
-        const Arguments = cli_arguments_mod;
-        return jsc.JSValue.jsBoolean(Arguments.Bun__Node__UseSystemCA);
+        const sources = Global.Bun__defaultCASources();
+        const store: i32 = (if ((!sources.bundled)) @as(i32, 1) else (if (sources.system) @as(i32, 2) else 0));
+        return jsc.JSValue.jsNumber(store);
 }

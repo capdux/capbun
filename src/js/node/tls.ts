@@ -1523,18 +1523,17 @@ function cacheDefaultCACertificates() {
   if (defaultCACertificates) return defaultCACertificates;
   defaultCACertificates = [];
 
-  if (!process.execArgv.includes("--use-openssl-ca")) {
+  const store = getUseSystemCA(); // 0=bundled, 1=openssl, 2=system
+  if (store !== 1) {
     const bundled = cacheBundledRootCertificates();
     for (let i = 0; i < bundled.length; ++i) {
       ArrayPrototypePush.$call(defaultCACertificates, bundled[i]);
     }
-  }
-
-  // Include system certificates when --use-system-ca is set or NODE_USE_SYSTEM_CA=1
-  if (getUseSystemCA() || process.env.NODE_USE_SYSTEM_CA === "1") {
-    const system = cacheSystemCACertificates();
-    for (let i = 0; i < system.length; ++i) {
-      ArrayPrototypePush.$call(defaultCACertificates, system[i]);
+    if (store === 2 || process.env.NODE_USE_SYSTEM_CA === "1" || process.env.NODE_USE_SYSTEM_CA === "true") {
+      const system = cacheSystemCACertificates();
+      for (let i = 0; i < system.length; ++i) {
+        ArrayPrototypePush.$call(defaultCACertificates, system[i]);
+      }
     }
   }
 

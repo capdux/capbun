@@ -502,7 +502,7 @@ pub fn failSocket(socket: HTTPSocket) void {
 
 pub fn terminateSocketAfterFin(socket: HTTPSocket) void {
                 _ = markSocketAsDead(socket);
-                _ = socket.close(.fast_shutdown);
+                _ = socket.closeFinThenReset();
         }
 
 pub fn closeSocket(socket: HTTPSocket) void {

@@ -97,6 +97,9 @@ pub const base_params_ = (if (Environment.show_crash_trace) debug_params else em
     clap.parseParam("--no-env-file                     Disable automatic loading of .env files") catch unreachable,
     clap.parseParam("--cwd <STR>                       Absolute path to resolve files & entry points from. This just changes the process' cwd.") catch unreachable,
     clap.parseParam("-c, --config <PATH>?              Specify path to Bun config file. Default <d>$cwd<r>/bunfig.toml") catch unreachable,
+    clap.parseParam("--use-system-ca                   Use the system's trusted certificate authorities") catch unreachable,
+    clap.parseParam("--use-openssl-ca                  Use OpenSSL's default CA store") catch unreachable,
+    clap.parseParam("--use-bundled-ca                  Use bundled CA store") catch unreachable,
     clap.parseParam("-h, --help                        Display this menu and exit") catch unreachable,
 ] ++ (if (builtin.have_error_return_tracing) [
     // This will print more error return traces, as a debug aid
@@ -180,9 +183,6 @@ pub const runtime_params_ = [
     clap.parseParam("--disable-warning <STR>...        Silence specific process warnings by code or type.") catch unreachable,
     clap.parseParam("--title <STR>                     Set the process title") catch unreachable,
     clap.parseParam("--zero-fill-buffers                Boolean to force Buffer.allocUnsafe(size) to be zero-filled.") catch unreachable,
-    clap.parseParam("--use-system-ca                   Use the system's trusted certificate authorities") catch unreachable,
-    clap.parseParam("--use-openssl-ca                  Use OpenSSL's default CA store") catch unreachable,
-    clap.parseParam("--use-bundled-ca                  Use bundled CA store") catch unreachable,
     clap.parseParam("--redis-preconnect                Preconnect to $REDIS_URL at startup") catch unreachable,
     clap.parseParam("--sql-preconnect                  Preconnect to PostgreSQL at startup") catch unreachable,
     clap.parseParam("--no-addons                       Throw an error if process.dlopen is called, and disable export condition \"node-addons\"") catch unreachable,
@@ -1466,6 +1466,9 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (args.flag("--zero-fill-buffers")) {
             Bun__Node__ZeroFillBuffers = true;
         }
+    }
+
+    {
         const use_system_ca = args.flag("--use-system-ca");
         const use_openssl_ca = args.flag("--use-openssl-ca");
         const use_bundled_ca = args.flag("--use-bundled-ca");

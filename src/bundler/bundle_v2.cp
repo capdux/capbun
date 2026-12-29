@@ -840,6 +840,7 @@ pub struct BundleV2 {
                     };
                     // For virtual files, use the path text as-is (no relative path computation needed).
                     path_primary.pretty = bun.handleOom(unsafe { _.allocator().dupe(u8, path_primary.text) });
+                    file_map_result.path_pair.primary = path_primary;
                     const idx = _.enqueueParseTask(
                         &file_map_result,
                         &{
@@ -3593,6 +3594,7 @@ pub struct BundleV2 {
 
                     // For virtual files, use the path text as-is (no relative path computation needed).
                     path_primary.pretty = bun.handleOom(unsafe { _.allocator().dupe(u8, path_primary.text) });
+                    file_map_result.path_pair.primary = path_primary;
                     import_record.path = path_primary;
                     resolve_entry.key_ptr.* = path_primary.text;
                     debug("created ParseTask from FileMap: {s}", [ path_primary.text]);

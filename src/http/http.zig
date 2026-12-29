@@ -1710,14 +1710,15 @@ pub fn onCertVerified(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPC
 
 pub fn closeAndFail(self: *HTTPClient, err: anyerror, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
         _ = log("closeAndFail: {s}", .{ @errorName(err) });
-        if (comptime Environment.isMac) {
-            if ((self.state.original_request_body.len() > 0)) {
-                _ = NewHTTPContext(is_ssl).failSocket(socket);
+        const has_body = (self.state.original_request_body.len() > 0);
+        if (comptime (Environment.isMac and has_body)) {
+            _ = NewHTTPContext(is_ssl).failSocket(socket);
+        } else {
+            if (((((err == error.Aborted) and has_body) and (self.state.request_stage == .done)) and (self.proxy_tunnel == null))) {
+                _ = NewHTTPContext(is_ssl).terminateSocketAfterFin(socket);
             } else {
                 _ = NewHTTPContext(is_ssl).terminateSocket(socket);
             }
-        } else {
-            _ = NewHTTPContext(is_ssl).terminateSocket(socket);
         }
         _ = self.fail(err);
 }

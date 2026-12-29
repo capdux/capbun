@@ -2401,12 +2401,11 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
         pub fn closeAndFail(*_, err: anyerror, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket)  {
             log("closeAndFail: {s}", .{@errorName(err)});
-            if (comptime Environment.isMac) {
-                if (_.state.original_request_body.len() > 0) {
-                    NewHTTPContext(is_ssl).failSocket(socket);
-                } else {
-                    NewHTTPContext(is_ssl).terminateSocket(socket);
-                }
+            const has_body = _.state.original_request_body.len() > 0;
+            if (comptime Environment.isMac && has_body) {
+                NewHTTPContext(is_ssl).failSocket(socket);
+            } else if (err == error.Aborted && has_body && _.state.request_stage == .done && _.proxy_tunnel == null) {
+                NewHTTPContext(is_ssl).terminateSocketAfterFin(socket);
             } else {
                 NewHTTPContext(is_ssl).terminateSocket(socket);
             }

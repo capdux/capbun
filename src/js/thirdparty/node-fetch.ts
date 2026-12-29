@@ -235,7 +235,7 @@ async function fetch(
         hasTlsFromAgent = true;
       }
       if (hasTlsFromAgent) {
-        init = { ...init, tls: { ...tlsFromAgent, ...init.tls } };
+        init = require("internal/shared").withMembers(init, { tls: { ...tlsFromAgent, ...init.tls } });
       }
     }
     if (init.tls && typeof init.tls === "object") {
