@@ -290,7 +290,7 @@ pub fn openGlobalDir(explicit_global_dir: []const u8) !std.fs.Dir {
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const parts: [2][]const u8 = [2][]const u8{ "install", "global" };
-            const path = Path.joinAbsStringBuf(home_dir, (&buf), (&parts), .auto);
+            const path = ((Path.joinAbsStringBufChecked(home_dir, (&buf), (&parts), .auto)) orelse { return error.NameTooLong; });
             return try std.fs.cwd().makeOpenPath(path, .{});
         }
         if (((bun.env_var.XDG_CACHE_HOME.get()) orelse (bun.env_var.HOME.get()))) |home_dir| {
@@ -298,7 +298,7 @@ pub fn openGlobalDir(explicit_global_dir: []const u8) !std.fs.Dir {
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const parts: [3][]const u8 = [3][]const u8{ ".bun", "install", "global" };
-            const path = Path.joinAbsStringBuf(home_dir, (&buf), (&parts), .auto);
+            const path = ((Path.joinAbsStringBufChecked(home_dir, (&buf), (&parts), .auto)) orelse { return error.NameTooLong; });
             return try std.fs.cwd().makeOpenPath(path, .{});
         }
         return error.@"No global directory found";
@@ -323,7 +323,7 @@ pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const parts: [1][]const u8 = [1][]const u8{ "bin" };
-            const path = Path.joinAbsStringBuf(home_dir, (&buf), (&parts), .auto);
+            const path = ((Path.joinAbsStringBufChecked(home_dir, (&buf), (&parts), .auto)) orelse { return error.NameTooLong; });
             return try std.fs.cwd().makeOpenPath(path, .{});
         }
         if (((bun.env_var.XDG_CACHE_HOME.get()) orelse (bun.env_var.HOME.get()))) |home_dir| {
@@ -331,7 +331,7 @@ pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const parts: [2][]const u8 = [2][]const u8{ ".bun", "bin" };
-            const path = Path.joinAbsStringBuf(home_dir, (&buf), (&parts), .auto);
+            const path = ((Path.joinAbsStringBufChecked(home_dir, (&buf), (&parts), .auto)) orelse { return error.NameTooLong; });
             return try std.fs.cwd().makeOpenPath(path, .{});
         }
         return error.@"Missing global bin directory: try setting $BUN_INSTALL";
