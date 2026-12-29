@@ -1046,7 +1046,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
         _ = &original_package_json_path;
         const original_cwd = strings.withoutSuffixComptime(original_package_json_path, (std.fs.path.sep_str ++ "package.json"));
         const original_cwd_clone = bun.handleOom((blk_u_11: {
-        break :blk_u_11 ctx.allocator.dupe(u8, original_cwd);
+        break :blk_u_11 ctx.allocator.dupe(u8, (if ((cli.global and (env_file_base_dir.len > 0))) env_file_base_dir else original_cwd));
 
 }));
         var workspace_names = Package.WorkspaceMap.init(ctx.allocator);

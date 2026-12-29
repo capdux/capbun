@@ -599,7 +599,16 @@ pub fn localRelativePath(request: *const UpdateRequest) ?LocalRelPath {
 .folder, .tarball => {
 if (std.mem.startsWith(u8, literal, "file:")) {
             prefix = "file:";
-            path = literal["file:".len..];
+            var rest = literal["file:".len..];
+            _ = &rest;
+            var slashes: usize = 0;
+            _ = &slashes;
+            while ((((slashes < 3) and (slashes < rest.len)) and (rest[@as(usize, @intCast(slashes))] == 47))) : (slashes = (slashes + 1)) {
+            }
+            if (((((slashes > 0) and (rest.len >= (slashes + 2))) and (rest[@as(usize, @intCast(slashes))] == 46)) and (rest[@as(usize, @intCast((slashes + 1)))] == 46))) {
+                rest = rest[slashes..];
+            }
+            path = rest;
         } else {
             path = literal;
         }

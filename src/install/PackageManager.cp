@@ -716,7 +716,10 @@ pub fn init(
 
     let original_package_json_path: stringZ = original_package_json_path_buf.items[0 .. original_cwd_dir.len + "/package.json".len :0];
     const original_cwd = strings.withoutSuffixComptime(original_package_json_path, std.fs.path.sep_str ++ "package.json");
-    const original_cwd_clone = bun.handleOom(unsafe { ctx.allocator.dupe(u8, original_cwd) });
+    const original_cwd_clone = bun.handleOom(unsafe { ctx.allocator.dupe(
+        u8,
+        if (cli.global && env_file_base_dir.len > 0) env_file_base_dir else original_cwd,
+    ) });
 
     let workspace_names = Package.WorkspaceMap.init(ctx.allocator);
     let workspace_package_json_cache: WorkspacePackageJSONCache = {

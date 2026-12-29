@@ -3761,3 +3761,4 @@
 - W659: **`bun-install-patch.test.ts` 53/0 FULL PASS** (from 26/27 = +27 PASS).
 - W660: **`filter-workspace.test.ts` 140/0 FULL PASS** (+5), `bun-install-link-path.test.ts` 34/17 (+2).
 - W661: `bun-install-link-path.test.ts` 38/13 (+4). Both `fails when the target is a file` and `one directory as link: and as file:` pairs now pass.
+- W662: `bun-add.test.ts` 177/47 (+14, 0 regressions on `env-file` 46/0 and `config-precedence` 149/0).

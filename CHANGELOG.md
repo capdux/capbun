@@ -5029,3 +5029,4 @@
 - W659: `src/cli/pack_command.cp` (`log_level == .silent || log_level == .quiet` drops leading `\n` on `bun pm pack --quiet`).
 - W660: `src/install/PackageManager/workspace_selection.cp` (`normalizeFilterSlashes` preserving `\\` and glob meta escapes), `src/install/PackageManager/patchPackage.cp:953` (refuse `.symlink` in `bun patch`).
 - W661: `src/install/resolvers/folder_resolver.cp` (manifest-less `.symlink` dir, `NotDir`/`ENOTDIR` → `MissingPackageJSON`, disambiguate `manager.folders` hash for `.symlink` vs `.folder`).
+- W662: `src/install/PackageManager.cp:719` (`cli.global` uses `env_file_base_dir` for `original_cwd_clone`), `src/install/PackageManager/add_remove_with_filter.cp:417` (strip leading slashes on `file:/..`, `file://..`, `file:///..`).
