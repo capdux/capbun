@@ -82,6 +82,10 @@
 #include "JavaScriptCore/WasmFaultSignalHandler.h"
 #include "JavaScriptCore/Watchdog.h"
 #include "ZigGlobalObject.h"
+#if ENABLE(AOT)
+#include "BunCompiledModules.h"
+#include <JavaScriptCore/AOTModuleHost.h>
+#endif
 #include "helpers.h"
 #include "JavaScriptCore/JSObjectInlines.h"
 #include "JavaScriptCore/MathCommon.h"
@@ -3431,6 +3435,14 @@ void JSC__JSGlobalObject__deleteModuleRegistryEntry(JSC::JSGlobalObject* global,
 {
     const JSC::Identifier identifier = Zig::toIdentifier(*arg1, global);
     global->moduleLoader()->removeEntry(identifier);
+#if ENABLE(AOT)
+    if (global->vm().hasCompiledCode()) {
+        if (auto file = Bun::compiledModuleForPath(identifier.string())) {
+            JSC::AOT::evictAtNextLoad(global, *file);
+            JSC::AOT::evictLoadedModules(global);
+        }
+    }
+#endif
 }
 
 extern "C" void Bun__noteIdleGCRequested();

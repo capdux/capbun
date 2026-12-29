@@ -122,6 +122,7 @@ pub const FuncDef = struct {
     ctor_fields_start: u32,
     ctor_fields_count: u32,
     is_async: bool = false,
+    has_rest: bool = false,
     captures_first: u32 = 0,
     captures_count: u32 = 0,
 };
@@ -5301,7 +5302,101 @@ pub fn parseForOfBody(self: *@This(), outer_len: usize, iter_name: []const u8, p
             var arr_val = try self.parseExpr();
             _ = &arr_val;
             _ = self.matchByte(41);
-            if (is_for_in) {
+            if ((!is_for_in)) {
+                const g = try self.emitGlobalThis();
+                const sym_ctor = try self.emitPropGet(g, try self.internPropKey("Symbol"));
+                const iter_sym = try self.emitPropGet(sym_ctor, try self.internPropKey("iterator"));
+                const iter_fn = try self.emitElemGet(arr_val, iter_sym);
+                const empty_args: [0]u32 = undefined;
+                const iter_obj = try self.emitCall(iter_fn, arr_val, empty_args[0..0], wire_records.NONE);
+                const next_pk = try self.internPropKey("next");
+                const done_pk = try self.internPropKey("done");
+                const value_pk = try self.internPropKey("value");
+                const snap_len = self.locals.items.len;
+                var pre_vals = try self.snapshotLocalVals(snap_len);
+                _ = &pre_vals;
+                defer {
+                _ = pre_vals.deinit();
+                }
+                const pre_block = self.cur_block;
+                const header_id = try self.createBlock();
+                var header_vals = std.array_list.Managed(u32).init(self.allocator);
+                _ = &header_vals;
+                defer {
+                _ = header_vals.deinit();
+                }
+                var k: usize = 0;
+                _ = &k;
+                while ((k < snap_len)) : (k = (k + 1)) {
+                    _ = try header_vals.append(self.addBlockParam(header_id));
+                }
+                const step_id = try self.createBlock();
+                var step_vals = std.array_list.Managed(u32).init(self.allocator);
+                _ = &step_vals;
+                defer {
+                _ = step_vals.deinit();
+                }
+                var sk: usize = 0;
+                _ = &sk;
+                while ((sk < snap_len)) : (sk = (sk + 1)) {
+                    _ = try step_vals.append(self.addBlockParam(step_id));
+                }
+                const exit_id = try self.createBlock();
+                var exit_vals = std.array_list.Managed(u32).init(self.allocator);
+                _ = &exit_vals;
+                defer {
+                _ = exit_vals.deinit();
+                }
+                var ek: usize = 0;
+                _ = &ek;
+                while ((ek < snap_len)) : (ek = (ek + 1)) {
+                    _ = try exit_vals.append(self.addBlockParam(exit_id));
+                }
+                _ = try self.setJump(pre_block, header_id, pre_vals.items);
+                _ = self.restoreLocalVals(header_vals.items);
+                _ = self.setCurrentBlock(header_id);
+                _ = try self.emitLoopHint();
+                const next_fn = try self.emitPropGet(iter_obj, next_pk);
+                const step_obj = try self.emitCall(next_fn, iter_obj, empty_args[0..0], next_pk);
+                const done_val = try self.emitPropGet(step_obj, done_pk);
+                const body_id = try self.createBlock();
+                _ = try self.setBranch(header_id, done_val, exit_id, body_id);
+                _ = try self.setTarget0(header_id, exit_id, header_vals.items);
+                _ = self.setCurrentBlock(body_id);
+                const elem_val = try self.emitPropGet(step_obj, value_pk);
+                if ((pat_end > pat_start)) {
+                    const saved_src = self.source;
+                    const saved_pos = self.pos;
+                    _ = try self.bindDestructPattern(pat_start, pat_end, elem_val);
+                    self.source = saved_src;
+                    self.pos = saved_pos;
+                } else {
+                    _ = try self.setLocal(iter_name, elem_val);
+                }
+                _ = try self.loop_stack.append(LoopContext{ .continue_block = step_id, .break_block = exit_id, .snap_len = snap_len, .has_for_step = false, .step_pos = 0, .step_end_pos = 0 });
+                _ = try self.parseBlockOrStatement();
+                _ = self.loop_stack.pop();
+                if ((!self.cur_terminated)) {
+                    var to_step_vals = try self.snapshotLocalVals(snap_len);
+                    _ = &to_step_vals;
+                    defer {
+                    _ = to_step_vals.deinit();
+                    }
+                    _ = try self.setJump(self.cur_block, step_id, to_step_vals.items);
+                }
+                _ = self.restoreLocalVals(step_vals.items);
+                _ = self.setCurrentBlock(step_id);
+                var back_vals = try self.snapshotLocalVals(snap_len);
+                _ = &back_vals;
+                defer {
+                _ = back_vals.deinit();
+                }
+                _ = try self.setJump(step_id, header_id, back_vals.items);
+                _ = self.restoreLocalVals(exit_vals.items[0..outer_len]);
+                _ = self.setCurrentBlock(exit_id);
+                return;
+            }
+            {
                 const g = try self.emitGlobalThis();
                 const obj_pk = try self.internPropKey("Object");
                 const obj_ctor = try self.emitPropGet(g, obj_pk);
@@ -7336,6 +7431,10 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                         if ((added_params >= expected_params)) {
                             break;
                         }
+                        if (self.matchStr("...")) {
+                            self.functions.items[@as(usize, @intCast(fi))].has_rest = true;
+                            _ = self.skipWsAndComments();
+                        }
                         const pname = self.readIdent();
                         var pid: u32 = wire_records.NONE;
                         _ = &pid;
@@ -7343,6 +7442,33 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                             pid = self.addBlockParam(fn_entry);
                             added_params = (added_params + 1);
                             _ = try self.setLocal(pname, pid);
+                        } else {
+                            if (((self.peek() == 91) or (self.peek() == 123))) {
+                                const open_ch = self.peek();
+                                const close_ch: u8 = (if ((open_ch == 91)) @as(u8, 93) else 125);
+                                const pat_s = self.pos;
+                                self.pos = (self.pos + 1);
+                                var bd: usize = 1;
+                                _ = &bd;
+                                while (((self.pos < self.source.len) and (bd > 0))) : (self.pos = (self.pos + 1)) {
+                                    const bc = self.source[@as(usize, @intCast(self.pos))];
+                                    if ((bc == open_ch)) {
+                                        bd = (bd + 1);
+                                    } else {
+                                        if ((bc == close_ch)) {
+                                            bd = (bd - 1);
+                                        }
+                                    }
+                                }
+                                const pat_e = self.pos;
+                                pid = self.addBlockParam(fn_entry);
+                                added_params = (added_params + 1);
+                                const saved_src_p = self.source;
+                                const saved_pos_p = self.pos;
+                                _ = try self.bindDestructPattern(pat_s, pat_e, pid);
+                                self.source = saved_src_p;
+                                self.pos = saved_pos_p;
+                            }
                         }
                         _ = self.skipWsAndComments();
                         if ((self.peek() == 58)) {

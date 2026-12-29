@@ -3041,7 +3041,7 @@ fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString): noret
     let replaced = false;
     for (raw_arg of std.os.argv) {
         const arg_slice = std.mem.span(raw_arg);
-        if (!replaced && std.mem.eql(u8, arg_slice, "--aot")) {
+        if (!replaced && (std.mem.eql(u8, arg_slice, "--aot") || std.mem.eql(u8, arg_slice, "--debug-aot"))) {
             bun.handleOom(new_argv.append(fd_arg));
             replaced = true;
         } else {

@@ -3042,7 +3042,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         for (cp_iter_slice(std.os.argv)) |raw_arg| {
             _ = &raw_arg;
             const arg_slice = std.mem.span(raw_arg);
-            if (((!replaced) and std.mem.eql(u8, arg_slice, "--aot"))) {
+            if (((!replaced) and (std.mem.eql(u8, arg_slice, "--aot") or std.mem.eql(u8, arg_slice, "--debug-aot")))) {
                 _ = bun.handleOom(new_argv.append(fd_arg));
                 replaced = true;
             } else {

@@ -2182,7 +2182,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 fdef.name_str_id
             else
                 wire_records.NONE;
-            const user_fn = wire_records.FunctionWireRecord.plain(
+            const user_fn = wire_records.FunctionWireRecord.plainWithRest(
                 name_sid,
                 mod_idx,
                 if (fdef.captures_count > 0) dc_base + fdef.captures_first else 0,
@@ -2196,6 +2196,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 fdef.block_count,
                 fdef.value_count,
                 fdef.is_async,
+                fdef.has_rest,
             );
             sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
         }
@@ -2362,7 +2363,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     );
     sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
     for (fdef of lowered.functions.items) {
-        const user_fn = wire_records.FunctionWireRecord.plain(
+        const user_fn = wire_records.FunctionWireRecord.plainWithRest(
             fdef.name_str_id,
             0,
             fdef.captures_first,
@@ -2376,6 +2377,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
             fdef.block_count,
             fdef.value_count,
             fdef.is_async,
+            fdef.has_rest,
         );
         sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
     }

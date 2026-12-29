@@ -191,6 +191,13 @@ pub const runtime_params_ = [
     clap.parseParam("--user-agent <STR>               Set the default User-Agent header for HTTP requests") catch unreachable,
     clap.parseParam("--cron-title <STR>               Title for cron execution mode") catch unreachable,
     clap.parseParam("--cron-period <STR>              Cron period for cron execution mode") catch unreachable,
+    clap.parseParam("--aot                            (EXPERIMENTAL) Compile ahead of time before running") catch unreachable,
+    clap.parseParam("--debug-aot") catch unreachable,
+    clap.parseParam("--aot-allow-code-from-disk       With --aot: allow loading uncompiled files from disk") catch unreachable,
+    clap.parseParam("--aot-refuse-code-from-disk      With --aot: refuse loading uncompiled files from disk") catch unreachable,
+    clap.parseParam("--aot-huge-heap                  With --aot: use wide references (huge heap)") catch unreachable,
+    clap.parseParam("--no-compile-function-source     With --aot: omit function source code") catch unreachable,
+    clap.parseParam("--aot-graph-fd <STR>             (internal) Inherited fd holding compiled AOT image") catch unreachable,
 ];
 
 pub const auto_or_run_params = [
@@ -362,12 +369,6 @@ pub const test_only_params = [
     clap.parseParam("--timings <STR>...               JSON file(s) of per-file durations (ms); several are merged, e.g. one per CI shard. Balances --shard by total time and makes --parallel start the slowest files first.") catch unreachable,
     clap.parseParam("--files-from <STR>...            Read test file paths from a file, one per line") catch unreachable,
     clap.parseParam("--update-timings                 After the run, write measured per-file durations to the first --timings file (only this shard's files under --shard; merged with what was read otherwise).") catch unreachable,
-    clap.parseParam("--aot                            (EXPERIMENTAL) Compile test files ahead of time before running") catch unreachable,
-    clap.parseParam("--aot-allow-code-from-disk       With --aot: allow loading uncompiled files from disk") catch unreachable,
-    clap.parseParam("--aot-refuse-code-from-disk      With --aot: refuse loading uncompiled files from disk") catch unreachable,
-    clap.parseParam("--aot-huge-heap                  With --aot: use wide references (huge heap)") catch unreachable,
-    clap.parseParam("--no-compile-function-source     With --aot: omit function source code") catch unreachable,
-    clap.parseParam("--aot-graph-fd <STR>             (internal) Inherited fd holding compiled AOT test image") catch unreachable,
 ];
 pub const test_params = test_only_params ++ runtime_params_ ++ transpiler_params_ ++ base_params_;
 
@@ -935,7 +936,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             };
             ctx.test_options.aot_graph_fd = parsed_fd;
         }
-        if (args.flag("--aot")) {
+        if (args.flag("--aot") || args.flag("--debug-aot")) {
             ctx.bundler_options.aot = true;
         }
         if (args.flag("--aot-allow-code-from-disk")) {

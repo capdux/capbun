@@ -16,6 +16,7 @@ pub const FUNCTION_KIND_PLAIN: u32 = 0;
 pub const FUNCTION_KIND_MODULE: u32 = 8;
 pub const FUNCTION_ROLE_SOURCE: u32 = 0;
 pub const FUNCTION_FLAG_IS_ASYNC: u32 = 1 << 0;
+pub const FUNCTION_FLAG_HAS_REST_PARAMETER: u32 = 1 << 3;
 pub const MODULE_FLAG_HAS_TOP_LEVEL_AWAIT: u32 = 1 << 0;
 pub const MODULE_FLAG_MAY_BE_MOCKED: u32 = 1 << 13;
 pub const MODULE_FLAG_MAY_BE_EVICTED: u32 = 1 << 14;
@@ -314,13 +315,47 @@ pub struct FunctionWireRecord {
         value_count: u32,
         is_async: bool,
     ): FunctionWireRecord {
+        return FunctionWireRecord.plainWithRest(
+            name_string_id,
+            module_index,
+            captures_first,
+            captures_count,
+            params_first,
+            params_count,
+            results_first,
+            results_count,
+            code_start,
+            code_count,
+            block_count,
+            value_count,
+            is_async,
+            false,
+        );
+    }
+
+    static fn plainWithRest(
+        name_string_id: u32,
+        module_index: u32,
+        captures_first: u32,
+        captures_count: u32,
+        params_first: u32,
+        params_count: u32,
+        results_first: u32,
+        results_count: u32,
+        code_start: u32,
+        code_count: u32,
+        block_count: u32,
+        value_count: u32,
+        is_async: bool,
+        has_rest: bool,
+    ): FunctionWireRecord {
         let w: [30]u32 = @splat(@as(u32, 0));
         w[0] = name_string_id;       // name (byte 0)
         w[1] = module_index;         // module (byte 4)
         w[5] = FUNCTION_KIND_PLAIN;  // kind (byte 20)
         w[6] = FUNCTION_ROLE_SOURCE; // role (byte 24)
-        w[7] = FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0); // flags (byte 28): entry param 0 is `this`
-        w[8] = params_count;         // length (byte 32)
+        w[7] = FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0) | (if (has_rest) FUNCTION_FLAG_HAS_REST_PARAMETER else 0); // flags (byte 28)
+        w[8] = if (has_rest && params_count > 0) params_count - 1 else params_count; // length (byte 32)
         w[10] = NONE;                // enclosingRuntimeFunction (byte 40)
         w[11] = captures_first;      // captures.first (byte 44)
         w[12] = captures_count;      // captures.count (byte 48)

@@ -41,6 +41,7 @@ pub const FuncDef = struct {
     ctor_fields_start: u32,
     ctor_fields_count: u32,
     is_async: bool = false,
+    has_rest: bool = false,
     captures_first: u32 = 0,
     captures_count: u32 = 0,
 };
@@ -4657,7 +4658,96 @@ pub const LoweredModule = struct {
     fn parseForOfBody(*_, outer_len: usize, iter_name: []const u8, pat_start: usize, pat_end: usize, is_for_in: bool): void!anyerror {
         let arr_val = _.parseExpr()?;
         * = _.matchByte(')');
-        if (is_for_in) {
+        if (!is_for_in) {
+            const g = _.emitGlobalThis()?;
+            const sym_ctor = _.emitPropGet(g, _.internPropKey("Symbol")?)?;
+            const iter_sym = _.emitPropGet(sym_ctor, _.internPropKey("iterator")?)?;
+            const iter_fn = _.emitElemGet(arr_val, iter_sym)?;
+            const empty_args: [0]u32 = undefined;
+            const iter_obj = _.emitCall(iter_fn, arr_val, empty_args[0..0], wire_records.NONE)?;
+            const next_pk = _.internPropKey("next")?;
+            const done_pk = _.internPropKey("done")?;
+            const value_pk = _.internPropKey("value")?;
+
+            const snap_len = _.locals.items.len;
+            let pre_vals = _.snapshotLocalVals(snap_len)?;
+            defer pre_vals.deinit();
+
+            const pre_block = _.cur_block;
+            const header_id = _.createBlock()?;
+            let header_vals = std.array_list.Managed(u32).init(_.allocator);
+            defer header_vals.deinit();
+            let k: usize = 0;
+            while (k < snap_len) : (k += 1) {
+                header_vals.append(_.addBlockParam(header_id))?;
+            }
+            const step_id = _.createBlock()?;
+            let step_vals = std.array_list.Managed(u32).init(_.allocator);
+            defer step_vals.deinit();
+            let sk: usize = 0;
+            while (sk < snap_len) : (sk += 1) {
+                step_vals.append(_.addBlockParam(step_id))?;
+            }
+            const exit_id = _.createBlock()?;
+            let exit_vals = std.array_list.Managed(u32).init(_.allocator);
+            defer exit_vals.deinit();
+            let ek: usize = 0;
+            while (ek < snap_len) : (ek += 1) {
+                exit_vals.append(_.addBlockParam(exit_id))?;
+            }
+
+            _.setJump(pre_block, header_id, pre_vals.items)?;
+            _.restoreLocalVals(header_vals.items);
+            _.setCurrentBlock(header_id);
+            _.emitLoopHint()?;
+
+            const next_fn = _.emitPropGet(iter_obj, next_pk)?;
+            const step_obj = _.emitCall(next_fn, iter_obj, empty_args[0..0], next_pk)?;
+            const done_val = _.emitPropGet(step_obj, done_pk)?;
+            const body_id = _.createBlock()?;
+            _.setBranch(header_id, done_val, exit_id, body_id)?;
+            _.setTarget0(header_id, exit_id, header_vals.items)?;
+
+            _.setCurrentBlock(body_id);
+            const elem_val = _.emitPropGet(step_obj, value_pk)?;
+            if (pat_end > pat_start) {
+                const saved_src = _.source;
+                const saved_pos = _.pos;
+                _.bindDestructPattern(pat_start, pat_end, elem_val)?;
+                _.source = saved_src;
+                _.pos = saved_pos;
+            } else {
+                _.setLocal(iter_name, elem_val)?;
+            }
+
+            _.loop_stack.append(LoopContext{
+                continue_block: step_id,
+                break_block: exit_id,
+                snap_len: snap_len,
+                has_for_step: false,
+                step_pos: 0,
+                step_end_pos: 0,
+            })?;
+            _.parseBlockOrStatement()?;
+            * = _.loop_stack.pop();
+
+            if (!_.cur_terminated) {
+                let to_step_vals = _.snapshotLocalVals(snap_len)?;
+                defer to_step_vals.deinit();
+                _.setJump(_.cur_block, step_id, to_step_vals.items)?;
+            }
+
+            _.restoreLocalVals(step_vals.items);
+            _.setCurrentBlock(step_id);
+            let back_vals = _.snapshotLocalVals(snap_len)?;
+            defer back_vals.deinit();
+            _.setJump(step_id, header_id, back_vals.items)?;
+
+            _.restoreLocalVals(exit_vals.items[0..outer_len]);
+            _.setCurrentBlock(exit_id);
+            return;
+        }
+        {
             const g = _.emitGlobalThis()?;
             const obj_pk = _.internPropKey("Object")?;
             const obj_ctor = _.emitPropGet(g, obj_pk)?;
@@ -6596,12 +6686,34 @@ pub const LoweredModule = struct {
                     _.skipWsAndComments();
                     if (_.matchByte(')') || _.matchStr("=>")) break;
                     if (added_params >= expected_params) break;
+                    if (_.matchStr("...")) {
+                        _.functions.items[fi].has_rest = true;
+                        _.skipWsAndComments();
+                    }
                     const pname = _.readIdent();
                     let pid: u32 = wire_records.NONE;
                     if (pname.len > 0) {
                         pid = _.addBlockParam(fn_entry);
                         added_params += 1;
                         _.setLocal(pname, pid)?;
+                    } else if (_.peek() == '[' || _.peek() == '{') {
+                        const open_ch = _.peek();
+                        const close_ch: u8 = if (open_ch == '[') ']' else '}';
+                        const pat_s = _.pos;
+                        _.pos += 1;
+                        let bd: usize = 1;
+                        while (_.pos < _.source.len && bd > 0) : (_.pos += 1) {
+                            const bc = _.source[_.pos];
+                            if (bc == open_ch) bd += 1 else if (bc == close_ch) bd -= 1;
+                        }
+                        const pat_e = _.pos;
+                        pid = _.addBlockParam(fn_entry);
+                        added_params += 1;
+                        const saved_src_p = _.source;
+                        const saved_pos_p = _.pos;
+                        _.bindDestructPattern(pat_s, pat_e, pid)?;
+                        _.source = saved_src_p;
+                        _.pos = saved_pos_p;
                     }
                     _.skipWsAndComments();
                     if (_.peek() == ':') {

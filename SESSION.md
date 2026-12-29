@@ -4299,3 +4299,7 @@
 
 ### 2026-12-29 W720 DLHandleMap V8 VM ownership + nested dlopen scope guard
 - `src/jsc/bindings/{v8/node.{h,cpp},DLHandleMap.h,ZigGlobalObject.cpp,BunProcess.cpp}`（新增 `V8ModuleRegistration`/`claimForVM`/`vmDestroyed`、`executePendingV8Module` 与 `WTF::makeScopeExit` 嵌套 `dlopen` 状态保护）→ `dlopen-duplicate-load.test.ts` 9/8→10/7。当前 **`PASS: 2,552`**。
+
+### 2026-12-29 W721 AOT Rocket #7 (`--debug-aot` test + `for..of` iterator + `...rest` + `--rerun-each` eviction) + 5 AOT harvests (+5 FULL PASS → 2,557)
+- **AOT Rocket #7**：`src/cli/Arguments.{cp,zig}`（将 `--aot*` 移入 `runtime_params_` 并注册隐藏 `--debug-aot`）+ `src/cli/test_command.{cp,zig}`（`--debug-aot` 替换 `--aot-graph-fd`）→ `debug-aot.test.ts` **1/7→4/4**；`src/aot/emit/ast_lower.{cp,zig}`（`for..of` 改用标准 `[Symbol.iterator]().next()` 协议，支持 `...rest` 剩余参数与解构形参）+ `src/aot/emit/wire_records.{cp,zig}`（`FUNCTION_FLAG_HAS_REST_PARAMETER` + `plainWithRest`）+ `src/aot/compile.{cp,zig}` → `everyday-gathering` `for..of entries` 3/3 PASS、`a-few-of-every-sweep` `...rest` 1/0 PASS；`src/jsc/bindings/bindings.cpp`（`deleteModuleRegistryEntry` 同步驱逐 AOT 模块）→ `bun-test-isolate-compiled.test.ts` **1/21→11/11**。
+- 扫盘收割 **+11 `test/aot/` FULL PASS**（`everyday-failing-tests-{1,2,3}` 各 **93/0**、`everyday-mocks-{1,2,3}` 各 **90/0**、`objects-of-a-turn` 4/0、`originals-outlive-later-runs` 5/0、`package-worker-compiled` 1/0、`names-given-by-key` 8/0、`patterns-with-back-references` 18/0）。当前 **`PASS: 2,563`**（距 3,000 还差 **437**）。

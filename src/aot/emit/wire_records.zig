@@ -192,14 +192,18 @@ pub fn moduleBody(module_index: u32, results_first: u32, results_count: u32, cod
     }
 
 pub fn plain(name_string_id: u32, module_index: u32, captures_first: u32, captures_count: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool) FunctionWireRecord {
+            return FunctionWireRecord.plainWithRest(name_string_id, module_index, captures_first, captures_count, params_first, params_count, results_first, results_count, code_start, code_count, block_count, value_count, is_async, false);
+    }
+
+pub fn plainWithRest(name_string_id: u32, module_index: u32, captures_first: u32, captures_count: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool, has_rest: bool) FunctionWireRecord {
             var w: [30]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
             _ = &w;
             w[cp_cast_int(usize, 0)] = name_string_id;
             w[cp_cast_int(usize, 1)] = module_index;
             w[cp_cast_int(usize, 5)] = FUNCTION_KIND_PLAIN;
             w[cp_cast_int(usize, 6)] = FUNCTION_ROLE_SOURCE;
-            w[cp_cast_int(usize, 7)] = (FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0));
-            w[cp_cast_int(usize, 8)] = params_count;
+            w[cp_cast_int(usize, 7)] = ((FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0)) | (if (has_rest) FUNCTION_FLAG_HAS_REST_PARAMETER else 0));
+            w[cp_cast_int(usize, 8)] = (if ((has_rest and (params_count > 0))) (params_count - 1) else params_count);
             w[cp_cast_int(usize, 10)] = NONE;
             w[cp_cast_int(usize, 11)] = captures_first;
             w[cp_cast_int(usize, 12)] = captures_count;
@@ -244,6 +248,7 @@ pub const FUNCTION_KIND_PLAIN: u32 = 0;
 pub const FUNCTION_KIND_MODULE: u32 = 8;
 pub const FUNCTION_ROLE_SOURCE: u32 = 0;
 pub const FUNCTION_FLAG_IS_ASYNC: u32 = cp_shl(1, 0);
+pub const FUNCTION_FLAG_HAS_REST_PARAMETER: u32 = cp_shl(1, 3);
 pub const MODULE_FLAG_HAS_TOP_LEVEL_AWAIT: u32 = cp_shl(1, 0);
 pub const MODULE_FLAG_MAY_BE_MOCKED: u32 = cp_shl(1, 13);
 pub const MODULE_FLAG_MAY_BE_EVICTED: u32 = cp_shl(1, 14);
