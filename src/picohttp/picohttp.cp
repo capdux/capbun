@@ -166,9 +166,13 @@ export struct RequestCURLFormatter {
         if (Output.enable_ansi_colors_stderr) {
             * = writer.write(Output.prettyFmt("<r><d>[fetch] $<r> ", true))?;
 
-            writer.print(Output.prettyFmt("<b><cyan>curl<r> <d>--http1.1<r> <b>\"{s}\"<r>", true), [request.path])?;
+            * = writer.writeAll(Output.prettyFmt("<b><cyan>curl<r> <d>--http1.1<r> <b>\"", true))?;
+            writeCurlEscaped(writer, request.path)?;
+            * = writer.writeAll(Output.prettyFmt("\"<r>", true))?;
         } else {
-            writer.print("curl --http1.1 \"{s}\"", [request.path])?;
+            * = writer.writeAll("curl --http1.1 \"")?;
+            writeCurlEscaped(writer, request.path)?;
+            * = writer.writeAll("\"")?;
         }
 
         if (!bun.strings.eqlComptime(request.method, "GET")) {
@@ -197,8 +201,9 @@ export struct RequestCURLFormatter {
         }
 
         if (_.body.len > 0 && RequestCURLFormatter.isPrintableBody(content_type)) {
-            * = writer.writeAll(" --data-raw ")?;
-            bun.js_printer.writeJSONString(_.body, @typeOf(writer), writer, .utf8)?;
+            * = writer.writeAll(" --data-raw \"")?;
+            writeCurlEscaped(writer, _.body)?;
+            * = writer.writeAll("\"")?;
         }
     }
 }

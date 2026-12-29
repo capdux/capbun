@@ -1119,6 +1119,7 @@ export class FetchTasklet {
                 }) catch e2 => handleOom(e2),
             },
             .path = path,
+            .syscall = if (fail_err == error.ConnectionRefused) BunString.static("connect") else BunString.empty,
         };
         return .{ .SystemTypeError = fetch_error };
     }

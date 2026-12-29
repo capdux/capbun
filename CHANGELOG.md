@@ -5158,3 +5158,7 @@
 - `src/runtime/webcore/fetch.{cp,zig}`: stat `file://` path before opening to reject `ENOENT`/`EISDIR` without opening FIFOs.
 - `src/http/http.{cp,zig}`: defensively strip `#` fragment from request-target.
 - `src/picohttp/picohttp.{cp,zig}`: escape ASCII and UTF-8 C1/bidi control characters in `HeaderCURLFormatter`.
+
+### W746-W747 (2026-12-30, +6 FULL PASS -> 2,657)
+- `src/runtime/webcore/fetch/FetchTasklet.{cp,zig}`: set `syscall: "connect"` for `error.ConnectionRefused`.
+- `src/picohttp/picohttp.{cp,zig}`: escape `request.path` and `--data-raw` with `writeCurlEscaped`.

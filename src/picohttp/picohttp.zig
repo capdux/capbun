@@ -191,9 +191,13 @@ pub fn format(self: RequestCURLFormatter, writer: *std.Io.Writer) !void {
             const request = self.request;
             if (Output.enable_ansi_colors_stderr) {
                 _ = try writer.write(Output.prettyFmt("<r><d>[fetch] $<r> ", true));
-                _ = try writer.print(Output.prettyFmt("<b><cyan>curl<r> <d>--http1.1<r> <b>\"{s}\"<r>", true), .{ request.path });
+                _ = try writer.writeAll(Output.prettyFmt("<b><cyan>curl<r> <d>--http1.1<r> <b>\"", true));
+                _ = try writeCurlEscaped(writer, request.path);
+                _ = try writer.writeAll(Output.prettyFmt("\"<r>", true));
             } else {
-                _ = try writer.print("curl --http1.1 \"{s}\"", .{ request.path });
+                _ = try writer.writeAll("curl --http1.1 \"");
+                _ = try writeCurlEscaped(writer, request.path);
+                _ = try writer.writeAll("\"");
             }
             if ((!bun.strings.eqlComptime(request.method, "GET"))) {
                 _ = try writer.print(" -X {s}", .{ request.method });
@@ -217,8 +221,9 @@ pub fn format(self: RequestCURLFormatter, writer: *std.Io.Writer) !void {
                 }
             }
             if (((self.body.len > 0) and RequestCURLFormatter.isPrintableBody(content_type))) {
-                _ = try writer.writeAll(" --data-raw ");
-                _ = try bun.js_printer.writeJSONString(self.body, @TypeOf(writer), writer, .utf8);
+                _ = try writer.writeAll(" --data-raw \"");
+                _ = try writeCurlEscaped(writer, self.body);
+                _ = try writer.writeAll("\"");
             }
     }
 };

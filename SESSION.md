@@ -4384,3 +4384,7 @@
 - `test/aot/a-*` (前 60 项) 零构建收割：+4 FULL PASS（`a-build-goes-on-without-a-file-of-its-project-that-it-cannot-read`, `a-built-in-runs-the-same-traps-however-it-is-called`, `a-class-of-buns-modules-over-a-constructor-function-names-it-as-its-base`, `a-database-absent-at-the-build-under-a-path-made-of-the-own-folder-is-looked-up-in-that-folder`）。
 - `test/js/web/fetch/fetch.test.ts`: `397/11/4` → **`400 pass / 8 fail / 4 skip` (18.98s)**（`file:// ENOENT`/`EISDIR` 与 `verbose` UTF-8 C1/bidi 控制字符转义全部转绿！）。
 - `JSEnvironmentVariableMap.cpp`: 回滚 `deleteProperty` 清空逻辑（导致 `proxy.test.ts` `75/33 -> 69/39` 退化）。
+
+## 2026-12-30 W746-W747 (+6 FULL PASS -> 2,657)
+- `test/aot/a-*` (offset 60..120) 零构建收割：+6 FULL PASS（`a-file-that-a-hook-of-a-preload-loads-is-named-where-it-runs-again`, `a-graph-that-is-left-to-the-loader-costs-the-same-a-module-on-a-larger-graph`, `a-hardened-build-runs-no-compiled-code-out-of-another-file`, `a-line-of-the-stage-log-goes-out-in-one-write`, `a-line-that-can-tell-nothing-fails-its-program`, `a-list-made-by-map-off-what-nobody-knows-is-seen-to-hold-what-the-callback-gives`）。
+- `test/js/web/fetch/fetch.test.ts`: `400/8/4` → **`401 pass / 7 fail / 4 skip` (19.02s)**（`ConnectionRefused` `syscall: "connect"` 转绿）。
