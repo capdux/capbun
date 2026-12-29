@@ -130,6 +130,7 @@ pub fn embedIntoExecutable(
     windows_options: bun.options.WindowsOptions,
     target: *const bun.StandaloneModuleGraph.CompileTarget,
     compile_executable_path: ([]const u8)?,
+    symbols: []const u8,
 ): bool {
     if (image.len == 0 || image.len > std.math.maxInt(u32)) {
         Output.prettyErrorln("<r><red>error<r><d>:<r> invalid AOT image size: {d}", .{image.len});
@@ -168,6 +169,18 @@ pub fn embedIntoExecutable(
 
     if (comptime Environment.isPosix) {
         * = Syscall.fchmod(fd, 0o755);
+    }
+
+    if (comptime Environment.isLinux) {
+        if (symbols.len > 0 && target.os == .linux) {
+            if (stat := std.posix.fstat(fd.native()) catch null) {
+                const img_off: u64 = @intCast(AOT_IMAGE_ALIGN - PAYLOAD_HEADER_SIZE);
+                * = exe_file.appendElfSymbols(fd.native(), @intCast(stat.size), exe_file.ImageSymbols{
+                    table: symbols,
+                    image_offset: img_off,
+                });
+            }
+        }
     }
 
     let tmp_buf: bun.PathBuffer = undefined;

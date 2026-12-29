@@ -394,6 +394,9 @@ pub fn which() Tag {
             if ((((cmd_m == RootCommandMatcher.case("build")) or (cmd_m == RootCommandMatcher.case("bun"))) or (cmd_m == RootCommandMatcher.case("compile")))) {
                 return .BuildCommand;
             }
+            if ((cmd_m == RootCommandMatcher.case("check"))) {
+                return .CheckCommand;
+            }
             if ((cmd_m == RootCommandMatcher.case("discord"))) {
                 return .DiscordCommand;
             }
@@ -631,6 +634,19 @@ const ctx = try Command.init(allocator, log, .BuildCommand);
             const build_exec = BuildCommand.exec;
             _ = try build_exec(ctx, null);
 },
+.CheckCommand => {
+for (cp_iter_slice(bun.argv[@min(2, bun.argv.len)..])) |arg| {
+                _ = &arg;
+                if ((strings.eqlComptime(arg, "-h") or strings.eqlComptime(arg, "--help"))) {
+                    _ = Tag.printHelp(.CheckCommand, true);
+                    return;
+                }
+            }
+            const ctx = try Command.init(allocator, log, .RunCommand);
+            const run_exec = RunCommand.exec;
+            _ = try run_exec(ctx, .{ .bin_dirs_only = false, .log_errors = true, .allow_fast_run_for_extensions = false });
+            return;
+},
 .InstallCompletionsCommand => {
 _ = try InstallCompletionsCommand.exec(allocator);
             return;
@@ -850,6 +866,10 @@ const intro_text: []const u8 = "<b>Usage<r>: <b><green>bun init<r> <cyan>[flags]
 },
 .BunxCommand => {
 _ = Output.prettyErrorln("<b>Usage<r>: <b><green>bunx<r> <cyan>[flags]<r> <blue>\\<package\\><r><d>\\<@version\\><r> [flags and arguments for the package]<r>\nExecute an npm package executable (CLI), automatically installing into a global shared cache if not installed in node_modules.\n\nFlags:\n  <cyan>--bun<r>                  Force the command to run with Bun instead of Node.js\n  <cyan>-p, --package <blue>\\<package\\><r>    Specify package to install when binary name differs from package name\n  <cyan>--no-install<r>           Skip installation if package is not already installed\n  <cyan>--verbose<r>              Enable verbose output during installation\n  <cyan>--silent<r>               Suppress output during installation\n\nExamples<d>:<r>\n  <b><green>bunx<r> <blue>prisma<r> migrate<r>\n  <b><green>bunx<r> <blue>prettier<r> foo.js<r>\n  <b><green>bunx<r> <cyan>-p @angular/cli<r> <blue>ng<r> new my-app\n  <b><green>bunx<r> <cyan>--bun<r> <blue>vite<r> dev foo.js<r>\n", .{});
+},
+.CheckCommand => {
+_ = Output.pretty("<b>Usage<r>: <b><green>bun check<r> <cyan>[flags]<r> <blue>[files...]<r>\nType-check TypeScript and JavaScript files.\n\n<b>Flags<r>:\n  <cyan>--aot<r>               Check under ahead-of-time compilation rules\n  <cyan>--explain<r>           Explain diagnostics in detail\n  <cyan>--define <blue>\\<k:v\\><r>    Substitute K:V while parsing\n  <cyan>--development<r>       Use development conditions\n  <cyan>--cwd <blue>\\<dir\\><r>       Absolute path to resolve files & entry points from\n  <cyan>--no-script<r>         Do not run package.json \"check\" script\n  <cyan>-h, --help<r>          Print this menu\n", .{});
+            _ = Output.flush();
 },
 .BuildCommand => {
 const intro_text: []const u8 = "<b>Usage<r>:\n  Transpile and bundle one or more files.\n  <b><green>bun build<r> <cyan>[flags]<r> <blue>\\<entrypoint\\><r>";

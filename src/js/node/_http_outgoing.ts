@@ -312,22 +312,10 @@ const OutgoingMessagePrototype = {
     validateHeaderValue(name, value);
     const lower = name.toLowerCase();
     if (value !== null && typeof value === "object") {
-      let defer = !$isArray(value);
-      if (!defer) {
-        for (let i = 0; i < value.length; i++) {
-          const item = value[i];
-          if (item !== null && typeof item === "object") {
-            defer = true;
-            break;
-          }
-        }
-      }
-      if (defer) {
-        this[headersSymbol]?.delete(name);
-        (this[kDeferredHeaders] ??= Object.create(null))[lower] = { name, value };
-        (this[rawHeaderNamesSymbol] ??= Object.create(null))[lower] = name;
-        return this;
-      }
+      this[headersSymbol]?.delete(name);
+      (this[kDeferredHeaders] ??= Object.create(null))[lower] = { name, value };
+      (this[rawHeaderNamesSymbol] ??= Object.create(null))[lower] = name;
+      return this;
     }
     if (this[kDeferredHeaders]) {
       delete this[kDeferredHeaders][lower];

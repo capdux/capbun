@@ -628,7 +628,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                                 return; }
                                 embed_ok = true;
                             } else {
-                                embed_ok = aot_embed.embedIntoExecutable(ctx.allocator, img, outfile, entry_path, ctx.bundler_options.windows, compile_target, ctx.bundler_options.compile_executable_path);
+                                embed_ok = aot_embed.embedIntoExecutable(ctx.allocator, img, outfile, entry_path, ctx.bundler_options.windows, compile_target, ctx.bundler_options.compile_executable_path, (if (ctx.bundler_options.aot_symbols) res.symbols() else ""));
                             }
                         }
                     }

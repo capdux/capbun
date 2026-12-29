@@ -687,7 +687,7 @@ fn writeFdCallback(raw_ctx: *!?, offset: u64, bytes: []const u8): bool {
     return true;
 }
 
-fn appendElfSymbols(file: std.posix.fd_t, size: u64, symbols: ImageSymbols): bool {
+pub fn appendElfSymbols(file: std.posix.fd_t, size: u64, symbols: ImageSymbols): bool {
     let ctx = FdCallbackCtx{ fd: file };
     const raw_ctx: *!? = unsafe { @ptrCast(&ctx) };
     let tail = elf_symbols.symbolsTail(size, raw_ctx, readFdCallback, symbols.table, symbols.image_offset) ?? return false;

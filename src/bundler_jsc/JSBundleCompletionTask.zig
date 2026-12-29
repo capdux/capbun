@@ -450,7 +450,7 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
                     return .{ .@"err" = error.CompilationFailed }; }
                 } else {
                     const win_opts = bun.options.WindowsOptions{ .hide_console = compile_opts.windows_hide_console, .icon = (if ((compile_opts.windows_icon_path.slice().len > 0)) compile_opts.windows_icon_path.slice() else null), .title = (if ((compile_opts.windows_title.slice().len > 0)) compile_opts.windows_title.slice() else null), .publisher = (if ((compile_opts.windows_publisher.slice().len > 0)) compile_opts.windows_publisher.slice() else null), .version = (if ((compile_opts.windows_version.slice().len > 0)) compile_opts.windows_version.slice() else null), .description = (if ((compile_opts.windows_description.slice().len > 0)) compile_opts.windows_description.slice() else null), .copyright = (if ((compile_opts.windows_copyright.slice().len > 0)) compile_opts.windows_copyright.slice() else null) };
-                    const ok = aot_embed.embedIntoExecutable(alloc, img, full_outfile_path, entry_path, win_opts, (&compile_opts.compile_target), exe_path);
+                    const ok = aot_embed.embedIntoExecutable(alloc, img, full_outfile_path, entry_path, win_opts, (&compile_opts.compile_target), exe_path, "");
                     if ((!ok)) {
                         _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to embed AOT image into executable"));
                         return .{ .@"err" = error.CompilationFailed };

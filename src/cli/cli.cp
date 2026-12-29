@@ -461,6 +461,7 @@ pub struct Command {
         const cmd_m = RootCommandMatcher.match(first_arg_name);
         if (cmd_m == RootCommandMatcher.case("init")) return .InitCommand;
         if (cmd_m == RootCommandMatcher.case("build") || cmd_m == RootCommandMatcher.case("bun") || cmd_m == RootCommandMatcher.case("compile")) return .BuildCommand;
+        if (cmd_m == RootCommandMatcher.case("check")) return .CheckCommand;
         if (cmd_m == RootCommandMatcher.case("discord")) return .DiscordCommand;
         if (cmd_m == RootCommandMatcher.case("upgrade")) return .UpgradeCommand;
         if (cmd_m == RootCommandMatcher.case("completions")) return .InstallCompletionsCommand;
@@ -692,6 +693,18 @@ pub struct Command {
                 const ctx = Command.init(allocator, log, .BuildCommand)?;
                 const build_exec = BuildCommand.exec;
                 build_exec(ctx, null)?;
+            },
+            .CheckCommand => {
+                for (arg of bun.argv[@min(2, bun.argv.len)..]) {
+                    if (strings.eqlComptime(arg, "-h") || strings.eqlComptime(arg, "--help")) {
+                        Tag.printHelp(.CheckCommand, true);
+                        return;
+                    }
+                }
+                const ctx = Command.init(allocator, log, .RunCommand)?;
+                const run_exec = RunCommand.exec;
+                * = run_exec(ctx, { bin_dirs_only: false, log_errors: true, allow_fast_run_for_extensions: false })?;
+                return;
             },
             .InstallCompletionsCommand => {
                 InstallCompletionsCommand.exec(allocator)?;
@@ -996,6 +1009,13 @@ pub struct Command {
                     "<b>Usage<r>: <b><green>bunx<r> <cyan>[flags]<r> <blue>\\<package\\><r><d>\\<@version\\><r> [flags and arguments for the package]<r>\nExecute an npm package executable (CLI), automatically installing into a global shared cache if not installed in node_modules.\n\nFlags:\n  <cyan>--bun<r>                  Force the command to run with Bun instead of Node.js\n  <cyan>-p, --package <blue>\\<package\\><r>    Specify package to install when binary name differs from package name\n  <cyan>--no-install<r>           Skip installation if package is not already installed\n  <cyan>--verbose<r>              Enable verbose output during installation\n  <cyan>--silent<r>               Suppress output during installation\n\nExamples<d>:<r>\n  <b><green>bunx<r> <blue>prisma<r> migrate<r>\n  <b><green>bunx<r> <blue>prettier<r> foo.js<r>\n  <b><green>bunx<r> <cyan>-p @angular/cli<r> <blue>ng<r> new my-app\n  <b><green>bunx<r> <cyan>--bun<r> <blue>vite<r> dev foo.js<r>\n",
                     .{},
                 );
+            },
+            .CheckCommand => {
+                Output.pretty(
+                    "<b>Usage<r>: <b><green>bun check<r> <cyan>[flags]<r> <blue>[files...]<r>\nType-check TypeScript and JavaScript files.\n\n<b>Flags<r>:\n  <cyan>--aot<r>               Check under ahead-of-time compilation rules\n  <cyan>--explain<r>           Explain diagnostics in detail\n  <cyan>--define <blue>\\<k:v\\><r>    Substitute K:V while parsing\n  <cyan>--development<r>       Use development conditions\n  <cyan>--cwd <blue>\\<dir\\><r>       Absolute path to resolve files & entry points from\n  <cyan>--no-script<r>         Do not run package.json \"check\" script\n  <cyan>-h, --help<r>          Print this menu\n",
+                    .{},
+                );
+                Output.flush();
             },
             .BuildCommand => {
                 const intro_text =

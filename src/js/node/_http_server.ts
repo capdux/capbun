@@ -2656,13 +2656,24 @@ function applyKeepAliveHeader(response, statusCode) {
 }
 
 function materializeDeferredHeaders(response) {
+  const rawNames = response[rawHeaderNamesSymbol];
+  if (rawNames) {
+    for (const k in rawNames) {
+      rawNames[k] = `${rawNames[k]}`;
+    }
+  }
   const deferred = response[kDeferredHeaders];
   if (!deferred) return;
   response[kDeferredHeaders] = undefined;
   const headers = (response[headersSymbol] ??= new Headers());
   for (const lower in deferred) {
     const entry = deferred[lower];
-    setHeader(headers, entry.name, entry.value);
+    const val = entry.value;
+    if (lower === "cookie" && $isArray(val)) {
+      setHeader(headers, entry.name, `${val.join("; ")}`);
+    } else {
+      setHeader(headers, entry.name, val);
+    }
   }
 }
 

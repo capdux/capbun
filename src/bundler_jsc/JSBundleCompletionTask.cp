@@ -516,6 +516,7 @@ pub struct JSBundleCompletionTask {
                     win_opts,
                     &compile_opts.compile_target,
                     exe_path,
+                    "",
                 );
                 if (!ok) {
                     bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "Failed to embed AOT image into executable"));

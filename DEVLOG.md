@@ -3777,3 +3777,5 @@
 - **W677**: 在 `JSEvent::visitChildrenImpl` 中统一使用 `uncheckedDowncast<JSEvent>` 与 `visitor.addOpaqueRoot(target)` 适配 Bun WebCore opaque root 体系；同时修正 `systemd-run` 验收管道挂起问题（改用重定向临时文件 + `timeout -k 3` + 清理 scope）。
 
 - **W678**: 移除 `Bun__AOT__useImage` 中提前调用 `JSC::initialize()` 的非上游代码，将 `runsCompiledCode` 透传进 `JSCInitialize` 在 `JSC::initialize` 回调内设置 `Options::useAOT()` 并初始化 `CellCage`，彻底消除 `bun test --aot` 二进程 `0xFFFFFFFFF00001F0` 段错误；补齐 BoringSSL `kPKCS1SigPrefixes` 7 项 RFC 3447/NIST 摘要前缀与 `ncrypto` `mgf1_digest` 使 `crypto-rsa.test.js` 45/0 满绿。
+
+- **W679**: 打通 `--aot-symbols` 端到端符号注入链路（`build_command.cp` → `embed.cp` → `executable_file.appendElfSymbols`），配合 `CheckCommand` 帮助菜单使 `test/aot/cli/option-words.test.ts` 41/0 全绿解冻。
