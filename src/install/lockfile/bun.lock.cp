@@ -2132,7 +2132,7 @@ pub fn parseIntoBinaryLockfile(
                 if (!dep.behavior.isWorkspace()) {
                     const seen_gop = seen_deps.getOrPut(dep.name.slice(lockfile.buffers.string_bytes.items))?;
                     if (seen_gop.found_existing) {
-                        lockfile.buffers.resolutions.items[dep_id] = res_id;
+                        mapDepToPkg(dep, dep_id, res_id, lockfile, pkg_resolutions);
                         continue;
                     }
                 }
@@ -2179,7 +2179,7 @@ pub fn parseIntoBinaryLockfile(
 
                     const seen_gop2 = seen_deps.getOrPut(dep_name)?;
                     if (seen_gop2.found_existing) {
-                        lockfile.buffers.resolutions.items[dep_id] = res_id;
+                        mapDepToPkg(dep, dep_id, res_id, lockfile, pkg_resolutions);
                         continue;
                     }
 
@@ -2315,8 +2315,17 @@ fn mapDepToPkg(dep: *Dependency, dep_id: DependencyID, pkg_id: PackageID, lockfi
     if (lockfile.text_lockfile_version != .v0) {
         const res = &pkg_resolutions[pkg_id];
         if (res.tag == .workspace) {
-            dep.version.tag = .workspace;
-            dep.version.value = { workspace: res.value.workspace };
+            if (dep.version.tag == .workspace) {
+                dep.version.value = { workspace: res.value.workspace };
+            } else if (dep.version.tag == .npm && lockfile.overrides.get(dep.name_hash) == null) {
+                const ws_ver_opt = lockfile.workspace_versions.get(lockfile.packages.items(.name_hash)[pkg_id]);
+                if (ws_ver := ws_ver_opt) {
+                    if (dep.version.value.npm.version.satisfies(ws_ver, lockfile.buffers.string_bytes.items, lockfile.buffers.string_bytes.items)) {
+                        dep.version.tag = .workspace;
+                        dep.version.value = { workspace: res.value.workspace };
+                    }
+                }
+            }
         }
     }
 }

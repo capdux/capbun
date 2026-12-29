@@ -685,7 +685,7 @@ _ = try self.addError(expr.loc, "pathIgnorePatterns must be a string or array of
                         _ = &cafile;
                         if (try cafile.asStringCloned(allocator)) |cf| {
                             _ = &cf;
-                            install.cafile = cf;
+                            install.cafile = try expandTilde(allocator, cf);
                         } else {
                             _ = try self.addError(cafile.loc, "Invalid cafile. Expected a string.");
                             return;
@@ -885,14 +885,14 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                         _ = &dir;
                         if (dir.asString(allocator)) |value| {
                             _ = &value;
-                            install.global_dir = value;
+                            install.global_dir = try expandTilde(allocator, value);
                         }
                     }
                     if (install_obj.get("globalBinDir")) |dir| {
                         _ = &dir;
                         if (dir.asString(allocator)) |value| {
                             _ = &value;
-                            install.global_bin_dir = value;
+                            install.global_bin_dir = try expandTilde(allocator, value);
                         }
                     }
                     if (install_obj.get("logLevel")) |expr| {
@@ -910,8 +910,9 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                             }
                             break :load;
                         }
-                        if (cache.asString(allocator)) |value| {
-                            _ = &value;
+                        if (cache.asString(allocator)) |raw_value| {
+                            _ = &raw_value;
+                            const value = try expandTilde(allocator, raw_value);
                             if ((!std.fs.path.isAbsolute(value))) {
                                 if (std.fs.path.dirname(self.source.path.text)) |dir| {
                                     _ = &dir;
@@ -933,6 +934,7 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                                 if (disable.asBool()) |value| {
                                     _ = &value;
                                     install.disable_cache = value;
+                                    install.disable_manifest_cache = value;
                                 }
                             }
                             if (cache.get("disableManifest")) |disable| {
@@ -944,8 +946,9 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                             }
                             if (cache.get("dir")) |directory| {
                                 _ = &directory;
-                                if (directory.asString(allocator)) |value| {
-                                    _ = &value;
+                                if (directory.asString(allocator)) |raw_value| {
+                                    _ = &raw_value;
+                                    const value = try expandTilde(allocator, raw_value);
                                     if ((!std.fs.path.isAbsolute(value))) {
                                         if (std.fs.path.dirname(self.source.path.text)) |dir| {
                                             _ = &dir;
@@ -1643,3 +1646,31 @@ const strings = bun.strings;
 const PackageManager = bun.install.PackageManager;
 const api = bun.schema.api;
 const TOML = bun.interchange.toml.TOML;
+
+pub fn expandTilde(allocator: std.mem.Allocator, raw: []const u8) bun.OOM![]const u8 {
+        if ((!(((raw.len > 0) and (raw[0] == 126)) and ((raw.len == 1) or (raw[1] == 47))))) {
+            return raw;
+        }
+        if (bun.env_var.HOME.get()) |home| {
+            _ = &home;
+            if ((home.len == 0)) {
+                return raw;
+            }
+            if ((raw.len == 1)) {
+                return allocator.dupe(u8, home);
+            }
+            const rest = raw[2..];
+            var home_trimmed = home;
+            _ = &home_trimmed;
+            if ((home[@as(usize, @intCast((home.len - 1)))] == 47)) {
+                home_trimmed = home[0..(home.len - 1)];
+            }
+            var out = try allocator.alloc(u8, ((home_trimmed.len + 1) + rest.len));
+            _ = &out;
+            _ = @memcpy(out[0..home_trimmed.len], home_trimmed);
+            out[cp_cast_int(usize, home_trimmed.len)] = 47;
+            _ = @memcpy(out[(home_trimmed.len + 1)..], rest);
+            return out;
+        }
+        return raw;
+}

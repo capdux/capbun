@@ -32,6 +32,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -277,20 +278,52 @@ pub fn shouldPrintCommandName(self: Options) bool {
         return ((self.log_level != .silent) and self.do.summary);
 }
 
+pub fn expandTildeBuf(raw: []const u8, buf: *bun.PathBuffer) []const u8 {
+        if ((!(((raw.len > 0) and (raw[0] == 126)) and ((raw.len == 1) or (raw[1] == 47))))) {
+            return raw;
+        }
+        if (bun.env_var.HOME.get()) |home| {
+            _ = &home;
+            if ((home.len == 0)) {
+                return raw;
+            }
+            if ((raw.len == 1)) {
+                return home;
+            }
+            const rest = raw[2..];
+            var home_trimmed = home;
+            _ = &home_trimmed;
+            if ((home[@as(usize, @intCast((home.len - 1)))] == 47)) {
+                home_trimmed = home[0..(home.len - 1)];
+            }
+            const total = ((home_trimmed.len + 1) + rest.len);
+            if ((total > buf.len)) {
+                return raw;
+            }
+            _ = @memcpy(buf[0..home_trimmed.len], home_trimmed);
+            buf[cp_cast_int(usize, home_trimmed.len)] = 47;
+            _ = @memcpy(buf[(home_trimmed.len + 1)..total], rest);
+            return buf[0..total];
+        }
+        return raw;
+}
+
 pub fn openGlobalDir(explicit_global_dir: []const u8) !std.fs.Dir {
+        var tilde_buf: bun.PathBuffer = undefined;
+        _ = &tilde_buf;
         if (bun.env_var.BUN_INSTALL_GLOBAL_DIR.get()) |home_dir| {
             _ = &home_dir;
-            return try std.fs.cwd().makeOpenPath(home_dir, .{});
+            return try std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, (&tilde_buf)), .{});
         }
         if ((explicit_global_dir.len > 0)) {
-            return try std.fs.cwd().makeOpenPath(explicit_global_dir, .{});
+            return try std.fs.cwd().makeOpenPath(expandTildeBuf(explicit_global_dir, (&tilde_buf)), .{});
         }
         if (bun.env_var.BUN_INSTALL.get()) |home_dir| {
             _ = &home_dir;
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const parts: [2][]const u8 = [2][]const u8{ "install", "global" };
-            const path = ((Path.joinAbsStringBufChecked(home_dir, (&buf), (&parts), .auto)) orelse { return error.NameTooLong; });
+            const path = ((Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, (&tilde_buf)), (&buf), (&parts), .auto)) orelse { return error.NameTooLong; });
             return try std.fs.cwd().makeOpenPath(path, .{});
         }
         if (((bun.env_var.XDG_CACHE_HOME.get()) orelse (bun.env_var.HOME.get()))) |home_dir| {
@@ -298,23 +331,25 @@ pub fn openGlobalDir(explicit_global_dir: []const u8) !std.fs.Dir {
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             const parts: [3][]const u8 = [3][]const u8{ ".bun", "install", "global" };
-            const path = ((Path.joinAbsStringBufChecked(home_dir, (&buf), (&parts), .auto)) orelse { return error.NameTooLong; });
+            const path = ((Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, (&tilde_buf)), (&buf), (&parts), .auto)) orelse { return error.NameTooLong; });
             return try std.fs.cwd().makeOpenPath(path, .{});
         }
         return error.@"No global directory found";
 }
 
 pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
+        var tilde_buf: bun.PathBuffer = undefined;
+        _ = &tilde_buf;
         if (bun.env_var.BUN_INSTALL_BIN.get()) |home_dir| {
             _ = &home_dir;
-            return try std.fs.cwd().makeOpenPath(home_dir, .{});
+            return try std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, (&tilde_buf)), .{});
         }
         if (opts_) |opts| {
             _ = &opts;
             if (opts.global_bin_dir) |home_dir| {
                 _ = &home_dir;
                 if ((home_dir.len > 0)) {
-                    return try std.fs.cwd().makeOpenPath(home_dir, .{});
+                    return try std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, (&tilde_buf)), .{});
                 }
             }
         }
@@ -702,11 +737,19 @@ self.ca = (&.{ ca_str });
             self.enable.only_missing = (cli.only_missing or cli.analyze);
             self.enable.move_to_group = ((cli.names_group and (!cli.only_missing)) and (!cli.analyze));
             if ((cli.registry.len > 0)) {
-                self.scope.url = URL.parse(cli.registry);
+                const prev_scope = self.scope;
+                var api_registry = std.mem.zeroes(Api.NpmRegistry);
+                _ = &api_registry;
+                api_registry.url = cli.registry;
+                api_registry.token = prev_scope.token;
+                self.scope = try Npm.Registry.Scope.fromAPI("", api_registry, allocator, env);
             }
             if (cli.cache_dir) |cache_dir| {
                 _ = &cache_dir;
-                self.cache_directory = cache_dir;
+                var tilde_buf: bun.PathBuffer = undefined;
+                _ = &tilde_buf;
+                const expanded = Options.expandTildeBuf(cache_dir, (&tilde_buf));
+                self.cache_directory = bun.handleOom(allocator.dupe(u8, expanded));
             }
             if (cli.exact) {
                 self.enable.exact_versions = true;

@@ -1740,7 +1740,7 @@ else => {
                     if ((!dep.behavior.isWorkspace())) {
                         const seen_gop = try seen_deps.getOrPut((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(lockfile.buffers.string_bytes.items));
                         if (seen_gop.found_existing) {
-                            lockfile.buffers.resolutions.items[cp_cast_int(usize, dep_id)] = res_id;
+                            _ = mapDepToPkg(dep, dep_id, res_id, lockfile, pkg_resolutions);
                             continue;
                         }
                     }
@@ -1779,7 +1779,7 @@ else => {
                             const res_id = res_id_opt.?;
                             const seen_gop2 = try seen_deps.getOrPut(dep_name);
                             if (seen_gop2.found_existing) {
-                                lockfile.buffers.resolutions.items[cp_cast_int(usize, dep_id)] = res_id;
+                                _ = mapDepToPkg(dep, dep_id, res_id, lockfile, pkg_resolutions);
                                 continue;
                             }
                             _ = mapDepToPkg(dep, dep_id, res_id, lockfile, pkg_resolutions);
@@ -1886,8 +1886,20 @@ pub fn mapDepToPkg(dep: *Dependency, dep_id: DependencyID, pkg_id: PackageID, lo
         if ((lockfile.text_lockfile_version != .v0)) {
             const res = (&pkg_resolutions[@as(usize, @intCast(pkg_id))]);
             if ((res.tag == .workspace)) {
-                dep.version.tag = .workspace;
-                dep.version.value = .{ .workspace = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace };
+                if ((dep.version.tag == .workspace)) {
+                    dep.version.value = .{ .workspace = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace };
+                } else {
+                    if (((dep.version.tag == .npm) and (lockfile.overrides.get(dep.name_hash) == null))) {
+                        const ws_ver_opt = lockfile.workspace_versions.get(lockfile.packages.items(.name_hash)[@as(usize, @intCast(pkg_id))]);
+                        if (ws_ver_opt) |ws_ver| {
+                            _ = &ws_ver;
+                            if ((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.satisfies(ws_ver, lockfile.buffers.string_bytes.items, lockfile.buffers.string_bytes.items)) {
+                                dep.version.tag = .workspace;
+                                dep.version.value = .{ .workspace = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace };
+                            }
+                        }
+                    }
+                }
             }
         }
 }

@@ -243,26 +243,49 @@ pub union(enum) PatchFeatures {
         return _.log_level != .silent && _.do.summary;
     }
 
+    static fn expandTildeBuf(raw: string, buf: *bun.PathBuffer): string {
+        if (!(raw.len > 0 && raw[0] == '~' && (raw.len == 1 || raw[1] == '/'))) {
+            return raw;
+        }
+        if (home := bun.env_var.HOME.get()) {
+            if (home.len == 0) return raw;
+            if (raw.len == 1) return home;
+            const rest = raw[2..];
+            let home_trimmed = home;
+            if (home[home.len - 1] == '/') {
+                home_trimmed = home[0 .. home.len - 1];
+            }
+            const total = home_trimmed.len + 1 + rest.len;
+            if (total > buf.len) return raw;
+            @memcpy(buf[0..home_trimmed.len], home_trimmed);
+            buf[home_trimmed.len] = '/';
+            @memcpy(buf[home_trimmed.len + 1 .. total], rest);
+            return buf[0..total];
+        }
+        return raw;
+    }
+
     static fn openGlobalDir(explicit_global_dir: string): !std.fs.Dir {
+        let tilde_buf: bun.PathBuffer = undefined;
         if (home_dir := bun.env_var.BUN_INSTALL_GLOBAL_DIR.get()) {
-            return std.fs.cwd().makeOpenPath(home_dir, {})?;
+            return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
         }
 
         if (explicit_global_dir.len > 0) {
-            return std.fs.cwd().makeOpenPath(explicit_global_dir, {})?;
+            return std.fs.cwd().makeOpenPath(expandTildeBuf(explicit_global_dir, &tilde_buf), {})?;
         }
 
         if (home_dir := bun.env_var.BUN_INSTALL.get()) {
             let buf: bun.PathBuffer = undefined;
             const parts: [2]string = [ "install", "global" ];
-            const path = Path.joinAbsStringBufChecked(home_dir, &buf, &parts, .auto) ?? return error.NameTooLong;
+            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.NameTooLong;
             return std.fs.cwd().makeOpenPath(path, {})?;
         }
 
         if (home_dir := bun.env_var.XDG_CACHE_HOME.get() ?? bun.env_var.HOME.get()) {
             let buf: bun.PathBuffer = undefined;
             const parts: [3]string = [ ".bun", "install", "global" ];
-            const path = Path.joinAbsStringBufChecked(home_dir, &buf, &parts, .auto) ?? return error.NameTooLong;
+            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.NameTooLong;
             return std.fs.cwd().makeOpenPath(path, {})?;
         }
 
@@ -270,14 +293,15 @@ pub union(enum) PatchFeatures {
     }
 
     static fn openGlobalBinDir(opts_: (*const Api.BunInstall)?): !std.fs.Dir {
+        let tilde_buf: bun.PathBuffer = undefined;
         if (home_dir := bun.env_var.BUN_INSTALL_BIN.get()) {
-            return std.fs.cwd().makeOpenPath(home_dir, {})?;
+            return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
         }
 
         if (opts := opts_) {
             if (home_dir := opts.global_bin_dir) {
                 if (home_dir.len > 0) {
-                    return std.fs.cwd().makeOpenPath(home_dir, {})?;
+                    return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
                 }
             }
         }
@@ -657,11 +681,17 @@ pub union(enum) PatchFeatures {
             _.enable.move_to_group = cli.names_group && !cli.only_missing && !cli.analyze;
 
             if (cli.registry.len > 0) {
-                _.scope.url = URL.parse(cli.registry);
+                const prev_scope = _.scope;
+                let api_registry = std.mem.zeroes(Api.NpmRegistry);
+                api_registry.url = cli.registry;
+                api_registry.token = prev_scope.token;
+                _.scope = Npm.Registry.Scope.fromAPI("", api_registry, allocator, env)?;
             }
 
             if (cache_dir := cli.cache_dir) {
-                _.cache_directory = cache_dir;
+                let tilde_buf: bun.PathBuffer = undefined;
+                const expanded = expandTildeBuf(cache_dir, &tilde_buf);
+                _.cache_directory = bun.handleOom(allocator.dupe(u8, expanded));
             }
 
             if (cli.exact) {

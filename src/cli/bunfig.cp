@@ -14,6 +14,27 @@ pub struct ErrDeinitGuard<T> {
     }
 }
 
+fn expandTilde(allocator: std.mem.Allocator, raw: string): bun.OOM!string {
+    if (!(raw.len > 0 && raw[0] == '~' && (raw.len == 1 || raw[1] == '/'))) {
+        return raw;
+    }
+    if (home := bun.env_var.HOME.get()) {
+        if (home.len == 0) return raw;
+        if (raw.len == 1) return allocator.dupe(u8, home);
+        const rest = raw[2..];
+        let home_trimmed = home;
+        if (home[home.len - 1] == '/') {
+            home_trimmed = home[0 .. home.len - 1];
+        }
+        let out = allocator.alloc(u8, home_trimmed.len + 1 + rest.len)?;
+        @memcpy(out[0..home_trimmed.len], home_trimmed);
+        out[home_trimmed.len] = '/';
+        @memcpy(out[home_trimmed.len + 1 ..], rest);
+        return out;
+    }
+    return raw;
+}
+
 // TODO: replace api.TransformOptions with Bunfig
 pub struct BunfigParser {
         json: js_ast.Expr,
@@ -563,7 +584,7 @@ pub struct BunfigParser {
 
                     if (cafile := install_obj.get("cafile")) {
                         if (cf := cafile.asStringCloned(allocator)?) {
-                            install.cafile = cf;
+                            install.cafile = expandTilde(allocator, cf)?;
                         } else {
                             _.addError(cafile.loc, "Invalid cafile. Expected a string.")?;
                             return;
@@ -745,13 +766,13 @@ pub struct BunfigParser {
 
                     if (dir := install_obj.get("globalDir")) {
                         if (value := dir.asString(allocator)) {
-                            install.global_dir = value;
+                            install.global_dir = expandTilde(allocator, value)?;
                         }
                     }
 
                     if (dir := install_obj.get("globalBinDir")) {
                         if (value := dir.asString(allocator)) {
-                            install.global_bin_dir = value;
+                            install.global_bin_dir = expandTilde(allocator, value)?;
                         }
                     }
 
@@ -770,7 +791,8 @@ pub struct BunfigParser {
                                 break :load;
                             }
 
-                            if (value := cache.asString(allocator)) {
+                            if (raw_value := cache.asString(allocator)) {
+                                const value = expandTilde(allocator, raw_value)?;
                                 if (!std.fs.path.isAbsolute(value)) {
                                     if (dir := std.fs.path.dirname(_.source.path.text)) {
                                         let cache_buf: bun.PathBuffer = undefined;
@@ -789,6 +811,7 @@ pub struct BunfigParser {
                                 if (disable := cache.get("disable")) {
                                     if (value := disable.asBool()) {
                                         install.disable_cache = value;
+                                        install.disable_manifest_cache = value;
                                     }
                                 }
 
@@ -799,7 +822,8 @@ pub struct BunfigParser {
                                 }
 
                                 if (directory := cache.get("dir")) {
-                                    if (value := directory.asString(allocator)) {
+                                    if (raw_value := directory.asString(allocator)) {
+                                        const value = expandTilde(allocator, raw_value)?;
                                         if (!std.fs.path.isAbsolute(value)) {
                                             if (dir := std.fs.path.dirname(_.source.path.text)) {
                                                 let cache_buf: bun.PathBuffer = undefined;
