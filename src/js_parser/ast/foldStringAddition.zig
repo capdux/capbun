@@ -126,7 +126,9 @@ if (rhs.toStringExprWithoutSideEffects(allocator)) |str| {
         }
         switch (rhs.data) {
 .e_string => |right| {
-return Expr.init(E.String, joinStrings(left, right, allocator), lhs.loc);
+if (((!left.isUTF8()) or right.isUTF8())) {
+            return Expr.init(E.String, joinStrings(left, right, allocator), lhs.loc);
+        }
 },
 .e_template => |right| {
 if ((right.head == .cooked)) {

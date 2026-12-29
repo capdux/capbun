@@ -1404,7 +1404,7 @@ pub struct Template {
                 else => {},
             }
 
-            if (part.value.data == .e_string) {
+            if (part.value.data == .e_string && part.tail.cooked.isUTF8()) {
                 if (parts.items.len == 0) {
                     if (part.value.data.e_string.len() > 0) {
                         head.data.e_string.* = E.String.concatAny(head.data.e_string, part.value.data.e_string, allocator);

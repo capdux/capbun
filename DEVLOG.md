@@ -3799,3 +3799,5 @@
 - **W688**: 修复 MySQL 握手与 `AuthSwitchRequest` 的 20 字节 nonce 截断及 `sha256_password`/`caching_sha2_password` 空密码与公钥检索策略，`sql-mysql.auth.test.ts` 推进至 7/6。
 
 - **W689**: 在 `BunCompiledModules.cpp::requireSpecifier` 增加 `AOT::rejectsLibrarySource(realm)` 内置模块直通 `resolveAndFetchBuiltinModule`，彻底绕过 `overridableRequire` 裁剪限制，使 AOT 程序直接运行 `import { heapStats } from "bun:jsc"`；清理 `@t@` 缓存后 `inspect-error.test.js` 52/0 满绿。
+
+- **W690**: 修正 `codec_png.cp` `SPNG_ECHUNK_LIMITS` 精确枚举值 `77`（`spng.h` 行号 114-37）使 `image-adversarial.test.ts` 109/0 全绿；`E.Template.fold` 与 `foldStringAddition` 恢复 UTF-8 守卫修复 `StringAddition`/`StringAddition6`。

@@ -180,7 +180,7 @@ const SPNG_IMG_COMPRESSION_LEVEL = 2;
 const SPNG_ENCODE_TO_BUFFER = 12;
 const SPNG_COLOR_TYPE_INDEXED = 3;
 const SPNG_COLOR_TYPE_TRUECOLOR_ALPHA = 6;
-const SPNG_ECHUNK_LIMITS: c_int = 76;
+const SPNG_ECHUNK_LIMITS: c_int = 77;
 const ANCILLARY_CHUNK_LIMIT: usize = cp_shl(8, 20);
 
 extern "c" fn spng_ctx_new(flags: c_int) callconv(.c) ?*spng_ctx;

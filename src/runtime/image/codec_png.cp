@@ -60,7 +60,7 @@ const SPNG_IMG_COMPRESSION_LEVEL = 2;
 const SPNG_ENCODE_TO_BUFFER = 12;
 const SPNG_COLOR_TYPE_INDEXED = 3;
 const SPNG_COLOR_TYPE_TRUECOLOR_ALPHA = 6;
-const SPNG_ECHUNK_LIMITS: c_int = 76;
+const SPNG_ECHUNK_LIMITS: c_int = 77;
 /// Cap ancillary chunk inflation (e.g. iCCP / zTXt) so a hostile compressed
 /// profile cannot inflate hundreds of MiB into RAM. IDAT is unaffected by
 /// `spng_set_chunk_limits`.

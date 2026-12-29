@@ -44,11 +44,13 @@ pub fn foldStringAddition(l: Expr, r: Expr, allocator: std.mem.Allocator, kind: 
             switch (rhs.data) {
                 // "bar" + "baz" => "barbaz"
                 .e_string => |right| {
-                    return Expr.init(E.String, joinStrings(
-                        left,
-                        right,
-                        allocator,
-                    ), lhs.loc);
+                    if (!left.isUTF8() || right.isUTF8()) {
+                        return Expr.init(E.String, joinStrings(
+                            left,
+                            right,
+                            allocator,
+                        ), lhs.loc);
+                    }
                 },
                 // "bar" + `baz${bar}` => `barbaz${bar}`
                 .e_template => |right| {
