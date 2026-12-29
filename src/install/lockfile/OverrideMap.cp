@@ -165,12 +165,24 @@ fn overrideRangesIntersect(
             let other = OvrInterval{};
             other.andQuery(unsafe { &list_b.head }, rhs_buf);
             if (!other.isNonEmpty()) continue;
-            // Phase 1A guard: avoid W598 false positives where sugar ranges omit `-0` prerelease bounds.
-            if (base.hasPre() || other.hasPre()) continue;
             let combined = base;
             if (ol := other.lower) combined.raise(ol);
             if (ou := other.upper) combined.cap(ou);
-            if (combined.isNonEmpty()) return true;
+            if (!combined.isNonEmpty()) continue;
+            // Guard only when a non-prerelease derived upper bound (e.g. ^1.0.0 -> <2.0.0)
+            // meets a prerelease lower bound with the same major.minor.patch triple.
+            if (l := combined.lower) {
+                if (u := combined.upper) {
+                    if (l.version.tag.hasPre() && !u.version.tag.hasPre() &&
+                        l.version.major == u.version.major &&
+                        l.version.minor == u.version.minor &&
+                        l.version.patch == u.version.patch)
+                    {
+                        continue;
+                    }
+                }
+            }
+            return true;
         }
     }
     return false;

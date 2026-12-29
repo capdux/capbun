@@ -5014,3 +5014,4 @@
 - [W637] `src/install/lockfile/Package/WorkspaceMap.cp` (`.zig`), `src/install/PackageManager.cp` (`.zig`), `src/cli/filter_arg.cp` (`.zig`), `test/stats.db`.
 - [W638] `src/install/lockfile/OverrideMap.cp` (`.zig`), `src/install/dedupe.cp` (`.zig`), `src/install/PackageManager/install_with_manager.cp` (`.zig`), `test/stats.db`.
 - [W639] `src/install/bin.cp` (`.zig`), `test/stats.db`.
+- [W640] `src/install/lockfile/OverrideMap.cp` (`.zig`), `test/stats.db`.

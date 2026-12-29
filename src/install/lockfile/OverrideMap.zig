@@ -788,9 +788,6 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
                 if ((!other.isNonEmpty())) {
                     continue;
                 }
-                if ((base.hasPre() or other.hasPre())) {
-                    continue;
-                }
                 var combined = base;
                 _ = &combined;
                 if (other.lower) |ol| {
@@ -801,9 +798,19 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
                     _ = &ou;
                     _ = combined.cap(ou);
                 }
-                if (combined.isNonEmpty()) {
-                    return true;
+                if ((!combined.isNonEmpty())) {
+                    continue;
                 }
+                if (combined.lower) |l| {
+                    _ = &l;
+                    if (combined.upper) |u| {
+                        _ = &u;
+                        if (((((l.version.tag.hasPre() and (!u.version.tag.hasPre())) and (l.version.major == u.version.major)) and (l.version.minor == u.version.minor)) and (l.version.patch == u.version.patch))) {
+                            continue;
+                        }
+                    }
+                }
+                return true;
             }
         }
         return false;

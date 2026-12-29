@@ -4088,3 +4088,4 @@
 - [W637] 验收通过（+6 subtest PASS，0 回归）：`bun-workspaces.test.ts` `327/58` -> **`333/52`**（**86.5%**，expects `4444`->`4463`！）。`W615`–`W637` 连续 23 波零回归累计 **+270 subtest PASS**！
 - [W638] 验收通过（**+8 subtest PASS**，+50 expects，0 回归！）：`nested-overrides.test.ts` `278/40` -> **`286/32`**（**89.9%**，**48/48 snapshots 全过**！较早期 `75/243` 已累计 **+211 PASS**！）。`W615`–`W638` 连续 **24 波零回归**累计 **+278 subtest PASS**！
 - [W639] 验收通过（+1 PASS，0 回归）：`bun-install-native-binlink.test.ts` `21/10` -> **`22/9`**（恢复目录越界防护），`config-precedence.test.ts` 保持 **`149/0 FULL PASS`**。
+- [W640] 验收通过（+1 PASS，+6 expects，0 回归）：`nested-overrides.test.ts` `286/32` -> **`287/31`**（**90.3%**，**48/48 snapshots 全过**！较早期 `75/243` 已累计 **+212 PASS**，耗时 `1.26s`！）。`W615`–`W640` 连续 **26 波零回归**累计 **+280 subtest PASS**！
