@@ -4941,3 +4941,4 @@
 - [W535] `src/js_parser/ast/lowerDecorators.cp`: apply `replace_this` and `replace_ref` to static field/accessor initializers emitted to `suffix_exprs`.
 - [W537] `src/js_parser/ast/lowerDecorators.cp`: emit deduplicated `let` declarations for `expr_var_decls` in class expression lowering.
 - [W538] `src/js_parser/ast/lowerDecorators.cp`: append `@tls g_temp_counter` to `newTempSym` and `capturePrivateMethodWithSuper` temp names.
+- [W539] `src/js_parser/ast/lowerDecorators.cp`: uniquely suffix `.other` generated symbols in `newSym` with `_{d}` to eliminate duplicate `let` declarations in unbundled modes.

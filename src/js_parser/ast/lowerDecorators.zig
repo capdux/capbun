@@ -215,7 +215,12 @@ pub fn callRt(p: *P, l: logger.Loc, comptime name: []const u8, args: []const Exp
     }
 
 pub fn newSym(p: *P, kind: Symbol.Kind, name: []const u8) Ref {
-            const sym_ref = ((p.newSymbol(kind, name)) catch unreachable);
+            const final_name = (if (((kind == .other) and (!std.mem.eql(u8, name, "v")))) brk: {
+            const id = g_temp_counter;
+            g_temp_counter = (g_temp_counter + 1);
+            break :brk ((std.fmt.allocPrint(p.allocator, "{s}_{d}", .{ name, id })) catch unreachable);
+} else name);
+            const sym_ref = ((p.newSymbol(kind, final_name)) catch unreachable);
             _ = bun.handleOom(p.current_scope.generated.append(p.allocator, sym_ref));
             return sym_ref;
     }

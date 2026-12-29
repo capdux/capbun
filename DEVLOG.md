@@ -3670,3 +3670,4 @@
 - [W535] `es-decorators.test.ts` matrix fixture jumped +369 lines (`7356 -> 7725`). Only ~300 lines remain before the entire matrix fixture executes end-to-end.
 - [W537] The entire 8,034-line `es-decorators.test.ts` `.js bundled` matrix fixture now runs with `RC=0` and empty stderr (+26 PASS, `83/390`). Only `_{s}_src` duplicate name blocks unbundled `.js` and `.ts` modes (W538 fixes it in 2 lines).
 - [W538] Cleared `_pair_src` duplicate `let` in unbundled `.js`/`.ts` modes (+6 PASS, `89/384`). Next is duplicate `let _base` (same root cause — `newSym` for `.other`).
+- [W539] Cleared all duplicate `let` errors in unbundled `.js`/`.ts` (`es-decorators.test.ts` 89/384 -> 100/373, +11). Next is 1-line sanitization of spaces in `accessor ["x y"]` temp names (`_x y_acc0_1076`).
