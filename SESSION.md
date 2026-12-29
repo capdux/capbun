@@ -4388,3 +4388,6 @@
 ## 2026-12-30 W746-W747 (+6 FULL PASS -> 2,657)
 - `test/aot/a-*` (offset 60..120) 零构建收割：+6 FULL PASS（`a-file-that-a-hook-of-a-preload-loads-is-named-where-it-runs-again`, `a-graph-that-is-left-to-the-loader-costs-the-same-a-module-on-a-larger-graph`, `a-hardened-build-runs-no-compiled-code-out-of-another-file`, `a-line-of-the-stage-log-goes-out-in-one-write`, `a-line-that-can-tell-nothing-fails-its-program`, `a-list-made-by-map-off-what-nobody-knows-is-seen-to-hold-what-the-callback-gives`）。
 - `test/js/web/fetch/fetch.test.ts`: `400/8/4` → **`401 pass / 7 fail / 4 skip` (19.02s)**（`ConnectionRefused` `syscall: "connect"` 转绿）。
+
+## 2026-12-30 W748 (+5 FULL PASS -> 2,662)
+- `test/aot/a-*` (offset 120..180) 零构建收割：+5 FULL PASS（`a-name-is-not-looked-for-below-the-working-directory-of-an-executable`, `a-native-module-imported-for-its-effects-in-a-trimmed-executable`, `a-neighbor-that-stores-under-the-same-name-changes-nothing-of-what-is-expected-of-an-appended-field`, `a-neighbor-that-treats-its-own-record-changes-nothing-of-a-read-that-finds-nothing`, `a-process-that-goes-on-gives-the-memory-of-its-build-back`）。
