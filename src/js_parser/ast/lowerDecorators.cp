@@ -708,15 +708,30 @@ pub fn LowerDecorators(
                         }
                     },
                     .s_local => |d| {
-                        out.append(st) catch unreachable;
-                        let found = false;
-                        for (decl of d.decls.slice()) {
-                            if (decl.value != null && exprHasSuperCall(decl.value.?)) {
-                                found = true;
-                                break;
+                        let replaced_in_expr = false;
+                        for (*decl of d.decls.slice()) {
+                            if (decl.value != null && decl.value.?.data == .e_call && decl.value.?.data.e_call.target.data == .e_super) {
+                                let seq = decl.value.?;
+                                for (inj of inject) {
+                                    if (inj.data == .s_expr) {
+                                        seq = Expr.joinWithComma(seq, inj.data.s_expr.value, p.allocator);
+                                    }
+                                }
+                                decl.value.? = Expr.joinWithComma(seq, p.newExpr(E.This{}, loc), p.allocator);
+                                replaced_in_expr = true;
                             }
                         }
-                        if (found) out.appendSlice(inject) catch unreachable;
+                        out.append(st) catch unreachable;
+                        if (!replaced_in_expr) {
+                            let found = false;
+                            for (decl of d.decls.slice()) {
+                                if (decl.value != null && exprHasSuperCall(decl.value.?)) {
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if (found) out.appendSlice(inject) catch unreachable;
+                        }
                     },
                     .s_block => |d| {
                         d.stmts = injectAfterNestedSuperStmts(p, d.stmts, inject, loc);

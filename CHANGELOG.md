@@ -4932,3 +4932,4 @@
 - [W526] `src/js_parser/ast/lowerDecorators.cp`: handle `optional_chain != null` on private `.e_index` and `.e_call` expressions.
 - [W527] `src/js_parser/ast/lowerDecorators.cp`: lift `.continuation` `.e_dot` accesses inside the `no` branch of lowered optional-chain `E.If` nodes.
 - [W528] `src/js_parser/ast/lowerDecorators.cp`: inject `constructor_inject_stmts` after nested `super()` calls in `try`/`if`/`block`/`local`.
+- [W529] `src/js_parser/ast/lowerDecorators.cp`: wrap `const { a } = super()` initializers so `constructor_inject_stmts` run before destructuring reads `this`.

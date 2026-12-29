@@ -927,18 +927,37 @@ _ = (out.append(st)) catch unreachable;
                 }
 },
 .s_local => |d| {
-_ = (out.append(st)) catch unreachable;
-                var found = false;
-                _ = &found;
-                for (cp_iter_slice(d.decls.slice())) |decl| {
+var replaced_in_expr = false;
+                _ = &replaced_in_expr;
+                for (cp_mut_slice(&d.decls.slice())) |*decl| {
                     _ = &decl;
-                    if ((((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value) != null) and exprHasSuperCall((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value).?))) {
-                        found = true;
-                        break;
+                    if (((((if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value) != null) and ((if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value).?.data == .e_call)) and ((if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value).?.data.e_call.target.data == .e_super))) {
+                        var seq = (if (@typeInfo(@TypeOf((decl.*))) == .@"enum") @intFromEnum((decl.*)) else (decl.*).value).?;
+                        _ = &seq;
+                        for (cp_iter_slice(inject)) |inj| {
+                            _ = &inj;
+                            if ((inj.data == .s_expr)) {
+                                seq = Expr.joinWithComma(seq, (if (@typeInfo(@TypeOf(inj.data.s_expr)) == .@"enum") @intFromEnum(inj.data.s_expr) else inj.data.s_expr.value), p.allocator);
+                            }
+                        }
+                        (decl.*).value.? = Expr.joinWithComma(seq, p.newExpr(E.This, loc), p.allocator);
+                        replaced_in_expr = true;
                     }
                 }
-                if (found) {
-                    _ = (out.appendSlice(inject)) catch unreachable;
+                _ = (out.append(st)) catch unreachable;
+                if ((!replaced_in_expr)) {
+                    var found = false;
+                    _ = &found;
+                    for (cp_iter_slice(d.decls.slice())) |decl| {
+                        _ = &decl;
+                        if ((((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value) != null) and exprHasSuperCall((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value).?))) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found) {
+                        _ = (out.appendSlice(inject)) catch unreachable;
+                    }
                 }
 },
 .s_block => |d| {
@@ -1146,8 +1165,8 @@ if ((e.target.data == .e_index)) {
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_25 = e.args.len;
-                while (idx < __end_25) : (idx += 1) {
+                const __end_27 = e.args.len;
+                while (idx < __end_27) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.args.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -1222,8 +1241,8 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_26 = e.args.len;
-                while (idx < __end_26) : (idx += 1) {
+                const __end_28 = e.args.len;
+                while (idx < __end_28) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.args.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -1232,8 +1251,8 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
 {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_27 = e.items.len;
-                while (idx < __end_27) : (idx += 1) {
+                const __end_29 = e.items.len;
+                while (idx < __end_29) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.items.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -2110,8 +2129,8 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_42 = suffix_exprs.items.len;
-                    while (idx < __end_42) : (idx += 1) {
+                    const __end_44 = suffix_exprs.items.len;
+                    while (idx < __end_44) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&suffix_exprs.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
@@ -2134,32 +2153,32 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_46 = static_non_field_elements.items.len;
-                    while (idx < __end_46) : (idx += 1) {
+                    const __end_48 = static_non_field_elements.items.len;
+                    while (idx < __end_48) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_47 = instance_non_field_elements.items.len;
-                    while (idx < __end_47) : (idx += 1) {
+                    const __end_49 = instance_non_field_elements.items.len;
+                    while (idx < __end_49) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_48 = static_field_decorate.items.len;
-                    while (idx < __end_48) : (idx += 1) {
+                    const __end_50 = static_field_decorate.items.len;
+                    while (idx < __end_50) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_49 = instance_field_decorate.items.len;
-                    while (idx < __end_49) : (idx += 1) {
+                    const __end_51 = instance_field_decorate.items.len;
+                    while (idx < __end_51) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
