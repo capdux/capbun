@@ -124,22 +124,7 @@ pub fn addErrorFormat(self: *BunfigParser, loc: logger.Loc, allocator: std.mem.A
     }
 
 pub fn parseRegistryURLString(self: *BunfigParser, str: *js_ast.E.String) !api.NpmRegistry {
-            const url = URL.parse(str.data);
-            var registry = std.mem.zeroes(api.NpmRegistry);
-            _ = &registry;
-            if (((url.username.len == 0) and (url.password.len > 0))) {
-                registry.token = url.password;
-                registry.url = try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), std.mem.trim(u8, url.pathname, "/") });
-            } else {
-                if (((url.username.len > 0) and (url.password.len > 0))) {
-                    registry.username = url.username;
-                    registry.password = url.password;
-                    registry.url = try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), std.mem.trim(u8, url.pathname, "/") });
-                } else {
-                    registry.url = url.href;
-                }
-            }
-            return registry;
+            return api.NpmRegistry.fromUrl(self.allocator, str.data);
     }
 
 pub fn parseRegistryObject(self: *BunfigParser, obj: *js_ast.E.Object) !api.NpmRegistry {

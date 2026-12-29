@@ -548,30 +548,39 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                     var needs_to_check_slash = true;
                     _ = &needs_to_check_slash;
                     while (strings.lastIndexOfChar(pathname, 58)) |colon| {
+                        if (((colon > 0) and (pathname[@as(usize, @intCast((colon - 1)))] != 47))) {
+                            break;
+                        }
                         var segment = pathname[(colon + 1)..];
                         _ = &segment;
+                        if ((strings.indexOfChar(segment, 47) != null)) {
+                            break;
+                        }
+                        const eql_i = ((strings.indexOfChar(segment, 61)) orelse break);
+                        const value: []const u8 = segment[(eql_i + 1)..];
+                        const key = segment[0..eql_i];
+                        if (((((!strings.eqlComptime(key, "_authToken")) and (!strings.eqlComptime(key, "_auth"))) and (!strings.eqlComptime(key, "username"))) and (!strings.eqlComptime(key, "_password")))) {
+                            break;
+                        }
                         pathname = pathname[0..colon];
                         needs_to_check_slash = false;
                         needs_normalize = true;
                         if (((pathname.len > 1) and (pathname[@as(usize, @intCast((pathname.len - 1)))] == 47))) {
                             pathname = pathname[0..(pathname.len - 1)];
                         }
-                        const eql_i = ((strings.indexOfChar(segment, 61)) orelse continue);
-                        const value: []const u8 = segment[(eql_i + 1)..];
-                        segment = segment[0..eql_i];
-                        if (strings.eqlComptime(segment, "_authToken")) {
+                        if (strings.eqlComptime(key, "_authToken")) {
                             registry.token = value;
                             break :outer;
                         }
-                        if (strings.eqlComptime(segment, "_auth")) {
+                        if (strings.eqlComptime(key, "_auth")) {
                             auth = value;
                             break :outer;
                         }
-                        if (strings.eqlComptime(segment, "username")) {
+                        if (strings.eqlComptime(key, "username")) {
                             registry.username = value;
                             continue;
                         }
-                        if (strings.eqlComptime(segment, "_password")) {
+                        if (strings.eqlComptime(key, "_password")) {
                             registry.password = value;
                             continue;
                         }
@@ -2663,10 +2672,27 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
             const sep = (strings.indexOfChar(registry.user, 58)).?;
             return registry.user[0..sep];
         }
-        if ((registry.url.username.len > 0)) {
-            return registry.url.username;
+        if ((registry.auth.len > 0)) {
+            const dec_len = (blk_catch_15: { break :blk_catch_15 ((std.base64.standard.Decoder.calcSizeForSlice(registry.auth)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 0; }); });
+            if ((dec_len > 0)) {
+                if (((allocator.alloc(u8, dec_len)) catch null)) |dec_buf| {
+                    _ = &dec_buf;
+                    if (((std.base64.standard.Decoder.decode(dec_buf, registry.auth)) catch null)) |_| {
+                        if (strings.indexOfChar(dec_buf, 58)) |sep| {
+                            _ = &sep;
+                            if (((sep > 0) and ((sep + 1) < dec_buf.len))) {
+                                return dec_buf[0..sep];
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            if (((registry.token.len == 0) and (registry.url.username.len > 0))) {
+                return registry.url.username;
+            }
         }
-        if ((registry.token.len == 0)) {
+        if (((registry.token.len == 0) and (registry.auth.len == 0))) {
             return error.NeedAuth;
         }
         var auth_type: []const u8 = "web";
@@ -2690,7 +2716,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
         {
             _ = headers.count("accept", "*/*");
             _ = headers.count("accept-encoding", "gzip,deflate");
-            _ = try print_writer.print("Bearer {s}", .{ registry.token });
+            if ((registry.token.len > 0)) {
+                _ = try print_writer.print("Bearer {s}", .{ registry.token });
+            } else {
+                _ = try print_writer.print("Basic {s}", .{ registry.auth });
+            }
             _ = headers.count("authorization", print_buf.items);
             _ = print_buf.clearRetainingCapacity();
             _ = headers.count("npm-auth-type", auth_type);
@@ -2705,7 +2735,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
         {
             _ = headers.append("accept", "*/*");
             _ = headers.append("accept-encoding", "gzip/deflate");
-            _ = try print_writer.print("Bearer {s}", .{ registry.token });
+            if ((registry.token.len > 0)) {
+                _ = try print_writer.print("Bearer {s}", .{ registry.token });
+            } else {
+                _ = try print_writer.print("Basic {s}", .{ registry.auth });
+            }
             _ = headers.append("authorization", print_buf.items);
             _ = print_buf.clearRetainingCapacity();
             _ = headers.append("npm-auth-type", auth_type);
@@ -2722,11 +2756,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
         const url = URL.parse(print_buf.items);
         var req = http.AsyncHTTP.initSync(allocator, .GET, url, headers.entries, headers.content.ptr.?[0..headers.content.len], (&response_buf), "", null, null, .follow);
         _ = &req;
-        const res = (blk_catch_15: { break :blk_catch_15 ((req.sendSync()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const res = (blk_catch_18: { break :blk_catch_18 ((req.sendSync()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         _ = Output.err(e, "whoami request failed to send", .{});
-        break :blk_catch_15 Global.crash(); }); });
+        break :blk_catch_18 Global.crash(); }); });
         if ((res.status_code >= 400)) {
             const otp_response = false;
             _ = try responseError(allocator, (&req), (&res), null, (&response_buf), otp_response);
@@ -2740,11 +2774,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
         var log = logger.Log.init(allocator);
         _ = &log;
         const source = (&logger.Source.initPathString("???", response_buf.list.items));
-        const json = (blk_catch_16: { break :blk_catch_16 ((BunJSON.parseUTF8(source, (&log), allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const json = (blk_catch_19: { break :blk_catch_19 ((BunJSON.parseUTF8(source, (&log), allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         _ = Output.err(e, "failed to parse '/-/whoami' response body as JSON", .{});
-        break :blk_catch_16 Global.crash(); }); });
+        break :blk_catch_19 Global.crash(); }); });
         const user_pair = try json.getString(allocator, "username");
         if (user_pair) |pair| {
             _ = &pair;
@@ -2754,7 +2788,7 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
 }
 
 pub fn parseOptionalJson(source: *const logger.Source, log: *logger.Log, allocator: std.mem.Allocator) !?BunJSON.Expr {
-        return (blk_catch_17: { break :blk_catch_17 ((BunJSON.parseUTF8(source, log, allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        return (blk_catch_20: { break :blk_catch_20 ((BunJSON.parseUTF8(source, log, allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         return null; }); });

@@ -2088,20 +2088,27 @@ pub struct NpmRegistryParser {
         return _.parseRegistryURLStringImpl(str.data)?;
     }
 
+    fn decodePercentOrRaw(*_, raw: []const u8): []const u8 ! OOM {
+        return PercentEncoding.decodeAlloc(_.allocator, raw) catch e => {
+            if (e == error.OutOfMemory) return error.OutOfMemory;
+            return raw;
+        };
+    }
+
     pub fn parseRegistryURLStringImpl(*_, str: []const u8): NpmRegistry ! OOM {
         const url = bun.URL.parse(str);
         let registry = std.mem.zeroes(NpmRegistry);
 
         if (url.username.len == 0 && url.password.len > 0) {
-            registry.token = url.password;
+            registry.token = _.decodePercentOrRaw(url.password)?;
             const trimmed = std.mem.trim(u8, url.pathname, "/");
             registry.url = if (trimmed.len > 0)
                 std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), trimmed])?
             else
                 std.fmt.allocPrint(_.allocator, "{s}://{f}/", [url.displayProtocol(), url.displayHost()])?;
         } else if (url.username.len > 0 && url.password.len > 0) {
-            registry.username = url.username;
-            registry.password = url.password;
+            registry.username = _.decodePercentOrRaw(url.username)?;
+            registry.password = _.decodePercentOrRaw(url.password)?;
             const trimmed = std.mem.trim(u8, url.pathname, "/");
             registry.url = if (trimmed.len > 0)
                 std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", [url.displayProtocol(), url.displayHost(), trimmed])?

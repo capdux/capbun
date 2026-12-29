@@ -91,9 +91,24 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager): WhoamiErr
         return registry.user[0..sep];
     }
 
-    if (registry.url.username.len > 0) return registry.url.username;
+    if (registry.auth.len > 0) {
+        const dec_len = std.base64.standard.Decoder.calcSizeForSlice(registry.auth) catch 0;
+        if (dec_len > 0) {
+            if (dec_buf := allocator.alloc(u8, dec_len) catch null) {
+                if (std.base64.standard.Decoder.decode(dec_buf, registry.auth) catch null) |_| {
+                    if (sep := strings.indexOfChar(dec_buf, ':')) {
+                        if (sep > 0 && sep + 1 < dec_buf.len) {
+                            return dec_buf[0..sep];
+                        }
+                    }
+                }
+            }
+        }
+    } else if (registry.token.len == 0 && registry.url.username.len > 0) {
+        return registry.url.username;
+    }
 
-    if (registry.token.len == 0) {
+    if (registry.token.len == 0 && registry.auth.len == 0) {
         return error.NeedAuth;
     }
 
@@ -114,7 +129,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager): WhoamiErr
         headers.count("accept", "*/*");
         headers.count("accept-encoding", "gzip,deflate");
 
-        print_writer.print("Bearer {s}", .{registry.token})?;
+        if (registry.token.len > 0) {
+            print_writer.print("Bearer {s}", .{registry.token})?;
+        } else {
+            print_writer.print("Basic {s}", .{registry.auth})?;
+        }
         headers.count("authorization", print_buf.items);
         print_buf.clearRetainingCapacity();
 
@@ -144,7 +163,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager): WhoamiErr
         headers.append("accept", "*/*");
         headers.append("accept-encoding", "gzip/deflate");
 
-        print_writer.print("Bearer {s}", .{registry.token})?;
+        if (registry.token.len > 0) {
+            print_writer.print("Bearer {s}", .{registry.token})?;
+        } else {
+            print_writer.print("Basic {s}", .{registry.auth})?;
+        }
         headers.append("authorization", print_buf.items);
         print_buf.clearRetainingCapacity();
 
@@ -448,7 +471,19 @@ pub struct RegistryScope {
                         }
                         let needs_to_check_slash = true;
                         while (colon := strings.lastIndexOfChar(pathname, ':')) {
+                            if (colon > 0 && pathname[colon - 1] != '/') break;
                             let segment = pathname[colon + 1 ..];
+                            if (strings.indexOfChar(segment, '/') != null) break;
+                            const eql_i = strings.indexOfChar(segment, '=') ?? break;
+                            const value: string = segment[eql_i + 1 ..];
+                            const key = segment[0..eql_i];
+                            if (!strings.eqlComptime(key, "_authToken") &&
+                                !strings.eqlComptime(key, "_auth") &&
+                                !strings.eqlComptime(key, "username") &&
+                                !strings.eqlComptime(key, "_password"))
+                            {
+                                break;
+                            }
                             pathname = pathname[0..colon];
                             needs_to_check_slash = false;
                             needs_normalize = true;
@@ -456,28 +491,22 @@ pub struct RegistryScope {
                                 pathname = pathname[0 .. pathname.len - 1];
                             }
 
-                            const eql_i = strings.indexOfChar(segment, '=') ?? continue;
-                            const value: string = segment[eql_i + 1 ..];
-                            segment = segment[0..eql_i];
-
-                            // https://github.com/yarnpkg/yarn/blob/6db39cf0ff684ce4e7de29669046afb8103fce3d/src/registries/npm-registry.js#L364
-                            // Bearer Token
-                            if (strings.eqlComptime(segment, "_authToken")) {
+                            if (strings.eqlComptime(key, "_authToken")) {
                                 registry.token = value;
                                 break :outer;
                             }
 
-                            if (strings.eqlComptime(segment, "_auth")) {
+                            if (strings.eqlComptime(key, "_auth")) {
                                 auth = value;
                                 break :outer;
                             }
 
-                            if (strings.eqlComptime(segment, "username")) {
+                            if (strings.eqlComptime(key, "username")) {
                                 registry.username = value;
                                 continue;
                             }
 
-                            if (strings.eqlComptime(segment, "_password")) {
+                            if (strings.eqlComptime(key, "_password")) {
                                 registry.password = value;
                                 continue;
                             }

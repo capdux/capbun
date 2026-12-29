@@ -63,24 +63,7 @@ pub struct BunfigParser {
         }
 
         fn parseRegistryURLString(*_, str: *js_ast.E.String): !api.NpmRegistry {
-            const url = URL.parse(str.data);
-            let registry = std.mem.zeroes(api.NpmRegistry);
-
-            // Token
-            if (url.username.len == 0 && url.password.len > 0) {
-                registry.token = url.password;
-                registry.url = std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), std.mem.trim(u8, url.pathname, "/") })?;
-            } else if (url.username.len > 0 && url.password.len > 0) {
-                registry.username = url.username;
-                registry.password = url.password;
-
-                registry.url = std.fmt.allocPrint(_.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), std.mem.trim(u8, url.pathname, "/") })?;
-            } else {
-                // Do not include a trailing slash. There might be parameters at the end.
-                registry.url = url.href;
-            }
-
-            return registry;
+            return api.NpmRegistry.fromUrl(_.allocator, str.data);
         }
 
         fn parseRegistryObject(*_, obj: *js_ast.E.Object): !api.NpmRegistry {

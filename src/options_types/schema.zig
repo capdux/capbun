@@ -2489,18 +2489,25 @@ pub fn parseRegistryURLString(self: *NpmRegistryParser, str: *js_ast.E.String) O
             return try self.parseRegistryURLStringImpl(str.data);
     }
 
+pub fn decodePercentOrRaw(self: *NpmRegistryParser, raw: []const u8) OOM![]const u8 {
+            return (blk_catch_2: { break :blk_catch_2 ((PercentEncoding.decodeAlloc(self.allocator, raw)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                return error.OutOfMemory;
+            }
+            return raw; }); });
+    }
+
 pub fn parseRegistryURLStringImpl(self: *NpmRegistryParser, str: []const u8) OOM!NpmRegistry {
             const url = bun.URL.parse(str);
             var registry = std.mem.zeroes(NpmRegistry);
             _ = &registry;
             if (((url.username.len == 0) and (url.password.len > 0))) {
-                registry.token = url.password;
+                registry.token = try self.decodePercentOrRaw(url.password);
                 const trimmed = std.mem.trim(u8, url.pathname, "/");
                 registry.url = (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() }));
             } else {
                 if (((url.username.len > 0) and (url.password.len > 0))) {
-                    registry.username = url.username;
-                    registry.password = url.password;
+                    registry.username = try self.decodePercentOrRaw(url.username);
+                    registry.password = try self.decodePercentOrRaw(url.password);
                     const trimmed = std.mem.trim(u8, url.pathname, "/");
                     registry.url = (if ((trimmed.len > 0)) try std.fmt.allocPrint(self.allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), trimmed }) else try std.fmt.allocPrint(self.allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() }));
                 } else {
@@ -2660,11 +2667,11 @@ pub fn fromUrl(allocator: std.mem.Allocator, str: []const u8) OOM!NpmRegistry {
             var registry = NpmRegistry{  };
             _ = &registry;
             if (((url.username.len > 0) and (url.password.len > 0))) {
-                registry.username = (blk_catch_2: { break :blk_catch_2 ((PercentEncoding.decodeAlloc(allocator, url.username)) catch |e| { _ = &e; break :blk_catch_2 (__sw_blk_5: { const __disc_5 = e; _ = &__disc_5; if ((!cp_has_ok_val(__disc_5) and !cp_is_null_val(__disc_5))) { const __err_v_5 = cp_unwrap_err_val(__disc_5); _ = &__err_v_5; if (cp_match_tag(__err_v_5, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_5 cp_val(url.username); }  unreachable; }); }); });
-                registry.password = (blk_catch_3: { break :blk_catch_3 ((PercentEncoding.decodeAlloc(allocator, url.password)) catch |e| { _ = &e; break :blk_catch_3 (__sw_blk_6: { const __disc_6 = e; _ = &__disc_6; if ((!cp_has_ok_val(__disc_6) and !cp_is_null_val(__disc_6))) { const __err_v_6 = cp_unwrap_err_val(__disc_6); _ = &__err_v_6; if (cp_match_tag(__err_v_6, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_6 cp_val(url.password); }  unreachable; }); }); });
+                registry.username = (blk_catch_3: { break :blk_catch_3 ((PercentEncoding.decodeAlloc(allocator, url.username)) catch |e| { _ = &e; break :blk_catch_3 (__sw_blk_5: { const __disc_5 = e; _ = &__disc_5; if ((!cp_has_ok_val(__disc_5) and !cp_is_null_val(__disc_5))) { const __err_v_5 = cp_unwrap_err_val(__disc_5); _ = &__err_v_5; if (cp_match_tag(__err_v_5, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_5 cp_val(url.username); }  unreachable; }); }); });
+                registry.password = (blk_catch_4: { break :blk_catch_4 ((PercentEncoding.decodeAlloc(allocator, url.password)) catch |e| { _ = &e; break :blk_catch_4 (__sw_blk_6: { const __disc_6 = e; _ = &__disc_6; if ((!cp_has_ok_val(__disc_6) and !cp_is_null_val(__disc_6))) { const __err_v_6 = cp_unwrap_err_val(__disc_6); _ = &__err_v_6; if (cp_match_tag(__err_v_6, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_6 cp_val(url.password); }  unreachable; }); }); });
             } else {
                 if ((url.username.len > 0)) {
-                    const username = (blk_catch_4: { break :blk_catch_4 ((PercentEncoding.decodeAlloc(allocator, url.username)) catch |e| { _ = &e; break :blk_catch_4 (__sw_blk_7: { const __disc_7 = e; _ = &__disc_7; if ((!cp_has_ok_val(__disc_7) and !cp_is_null_val(__disc_7))) { const __err_v_7 = cp_unwrap_err_val(__disc_7); _ = &__err_v_7; if (cp_match_tag(__err_v_7, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_7 cp_val(url.username); }  unreachable; }); }); });
+                    const username = (blk_catch_5: { break :blk_catch_5 ((PercentEncoding.decodeAlloc(allocator, url.username)) catch |e| { _ = &e; break :blk_catch_5 (__sw_blk_7: { const __disc_7 = e; _ = &__disc_7; if ((!cp_has_ok_val(__disc_7) and !cp_is_null_val(__disc_7))) { const __err_v_7 = cp_unwrap_err_val(__disc_7); _ = &__err_v_7; if (cp_match_tag(__err_v_7, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_7 cp_val(url.username); }  unreachable; }); }); });
                     if ((std.mem.indexOfAny(u8, username, "\r\n\x00") != null)) {
                         registry.username = username;
                     } else {
@@ -2679,7 +2686,7 @@ pub fn fromUrl(allocator: std.mem.Allocator, str: []const u8) OOM!NpmRegistry {
                     }
                 } else {
                     if ((url.password.len > 0)) {
-                        registry.token = (blk_catch_5: { break :blk_catch_5 ((PercentEncoding.decodeAlloc(allocator, url.password)) catch |e| { _ = &e; break :blk_catch_5 (__sw_blk_9: { const __disc_9 = e; _ = &__disc_9; if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_9 cp_val(url.password); }  unreachable; }); }); });
+                        registry.token = (blk_catch_6: { break :blk_catch_6 ((PercentEncoding.decodeAlloc(allocator, url.password)) catch |e| { _ = &e; break :blk_catch_6 (__sw_blk_9: { const __disc_9 = e; _ = &__disc_9; if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_9 cp_val(url.password); }  unreachable; }); }); });
                     } else {
                         registry.url = url.href;
                         return registry;

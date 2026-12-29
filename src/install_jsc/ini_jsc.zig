@@ -170,7 +170,7 @@ pub fn loadNpmrcFromJS(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFram
             _ = &default_registry_username;
             var default_registry_password = (if ((reg != null)) bun.String.fromBytes(reg.?.password) else bun.String.empty);
             _ = &default_registry_password;
-            var default_registry_auth = bun.String.empty;
+            var default_registry_auth = (if ((reg != null)) bun.String.fromBytes(reg.?.auth) else bun.String.empty);
             _ = &default_registry_auth;
             var g_reg_url = DerefGuard(bun.String){ .ptr = (&default_registry_url) };
             _ = &g_reg_url;

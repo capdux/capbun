@@ -92,7 +92,7 @@ pub struct IniTestingAPIs {
         let default_registry_token = if (reg != null) bun.String.fromBytes(reg.?.token) else bun.String.empty;
         let default_registry_username = if (reg != null) bun.String.fromBytes(reg.?.username) else bun.String.empty;
         let default_registry_password = if (reg != null) bun.String.fromBytes(reg.?.password) else bun.String.empty;
-        let default_registry_auth = bun.String.empty;
+        let default_registry_auth = if (reg != null) bun.String.fromBytes(reg.?.auth) else bun.String.empty;
         const g_reg_url = DerefGuard<bun.String>{ ptr: &default_registry_url };
         const g_reg_tok = DerefGuard<bun.String>{ ptr: &default_registry_token };
         const g_reg_usr = DerefGuard<bun.String>{ ptr: &default_registry_username };
