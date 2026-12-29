@@ -527,7 +527,20 @@ else => dependency.name_hash,
             }
         }
         if (((!dependency.behavior.isWorkspace()) and ((dependency.version.tag != .npm) or (!(if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias)))) {
-            if (mgr.lockfile.overrides.get(name_hash)) |new_override| {
+            var parent_name_hash: ?PackageNameHash = null;
+            _ = &parent_name_hash;
+            var parent_version: ?Semver.Version = null;
+            _ = &parent_version;
+            if (mgr.lockfile.getParentPkgOfDependency(id)) |declarer| {
+                _ = &declarer;
+                parent_name_hash = mgr.lockfile.packages.items(.name_hash)[@as(usize, @intCast(declarer))];
+                const pres = mgr.lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))];
+                if ((pres.tag == .npm)) {
+                    parent_version = (if (@typeInfo(@TypeOf(pres)) == .@"enum") @intFromEnum(pres) else pres.value).npm.version;
+                }
+            }
+            const target_version: ?Semver.Version = (if ((dependency.version.tag == .npm)) (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version.getExactVersion() else null);
+            if (mgr.lockfile.overrides.getScoped(mgr.allocator, mgr.lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, name_hash, target_version)) |new_override| {
                 _ = &new_override;
                 if ((!(mgr.options.runtime_auto_install and ((new_override.tag == .folder) or (new_override.tag == .symlink))))) {
                     _ = debug("override: {s} -> {s}", .{ mgr.lockfile.str((&dependency.version.literal)), mgr.lockfile.str((&new_override.literal)) });
@@ -1231,7 +1244,20 @@ pub fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID) bo
             return true;
         }
         const dep = (&lockfile.buffers.dependencies.items[@as(usize, @intCast(id))]);
-        return (lockfile.overrides.get(dep.name_hash) != null);
+        var parent_name_hash: ?PackageNameHash = null;
+        _ = &parent_name_hash;
+        var parent_version: ?Semver.Version = null;
+        _ = &parent_version;
+        if (lockfile.getParentPkgOfDependency(id)) |declarer| {
+            _ = &declarer;
+            parent_name_hash = lockfile.packages.items(.name_hash)[@as(usize, @intCast(declarer))];
+            const pres = lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))];
+            if ((pres.tag == .npm)) {
+                parent_version = (if (@typeInfo(@TypeOf(pres)) == .@"enum") @intFromEnum(pres) else pres.value).npm.version;
+            }
+        }
+        const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
+        return (lockfile.overrides.getScoped(lockfile.allocator, lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, dep.name_hash, target_version) != null);
 }
 
 pub fn mayNameLocalTarball(lockfile: *const Lockfile, declarer: PackageID) bool {
@@ -1398,6 +1424,17 @@ else => unreachable,
 });
 }
 
+pub fn warnIncorrectPeerDependency(mgr: *PackageManager, dependency_id: DependencyID, existing_package: *const Lockfile.Package, name: String, version: *const Dependency.Version) void {
+        const buf = mgr.lockfile.buffers.string_bytes.items;
+        if (mgr.lockfile.getParentPkgOfDependency(dependency_id)) |declarer| {
+            _ = &declarer;
+            const packages = (&mgr.lockfile.packages);
+            _ = (mgr.log.addWarningFmt(null, logger.Loc.Empty, mgr.allocator, "incorrect peer dependency \"{f}@{f}\": \"{f}@{f}\" requires \"{f}@{f}\"", .{ (if (@typeInfo(@TypeOf(existing_package)) == .@"enum" or @typeInfo(@TypeOf(existing_package)) == .@"union") @tagName(existing_package) else if (@typeInfo(@TypeOf(existing_package)) == .pointer and @typeInfo(@TypeOf(existing_package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(existing_package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(existing_package)).pointer.child) == .@"union")) @tagName(existing_package.*) else existing_package.name).fmt(buf), existing_package.resolution.fmt(buf, .auto), packages.items(.name)[@as(usize, @intCast(declarer))].fmt(buf), packages.items(.resolution)[@as(usize, @intCast(declarer))].fmt(buf, .auto), name.fmt(buf), version.literal.fmt(buf) })) catch unreachable;
+        } else {
+            _ = (mgr.log.addWarningFmt(null, logger.Loc.Empty, mgr.allocator, "incorrect peer dependency \"{f}@{f}\"", .{ (if (@typeInfo(@TypeOf(existing_package)) == .@"enum" or @typeInfo(@TypeOf(existing_package)) == .@"union") @tagName(existing_package) else if (@typeInfo(@TypeOf(existing_package)) == .pointer and @typeInfo(@TypeOf(existing_package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(existing_package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(existing_package)).pointer.child) == .@"union")) @tagName(existing_package.*) else existing_package.name).fmt(buf), existing_package.resolution.fmt(buf, .auto) })) catch unreachable;
+        }
+}
+
 pub fn getOrPutResolvedPackage(mgr: *PackageManager, name_hash: PackageNameHash, name: String, dependency: *const Dependency, version: Dependency.Version, behavior: Behavior, dependency_id: DependencyID, resolution: PackageID, install_peer: bool, comptime successFn: anytype) !?ResolvedPackageResult {
         if ((install_peer and behavior.isPeer())) {
             if (mgr.lockfile.package_index.get(name_hash)) |index| {
@@ -1415,7 +1452,7 @@ if ((existing_id < resolutions.len)) {
                     const ver_tag = version.tag;
                     if (((((res_tag == .npm) and (ver_tag == .npm)) or ((res_tag == .git) and (ver_tag == .git))) or ((res_tag == .github) and (ver_tag == .github)))) {
                         const existing_package = mgr.lockfile.packages.get(existing_id);
-                        _ = (mgr.log.addWarningFmt(null, logger.Loc.Empty, mgr.allocator, "incorrect peer dependency \"{f}@{f}\"", .{ (if (@typeInfo(@TypeOf(existing_package)) == .@"enum" or @typeInfo(@TypeOf(existing_package)) == .@"union") @tagName(existing_package) else if (@typeInfo(@TypeOf(existing_package)) == .pointer and @typeInfo(@TypeOf(existing_package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(existing_package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(existing_package)).pointer.child) == .@"union")) @tagName(existing_package.*) else existing_package.name).fmt(mgr.lockfile.buffers.string_bytes.items), existing_package.resolution.fmt(mgr.lockfile.buffers.string_bytes.items, .auto) })) catch unreachable;
+                        _ = warnIncorrectPeerDependency(mgr, dependency_id, (&existing_package), name, (&version));
                         _ = successFn(mgr, dependency_id, existing_id);
                         return .{ .package = mgr.lockfile.packages.get(existing_id) };
                     }
@@ -1438,7 +1475,7 @@ for (list.items) |existing_id| {
                     if (((((res_tag == .npm) and (ver_tag == .npm)) or ((res_tag == .git) and (ver_tag == .git))) or ((res_tag == .github) and (ver_tag == .github)))) {
                         const existing_package_id = list.items[0];
                         const existing_package = mgr.lockfile.packages.get(existing_package_id);
-                        _ = (mgr.log.addWarningFmt(null, logger.Loc.Empty, mgr.allocator, "incorrect peer dependency \"{f}@{f}\"", .{ (if (@typeInfo(@TypeOf(existing_package)) == .@"enum" or @typeInfo(@TypeOf(existing_package)) == .@"union") @tagName(existing_package) else if (@typeInfo(@TypeOf(existing_package)) == .pointer and @typeInfo(@TypeOf(existing_package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(existing_package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(existing_package)).pointer.child) == .@"union")) @tagName(existing_package.*) else existing_package.name).fmt(mgr.lockfile.buffers.string_bytes.items), existing_package.resolution.fmt(mgr.lockfile.buffers.string_bytes.items, .auto) })) catch unreachable;
+                        _ = warnIncorrectPeerDependency(mgr, dependency_id, (&existing_package), name, (&version));
                         _ = successFn(mgr, dependency_id, list.items[0]);
                         return .{ .package = mgr.lockfile.packages.get(existing_package_id) };
                     }

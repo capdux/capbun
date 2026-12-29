@@ -403,7 +403,7 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                 const from_resolutions = from_package.resolutions.get(from_lockfile.buffers.resolutions.items);
                 var to_i: usize = 0;
                 _ = &to_i;
-                if ((from_lockfile.overrides.map.count() != to_lockfile.overrides.map.count())) {
+                if (((from_lockfile.overrides.map.count() != to_lockfile.overrides.map.count()) or (from_lockfile.overrides.scoped.items.len != to_lockfile.overrides.scoped.items.len))) {
                     summary.overrides_changed = true;
                     if (PackageManager.verbose_install) {
                         _ = Output.prettyErrorln("Overrides changed since last install", .{});

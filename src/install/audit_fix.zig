@@ -715,8 +715,13 @@ pub fn pinFor(allocator: Allocator, lockfile: *const Lockfile, dep_id: usize, de
             return null;
         }
         const is_alias = ((dep.version.tag == .npm) and (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.is_alias);
-        if (((!is_alias) and (lockfile.overrides.get(dep.name_hash) != null))) {
-            return null;
+        if ((!is_alias)) {
+            const parent_name_hash: ?u64 = lockfile.packages.items(.name_hash)[@as(usize, @intCast(parent))];
+            const parent_version: ?Semver.Version = (if ((parent_res.tag == .npm)) (if (@typeInfo(@TypeOf(parent_res)) == .@"enum") @intFromEnum(parent_res) else parent_res.value).npm.version else null);
+            const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
+            if ((lockfile.overrides.getScoped(allocator, buf, parent_name_hash, parent_version, dep.name_hash, target_version) != null)) {
+                return null;
+            }
         }
         const key = (blk_catch_17: { break :blk_catch_17 (((blk_u_23: {
         break :blk_u_23 allocator.dupe(u8, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(buf));

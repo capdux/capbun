@@ -410,6 +410,33 @@ pub fn __cp_deinit(self: *UnlinkAtGuard) void {
 
 pub const Registry = struct {
 
+pub fn cacheControlMaxAge(headers: []const Pico.Header) u32 {
+            var max_age: u32 = 300;
+            _ = &max_age;
+            for (cp_iter_slice(headers)) |header| {
+                _ = &header;
+                if ((!strings.eqlCaseInsensitiveASCIIICheckLength((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name), "cache-control"))) {
+                    continue;
+                }
+                var iter = std.mem.splitScalar(u8, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), 44);
+                _ = &iter;
+                while (iter.next()) |part| {
+                    const trimmed = std.mem.trim(u8, part, " \t");
+                    if ((strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "no-cache") or strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "no-store"))) {
+                        return 0;
+                    }
+                    if (((trimmed.len > "max-age=".len) and strings.eqlCaseInsensitiveASCIIICheckLength(trimmed[0.."max-age=".len], "max-age="))) {
+                        const val = std.mem.trim(u8, trimmed["max-age=".len..], " \t");
+                        const parsed = (blk_catch_1: { break :blk_catch_1 ((std.fmt.parseInt(u32, val, 10)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 0; }); });
+                        if ((parsed < max_age)) {
+                            max_age = parsed;
+                        }
+                    }
+                }
+            }
+            return max_age;
+    }
+
 pub fn getPackageMetadata(allocator: std.mem.Allocator, scope: *const Registry.Scope, response: Pico.Response, body: []const u8, log: *logger.Log, package_name: []const u8, loaded_manifest: ?PackageManifest, package_manager: *PackageManager, is_extended_manifest: bool) !PackageVersionResponse {
             switch (response.status_code) {
 400 => {
@@ -455,7 +482,7 @@ else => {
                 _ = bun.copy(u8, (&new_etag_buf), new_etag);
                 new_etag = new_etag_buf[0..new_etag.len];
             }
-            if (try PackageManifest.parse(allocator, scope, log, body, package_name, newly_last_modified, new_etag, (@as(u32, @truncate((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) else cp_cast_int(u64, (if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))))) + 300), is_extended_manifest)) |package| {
+            if (try PackageManifest.parse(allocator, scope, log, body, package_name, newly_last_modified, new_etag, (@as(u32, @truncate(@as(u64, @intCast(@max(0, std.time.timestamp()))))) +| Registry.cacheControlMaxAge(response.headers.list)), is_extended_manifest)) |package| {
                 _ = &package;
                 if (package_manager.options.enable.manifest_cache) {
                     if (((package_manager.tryGetTemporaryDirectory()) catch null)) |tmp_dir| {
@@ -534,94 +561,55 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
             _ = &user;
             var needs_normalize = false;
             _ = &needs_normalize;
-            if ((registry.token.len == 0)) {
-                _ = outer: {
-                if (((registry.password.len == 0) and (registry.auth.len == 0))) {
-                    var pathname: []const u8 = strings.withoutTrailingSlash(url.pathname);
-                    _ = &pathname;
-                    defer {
-                    {
-                        url.pathname = pathname;
-                        url.path = pathname;
+            const had_creds = (((registry.token.len > 0) or (registry.password.len > 0)) or (registry.auth.len > 0));
+            {
+                var pathname: []const u8 = strings.withoutTrailingSlash(url.pathname);
+                _ = &pathname;
+                defer {
+                {
+                    url.pathname = pathname;
+                    url.path = pathname;
+                }
+                }
+                while ((pathname.len > 0)) {
+                    const last_slash_opt = strings.lastIndexOfChar(pathname, 47);
+                    var segment: []const u8 = (if (last_slash_opt) |last_slash| pathname[(last_slash + 1)..] else pathname);
+                    _ = &segment;
+                    if (((segment.len > 0) and (segment[0] == 58))) {
+                        segment = segment[1..];
                     }
+                    const eql_i = ((strings.indexOfChar(segment, 61)) orelse break);
+                    const key = segment[0..eql_i];
+                    const value: []const u8 = segment[(eql_i + 1)..];
+                    const is_auth_token = strings.eqlCaseInsensitiveASCIIICheckLength(key, "_authToken");
+                    const is_auth = ((!is_auth_token) and strings.eqlCaseInsensitiveASCIIICheckLength(key, "_auth"));
+                    const is_username = (((!is_auth_token) and (!is_auth)) and strings.eqlCaseInsensitiveASCIIICheckLength(key, "username"));
+                    const is_password = ((((!is_auth_token) and (!is_auth)) and (!is_username)) and strings.eqlCaseInsensitiveASCIIICheckLength(key, "_password"));
+                    if (((((!is_auth_token) and (!is_auth)) and (!is_username)) and (!is_password))) {
+                        break;
                     }
-                    var needs_to_check_slash = true;
-                    _ = &needs_to_check_slash;
-                    while (strings.lastIndexOfChar(pathname, 58)) |colon| {
-                        if (((colon > 0) and (pathname[@as(usize, @intCast((colon - 1)))] != 47))) {
-                            break;
-                        }
-                        var segment = pathname[(colon + 1)..];
-                        _ = &segment;
-                        if ((strings.indexOfChar(segment, 47) != null)) {
-                            break;
-                        }
-                        const eql_i = ((strings.indexOfChar(segment, 61)) orelse break);
-                        const value: []const u8 = segment[(eql_i + 1)..];
-                        const key = segment[0..eql_i];
-                        if (((((!strings.eqlComptime(key, "_authToken")) and (!strings.eqlComptime(key, "_auth"))) and (!strings.eqlComptime(key, "username"))) and (!strings.eqlComptime(key, "_password")))) {
-                            break;
-                        }
-                        pathname = pathname[0..colon];
-                        needs_to_check_slash = false;
-                        needs_normalize = true;
-                        if (((pathname.len > 1) and (pathname[@as(usize, @intCast((pathname.len - 1)))] == 47))) {
-                            pathname = pathname[0..(pathname.len - 1)];
-                        }
-                        if (strings.eqlComptime(key, "_authToken")) {
+                    pathname = (if (last_slash_opt) |last_slash| strings.withoutTrailingSlash(pathname[0..last_slash]) else "");
+                    needs_normalize = true;
+                    if ((!had_creds)) {
+                        if ((is_auth_token and (registry.token.len == 0))) {
                             registry.token = value;
-                            break :outer;
-                        }
-                        if (strings.eqlComptime(key, "_auth")) {
-                            auth = value;
-                            break :outer;
-                        }
-                        if (strings.eqlComptime(key, "username")) {
-                            registry.username = value;
-                            continue;
-                        }
-                        if (strings.eqlComptime(key, "_password")) {
-                            registry.password = value;
-                            continue;
-                        }
-                    }
-                    if (needs_to_check_slash) {
-                        if (strings.lastIndexOfChar(pathname, 47)) |last_slash| {
-                            _ = &last_slash;
-                            var remain = pathname[(last_slash + 1)..];
-                            _ = &remain;
-                            if (strings.indexOfChar(remain, 61)) |eql_i| {
-                                _ = &eql_i;
-                                const segment = remain[0..eql_i];
-                                const value = remain[(eql_i + 1)..];
-                                if (strings.eqlComptime(segment, "_authToken")) {
-                                    registry.token = value;
-                                    pathname = pathname[0..(last_slash + 1)];
-                                    needs_normalize = true;
-                                    break :outer;
-                                }
-                                if (strings.eqlComptime(segment, "_auth")) {
-                                    auth = value;
-                                    pathname = pathname[0..(last_slash + 1)];
-                                    needs_normalize = true;
-                                    break :outer;
-                                }
-                                if (strings.eqlComptime(segment, "username")) {
+                        } else {
+                            if ((is_auth and (auth.len == 0))) {
+                                auth = value;
+                            } else {
+                                if ((is_username and (registry.username.len == 0))) {
                                     registry.username = value;
-                                    pathname = pathname[0..(last_slash + 1)];
-                                    needs_normalize = true;
-                                    break :outer;
-                                }
-                                if (strings.eqlComptime(segment, "_password")) {
-                                    registry.password = value;
-                                    pathname = pathname[0..(last_slash + 1)];
-                                    needs_normalize = true;
-                                    break :outer;
+                                } else {
+                                    if ((is_password and (registry.password.len == 0))) {
+                                        registry.password = value;
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+            if ((registry.token.len == 0)) {
                 registry.username = env.getAuto(registry.username);
                 registry.password = env.getAuto(registry.password);
                 const reg_label: []const u8 = (if ((name.len == 0)) "default" else (if ((name[0] == 64)) name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{ name }))));
@@ -634,8 +622,8 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                     _ = Global.exit(1);
                 }
                 if ((((registry.username.len > 0) and (registry.password.len > 0)) and (auth.len == 0))) {
-                    var output_buf = try (blk_u_1: {
-                    break :blk_u_1 allocator.alloc(u8, (((registry.username.len + registry.password.len) + 1) + std.base64.standard.Encoder.calcSize(((registry.username.len + registry.password.len) + 1))));
+                    var output_buf = try (blk_u_2: {
+                    break :blk_u_2 allocator.alloc(u8, (((registry.username.len + registry.password.len) + 1) + std.base64.standard.Encoder.calcSize(((registry.username.len + registry.password.len) + 1))));
 
 });
                     _ = &output_buf;
@@ -645,9 +633,7 @@ pub fn fromAPI(name: []const u8, registry_: api.NpmRegistry, allocator: std.mem.
                     _ = @memcpy(user[(registry.username.len + 1)..][0..registry.password.len], registry.password);
                     output_buf = output_buf[user.len..];
                     auth = std.base64.standard.Encoder.encode(output_buf, user);
-                    break :outer;
                 }
-};
             }
             registry.token = env.getAuto(registry.token);
             const reg_label2: []const u8 = (if ((name.len == 0)) "default" else (if ((name[0] == 64)) name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{ name }))));
@@ -962,8 +948,8 @@ pub fn readArray(stream: *ByteFixedStream, comptime Type: type) ![]const Type {
                 return error.BufferTooSmall;
             }
             const result_bytes = remaining[0..byte_len];
-            const result = (blk_u_5: {
-            break :blk_u_5 @as([*]const Type, @ptrCast(@alignCast(result_bytes.ptr)))[0..(result_bytes.len / @sizeOf(Type))];
+            const result = (blk_u_6: {
+            break :blk_u_6 @as([*]const Type, @ptrCast(@alignCast(result_bytes.ptr)))[0..(result_bytes.len / @sizeOf(Type))];
 
 });
             stream.pos = (stream.pos + result_bytes.len);
@@ -1053,7 +1039,7 @@ is_using_o_tmpfile = true;
                     _ = &_guard_file;
                     var ___guard_file_moved = false; _ = &___guard_file_moved;
                     defer if (!___guard_file_moved) { ___guard_file_moved = true; const __T = @TypeOf(_guard_file); if (@typeInfo(__T) == .optional) { if (_guard_file) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_file.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_file; _drop_val.__cp_deinit(); } };
-                    if (bun.sys.linkatTmpfile(file.handle, cache_dir, outpath).unwrap()) |_| {} else |__ce_4| { _ = &__ce_4; if (bun.sys.unlinkat(cache_dir, outpath).unwrap()) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                    if (bun.sys.linkatTmpfile(file.handle, cache_dir, outpath).unwrap()) |_| {} else |__ce_5| { _ = &__ce_5; if (bun.sys.unlinkat(cache_dir, outpath).unwrap()) |_| {} else |__ce_6| { _ = &__ce_6;  }
                     _ = try bun.sys.linkatTmpfile(file.handle, cache_dir, outpath).unwrap(); }
                 } else {
                     var _guard_file = CloseValGuard(@TypeOf(file)){ .val = file };
@@ -1110,7 +1096,7 @@ pub fn loadByFileID(allocator: std.mem.Allocator, scope: *const Registry.Scope, 
             var file_path_buf: [576]u8 = undefined;
             _ = &file_path_buf;
             const file_name = try manifestFileName((&file_path_buf), file_id, scope);
-            const cache_file = (blk_catch_6: { break :blk_catch_6 ((File.openat(.fromStdDir(cache_dir), file_name, bun.O.RDONLY, 0).unwrap()) catch |__ce_6| { _ = &__ce_6; return null; }); });
+            const cache_file = (blk_catch_7: { break :blk_catch_7 ((File.openat(.fromStdDir(cache_dir), file_name, bun.O.RDONLY, 0).unwrap()) catch |__ce_7| { _ = &__ce_7; return null; }); });
             var _guard_cache_file = CloseValGuard(@TypeOf(cache_file)){ .val = cache_file };
             _ = &_guard_cache_file;
             var ___guard_cache_file_moved = false; _ = &___guard_cache_file_moved;
@@ -1238,10 +1224,10 @@ pub fn byteLength(self: PackageManifest, scope: *const Registry.Scope) usize {
             var counter = std.Io.Writer.Discarding.init(&.{});
             _ = &counter;
             const writer = (&counter.writer);
-            if (Serializer.write((blk_u_8: {
-            break :blk_u_8 (&self);
+            if (Serializer.write((blk_u_9: {
+            break :blk_u_9 (&self);
 
-}), scope, @TypeOf(writer), writer)) |_| {} else |__ce_8| { _ = &__ce_8; return 0; }
+}), scope, @TypeOf(writer), writer)) |_| {} else |__ce_9| { _ = &__ce_9; return 0; }
             return counter.count;
     }
 
@@ -1587,7 +1573,7 @@ pub fn parse(allocator: std.mem.Allocator, scope: *const Registry.Scope, log: *l
             _ = &_guard_arena;
             var ___guard_arena_moved = false; _ = &___guard_arena_moved;
             defer if (!___guard_arena_moved) { ___guard_arena_moved = true; const __T = @TypeOf(_guard_arena); if (@typeInfo(__T) == .optional) { if (_guard_arena) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_arena.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_arena; _drop_val.__cp_deinit(); } };
-            const json = (blk_catch_9: { break :blk_catch_9 ((BunJSON.parseUTF8(source, log, arena_.allocator())) catch |__ce_9| { _ = &__ce_9; var cloned_log: logger.Log = .init(bun.default_allocator);
+            const json = (blk_catch_10: { break :blk_catch_10 ((BunJSON.parseUTF8(source, log, arena_.allocator())) catch |__ce_10| { _ = &__ce_10; var cloned_log: logger.Log = .init(bun.default_allocator);
             _ = &cloned_log;
             _ = try log.cloneToWithRecycled((&cloned_log), true);
             log.* = cloned_log;
@@ -1867,8 +1853,8 @@ else => {
             if ((etag.len > 0)) {
                 _ = string_builder.count(etag);
             }
-            var versioned_packages = try (blk_u_17: {
-            break :blk_u_17 allocator.alloc(PackageVersion, (release_versions_len + pre_versions_len));
+            var versioned_packages = try (blk_u_18: {
+            break :blk_u_18 allocator.alloc(PackageVersion, (release_versions_len + pre_versions_len));
 
 });
             _ = &versioned_packages;
@@ -1877,8 +1863,8 @@ else => {
                 _ = allocator.free(versioned_packages);
             }
             }
-            const all_semver_versions = try (blk_u_18: {
-            break :blk_u_18 allocator.alloc(Semver.Version, ((release_versions_len + pre_versions_len) + dist_tags_count));
+            const all_semver_versions = try (blk_u_19: {
+            break :blk_u_19 allocator.alloc(Semver.Version, ((release_versions_len + pre_versions_len) + dist_tags_count));
 
 });
             errdefer {
@@ -1886,8 +1872,8 @@ else => {
                 _ = allocator.free(all_semver_versions);
             }
             }
-            var all_extern_strings = try (blk_u_19: {
-            break :blk_u_19 allocator.alloc(ExternalString, (extern_string_count + tarball_urls_count));
+            var all_extern_strings = try (blk_u_20: {
+            break :blk_u_20 allocator.alloc(ExternalString, (extern_string_count + tarball_urls_count));
 
 });
             _ = &all_extern_strings;
@@ -1896,8 +1882,8 @@ else => {
                 _ = allocator.free(all_extern_strings);
             }
             }
-            var version_extern_strings = try (blk_u_20: {
-            break :blk_u_20 allocator.alloc(ExternalString, dependency_sum);
+            var version_extern_strings = try (blk_u_21: {
+            break :blk_u_21 allocator.alloc(ExternalString, dependency_sum);
 
 });
             _ = &version_extern_strings;
@@ -1906,8 +1892,8 @@ else => {
                 _ = allocator.free(version_extern_strings);
             }
             }
-            var extern_strings_bin_entries = try (blk_u_21: {
-            break :blk_u_21 allocator.alloc(ExternalString, extern_string_count_bin);
+            var extern_strings_bin_entries = try (blk_u_22: {
+            break :blk_u_22 allocator.alloc(ExternalString, extern_string_count_bin);
 
 });
             _ = &extern_strings_bin_entries;
@@ -1918,8 +1904,8 @@ else => {
             }
             var all_extern_strings_bin_entries = extern_strings_bin_entries;
             _ = &all_extern_strings_bin_entries;
-            var all_tarball_url_strings = try (blk_u_22: {
-            break :blk_u_22 allocator.alloc(ExternalString, tarball_urls_count);
+            var all_tarball_url_strings = try (blk_u_23: {
+            break :blk_u_23 allocator.alloc(ExternalString, tarball_urls_count);
 
 });
             _ = &all_tarball_url_strings;
@@ -1930,8 +1916,8 @@ else => {
             }
             var tarball_url_strings = all_tarball_url_strings;
             _ = &tarball_url_strings;
-            var bundled_deps_buf = try (blk_u_23: {
-            break :blk_u_23 allocator.alloc(PackageNameHash, bundled_deps_count);
+            var bundled_deps_buf = try (blk_u_24: {
+            break :blk_u_24 allocator.alloc(PackageNameHash, bundled_deps_count);
 
 });
             _ = &bundled_deps_buf;
@@ -1978,7 +1964,7 @@ else => {
             _ = &prerelease_versions;
             var extern_strings = all_extern_strings;
             _ = &extern_strings;
-            string_builder.cap = (string_builder.cap + ((blk_mod_24: { const __ml_24 = string_builder.cap; const __mr_24 = 64; const __mT_24 = @TypeOf(__ml_24); break :blk_mod_24 if (comptime (@typeInfo(__mT_24) == .int and @typeInfo(__mT_24).int.signedness == .signed) or @typeInfo(__mT_24) == .float) @rem(__ml_24, __mr_24) else (__ml_24 % __mr_24); }) + 64));
+            string_builder.cap = (string_builder.cap + ((blk_mod_25: { const __ml_25 = string_builder.cap; const __mr_25 = 64; const __mT_25 = @TypeOf(__ml_25); break :blk_mod_25 if (comptime (@typeInfo(__mT_25) == .int and @typeInfo(__mT_25).int.signedness == .signed) or @typeInfo(__mT_25) == .float) @rem(__ml_25, __mr_25) else (__ml_25 % __mr_25); }) + 64));
             string_builder.cap = (string_builder.cap * 2);
             _ = try string_builder.allocate(allocator);
             var string_buf: []const u8 = "";
@@ -2110,18 +2096,18 @@ switch (obj.properties.len) {
 
 },
 1 => {
-const bin_name = (((blk_u_28: {
-                        break :blk_u_28 obj.properties.ptr[0];
+const bin_name = (((blk_u_29: {
+                        break :blk_u_29 obj.properties.ptr[0];
 
 }).key.?.asString(allocator)) orelse break :bin);
-                        const value = (((if (@typeInfo(@TypeOf((blk_u_30: {
-                        break :blk_u_30 obj.properties.ptr[0];
+                        const value = (((if (@typeInfo(@TypeOf((blk_u_31: {
+                        break :blk_u_31 obj.properties.ptr[0];
 
-}))) == .@"enum") @intFromEnum((blk_u_30: {
-                        break :blk_u_30 obj.properties.ptr[0];
+}))) == .@"enum") @intFromEnum((blk_u_31: {
+                        break :blk_u_31 obj.properties.ptr[0];
 
-})) else (blk_u_30: {
-                        break :blk_u_30 obj.properties.ptr[0];
+})) else (blk_u_31: {
+                        break :blk_u_31 obj.properties.ptr[0];
 
 }).value).?.asString(allocator)) orelse break :bin);
                         package_version.bin = .{ .tag = .named_file, .value = .{ .named_file = .{ string_builder.append(String, bin_name), string_builder.append(String, value) } } };
@@ -2244,7 +2230,7 @@ else => {
                                 _ = &shasum;
                                 if (shasum.expr.asString(allocator)) |shasum_str| {
                                     _ = &shasum_str;
-                                    package_version.integrity = (blk_catch_12: { break :blk_catch_12 ((Integrity.parseSHASum(shasum_str)) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 Integrity{  }; }); });
+                                    package_version.integrity = (blk_catch_13: { break :blk_catch_13 ((Integrity.parseSHASum(shasum_str)) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 Integrity{  }; }); });
                                 }
                             }
                         }
@@ -2558,7 +2544,7 @@ else => {
             const how_many_bytes_to_store_indices = (switch (max_versions_count) {
 0 => 0,
 1 => 1,
-else => (blk_catch_14: { break :blk_catch_14 ((std.math.divCeil(usize, std.math.log2_int_ceil(usize, max_versions_count), 8)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 0; }); }),
+else => (blk_catch_15: { break :blk_catch_15 ((std.math.divCeil(usize, std.math.log2_int_ceil(usize, max_versions_count), 8)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 0; }); }),
 });
             switch (how_many_bytes_to_store_indices) {
 1 => {
@@ -2673,7 +2659,7 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
             return registry.user[0..sep];
         }
         if ((registry.auth.len > 0)) {
-            const dec_len = (blk_catch_15: { break :blk_catch_15 ((std.base64.standard.Decoder.calcSizeForSlice(registry.auth)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 0; }); });
+            const dec_len = (blk_catch_16: { break :blk_catch_16 ((std.base64.standard.Decoder.calcSizeForSlice(registry.auth)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 0; }); });
             if ((dec_len > 0)) {
                 if (((allocator.alloc(u8, dec_len)) catch null)) |dec_buf| {
                     _ = &dec_buf;
@@ -2756,11 +2742,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
         const url = URL.parse(print_buf.items);
         var req = http.AsyncHTTP.initSync(allocator, .GET, url, headers.entries, headers.content.ptr.?[0..headers.content.len], (&response_buf), "", null, null, .follow);
         _ = &req;
-        const res = (blk_catch_18: { break :blk_catch_18 ((req.sendSync()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const res = (blk_catch_19: { break :blk_catch_19 ((req.sendSync()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         _ = Output.err(e, "whoami request failed to send", .{});
-        break :blk_catch_18 Global.crash(); }); });
+        break :blk_catch_19 Global.crash(); }); });
         if ((res.status_code >= 400)) {
             const otp_response = false;
             _ = try responseError(allocator, (&req), (&res), null, (&response_buf), otp_response);
@@ -2774,11 +2760,11 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
         var log = logger.Log.init(allocator);
         _ = &log;
         const source = (&logger.Source.initPathString("???", response_buf.list.items));
-        const json = (blk_catch_19: { break :blk_catch_19 ((BunJSON.parseUTF8(source, (&log), allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const json = (blk_catch_20: { break :blk_catch_20 ((BunJSON.parseUTF8(source, (&log), allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         _ = Output.err(e, "failed to parse '/-/whoami' response body as JSON", .{});
-        break :blk_catch_19 Global.crash(); }); });
+        break :blk_catch_20 Global.crash(); }); });
         const user_pair = try json.getString(allocator, "username");
         if (user_pair) |pair| {
             _ = &pair;
@@ -2788,7 +2774,7 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager) WhoamiErro
 }
 
 pub fn parseOptionalJson(source: *const logger.Source, log: *logger.Log, allocator: std.mem.Allocator) !?BunJSON.Expr {
-        return (blk_catch_20: { break :blk_catch_20 ((BunJSON.parseUTF8(source, log, allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        return (blk_catch_21: { break :blk_catch_21 ((BunJSON.parseUTF8(source, log, allocator)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         return null; }); });
@@ -2840,8 +2826,8 @@ pub fn responseError(allocator: std.mem.Allocator, req: *const http.AsyncHTTP, r
 pub fn sortExternVersions(comptime int_bytes: usize, max_versions_count: usize, releases: *ExternVersionMap, prereleases: *ExternVersionMap, string_buf: []const u8, versioned_packages: []const PackageVersion, all_semver_versions: []const Semver.Version) !void {
         const Int = std.@"meta".Int(.unsigned, (int_bytes * 8));
         const ExternVersionSorter = ExternVersionSorterType(Int);
-        var all_indices = try (blk_u_39: {
-        break :blk_u_39 bun.default_allocator.alloc(Int, max_versions_count);
+        var all_indices = try (blk_u_40: {
+        break :blk_u_40 bun.default_allocator.alloc(Int, max_versions_count);
 
 });
         _ = &all_indices;
@@ -2850,8 +2836,8 @@ pub fn sortExternVersions(comptime int_bytes: usize, max_versions_count: usize, 
         var ___guard_indices_moved = false; _ = &___guard_indices_moved;
         defer if (!___guard_indices_moved) { ___guard_indices_moved = true; const __T = @TypeOf(_guard_indices); if (@typeInfo(__T) == .optional) { if (_guard_indices) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_indices.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_indices; _drop_val.__cp_deinit(); } };
         const releases_list: [2]*ExternVersionMap = [2]*ExternVersionMap{ releases, prereleases };
-        var all_cloned_versions = try (blk_u_40: {
-        break :blk_u_40 bun.default_allocator.alloc(Semver.Version, max_versions_count);
+        var all_cloned_versions = try (blk_u_41: {
+        break :blk_u_41 bun.default_allocator.alloc(Semver.Version, max_versions_count);
 
 });
         _ = &all_cloned_versions;
@@ -2859,8 +2845,8 @@ pub fn sortExternVersions(comptime int_bytes: usize, max_versions_count: usize, 
         _ = &_guard_versions;
         var ___guard_versions_moved = false; _ = &___guard_versions_moved;
         defer if (!___guard_versions_moved) { ___guard_versions_moved = true; const __T = @TypeOf(_guard_versions); if (@typeInfo(__T) == .optional) { if (_guard_versions) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_versions.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_versions; _drop_val.__cp_deinit(); } };
-        var all_cloned_packages = try (blk_u_41: {
-        break :blk_u_41 bun.default_allocator.alloc(PackageVersion, max_versions_count);
+        var all_cloned_packages = try (blk_u_42: {
+        break :blk_u_42 bun.default_allocator.alloc(PackageVersion, max_versions_count);
 
 });
         _ = &all_cloned_packages;
@@ -2875,13 +2861,13 @@ pub fn sortExternVersions(comptime int_bytes: usize, max_versions_count: usize, 
             _ = &indices;
             const cloned_packages = all_cloned_packages[0..release.keys.len];
             const cloned_versions = all_cloned_versions[0..release.keys.len];
-            var versioned_packages_ = (blk_u_42: {
-            break :blk_u_42 @constCast(release.values.get(versioned_packages));
+            var versioned_packages_ = (blk_u_43: {
+            break :blk_u_43 @constCast(release.values.get(versioned_packages));
 
 });
             _ = &versioned_packages_;
-            var semver_versions_ = (blk_u_43: {
-            break :blk_u_43 @constCast(release.keys.get(all_semver_versions));
+            var semver_versions_ = (blk_u_44: {
+            break :blk_u_44 @constCast(release.keys.get(all_semver_versions));
 
 });
             _ = &semver_versions_;

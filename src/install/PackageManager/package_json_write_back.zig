@@ -649,7 +649,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
                     }
                 }
             }
-            const sync_maps = (is_root and ((((scratch.lockfile.overrides.map.count() > 0) or scratch.lockfile.catalogs.hasAny()) or (manager.lockfile.overrides.map.count() > 0)) or manager.lockfile.catalogs.hasAny()));
+            const sync_maps = (is_root and (((scratch.lockfile.overrides.hasAny() or scratch.lockfile.catalogs.hasAny()) or manager.lockfile.overrides.hasAny()) or manager.lockfile.catalogs.hasAny()));
             if (((changed.items.len == 0) and (!sync_maps))) {
                 continue;
             }

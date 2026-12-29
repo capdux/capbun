@@ -312,7 +312,29 @@ pub fn joinConfigPath(dir: []const u8, path: []const u8, buf: *bun.PathBuffer) ?
         if (resolve_path.joinAbsStringBufChecked(dir, buf[0..(buf.len - 1)], (&parts), .auto)) |joined| {
             _ = &joined;
             buf[cp_cast_int(usize, joined.len)] = 0;
-            return buf[0..joined.len :0];
+            const out = buf[0..joined.len :0];
+            if ((((!Environment.isWindows) and (std.mem.indexOfScalar(u8, path, 92) != null)) and (!bun.sys.existsZ(out)))) {
+                var norm_buf: bun.PathBuffer = undefined;
+                _ = &norm_buf;
+                var n: usize = 0;
+                _ = &n;
+                while (((n < path.len) and (n < norm_buf.len))) : (n = (n + 1)) {
+                    norm_buf[cp_cast_int(usize, n)] = (if ((path[@as(usize, @intCast(n))] == 92)) 47 else path[@as(usize, @intCast(n))]);
+                }
+                norm_buf[cp_cast_int(usize, n)] = 0;
+                const norm_slice: []const u8 = bun.sliceTo((&norm_buf), 0);
+                var norm_parts: [1][]const u8 = [1][]const u8{ norm_slice };
+                _ = &norm_parts;
+                if (resolve_path.joinAbsStringBufChecked(dir, buf[0..(buf.len - 1)], (&norm_parts), .auto)) |joined2| {
+                    _ = &joined2;
+                    buf[cp_cast_int(usize, joined2.len)] = 0;
+                    const out2 = buf[0..joined2.len :0];
+                    if (bun.sys.existsZ(out2)) {
+                        return out2;
+                    }
+                }
+            }
+            return out;
         }
         return null;
 }
@@ -1062,7 +1084,7 @@ else => 0,
                 ctx.runtime_options.cpu_prof.enabled = true;
                 if (args.option("--cpu-prof-name")) |name| {
                     _ = &name;
-                    (if (@typeInfo(@TypeOf(ctx.runtime_options.cpu_prof)) == .@"enum" or @typeInfo(@TypeOf(ctx.runtime_options.cpu_prof)) == .@"union") @tagName(ctx.runtime_options.cpu_prof) else if (@typeInfo(@TypeOf(ctx.runtime_options.cpu_prof)) == .pointer and @typeInfo(@TypeOf(ctx.runtime_options.cpu_prof)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx.runtime_options.cpu_prof)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx.runtime_options.cpu_prof)).pointer.child) == .@"union")) @tagName(ctx.runtime_options.cpu_prof.*) else ctx.runtime_options.cpu_prof.name) = name;
+                    ctx.runtime_options.cpu_prof.name = name;
                 }
                 if (args.option("--cpu-prof-dir")) |dir| {
                     _ = &dir;
@@ -1093,7 +1115,7 @@ else => 0,
                 ctx.runtime_options.heap_prof.text_format = true;
                 if (args.option("--heap-prof-name")) |name| {
                     _ = &name;
-                    (if (@typeInfo(@TypeOf(ctx.runtime_options.heap_prof)) == .@"enum" or @typeInfo(@TypeOf(ctx.runtime_options.heap_prof)) == .@"union") @tagName(ctx.runtime_options.heap_prof) else if (@typeInfo(@TypeOf(ctx.runtime_options.heap_prof)) == .pointer and @typeInfo(@TypeOf(ctx.runtime_options.heap_prof)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx.runtime_options.heap_prof)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx.runtime_options.heap_prof)).pointer.child) == .@"union")) @tagName(ctx.runtime_options.heap_prof.*) else ctx.runtime_options.heap_prof.name) = name;
+                    ctx.runtime_options.heap_prof.name = name;
                 }
                 if (args.option("--heap-prof-dir")) |dir| {
                     _ = &dir;
@@ -1109,7 +1131,7 @@ else => 0,
                     ctx.runtime_options.heap_prof.text_format = heap_prof_md;
                     if (args.option("--heap-prof-name")) |name| {
                         _ = &name;
-                        (if (@typeInfo(@TypeOf(ctx.runtime_options.heap_prof)) == .@"enum" or @typeInfo(@TypeOf(ctx.runtime_options.heap_prof)) == .@"union") @tagName(ctx.runtime_options.heap_prof) else if (@typeInfo(@TypeOf(ctx.runtime_options.heap_prof)) == .pointer and @typeInfo(@TypeOf(ctx.runtime_options.heap_prof)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx.runtime_options.heap_prof)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx.runtime_options.heap_prof)).pointer.child) == .@"union")) @tagName(ctx.runtime_options.heap_prof.*) else ctx.runtime_options.heap_prof.name) = name;
+                        ctx.runtime_options.heap_prof.name = name;
                     }
                     if (args.option("--heap-prof-dir")) |dir| {
                         _ = &dir;

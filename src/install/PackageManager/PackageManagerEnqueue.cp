@@ -524,7 +524,27 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
         // allow overriding all dependencies unless the dependency is coming directly from an alias, "npm:<this dep>" or
         // if it's a workspaceOnly dependency
         if (!dependency.behavior.isWorkspace() && (dependency.version.tag != .npm || !dependency.version.value.npm.is_alias)) {
-            if (new_override := mgr.lockfile.overrides.get(name_hash)) {
+            let parent_name_hash: PackageNameHash? = null;
+            let parent_version: Semver.Version? = null;
+            if (declarer := mgr.lockfile.getParentPkgOfDependency(id)) {
+                parent_name_hash = mgr.lockfile.packages.items(.name_hash)[declarer];
+                const pres = mgr.lockfile.packages.items(.resolution)[declarer];
+                if (pres.tag == .npm) {
+                    parent_version = pres.value.npm.version;
+                }
+            }
+            const target_version: Semver.Version? = if (dependency.version.tag == .npm)
+                dependency.version.value.npm.version.getExactVersion()
+            else
+                null;
+            if (new_override := mgr.lockfile.overrides.getScoped(
+                mgr.allocator,
+                mgr.lockfile.buffers.string_bytes.items,
+                parent_name_hash,
+                parent_version,
+                name_hash,
+                target_version,
+            )) {
                 if (!(mgr.options.runtime_auto_install && (new_override.tag == .folder || new_override.tag == .symlink))) {
                     debug("override: {s} -> {s}", .{ mgr.lockfile.str(&dependency.version.literal), mgr.lockfile.str(&new_override.literal) });
 
@@ -1728,7 +1748,27 @@ fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID): bool 
         return true;
     }
     const dep = &lockfile.buffers.dependencies.items[id];
-    return lockfile.overrides.get(dep.name_hash) != null;
+    let parent_name_hash: PackageNameHash? = null;
+    let parent_version: Semver.Version? = null;
+    if (declarer := lockfile.getParentPkgOfDependency(id)) {
+        parent_name_hash = lockfile.packages.items(.name_hash)[declarer];
+        const pres = lockfile.packages.items(.resolution)[declarer];
+        if (pres.tag == .npm) {
+            parent_version = pres.value.npm.version;
+        }
+    }
+    const target_version: Semver.Version? = if (dep.version.tag == .npm)
+        dep.version.value.npm.version.getExactVersion()
+    else
+        null;
+    return lockfile.overrides.getScoped(
+        lockfile.allocator,
+        lockfile.buffers.string_bytes.items,
+        parent_name_hash,
+        parent_version,
+        dep.name_hash,
+        target_version,
+    ) != null;
 }
 
 fn mayNameLocalTarball(lockfile: *const Lockfile, declarer: PackageID): bool {
@@ -2065,6 +2105,44 @@ fn getOrPutResolvedPackageWithFindResult(
     };
 }
 
+fn warnIncorrectPeerDependency(
+    mgr: *PackageManager,
+    dependency_id: DependencyID,
+    existing_package: *const Lockfile.Package,
+    name: String,
+    version: *const Dependency.Version,
+) {
+    const buf = mgr.lockfile.buffers.string_bytes.items;
+    if (declarer := mgr.lockfile.getParentPkgOfDependency(dependency_id)) {
+        const packages = &mgr.lockfile.packages;
+        mgr.log.addWarningFmt(
+            null,
+            logger.Loc.Empty,
+            mgr.allocator,
+            "incorrect peer dependency \"{f}@{f}\": \"{f}@{f}\" requires \"{f}@{f}\"",
+            .{
+                existing_package.name.fmt(buf),
+                existing_package.resolution.fmt(buf, .auto),
+                packages.items(.name)[declarer].fmt(buf),
+                packages.items(.resolution)[declarer].fmt(buf, .auto),
+                name.fmt(buf),
+                version.literal.fmt(buf),
+            },
+        ) catch unreachable;
+    } else {
+        mgr.log.addWarningFmt(
+            null,
+            logger.Loc.Empty,
+            mgr.allocator,
+            "incorrect peer dependency \"{f}@{f}\"",
+            .{
+                existing_package.name.fmt(buf),
+                existing_package.resolution.fmt(buf, .auto),
+            },
+        ) catch unreachable;
+    }
+}
+
 fn getOrPutResolvedPackage(
     mgr: *PackageManager,
     name_hash: PackageNameHash,
@@ -2096,16 +2174,7 @@ fn getOrPutResolvedPackage(
                         const ver_tag = version.tag;
                         if ((res_tag == .npm && ver_tag == .npm) || (res_tag == .git && ver_tag == .git) || (res_tag == .github && ver_tag == .github)) {
                             const existing_package = mgr.lockfile.packages.get(existing_id);
-                            mgr.log.addWarningFmt(
-                                null,
-                                logger.Loc.Empty,
-                                mgr.allocator,
-                                "incorrect peer dependency \"{f}@{f}\"",
-                                .{
-                                    existing_package.name.fmt(mgr.lockfile.buffers.string_bytes.items),
-                                    existing_package.resolution.fmt(mgr.lockfile.buffers.string_bytes.items, .auto),
-                                },
-                            ) catch unreachable;
+                            warnIncorrectPeerDependency(mgr, dependency_id, &existing_package, name, &version);
                             successFn(mgr, dependency_id, existing_id);
                             return .{
                                 // we must fetch it from the packages array again, incase the package array mutates the value in the `successFn`
@@ -2133,16 +2202,7 @@ fn getOrPutResolvedPackage(
                         if ((res_tag == .npm && ver_tag == .npm) || (res_tag == .git && ver_tag == .git) || (res_tag == .github && ver_tag == .github)) {
                             const existing_package_id = list.items[0];
                             const existing_package = mgr.lockfile.packages.get(existing_package_id);
-                            mgr.log.addWarningFmt(
-                                null,
-                                logger.Loc.Empty,
-                                mgr.allocator,
-                                "incorrect peer dependency \"{f}@{f}\"",
-                                .{
-                                    existing_package.name.fmt(mgr.lockfile.buffers.string_bytes.items),
-                                    existing_package.resolution.fmt(mgr.lockfile.buffers.string_bytes.items, .auto),
-                                },
-                            ) catch unreachable;
+                            warnIncorrectPeerDependency(mgr, dependency_id, &existing_package, name, &version);
                             successFn(mgr, dependency_id, list.items[0]);
                             return .{
                                 // we must fetch it from the packages array again, incase the package array mutates the value in the `successFn`

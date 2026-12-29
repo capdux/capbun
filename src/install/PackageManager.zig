@@ -900,6 +900,47 @@ pub fn httpThreadOnInitError(e: HTTP.InitError, opts: HTTP.HTTPThread.InitOpts) 
         _ = Global.crash();
 }
 
+pub fn resolveNpmrcConfigPath(allocator: std.mem.Allocator, raw_path: []const u8, base_dir: []const u8) [:0]const u8 {
+        var norm_buf: bun.PathBuffer = undefined;
+        _ = &norm_buf;
+        var normalized: []const u8 = raw_path;
+        _ = &normalized;
+        if (comptime (!Environment.isWindows)) {
+            if (((strings.indexOfChar(raw_path, 92) != null) and (raw_path.len < norm_buf.len))) {
+                _ = @memcpy(norm_buf[0..raw_path.len], raw_path);
+                {
+                    var i: usize = 0;
+                    _ = &i;
+                    const __end_8 = raw_path.len;
+                    while (i < __end_8) : (i += 1) {
+                        if ((norm_buf[@as(usize, @intCast(i))] == 92)) {
+                            norm_buf[cp_cast_int(usize, i)] = 47;
+                        }
+                    }
+                }
+                norm_buf[cp_cast_int(usize, raw_path.len)] = 0;
+                normalized = bun.sliceTo((&norm_buf), 0);
+            }
+        }
+        var tilde_buf: bun.PathBuffer = undefined;
+        _ = &tilde_buf;
+        const expanded = Options.expandTildeBuf(normalized, (&tilde_buf));
+        if (std.fs.path.isAbsolute(expanded)) {
+            return bun.handleOom((blk_u_9: {
+            break :blk_u_9 allocator.dupeZ(u8, expanded);
+
+}));
+        }
+        var join_buf: bun.PathBuffer = undefined;
+        _ = &join_buf;
+        const parts: [1][]const u8 = .{ expanded };
+        const joined = Path.joinAbsStringBufZ(base_dir, (&join_buf), (&parts), .auto);
+        return bun.handleOom((blk_u_10: {
+        break :blk_u_10 allocator.dupeZ(u8, joined);
+
+}));
+}
+
 pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcommand) !InitResult_ {
         const __cp_trampoline_isSharedDirectory = struct {
             pub fn isSharedDirectory(dir: []const u8) bool {
@@ -922,6 +963,17 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
             }
         };
 _ = @TypeOf(__cp_trampoline_isSharedDirectory);
+        var invocation_cwd_buf: bun.PathBuffer = undefined;
+        _ = &invocation_cwd_buf;
+        const invocation_cwd: []const u8 = (blk_catch_8: { break :blk_catch_8 ((bun.sys.getcwd((&invocation_cwd_buf)).unwrap()) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 ""; }); });
+        var invocation_cwd_z: ?[:0]const u8 = null;
+        _ = &invocation_cwd_z;
+        if (((invocation_cwd.len > 0) and (invocation_cwd.len < invocation_cwd_buf.len))) {
+            invocation_cwd_buf[cp_cast_int(usize, invocation_cwd.len)] = 0;
+            invocation_cwd_z = invocation_cwd_buf[0..invocation_cwd.len :0];
+        }
+        var deferred_global_dir: ?std.fs.Dir = null;
+        _ = &deferred_global_dir;
         if (cli.global) {
             var explicit_global_dir: []const u8 = "";
             _ = &explicit_global_dir;
@@ -932,9 +984,31 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                     explicit_global_dir = dir;
                 }
             }
-            var global_dir = try Options.openGlobalDir(explicit_global_dir);
-            _ = &global_dir;
-            _ = try global_dir.setAsCwd();
+            deferred_global_dir = try Options.openGlobalDir(explicit_global_dir);
+            if (cli.config) |cfg| {
+                _ = &cfg;
+                _ = &cfg;
+                if ((ctx.args.absolute_working_dir == null)) {
+                    if (invocation_cwd_z) |cz| {
+                        _ = &cz;
+                        ctx.args.absolute_working_dir = cz;
+                    }
+                }
+                _ = try BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand);
+            } else {
+                var home_cfg_buf: bun.PathBuffer = undefined;
+                _ = &home_cfg_buf;
+                if (BunArguments.getHomeConfigPath((&home_cfg_buf))) |home_cfg| {
+                    _ = &home_cfg;
+                    _ = try BunArguments.loadConfigPath(ctx.allocator, true, home_cfg, ctx, .InstallCommand);
+                }
+            }
+            if (deferred_global_dir) |gdir| {
+                _ = &gdir;
+                var mut_gdir = gdir;
+                _ = &mut_gdir;
+                _ = try mut_gdir.setAsCwd();
+            }
         }
         var fs = try Fs.FileSystem.init(null);
         _ = &fs;
@@ -954,8 +1028,8 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
         var original_package_json_path: stringZ = original_package_json_path_buf.items[0..(top_level_dir_no_trailing_slash.len + "/package.json".len) :0];
         _ = &original_package_json_path;
         const original_cwd = strings.withoutSuffixComptime(original_package_json_path, (std.fs.path.sep_str ++ "package.json"));
-        const original_cwd_clone = bun.handleOom((blk_u_8: {
-        break :blk_u_8 ctx.allocator.dupe(u8, original_cwd);
+        const original_cwd_clone = bun.handleOom((blk_u_11: {
+        break :blk_u_11 ctx.allocator.dupe(u8, original_cwd);
 
 }));
         var workspace_names = Package.WorkspaceMap.init(ctx.allocator);
@@ -992,7 +1066,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
             _ = @memcpy(package_json_path_buf[this_cwd.len..(this_cwd.len + "/package.json".len)], "/package.json");
             package_json_path_buf[cp_cast_int(usize, (this_cwd.len + "/package.json".len))] = 0;
             const package_json_path = package_json_path_buf[0..(this_cwd.len + "/package.json".len) :0];
-            const opened_opt: ?std.fs.File = (blk_catch_8: { break :blk_catch_8 ((std.fs.cwd().openFileZ(package_json_path, .{ .mode = (if (need_write) .read_write else .read_only) })) catch |e| { _ = &e; break :blk_catch_8 brk_err: {
+            const opened_opt: ?std.fs.File = (blk_catch_9: { break :blk_catch_9 ((std.fs.cwd().openFileZ(package_json_path, .{ .mode = (if (need_write) .read_write else .read_only) })) catch |e| { _ = &e; break :blk_catch_9 brk_err: {
             if ((((e != error.FileNotFound) and (this_cwd.len != original_cwd.len)) and __cp_trampoline_isSharedDirectory.isSharedDirectory(this_cwd))) {
                 _ = Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{ this_cwd });
                 if (cli.global) {
@@ -1088,7 +1162,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                     _ = @memcpy(parent_path_buf[0..parent_without_trailing_slash.len], parent_without_trailing_slash);
                     _ = @memcpy(parent_path_buf[parent_without_trailing_slash.len..(parent_without_trailing_slash.len + "/package.json".len)], "/package.json");
                     parent_path_buf[cp_cast_int(usize, (parent_without_trailing_slash.len + "/package.json".len))] = 0;
-                    var json_file = (blk_catch_9: { break :blk_catch_9 ((std.fs.cwd().openFileZ(parent_path_buf[0..(parent_without_trailing_slash.len + "/package.json".len) :0].ptr, .{ .mode = .read_write })) catch |e| { _ = &e; if (((e != error.FileNotFound) and __cp_trampoline_isSharedDirectory.isSharedDirectory(parent_without_trailing_slash))) {
+                    var json_file = (blk_catch_10: { break :blk_catch_10 ((std.fs.cwd().openFileZ(parent_path_buf[0..(parent_without_trailing_slash.len + "/package.json".len) :0].ptr, .{ .mode = .read_write })) catch |e| { _ = &e; if (((e != error.FileNotFound) and __cp_trampoline_isSharedDirectory.isSharedDirectory(parent_without_trailing_slash))) {
                         _ = Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{ parent_without_trailing_slash });
                     }
                     continue; }); });
@@ -1103,8 +1177,8 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                     var __json_file_guard_moved = false; _ = &__json_file_guard_moved;
                     defer if (!__json_file_guard_moved) { __json_file_guard_moved = true; const __T = @TypeOf(json_file_guard); if (@typeInfo(__T) == .optional) { if (json_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { json_file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = json_file_guard; _drop_val.__cp_deinit(); } };
                     const json_stat_size = try json_file.getEndPos();
-                    const json_buf = try (blk_u_9: {
-                    break :blk_u_9 ctx.allocator.alloc(u8, (json_stat_size + 64));
+                    const json_buf = try (blk_u_12: {
+                    break :blk_u_12 ctx.allocator.alloc(u8, (json_stat_size + 64));
 
 });
                     var _json_buf_guard = FreeGuard([]u8){ .allocator = ctx.allocator, .slice = json_buf };
@@ -1178,8 +1252,8 @@ else => null,
                             break :brk parent_path_buf[0..child_path.len];
 } else child_path);
                             if (strings.eqlLong(maybe_workspace_path, path, true)) {
-                                fs.top_level_dir = try (blk_u_10: {
-                                break :blk_u_10 bun.default_allocator.dupeZ(u8, parent);
+                                fs.top_level_dir = try (blk_u_13: {
+                                break :blk_u_13 bun.default_allocator.dupeZ(u8, parent);
 
 });
                                 found = true;
@@ -1197,14 +1271,16 @@ else => null,
                 }
             }
         }
-        fs.top_level_dir = try (blk_u_11: {
-        break :blk_u_11 bun.default_allocator.dupeZ(u8, child_cwd);
+        fs.top_level_dir = try (blk_u_14: {
+        break :blk_u_14 bun.default_allocator.dupeZ(u8, child_cwd);
 
 });
         break :root_package_json_file child_json;
 };
         _ = try bun.sys.chdir(fs.top_level_dir, fs.top_level_dir).unwrap();
-        _ = try BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand);
+        if ((!cli.global)) {
+            _ = try BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand);
+        }
         _ = bun.copy(u8, (&cwd_buf), fs.top_level_dir);
         cwd_buf[cp_cast_int(usize, fs.top_level_dir.len)] = 0;
         fs.top_level_dir = cwd_buf[0..fs.top_level_dir.len :0];
@@ -1225,13 +1301,13 @@ else => null,
             return entries_option.err.canonical_error;
         }
         var env: *DotEnv.Loader = brk: {
-        const map = try (blk_u_12: {
-        break :blk_u_12 ctx.allocator.create(DotEnv.Map);
+        const map = try (blk_u_15: {
+        break :blk_u_15 ctx.allocator.create(DotEnv.Map);
 
 });
         map.* = DotEnv.Map.init(ctx.allocator);
-        const loader = try (blk_u_13: {
-        break :blk_u_13 ctx.allocator.create(DotEnv.Loader);
+        const loader = try (blk_u_16: {
+        break :blk_u_16 ctx.allocator.create(DotEnv.Loader);
 
 });
         loader.* = DotEnv.Loader.init(map, ctx.allocator);
@@ -1244,8 +1320,8 @@ else => null,
         _ = try env.load(bun.DotEnv.DirEntryKeys.fromDirEntry(entries_option.entries), (&empty_env_paths), .production, false);
         _ = initializeStore();
         var bunfig_install = ((ctx.install) orelse (brk: {
-        const install_ = bun.handleOom((blk_u_14: {
-        break :blk_u_14 ctx.allocator.create(Api.BunInstall);
+        const install_ = bun.handleOom((blk_u_17: {
+        break :blk_u_17 ctx.allocator.create(Api.BunInstall);
 
 }));
         install_.* = std.mem.zeroes(Api.BunInstall);
@@ -1265,25 +1341,19 @@ else => null,
         _ = &user_npmrc_buf;
         var user_npmrc_path: ?[:0]const u8 = null;
         _ = &user_npmrc_path;
-        if (env.get("NPM_CONFIG_USERCONFIG")) |uc| {
+        if (((env.get("NPM_CONFIG_USERCONFIG")) orelse (env.get("npm_config_userconfig")))) |uc| {
             _ = &uc;
             if ((uc.len > 0)) {
-                user_npmrc_path = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "{s}", .{ uc }, 0));
-            }
-        } else {
-            if (env.get("npm_config_userconfig")) |uc2| {
-                _ = &uc2;
-                if ((uc2.len > 0)) {
-                    user_npmrc_path = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "{s}", .{ uc2 }, 0));
-                }
+                user_npmrc_path = resolveNpmrcConfigPath(ctx.allocator, uc, original_cwd);
             }
         }
         if ((user_npmrc_path == null)) {
             if (bun.env_var.XDG_CONFIG_HOME.get()) |xdg| {
                 _ = &xdg;
                 if ((xdg.len > 0)) {
+                    const xdg_dir = resolveNpmrcConfigPath(ctx.allocator, xdg, original_cwd);
                     const parts: [1][]const u8 = .{ "./.npmrc" };
-                    const cand = Path.joinAbsStringBufZ(xdg, (&user_npmrc_buf), (&parts), .auto);
+                    const cand = Path.joinAbsStringBufZ(xdg_dir, (&user_npmrc_buf), (&parts), .auto);
                     if (bun.sys.existsZ(cand)) {
                         user_npmrc_path = cand;
                     }
@@ -1294,8 +1364,9 @@ else => null,
             if (bun.env_var.HOME.get()) |home| {
                 _ = &home;
                 if ((home.len > 0)) {
+                    const home_dir = resolveNpmrcConfigPath(ctx.allocator, home, original_cwd);
                     const parts: [1][]const u8 = .{ "./.npmrc" };
-                    user_npmrc_path = Path.joinAbsStringBufZ(home, (&user_npmrc_buf), (&parts), .auto);
+                    user_npmrc_path = Path.joinAbsStringBufZ(home_dir, (&user_npmrc_buf), (&parts), .auto);
                 }
             }
         }
@@ -1356,8 +1427,8 @@ else => null,
         manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = options, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .patch_task_fifo = PatchTaskFifo.init(), .allocator = ctx.allocator, .log = ctx.log, .root_dir = entries_option.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .resolve_tasks = .{}, .lockfile = undefined, .root_package_json_file = root_package_json_file, .event_loop = .{ .mini = jsc.MiniEventLoop.initIsolated(bun.default_allocator) }, .original_package_json_path = original_package_json_path, .workspace_package_json_cache = workspace_package_json_cache, .workspace_name_hash = workspace_name_hash, .subcommand = subcommand, .root_package_json_name_at_time_of_init = root_package_json_name_at_time_of_init };
         _ = manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init((&manager.event_loop)));
         manager.event_loop.loop().internal_loop_data.jsc_vm = null;
-        manager.lockfile = try (blk_u_15: {
-        break :blk_u_15 ctx.allocator.create(Lockfile);
+        manager.lockfile = try (blk_u_18: {
+        break :blk_u_18 ctx.allocator.create(Lockfile);
 
 });
         _ = manager.lockfile.initEmpty(ctx.allocator);
@@ -1391,8 +1462,8 @@ else => null,
             }
         }
         if ((host_creds.items.len > 0)) {
-            var host_scopes = bun.handleOom((blk_u_16: {
-            break :blk_u_16 ctx.allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len);
+            var host_scopes = bun.handleOom((blk_u_19: {
+            break :blk_u_19 ctx.allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len);
 
 }));
             _ = &host_scopes;
@@ -1403,8 +1474,8 @@ else => null,
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_17 = host_creds.items.len;
-                while (i < __end_17) : (i += 1) {
+                const __end_20 = host_creds.items.len;
+                while (i < __end_20) : (i += 1) {
                     const hc = host_creds.items[@as(usize, @intCast(i))];
                     var hc_url = hc.url;
                     _ = &hc_url;
@@ -1415,7 +1486,7 @@ else => null,
                         }
                     }
                     const url_with_proto = (if ((((hc_url.len >= 7) and std.ascii.eqlIgnoreCase(hc_url[0..7], "http://")) or ((hc_url.len >= 8) and std.ascii.eqlIgnoreCase(hc_url[0..8], "https://")))) hc_url else (if (strings.hasPrefixComptime(hc_url, "//")) bun.handleOom(std.fmt.allocPrint(ctx.allocator, "https:{s}", .{ hc_url })) else bun.handleOom(std.fmt.allocPrint(ctx.allocator, "https://{s}", .{ hc_url }))));
-                    host_scopes[cp_cast_int(usize, i)] = (blk_catch_12: { break :blk_catch_12 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, ctx.allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_12 bun.handleOom(e); }); });
+                    host_scopes[cp_cast_int(usize, i)] = (blk_catch_13: { break :blk_catch_13 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, ctx.allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_13 bun.handleOom(e); }); });
                 }
             }
             manager.options.npmrc_hosts = host_scopes;
@@ -1424,15 +1495,15 @@ else => null,
         var ca: []stringZ = &.{};
         _ = &ca;
         if ((manager.options.ca.len > 0)) {
-            ca = try (blk_u_18: {
-            break :blk_u_18 manager.allocator.alloc(stringZ, manager.options.ca.len);
+            ca = try (blk_u_21: {
+            break :blk_u_21 manager.allocator.alloc(stringZ, manager.options.ca.len);
 
 });
             var ca_i: usize = 0;
             _ = &ca_i;
             while ((ca_i < ca.len)) : (ca_i = (ca_i + 1)) {
-                ca[cp_cast_int(usize, ca_i)] = try (blk_u_19: {
-                break :blk_u_19 manager.allocator.dupeZ(u8, manager.options.ca[@as(usize, @intCast(ca_i))]);
+                ca[cp_cast_int(usize, ca_i)] = try (blk_u_22: {
+                break :blk_u_22 manager.allocator.dupeZ(u8, manager.options.ca[@as(usize, @intCast(ca_i))]);
 
 });
             }
@@ -1441,15 +1512,32 @@ else => null,
         _ = &abs_ca_file_name;
         if ((manager.options.ca_file_name.len > 0)) {
             if (std.fs.path.isAbsolute(manager.options.ca_file_name)) {
-                abs_ca_file_name = try (blk_u_20: {
-                break :blk_u_20 manager.allocator.dupeZ(u8, manager.options.ca_file_name);
+                abs_ca_file_name = try (blk_u_23: {
+                break :blk_u_23 manager.allocator.dupeZ(u8, manager.options.ca_file_name);
 
 });
             } else {
                 var path_buf: bun.PathBuffer = undefined;
                 _ = &path_buf;
-                abs_ca_file_name = try (blk_u_21: {
-                break :blk_u_21 manager.allocator.dupeZ(u8, bun.path.joinAbsStringBuf(original_cwd_clone, (&path_buf), (&.{ manager.options.ca_file_name }), .auto));
+                var joined = bun.path.joinAbsStringBuf(original_cwd_clone, (&path_buf), (&.{ manager.options.ca_file_name }), .auto);
+                _ = &joined;
+                if ((((!Environment.isWindows) and (std.mem.indexOfScalar(u8, manager.options.ca_file_name, 92) != null)) and (!bun.sys.exists(joined)))) {
+                    var norm_buf: bun.PathBuffer = undefined;
+                    _ = &norm_buf;
+                    var n: usize = 0;
+                    _ = &n;
+                    while (((n < manager.options.ca_file_name.len) and (n < norm_buf.len))) : (n = (n + 1)) {
+                        norm_buf[cp_cast_int(usize, n)] = (if ((manager.options.ca_file_name[@as(usize, @intCast(n))] == 92)) 47 else manager.options.ca_file_name[@as(usize, @intCast(n))]);
+                    }
+                    var path_buf2: bun.PathBuffer = undefined;
+                    _ = &path_buf2;
+                    const joined2 = bun.path.joinAbsStringBuf(original_cwd_clone, (&path_buf2), (&.{ norm_buf[0..n] }), .auto);
+                    if (bun.sys.exists(joined2)) {
+                        joined = joined2;
+                    }
+                }
+                abs_ca_file_name = try (blk_u_24: {
+                break :blk_u_24 manager.allocator.dupeZ(u8, joined);
 
 });
             }
@@ -1495,16 +1583,16 @@ pub fn snapshotAndResolveBunfig(allocator: std.mem.Allocator, install: *Api.BunI
         if ((install.scoped != null)) {
             const k_slice = install.scoped.?.scopes.keys();
             const v_slice = install.scoped.?.scopes.values();
-            var snap_vals = bun.handleOom((blk_u_22: {
-            break :blk_u_22 allocator.alloc(Api.NpmRegistry, v_slice.len);
+            var snap_vals = bun.handleOom((blk_u_25: {
+            break :blk_u_25 allocator.alloc(Api.NpmRegistry, v_slice.len);
 
 }));
             _ = &snap_vals;
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_23 = v_slice.len;
-                while (i < __end_23) : (i += 1) {
+                const __end_26 = v_slice.len;
+                while (i < __end_26) : (i += 1) {
                     _ = Options.resolveBunfigRegistryEnvVars((&v_slice[@as(usize, @intCast(i))]), env, warn_unset);
                     snap_vals[cp_cast_int(usize, i)] = v_slice[@as(usize, @intCast(i))];
                 }
@@ -1533,8 +1621,8 @@ pub fn clearBunfigCredentialsForNpmrc(allocator: std.mem.Allocator, install: *co
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_24 = k_slice.len;
-                while (i < __end_24) : (i += 1) {
+                const __end_27 = k_slice.len;
+                while (i < __end_27) : (i += 1) {
                     var v = v_slice[@as(usize, @intCast(i))];
                     _ = &v;
                     v.token = "";
@@ -1584,8 +1672,8 @@ pub fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCred
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_25 = snap.scoped_keys.len;
-                while (i < __end_25) : (i += 1) {
+                const __end_28 = snap.scoped_keys.len;
+                while (i < __end_28) : (i += 1) {
                     const v = snap.scoped_vals[@as(usize, @intCast(i))];
                     if (target.scoped.?.scopes.getPtr(snap.scoped_keys[@as(usize, @intCast(i))])) |entry| {
                         _ = &entry;
@@ -1633,7 +1721,7 @@ pub fn readPackageJSONExpr(allocator: std.mem.Allocator, dir: []const u8, log: *
 if (((e.getErrno() == .NOENT) or (e.getErrno() == .NOTDIR))) {
             return null;
         }
-        if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_14| { _ = &__ce_14;  }
+        if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_15| { _ = &__ce_15;  }
         return error.AutoInstallDisabledByUnreadableConfig;
 },
 });
@@ -1643,10 +1731,10 @@ if (((e.getErrno() == .NOENT) or (e.getErrno() == .NOTDIR))) {
         _ = parse_log.deinit();
         }
         _ = initializeStore();
-        const expr = (blk_catch_15: { break :blk_catch_15 ((JSON.parsePackageJSONUTF8((&source), (&parse_log), allocator)) catch |__ce_15| { _ = &__ce_15; if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_16| { _ = &__ce_16;  }
+        const expr = (blk_catch_16: { break :blk_catch_16 ((JSON.parsePackageJSONUTF8((&source), (&parse_log), allocator)) catch |__ce_16| { _ = &__ce_16; if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_17| { _ = &__ce_17;  }
         return error.AutoInstallDisabledByUnreadableConfig; }); });
         if (parse_log.hasErrors()) {
-            if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_17| { _ = &__ce_17;  }
+            if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ pkg_path })) |_| {} else |__ce_18| { _ = &__ce_18;  }
             return error.AutoInstallDisabledByUnreadableConfig;
         }
         return expr;
@@ -1836,7 +1924,7 @@ else => null,
         _ = @memcpy(src_buf[0..clean_root.len], clean_root);
         _ = @memcpy(src_buf[clean_root.len..(clean_root.len + "/package.json".len)], "/package.json");
         const dummy_src = logger.Source.initPathString(src_buf[0..(clean_root.len + "/package.json".len)], "");
-        if (ws_names.processNamesArray(allocator, (&ws_cache), (&ws_log), json_array, (&dummy_src), prop.loc, null)) |_| {} else |__ce_21| { _ = &__ce_21; return false; }
+        if (ws_names.processNamesArray(allocator, (&ws_cache), (&ws_log), json_array, (&dummy_src), prop.loc, null)) |_| {} else |__ce_22| { _ = &__ce_22; return false; }
         for (cp_iter_slice(ws_names.keys())) |k| {
             _ = &k;
             if (strings.eqlLong(strings.withoutTrailingSlash(k), rel, true)) {
@@ -1925,8 +2013,8 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = .{ .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))), .runtime_auto_install = true }, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .allocator = allocator, .log = log, .root_dir = root_dir.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .lockfile = undefined, .root_package_json_file = undefined, .event_loop = .{ .mini = jsc.MiniEventLoop.initIsolated(bun.default_allocator) }, .original_package_json_path = original_package_json_path[0..original_package_json_path.len :0], .subcommand = .install };
         _ = manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init((&manager.event_loop)));
         manager.event_loop.loop().internal_loop_data.jsc_vm = null;
-        manager.lockfile = bun.handleOom((blk_u_30: {
-        break :blk_u_30 allocator.create(Lockfile);
+        manager.lockfile = bun.handleOom((blk_u_33: {
+        break :blk_u_33 allocator.create(Lockfile);
 
 }));
         _ = manager.lockfile.initEmpty(allocator);
@@ -1986,8 +2074,8 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
             }
         }
         const project_root = try findRuntimeProjectRoot(allocator, start_dir, effective_referrer, log);
-        manager.project_root = bun.handleOom((blk_u_31: {
-        break :blk_u_31 allocator.dupe(u8, project_root);
+        manager.project_root = bun.handleOom((blk_u_34: {
+        break :blk_u_34 allocator.dupe(u8, project_root);
 
 }));
         var dir_chain = std.array_list.Managed([]const u8).init(allocator);
@@ -2052,10 +2140,10 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
             _ = &home_cfg_buf;
             if (BunArguments.getHomeConfigPath((&home_cfg_buf))) |home_cfg_path| {
                 _ = &home_cfg_path;
-                if (BunArguments.loadBunfig(allocator, true, home_cfg_path, (&cfg_ctx_data), .RunCommand)) |_| {} else |__ce_24| { _ = &__ce_24; if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ home_cfg_path })) |_| {} else |__ce_25| { _ = &__ce_25;  }
+                if (BunArguments.loadBunfig(allocator, true, home_cfg_path, (&cfg_ctx_data), .RunCommand)) |_| {} else |__ce_25| { _ = &__ce_25; if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ home_cfg_path })) |_| {} else |__ce_26| { _ = &__ce_26;  }
                 return error.AutoInstallDisabledByUnreadableConfig; }
                 if (cfg_log.hasErrors()) {
-                    if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ home_cfg_path })) |_| {} else |__ce_26| { _ = &__ce_26;  }
+                    if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ home_cfg_path })) |_| {} else |__ce_27| { _ = &__ce_27;  }
                     return error.AutoInstallDisabledByUnreadableConfig;
                 }
             }
@@ -2074,8 +2162,8 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
                     {
                         var i: usize = 0;
                         _ = &i;
-                        const __end_33 = keys.len;
-                        while (i < __end_33) : (i += 1) {
+                        const __end_36 = keys.len;
+                        while (i < __end_36) : (i += 1) {
                             _ = bun.handleOom(cloned_map.scopes.put(allocator, keys[@as(usize, @intCast(i))], values[@as(usize, @intCast(i))]));
                         }
                     }
@@ -2122,10 +2210,10 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
                 for (dir_chain.items) |dc| {
                     _ = &dc;
                     const cfg_path = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/bunfig.toml", .{ dc }, 0));
-                    if (BunArguments.loadBunfig(allocator, true, cfg_path, (&cfg_ctx_data), .RunCommand)) |_| {} else |__ce_27| { _ = &__ce_27; if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ cfg_path })) |_| {} else |__ce_28| { _ = &__ce_28;  }
+                    if (BunArguments.loadBunfig(allocator, true, cfg_path, (&cfg_ctx_data), .RunCommand)) |_| {} else |__ce_28| { _ = &__ce_28; if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ cfg_path })) |_| {} else |__ce_29| { _ = &__ce_29;  }
                     return error.AutoInstallDisabledByUnreadableConfig; }
                     if (cfg_log.hasErrors()) {
-                        if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ cfg_path })) |_| {} else |__ce_29| { _ = &__ce_29;  }
+                        if (log.addErrorFmt(null, logger.Loc.Empty, allocator, "cannot read or parse \"{s}\"", .{ cfg_path })) |_| {} else |__ce_30| { _ = &__ce_30;  }
                         return error.AutoInstallDisabledByUnreadableConfig;
                     }
                 }
@@ -2142,19 +2230,17 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         defer {
         _ = npmrc_paths.deinit();
         }
-        if (env.get("NPM_CONFIG_USERCONFIG")) |uc| {
+        if (((env.get("NPM_CONFIG_USERCONFIG")) orelse (env.get("npm_config_userconfig")))) |uc| {
             _ = &uc;
             if ((uc.len > 0)) {
-                _ = bun.handleOom(npmrc_paths.append(bun.handleOom((blk_u_35: {
-                break :blk_u_35 allocator.dupeZ(u8, uc);
-
-}))));
+                _ = bun.handleOom(npmrc_paths.append(resolveNpmrcConfigPath(allocator, uc, start_dir)));
             }
         } else {
             if (((bun.env_var.XDG_CONFIG_HOME.get()) orelse (bun.env_var.HOME.get()))) |data_dir| {
                 _ = &data_dir;
                 if ((data_dir.len > 0)) {
-                    _ = bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{ strings.withoutTrailingSlash(data_dir) }, 0))));
+                    const resolved_dir = resolveNpmrcConfigPath(allocator, data_dir, start_dir);
+                    _ = bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{ strings.withoutTrailingSlash(resolved_dir) }, 0))));
                 }
             }
         }
@@ -2175,8 +2261,8 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         runtime_install.default_registry = npmrc_install.default_registry;
         runtime_install.scoped = npmrc_install.scoped;
         if ((host_creds.items.len > 0)) {
-            var host_scopes = bun.handleOom((blk_u_37: {
-            break :blk_u_37 allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len);
+            var host_scopes = bun.handleOom((blk_u_39: {
+            break :blk_u_39 allocator.alloc(bun.install.Npm.Registry.Scope, host_creds.items.len);
 
 }));
             _ = &host_scopes;
@@ -2187,11 +2273,11 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_38 = host_creds.items.len;
-                while (i < __end_38) : (i += 1) {
+                const __end_40 = host_creds.items.len;
+                while (i < __end_40) : (i += 1) {
                     const hc = host_creds.items[@as(usize, @intCast(i))];
                     const url_with_proto = (if ((strings.hasPrefixComptime(hc.url, "http://") or strings.hasPrefixComptime(hc.url, "https://"))) hc.url else (if (strings.hasPrefixComptime(hc.url, "//")) bun.handleOom(std.fmt.allocPrint(allocator, "https:{s}", .{ hc.url })) else bun.handleOom(std.fmt.allocPrint(allocator, "https://{s}", .{ hc.url }))));
-                    host_scopes[cp_cast_int(usize, i)] = (blk_catch_30: { break :blk_catch_30 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_30 bun.handleOom(e); }); });
+                    host_scopes[cp_cast_int(usize, i)] = (blk_catch_31: { break :blk_catch_31 ((bun.install.Npm.Registry.Scope.fromAPI("", Api.NpmRegistry{ .url = url_with_proto, .token = hc.token, .username = hc.username, .password = hc.password, .auth = hc.auth, .email = "" }, allocator, (&empty_env))) catch |e| { _ = &e; break :blk_catch_31 bun.handleOom(e); }); });
                 }
             }
             manager.options.npmrc_hosts = host_scopes;
@@ -2257,7 +2343,7 @@ _ = manager.lockfile.initEmpty(allocator);
                         _ = &dummy_resolver;
                         var parsed_ok = true;
                         _ = &parsed_ok;
-                        if (Lockfile.Package.parseWithJSON((&root_pkg), manager.lockfile, manager, allocator, (&parse_log), (&json_src), json, void, (&dummy_resolver), Features{ .is_main = true, .dependencies = true, .dev_dependencies = true, .optional_dependencies = true, .workspaces = true })) |_| {} else |__ce_37| { _ = &__ce_37; parsed_ok = false; }
+                        if (Lockfile.Package.parseWithJSON((&root_pkg), manager.lockfile, manager, allocator, (&parse_log), (&json_src), json, void, (&dummy_resolver), Features{ .is_main = true, .dependencies = true, .dev_dependencies = true, .optional_dependencies = true, .workspaces = true })) |_| {} else |__ce_38| { _ = &__ce_38; parsed_ok = false; }
                         if (parsed_ok) {
                             root_pkg.resolution = .{ .tag = .root, .value = .{ .root = undefined } };
                             _ = root_pkg.@"meta".setHasInstallScript(root_pkg.scripts.hasAny());

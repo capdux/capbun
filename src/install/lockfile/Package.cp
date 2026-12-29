@@ -332,7 +332,8 @@ pub struct PackageDiff<PackageType> {
         const from_resolutions = from_package.resolutions.get(from_lockfile.buffers.resolutions.items);
         let to_i: usize = 0;
 
-        if (from_lockfile.overrides.map.count() != to_lockfile.overrides.map.count()) {
+        if (from_lockfile.overrides.map.count() != to_lockfile.overrides.map.count() ||
+            from_lockfile.overrides.scoped.items.len != to_lockfile.overrides.scoped.items.len) {
             summary.overrides_changed = true;
 
             if (PackageManager.verbose_install) {

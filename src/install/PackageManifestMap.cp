@@ -108,7 +108,8 @@ pub enum CacheBehavior {
                     return null;
                 }
 
-                if (pm.options.enable.prefer_offline || (pm.options.enable.manifest_cache_control && manifest.pkg.public_max_age > pm.timestamp_for_manifest_cache_control)) {
+                const now = pm.timestamp_for_manifest_cache_control;
+                if (pm.options.enable.prefer_offline || (pm.options.enable.manifest_cache_control && manifest.pkg.public_max_age > now && manifest.pkg.public_max_age <= now +| 300)) {
                     entry.value_ptr.* = .{ manifest: manifest };
                     return &entry.value_ptr.manifest;
                 } else {

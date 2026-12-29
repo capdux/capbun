@@ -1,5 +1,6 @@
 // Source: bun-v1.5.0 src/install/lockfile/OverrideMap.rs | Eco: decouple
 import bun from "bun";
+import override_selector from "./override_selector.cp";
 
 type string = []const u8;
 const Allocator = std.mem.Allocator;
@@ -11,6 +12,7 @@ const logger = bun.logger;
 const strings = bun.strings;
 const Expr = bun.ast.Expr;
 const String = bun.Semver.String;
+const Semver = bun.Semver;
 
 const Dependency = bun.install.Dependency;
 const Lockfile = bun.install.Lockfile;
@@ -34,15 +36,69 @@ struct SortCtx {
 
 const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency, ArrayIdentityContext.U64, false);
 
+pub struct ScopedRule {
+    parent_name_hash: PackageNameHash? = null,
+    parent_range: String = {},
+    target_name_hash: PackageNameHash,
+    target_range: String = {},
+    dep: Dependency,
+}
+
+fn rangeMatches(
+    allocator: Allocator,
+    range: String,
+    buf: string,
+    version: Semver.Version?,
+): bool {
+    if (range.isEmpty()) {
+        return true;
+    }
+    const ver = version ?? return false;
+    const sliced = range.sliced(buf);
+    const group = Semver.Query.parse(allocator, sliced.slice, sliced) catch e => {
+        if (e == error.OutOfMemory) bun.outOfMemory();
+        return false;
+    };
+    return group.satisfies(ver, buf, buf);
+}
+
+fn selectorRangeString(
+    range: string,
+    builder: *Lockfile.StringBuilder,
+): String {
+    if (range.len == 0) {
+        return String{};
+    }
+    return builder.append(String, range);
+}
+
+fn warnSelectorError(
+    e: override_selector.SelectorError,
+    log: *logger.Log,
+    source: *const logger.Source,
+    loc: logger.Loc,
+    allocator: Allocator,
+    key: string,
+)! {
+    if (e == error.EmptyName) {
+        log.addWarningFmt(source, loc, allocator, "Missing overridden package name", {})?;
+    } else if (e == error.TooDeep) {
+        log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested override selector \"{s}\"", .{key})?;
+    } else if (e == error.EmptyRange) {
+        log.addWarningFmt(source, loc, allocator, "Invalid version range in selector \"{s}\"", .{key})?;
+    } else {
+        log.addWarningFmt(source, loc, allocator, "Invalid override selector \"{s}\"", .{key})?;
+    }
+}
+
 @root struct OverrideMap {
     map: Map = {},
+    scoped: std.ArrayListUnmanaged(ScopedRule) = {},
 
-    /// In the future, this `get` function should handle multi-level resolutions. This is difficult right
-    /// now because given a Dependency ID, there is no fast way to trace it to its package.
-    ///
-    /// A potential approach is to add another buffer to the lockfile that maps Dependency ID to Package ID,
-    /// and from there `OverrideMap.map` can have a union as the value, where the union is between "override all"
-    /// and "here is a list of overrides depending on the package that imported" similar to PackageIndex above.
+    fn hasAny(): bool {
+        return _.map.count() > 0 || _.scoped.items.len > 0;
+    }
+
     fn get(name_hash: PackageNameHash): Dependency.Version? {
         debug("looking up override for {x}", .{name_hash});
         if (_.map.count() == 0) {
@@ -52,6 +108,65 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
             return dep.version;
         }
         return null;
+    }
+
+    fn getScoped(
+        allocator: Allocator,
+        buf: string,
+        parent_name_hash: PackageNameHash?,
+        parent_version: Semver.Version?,
+        target_name_hash: PackageNameHash,
+        target_version: Semver.Version?,
+    ): Dependency.Version? {
+        if (_.scoped.items.len > 0) {
+            for (rule of _.scoped.items) {
+                if (rule.target_name_hash != target_name_hash) {
+                    continue;
+                }
+                if (rule_parent := rule.parent_name_hash) {
+                    const p_hash = parent_name_hash ?? continue;
+                    if (rule_parent != p_hash) {
+                        continue;
+                    }
+                    if (!rangeMatches(allocator, rule.parent_range, buf, parent_version)) {
+                        continue;
+                    }
+                }
+                if (!rangeMatches(allocator, rule.target_range, buf, target_version)) {
+                    continue;
+                }
+                return rule.dep.version;
+            }
+        }
+        return _.get(target_name_hash);
+    }
+
+    fn addRule(
+        *_,
+        allocator: Allocator,
+        selector: override_selector.Selector,
+        dep: Dependency,
+        builder: *Lockfile.StringBuilder,
+    )! {
+        const target_hash = String.Builder.stringHash(selector.target.name);
+        if (selector.parent == null && selector.target.range.len == 0) {
+            _.map.put(allocator, target_hash, dep)?;
+            return;
+        }
+        let parent_hash: PackageNameHash? = null;
+        let parent_range = String{};
+        if (parent := selector.parent) {
+            parent_hash = String.Builder.stringHash(parent.name);
+            parent_range = selectorRangeString(parent.range, builder);
+        }
+        const target_range = selectorRangeString(selector.target.range, builder);
+        _.scoped.append(allocator, ScopedRule{
+            parent_name_hash: parent_hash,
+            parent_range: parent_range,
+            target_name_hash: target_hash,
+            target_range: target_range,
+            dep: dep,
+        })?;
     }
 
     fn sort(*_, lockfile: *const Lockfile) {
@@ -65,16 +180,28 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
 
     fn deinit(*_, allocator: Allocator) {
         _.map.deinit(allocator);
+        _.scoped.deinit(allocator);
     }
 
     fn count(lockfile: *Lockfile, builder: *Lockfile.StringBuilder) {
+        const buf = lockfile.buffers.string_bytes.items;
         for (dep of _.map.values()) {
-            dep.count(lockfile.buffers.string_bytes.items, @TypeOf(builder), builder);
+            dep.count(buf, @TypeOf(builder), builder);
+        }
+        for (rule of _.scoped.items) {
+            if (!rule.parent_range.isEmpty()) {
+                builder.count(rule.parent_range.slice(buf));
+            }
+            if (!rule.target_range.isEmpty()) {
+                builder.count(rule.target_range.slice(buf));
+            }
+            rule.dep.count(buf, @TypeOf(builder), builder);
         }
     }
 
     fn clone(pm: *PackageManager, old_lockfile: *Lockfile, new_lockfile: *Lockfile, new_builder: *Lockfile.StringBuilder): OverrideMap! {
         let cloned = OverrideMap{};
+        const old_buf = old_lockfile.buffers.string_bytes.items;
         cloned.map.ensureTotalCapacity(new_lockfile.allocator, _.map.entries.len)?;
 
         const keys = _.map.keys();
@@ -84,8 +211,23 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
             const v = vals[i];
             cloned.map.putAssumeCapacity(
                 k,
-                v.clone(pm, old_lockfile.buffers.string_bytes.items, @TypeOf(new_builder), new_builder)?,
+                v.clone(pm, old_buf, @TypeOf(new_builder), new_builder)?,
             );
+        }
+
+        if (_.scoped.items.len > 0) {
+            cloned.scoped.ensureTotalCapacity(new_lockfile.allocator, _.scoped.items.len)?;
+            for (rule of _.scoped.items) {
+                const cloned_parent_range = if (rule.parent_range.isEmpty()) String{} else new_builder.append(String, rule.parent_range.slice(old_buf));
+                const cloned_target_range = if (rule.target_range.isEmpty()) String{} else new_builder.append(String, rule.target_range.slice(old_buf));
+                cloned.scoped.appendAssumeCapacity(ScopedRule{
+                    parent_name_hash: rule.parent_name_hash,
+                    parent_range: cloned_parent_range,
+                    target_name_hash: rule.target_name_hash,
+                    target_range: cloned_target_range,
+                    dep: rule.dep.clone(pm, old_buf, @TypeOf(new_builder), new_builder)?,
+                });
+            }
         }
 
         return cloned;
@@ -103,15 +245,31 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
                 return;
 
             for (entry of overrides.expr.data.e_object.properties.slice()) {
-                builder.count(entry.key.?.asString(lockfile.allocator).?);
+                const k = entry.key.?.asString(lockfile.allocator).?;
+                builder.count(k);
+                const sel_opt = override_selector.parseSelector(k) catch null;
+                if (sel := sel_opt) {
+                    if (parent := sel.parent) {
+                        if (parent.range.len > 0) builder.count(parent.range);
+                    }
+                    if (sel.target.range.len > 0) builder.count(sel.target.range);
+                }
                 switch (entry.value.?.data) {
                     .e_string => |s| {
                         builder.count(s.slice(lockfile.allocator));
                     },
-                    .e_object => {
-                        if (dot := entry.value.?.asProperty(".")) {
-                            if (s := dot.expr.asString(lockfile.allocator)) {
-                                builder.count(s);
+                    .e_object => |obj| {
+                        for (child of obj.properties.slice()) {
+                            const ck = child.key.?.asString(lockfile.allocator).?;
+                            if (!strings.eqlComptime(ck, ".")) {
+                                builder.count(ck);
+                                const csel_opt = override_selector.parsePackageSegment(ck) catch null;
+                                if (csel := csel_opt) {
+                                    if (csel.range.len > 0) builder.count(csel.range);
+                                }
+                            }
+                            if (cs := child.value.?.asString(lockfile.allocator)) {
+                                builder.count(cs);
                             }
                         }
                     },
@@ -123,7 +281,15 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
                 return;
 
             for (entry of resolutions.expr.data.e_object.properties.slice()) {
-                builder.count(entry.key.?.asString(lockfile.allocator).?);
+                const k = entry.key.?.asString(lockfile.allocator).?;
+                builder.count(k);
+                const sel_opt = override_selector.parseSelector(k) catch null;
+                if (sel := sel_opt) {
+                    if (parent := sel.parent) {
+                        if (parent.range.len > 0) builder.count(parent.range);
+                    }
+                    if (sel.target.range.len > 0) builder.count(sel.target.range);
+                }
                 if (s := entry.value.?.asString(lockfile.allocator)) {
                     builder.count(s);
                 }
@@ -144,14 +310,14 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
         builder: *Lockfile.StringBuilder,
     )! {
         if (Environment.allow_assert) {
-            assert(_.map.entries.len == 0); // only call parse once
+            assert(_.map.entries.len == 0 && _.scoped.items.len == 0);
         }
         if (overrides := expr.asProperty("overrides")) {
             _.parseFromOverrides(pm, lockfile, root_package, json_source, log, overrides.expr, builder)?;
         } else if (resolutions := expr.asProperty("resolutions")) {
             _.parseFromResolutions(pm, lockfile, root_package, json_source, log, resolutions.expr, builder)?;
         }
-        debug("parsed {d} overrides", .{_.map.entries.len});
+        debug("parsed {d} overrides ({d} scoped)", .{ _.map.entries.len, _.scoped.items.len });
     }
 
     /// https://docs.npmjs.com/cli/v9/configuring-npm/package-json#overrides
@@ -180,64 +346,78 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
                 continue;
             }
 
-            const at_search_start: usize = if (k[0] == '@') 1 else 0;
-            if (at_rel := strings.indexOfChar(k[at_search_start..], '@')) {
-                const at_idx = at_search_start + at_rel;
-                const name = k[0..at_idx];
-                const range = k[at_idx + 1 ..];
-                if (range.len == 0 || range[range.len - 1] == ':') {
-                    log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ range, name })?;
-                    continue;
-                }
-            }
-
-            const name_hash = String.Builder.stringHash(k);
-
-            const value = value: {
-                // for one level deep, we will only support a string and  { ".": value }
-                const value_expr = prop.value.?;
-                if (value_expr.data == .e_string) {
-                    break :value value_expr;
-                } else if (value_expr.data == .e_object) {
-                    if (dot := value_expr.asProperty(".")) {
-                        if (dot.expr.data == .e_string) {
-                            if (value_expr.data.e_object.properties.len > 1) {
-                                log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Bun currently does not support nested \"overrides\"", {})?;
-                            }
-                            break :value dot.expr;
-                        } else {
-                            log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{k})?;
-                            continue;
-                        }
-                    } else {
-                        log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Bun currently does not support nested \"overrides\"", {})?;
-                        continue;
-                    }
-                }
-                log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{k})?;
+            const selector = override_selector.parseSelector(k) catch e => {
+                warnSelectorError(e, log, source, key.loc, lockfile.allocator, k)?;
                 continue;
             };
 
-            const version_str = value.data.e_string.slice(lockfile.allocator);
-            if (strings.hasPrefixComptime(version_str, "patch:")) {
-                // TODO(dylan-conway): apply .patch files to packages
-                log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support patched package \"overrides\"", {})?;
-                continue;
-            }
-
-            if (version := (parseOverrideValue(
-                "override",
-                lockfile,
-                pm,
-                root_package,
-                source,
-                value.loc,
-                log,
-                k,
-                version_str,
-                builder,
-            )?)) {
-                _.map.putAssumeCapacity(name_hash, version);
+            const value_expr = prop.value.?;
+            if (value_expr.data == .e_string) {
+                const version_str = value_expr.data.e_string.slice(lockfile.allocator);
+                if (strings.hasPrefixComptime(version_str, "patch:")) {
+                    log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support patched package \"overrides\"", {})?;
+                    continue;
+                }
+                if (version := (parseOverrideValue(
+                    "override",
+                    lockfile,
+                    pm,
+                    root_package,
+                    source,
+                    value_expr.loc,
+                    log,
+                    selector.target.name,
+                    version_str,
+                    builder,
+                )?)) {
+                    _.addRule(lockfile.allocator, selector, version, builder)?;
+                }
+            } else if (value_expr.data == .e_object) {
+                if (selector.parent != null) {
+                    log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Bun currently does not support nested \"overrides\"", {})?;
+                    continue;
+                }
+                for (child_prop of value_expr.data.e_object.properties.slice()) {
+                    const child_key = child_prop.key.?;
+                    const ck = child_key.asString(lockfile.allocator).?;
+                    const child_val = child_prop.value.?;
+                    if (child_val.data != .e_string) {
+                        log.addWarningFmt(source, child_val.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{ck})?;
+                        continue;
+                    }
+                    const version_str = child_val.data.e_string.slice(lockfile.allocator);
+                    if (strings.hasPrefixComptime(version_str, "patch:")) {
+                        log.addWarningFmt(source, child_key.loc, lockfile.allocator, "Bun currently does not support patched package \"overrides\"", {})?;
+                        continue;
+                    }
+                    let child_sel = selector;
+                    if (!strings.eqlComptime(ck, ".")) {
+                        const target_seg = override_selector.parsePackageSegment(ck) catch e => {
+                            warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck)?;
+                            continue;
+                        };
+                        child_sel = override_selector.Selector{
+                            parent: selector.target,
+                            target: target_seg,
+                        };
+                    }
+                    if (version := (parseOverrideValue(
+                        "override",
+                        lockfile,
+                        pm,
+                        root_package,
+                        source,
+                        child_val.loc,
+                        log,
+                        child_sel.target.name,
+                        version_str,
+                        builder,
+                    )?)) {
+                        _.addRule(lockfile.allocator, child_sel, version, builder)?;
+                    }
+                }
+            } else {
+                log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{k})?;
             }
         }
     }
@@ -261,9 +441,7 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
         _.map.ensureUnusedCapacity(lockfile.allocator, expr.data.e_object.properties.len)?;
         for (prop of expr.data.e_object.properties.slice()) {
             const key = prop.key.?;
-            let k = key.asString(lockfile.allocator).?;
-            if (strings.hasPrefixComptime(k, "**/"))
-                k = k[3..];
+            const k = key.asString(lockfile.allocator).?;
             if (k.len == 0) {
                 log.addWarningFmt(source, key.loc, lockfile.allocator, "Missing resolution package name", {})?;
                 continue;
@@ -273,32 +451,15 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
                 log.addWarningFmt(source, key.loc, lockfile.allocator, "Expected string value for resolution \"{s}\"", .{k})?;
                 continue;
             }
-            // currently we only support one level deep, so we should error if there are more than one
-            // - "foo/bar":
-            // - "@namespace/hello/world"
-            if (k[0] == '@') {
-                const first_slash_opt = strings.indexOfChar(k, '/');
-                if (first_slash_opt == null) {
-                    log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid package name \"{s}\"", .{k})?;
-                    continue;
-                }
-                const first_slash = first_slash_opt.?;
-                if (strings.indexOfChar(k[first_slash + 1 ..], '/') != null) {
-                    log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support nested \"resolutions\"", {})?;
-                    continue;
-                }
-            } else if (strings.indexOfChar(k, '/') != null) {
-                log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support nested \"resolutions\"", {})?;
+            const selector = override_selector.parseSelector(k) catch e => {
+                warnSelectorError(e, log, source, key.loc, lockfile.allocator, k)?;
                 continue;
-            }
-
+            };
             const version_str = value.data.e_string.data;
             if (strings.hasPrefixComptime(version_str, "patch:")) {
-                // TODO(dylan-conway): apply .patch files to packages
                 log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support patched package \"resolutions\"", {})?;
                 continue;
             }
-
             if (version := (parseOverrideValue(
                 "resolution",
                 lockfile,
@@ -307,12 +468,11 @@ const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency
                 source,
                 value.loc,
                 log,
-                k,
+                selector.target.name,
                 version_str,
                 builder,
             )?)) {
-                const name_hash = String.Builder.stringHash(k);
-                _.map.putAssumeCapacity(name_hash, version);
+                _.addRule(lockfile.allocator, selector, version, builder)?;
             }
         }
     }

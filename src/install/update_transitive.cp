@@ -955,7 +955,7 @@ fn planEdges(
         defer unsafe { alloc.free(instance_of); }
         @memset(instance_of, UNSET);
 
-        const no_overrides = lockfile.overrides.map.count() == 0;
+        const no_overrides = !lockfile.overrides.hasAny();
         const buf = lockfile.buffers.string_bytes.items;
         const pkg_names: []const String = lockfile.packages.items(.name);
         const deps = lockfile.buffers.dependencies.items;

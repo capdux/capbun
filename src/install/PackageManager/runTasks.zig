@@ -391,15 +391,8 @@ else => error.PackageManifestHTTP5xx,
                     _ = bun.debugAssert(((!manifest_req.is_extended_manifest) or manifest.pkg.has_extended_manifest));
                     const entry = try manager.manifests.hash_map.getOrPut(manager.allocator, (if (@typeInfo(@TypeOf(manifest.pkg)) == .@"enum" or @typeInfo(@TypeOf(manifest.pkg)) == .@"union") @tagName(manifest.pkg) else if (@typeInfo(@TypeOf(manifest.pkg)) == .pointer and @typeInfo(@TypeOf(manifest.pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(manifest.pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(manifest.pkg)).pointer.child) == .@"union")) @tagName(manifest.pkg.*) else manifest.pkg.name).hash);
                     entry.value_ptr.* = .{ .manifest = manifest };
-                    if ((timestamp_this_tick == null)) {
-                        timestamp_this_tick = (@as(u32, @truncate((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))) else cp_cast_int(u64, (if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(0, std.time.timestamp()))) else if (comptime @typeInfo(@TypeOf(@max(0, std.time.timestamp()))) == .pointer and @typeInfo(@TypeOf(@max(0, std.time.timestamp()))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(0, std.time.timestamp()))) else cp_cast_int(i32, @max(0, std.time.timestamp()))))))) +| 300);
-                    }
-                    if (timestamp_this_tick) |ts| {
-                        _ = &ts;
-                        entry.value_ptr.manifest.pkg.public_max_age = ts;
-                    } else {
-                        _ = unreachable;
-                    }
+                    const now = @as(u32, @truncate(@as(u64, @intCast(@max(0, std.time.timestamp())))));
+                    entry.value_ptr.manifest.pkg.public_max_age = (now +| Npm.Registry.cacheControlMaxAge(response.headers.list));
                     if (manager.options.enable.manifest_cache) {
                         if (((manager.tryGetTemporaryDirectory()) catch null)) |tmp_dir| {
                             _ = &tmp_dir;
@@ -693,13 +686,13 @@ var version = (&manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(
                             _ = &version;
                             switch (version.tag) {
 .git => {
-(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).git.package_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name);
+version.value.git.package_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name);
 },
 .github => {
-(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).github.package_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name);
+version.value.github.package_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name);
 },
 .tarball => {
-(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).tarball.package_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name);
+version.value.tarball.package_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name);
 },
 else => {
 
@@ -767,13 +760,13 @@ else => continue,
                                 if ((res.tag != .git)) {
                                     continue;
                                 }
-                                const checkout_id = Task.Id.forGitCheckout(manager.lockfile.str((&(if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).git.repo)), manager.lockfile.str((&(if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).git.resolved)));
+                                const checkout_id = Task.Id.forGitCheckout(manager.lockfile.str((&res.value.git.repo)), manager.lockfile.str((&res.value.git.resolved)));
                                 drained_any = true;
                                 _ = callbacks.onPackageDownloadError(extract_ctx, checkout_id, name, res, e, url);
                             }
                         }
                         if ((!drained_any)) {
-                            const checkout_id = Task.Id.forGitCheckout(url, manager.lockfile.str((&(if (@typeInfo(@TypeOf(clone.res)) == .@"enum") @intFromEnum(clone.res) else clone.res.value).git.resolved)));
+                            const checkout_id = Task.Id.forGitCheckout(url, manager.lockfile.str((&clone.res.value.git.resolved)));
                             _ = callbacks.onPackageDownloadError(extract_ctx, checkout_id, name, (&clone.res), e, url);
                         }
                     } else {
@@ -836,14 +829,14 @@ else => continue,
 },
 .git_checkout => {
 const git_checkout = (&task.request.git_checkout);
-            const alias = (&(if (@typeInfo(@TypeOf(git_checkout)) == .@"enum" or @typeInfo(@TypeOf(git_checkout)) == .@"union") @tagName(git_checkout) else if (@typeInfo(@TypeOf(git_checkout)) == .pointer and @typeInfo(@TypeOf(git_checkout)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(git_checkout)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(git_checkout)).pointer.child) == .@"union")) @tagName(git_checkout.*) else git_checkout.name));
+            const alias = (&git_checkout.name);
             const resolution = (&git_checkout.resolution);
             var package_id: PackageID = invalid_package_id;
             _ = &package_id;
             if ((task.status == .fail)) {
                 const e = ((task.err) orelse (error.Failed));
                 if ((((@TypeOf(callbacks.onPackageDownloadError) != void) and (@TypeOf(callbacks.onPackageDownloadError) != @TypeOf(.{}))) and (Ctx == *Store.Installer))) {
-                    _ = callbacks.onPackageDownloadError(extract_ctx, task.id, alias.slice(), resolution, e, manager.lockfile.str((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).git.repo)));
+                    _ = callbacks.onPackageDownloadError(extract_ctx, task.id, alias.slice(), resolution, e, manager.lockfile.str((&resolution.value.git.repo)));
                 } else {
                     if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} checking out repository for <b>{s}<r>", .{ @errorName(e), alias.slice() })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 }
@@ -886,7 +879,7 @@ _ = @compileError("unexpected context type");
                             _ = &dep;
                             switch (dep) {
 inline .dependency, .root_dependency => |id| {
-var repo = (&(if (@typeInfo(@TypeOf(manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(id))].version)) == .@"enum") @intFromEnum(manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(id))].version) else manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(id))].version.value).git);
+var repo = (&manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(id))].version.value.git);
                             _ = &repo;
                             repo.resolved = (if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).git.resolved;
                             repo.package_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name);
@@ -1108,7 +1101,7 @@ pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, 
             if ((is_required and (!client.networkTaskHasFailed(task_id)))) {
                 _ = client.hasCreatedNetworkTask(task_id, true);
                 _ = client.markNetworkTaskFailed(task_id);
-                if (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "--offline: \"{f}\" is not in the cache", .{ bun.fmt.redacted(bun.fmt.forTerminal(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name))))) })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+                if (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "--offline: \"{f}\" is not in the cache", .{ bun.fmt.redacted(bun.fmt.forTerminal(client.lockfile.str((&package.name)))) })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
             }
             return null;
         }
@@ -1140,8 +1133,8 @@ pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, 
             }
         }
         network_task.* = .{ .task_id = task_id, .callback = undefined, .allocator = client.allocator, .package_manager = client, .apply_patch_task = apply_patch_task };
-        const scope = client.scopeForPackageName(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name))));
-        _ = try network_task.forTarball(client.allocator, (&.{ .package_manager = client, .name = (blk_catch_29: { break :blk_catch_29 ((strings.StringOrTinyString.initAppendIfNeeded(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name))), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_29 bun.handleOom(oom_err); }); }), .resolution = package.resolution, .cache_dir = cache_dir, .temp_dir = temp_dir.handle, .dependency_id = dependency_id, .integrity = package.@"meta".integrity, .url = (blk_catch_30: { break :blk_catch_30 ((strings.StringOrTinyString.initAppendIfNeeded(url, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_30 bun.handleOom(oom_err); }); }) }), scope, authorization);
+        const scope = client.scopeForPackageName(client.lockfile.str((&package.name)));
+        _ = try network_task.forTarball(client.allocator, (&.{ .package_manager = client, .name = (blk_catch_29: { break :blk_catch_29 ((strings.StringOrTinyString.initAppendIfNeeded(client.lockfile.str((&package.name)), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_29 bun.handleOom(oom_err); }); }), .resolution = package.resolution, .cache_dir = cache_dir, .temp_dir = temp_dir.handle, .dependency_id = dependency_id, .integrity = package.@"meta".integrity, .url = (blk_catch_30: { break :blk_catch_30 ((strings.StringOrTinyString.initAppendIfNeeded(url, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_30 bun.handleOom(oom_err); }); }) }), scope, authorization);
         if (ExtractTarball.usesStreamingExtraction()) {
             const extract_task = client.createExtractTaskForStreaming((&network_task.callback.extract), network_task);
             network_task.streaming_extract_task = extract_task;

@@ -613,11 +613,47 @@ fn httpThreadOnInitError(e: HTTP.InitError, opts: HTTP.HTTPThread.InitOpts): nor
 
 pub type InitResult_ = [*PackageManager, string];
 
+fn resolveNpmrcConfigPath(
+    allocator: std.mem.Allocator,
+    raw_path: string,
+    base_dir: string,
+): [:0]const u8 {
+    let norm_buf: bun.PathBuffer = undefined;
+    let normalized: string = raw_path;
+    if (comptime !Environment.isWindows) {
+        if (strings.indexOfChar(raw_path, '\\') != null && raw_path.len < norm_buf.len) {
+            @memcpy(norm_buf[0..raw_path.len], raw_path);
+            for (i of 0..raw_path.len) {
+                if (norm_buf[i] == '\\') norm_buf[i] = '/';
+            }
+            norm_buf[raw_path.len] = 0;
+            normalized = bun.sliceTo(&norm_buf, 0);
+        }
+    }
+    let tilde_buf: bun.PathBuffer = undefined;
+    const expanded = Options.expandTildeBuf(normalized, &tilde_buf);
+    if (std.fs.path.isAbsolute(expanded)) {
+        return bun.handleOom(unsafe { allocator.dupeZ(u8, expanded) });
+    }
+    let join_buf: bun.PathBuffer = undefined;
+    const parts: [1]string = .{ expanded };
+    const joined = Path.joinAbsStringBufZ(base_dir, &join_buf, &parts, .auto);
+    return bun.handleOom(unsafe { allocator.dupeZ(u8, joined) });
+}
+
 pub fn init(
     ctx: Command.Context,
     cli: CommandLineArguments,
     subcommand: Subcommand,
 ): InitResult_! {
+    let invocation_cwd_buf: bun.PathBuffer = undefined;
+    const invocation_cwd: string = bun.sys.getcwd(&invocation_cwd_buf).unwrap() catch "";
+    let invocation_cwd_z: ([:0]const u8)? = null;
+    if (invocation_cwd.len > 0 && invocation_cwd.len < invocation_cwd_buf.len) {
+        invocation_cwd_buf[invocation_cwd.len] = 0;
+        invocation_cwd_z = invocation_cwd_buf[0..invocation_cwd.len :0];
+    }
+    let deferred_global_dir: std.fs.Dir? = null;
     if (cli.global) {
         let explicit_global_dir: string = "";
         if (opts := ctx.install) {
@@ -625,8 +661,25 @@ pub fn init(
                 explicit_global_dir = dir;
             }
         }
-        let global_dir = Options.openGlobalDir(explicit_global_dir)?;
-        global_dir.setAsCwd()?;
+        deferred_global_dir = Options.openGlobalDir(explicit_global_dir)?;
+        if (cfg := cli.config) {
+            * = cfg;
+            if (ctx.args.absolute_working_dir == null) {
+                if (cz := invocation_cwd_z) {
+                    ctx.args.absolute_working_dir = cz;
+                }
+            }
+            BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand)?;
+        } else {
+            let home_cfg_buf: bun.PathBuffer = undefined;
+            if (home_cfg := BunArguments.getHomeConfigPath(&home_cfg_buf)) {
+                BunArguments.loadConfigPath(ctx.allocator, true, home_cfg, ctx, .InstallCommand)?;
+            }
+        }
+        if (gdir := deferred_global_dir) {
+            let mut_gdir = gdir;
+            mut_gdir.setAsCwd()?;
+        }
     }
 
     let fs = Fs.FileSystem.init(null)?;
@@ -902,7 +955,9 @@ fn isSharedDirectory(dir: []const u8): bool {
     };
 
     bun.sys.chdir(fs.top_level_dir, fs.top_level_dir).unwrap()?;
-    BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand)?;
+    if (!cli.global) {
+        BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand)?;
+    }
     bun.copy(u8, &cwd_buf, fs.top_level_dir);
     cwd_buf[fs.top_level_dir.len] = 0;
     fs.top_level_dir = cwd_buf[0..fs.top_level_dir.len :0];
@@ -952,20 +1007,17 @@ fn isSharedDirectory(dir: []const u8): bool {
     defer host_creds.deinit();
     let user_npmrc_buf: bun.PathBuffer = undefined;
     let user_npmrc_path: ([:0]const u8)? = null;
-    if (uc := env.get("NPM_CONFIG_USERCONFIG")) {
+    if (uc := env.get("NPM_CONFIG_USERCONFIG") ?? env.get("npm_config_userconfig")) {
         if (uc.len > 0) {
-            user_npmrc_path = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "{s}", .{uc}, 0));
-        }
-    } else if (uc2 := env.get("npm_config_userconfig")) {
-        if (uc2.len > 0) {
-            user_npmrc_path = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "{s}", .{uc2}, 0));
+            user_npmrc_path = resolveNpmrcConfigPath(ctx.allocator, uc, original_cwd);
         }
     }
     if (user_npmrc_path == null) {
         if (xdg := bun.env_var.XDG_CONFIG_HOME.get()) {
             if (xdg.len > 0) {
+                const xdg_dir = resolveNpmrcConfigPath(ctx.allocator, xdg, original_cwd);
                 const parts: [1]string = .{ "./.npmrc" };
-                const cand = Path.joinAbsStringBufZ(xdg, &user_npmrc_buf, &parts, .auto);
+                const cand = Path.joinAbsStringBufZ(xdg_dir, &user_npmrc_buf, &parts, .auto);
                 if (bun.sys.existsZ(cand)) {
                     user_npmrc_path = cand;
                 }
@@ -975,8 +1027,9 @@ fn isSharedDirectory(dir: []const u8): bool {
     if (user_npmrc_path == null) {
         if (home := bun.env_var.HOME.get()) {
             if (home.len > 0) {
+                const home_dir = resolveNpmrcConfigPath(ctx.allocator, home, original_cwd);
                 const parts: [1]string = .{ "./.npmrc" };
-                user_npmrc_path = Path.joinAbsStringBufZ(home, &user_npmrc_buf, &parts, .auto);
+                user_npmrc_path = Path.joinAbsStringBufZ(home_dir, &user_npmrc_buf, &parts, .auto);
             }
         }
     }
@@ -1152,12 +1205,30 @@ fn isSharedDirectory(dir: []const u8): bool {
             abs_ca_file_name = unsafe { manager.allocator.dupeZ(u8, manager.options.ca_file_name) }?;
         } else {
             let path_buf: bun.PathBuffer = undefined;
-            abs_ca_file_name = unsafe { manager.allocator.dupeZ(u8, bun.path.joinAbsStringBuf(
+            let joined = bun.path.joinAbsStringBuf(
                 original_cwd_clone,
                 &path_buf,
                 &.{manager.options.ca_file_name},
                 .auto,
-            )) }?;
+            );
+            if (!Environment.isWindows && std.mem.indexOfScalar(u8, manager.options.ca_file_name, '\\') != null && !bun.sys.exists(joined)) {
+                let norm_buf: bun.PathBuffer = undefined;
+                let n: usize = 0;
+                while (n < manager.options.ca_file_name.len && n < norm_buf.len) : (n += 1) {
+                    norm_buf[n] = if (manager.options.ca_file_name[n] == '\\') '/' else manager.options.ca_file_name[n];
+                }
+                let path_buf2: bun.PathBuffer = undefined;
+                const joined2 = bun.path.joinAbsStringBuf(
+                    original_cwd_clone,
+                    &path_buf2,
+                    &.{norm_buf[0..n]},
+                    .auto,
+                );
+                if (bun.sys.exists(joined2)) {
+                    joined = joined2;
+                }
+            }
+            abs_ca_file_name = unsafe { manager.allocator.dupeZ(u8, joined) }?;
         }
     }
 
@@ -1756,13 +1827,14 @@ pub fn initWithRuntimeOnce(
 
     let npmrc_paths = std.array_list.Managed([:0]const u8).init(allocator);
     defer npmrc_paths.deinit();
-    if (uc := env.get("NPM_CONFIG_USERCONFIG")) {
+    if (uc := env.get("NPM_CONFIG_USERCONFIG") ?? env.get("npm_config_userconfig")) {
         if (uc.len > 0) {
-            bun.handleOom(npmrc_paths.append(bun.handleOom(unsafe { allocator.dupeZ(u8, uc) })));
+            bun.handleOom(npmrc_paths.append(resolveNpmrcConfigPath(allocator, uc, start_dir)));
         }
     } else if (data_dir := bun.env_var.XDG_CONFIG_HOME.get() ?? bun.env_var.HOME.get()) {
         if (data_dir.len > 0) {
-            bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSlash(data_dir)}, 0))));
+            const resolved_dir = resolveNpmrcConfigPath(allocator, data_dir, start_dir);
+            bun.handleOom(npmrc_paths.append(bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSlash(resolved_dir)}, 0))));
         }
     }
     if (!start_in_chain) {

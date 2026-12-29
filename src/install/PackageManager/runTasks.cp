@@ -365,15 +365,8 @@ pub fn runTasks(
                         const entry = manager.manifests.hash_map.getOrPut(manager.allocator, manifest.pkg.name.hash)?;
                         entry.value_ptr.* = { manifest: manifest };
 
-                        if (timestamp_this_tick == null) {
-                            timestamp_this_tick = @as(u32, @truncate(@as(u64, i32(@max(0, std.time.timestamp()))))) +| 300;
-                        }
-
-                        if (ts := timestamp_this_tick) {
-                            entry.value_ptr.manifest.pkg.public_max_age = ts;
-                        } else {
-                            unreachable;
-                        }
+                        const now = @as(u32, @truncate(@as(u64, @intCast(@max(0, std.time.timestamp())))));
+                        entry.value_ptr.manifest.pkg.public_max_age = now +| Npm.Registry.cacheControlMaxAge(response.headers.list);
 
                         if (manager.options.enable.manifest_cache) {
                             if (tmp_dir := manager.tryGetTemporaryDirectory() catch null) {

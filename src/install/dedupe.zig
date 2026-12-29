@@ -1201,8 +1201,20 @@ pub fn effectiveNpmRange(lockfile: *const Lockfile, dep_id: DependencyID, dep: D
 }
 
 pub fn effectiveVersion(lockfile: *const Lockfile, dep_id: DependencyID, dep: Dependency) ?Dependency.Version {
-        _ = &dep_id;
-        var version = (if ((dep.behavior.isWorkspace() or ((dep.version.tag == .npm) and (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.is_alias))) dep.version else ((lockfile.overrides.get(dep.name_hash)) orelse (dep.version)));
+        var parent_name_hash: ?u64 = null;
+        _ = &parent_name_hash;
+        var parent_version: ?Semver.Version = null;
+        _ = &parent_version;
+        if (lockfile.getParentPkgOfDependency(dep_id)) |parent| {
+            _ = &parent;
+            parent_name_hash = lockfile.packages.items(.name_hash)[@as(usize, @intCast(parent))];
+            const pres = lockfile.packages.items(.resolution)[@as(usize, @intCast(parent))];
+            if ((pres.tag == .npm)) {
+                parent_version = (if (@typeInfo(@TypeOf(pres)) == .@"enum") @intFromEnum(pres) else pres.value).npm.version;
+            }
+        }
+        const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
+        var version = (if ((dep.behavior.isWorkspace() or ((dep.version.tag == .npm) and (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.is_alias))) dep.version else ((lockfile.overrides.getScoped(lockfile.allocator, lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, dep.name_hash, target_version)) orelse (dep.version)));
         _ = &version;
         if ((version.tag == .catalog)) {
             if (lockfile.catalogs.get(lockfile, (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).catalog, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name))) |cat| {

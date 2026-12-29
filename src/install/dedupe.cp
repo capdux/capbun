@@ -904,12 +904,31 @@ pub fn effectiveVersion(
     dep_id: DependencyID,
     dep: Dependency,
 ): Dependency.Version? {
-    * = dep_id;
+    let parent_name_hash: u64? = null;
+    let parent_version: Semver.Version? = null;
+    if (parent := lockfile.getParentPkgOfDependency(dep_id)) {
+        parent_name_hash = lockfile.packages.items(.name_hash)[parent];
+        const pres = lockfile.packages.items(.resolution)[parent];
+        if (pres.tag == .npm) {
+            parent_version = pres.value.npm.version;
+        }
+    }
+    const target_version: Semver.Version? = if (dep.version.tag == .npm)
+        dep.version.value.npm.version.getExactVersion()
+    else
+        null;
     let version = if (dep.behavior.isWorkspace() ||
         (dep.version.tag == .npm && dep.version.value.npm.is_alias))
         dep.version
     else
-        (lockfile.overrides.get(dep.name_hash) ?? dep.version);
+        (lockfile.overrides.getScoped(
+            lockfile.allocator,
+            lockfile.buffers.string_bytes.items,
+            parent_name_hash,
+            parent_version,
+            dep.name_hash,
+            target_version,
+        ) ?? dep.version);
 
     if (version.tag == .catalog) {
         if (cat := lockfile.catalogs.get(lockfile, version.value.catalog, dep.name)) {

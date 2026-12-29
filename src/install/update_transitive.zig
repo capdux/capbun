@@ -1263,7 +1263,7 @@ pub fn planEdges(manager: *PackageManager, edges: *const DynamicBitSet, direct: 
             }
             }
             _ = @memset(instance_of, UNSET);
-            const no_overrides = (lockfile.overrides.map.count() == 0);
+            const no_overrides = (!lockfile.overrides.hasAny());
             const buf = lockfile.buffers.string_bytes.items;
             const pkg_names: []const String = lockfile.packages.items(.name);
             const deps = lockfile.buffers.dependencies.items;
@@ -1456,7 +1456,7 @@ else => continue,
                     to_ver_opt = v;
                     later = laterThan(alloc, manifest, v, min_age, excludes);
                 } else {
-                    const tag = str_slice((&(if (@typeInfo(@TypeOf(want.version)) == .@"enum") @intFromEnum(want.version) else want.version.value).dist_tag.tag), buf);
+                    const tag = str_slice((&want.version.value.dist_tag.tag), buf);
                     const found = ((manifest.findByDistTagWithFilter(tag, min_age, excludes).unwrap()) orelse continue);
                     if ((found.version.order(inst.current, manifest_buf, buf) == .eq)) {
                         continue;

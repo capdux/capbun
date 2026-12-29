@@ -307,6 +307,31 @@ pub fn responseError(
 }
 
 pub struct Registry {
+    static fn cacheControlMaxAge(headers: []const Pico.Header): u32 {
+        let max_age: u32 = 300;
+        for (header of headers) {
+            if (!strings.eqlCaseInsensitiveASCIIICheckLength(header.name, "cache-control")) continue;
+            let iter = std.mem.splitScalar(u8, header.value, ',');
+            while (part := iter.next()) {
+                const trimmed = std.mem.trim(u8, part, " \t");
+                if (strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "no-cache") ||
+                    strings.eqlCaseInsensitiveASCIIICheckLength(trimmed, "no-store"))
+                {
+                    return 0;
+                }
+                if (trimmed.len > "max-age=".len &&
+                    strings.eqlCaseInsensitiveASCIIICheckLength(trimmed[0.."max-age=".len], "max-age="))
+                {
+                    const val = std.mem.trim(u8, trimmed["max-age=".len..], " \t");
+                    const parsed = std.fmt.parseInt(u32, val, 10) catch 0;
+                    if (parsed < max_age) {
+                        max_age = parsed;
+                    }
+                }
+            }
+        }
+        return max_age;
+    }
     pub const default_url = "https://registry.npmjs.org/";
     pub const default_url_hash = bun.Wyhash11.hash(0, strings.withoutTrailingSlash(default_url));
     pub const BodyPool = ObjectPool(MutableString, MutableString.init2048, true, 8);
@@ -366,7 +391,7 @@ pub struct Registry {
             package_name,
             newly_last_modified,
             new_etag,
-            @as(u32, @truncate(@as(u64, i32(@max(0, std.time.timestamp()))))) + 300,
+            @as(u32, @truncate(@as(u64, @intCast(@max(0, std.time.timestamp()))))) +| Registry.cacheControlMaxAge(response.headers.list),
             is_extended_manifest,
         )?) {
             if (package_manager.options.enable.manifest_cache) {
@@ -461,122 +486,76 @@ pub struct RegistryScope {
             let user: []u8 = "";
             let needs_normalize = false;
 
+            const had_creds = registry.token.len > 0 || registry.password.len > 0 || registry.auth.len > 0;
+            {
+                let pathname: string = strings.withoutTrailingSlash(url.pathname);
+                defer {
+                    url.pathname = pathname;
+                    url.path = pathname;
+                }
+                while (pathname.len > 0) {
+                    const last_slash_opt = strings.lastIndexOfChar(pathname, '/');
+                    let segment: string = if (last_slash := last_slash_opt)
+                        pathname[last_slash + 1 ..]
+                    else
+                        pathname;
+                    if (segment.len > 0 && segment[0] == ':') {
+                        segment = segment[1..];
+                    }
+                    const eql_i = strings.indexOfChar(segment, '=') ?? break;
+                    const key = segment[0..eql_i];
+                    const value: string = segment[eql_i + 1 ..];
+
+                    const is_auth_token = strings.eqlCaseInsensitiveASCIIICheckLength(key, "_authToken");
+                    const is_auth = !is_auth_token && strings.eqlCaseInsensitiveASCIIICheckLength(key, "_auth");
+                    const is_username = !is_auth_token && !is_auth && strings.eqlCaseInsensitiveASCIIICheckLength(key, "username");
+                    const is_password = !is_auth_token && !is_auth && !is_username && strings.eqlCaseInsensitiveASCIIICheckLength(key, "_password");
+                    if (!is_auth_token && !is_auth && !is_username && !is_password) {
+                        break;
+                    }
+
+                    pathname = if (last_slash := last_slash_opt)
+                        strings.withoutTrailingSlash(pathname[0..last_slash])
+                    else
+                        "";
+                    needs_normalize = true;
+
+                    if (!had_creds) {
+                        if (is_auth_token && registry.token.len == 0) {
+                            registry.token = value;
+                        } else if (is_auth && auth.len == 0) {
+                            auth = value;
+                        } else if (is_username && registry.username.len == 0) {
+                            registry.username = value;
+                        } else if (is_password && registry.password.len == 0) {
+                            registry.password = value;
+                        }
+                    }
+                }
+            }
+
             if (registry.token.len == 0) {
-                outer: {
-                    if (registry.password.len == 0 && registry.auth.len == 0) {
-                        let pathname: string = strings.withoutTrailingSlash(url.pathname);
-                        defer {
-                            url.pathname = pathname;
-                            url.path = pathname;
-                        }
-                        let needs_to_check_slash = true;
-                        while (colon := strings.lastIndexOfChar(pathname, ':')) {
-                            if (colon > 0 && pathname[colon - 1] != '/') break;
-                            let segment = pathname[colon + 1 ..];
-                            if (strings.indexOfChar(segment, '/') != null) break;
-                            const eql_i = strings.indexOfChar(segment, '=') ?? break;
-                            const value: string = segment[eql_i + 1 ..];
-                            const key = segment[0..eql_i];
-                            if (!strings.eqlComptime(key, "_authToken") &&
-                                !strings.eqlComptime(key, "_auth") &&
-                                !strings.eqlComptime(key, "username") &&
-                                !strings.eqlComptime(key, "_password"))
-                            {
-                                break;
-                            }
-                            pathname = pathname[0..colon];
-                            needs_to_check_slash = false;
-                            needs_normalize = true;
-                            if (pathname.len > 1 && pathname[pathname.len - 1] == '/') {
-                                pathname = pathname[0 .. pathname.len - 1];
-                            }
+                registry.username = env.getAuto(registry.username);
+                registry.password = env.getAuto(registry.password);
 
-                            if (strings.eqlComptime(key, "_authToken")) {
-                                registry.token = value;
-                                break :outer;
-                            }
+                const reg_label: string = if (name.len == 0) "default" else if (name[0] == '@') name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{name}));
+                if (std.mem.indexOfAny(u8, registry.username, "\r\n\x00") != null) {
+                    Output.errGeneric("the username of the {s} registry contains a newline or NUL byte", .{reg_label});
+                    Global.exit(1);
+                }
+                if (std.mem.indexOfAny(u8, registry.password, "\r\n\x00") != null) {
+                    Output.errGeneric("the password of the {s} registry contains a newline or NUL byte", .{reg_label});
+                    Global.exit(1);
+                }
 
-                            if (strings.eqlComptime(key, "_auth")) {
-                                auth = value;
-                                break :outer;
-                            }
-
-                            if (strings.eqlComptime(key, "username")) {
-                                registry.username = value;
-                                continue;
-                            }
-
-                            if (strings.eqlComptime(key, "_password")) {
-                                registry.password = value;
-                                continue;
-                            }
-                        }
-
-                        // In this case, there is only one.
-                        if (needs_to_check_slash) {
-                            if (last_slash := strings.lastIndexOfChar(pathname, '/')) {
-                                let remain = pathname[last_slash + 1 ..];
-                                if (eql_i := strings.indexOfChar(remain, '=')) {
-                                    const segment = remain[0..eql_i];
-                                    const value = remain[eql_i + 1 ..];
-
-                                    // https://github.com/yarnpkg/yarn/blob/6db39cf0ff684ce4e7de29669046afb8103fce3d/src/registries/npm-registry.js#L364
-                                    // Bearer Token
-                                    if (strings.eqlComptime(segment, "_authToken")) {
-                                        registry.token = value;
-                                        pathname = pathname[0 .. last_slash + 1];
-                                        needs_normalize = true;
-                                        break :outer;
-                                    }
-
-                                    if (strings.eqlComptime(segment, "_auth")) {
-                                        auth = value;
-                                        pathname = pathname[0 .. last_slash + 1];
-                                        needs_normalize = true;
-                                        break :outer;
-                                    }
-
-                                    if (strings.eqlComptime(segment, "username")) {
-                                        registry.username = value;
-                                        pathname = pathname[0 .. last_slash + 1];
-                                        needs_normalize = true;
-                                        break :outer;
-                                    }
-
-                                    if (strings.eqlComptime(segment, "_password")) {
-                                        registry.password = value;
-                                        pathname = pathname[0 .. last_slash + 1];
-                                        needs_normalize = true;
-                                        break :outer;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    registry.username = env.getAuto(registry.username);
-                    registry.password = env.getAuto(registry.password);
-
-                    const reg_label: string = if (name.len == 0) "default" else if (name[0] == '@') name else bun.handleOom(std.fmt.allocPrint(allocator, "@{s}", .{name}));
-                    if (std.mem.indexOfAny(u8, registry.username, "\r\n\x00") != null) {
-                        Output.errGeneric("the username of the {s} registry contains a newline or NUL byte", .{reg_label});
-                        Global.exit(1);
-                    }
-                    if (std.mem.indexOfAny(u8, registry.password, "\r\n\x00") != null) {
-                        Output.errGeneric("the password of the {s} registry contains a newline or NUL byte", .{reg_label});
-                        Global.exit(1);
-                    }
-
-                    if (registry.username.len > 0 && registry.password.len > 0 && auth.len == 0) {
-                        let output_buf = unsafe { allocator.alloc(u8, registry.username.len + registry.password.len + 1 + std.base64.standard.Encoder.calcSize(registry.username.len + registry.password.len + 1)) }?;
-                        user = output_buf[0 .. registry.username.len + registry.password.len + 1];
-                        @memcpy(user[0..registry.username.len], registry.username);
-                        user[registry.username.len] = ':';
-                        @memcpy(user[registry.username.len + 1 ..][0..registry.password.len], registry.password);
-                        output_buf = output_buf[user.len..];
-                        auth = std.base64.standard.Encoder.encode(output_buf, user);
-                        break :outer;
-                    }
+                if (registry.username.len > 0 && registry.password.len > 0 && auth.len == 0) {
+                    let output_buf = unsafe { allocator.alloc(u8, registry.username.len + registry.password.len + 1 + std.base64.standard.Encoder.calcSize(registry.username.len + registry.password.len + 1)) }?;
+                    user = output_buf[0 .. registry.username.len + registry.password.len + 1];
+                    @memcpy(user[0..registry.username.len], registry.username);
+                    user[registry.username.len] = ':';
+                    @memcpy(user[registry.username.len + 1 ..][0..registry.password.len], registry.password);
+                    output_buf = output_buf[user.len..];
+                    auth = std.base64.standard.Encoder.encode(output_buf, user);
                 }
             }
 

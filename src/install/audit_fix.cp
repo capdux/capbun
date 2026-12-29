@@ -359,8 +359,23 @@ fn pinFor(
     if (parent_res.tag != .root && parent_res.tag != .workspace) return null;
 
     const is_alias = dep.version.tag == .npm && dep.version.value.npm.is_alias;
-    if (!is_alias && lockfile.overrides.get(dep.name_hash) != null) {
-        return null;
+    if (!is_alias) {
+        const parent_name_hash: u64? = lockfile.packages.items(.name_hash)[parent];
+        const parent_version: Semver.Version? = if (parent_res.tag == .npm) parent_res.value.npm.version else null;
+        const target_version: Semver.Version? = if (dep.version.tag == .npm)
+            dep.version.value.npm.version.getExactVersion()
+        else
+            null;
+        if (lockfile.overrides.getScoped(
+            allocator,
+            buf,
+            parent_name_hash,
+            parent_version,
+            dep.name_hash,
+            target_version,
+        ) != null) {
+            return null;
+        }
     }
 
     const key = unsafe { allocator.dupe(u8, dep.name.slice(buf)) } catch bun.outOfMemory();

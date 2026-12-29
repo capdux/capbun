@@ -518,9 +518,9 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)! {
             }
         }
 
-        const sync_maps = is_root && (scratch.lockfile.overrides.map.count() > 0 ||
+        const sync_maps = is_root && (scratch.lockfile.overrides.hasAny() ||
             scratch.lockfile.catalogs.hasAny() ||
-            manager.lockfile.overrides.map.count() > 0 ||
+            manager.lockfile.overrides.hasAny() ||
             manager.lockfile.catalogs.hasAny());
         if (changed.items.len == 0 && !sync_maps) continue;
 

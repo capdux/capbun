@@ -81,6 +81,7 @@ fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .ar
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const override_selector = @import("./override_selector.zig");
 pub const SortCtx = struct {
     buf: []const u8,
     override_deps: []const Dependency,
@@ -89,13 +90,26 @@ pub fn lessThan(self: SortCtx, l: usize, r: usize) bool {
             const l_dep = self.override_deps[@as(usize, @intCast(l))];
             const r_dep = self.override_deps[@as(usize, @intCast(r))];
             const buf = self.buf;
-            return ((if (@typeInfo(@TypeOf(l_dep)) == .@"enum" or @typeInfo(@TypeOf(l_dep)) == .@"union") @tagName(l_dep) else if (@typeInfo(@TypeOf(l_dep)) == .pointer and @typeInfo(@TypeOf(l_dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(l_dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(l_dep)).pointer.child) == .@"union")) @tagName(l_dep.*) else l_dep.name).order((&(if (@typeInfo(@TypeOf(r_dep)) == .@"enum" or @typeInfo(@TypeOf(r_dep)) == .@"union") @tagName(r_dep) else if (@typeInfo(@TypeOf(r_dep)) == .pointer and @typeInfo(@TypeOf(r_dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(r_dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(r_dep)).pointer.child) == .@"union")) @tagName(r_dep.*) else r_dep.name)), buf, buf) == .lt);
+            return ((if (@typeInfo(@TypeOf(l_dep)) == .@"enum" or @typeInfo(@TypeOf(l_dep)) == .@"union") @tagName(l_dep) else if (@typeInfo(@TypeOf(l_dep)) == .pointer and @typeInfo(@TypeOf(l_dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(l_dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(l_dep)).pointer.child) == .@"union")) @tagName(l_dep.*) else l_dep.name).order((&r_dep.name), buf, buf) == .lt);
     }
+};
+
+pub const ScopedRule = struct {
+    parent_name_hash: ?PackageNameHash = null,
+    parent_range: String = .{},
+    target_name_hash: PackageNameHash,
+    target_range: String = .{},
+    dep: Dependency,
 };
 
 pub const OverrideMap = @This();
 
 map: Map = .{},
+scoped: std.ArrayListUnmanaged(ScopedRule) = .{},
+
+pub fn hasAny(self: OverrideMap) bool {
+        return ((self.map.count() > 0) or (self.scoped.items.len > 0));
+}
 
 pub fn get(self: OverrideMap, name_hash: PackageNameHash) ?Dependency.Version {
         _ = debug("looking up override for {x}", .{ name_hash });
@@ -109,6 +123,51 @@ pub fn get(self: OverrideMap, name_hash: PackageNameHash) ?Dependency.Version {
         return null;
 }
 
+pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, parent_name_hash: ?PackageNameHash, parent_version: ?Semver.Version, target_name_hash: PackageNameHash, target_version: ?Semver.Version) ?Dependency.Version {
+        if ((self.scoped.items.len > 0)) {
+            for (self.scoped.items) |rule| {
+                _ = &rule;
+                if ((rule.target_name_hash != target_name_hash)) {
+                    continue;
+                }
+                if (rule.parent_name_hash) |rule_parent| {
+                    _ = &rule_parent;
+                    const p_hash = ((parent_name_hash) orelse continue);
+                    if ((rule_parent != p_hash)) {
+                        continue;
+                    }
+                    if ((!rangeMatches(allocator, rule.parent_range, buf, parent_version))) {
+                        continue;
+                    }
+                }
+                if ((!rangeMatches(allocator, rule.target_range, buf, target_version))) {
+                    continue;
+                }
+                return rule.dep.version;
+            }
+        }
+        return self.get(target_name_hash);
+}
+
+pub fn addRule(self: *OverrideMap, allocator: Allocator, selector: override_selector.Selector, dep: Dependency, builder: *Lockfile.StringBuilder) !void {
+        const target_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name));
+        if (((selector.parent == null) and (selector.target.range.len == 0))) {
+            _ = try self.map.put(allocator, target_hash, dep);
+            return;
+        }
+        var parent_hash: ?PackageNameHash = null;
+        _ = &parent_hash;
+        var parent_range = String{  };
+        _ = &parent_range;
+        if (selector.parent) |parent| {
+            _ = &parent;
+            parent_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name));
+            parent_range = selectorRangeString(parent.range, builder);
+        }
+        const target_range = selectorRangeString(selector.target.range, builder);
+        _ = try self.scoped.append(allocator, ScopedRule{ .parent_name_hash = parent_hash, .parent_range = parent_range, .target_name_hash = target_hash, .target_range = target_range, .dep = dep });
+}
+
 pub fn sort(self: *OverrideMap, lockfile: *const Lockfile) void {
         const ctx: SortCtx = .{ .buf = lockfile.buffers.string_bytes.items, .override_deps = self.map.values() };
         _ = self.map.sort((&ctx));
@@ -116,29 +175,51 @@ pub fn sort(self: *OverrideMap, lockfile: *const Lockfile) void {
 
 pub fn deinit(self: *OverrideMap, allocator: Allocator) void {
         _ = self.map.deinit(allocator);
+        _ = self.scoped.deinit(allocator);
 }
 
 pub fn count(self: OverrideMap, lockfile: *Lockfile, builder: *Lockfile.StringBuilder) void {
+        const buf = lockfile.buffers.string_bytes.items;
         for (self.map.values()) |dep| {
             _ = &dep;
-            _ = dep.count(lockfile.buffers.string_bytes.items, @TypeOf(builder), builder);
+            _ = dep.count(buf, @TypeOf(builder), builder);
+        }
+        for (self.scoped.items) |rule| {
+            _ = &rule;
+            if ((!rule.parent_range.isEmpty())) {
+                _ = builder.count(rule.parent_range.slice(buf));
+            }
+            if ((!rule.target_range.isEmpty())) {
+                _ = builder.count(rule.target_range.slice(buf));
+            }
+            _ = rule.dep.count(buf, @TypeOf(builder), builder);
         }
 }
 
 pub fn clone(self: OverrideMap, pm: *PackageManager, old_lockfile: *Lockfile, new_lockfile: *Lockfile, new_builder: *Lockfile.StringBuilder) !OverrideMap {
         var cloned = OverrideMap{  };
         _ = &cloned;
+        const old_buf = old_lockfile.buffers.string_bytes.items;
         _ = try cloned.map.ensureTotalCapacity(new_lockfile.allocator, self.map.entries.len);
         const keys = self.map.keys();
         const vals = self.map.values();
         {
             var i: usize = 0;
             _ = &i;
-            const __end_1 = keys.len;
-            while (i < __end_1) : (i += 1) {
+            const __end_3 = keys.len;
+            while (i < __end_3) : (i += 1) {
                 const k = keys[@as(usize, @intCast(i))];
                 const v = vals[@as(usize, @intCast(i))];
-                _ = cloned.map.putAssumeCapacity(k, try v.clone(pm, old_lockfile.buffers.string_bytes.items, @TypeOf(new_builder), new_builder));
+                _ = cloned.map.putAssumeCapacity(k, try v.clone(pm, old_buf, @TypeOf(new_builder), new_builder));
+            }
+        }
+        if ((self.scoped.items.len > 0)) {
+            _ = try cloned.scoped.ensureTotalCapacity(new_lockfile.allocator, self.scoped.items.len);
+            for (self.scoped.items) |rule| {
+                _ = &rule;
+                const cloned_parent_range = (if (rule.parent_range.isEmpty()) String{  } else new_builder.append(String, rule.parent_range.slice(old_buf)));
+                const cloned_target_range = (if (rule.target_range.isEmpty()) String{  } else new_builder.append(String, rule.target_range.slice(old_buf)));
+                _ = cloned.scoped.appendAssumeCapacity(ScopedRule{ .parent_name_hash = rule.parent_name_hash, .parent_range = cloned_parent_range, .target_name_hash = rule.target_name_hash, .target_range = cloned_target_range, .dep = try rule.dep.clone(pm, old_buf, @TypeOf(new_builder), new_builder) });
             }
         }
         return cloned;
@@ -152,17 +233,42 @@ pub fn parseCount(lockfile: *Lockfile, expr: Expr, builder: *Lockfile.StringBuil
             }
             for (cp_iter_slice(overrides.expr.data.e_object.properties.slice())) |entry| {
                 _ = &entry;
-                _ = builder.count((entry.key.?.asString(lockfile.allocator)).?);
+                const k = (entry.key.?.asString(lockfile.allocator)).?;
+                _ = builder.count(k);
+                const sel_opt = ((override_selector.parseSelector(k)) catch null);
+                if (sel_opt) |sel| {
+                    _ = &sel;
+                    if (sel.parent) |parent| {
+                        _ = &parent;
+                        if ((parent.range.len > 0)) {
+                            _ = builder.count(parent.range);
+                        }
+                    }
+                    if ((sel.target.range.len > 0)) {
+                        _ = builder.count(sel.target.range);
+                    }
+                }
                 switch ((if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).?.data) {
 .e_string => |s| {
 _ = builder.count(s.slice(lockfile.allocator));
 },
-.e_object => {
-if ((if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).?.asProperty(".")) |dot| {
-                    _ = &dot;
-                    if (dot.expr.asString(lockfile.allocator)) |s| {
-                        _ = &s;
-                        _ = builder.count(s);
+.e_object => |obj| {
+for (cp_iter_slice(obj.properties.slice())) |child| {
+                    _ = &child;
+                    const ck = (child.key.?.asString(lockfile.allocator)).?;
+                    if ((!strings.eqlComptime(ck, "."))) {
+                        _ = builder.count(ck);
+                        const csel_opt = ((override_selector.parsePackageSegment(ck)) catch null);
+                        if (csel_opt) |csel| {
+                            _ = &csel;
+                            if ((csel.range.len > 0)) {
+                                _ = builder.count(csel.range);
+                            }
+                        }
+                    }
+                    if ((if (@typeInfo(@TypeOf(child)) == .@"enum") @intFromEnum(child) else child.value).?.asString(lockfile.allocator)) |cs| {
+                        _ = &cs;
+                        _ = builder.count(cs);
                     }
                 }
 },
@@ -179,7 +285,21 @@ else => {
                 }
                 for (cp_iter_slice(resolutions.expr.data.e_object.properties.slice())) |entry| {
                     _ = &entry;
-                    _ = builder.count((entry.key.?.asString(lockfile.allocator)).?);
+                    const k = (entry.key.?.asString(lockfile.allocator)).?;
+                    _ = builder.count(k);
+                    const sel_opt = ((override_selector.parseSelector(k)) catch null);
+                    if (sel_opt) |sel| {
+                        _ = &sel;
+                        if (sel.parent) |parent| {
+                            _ = &parent;
+                            if ((parent.range.len > 0)) {
+                                _ = builder.count(parent.range);
+                            }
+                        }
+                        if ((sel.target.range.len > 0)) {
+                            _ = builder.count(sel.target.range);
+                        }
+                    }
                     if ((if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).?.asString(lockfile.allocator)) |s| {
                         _ = &s;
                         _ = builder.count(s);
@@ -191,7 +311,7 @@ else => {
 
 pub fn parseAppend(self: *OverrideMap, pm: *PackageManager, lockfile: *Lockfile, root_package: *Lockfile.Package, log: *logger.Log, json_source: *const logger.Source, expr: Expr, builder: *Lockfile.StringBuilder) !void {
         if (Environment.allow_assert) {
-            _ = assert((self.map.entries.len == 0));
+            _ = assert(((self.map.entries.len == 0) and (self.scoped.items.len == 0)));
         }
         if (expr.asProperty("overrides")) |overrides| {
             _ = &overrides;
@@ -202,7 +322,7 @@ pub fn parseAppend(self: *OverrideMap, pm: *PackageManager, lockfile: *Lockfile,
                 _ = try self.parseFromResolutions(pm, lockfile, root_package, json_source, log, resolutions.expr, builder);
             }
         }
-        _ = debug("parsed {d} overrides", .{ self.map.entries.len });
+        _ = debug("parsed {d} overrides ({d} scoped)", .{ self.map.entries.len, self.scoped.items.len });
 }
 
 pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lockfile, root_package: *Lockfile.Package, source: *const logger.Source, log: *logger.Log, expr: Expr, builder: *Lockfile.StringBuilder) !void {
@@ -219,52 +339,54 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Missing overridden package name", .{});
                 continue;
             }
-            const at_search_start: usize = (if ((k[0] == 64)) @as(usize, 1) else 0);
-            if (strings.indexOfChar(k[at_search_start..], 64)) |at_rel| {
-                _ = &at_rel;
-                const at_idx = (at_search_start + at_rel);
-                const name = k[0..at_idx];
-                const range = k[(at_idx + 1)..];
-                if (((range.len == 0) or (range[@as(usize, @intCast((range.len - 1)))] == 58))) {
-                    _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ range, name });
-                    continue;
-                }
-            }
-            const name_hash = String.Builder.stringHash(k);
-            const value = value: {
+            const selector = (blk_catch_3: { break :blk_catch_3 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k);
+            continue; }); });
             const value_expr = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;
             if ((value_expr.data == .e_string)) {
-                break :value value_expr;
+                const version_str = value_expr.data.e_string.slice(lockfile.allocator);
+                if (strings.hasPrefixComptime(version_str, "patch:")) {
+                    _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support patched package \"overrides\"", .{});
+                    continue;
+                }
+                if (try OverrideMap.parseOverrideValue("override", lockfile, pm, root_package, source, value_expr.loc, log, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name), version_str, builder)) |version| {
+                    _ = &version;
+                    _ = try self.addRule(lockfile.allocator, selector, version, builder);
+                }
             } else {
                 if ((value_expr.data == .e_object)) {
-                    if (value_expr.asProperty(".")) |dot| {
-                        _ = &dot;
-                        if ((dot.expr.data == .e_string)) {
-                            if ((value_expr.data.e_object.properties.len > 1)) {
-                                _ = try log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Bun currently does not support nested \"overrides\"", .{});
-                            }
-                            break :value dot.expr;
-                        } else {
-                            _ = try log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{ k });
-                            continue;
-                        }
-                    } else {
+                    if ((selector.parent != null)) {
                         _ = try log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Bun currently does not support nested \"overrides\"", .{});
                         continue;
                     }
+                    for (cp_iter_slice(value_expr.data.e_object.properties.slice())) |child_prop| {
+                        _ = &child_prop;
+                        const child_key = child_prop.key.?;
+                        const ck = (child_key.asString(lockfile.allocator)).?;
+                        const child_val = (if (@typeInfo(@TypeOf(child_prop)) == .@"enum") @intFromEnum(child_prop) else child_prop.value).?;
+                        if ((child_val.data != .e_string)) {
+                            _ = try log.addWarningFmt(source, child_val.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{ ck });
+                            continue;
+                        }
+                        const version_str = child_val.data.e_string.slice(lockfile.allocator);
+                        if (strings.hasPrefixComptime(version_str, "patch:")) {
+                            _ = try log.addWarningFmt(source, child_key.loc, lockfile.allocator, "Bun currently does not support patched package \"overrides\"", .{});
+                            continue;
+                        }
+                        var child_sel = selector;
+                        _ = &child_sel;
+                        if ((!strings.eqlComptime(ck, "."))) {
+                            const target_seg = (blk_catch_4: { break :blk_catch_4 ((override_selector.parsePackageSegment(ck)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, child_key.loc, lockfile.allocator, ck);
+                            continue; }); });
+                            child_sel = override_selector.Selector{ .parent = selector.target, .target = target_seg };
+                        }
+                        if (try OverrideMap.parseOverrideValue("override", lockfile, pm, root_package, source, child_val.loc, log, (if (@typeInfo(@TypeOf(child_sel.target)) == .@"enum" or @typeInfo(@TypeOf(child_sel.target)) == .@"union") @tagName(child_sel.target) else if (@typeInfo(@TypeOf(child_sel.target)) == .pointer and @typeInfo(@TypeOf(child_sel.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"union")) @tagName(child_sel.target.*) else child_sel.target.name), version_str, builder)) |version| {
+                            _ = &version;
+                            _ = try self.addRule(lockfile.allocator, child_sel, version, builder);
+                        }
+                    }
+                } else {
+                    _ = try log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{ k });
                 }
-            }
-            _ = try log.addWarningFmt(source, value_expr.loc, lockfile.allocator, "Invalid override value for \"{s}\"", .{ k });
-            continue;
-};
-            const version_str = value.data.e_string.slice(lockfile.allocator);
-            if (strings.hasPrefixComptime(version_str, "patch:")) {
-                _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support patched package \"overrides\"", .{});
-                continue;
-            }
-            if (try OverrideMap.parseOverrideValue("override", lockfile, pm, root_package, source, value.loc, log, k, version_str, builder)) |version| {
-                _ = &version;
-                _ = self.map.putAssumeCapacity(name_hash, version);
             }
         }
 }
@@ -278,11 +400,7 @@ pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *
         for (cp_iter_slice(expr.data.e_object.properties.slice())) |prop| {
             _ = &prop;
             const key = prop.key.?;
-            var k = (key.asString(lockfile.allocator)).?;
-            _ = &k;
-            if (strings.hasPrefixComptime(k, "**/")) {
-                k = k[3..];
-            }
+            const k = (key.asString(lockfile.allocator)).?;
             if ((k.len == 0)) {
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Missing resolution package name", .{});
                 continue;
@@ -292,32 +410,16 @@ pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Expected string value for resolution \"{s}\"", .{ k });
                 continue;
             }
-            if ((k[0] == 64)) {
-                const first_slash_opt = strings.indexOfChar(k, 47);
-                if ((first_slash_opt == null)) {
-                    _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid package name \"{s}\"", .{ k });
-                    continue;
-                }
-                const first_slash = first_slash_opt.?;
-                if ((strings.indexOfChar(k[(first_slash + 1)..], 47) != null)) {
-                    _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support nested \"resolutions\"", .{});
-                    continue;
-                }
-            } else {
-                if ((strings.indexOfChar(k, 47) != null)) {
-                    _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support nested \"resolutions\"", .{});
-                    continue;
-                }
-            }
+            const selector = (blk_catch_5: { break :blk_catch_5 ((override_selector.parseSelector(k)) catch |e| { _ = &e; _ = try warnSelectorError(e, log, source, key.loc, lockfile.allocator, k);
+            continue; }); });
             const version_str = value.data.e_string.data;
             if (strings.hasPrefixComptime(version_str, "patch:")) {
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support patched package \"resolutions\"", .{});
                 continue;
             }
-            if (try OverrideMap.parseOverrideValue("resolution", lockfile, pm, root_package, source, value.loc, log, k, version_str, builder)) |version| {
+            if (try OverrideMap.parseOverrideValue("resolution", lockfile, pm, root_package, source, value.loc, log, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name), version_str, builder)) |version| {
                 _ = &version;
-                const name_hash = String.Builder.stringHash(k);
-                _ = self.map.putAssumeCapacity(name_hash, version);
+                _ = try self.addRule(lockfile.allocator, selector, version, builder);
             }
         }
 }
@@ -361,9 +463,46 @@ const logger = bun.logger;
 const strings = bun.strings;
 const Expr = bun.ast.Expr;
 const String = bun.Semver.String;
+const Semver = bun.Semver;
 const Dependency = bun.install.Dependency;
 const Lockfile = bun.install.Lockfile;
 const PackageManager = bun.install.PackageManager;
 const PackageNameHash = bun.install.PackageNameHash;
 const debug = Output.scoped(.OverrideMap, .visible);
 const Map = std.array_hash_map.ArrayHashMapUnmanaged(PackageNameHash, Dependency, ArrayIdentityContext.U64, false);
+
+pub fn rangeMatches(allocator: Allocator, range: String, buf: []const u8, version: ?Semver.Version) bool {
+        if (range.isEmpty()) {
+            return true;
+        }
+        const ver = ((version) orelse { return false; });
+        const sliced = range.sliced(buf);
+        const group = (blk_catch_6: { break :blk_catch_6 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            _ = bun.outOfMemory();
+        }
+        return false; }); });
+        return group.satisfies(ver, buf, buf);
+}
+
+pub fn selectorRangeString(range: []const u8, builder: *Lockfile.StringBuilder) String {
+        if ((range.len == 0)) {
+            return String{  };
+        }
+        return builder.append(String, range);
+}
+
+pub fn warnSelectorError(e: override_selector.SelectorError, log: *logger.Log, source: *const logger.Source, loc: logger.Loc, allocator: Allocator, key: []const u8) !void {
+        if ((e == error.EmptyName)) {
+            _ = try log.addWarningFmt(source, loc, allocator, "Missing overridden package name", .{});
+        } else {
+            if ((e == error.TooDeep)) {
+                _ = try log.addWarningFmt(source, loc, allocator, "Bun currently does not support nested override selector \"{s}\"", .{ key });
+            } else {
+                if ((e == error.EmptyRange)) {
+                    _ = try log.addWarningFmt(source, loc, allocator, "Invalid version range in selector \"{s}\"", .{ key });
+                } else {
+                    _ = try log.addWarningFmt(source, loc, allocator, "Invalid override selector \"{s}\"", .{ key });
+                }
+            }
+        }
+}

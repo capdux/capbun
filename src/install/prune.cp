@@ -1998,11 +1998,104 @@ fn housekeeping(allocator: Allocator, plan: *const Plan, layout: Layout, manager
 }
 
 pub fn removeCollapsedCopies(manager: *PackageManager, before: *const Lockfile) {
-    * = before;
+    const allocator = manager.allocator;
     const after = manager.lockfile;
-    if (after.buffers.trees.items.len == 0) return;
-    // Post-dedupe hoisted cleanup is a no-op when trees didn't collapse nested folders;
-    // full hoisted prune handles any remaining copies via `bun prune`.
+    const after_deps = after.buffers.dependencies.items;
+    const before_deps = before.buffers.dependencies.items;
+    const after_buf = after.buffers.string_bytes.items;
+    const before_buf = before.buffers.string_bytes.items;
+    const after_names = after.packages.items(.name);
+    const after_res = after.packages.items(.resolution);
+    const before_names = before.packages.items(.name);
+    const before_res = before.packages.items(.resolution);
+
+    if (before.packages.len == 0 && before_deps.len == 0) return;
+
+    const empty_void: void = undefined;
+    let after_hashes = std.AutoHashMap(u64, void).init(allocator);
+    defer after_hashes.deinit();
+    after_hashes.ensureTotalCapacity(@intCast(after_deps.len + after.packages.len)) catch return;
+    for (dep of after_deps) {
+        after_hashes.putAssumeCapacity(dep.name_hash, empty_void);
+    }
+    let ai: usize = 0;
+    while (ai < after_res.len) : (ai += 1) {
+        if (after_res[ai].tag == .workspace) {
+            after_hashes.putAssumeCapacity(
+                bun.Semver.String.Builder.stringHash(after_names[ai].slice(after_buf)),
+                empty_void,
+            );
+        }
+    }
+
+    let before_hashes = std.AutoHashMap(u64, void).init(allocator);
+    defer before_hashes.deinit();
+    before_hashes.ensureTotalCapacity(@intCast(before_deps.len + before.packages.len)) catch return;
+    for (dep of before_deps) {
+        before_hashes.putAssumeCapacity(dep.name_hash, empty_void);
+    }
+    let bi: usize = 0;
+    while (bi < before_res.len) : (bi += 1) {
+        if (before_res[bi].tag == .workspace) {
+            before_hashes.putAssumeCapacity(
+                bun.Semver.String.Builder.stringHash(before_names[bi].slice(before_buf)),
+                empty_void,
+            );
+        }
+    }
+
+    const Keep = struct {
+        after_hashes: *const std.AutoHashMap(u64, void),
+        before_hashes: *const std.AutoHashMap(u64, void),
+        static fn keep(ctx: @This(), entry: Entry): bool {
+            if (entry.kind != .sym_link) return true;
+            const hash = bun.Semver.String.Builder.stringHash(entry.alias);
+            if (ctx.after_hashes.contains(hash)) return true;
+            if (!ctx.before_hashes.contains(hash)) return true;
+            return false;
+        }
+    };
+
+    let plan = Plan.init(allocator);
+    defer plan.deinit();
+
+    if (root_fd := bun.sys.openatA(FD.cwd(), ROOT_DIR, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch null) {
+        scanFolder(
+            allocator,
+            root_fd,
+            ROOT_DIR,
+            false,
+            Keep{ after_hashes: &after_hashes, before_hashes: &before_hashes },
+            Keep.keep,
+            &plan,
+        ) catch {};
+    }
+
+    let pkg_id: usize = 0;
+    while (pkg_id < after_res.len) : (pkg_id += 1) {
+        const folder_path = workspaceNodeModules(allocator, after, @intCast(pkg_id)) ?? continue;
+        defer unsafe { allocator.free(folder_path); }
+        if (dir_fd := bun.sys.openatA(FD.cwd(), folder_path, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch null) {
+            scanFolder(
+                allocator,
+                dir_fd,
+                folder_path,
+                false,
+                Keep{ after_hashes: &after_hashes, before_hashes: &before_hashes },
+                Keep.keep,
+                &plan,
+            ) catch {};
+        }
+    }
+
+    * = execute(&plan, true);
+    for (folder of plan.folders.items) {
+        if (folder.kind == .node_modules) {
+            if (d := folder.dir) {
+                pruneBins(allocator, d);
+            }
+        }
+    }
 }
 
 /// The isolated linker only visits the names in the new lockfile, so this removes the symlink of
