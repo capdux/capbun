@@ -74,6 +74,7 @@ void reportException(JSGlobalObject* lexicalGlobalObject, JSC::Exception* except
     // }
 
     Zig::GlobalObject::reportUncaughtExceptionAtEventLoop(globalObject, exception);
+    RETURN_IF_EXCEPTION(scope, );
 
     if (exceptionDetails) {
         auto errorMessage = retrieveErrorMessage(*lexicalGlobalObject, vm, exception->value(), scope);
@@ -89,11 +90,8 @@ void reportException(JSGlobalObject* lexicalGlobalObject, JSValue exceptionValue
     auto& vm = JSC::getVM(lexicalGlobalObject);
     RELEASE_ASSERT(vm.currentThreadIsHoldingAPILock());
     auto* exception = dynamicDowncast<JSC::Exception>(exceptionValue);
-    if (!exception) {
-        exception = vm.lastException();
-        if (!exception)
-            exception = JSC::Exception::create(lexicalGlobalObject->vm(), exceptionValue, JSC::Exception::StackCaptureAction::DoNotCaptureStack);
-    }
+    if (!exception)
+        exception = JSC::Exception::create(vm, exceptionValue, JSC::Exception::StackCaptureAction::DoNotCaptureStack);
 
     reportException(lexicalGlobalObject, exception, cachedScript, fromModule);
 }

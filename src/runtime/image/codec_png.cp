@@ -139,7 +139,31 @@ fn decodeInner(bytes: []const u8, max_pixels: u64, allow_strip_iccp: bool): code
     let ihdr: Ihdr = undefined;
     if (spng_get_ihdr(ctx, &ihdr) != 0) return error.DecodeFailed;
     codecs.guard(ihdr.width, ihdr.height, max_pixels)?;
+    const channels: u64 = switch (ihdr.color_type) {
+        0, 3 => 1,
+        2 => 3,
+        4 => 2,
+        6 => 4,
+        else => return error.DecodeFailed,
+    };
+    const row_bytes: u64 = (@as(u64, ihdr.width) * channels * @as(u64, ihdr.bit_depth) + 7) / 8;
+    if (@max(row_bytes, @as(u64, ihdr.width) * 4) >= std.math.maxInt(u32)) return error.TooManyPixels;
     * = spng_set_chunk_limits(ctx, ANCILLARY_CHUNK_LIMIT, ANCILLARY_CHUNK_LIMIT);
+    let iccp: Iccp = std.mem.zeroes(Iccp);
+    const icc: ([]u8)? = icc_blk: {
+        if (spng_get_iccp(ctx, &iccp) == 0 && iccp.profile_len > 0 && iccp.profile != null) {
+            let icc_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, iccp.profile_len)?;
+            errdefer icc_list.deinit();
+            icc_list.appendSliceAssumeCapacity(unsafe { iccp.profile.?[0..iccp.profile_len] });
+            break :icc_blk icc_list.toOwnedSlice()?;
+        }
+        break :icc_blk null;
+    };
+    errdefer {
+        if (icc_slice := icc) {
+            unsafe { bun.default_allocator.free(icc_slice); }
+        }
+    }
     let size: usize = 0;
     if (spng_decoded_image_size(ctx, SPNG_FMT_RGBA8, &size) != 0) return error.DecodeFailed;
     let out_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, size)?;
@@ -153,22 +177,13 @@ fn decodeInner(bytes: []const u8, max_pixels: u64, allow_strip_iccp: bool): code
             out_list = std.array_list.Managed(u8).init(bun.default_allocator);
             if (stripped := stripIccpChunks(bytes)?) {
                 defer unsafe { bun.default_allocator.free(stripped); }
+                if (icc_slice := icc) unsafe { bun.default_allocator.free(icc_slice); }
                 return decodeInner(stripped, max_pixels, false);
             }
         }
         return error.DecodeFailed;
     }
 
-    let iccp: Iccp = std.mem.zeroes(Iccp);
-    const icc: ([]u8)? = icc_blk: {
-        if (spng_get_iccp(ctx, &iccp) == 0 && iccp.profile_len > 0 && iccp.profile != null) {
-            let icc_list = std.array_list.Managed(u8).initCapacity(bun.default_allocator, iccp.profile_len)?;
-            errdefer icc_list.deinit();
-            icc_list.appendSliceAssumeCapacity(unsafe { iccp.profile.?[0..iccp.profile_len] });
-            break :icc_blk icc_list.toOwnedSlice()?;
-        }
-        break :icc_blk null;
-    };
     return { rgba: out_list.toOwnedSlice()?, width: ihdr.width, height: ihdr.height, icc_profile: icc };
 }
 

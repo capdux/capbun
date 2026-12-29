@@ -92,6 +92,9 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 
 pub const ChangedFilesFilter = @import("./test/ChangedFilesFilter.zig");
 pub const CPUProfiler = @import("../jsc/BunCPUProfiler.zig");
+pub const build_command = @import("./build_command.zig");
+pub const aot_engine = @import("../aot/engine.zig");
+pub const aot_embed = @import("../aot/embed.zig");
 pub const DotEnv = @import("../dotenv/env_loader.zig");
 pub const ParallelRunner = @import("./test/ParallelRunner.zig");
 pub const Scanner = @import("./test/Scanner.zig");
@@ -1844,7 +1847,16 @@ pub const TestCommand = struct {
 
 pub fn exec(ctx: Command.Context) !void {
             Output.is_github_action = Output.isGithubAction();
-            if ((!ctx.test_options.test_worker)) {
+            const is_aot_second_process = (ctx.test_options.aot_graph_fd != null);
+            if (ctx.test_options.aot_graph_fd) |aot_fd| {
+                _ = &aot_fd;
+                if ((!aot_embed.activateFromFd(@intCast(aot_fd)))) {
+                    _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to activate AOT test image from fd {d}", .{ aot_fd });
+                    _ = Output.flush();
+                    _ = Global.exit(1);
+                }
+            }
+            if (((!ctx.test_options.test_worker) and (!is_aot_second_process))) {
                 const w = Output.writer();
                 const colors = Output.enable_ansi_colors_stdout;
                 if (w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) |_| {} else |__ce_57| { _ = &__ce_57;  }
@@ -2314,6 +2326,9 @@ else => {
             _ = &coverage_options;
             var ran_parallel = false;
             _ = &ran_parallel;
+            if (((ctx.bundler_options.aot and (!is_aot_second_process)) and (test_files.len > 0))) {
+                _ = compileAndExecAotTests(ctx, test_files);
+            }
             if ((test_files.len > 0)) {
                 if (random) |rand| {
                     _ = &rand;
@@ -2921,4 +2936,116 @@ pub fn handleTopLevelTestErrorBeforeJavaScriptStart(e: anyerror) noreturn {
 
 pub fn @"export"() void {
         _ = (&Scanner.BunTest__shouldGenerateCodeCoverage);
+}
+
+pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) noreturn {
+        var ep_slices = std.array_list.Managed([]const u8).init(ctx.allocator);
+        _ = &ep_slices;
+        defer {
+        _ = ep_slices.deinit();
+        }
+        var tf_slices = std.array_list.Managed([]const u8).init(ctx.allocator);
+        _ = &tf_slices;
+        defer {
+        _ = tf_slices.deinit();
+        }
+        for (cp_iter_slice(test_files)) |tf| {
+            _ = &tf;
+            _ = bun.handleOom(ep_slices.append(tf.slice()));
+            _ = bun.handleOom(tf_slices.append(tf.slice()));
+        }
+        for (cp_iter_slice(ctx.preloads)) |pre| {
+            _ = &pre;
+            if ((pre.len > 0)) {
+                _ = bun.handleOom(ep_slices.append(pre));
+            }
+        }
+        const carrier = build_command.readCarrierIdentity(null);
+        const aot_cwd: []const u8 = (if ((FileSystem.instance.top_level_dir.len > 0)) FileSystem.instance.top_level_dir else ".");
+        const fwd = build_command.AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = false, .compile_in_place = true, .aot_allow_code_from_disk = (!ctx.bundler_options.aot_refuse_code_from_disk), .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .cwd = aot_cwd, .preloads = ctx.preloads, .runs_tests = true, .entry_points_run_again = (ctx.test_options.repeat_count > 1), .runs_in_several_realms = ctx.test_options.isolate, .test_files = tf_slices.items };
+        const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
+        var wire = (blk_catch_69: { break :blk_catch_69 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_69| { _ = &__ce_69; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
+        _ = Output.flush();
+        break :blk_catch_69 Global.exit(1); }); });
+        _ = &wire;
+        defer {
+        _ = wire.__cp_deinit();
+        }
+        var opts = aot_engine.defaultRecord();
+        _ = &opts;
+        opts.executable_identity = carrier.id;
+        if (carrier.image_form) |form| {
+            _ = &form;
+            opts.target.image_form = (switch (form) {
+.Absolute => .Absolute,
+.PositionIndependent => .PositionIndependent,
+});
+        }
+        if (ctx.bundler_options.aot_huge_heap) {
+            opts.target.reference_width = .Wide;
+        }
+        opts.admitted_code = (opts.admitted_code | aot_engine.ADMITTED_REPLACED_BUILTINS);
+        if ((!ctx.bundler_options.compile_function_source)) {
+            opts.excluded_code = (opts.excluded_code | aot_engine.EXCLUDED_FUNCTION_SOURCE);
+        }
+        if (ctx.bundler_options.aot_refuse_code_from_disk) {
+            opts.excluded_code = (opts.excluded_code | aot_engine.EXCLUDED_CODE_OUTSIDE_IMAGE);
+        }
+        if (ctx.test_options.isolate) {
+            opts.output = (opts.output | aot_engine.OUTPUT_RUNS_IN_SEVERAL_REALMS);
+        }
+        var res = (blk_catch_70: { break :blk_catch_70 ((aot_engine.compileProgram(ctx.allocator, wire.asSlice(), (&opts), "")) catch |__ce_70| { _ = &__ce_70; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine compilation failed", .{});
+        _ = Output.flush();
+        break :blk_catch_70 Global.exit(1); }); });
+        _ = &res;
+        defer {
+        _ = res.__cp_deinit();
+        }
+        const img_opt = res.image();
+        if ((((img_opt == null) or (img_opt.?.len == 0)) or (res.internalErrorsBytes().len > 0))) {
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine produced an empty or invalid image", .{});
+            _ = Output.flush();
+            _ = Global.exit(1);
+        }
+        const img = img_opt.?;
+        const fd_opt = aot_embed.writeImageToMemfd(img);
+        if ((fd_opt == null)) {
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create memfd for AOT test image", .{});
+            _ = Output.flush();
+            _ = Global.exit(1);
+        }
+        const fd = fd_opt.?;
+        const self_exe = (blk_catch_71: { break :blk_catch_71 ((bun.selfExePath()) catch |__ce_71| { _ = &__ce_71; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT test run", .{});
+        _ = Output.flush();
+        break :blk_catch_71 Global.exit(1); }); });
+        const fd_arg = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "--aot-graph-fd={d}", .{ fd }, 0));
+        var new_argv = std.array_list.Managed(?[:0]const u8).init(ctx.allocator);
+        _ = &new_argv;
+        var replaced = false;
+        _ = &replaced;
+        for (cp_iter_slice(std.os.argv)) |raw_arg| {
+            _ = &raw_arg;
+            const arg_slice = std.mem.span(raw_arg);
+            if (((!replaced) and std.mem.eql(u8, arg_slice, "--aot"))) {
+                _ = bun.handleOom(new_argv.append(fd_arg));
+                replaced = true;
+            } else {
+                _ = bun.handleOom(new_argv.append(arg_slice));
+            }
+        }
+        if ((!replaced)) {
+            _ = bun.handleOom(new_argv.append(fd_arg));
+        }
+        _ = bun.handleOom(new_argv.append(null));
+        var raw_ptrs = bun.handleOom(ctx.allocator.allocSentinel(?[*:0]const u8, (new_argv.items.len - 1), null));
+        _ = &raw_ptrs;
+        var ai: usize = 0;
+        _ = &ai;
+        while ((ai < (new_argv.items.len - 1))) : (ai = (ai + 1)) {
+            raw_ptrs[cp_cast_int(usize, ai)] = (if (new_argv.items[@as(usize, @intCast(ai))]) |s| s.ptr else null);
+        }
+        const exec_err = std.posix.execveZ(self_exe.ptr, raw_ptrs.ptr, std.c.environ);
+        _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to exec AOT test runner: {s}", .{ @errorName(exec_err) });
+        _ = Output.flush();
+        _ = Global.exit(1);
 }

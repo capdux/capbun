@@ -50,7 +50,6 @@ const {
   STATUS_CODES,
   isTlsSymbol,
   hasServerResponseFinished,
-  OutgoingMessagePrototype,
   NodeHTTPBodyReadState,
   controllerSymbol,
   firstWriteSymbol,
@@ -73,7 +72,7 @@ const NumberIsNaN = Number.isNaN;
 const { format } = require("internal/util/inspect");
 
 const { IncomingMessage } = require("node:_http_incoming");
-const { OutgoingMessage } = require("node:_http_outgoing");
+const { OutgoingMessage, OutgoingMessagePrototype } = require("node:_http_outgoing");
 const { kIncomingMessage } = require("node:_http_common");
 const kConnectionsCheckingInterval = Symbol("http.server.connectionsCheckingInterval");
 

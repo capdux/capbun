@@ -325,6 +325,68 @@ pub fn mapImageInMemfd(image: []const u8) ?MappedAotImage {
         return MappedAotImage{ .bytes = mapped, .fd = fd };
 }
 
+pub fn writeImageToMemfd(image: []const u8) ?std.posix.fd_t {
+        if (comptime (!Environment.isLinux)) {
+            return null;
+        }
+        if ((image.len == 0)) {
+            return null;
+        }
+        const fd = (blk_catch_14: { break :blk_catch_14 ((std.posix.memfd_createZ("bun-aot-test-image", 0)) catch |__ce_14| { _ = &__ce_14; return null; }); });
+        var written: usize = 0;
+        _ = &written;
+        while ((written < image.len)) {
+            const n = (blk_catch_15: { break :blk_catch_15 ((std.posix.write(fd, image[written..])) catch |__ce_15| { _ = &__ce_15; _ = std.posix.close(fd);
+            return null; }); });
+            if ((n == 0)) {
+                _ = std.posix.close(fd);
+                return null;
+            }
+            written = (written + n);
+        }
+        if (std.posix.lseek_SET(fd, 0)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+        return fd;
+}
+
+pub fn activateFromFd(fd: std.posix.fd_t) bool {
+        if (comptime (!Environment.isLinux)) {
+            return false;
+        }
+        const stat = (blk_catch_17: { break :blk_catch_17 ((std.posix.fstat(fd)) catch |__ce_17| { _ = &__ce_17; return false; }); });
+        if ((stat.size <= 0)) {
+            return false;
+        }
+        const img_len: usize = @intCast(stat.size);
+        const reserve_len = (img_len + AOT_IMAGE_ALIGN);
+        const anon_flags = std.posix.MAP{ .TYPE = .PRIVATE, .ANONYMOUS = true };
+        const reserved = (blk_catch_18: { break :blk_catch_18 ((std.posix.mmap(null, reserve_len, std.posix.PROT.NONE, anon_flags, -1, 0)) catch |__ce_18| { _ = &__ce_18; return false; }); });
+        const base_addr = (blk_u_4: {
+        break :blk_u_4 @intFromPtr(reserved.ptr);
+
+});
+        const aligned_addr = alignUp(base_addr, AOT_IMAGE_ALIGN);
+        const target_ptr: [*]align(std.heap.page_size_min) u8 = (blk_u_5: {
+        break :blk_u_5 @ptrFromInt(aligned_addr);
+
+});
+        const fixed_flags = std.posix.MAP{ .TYPE = .PRIVATE, .FIXED = true };
+        const mapped = (blk_catch_19: { break :blk_catch_19 ((std.posix.mmap(target_ptr, img_len, (std.posix.PROT.READ | std.posix.PROT.WRITE), fixed_flags, fd, 0)) catch |__ce_19| { _ = &__ce_19; _ = std.posix.munmap(reserved);
+        return false; }); });
+        const identity = readSelfIdentity();
+        var file_arg = AotImageFile{ .descriptor = @intCast(fd), .offset = 0 };
+        _ = &file_arg;
+        const verdict = (blk_u_6: {
+        break :blk_u_6 Bun__AOT__useImage(AotFfiSlice{ .ptr = mapped.ptr, .len = img_len }, (&file_arg), (&identity[0]));
+
+});
+        if ((verdict != 1)) {
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> {s}", .{ ((verdictSentence(verdict)) orelse (@as([]const u8, "failed to activate AOT image"))) });
+            _ = Output.flush();
+            _ = std.process.exit(1);
+        }
+        return true;
+}
+
 pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
         const rec = ((findProgramRecord(graph_bytes)) orelse { return false; });
         const img_off = (if (comptime @typeInfo(@TypeOf(rec.image_offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(rec.image_offset)) else if (comptime @typeInfo(@TypeOf(rec.image_offset)) == .pointer and @typeInfo(@TypeOf(rec.image_offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rec.image_offset)) else cp_cast_int(usize, rec.image_offset));
@@ -342,23 +404,23 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
             image = mapped.bytes;
             memfd_opt = mapped.fd;
             file_arg = AotImageFile{ .descriptor = @intCast(mapped.fd), .offset = 0 };
-            file_ptr = (blk_u_4: {
-            break :blk_u_4 (&file_arg);
+            file_ptr = (blk_u_7: {
+            break :blk_u_7 (&file_arg);
 
 });
         } else {
-            if ((((blk_u_5: {
-            break :blk_u_5 @intFromPtr(image.ptr);
+            if ((((blk_u_8: {
+            break :blk_u_8 @intFromPtr(image.ptr);
 
 }) & (AOT_IMAGE_ALIGN - 1)) != 0)) {
-                const aligned = (blk_catch_14: { break :blk_catch_14 ((bun.default_allocator.alignedAlloc(u8, std.mem.Alignment.fromByteUnits(AOT_IMAGE_ALIGN), img_len)) catch |__ce_14| { _ = &__ce_14; return false; }); });
+                const aligned = (blk_catch_20: { break :blk_catch_20 ((bun.default_allocator.alignedAlloc(u8, std.mem.Alignment.fromByteUnits(AOT_IMAGE_ALIGN), img_len)) catch |__ce_20| { _ = &__ce_20; return false; }); });
                 _ = @memcpy(aligned, image);
                 image = aligned;
             }
         }
         const identity = readSelfIdentity();
-        const verdict = (blk_u_6: {
-        break :blk_u_6 Bun__AOT__useImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }, file_ptr, (&identity[0]));
+        const verdict = (blk_u_9: {
+        break :blk_u_9 Bun__AOT__useImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }, file_ptr, (&identity[0]));
 
 });
         if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
@@ -403,8 +465,8 @@ else => "unknown error",
 }
 
 pub fn evaluateEntryModule(global: *bun.jsc.JSGlobalObject, module_index: u32) bool {
-        return (blk_u_7: {
-        break :blk_u_7 Bun__AOT__evaluateEntryModule(global, module_index);
+        return (blk_u_10: {
+        break :blk_u_10 Bun__AOT__evaluateEntryModule(global, module_index);
 
 });
 }

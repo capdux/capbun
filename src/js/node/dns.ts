@@ -46,16 +46,19 @@ const addrSplitRE = /(^.+?)(?::(\d+))?$/;
 
 function translateErrorCode(promise: Promise<any>) {
   return promise.catch(error => {
-    return Promise.$reject(withTranslatedError(error));
+    return Promise.$reject(withTranslatedError(error, false));
   });
 }
 
 // We prefix the error codes with "DNS_" to make it clear it's a DNS error code.
 // Node does not do this, so we have to translate.
-function withTranslatedError(error: any) {
+function withTranslatedError(error: any, isCallback = true) {
   const code = error?.code;
   if (code?.startsWith?.("DNS_")) {
     error.code = code.slice(4);
+  }
+  if (isCallback && error?.name === "DNSException") {
+    delete error.name;
   }
   return error;
 }

@@ -490,6 +490,7 @@ pub fn exportKeyingMaterial(*_: *This, globalObject: *jsc.JSGlobalObject, callfr
     if (ssl_ptr_opt == null) return JSValue.js_undefined;
     const ssl_ptr = ssl_ptr_opt.?;
 
+    BoringSSL.ERR_clear_error();
     const result = unsafe {
         BoringSSL.SSL_export_keying_material(ssl_ptr, buffer_ptr, buffer_size, @as([*c]const u8, @ptrCast(label_slice.ptr)), label_slice.len, if (p := context_ptr) p else null, context_len, use_context)
     };

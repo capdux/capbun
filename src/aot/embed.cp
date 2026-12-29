@@ -280,6 +280,73 @@ fn mapImageInMemfd(image: []const u8): MappedAotImage? {
     return MappedAotImage{ bytes: mapped, fd: fd };
 }
 
+pub fn writeImageToMemfd(image: []const u8): std.posix.fd_t? {
+    if (comptime !Environment.isLinux) return null;
+    if (image.len == 0) return null;
+    const fd = std.posix.memfd_createZ("bun-aot-test-image", 0) catch return null;
+    let written: usize = 0;
+    while (written < image.len) {
+        const n = std.posix.write(fd, image[written..]) catch {
+            std.posix.close(fd);
+            return null;
+        };
+        if (n == 0) {
+            std.posix.close(fd);
+            return null;
+        }
+        written += n;
+    }
+    std.posix.lseek_SET(fd, 0) catch {};
+    return fd;
+}
+
+pub fn activateFromFd(fd: std.posix.fd_t): bool {
+    if (comptime !Environment.isLinux) return false;
+    const stat = std.posix.fstat(fd) catch return false;
+    if (stat.size <= 0) return false;
+    const img_len: usize = @intCast(stat.size);
+    const reserve_len = img_len + AOT_IMAGE_ALIGN;
+    const anon_flags = std.posix.MAP{ .TYPE = .PRIVATE, .ANONYMOUS = true };
+    const reserved = std.posix.mmap(
+        null,
+        reserve_len,
+        std.posix.PROT.NONE,
+        anon_flags,
+        -1,
+        0,
+    ) catch return false;
+    const base_addr = unsafe { @intFromPtr(reserved.ptr) };
+    const aligned_addr = alignUp(base_addr, AOT_IMAGE_ALIGN);
+    const target_ptr: [*]align(std.heap.page_size_min) u8 = unsafe { @ptrFromInt(aligned_addr) };
+    const fixed_flags = std.posix.MAP{ .TYPE = .PRIVATE, .FIXED = true };
+    const mapped = std.posix.mmap(
+        target_ptr,
+        img_len,
+        std.posix.PROT.READ | std.posix.PROT.WRITE,
+        fixed_flags,
+        fd,
+        0,
+    ) catch {
+        std.posix.munmap(reserved);
+        return false;
+    };
+    const identity = readSelfIdentity();
+    let file_arg = AotImageFile{ descriptor: @intCast(fd), offset: 0 };
+    const verdict = unsafe {
+        Bun__AOT__useImage(
+            AotFfiSlice{ ptr: mapped.ptr, len: img_len },
+            &file_arg,
+            &identity[0],
+        )
+    };
+    if (verdict != 1) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> {s}", .{verdictSentence(verdict) ?? "failed to activate AOT image"});
+        Output.flush();
+        std.process.exit(1);
+    }
+    return true;
+}
+
 /// Zero-panic startup hook: if `graph_bytes` carries an embedded AOT image, map it
 /// into a 64 KiB-aligned memfd (on Linux) and pass it with `ImageFile{ descriptor, 0 }`
 /// to `Bun__AOT__useImage` so the engine does not require the bytes to reside in an

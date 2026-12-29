@@ -58,6 +58,7 @@ const kSocketPath = Symbol("socketPath");
 const kSignal = Symbol("signal");
 const kMaxHeaderSize = Symbol("maxHeaderSize");
 const kProxyConfig = Symbol("proxyConfig");
+const kWaitForProxyTunnel = Symbol("kWaitForProxyTunnel");
 const abortedSymbol = Symbol("aborted");
 const kClearTimeout = Symbol("kClearTimeout");
 
@@ -572,6 +573,7 @@ export {
   kTls,
   kUpgradeOrConnect,
   kUseDefaultPort,
+  kWaitForProxyTunnel,
   noBodySymbol,
   optionsSymbol,
   parseProxyConfigFromEnv,

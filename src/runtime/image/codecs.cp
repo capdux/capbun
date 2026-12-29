@@ -318,6 +318,17 @@ pub fn probe(bytes: []const u8, max_pixels: u64): Error!ProbeResult {
     // 24-byte hostile IHDR.
     if (w == 0 || h == 0 || w > std.math.maxInt(i32) || h > std.math.maxInt(i32))
         return error.DecodeFailed;
+    if (fmt == .png && bytes.len >= 26) {
+        const channels: u64 = switch (bytes[25]) {
+            0, 3 => 1,
+            2 => 3,
+            4 => 2,
+            6 => 4,
+            else => 4,
+        };
+        const row_bytes: u64 = (@as(u64, w) * channels * @as(u64, bytes[24]) + 7) / 8;
+        if (@max(row_bytes, @as(u64, w) * 4) >= std.math.maxInt(u32)) return error.TooManyPixels;
+    }
     guard(w, h, max_pixels)?;
     return { format: fmt, width: w, height: h };
 }

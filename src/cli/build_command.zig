@@ -1203,6 +1203,10 @@ pub const AotForwardOptions = struct {
     packages_external: bool = false,
     preloads: []const []const u8 = &.{},
     user_define_keys: []const []const u8 = &.{},
+    runs_tests: bool = false,
+    entry_points_run_again: bool = false,
+    runs_in_several_realms: bool = false,
+    test_files: []const []const u8 = &.{},
 };
 
 pub const CarrierInfo = struct {
@@ -1338,6 +1342,9 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         aot_raw.emits_symbols = fwd.aot_symbols;
         aot_raw.omits_builtin_modules = (!fwd.builtin_modules);
         aot_raw.erases_types = fwd.aot_erase_types;
+        aot_raw.runs_tests = fwd.runs_tests;
+        aot_raw.entry_points_run_again = fwd.entry_points_run_again;
+        aot_raw.runs_in_several_realms = fwd.runs_in_several_realms;
         for (cp_iter_slice(fwd.user_define_keys)) |k| {
             _ = &k;
             _ = aot_raw.user_defined_names.pushSlice(k);
@@ -1368,6 +1375,19 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         _ = &load;
         load.omits_builtin_modules = (!fwd.builtin_modules);
         load.externals.are_all_packages = fwd.packages_external;
+        if (fwd.runs_tests) {
+            load.test_run = aot_options.TestRunOptions{  };
+            for (cp_iter_slice(fwd.test_files)) |tf| {
+                _ = &tf;
+                if ((tf.len == 0)) {
+                    continue;
+                }
+                var tf_buf = std.array_list.Managed(u8).init(allocator);
+                _ = &tf_buf;
+                _ = try tf_buf.appendSlice(tf);
+                _ = try load.test_files.append(tf_buf);
+            }
+        }
         for (cp_iter_slice(fwd.external)) |ext| {
             _ = &ext;
             if ((ext.len == 0)) {
@@ -1406,8 +1426,8 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
             _ = try pb.appendSlice(pre);
             _ = try load.paths_of_preloads.append(pb);
         }
-        var compile_opts = aot_options.Options{ .aot = (blk_u_19: {
-        break :blk_u_19 (&aot_raw);
+        var compile_opts = aot_options.Options{ .aot = (blk_u_20: {
+        break :blk_u_20 (&aot_raw);
 
 }), .executable_identity = aot_options.ExecutableIdentity{ .bytes = carrier_id }, .image_form = null, .entry_points = ep_list, .load = load, .paths = paths, .removable = aot_options.RemovableOptions{ .ignores_pure_annotations = fwd.ignore_dce_annotations, .is_told_to_minify_syntax = fwd.minify_syntax, .keeps_names = fwd.keep_names }, .lists_modules = false, .minifies_identifiers = fwd.minify_identifiers, .minifies_whitespace = fwd.minify_whitespace };
         _ = &compile_opts;
@@ -1434,8 +1454,8 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
         defer {
         _ = log.__cp_deinit();
         }
-        var outcome = aot_compile.linkProgram(allocator, (blk_u_21: {
-        break :blk_u_21 (&compile_opts);
+        var outcome = aot_compile.linkProgram(allocator, (blk_u_22: {
+        break :blk_u_22 (&compile_opts);
 
 }), (&log));
         _ = &outcome;
@@ -1511,8 +1531,8 @@ pub fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []cons
 }
 
 pub fn readIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool {
-        const c: *IdentityCtx = (blk_u_24: {
-        break :blk_u_24 @ptrCast(@alignCast(ctx_ptr));
+        const c: *IdentityCtx = (blk_u_25: {
+        break :blk_u_25 @ptrCast(@alignCast(ctx_ptr));
 
 });
         const id = (blk_catch_23: { break :blk_catch_23 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
@@ -1559,8 +1579,8 @@ pub fn readCarrierIdentity(compile_executable_path: ?[]const u8) CarrierInfo {
         }
         var ic = IdentityCtx{  };
         _ = &ic;
-        const ok = (blk_catch_26: { break :blk_catch_26 ((exe_file.withExecutableImage(path, (blk_u_25: {
-        break :blk_u_25 @ptrCast((&ic));
+        const ok = (blk_catch_26: { break :blk_catch_26 ((exe_file.withExecutableImage(path, (blk_u_26: {
+        break :blk_u_26 @ptrCast((&ic));
 
 }), readIdentityCb)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable identity from \"{s}\": {s}", .{ path, @errorName(e) });
         _ = Output.flush();

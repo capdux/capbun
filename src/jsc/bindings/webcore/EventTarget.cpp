@@ -344,6 +344,12 @@ void EventTarget::innerInvokeEventListeners(Event& event, EventListenerVector li
 
         if (registeredListener->isPassive())
             event.setInPassiveListener(false);
+
+        if (auto* globalObject = context.jsGlobalObject()) {
+            auto& vm = JSC::getVM(globalObject);
+            if (vm.hasPendingTerminationException() || (vm.hasTerminationRequest() && !vm.traps().isDeferringTermination()))
+                break;
+        }
     }
 
     // if (contextIsDocument)

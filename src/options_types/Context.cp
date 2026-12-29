@@ -227,6 +227,7 @@ export struct TestOptions {
     timings_files: []const string = [];
     update_timings: bool = false;
     files_from: []const string = [];
+    aot_graph_fd: i32? = null;
 
     reporters: TestReporters = .{};
     reporter_outfile: string? = null;

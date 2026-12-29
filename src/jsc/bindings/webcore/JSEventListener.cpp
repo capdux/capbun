@@ -251,6 +251,9 @@ void JSEventListener::handleEvent(ScriptExecutionContext& scriptExecutionContext
         // }
 
         if (exception) {
+            if (vm.isTerminationException(exception)) {
+                return true;
+            }
             event.target()->uncaughtExceptionInEventHandler();
             reportException(lexicalGlobalObject, exception);
             return true;

@@ -1276,6 +1276,10 @@ pub struct AotForwardOptions {
     packages_external: bool = false;
     preloads: []const []const u8 = [];
     user_define_keys: []const []const u8 = [];
+    runs_tests: bool = false;
+    entry_points_run_again: bool = false;
+    runs_in_several_realms: bool = false;
+    test_files: []const []const u8 = [];
 }
 
 fn aotUserDiagName(kind: u32): []const u8 {
@@ -1332,6 +1336,9 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
     aot_raw.emits_symbols = fwd.aot_symbols;
     aot_raw.omits_builtin_modules = !fwd.builtin_modules;
     aot_raw.erases_types = fwd.aot_erase_types;
+    aot_raw.runs_tests = fwd.runs_tests;
+    aot_raw.entry_points_run_again = fwd.entry_points_run_again;
+    aot_raw.runs_in_several_realms = fwd.runs_in_several_realms;
     for (k of fwd.user_define_keys) {
         aot_raw.user_defined_names.pushSlice(k);
     }
@@ -1357,6 +1364,15 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
     let load = aot_options.LoadOptions.init(allocator, resolved_cwd)?;
     load.omits_builtin_modules = !fwd.builtin_modules;
     load.externals.are_all_packages = fwd.packages_external;
+    if (fwd.runs_tests) {
+        load.test_run = aot_options.TestRunOptions{};
+        for (tf of fwd.test_files) {
+            if (tf.len == 0) continue;
+            let tf_buf = std.array_list.Managed(u8).init(allocator);
+            tf_buf.appendSlice(tf)?;
+            load.test_files.append(move tf_buf)?;
+        }
+    }
     for (ext of fwd.external) {
         if (ext.len == 0) continue;
         if (star := std.mem.indexOfScalar(u8, ext, '*')) {

@@ -450,6 +450,19 @@ return error.UnsupportedOnPlatform;
         if (((((w == 0) or (h == 0)) or (w > std.math.maxInt(i32))) or (h > std.math.maxInt(i32)))) {
             return error.DecodeFailed;
         }
+        if (((fmt == .png) and (bytes.len >= 26))) {
+            const channels: u64 = (switch (bytes[25]) {
+0, 3 => 1,
+2 => 3,
+4 => 2,
+6 => 4,
+else => 4,
+});
+            const row_bytes: u64 = (((((if (comptime @typeInfo(@TypeOf(w)) == .@"enum") cp_cast_int(u64, @intFromEnum(w)) else if (comptime @typeInfo(@TypeOf(w)) == .pointer and @typeInfo(@TypeOf(w)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(w)) else cp_cast_int(u64, w)) * channels) * (if (comptime @typeInfo(@TypeOf(bytes[24])) == .@"enum") cp_cast_int(u64, @intFromEnum(bytes[24])) else if (comptime @typeInfo(@TypeOf(bytes[24])) == .pointer and @typeInfo(@TypeOf(bytes[24])).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(bytes[24])) else cp_cast_int(u64, bytes[24]))) + 7) / 8);
+            if ((@max(row_bytes, ((if (comptime @typeInfo(@TypeOf(w)) == .@"enum") cp_cast_int(u64, @intFromEnum(w)) else if (comptime @typeInfo(@TypeOf(w)) == .pointer and @typeInfo(@TypeOf(w)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(w)) else cp_cast_int(u64, w)) * 4)) >= std.math.maxInt(u32))) {
+                return error.TooManyPixels;
+            }
+        }
         _ = try guard(w, h, max_pixels);
         return .{ .format = fmt, .width = w, .height = h };
 }

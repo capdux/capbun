@@ -222,6 +222,42 @@ function stopPerf(target: object, key: symbol, context?: { detail?: object }) {
 
 //
 
+const nodeModulesRE = /[\\/]node_modules[\\/]/;
+const ErrorCaptureStackTrace = Error.captureStackTrace;
+function returnStackFrames(_err: unknown, frames: unknown[]) {
+  return frames;
+}
+function isInsideNodeModules(frameLimit: number): boolean {
+  let prevLimit: unknown, prevPrepare: unknown;
+  let frames: { getFileName(): string | null }[] | undefined;
+  try {
+    prevLimit = Error.stackTraceLimit;
+    prevPrepare = Error.prepareStackTrace;
+    Error.stackTraceLimit = frameLimit;
+    Error.prepareStackTrace = returnStackFrames;
+    const target: { stack?: unknown } = {};
+    ErrorCaptureStackTrace(target, isInsideNodeModules);
+    frames = target.stack as typeof frames;
+  } catch {
+  } finally {
+    try {
+      Error.stackTraceLimit = prevLimit as typeof Error.stackTraceLimit;
+      Error.prepareStackTrace = prevPrepare as typeof Error.prepareStackTrace;
+    } catch {}
+  }
+  if (!$isJSArray(frames)) return false;
+  try {
+    for (const frame of frames) {
+      const filename = frame.getFileName();
+      if (!filename || filename.startsWith("node:") || filename.startsWith("internal:") || filename === "native") {
+        continue;
+      }
+      return nodeModulesRE.test(filename);
+    }
+  } catch {}
+  return false;
+}
+
 export default {
   NotImplementedError,
   throwNotImplemented,
@@ -248,4 +284,5 @@ export default {
   kWeakHandler: Symbol("kWeak"),
   kGetNativeReadableProto: Symbol("kGetNativeReadableProto"),
   kEmptyObject,
+  isInsideNodeModules,
 };

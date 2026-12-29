@@ -356,6 +356,12 @@ pub const test_only_params = [
     clap.parseParam("--timings <STR>...               JSON file(s) of per-file durations (ms); several are merged, e.g. one per CI shard. Balances --shard by total time and makes --parallel start the slowest files first.") catch unreachable,
     clap.parseParam("--files-from <STR>...            Read test file paths from a file, one per line") catch unreachable,
     clap.parseParam("--update-timings                 After the run, write measured per-file durations to the first --timings file (only this shard's files under --shard; merged with what was read otherwise).") catch unreachable,
+    clap.parseParam("--aot                            (EXPERIMENTAL) Compile test files ahead of time before running") catch unreachable,
+    clap.parseParam("--aot-allow-code-from-disk       With --aot: allow loading uncompiled files from disk") catch unreachable,
+    clap.parseParam("--aot-refuse-code-from-disk      With --aot: refuse loading uncompiled files from disk") catch unreachable,
+    clap.parseParam("--aot-huge-heap                  With --aot: use wide references (huge heap)") catch unreachable,
+    clap.parseParam("--no-compile-function-source     With --aot: omit function source code") catch unreachable,
+    clap.parseParam("--aot-graph-fd <STR>             (internal) Inherited fd holding compiled AOT test image") catch unreachable,
 ];
 pub const test_params = test_only_params ++ runtime_params_ ++ transpiler_params_ ++ base_params_;
 
@@ -904,6 +910,37 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         const no_isolate = args.flag("--no-isolate");
         ctx.test_options.isolate = args.flag("--isolate") && !no_isolate;
         ctx.test_options.test_worker = args.flag("--test-worker");
+
+        if (fd_str := args.option("--aot-graph-fd")) {
+            const parsed_fd = std.fmt.parseInt(i32, fd_str, 10) catch {
+                Output.errGeneric("Invalid --aot-graph-fd: \"{s}\"", .{fd_str});
+                Global.exit(1);
+            };
+            ctx.test_options.aot_graph_fd = parsed_fd;
+        }
+        if (args.flag("--aot")) {
+            ctx.bundler_options.aot = true;
+        }
+        if (args.flag("--aot-allow-code-from-disk")) {
+            if (!ctx.bundler_options.aot && ctx.test_options.aot_graph_fd == null) {
+                Output.errGeneric("--aot-allow-code-from-disk requires --aot", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.aot_allow_code_from_disk = true;
+        }
+        if (args.flag("--aot-refuse-code-from-disk")) {
+            ctx.bundler_options.aot_refuse_code_from_disk = true;
+        }
+        if (args.flag("--aot-huge-heap")) {
+            if (!ctx.bundler_options.aot && ctx.test_options.aot_graph_fd == null) {
+                Output.errGeneric("--aot-huge-heap requires --aot", {});
+                Global.exit(1);
+            }
+            ctx.bundler_options.aot_huge_heap = true;
+        }
+        if (args.flag("--no-compile-function-source")) {
+            ctx.bundler_options.compile_function_source = false;
+        }
 
         if (parallel_str := args.option("--parallel")) {
             const parsed: u32 = if (parallel_str.len > 0)

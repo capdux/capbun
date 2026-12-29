@@ -4158,3 +4158,5 @@
   - `src/js_parser/ast/{parseFn.cp,visit.cp,P.cp,visitExpr.cp}`（参数装饰器作用域、`declare`/`abstract` 字段、`.call`/`.apply` `call_target` 透传）；
   - `src/install/PackageManager.cp`（`$XDG_CONFIG_HOME/.npmrc` → `$HOME/.npmrc` 回退）。
 - 实测：`process-warnings-to-a-file-under-a-replaced-append-file-sync.test.ts` **`1/0 FULL PASS`**（外加 W674 后 21 项 0 改动扫雷命中 `issue/25785`、`issue/27458`、`trim-by-use/by-use-1` 3 项 FULL PASS），`PASS` 升至 **2,376**；`test/aot/cli/option-words.test.ts` 达 `39/2`。
+
+- **W677 (`2026-12-29`)**: 修复 `JSEvent.cpp:613/617`（`uncheckedDowncast<JSEvent>` + `visitor.addOpaqueRoot`）并完成 W677 release 链接构建（33s）；验收 `web-globals.test.js`（70/4）、`png-rules-image.test.ts`（25/4）、`socket.test.ts -t exportKeyingMaterial`（2/1），连同 `bun test --aot` 二进程骨架与 `http`/`dns`/`tls`/`png` 补丁一并原子提交，随即切入 W678（`bun test --aot` Process 2 段错误根治 + 4 个 Node Stream/Crypto 满绿套件 + `option-words.test.ts`）。

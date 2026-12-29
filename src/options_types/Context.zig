@@ -184,6 +184,7 @@ pub const TestOptions = struct {
     timings_files: []const []const u8 = &.{},
     update_timings: bool = false,
     files_from: []const []const u8 = &.{},
+    aot_graph_fd: ?i32 = null,
     reporters: TestReporters = .{},
     reporter_outfile: ?[]const u8 = null,
 
