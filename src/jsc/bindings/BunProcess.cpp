@@ -4,6 +4,7 @@
 #include "BunProcess.h"
 #include "BunCPUProfiler.h"
 #include "DLHandleMap.h"
+#include <wtf/Scope.h>
 #include "WebCoreJSBuiltins.h"
 #include "v8/node.h"
 
@@ -588,6 +589,30 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
 
     Bun__process_dlopen_count++;
 
+    auto savedNapiModules = std::exchange(globalObject->m_pendingNapiModules, {});
+    auto savedV8Modules = std::exchange(globalObject->m_pendingV8Modules, {});
+    auto savedCallCount = std::exchange(globalObject->napiModuleRegisterCallCount, 0);
+    auto savedHandle = globalObject->m_pendingNapiModuleDlopenHandle;
+    JSC::Strong<JSC::Unknown> savedSlot0(vm, globalObject->m_pendingNapiModuleAndExports[0].get());
+    JSC::Strong<JSC::Unknown> savedSlot1(vm, globalObject->m_pendingNapiModuleAndExports[1].get());
+    globalObject->m_pendingNapiModuleAndExports[0].set(vm, globalObject, strongModule.get());
+    globalObject->m_pendingNapiModuleAndExports[1].clear();
+    callCountAtStart = 0;
+    auto restorePending = WTF::makeScopeExit([&] {
+        globalObject->m_pendingNapiModules = WTF::move(savedNapiModules);
+        globalObject->m_pendingV8Modules = WTF::move(savedV8Modules);
+        globalObject->napiModuleRegisterCallCount = savedCallCount;
+        globalObject->m_pendingNapiModuleDlopenHandle = savedHandle;
+        if (savedSlot0)
+            globalObject->m_pendingNapiModuleAndExports[0].set(vm, globalObject, savedSlot0.get());
+        else
+            globalObject->m_pendingNapiModuleAndExports[0].clear();
+        if (savedSlot1)
+            globalObject->m_pendingNapiModuleAndExports[1].set(vm, globalObject, savedSlot1.get());
+        else
+            globalObject->m_pendingNapiModuleAndExports[1].clear();
+    });
+
 #if OS(WINDOWS)
     BunString filename_str = Bun::toString(filename);
     HMODULE handle = Bun__LoadLibraryBunString(&filename_str);
@@ -683,8 +708,14 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
 
             // Save all V8 C++ module registrations
             for (auto* mod : pendingV8Modules) {
-                Bun::DLHandleMap::singleton().add(handle, mod);
+                Bun::DLHandleMap::singleton().add(handle, mod, vm);
             }
+        }
+
+        // Execute all V8 C++ modules
+        for (auto* mod : pendingV8Modules) {
+            node::executePendingV8Module(globalObject, mod, strongModule.get());
+            RETURN_IF_EXCEPTION(scope, {});
         }
 
         // Execute all NAPI modules. If an nm_register_func registers more
@@ -698,6 +729,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
                 globalObject->m_pendingNapiModule = mod;
                 Napi::executePendingNapiModule(globalObject);
                 globalObject->m_pendingNapiModule = {};
+                RETURN_IF_EXCEPTION(scope, {});
             }
             if (globalObject->m_pendingNapiModules.isEmpty())
                 break;
@@ -708,9 +740,6 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
         globalObject->m_pendingV8Modules.clear();
 
         JSValue resultValue = globalObject->m_pendingNapiModuleAndExports[0].get();
-        globalObject->napiModuleRegisterCallCount = 0;
-        globalObject->m_pendingNapiModuleAndExports[0].clear();
-        globalObject->m_pendingNapiModuleAndExports[1].clear();
 
         RETURN_IF_EXCEPTION(scope, {});
 
@@ -726,18 +755,18 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
 
     // Module didn't self-register on this load. Check if we have cached registrations.
     if (auto cachedModules = Bun::DLHandleMap::singleton().get(handle)) {
+        if (!Bun::DLHandleMap::singleton().claimForVM(handle, vm)) {
+            return throwError(globalObject, scope, ErrorCode::ERR_DLOPEN_FAILED,
+                makeString("Module did not self-register: '"_s, filename, "'."_s));
+        }
         // Replay all registrations from this handle
-        // This will populate the vectors again via register functions
         for (auto& registration : *cachedModules) {
-            std::visit([](auto&& mod) {
-                using T = std::decay_t<decltype(mod)>;
-                if constexpr (std::is_same_v<T, node::node_module*>) {
-                    node::node_module_register(mod);
-                } else if constexpr (std::is_same_v<T, napi_module*>) {
-                    napi_module_register(mod);
-                }
-            },
-                registration);
+            if (auto* v8Mod = std::get_if<Bun::V8ModuleRegistration>(&registration)) {
+                node::executePendingV8Module(globalObject, v8Mod->module, strongModule.get());
+                RETURN_IF_EXCEPTION(scope, {});
+            } else if (auto* napiMod = std::get_if<napi_module*>(&registration)) {
+                napi_module_register(*napiMod);
+            }
         }
 
         // Execute all NAPI modules that were just registered. Move to a
@@ -746,22 +775,17 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
         while (!globalObject->m_pendingNapiModules.isEmpty()) {
             auto pendingNapiModules = std::exchange(globalObject->m_pendingNapiModules, {});
             for (auto& mod : pendingNapiModules) {
-                // Restore dlopen handle for this module before execution
-                // executePendingNapiModule clears it, so we must set it for each module
                 globalObject->m_pendingNapiModuleDlopenHandle = handle;
                 globalObject->m_pendingNapiModule = mod;
                 Napi::executePendingNapiModule(globalObject);
                 globalObject->m_pendingNapiModule = {};
+                RETURN_IF_EXCEPTION(scope, {});
             }
         }
 
-        // Clear the V8 vector (no need to save again since already in DLHandleMap)
         globalObject->m_pendingV8Modules.clear();
 
         JSValue resultValue = globalObject->m_pendingNapiModuleAndExports[0].get();
-        globalObject->napiModuleRegisterCallCount = 0;
-        globalObject->m_pendingNapiModuleAndExports[0].clear();
-        globalObject->m_pendingNapiModuleAndExports[1].clear();
 
         RETURN_IF_EXCEPTION(scope, {});
 

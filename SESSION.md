@@ -4296,3 +4296,6 @@
 - `src/jsc/bindings/ZigGlobalObject.cpp`（新增 `Bun__forEachSuspendedTopLevelAwait`/`positionOfAwait`/`isSuspendedOnOwnAwait`）+ `src/bun.js.{cp,zig}`（接入 `unsettled_top_level_await.reportUnsettledEntryPoint`）→ `unsettled-top-level-await.test.ts` **30/50→60/20**（+30 pass，解除 TIMEOUT）。
 - `src/js_parser/runtime.{cp,zig}` + `src/js_parser/ast/Parser.{cp,zig}` + `src/jsc/RuntimeTranspilerCache.{cp,zig}`（3 哈希特征缓存基础）；`src/cli/build_command.{cp,zig}`（`--explain=trim` `Test`/`Bundler` `kind` 过滤 → `trim-keeps-the-test-runner-only-when-named` 23/4→24/3）。
 - 扫盘收割 **+4 `test/aot/` FULL PASS**（`literal-with-index-key-structures` 1/0、`long-flat-texts-asked-as-keys-in-turns` 1/0、`long-rings-and-deep-chains-of-functions-build-in-seconds` 3/0、`many-live-checked-values-build-time` 2/0）。当前 **`PASS: 2,552`**（距 3,000 还差 **448**）。
+
+### 2026-12-29 W720 DLHandleMap V8 VM ownership + nested dlopen scope guard
+- `src/jsc/bindings/{v8/node.{h,cpp},DLHandleMap.h,ZigGlobalObject.cpp,BunProcess.cpp}`（新增 `V8ModuleRegistration`/`claimForVM`/`vmDestroyed`、`executePendingV8Module` 与 `WTF::makeScopeExit` 嵌套 `dlopen` 状态保护）→ `dlopen-duplicate-load.test.ts` 9/8→10/7。当前 **`PASS: 2,552`**。

@@ -6,6 +6,10 @@
 #include "V8Object.h"
 #include "V8Value.h"
 
+namespace Zig {
+class GlobalObject;
+}
+
 namespace node {
 
 BUN_EXPORT void AddEnvironmentCleanupHook(v8::Isolate* isolate,
@@ -40,5 +44,6 @@ struct node_module {
 };
 
 extern "C" BUN_EXPORT void node_module_register(void* mod);
+void executePendingV8Module(Zig::GlobalObject* globalObject, node_module* mod, JSC::JSObject* object);
 
 } // namespace node

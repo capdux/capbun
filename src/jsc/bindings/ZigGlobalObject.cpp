@@ -1,6 +1,7 @@
 #include "root.h"
 
 #include "ZigGlobalObject.h"
+#include "DLHandleMap.h"
 #include <JavaScriptCore/ModuleProgramCodeBlock.h>
 #include "helpers.h"
 #include "JavaScriptCore/ArgList.h"
@@ -4692,11 +4693,13 @@ extern "C" void Zig__GlobalObject__destructOnExit(Zig::GlobalObject* globalObjec
         // just now. Perhaps later in this case we can defer destruction to run later.
         return;
     }
+    const auto identifier = vm.identifier();
     gcUnprotect(globalObject);
     globalObject = nullptr;
     vm.heap.collectNow(JSC::Sync, JSC::CollectionScope::Full);
     vm.derefSuppressingSaferCPPChecking();
     vm.derefSuppressingSaferCPPChecking();
+    Bun::DLHandleMap::singleton().vmDestroyed(identifier);
 }
 
 #include "ZigGeneratedClasses+lazyStructureImpl.h"
