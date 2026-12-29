@@ -1834,8 +1834,6 @@ pub fn configPathScore(raw_url: []const u8, pathname: []const u8) usize {
 pub fn applyConfigsToRegistry(allocator: Allocator, arena_alloc: Allocator, items: []const ConfigIterator.Item, target_url: bun.URL, check_hostname: bool, existing: ?bun.schema.api.NpmRegistry, log: *bun.logger.Log, source: *const bun.logger.Source) OOM!?bun.schema.api.NpmRegistry {
             var paths = std.array_list.Managed(PathCred).init(arena_alloc);
             _ = &paths;
-            var matched_cred = false;
-            _ = &matched_cred;
             for (cp_iter_slice(items)) |conf_item| {
                 _ = &conf_item;
                 var conf_url_buf: [4096]u8 = undefined;
@@ -1877,8 +1875,7 @@ pub fn applyConfigsToRegistry(allocator: Allocator, arena_alloc: Allocator, item
                 const pc = (&paths.items[@as(usize, @intCast(idx))]);
                 switch (conf_item.optname) {
 ._authToken => {
-matched_cred = true;
-                if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
                     _ = &x;
                     pc.token = x;
                     pc.has_token = (x.len > 0);
@@ -1888,8 +1885,7 @@ matched_cred = true;
                 }
 },
 ._auth => {
-matched_cred = true;
-                if (((if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value).len == 0)) {
+if (((if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value).len == 0)) {
                     _ = try log.addErrorOpts("ignoring empty _auth value", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true });
                     pc.auth = "";
                     pc.has_auth = false;
@@ -1899,8 +1895,7 @@ matched_cred = true;
                 }
 },
 .username => {
-matched_cred = true;
-                if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
                     _ = &x;
                     pc.username = x;
                     pc.has_username = (x.len > 0);
@@ -1910,8 +1905,7 @@ matched_cred = true;
                 }
 },
 ._password => {
-matched_cred = true;
-                if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
+if (try conf_item.dupeValueDecoded(allocator, log, source)) |x| {
                     _ = &x;
                     pc.password = x;
                     pc.has_password = (x.len > 0);
@@ -1967,19 +1961,17 @@ _ = unreachable;
                     }
                 }
             }
-            if ((((best_cred_idx == null) and (best_email_idx == null)) and (!matched_cred))) {
+            if (((best_cred_idx == null) and (best_email_idx == null))) {
                 return existing;
             }
             var v = ((existing) orelse (bun.schema.api.NpmRegistry{ .password = "", .token = "", .username = "", .url = Registry.default_url, .email = "" }));
             _ = &v;
-            if (matched_cred) {
+            if (best_cred_idx) |b_idx| {
+                _ = &b_idx;
                 v.token = "";
                 v.auth = "";
                 v.username = "";
                 v.password = "";
-            }
-            if (best_cred_idx) |b_idx| {
-                _ = &b_idx;
                 const b = (&paths.items[@as(usize, @intCast(b_idx))]);
                 if (b.has_token) {
                     v.token = b.token;
@@ -2066,7 +2058,7 @@ pub fn get(self: @This()) ?T {
 }
 
 pub fn foldsToCredentialOption(word: []const u8) bool {
-        const names: [4][]const u8 = .{ "authtoken", "auth", "username", "password" };
+        const names: [5][]const u8 = .{ "authtoken", "auth", "username", "password", "passwd" };
         var buf: [32]u8 = undefined;
         _ = &buf;
         var len: usize = 0;

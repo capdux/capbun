@@ -917,7 +917,7 @@ pub struct Parser {
     }
 
     fn foldsToCredentialOption(word: []const u8): bool {
-        const names: [4][]const u8 = .{ "authtoken", "auth", "username", "password" };
+        const names: [5][]const u8 = .{ "authtoken", "auth", "username", "password", "passwd" };
         let buf: [32]u8 = undefined;
         let len: usize = 0;
         for (c of word) {
@@ -1716,7 +1716,6 @@ struct _Internal {
         source: *const bun.logger.Source,
     ): bun.schema.api.NpmRegistry?!OOM {
         let paths = std.array_list.Managed(PathCred).init(arena_alloc);
-        let matched_cred = false;
 
         for (conf_item of items) {
             let conf_url_buf: [4096]u8 = undefined;
@@ -1745,7 +1744,6 @@ struct _Internal {
             const pc = &paths.items[idx];
             switch (conf_item.optname) {
                 ._authToken => {
-                    matched_cred = true;
                     if (x := conf_item.dupeValueDecoded(allocator, log, source)?) {
                         pc.token = x;
                         pc.has_token = x.len > 0;
@@ -1755,7 +1753,6 @@ struct _Internal {
                     }
                 },
                 ._auth => {
-                    matched_cred = true;
                     if (conf_item.value.len == 0) {
                         log.addErrorOpts("ignoring empty _auth value", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true })?;
                         pc.auth = "";
@@ -1766,7 +1763,6 @@ struct _Internal {
                     }
                 },
                 .username => {
-                    matched_cred = true;
                     if (x := conf_item.dupeValueDecoded(allocator, log, source)?) {
                         pc.username = x;
                         pc.has_username = x.len > 0;
@@ -1776,7 +1772,6 @@ struct _Internal {
                     }
                 },
                 ._password => {
-                    matched_cred = true;
                     if (x := conf_item.dupeValueDecoded(allocator, log, source)?) {
                         pc.password = x;
                         pc.has_password = x.len > 0;
@@ -1817,7 +1812,7 @@ struct _Internal {
             }
         }
 
-        if (best_cred_idx == null && best_email_idx == null && !matched_cred) return existing;
+        if (best_cred_idx == null && best_email_idx == null) return existing;
 
         let v = existing ?? bun.schema.api.NpmRegistry{
             .password = "",
@@ -1826,13 +1821,11 @@ struct _Internal {
             .url = Registry.default_url,
             .email = "",
         };
-        if (matched_cred) {
+        if (b_idx := best_cred_idx) {
             v.token = "";
             v.auth = "";
             v.username = "";
             v.password = "";
-        }
-        if (b_idx := best_cred_idx) {
             const b = &paths.items[b_idx];
             if (b.has_token) {
                 v.token = b.token;

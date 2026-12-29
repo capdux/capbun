@@ -134,19 +134,28 @@ pub fn parseRegistryObject(self: *BunfigParser, obj: *js_ast.E.Object) !api.NpmR
                 _ = &url;
                 _ = try self.expectString(url);
                 const href = (url.asString(self.allocator)).?;
-                registry.url = href;
+                registry = try api.NpmRegistry.fromUrl(self.allocator, href);
             }
-            if (obj.get("username")) |username| {
+            const username_expr = obj.get("username");
+            const password_expr = obj.get("password");
+            const token_expr = obj.get("token");
+            if ((((username_expr != null) or (password_expr != null)) or (token_expr != null))) {
+                registry.username = "";
+                registry.password = "";
+                registry.token = "";
+                registry.auth = "";
+            }
+            if (username_expr) |username| {
                 _ = &username;
                 _ = try self.expectString(username);
                 registry.username = (username.asString(self.allocator)).?;
             }
-            if (obj.get("password")) |password| {
+            if (password_expr) |password| {
                 _ = &password;
                 _ = try self.expectString(password);
                 registry.password = (password.asString(self.allocator)).?;
             }
-            if (obj.get("token")) |token| {
+            if (token_expr) |token| {
                 _ = &token;
                 _ = try self.expectString(token);
                 registry.token = (token.asString(self.allocator)).?;

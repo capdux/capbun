@@ -428,7 +428,7 @@ pub union(enum) PatchFeatures {
 
         let next_scope = Npm.Registry.Scope.fromAPI("", api_registry, allocator, env)?;
 
-        if (next_scope.token.len == 0 && next_scope.auth.len == 0) {
+        {
             const target_is_https = is_https_prefix;
             const prev_is_https = prev_scope.url.href.len >= 8 && std.ascii.eqlIgnoreCase(prev_scope.url.href[0..8], "https://");
             const same_host = (!prev_is_https || target_is_https) &&

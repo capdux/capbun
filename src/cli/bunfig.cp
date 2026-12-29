@@ -72,21 +72,30 @@ pub struct BunfigParser {
             if (url := obj.get("url")) {
                 _.expectString(url)?;
                 const href = url.asString(_.allocator).?;
-                // Do not include a trailing slash. There might be parameters at the end.
-                registry.url = href;
+                registry = api.NpmRegistry.fromUrl(_.allocator, href)?;
             }
 
-            if (username := obj.get("username")) {
+            const username_expr = obj.get("username");
+            const password_expr = obj.get("password");
+            const token_expr = obj.get("token");
+            if (username_expr != null || password_expr != null || token_expr != null) {
+                registry.username = "";
+                registry.password = "";
+                registry.token = "";
+                registry.auth = "";
+            }
+
+            if (username := username_expr) {
                 _.expectString(username)?;
                 registry.username = username.asString(_.allocator).?;
             }
 
-            if (password := obj.get("password")) {
+            if (password := password_expr) {
                 _.expectString(password)?;
                 registry.password = password.asString(_.allocator).?;
             }
 
-            if (token := obj.get("token")) {
+            if (token := token_expr) {
                 _.expectString(token)?;
                 registry.token = token.asString(_.allocator).?;
             }

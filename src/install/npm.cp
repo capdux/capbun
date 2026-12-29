@@ -493,6 +493,11 @@ pub struct RegistryScope {
                     url.pathname = pathname;
                     url.path = pathname;
                 }
+                let terminal_set = false;
+                let emb_token: string = "";
+                let emb_auth: string = "";
+                let emb_username: string = "";
+                let emb_password: string = "";
                 while (pathname.len > 0) {
                     const last_slash_opt = strings.lastIndexOfChar(pathname, '/');
                     let segment: string = if (last_slash := last_slash_opt)
@@ -503,15 +508,55 @@ pub struct RegistryScope {
                         segment = segment[1..];
                     }
                     const eql_i = strings.indexOfChar(segment, '=') ?? break;
-                    const key = segment[0..eql_i];
-                    const value: string = segment[eql_i + 1 ..];
-
-                    const is_auth_token = strings.eqlCaseInsensitiveASCIIICheckLength(key, "_authToken");
-                    const is_auth = !is_auth_token && strings.eqlCaseInsensitiveASCIIICheckLength(key, "_auth");
-                    const is_username = !is_auth_token && !is_auth && strings.eqlCaseInsensitiveASCIIICheckLength(key, "username");
-                    const is_password = !is_auth_token && !is_auth && !is_username && strings.eqlCaseInsensitiveASCIIICheckLength(key, "_password");
-                    if (!is_auth_token && !is_auth && !is_username && !is_password) {
+                    const first_key = segment[0..eql_i];
+                    if (!bun.ini.foldsToCredentialOption(first_key)) {
                         break;
+                    }
+
+                    let pos: usize = 0;
+                    let seg_terminal_set = false;
+                    let seg_token: string = "";
+                    let seg_auth: string = "";
+                    let seg_username: string = "";
+                    let seg_password: string = "";
+                    while (pos < segment.len) {
+                        const rel_eql = strings.indexOfChar(segment[pos..], '=') ?? break;
+                        const k_end = pos + rel_eql;
+                        const key = segment[pos..k_end];
+                        const v_start = k_end + 1;
+                        let v_end = segment.len;
+                        let search = v_start;
+                        while (rel_colon := strings.indexOfChar(segment[search..], ':')) {
+                            const c_idx = search + rel_colon;
+                            const next_start = c_idx + 1;
+                            if (next_eql := strings.indexOfChar(segment[next_start..], '=')) {
+                                const next_key = segment[next_start .. next_start + next_eql];
+                                if (bun.ini.foldsToCredentialOption(next_key)) {
+                                    v_end = c_idx;
+                                    break;
+                                }
+                            }
+                            search = c_idx + 1;
+                        }
+                        const value = segment[v_start..v_end];
+                        const is_auth_token = strings.eqlComptime(key, "_authToken");
+                        const is_auth = !is_auth_token && strings.eqlComptime(key, "_auth");
+                        const is_username = !is_auth_token && !is_auth && strings.eqlComptime(key, "username");
+                        const is_password = !is_auth_token && !is_auth && !is_username && strings.eqlComptime(key, "_password");
+                        if (is_auth_token && value.len > 0) {
+                            seg_token = value;
+                            seg_auth = "";
+                            seg_terminal_set = true;
+                        } else if (is_auth && value.len > 0) {
+                            seg_auth = value;
+                            seg_token = "";
+                            seg_terminal_set = true;
+                        } else if (is_username && seg_username.len == 0 && value.len > 0) {
+                            seg_username = value;
+                        } else if (is_password && seg_password.len == 0 && value.len > 0) {
+                            seg_password = value;
+                        }
+                        pos = if (v_end < segment.len) v_end + 1 else segment.len;
                     }
 
                     pathname = if (last_slash := last_slash_opt)
@@ -521,15 +566,22 @@ pub struct RegistryScope {
                     needs_normalize = true;
 
                     if (!had_creds) {
-                        if (is_auth_token && registry.token.len == 0) {
-                            registry.token = value;
-                        } else if (is_auth && auth.len == 0) {
-                            auth = value;
-                        } else if (is_username && registry.username.len == 0) {
-                            registry.username = value;
-                        } else if (is_password && registry.password.len == 0) {
-                            registry.password = value;
+                        if (!terminal_set && seg_terminal_set) {
+                            emb_token = seg_token;
+                            emb_auth = seg_auth;
+                            terminal_set = true;
                         }
+                        if (seg_username.len > 0) emb_username = seg_username;
+                        if (seg_password.len > 0) emb_password = seg_password;
+                    }
+                }
+                if (!had_creds) {
+                    if (terminal_set) {
+                        registry.token = emb_token;
+                        auth = emb_auth;
+                    } else {
+                        if (registry.username.len == 0) registry.username = emb_username;
+                        if (registry.password.len == 0) registry.password = emb_password;
                     }
                 }
             }
