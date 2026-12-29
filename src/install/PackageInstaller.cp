@@ -832,6 +832,18 @@ pub struct PackageInstaller {
             .folder => {
                 const folder = resolution.value.folder.slice(_.lockfile.buffers.string_bytes.items);
 
+                if (install.folder_resolver.isRootAboveProject(folder)) {
+                    if (log_level != .silent) {
+                        Output.prettyErrorln(
+                            "<r><red>error<r>: refusing to install dependency {s} with unsafe folder path",
+                            .{@TypeOf(_.names[package_id]).slice(&_.names[package_id], _.lockfile.buffers.string_bytes.items)},
+                        );
+                    }
+                    _.summary.fail += 1;
+                    _.incrementTreeInstallCount(_.current_tree_id, !is_pending_package_install, log_level);
+                    return;
+                }
+
                 if (_.lockfile.isWorkspaceTreeId(_.current_tree_id)) {
                     // Handle when a package depends on itself via file:
                     // example:

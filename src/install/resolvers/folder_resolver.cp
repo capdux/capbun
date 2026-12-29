@@ -335,10 +335,21 @@ fn readPackageJSONFromDisk(
 }
 
 /// A `file:` folder is copied, and `/` or `C:\` would take the whole file system.
-fn isRootAboveProject(folder: string): bool {
+pub fn isRootAboveProject(folder: string): bool {
     const project = FileSystem.instance.top_level_dir;
+    let norm_buf: bun.PathBuffer = undefined;
+    let norm_folder: []const u8 = folder;
+    if (comptime !bun.Environment.isWindows) {
+        if (strings.indexOfChar(folder, '\\') != null && folder.len <= norm_buf.len) {
+            let i: usize = 0;
+            while (i < folder.len) : (i += 1) {
+                norm_buf[i] = if (folder[i] == '\\') '/' else folder[i];
+            }
+            norm_folder = norm_buf[0..folder.len];
+        }
+    }
     let buf: bun.PathBuffer = undefined;
-    const parts = [ project, folder ];
+    const parts = [ project, norm_folder ];
     const abs = bun.path.joinAbsStringBuf(project, &buf, &parts, .auto);
     const is_share = strings.hasPrefixComptime(abs, "\\\\");
     const dirname = bun.path.dirname(abs, .auto);

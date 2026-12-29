@@ -793,6 +793,14 @@ installer.cache_dir_subpath = self.manager.cachedGitHubFolderName((&resolution.v
 },
 .folder => {
 const folder = (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).folder.slice(self.lockfile.buffers.string_bytes.items);
+            if (install.folder_resolver.isRootAboveProject(folder)) {
+                if ((log_level != .silent)) {
+                    _ = Output.prettyErrorln("<r><red>error<r>: refusing to install dependency {s} with unsafe folder path", .{ @TypeOf(self.names[@as(usize, @intCast(package_id))]).slice((&self.names[@as(usize, @intCast(package_id))]), self.lockfile.buffers.string_bytes.items) });
+                }
+                self.summary.fail = (self.summary.fail + 1);
+                _ = self.incrementTreeInstallCount(self.current_tree_id, (!is_pending_package_install), log_level);
+                return;
+            }
             if (self.lockfile.isWorkspaceTreeId(self.current_tree_id)) {
                 if (((folder.len == 0) or ((folder.len == 1) and (folder[0] == 46)))) {
                     installer.cache_dir_subpath = ".";

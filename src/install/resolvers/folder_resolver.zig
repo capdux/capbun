@@ -539,9 +539,23 @@ pub fn readPackageJSONFromDisk(manager: *PackageManager, abs: stringZ, version: 
 
 pub fn isRootAboveProject(folder: []const u8) bool {
         const project = FileSystem.instance.top_level_dir;
+        var norm_buf: bun.PathBuffer = undefined;
+        _ = &norm_buf;
+        var norm_folder: []const u8 = folder;
+        _ = &norm_folder;
+        if (comptime (!bun.Environment.isWindows)) {
+            if (((strings.indexOfChar(folder, 92) != null) and (folder.len <= norm_buf.len))) {
+                var i: usize = 0;
+                _ = &i;
+                while ((i < folder.len)) : (i = (i + 1)) {
+                    norm_buf[cp_cast_int(usize, i)] = (if ((folder[@as(usize, @intCast(i))] == 92)) 47 else folder[@as(usize, @intCast(i))]);
+                }
+                norm_folder = norm_buf[0..folder.len];
+            }
+        }
         var buf: bun.PathBuffer = undefined;
         _ = &buf;
-        const parts = .{ project, folder };
+        const parts = .{ project, norm_folder };
         const abs = bun.path.joinAbsStringBuf(project, (&buf), (&parts), .auto);
         const is_share = strings.hasPrefixComptime(abs, "\\\\");
         const dirname = bun.path.dirname(abs, .auto);

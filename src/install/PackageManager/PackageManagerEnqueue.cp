@@ -695,7 +695,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                             }
                             return;
                         } else if (e == error.MissingPackageJSON) {
-                            if (dependency.behavior.isRequired()) {
+                            if (dependency.behavior.isRequired() && dependency.behavior.isEnabled(mgr.options.local_package_features)) {
                                 if (fail := failFn) {
                                     fail(
                                         mgr,
@@ -710,7 +710,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                                             null,
                                             logger.Loc.Empty,
                                             mgr.allocator,
-                                            "Could not find package.json for \"file:{s}\" dependency \"{s}\"",
+                                            "package.json not found for \"file:{s}\" dependency \"{s}\"",
                                             .{
                                                 mgr.lockfile.str(&version.value.folder),
                                                 mgr.lockfile.str(&name),
@@ -1200,7 +1200,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                             result.package.@"meta".id,
                         },
                     );
-            } else if (dependency.behavior.isRequired()) {
+            } else if (dependency.behavior.isRequired() && dependency.behavior.isEnabled(mgr.options.local_package_features)) {
                 if (comptime dependency_tag == .workspace) {
                     mgr.log.addErrorFmt(
                         null,

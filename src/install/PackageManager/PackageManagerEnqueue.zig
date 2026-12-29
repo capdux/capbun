@@ -629,14 +629,14 @@ else => dependency.name_hash,
                                 return;
                             } else {
                                 if ((e == error.MissingPackageJSON)) {
-                                    if (dependency.behavior.isRequired()) {
+                                    if ((dependency.behavior.isRequired() and dependency.behavior.isEnabled(mgr.options.local_package_features))) {
                                         if (failFn) |fail| {
                                             _ = &fail;
                                             _ = fail(mgr, dependency, id, e);
                                         }
                                         if (((failFn == null) or mgr.options.runtime_auto_install)) {
                                             if ((version.tag == .folder)) {
-                                                _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Could not find package.json for \"file:{s}\" dependency \"{s}\"", .{ mgr.lockfile.str((&version.value.folder)), mgr.lockfile.str((&name)) })) catch unreachable;
+                                                _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "package.json not found for \"file:{s}\" dependency \"{s}\"", .{ mgr.lockfile.str((&version.value.folder)), mgr.lockfile.str((&name)) })) catch unreachable;
                                             } else {
                                                 _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Could not find package.json for dependency \"{s}\"", .{ mgr.lockfile.str((&name)) })) catch unreachable;
                                             }
@@ -944,7 +944,7 @@ if ((dependency_tag == .symlink)) {
                 _ = debug("enqueueDependency({d}, {s}, {s}, {s}) = {d}", .{ id, @tagName(if (comptime @typeInfo(@TypeOf(version.tag)) == .pointer) version.tag.* else version.tag), mgr.lockfile.str((&name)), mgr.lockfile.str((&version.literal)), result.package.@"meta".id });
             }
         } else {
-            if (dependency.behavior.isRequired()) {
+            if ((dependency.behavior.isRequired() and dependency.behavior.isEnabled(mgr.options.local_package_features))) {
                 if (comptime (dependency_tag == .workspace)) {
                     _ = (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, workspace_not_found_fmt, .{ .name = mgr.lockfile.str((&name)), .search_path = FolderResolution.PackageWorkspaceSearchPathFormatter{ .manager = mgr, .version = version } })) catch unreachable;
                 } else {

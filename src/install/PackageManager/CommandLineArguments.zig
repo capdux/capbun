@@ -34,6 +34,7 @@ fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -441,17 +442,28 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
             _ = &ca_file_name;
             cli.ca_file_name = ca_file_name;
         }
-        if (args.flag("--use-system-ca")) {
-            _ = Global.setCaStoreIndex(0);
+        const use_system_ca = args.flag("--use-system-ca");
+        const use_openssl_ca = args.flag("--use-openssl-ca");
+        const use_bundled_ca = args.flag("--use-bundled-ca");
+        if (((((if (comptime @typeInfo(@TypeOf(@intFromBool(use_system_ca))) == .@"enum") cp_cast_int(u8, @intFromEnum(@intFromBool(use_system_ca))) else if (comptime @typeInfo(@TypeOf(@intFromBool(use_system_ca))) == .pointer and @typeInfo(@TypeOf(@intFromBool(use_system_ca))).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(@intFromBool(use_system_ca))) else cp_cast_int(u8, @intFromBool(use_system_ca))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(use_openssl_ca))) == .@"enum") cp_cast_int(u8, @intFromEnum(@intFromBool(use_openssl_ca))) else if (comptime @typeInfo(@TypeOf(@intFromBool(use_openssl_ca))) == .pointer and @typeInfo(@TypeOf(@intFromBool(use_openssl_ca))).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(@intFromBool(use_openssl_ca))) else cp_cast_int(u8, @intFromBool(use_openssl_ca)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(use_bundled_ca))) == .@"enum") cp_cast_int(u8, @intFromEnum(@intFromBool(use_bundled_ca))) else if (comptime @typeInfo(@TypeOf(@intFromBool(use_bundled_ca))) == .pointer and @typeInfo(@TypeOf(@intFromBool(use_bundled_ca))).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(@intFromBool(use_bundled_ca))) else cp_cast_int(u8, @intFromBool(use_bundled_ca)))) > 1)) {
+            _ = Output.prettyErrorln("<r><red>error<r>: choose exactly one of --use-system-ca, --use-openssl-ca, or --use-bundled-ca", .{});
+            _ = Global.exit(1);
+        }
+        if (use_bundled_ca) {
+            bun.cli.Arguments.Bun__Node__CAStore = .bundled;
+            _ = Global.setCaStoreIndex(2);
         } else {
-            if (args.flag("--use-openssl-ca")) {
+            if (use_openssl_ca) {
+                bun.cli.Arguments.Bun__Node__CAStore = .openssl;
                 _ = Global.setCaStoreIndex(1);
             } else {
-                if (args.flag("--use-bundled-ca")) {
-                    _ = Global.setCaStoreIndex(2);
+                if (use_system_ca) {
+                    bun.cli.Arguments.Bun__Node__CAStore = .system;
+                    _ = Global.setCaStoreIndex(0);
                 }
             }
         }
+        bun.cli.Arguments.Bun__Node__UseSystemCA = (bun.cli.Arguments.Bun__Node__CAStore == .system);
         if (args.option("--network-concurrency")) |network_concurrency| {
             _ = &network_concurrency;
             cli.network_concurrency = (blk_catch_2: { break :blk_catch_2 ((std.fmt.parseInt(u16, network_concurrency, 10)) catch |__ce_2| { _ = &__ce_2; _ = Output.errGeneric("Expected --network-concurrency to be a number between 0 and 65535: {s}", .{ network_concurrency });

@@ -944,7 +944,24 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
         cli.ca_file_name = ca_file_name;
     }
 
-    if (args.flag("--use-system-ca")) Global.setCaStoreIndex(0) else if (args.flag("--use-openssl-ca")) Global.setCaStoreIndex(1) else if (args.flag("--use-bundled-ca")) Global.setCaStoreIndex(2);
+    const use_system_ca = args.flag("--use-system-ca");
+    const use_openssl_ca = args.flag("--use-openssl-ca");
+    const use_bundled_ca = args.flag("--use-bundled-ca");
+    if (@as(u8, @intFromBool(use_system_ca)) + @as(u8, @intFromBool(use_openssl_ca)) + @as(u8, @intFromBool(use_bundled_ca)) > 1) {
+        Output.prettyErrorln("<r><red>error<r>: choose exactly one of --use-system-ca, --use-openssl-ca, or --use-bundled-ca", {});
+        Global.exit(1);
+    }
+    if (use_bundled_ca) {
+        bun.cli.Arguments.Bun__Node__CAStore = .bundled;
+        Global.setCaStoreIndex(2);
+    } else if (use_openssl_ca) {
+        bun.cli.Arguments.Bun__Node__CAStore = .openssl;
+        Global.setCaStoreIndex(1);
+    } else if (use_system_ca) {
+        bun.cli.Arguments.Bun__Node__CAStore = .system;
+        Global.setCaStoreIndex(0);
+    }
+    bun.cli.Arguments.Bun__Node__UseSystemCA = (bun.cli.Arguments.Bun__Node__CAStore == .system);
 
     if (network_concurrency := args.option("--network-concurrency")) {
         cli.network_concurrency = std.fmt.parseInt(u16, network_concurrency, 10) catch {

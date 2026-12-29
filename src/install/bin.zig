@@ -1141,6 +1141,7 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
             }
             const abs_target_dir_opt = BinLinker.tryJoinInPathBuf(package_dir, target);
             if ((abs_target_dir_opt == null)) {
+                self.err = error.ENAMETOOLONG;
                 return;
             }
             const abs_target_dir = abs_target_dir_opt.?;

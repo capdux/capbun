@@ -1217,7 +1217,10 @@ pub struct BinLinker {
 
                 // for normalizing `target`
                 const abs_target_dir_opt = BinLinker.tryJoinInPathBuf(package_dir, target);
-                if (abs_target_dir_opt == null) return;
+                if (abs_target_dir_opt == null) {
+                    _.err = error.ENAMETOOLONG;
+                    return;
+                }
                 const abs_target_dir = abs_target_dir_opt.?;
 
                 let target_dir = bun.openDirAbsolute(abs_target_dir) catch open_err => {
