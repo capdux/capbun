@@ -7,7 +7,7 @@ const upgradeDuplexToTLS = $newZigFunction("runtime/socket/socket.zig", "jsUpgra
 const { throwNotImplemented, ConnResetException } = require("internal/shared");
 const ObjectPrototypeHasOwnProperty = Object.prototype.hasOwnProperty;
 const { throwOnInvalidTLSArray } = require("internal/tls");
-const { validateString, validateFunction, validateArray } = require("internal/validators");
+const { validateString, validateFunction, validateArray, validateNumber } = require("internal/validators");
 
 const { Server: NetServer, Socket: NetSocket } = net;
 
@@ -613,7 +613,8 @@ const buntls = Symbol.for("::buntls::");
 const kUpgradeServerTLS = Symbol.for("::bunUpgradeServerTLS::");
 const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
 const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
-const kerrorEmitted = Symbol("kerrorEmitted");
+const kerrorEmitted = Symbol.for("::buntlsErrorEmitted::");
+const khandshakeTimer = Symbol.for("::buntlsHandshakeTimer::");
 const kOrigServername = Symbol("kOrigServername");
 
 function TLSSocket(socket?, options?) {
@@ -1143,11 +1144,38 @@ function onSocketTLSError(err) {
 }
 
 function onSocketTLSClose(hadError) {
+  if (this[khandshakeTimer]) {
+    clearTimeout(this[khandshakeTimer]);
+    this[khandshakeTimer] = undefined;
+  }
   if (hadError) return;
   if (!this._controlReleased && !this[kerrorEmitted]) {
     this[kerrorEmitted] = true;
     this.server?.emit("tlsClientError", new ConnResetException("socket hang up"), this);
   }
+}
+
+function onHandshakeDeadline(socket) {
+  socket[khandshakeTimer] = undefined;
+  if (socket.destroyed) return;
+  socket._emitTLSError($ERR_TLS_HANDSHAKE_TIMEOUT());
+  socket.emit("timeout");
+}
+
+function armHandshakeDeadline(server, socket) {
+  const handshakeTimeout = server._handshakeTimeout;
+  if (!(handshakeTimeout > 0)) return;
+  const timer = setTimeout(onHandshakeDeadline, handshakeTimeout, socket);
+  timer.unref?.();
+  socket[khandshakeTimer] = timer;
+}
+
+function initAcceptedTLSSocket(server, socket) {
+  socket[kerrorEmitted] = false;
+  socket.on("_tlsError", onSocketTLSError);
+  socket.on("error", onSocketTLSError);
+  socket.on("close", onSocketTLSClose);
+  armHandshakeDeadline(server, socket);
 }
 
 function Server(options, secureConnectionListener): void {
@@ -1196,9 +1224,15 @@ function Server(options, secureConnectionListener): void {
   }
 
   let contexts: Map<string, typeof InternalSecureContext> | null = null;
+  const handshakeTimeout = (options && options.handshakeTimeout) || 120 * 1000;
+  validateNumber(handshakeTimeout, "options.handshakeTimeout");
+  this._handshakeTimeout = handshakeTimeout;
 
   this.on("connection", socket => {
-    if (socket instanceof TLSSocket) return;
+    if (socket instanceof TLSSocket) {
+      initAcceptedTLSSocket(this, socket);
+      return;
+    }
     const tlsSocket = new TLSSocket(socket, {
       isServer: true,
       server: this,
@@ -1221,11 +1255,12 @@ function Server(options, secureConnectionListener): void {
       clientRenegotiationLimit: CLIENT_RENEG_LIMIT,
       clientRenegotiationWindow: CLIENT_RENEG_WINDOW,
     });
-    tlsSocket[kerrorEmitted] = false;
-    tlsSocket.on("_tlsError", onSocketTLSError);
-    tlsSocket.on("error", onSocketTLSError);
-    tlsSocket.on("close", onSocketTLSClose);
+    initAcceptedTLSSocket(this, tlsSocket);
     tlsSocket.on("secure", () => {
+      if (tlsSocket[khandshakeTimer]) {
+        clearTimeout(tlsSocket[khandshakeTimer]);
+        tlsSocket[khandshakeTimer] = undefined;
+      }
       if (!tlsSocket.destroyed && tlsSocket._releaseControl()) {
         this.emit("secureConnection", tlsSocket);
       }

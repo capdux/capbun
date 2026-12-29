@@ -1572,9 +1572,6 @@ pub fn resolveSize(self: *Blob) void {
                     if (((store.data.file.seekable == null) or (self.size == Blob.max_size))) {
                         _ = Blob.resolveFileStat(store);
                     }
-                    if ((self.size == Blob.max_size)) {
-                        return;
-                    }
                     if (((store.data.file.seekable != null) and (store.data.file.max_size != Blob.max_size))) {
                         const store_size = store.data.file.max_size;
                         const offset = self.offset;
@@ -2511,33 +2508,31 @@ pub fn setName(self: *Blob, jsThis: JSValue, globalThis: *JSGlobalObject, value:
 }
 
 pub fn getSize(self: *Blob, _: *JSGlobalObject) JSValue {
-        if ((self.size == Blob.max_size)) {
-            if (self.isS3()) {
-                return JSValue.jsNumber(std.math.nan(f64));
-            }
-            _ = self.resolveSize();
-            if (self.store) |store| {
-                _ = &store;
-                if ((store.data == .file)) {
-                    if (((store.data.file.seekable != null) and (store.data.file.max_size != Blob.max_size))) {
-                        const store_size = store.data.file.max_size;
-                        const available = (store_size - @min(store_size, self.offset));
-                        return JSValue.jsNumber(available);
-                    }
-                    if ((((store.data.file.seekable) orelse (false)) and (store.data.file.max_size == Blob.max_size))) {
-                        return JSValue.jsNumber(0);
-                    }
+        if ((self.isS3() and (self.size == Blob.max_size))) {
+            return JSValue.jsNumber(std.math.nan(f64));
+        }
+        if (self.store) |store| {
+            _ = &store;
+            if ((store.data == .file)) {
+                if (((self.size == Blob.max_size) or (store.data.file.seekable == null))) {
+                    _ = Blob.resolveFileStat(store);
                 }
-            }
-            if (((self.size == Blob.max_size) and (self.store != null))) {
+                if (((store.data.file.seekable != null) and (store.data.file.max_size != Blob.max_size))) {
+                    const store_size = store.data.file.max_size;
+                    const available = (store_size - @min(store_size, self.offset));
+                    return JSValue.jsNumber(Blob.windowSize(self.size, available));
+                }
+                if ((((store.data.file.seekable) orelse (false)) and (store.data.file.max_size == Blob.max_size))) {
+                    return JSValue.jsNumber(0);
+                }
+                if ((store.data.file.seekable == null)) {
+                    return JSValue.jsNumber(0);
+                }
                 return .jsNumber(std.math.inf(f64));
-            } else {
-                if (((self.size == 0) and (self.store != null))) {
-                    if ((((self.store.?.data == .file) and (((self.store.?.data.file.seekable) orelse (true)) == false)) and (self.store.?.data.file.max_size == Blob.max_size))) {
-                        return .jsNumber(std.math.inf(f64));
-                    }
-                }
             }
+        }
+        if (((self.size == Blob.max_size) and (self.store != null))) {
+            return .jsNumber(std.math.inf(f64));
         }
         return JSValue.jsNumber(self.size);
 }
@@ -3309,7 +3304,7 @@ var sliced = try current.toSlice(global, bun.default_allocator);
 pub fn getSliceFrom(self: *Blob, globalThis: *JSGlobalObject, relativeStart: i64, relativeEnd: i64, content_type: []const u8, content_type_was_allocated: bool) JSValue {
         const offset = (self.offset +| @as(SizeType, @intCast(relativeStart)));
         const max_i64: i64 = std.math.maxInt(i64);
-        const len: SizeType = (if (((self.size == Blob.max_size) and (relativeEnd >= max_i64))) Blob.max_size else @as(SizeType, @intCast(@max((relativeEnd -| relativeStart), 0))));
+        const len: SizeType = (if (((self.size == Blob.max_size) and ((relativeEnd >= max_i64) or (relativeEnd >= @as(i64, @intCast(Blob.max_size)))))) Blob.max_size else @as(SizeType, @intCast(@max((relativeEnd -| relativeStart), 0))));
         var blob = self.dupe();
         _ = &blob;
         blob.offset = offset;

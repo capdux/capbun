@@ -104,6 +104,8 @@ const isNamedPipeSocket = $newZigFunction("runtime/socket/socket.zig", "jsIsName
 const getBufferedAmount = $newZigFunction("runtime/socket/socket.zig", "jsGetBufferedAmount", 1);
 
 const bunTlsSymbol = Symbol.for("::buntls::");
+const kerrorEmitted = Symbol.for("::buntlsErrorEmitted::");
+const khandshakeTimer = Symbol.for("::buntlsHandshakeTimer::");
 const bunSocketServerOptions = Symbol.for("::bunnetserveroptions::");
 const owner_symbol = Symbol("owner_symbol");
 
@@ -711,10 +713,17 @@ const ServerHandlers: SocketHandler<NetSocket> = {
   },
   handshake(socket, success, verifyError) {
     const self = socket.data;
+    if (self[khandshakeTimer]) {
+      clearTimeout(self[khandshakeTimer]);
+      self[khandshakeTimer] = undefined;
+    }
     if (!success && verifyError?.code === "ECONNRESET") {
       const err = new ConnResetException("socket hang up");
       self.emit("_tlsError", err);
-      self.server.emit("tlsClientError", err, self);
+      if (!self[kerrorEmitted]) {
+        self[kerrorEmitted] = true;
+        self.server.emit("tlsClientError", err, self);
+      }
       self._hadError = true;
       // error before handshake on the server side will only be emitted using tlsClientError
       self.destroy();
@@ -736,7 +745,10 @@ const ServerHandlers: SocketHandler<NetSocket> = {
         err = new Error("TLS handshake failed");
         err.code = "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE";
       }
-      server.emit("tlsClientError", err, self);
+      if (!self[kerrorEmitted]) {
+        self[kerrorEmitted] = true;
+        server.emit("tlsClientError", err, self);
+      }
       self._hadError = true;
       self.destroy();
       return;
@@ -746,7 +758,10 @@ const ServerHandlers: SocketHandler<NetSocket> = {
         self.authorized = false;
         self.authorizationError = verifyError.code || verifyError.message;
         if (self._rejectUnauthorized) {
-          server.emit("tlsClientError", verifyError, self);
+          if (!self[kerrorEmitted]) {
+            self[kerrorEmitted] = true;
+            server.emit("tlsClientError", verifyError, self);
+          }
           // if we reject we still need to emit secure
           self.emit("secure", self);
           self.destroy();
@@ -758,6 +773,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     } else {
       self.authorized = false;
     }
+    self._releaseControl?.();
     const connectionListener = server[bunSocketServerOptions]?.connectionListener;
     if (typeof connectionListener === "function") {
       server.prependOnceListener("secureConnection", connectionListener);
@@ -791,11 +807,18 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     const bunTLS = data[bunTlsSymbol];
 
     if (typeof bunTLS === "function") {
+      if (data[khandshakeTimer]) {
+        clearTimeout(data[khandshakeTimer]);
+        data[khandshakeTimer] = undefined;
+      }
       // Destroy socket if error happened before handshake's finish
       if (!data._secureEstablished) {
         data._hadError = true;
         if (data.isServer) {
-          data.server?.emit("tlsClientError", error, data);
+          if (!data[kerrorEmitted]) {
+            data[kerrorEmitted] = true;
+            data.server?.emit("tlsClientError", error, data);
+          }
           data.destroy();
           return;
         }
@@ -812,7 +835,10 @@ const ServerHandlers: SocketHandler<NetSocket> = {
         // Emit error
         data._emitTLSError(error);
         data.emit("_tlsError", error);
-        data.server?.emit("tlsClientError", error, data);
+        if (!data[kerrorEmitted]) {
+          data[kerrorEmitted] = true;
+          data.server?.emit("tlsClientError", error, data);
+        }
         SocketHandlers.error(socket, error, true);
         return;
       }

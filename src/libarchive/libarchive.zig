@@ -549,6 +549,13 @@ var pathname: bun.OSPathSliceZ = (if (comptime Environment.isWindows) entry.path
                 if ((rest.len >= normalized_buf.len)) {
                     continue :loop;
                 }
+                var part_it = std.mem.tokenizeAny(bun.OSPathChar, rest, (if (comptime Environment.isWindows) "/\\" else "/"));
+                _ = &part_it;
+                while (part_it.next()) |part| {
+                    if ((((part.len == 2) and (part[0] == 46)) and (part[1] == 46))) {
+                        continue :loop;
+                    }
+                }
                 const pathname_rest = (blk_u_3: {
                 break :blk_u_3 rest.ptr[0..rest.len :0];
 

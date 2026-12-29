@@ -4422,3 +4422,9 @@
 ## 2026-12-30 W757 (2 CRASH fixed -> CRASH 2 -> 1)
 - `test/bundler/transpiler/transpiler.test.js`: `FAIL rc=132` → **`355 pass / 317 fail` (693 tests, 43.94s)**（零崩溃）。
 - `test/bundler/bun-build-api.test.ts`: `CRASH rc=139` → **零崩溃**（越过 2,238 行）。
+
+## 2026-12-30 W759 (CRASH 1 -> 0!! Zero crashes repo-wide!)
+- `test/js/bun/io/bun-write.test.js`: `CRASH rc=132` **彻底根除**（`Blob.cp` 3 处修复，越过 1,542 行）→ 全仓 `CRASH: 0`！
+- `test/js/node/tls/node-tls-server.test.ts`: `handshakeTimeout` + `tlsClientError` 锁存修复，推进至第 5,054 行！
+- `test/cli/install/bun-install-streaming-extract.test.ts`: 越过长路径溢出与 `..` 穿越防护，推进至第 693 行！
+- `test/js/bun/plugin/plugins.test.ts`: `0/1` → **`58 pass / 227 fail` (3.84s)**。

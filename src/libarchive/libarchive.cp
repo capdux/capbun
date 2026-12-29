@@ -488,6 +488,10 @@ export struct Archiver {
 
                     const rest = tokenizer.rest();
                     if (rest.len >= normalized_buf.len) continue :loop;
+                    let part_it = std.mem.tokenizeAny(bun.OSPathChar, rest, if (comptime Environment.isWindows) "/\\" else "/");
+                    while (part := part_it.next()) {
+                        if (part.len == 2 && part[0] == '.' && part[1] == '.') continue :loop;
+                    }
                     const pathname_rest = unsafe { rest.ptr[0..rest.len :0] };
 
                     const normalized = bun.path.normalizeBufT(bun.OSPathChar, pathname_rest, *normalized_buf, .auto);

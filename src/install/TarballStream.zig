@@ -685,10 +685,29 @@ pub fn beginEntry(client: *TarballStream, entry: *lib.Archive.Entry) !void {
             return;
         }
         const rest = tokenizer.rest();
-        const stripped_pathname = rest.ptr[0..rest.len :0];
         var norm_buf: bun.OSPathBuffer = undefined;
         _ = &norm_buf;
+        if ((rest.len >= norm_buf.len)) {
+            client.phase = .want_data;
+            client.out_fd = null;
+            return;
+        }
+        var part_it = std.mem.tokenizeAny(bun.OSPathChar, rest, (if (comptime Environment.isWindows) "/\\" else "/"));
+        _ = &part_it;
+        while (part_it.next()) |part| {
+            if ((((part.len == 2) and (part[0] == 46)) and (part[1] == 46))) {
+                client.phase = .want_data;
+                client.out_fd = null;
+                return;
+            }
+        }
+        const stripped_pathname = rest.ptr[0..rest.len :0];
         const normalized = bun.path.normalizeBufT(bun.OSPathChar, stripped_pathname, (&norm_buf), .auto);
+        if ((normalized.len >= norm_buf.len)) {
+            client.phase = .want_data;
+            client.out_fd = null;
+            return;
+        }
         norm_buf[cp_cast_int(usize, normalized.len)] = 0;
         const path = norm_buf[0..normalized.len :0];
         if (((path.len == 0) or ((path.len == 1) and (path[0] == 46)))) {

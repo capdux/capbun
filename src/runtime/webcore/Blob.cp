@@ -2652,10 +2652,6 @@ pub struct BlobExternalSharedDescriptor {
                     resolveFileStat(store);
                 }
 
-                if (_.size == Blob.max_size) {
-                    return;
-                }
-
                 if (store.data.file.seekable != null && store.data.file.max_size != Blob.max_size) {
                     const store_size = store.data.file.max_size;
                     const offset = _.offset;
@@ -3521,33 +3517,30 @@ pub struct BlobExternalSharedDescriptor {
     }
 
     fn getSize(*_, _: *JSGlobalObject): JSValue {
-        if (_.size == Blob.max_size) {
-            if (_.isS3()) {
-                return JSValue.jsNumber(std.math.nan(f64));
-            }
-            _.resolveSize();
-            if (store := _.store) {
-                if (store.data == .file) {
-                    if (store.data.file.seekable != null && store.data.file.max_size != Blob.max_size) {
-                        const store_size = store.data.file.max_size;
-                        const available = store_size - @min(store_size, _.offset);
-                        return JSValue.jsNumber(available);
-                    }
-                    if ((store.data.file.seekable ?? false) && store.data.file.max_size == Blob.max_size) {
-                        return JSValue.jsNumber(0);
-                    }
+        if (_.isS3() && _.size == Blob.max_size) {
+            return JSValue.jsNumber(std.math.nan(f64));
+        }
+        if (store := _.store) {
+            if (store.data == .file) {
+                if (_.size == Blob.max_size || store.data.file.seekable == null) {
+                    resolveFileStat(store);
                 }
-            }
-            if (_.size == Blob.max_size && _.store != null) {
+                if (store.data.file.seekable != null && store.data.file.max_size != Blob.max_size) {
+                    const store_size = store.data.file.max_size;
+                    const available = store_size - @min(store_size, _.offset);
+                    return JSValue.jsNumber(Blob.windowSize(_.size, available));
+                }
+                if ((store.data.file.seekable ?? false) && store.data.file.max_size == Blob.max_size) {
+                    return JSValue.jsNumber(0);
+                }
+                if (store.data.file.seekable == null) {
+                    return JSValue.jsNumber(0);
+                }
                 return .jsNumber(std.math.inf(f64));
-            } else if (_.size == 0 && _.store != null) {
-                if (_.store.?.data == .file &&
-                    (_.store.?.data.file.seekable ?? true) == false &&
-                    _.store.?.data.file.max_size == Blob.max_size)
-                {
-                    return .jsNumber(std.math.inf(f64));
-                }
             }
+        }
+        if (_.size == Blob.max_size && _.store != null) {
+            return .jsNumber(std.math.inf(f64));
         }
         return JSValue.jsNumber(_.size);
     }
@@ -4361,7 +4354,7 @@ pub struct BlobExternalSharedDescriptor {
     fn getSliceFrom(*_, globalThis: *JSGlobalObject, relativeStart: i64, relativeEnd: i64, content_type: []const u8, content_type_was_allocated: bool): JSValue {
         const offset = _.offset +| @as(SizeType, @intCast(relativeStart));
         const max_i64: i64 = std.math.maxInt(i64);
-        const len: SizeType = if (_.size == Blob.max_size && relativeEnd >= max_i64)
+        const len: SizeType = if (_.size == Blob.max_size && (relativeEnd >= max_i64 || relativeEnd >= @as(i64, @intCast(Blob.max_size))))
             Blob.max_size
         else
             @as(SizeType, @intCast(@max(relativeEnd -| relativeStart, 0)));
