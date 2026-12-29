@@ -22,6 +22,14 @@ pub struct UnknownAtRule {
         // #[cfg(feature = "sourcemap")]
         // dest.add_mapping(self.loc);
 
+        if (ctx := dest.context()) {
+            css.selector.serialize.serializeSelectorList(ctx.selectors.v.slice(), dest, ctx.parent, false)?;
+            dest.whitespace()?;
+            dest.writeChar('{')?;
+            dest.indent();
+            dest.newline()?;
+        }
+
         dest.writeChar('@')?;
         css.serializer.serializeIdentifier(_.name, dest) catch return dest.addFmtError();
 
@@ -41,6 +49,12 @@ pub struct UnknownAtRule {
             dest.writeChar('}')?;
         } else {
             dest.writeChar(';')?;
+        }
+
+        if (dest.context() != null) {
+            dest.dedent();
+            dest.newline()?;
+            dest.writeChar('}')?;
         }
     }
 

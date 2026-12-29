@@ -312,6 +312,7 @@ bool readFlagsAndProcessPromise(JSValue& instanceValue, ExpectFlags& flags, JSGl
 
 AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* globalObject, JSValue matcherProp, JSValue otherProp, ThrowScope& throwScope, ExpectFlags& flags)
 {
+    if (!matcherProp.isObject()) return AsymmetricMatcherResult::NOT_MATCHER;
     JSCell* matcherPropCell = matcherProp.asCell();
     AsymmetricMatcherConstructorType constructorType = AsymmetricMatcherConstructorType::none;
 
@@ -973,7 +974,11 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
                     count++;
 
                     JSValue left = o1->getDirect(entry.offset());
-                    JSValue right = o2->getDirect(vm, JSC::PropertyName(entry.key()));
+                    unsigned rightAttrs = 0;
+                    PropertyOffset rightOffset = o2Structure->get(vm, JSC::PropertyName(entry.key()), rightAttrs);
+                    JSValue right = (rightOffset != invalidOffset && !(rightAttrs & PropertyAttribute::DontEnum))
+                        ? o2->getDirect(rightOffset)
+                        : JSValue();
 
                     if constexpr (!isStrict) {
                         if (left.isUndefined() && right.isEmpty()) {
@@ -1005,7 +1010,9 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
                         }
 
                         // Membership check only; every left property is in `pairs` and compared below.
-                        if (o1->getDirectOffset(vm, JSC::PropertyName(entry.key())) == invalidOffset) {
+                        unsigned leftAttrs = 0;
+                        PropertyOffset leftOffset = o1Structure->get(vm, JSC::PropertyName(entry.key()), leftAttrs);
+                        if (leftOffset == invalidOffset || (leftAttrs & PropertyAttribute::DontEnum)) {
                             result = false;
                             return false;
                         }
@@ -1090,7 +1097,7 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
                     if (!hasOwn) {
                         JSValue inherited = o2->getIfPropertyExists(globalObject, propertyName1);
                         RETURN_IF_EXCEPTION(scope, false);
-                        if (!inherited.isEmpty()) {
+                        if (!inherited.isEmpty() && prop1.isObject()) {
                             switch (matchAsymmetricMatcher(globalObject, prop1, inherited, scope)) {
                             case AsymmetricMatcherResult::PASS:
                                 continue;
@@ -1997,7 +2004,7 @@ bool Bun__deepMatch(
     JSObject* subsetObj = subsetValue.getObject();
 
     PropertyNameArrayBuilder subsetProps(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Include);
-    subsetObj->getPropertyNames(globalObject, subsetProps, DontEnumPropertiesMode::Exclude);
+    subsetObj->methodTable()->getOwnPropertyNames(subsetObj, globalObject, subsetProps, DontEnumPropertiesMode::Exclude);
     RETURN_IF_EXCEPTION(throwScope, false);
 
     // TODO: add fast paths for:
@@ -2015,7 +2022,7 @@ bool Bun__deepMatch(
             return false;
         }
         PropertyNameArrayBuilder objProps(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Include);
-        obj->getPropertyNames(globalObject, objProps, DontEnumPropertiesMode::Exclude);
+        obj->methodTable()->getOwnPropertyNames(obj, globalObject, objProps, DontEnumPropertiesMode::Exclude);
         RETURN_IF_EXCEPTION(throwScope, false);
         if (objProps.size() != subsetProps.size()) {
             return false;
@@ -2026,8 +2033,9 @@ bool Bun__deepMatch(
         JSValue prop;
         if (property == vm.propertyNames->underscoreProto) {
             JSObject* cur = obj;
+            size_t protoDepth = 0;
             while (cur) {
-                if (!vm.isSafeToRecurse()) [[unlikely]] {
+                if (!vm.isSafeToRecurse() || ++protoDepth > 1024) [[unlikely]] {
                     throwStackOverflowError(globalObject, throwScope);
                     return false;
                 }

@@ -453,7 +453,7 @@ pub fn parse_declaration(name: []const u8, input: *css.Parser, declarations: *De
 
 pub fn isNonNegativePropertyId(id: css.PropertyId) bool {
         return (switch (id) {
-.width, .height, .@"min-width", .@"min-height", .@"max-width", .@"max-height", .@"inline-size", .@"block-size", .@"min-inline-size", .@"min-block-size", .@"max-inline-size", .@"max-block-size", .padding, .@"padding-top", .@"padding-right", .@"padding-bottom", .@"padding-left", .@"padding-block", .@"padding-block-start", .@"padding-block-end", .@"padding-inline", .@"padding-inline-start", .@"padding-inline-end" => true,
+.width, .height, .@"min-width", .@"min-height", .@"max-width", .@"max-height", .@"inline-size", .@"block-size", .@"min-inline-size", .@"min-block-size", .@"max-inline-size", .@"max-block-size", .padding, .@"padding-top", .@"padding-right", .@"padding-bottom", .@"padding-left", .@"padding-block", .@"padding-block-start", .@"padding-block-end", .@"padding-inline", .@"padding-inline-start", .@"padding-inline-end", .gap, .@"row-gap", .@"column-gap", .@"font-size", .@"border-width", .@"border-top-width", .@"border-right-width", .@"border-bottom-width", .@"border-left-width", .@"border-block-start-width", .@"border-block-end-width", .@"border-inline-start-width", .@"border-inline-end-width", .@"outline-width", .@"flex-basis", .flex, .@"border-radius", .@"border-top-left-radius", .@"border-top-right-radius", .@"border-bottom-left-radius", .@"border-bottom-right-radius", .@"border-start-start-radius", .@"border-start-end-radius", .@"border-end-start-radius", .@"border-end-end-radius" => true,
 else => false,
 });
 }

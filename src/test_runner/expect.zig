@@ -904,7 +904,7 @@ pub fn _pass(self: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFrame) 
             const arguments = arguments_.slice();
             var _msg: ZigString = ZigString.Empty;
             _ = &_msg;
-            if ((arguments.len > 0)) {
+            if (((arguments.len > 0) and (!arguments[0].isUndefined()))) {
                 const value = arguments[0];
                 _ = value.ensureStillAlive();
                 if ((!value.isString())) {
@@ -949,7 +949,7 @@ pub fn fail(self: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFrame) b
             const arguments = arguments_.slice();
             var _msg: ZigString = ZigString.Empty;
             _ = &_msg;
-            if ((arguments.len > 0)) {
+            if (((arguments.len > 0) and (!arguments[0].isUndefined()))) {
                 const value = arguments[0];
                 _ = value.ensureStillAlive();
                 if ((!value.isString())) {

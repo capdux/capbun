@@ -718,7 +718,7 @@ pub struct Expect {
 
         let _msg: ZigString = ZigString.Empty;
 
-        if (arguments.len > 0) {
+        if (arguments.len > 0 && !arguments[0].isUndefined()) {
             const value = arguments[0];
             value.ensureStillAlive();
 
@@ -766,7 +766,7 @@ pub struct Expect {
 
         let _msg: ZigString = ZigString.Empty;
 
-        if (arguments.len > 0) {
+        if (arguments.len > 0 && !arguments[0].isUndefined()) {
             const value = arguments[0];
             value.ensureStillAlive();
 

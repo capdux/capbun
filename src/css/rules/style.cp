@@ -312,11 +312,11 @@ pub fn StyleRule(comptime R: type): type {
                 brk: {
                     let i: usize = 0;
                     while (i < _.declarations.declarations.items.len) : (i += 1) {
-                        if (!_.declarations.declarations.items[i].propertyId().eql(&other.declarations.declarations.items[i].propertyId())) break :brk false;
+                        if (!_.declarations.declarations.items[i].eql(&other.declarations.declarations.items[i])) break :brk false;
                     }
                     i = 0;
                     while (i < _.declarations.important_declarations.items.len) : (i += 1) {
-                        if (!_.declarations.important_declarations.items[i].propertyId().eql(&other.declarations.important_declarations.items[i].propertyId())) break :brk false;
+                        if (!_.declarations.important_declarations.items[i].eql(&other.declarations.important_declarations.items[i])) break :brk false;
                     }
                     break :brk true;
                 };

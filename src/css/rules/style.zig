@@ -369,13 +369,13 @@ pub inline fn isDuplicate(self: *@This(), other: *const This) bool {
             var i: usize = 0;
             _ = &i;
             while ((i < self.declarations.declarations.items.len)) : (i = (i + 1)) {
-                if ((!self.declarations.declarations.items[@as(usize, @intCast(i))].propertyId().eql((&other.declarations.declarations.items[@as(usize, @intCast(i))].propertyId())))) {
+                if ((!self.declarations.declarations.items[@as(usize, @intCast(i))].eql((&other.declarations.declarations.items[@as(usize, @intCast(i))])))) {
                     break :brk false;
                 }
             }
             i = 0;
             while ((i < self.declarations.important_declarations.items.len)) : (i = (i + 1)) {
-                if ((!self.declarations.important_declarations.items[@as(usize, @intCast(i))].propertyId().eql((&other.declarations.important_declarations.items[@as(usize, @intCast(i))].propertyId())))) {
+                if ((!self.declarations.important_declarations.items[@as(usize, @intCast(i))].eql((&other.declarations.important_declarations.items[@as(usize, @intCast(i))])))) {
                     break :brk false;
                 }
             }

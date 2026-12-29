@@ -57,6 +57,14 @@ pub const UnknownAtRule = struct {
     loc: css.Location,
 
 pub fn toCss(self: UnknownAtRule, dest: *Printer) PrintErr!void {
+            if (dest.context()) |ctx| {
+                _ = &ctx;
+                _ = try css.selector.serialize.serializeSelectorList(ctx.selectors.v.slice(), dest, ctx.parent, false);
+                _ = try dest.whitespace();
+                _ = try dest.writeChar(123);
+                _ = dest.indent();
+                _ = try dest.newline();
+            }
             _ = try dest.writeChar(64);
             if (css.serializer.serializeIdentifier(self.name, dest)) |_| {} else |__ce_0| { _ = &__ce_0; return dest.addFmtError(); }
             if ((self.prelude.v.items.len > 0)) {
@@ -75,6 +83,11 @@ pub fn toCss(self: UnknownAtRule, dest: *Printer) PrintErr!void {
                 _ = try dest.writeChar(125);
             } else {
                 _ = try dest.writeChar(59);
+            }
+            if ((dest.context() != null)) {
+                _ = dest.dedent();
+                _ = try dest.newline();
+                _ = try dest.writeChar(125);
             }
     }
 

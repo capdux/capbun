@@ -3672,3 +3672,7 @@
 - [W538] Cleared `_pair_src` duplicate `let` in unbundled `.js`/`.ts` modes (+6 PASS, `89/384`). Next is duplicate `let _base` (same root cause — `newSym` for `.other`).
 - [W539] Cleared all duplicate `let` errors in unbundled `.js`/`.ts` (`es-decorators.test.ts` 89/384 -> 100/373, +11). Next is 1-line sanitization of spaces in `accessor ["x y"]` temp names (`_x y_acc0_1076`).
 - W540: `newSym` generated `_x y_acc0_1076` from computed string key `"x y"`, causing `SyntaxError` in unbundled `.js`/`.ts`. Sanitizing non-`[a-zA-Z0-9_$]` chars to `'_'` resolved it and flipped +55 subtests at once.
+- W541-W546:
+  - `lowerDecorators.cp`: extracting non-decorated static fields/private fields into `static_element_order` and routing non-decorated instance fields into `instance_init_entries` (with `is_decorated: false`) flipped all 240/240 matrix cells in `es-decorators.test.ts` (+252 PASS). Follow-up `rewriteExpr` fixes covered `.e_object` computed keys, `.e_class` `extends`/computed keys/`replace_ref`, and `.e_arrow` default params.
+  - `css/context.cp`: `reset()` must deinit items and call `clear()` instead of `deinit()` on `ArrayList` (which left dangling pointers and OOM'd on `border-inline-start`).
+  - `bindings.cpp`: `matchAsymmetricMatcherAndGetFlags` crashed with `RC=132` when called with primitive `1`; guarding `isObject()` fixed `deep-equals.test.ts`. `Bun__deepMatch`'s iterative `while (cur)` prototype walk needed `protoDepth > 1024` to throw `RangeError` on endless `Proxy.getPrototypeOf`.

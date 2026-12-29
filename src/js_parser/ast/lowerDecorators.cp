@@ -25,6 +25,7 @@ struct FieldInitEntry {
     prop: Property,
     is_private: bool,
     is_accessor: bool,
+    is_decorated: bool = true,
 }
 
 enum StaticElementKind {
@@ -272,6 +273,7 @@ pub fn LowerDecorators(
                 },
                 .e_object => |e| {
                     for (*prop of e.properties.slice()) {
+                        if (prop.flags.contains(.is_computed) && prop.key != null) rewriteExpr(p, &prop.key.?, kind);
                         if (prop.value != null) rewriteExpr(p, &prop.value.?, kind);
                         if (prop.initializer != null) rewriteExpr(p, &prop.initializer.?, kind);
                     }
@@ -280,7 +282,13 @@ pub fn LowerDecorators(
                     if (e.tag != null) rewriteExpr(p, &e.tag.?, kind);
                     for (*part of e.parts) rewriteExpr(p, &part.value, kind);
                 },
-                .e_arrow => |e| rewriteStmts(p, e.body.stmts, kind),
+                .e_arrow => |e| {
+                    for (*arg of e.args) {
+                        rewriteBinding(p, &arg.binding, kind);
+                        if (arg.default != null) rewriteExpr(p, &arg.default.?, kind);
+                    }
+                    rewriteStmts(p, e.body.stmts, kind);
+                },
                 .e_function => |e| {
                     switch (kind) {
                         .replace_this => {},
@@ -290,7 +298,17 @@ pub fn LowerDecorators(
                         },
                     }
                 },
-                .e_class => {},
+                .e_class => |e| {
+                    if (e.extends != null) rewriteExpr(p, &e.extends.?, kind);
+                    for (*prop of e.properties) {
+                        if (prop.flags.contains(.is_computed) && prop.key != null) rewriteExpr(p, &prop.key.?, kind);
+                        if (kind == .replace_ref) {
+                            if (prop.value != null) rewriteExpr(p, &prop.value.?, kind);
+                            if (prop.initializer != null) rewriteExpr(p, &prop.initializer.?, kind);
+                            if (sb := prop.class_static_block) rewriteStmts(p, sb.stmts.slice(), kind);
+                        }
+                    }
+                },
                 else => {},
             }
         }
@@ -699,7 +717,11 @@ pub fn LowerDecorators(
 
             let block_stmts = bun.handleOom(p.allocator.alloc(Stmt, 2));
             block_stmts[0] = p.s(S.SExpr{ value: assignTo(p, tmp_ref, member_1, loc) }, loc);
-            block_stmts[1] = p.s(S.SExpr{ value: p.newExpr(E.Unary{ op: .un_delete, value: member_2 }, loc) }, loc);
+            block_stmts[1] = p.s(S.SExpr{ value: p.newExpr(E.Unary{
+                op: .un_delete,
+                value: member_2,
+                flags: { was_originally_delete_of_identifier_or_property_access: true },
+            }, loc) }, loc);
             const sb = p.allocator.create(G.ClassStaticBlock) catch unreachable;
             sb.* = { loc: loc, stmts: bun.BabyList(Stmt).fromOwnedSlice(block_stmts) };
             static_private_add_blocks.append({
@@ -1520,23 +1542,28 @@ pub fn LowerDecorators(
 
                             const init_val = (prop.initializer ?? p.newExpr(E.Undefined{}, loc));
                             if (!prop.flags.contains(.is_static)) {
-                                constructor_inject_stmts.append(p.s(S.SExpr{
+                                let prop_copy = prop.*;
+                                prop_copy.key = useRef(p, wm_ref, loc);
+                                prop_copy.initializer = init_val;
+                                instance_init_entries.append({
+                                    prop: prop_copy,
+                                    is_private: true,
+                                    is_accessor: false,
+                                    is_decorated: false,
+                                }) catch unreachable;
+                            } else {
+                                let sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+                                sb_stmts[0] = p.s(S.SExpr{
                                     value: callRt(p, loc, "__privateAdd", &[
                                         p.newExpr(E.This{}, loc),
                                         useRef(p, wm_ref, loc),
                                         init_val,
                                     ]),
-                                }, loc)) catch unreachable;
-                            } else {
-                                static_private_add_blocks.append(makeStaticBlock(
-                                    p,
-                                    callRt(p, loc, "__privateAdd", &[
-                                        p.newExpr(E.This{}, loc),
-                                        useRef(p, wm_ref, loc),
-                                        init_val,
-                                    ]),
-                                    loc,
-                                )) catch unreachable;
+                                }, loc);
+                                const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
+                                sb.* = { loc: loc, stmts: bun.BabyList(Stmt).fromOwnedSlice(sb_stmts) };
+                                static_element_order.append({ kind: .block, index: extracted_static_blocks.items.len }) catch unreachable;
+                                extracted_static_blocks.append(sb) catch unreachable;
                             }
                             continue;
                         }
@@ -1602,13 +1629,20 @@ pub fn LowerDecorators(
 
                         const init_val = (prop.initializer ?? p.newExpr(E.Undefined{}, loc));
                         if (!prop.flags.contains(.is_static)) {
-                            constructor_inject_stmts.append(p.s(S.SExpr{
-                                value: callRt(p, loc, "__privateAdd", &[
-                                    p.newExpr(E.This{}, loc),
-                                    useRef(p, wm_ref, loc),
-                                    init_val,
-                                ]),
-                            }, loc)) catch unreachable;
+                            let prop_copy = prop.*;
+                            const is_priv = lower_all_private && prop.key != null && prop.key.?.data == .e_private_identifier;
+                            if (is_priv) {
+                                prop_copy.key = useRef(p, wm_ref, loc);
+                            } else {
+                                prop_copy.value = useRef(p, wm_ref, loc);
+                            }
+                            prop_copy.initializer = init_val;
+                            instance_init_entries.append({
+                                prop: prop_copy,
+                                is_private: is_priv,
+                                is_accessor: true,
+                                is_decorated: false,
+                            }) catch unreachable;
                         } else {
                             let sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
                             sb_stmts[0] = p.s(S.SExpr{
@@ -1634,10 +1668,26 @@ pub fn LowerDecorators(
                         continue;
                     }
                     if (lower_all_private && prop.kind == .normal && prop.key != null && !prop.flags.contains(.is_method) && !prop.flags.contains(.is_static)) {
+                        let prop_copy = prop.*;
+                        prop_copy.initializer = prop.initializer ?? p.newExpr(E.Undefined{}, loc);
+                        instance_init_entries.append({
+                            prop: prop_copy,
+                            is_private: false,
+                            is_accessor: false,
+                            is_decorated: false,
+                        }) catch unreachable;
+                        continue;
+                    }
+                    if (prop.kind == .normal && prop.key != null && !prop.flags.contains(.is_method) && prop.flags.contains(.is_static)) {
                         const init_val = prop.initializer ?? p.newExpr(E.Undefined{}, loc);
-                        constructor_inject_stmts.append(
-                            p.s(S.SExpr{ value: Expr.assign(memberTarget(p, p.newExpr(E.This{}, loc), prop.*), init_val) }, loc),
-                        ) catch unreachable;
+                        let sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+                        sb_stmts[0] = p.s(S.SExpr{
+                            value: Expr.assign(memberTarget(p, p.newExpr(E.This{}, loc), prop.*), init_val),
+                        }, loc);
+                        const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
+                        sb.* = { loc: loc, stmts: bun.BabyList(Stmt).fromOwnedSlice(sb_stmts) };
+                        static_element_order.append({ kind: .block, index: extracted_static_blocks.items.len }) catch unreachable;
+                        extracted_static_blocks.append(sb) catch unreachable;
                         continue;
                     }
                     new_properties.append(prop.*) catch unreachable;
@@ -2083,6 +2133,27 @@ pub fn LowerDecorators(
                 let i_accessor_idx: usize = 0;
                 let i_field_idx: usize = 0;
                 for (entry of instance_init_entries.items) {
+                    if (!entry.is_decorated) {
+                        const init_val = entry.prop.initializer ?? p.newExpr(E.Undefined{}, loc);
+                        if (entry.is_accessor || entry.is_private) {
+                            const wm_ref_expr = if (entry.is_accessor && !entry.is_private)
+                                entry.prop.value.?
+                            else
+                                entry.prop.key.?;
+                            constructor_inject_stmts.append(p.s(S.SExpr{
+                                value: callRt(p, loc, "__privateAdd", &[
+                                    p.newExpr(E.This{}, loc),
+                                    wm_ref_expr,
+                                    init_val,
+                                ]),
+                            }, loc)) catch unreachable;
+                        } else {
+                            constructor_inject_stmts.append(
+                                p.s(S.SExpr{ value: Expr.assign(memberTarget(p, p.newExpr(E.This{}, loc), entry.prop), init_val) }, loc),
+                            ) catch unreachable;
+                        }
+                        continue;
+                    }
                     const field_idx: usize = if (entry.is_accessor) brk: {
                         const idx = instance_accessor_base_idx + i_accessor_idx;
                         i_accessor_idx += 1;

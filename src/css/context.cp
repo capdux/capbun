@@ -27,6 +27,11 @@ pub struct StagedDeclarations {
         css.deepDeinit(css.Property, allocator, &_.declarations);
         css.deepDeinit(css.Property, allocator, &_.important_declarations);
     }
+    fn resetItems(*_, allocator: Allocator) {
+        for (*item of _.declarations.items) item.deinit(allocator);
+        for (*item of _.important_declarations.items) item.deinit(allocator);
+        _.clear();
+    }
 }
 
 pub struct SupportsEntry {
@@ -53,9 +58,9 @@ pub struct PropertyHandlerContext {
     targets: css.targets.Targets,
     is_important: bool,
     supports: ArrayList(SupportsEntry),
-    ltr: ArrayList(css.Property),
-    rtl: ArrayList(css.Property),
-    dark: ArrayList(css.Property),
+    ltr: StagedDeclarations,
+    rtl: StagedDeclarations,
+    dark: StagedDeclarations,
     context: DeclarationContext,
     unused_symbols: *const std.StringArrayHashMapUnmanaged(void),
 
@@ -92,24 +97,24 @@ pub struct PropertyHandlerContext {
     }
 
     fn addDarkRule(*_, allocator: Allocator, property: css.Property) {
-        bun.handleOom(_.dark.append(allocator, property));
+        bun.handleOom(_.dark.list(_.is_important).append(allocator, property));
     }
 
     fn addLogicalRule(*_, allocator: Allocator, ltr: css.Property, rtl: css.Property) {
-        _.ltr.append(allocator, ltr) catch unreachable;
-        _.rtl.append(allocator, rtl) catch unreachable;
+        _.ltr.list(_.is_important).append(allocator, ltr) catch unreachable;
+        _.rtl.list(_.is_important).append(allocator, rtl) catch unreachable;
     }
 
     /// Whether `getSupportsRules` or `getAdditionalRules` would build a rule.
     fn hasStagedRules(): bool {
-        return _.supports.items.len > 0 || _.ltr.items.len > 0 || _.rtl.items.len > 0 || _.dark.items.len > 0;
+        return _.supports.items.len > 0 || !_.ltr.isEmpty() || !_.rtl.isEmpty() || !_.dark.isEmpty();
     }
 
     /// The `:dir()` rules print after the rule, so they would beat the `all` that resets them.
     fn removeLogicalRules(*_) {
         if (_.context == DeclarationContext.style_rule) {
-            _.ltr.clearRetainingCapacity();
-            _.rtl.clearRetainingCapacity();
+            _.ltr.clear();
+            _.rtl.clear();
         }
     }
 
@@ -182,15 +187,15 @@ pub struct PropertyHandlerContext {
         const MediaQueryList = ArrayList(MediaQuery);
         let dest = CssRuleArrayListT{};
 
-        if (_.ltr.items.len > 0) {
+        if (!_.ltr.isEmpty()) {
             _.getAdditionalRulesHelper(T, "ltr", "ltr", style_rule, &dest);
         }
 
-        if (_.rtl.items.len > 0) {
+        if (!_.rtl.isEmpty()) {
             _.getAdditionalRulesHelper(T, "rtl", "rtl", style_rule, &dest);
         }
 
-        if (_.dark.items.len > 0) {
+        if (!_.dark.isEmpty()) {
             dest.append(_.allocator, CssRuleT{
                 media: MediaRuleT{
                     query: MediaList{
@@ -224,8 +229,8 @@ pub struct PropertyHandlerContext {
                                 selectors: style_rule.selectors.deepClone(_.allocator),
                                 vendor_prefix: css.VendorPrefix{ none: true },
                                 declarations: css.DeclarationBlock{
-                                    declarations: css.deepClone(css.Property, _.allocator, &_.dark),
-                                    important_declarations: {},
+                                    declarations: css.deepClone(css.Property, _.allocator, &_.dark.declarations),
+                                    important_declarations: css.deepClone(css.Property, _.allocator, &_.dark.important_declarations),
                                 },
                                 rules: {},
                                 loc: style_rule.loc,
@@ -262,8 +267,8 @@ pub struct PropertyHandlerContext {
             selectors: selectors,
             vendor_prefix: css.VendorPrefix{ none: true },
             declarations: css.DeclarationBlock{
-                declarations: css.deepClone(css.Property, _.allocator, &@field(_, decls)),
-                important_declarations: {},
+                declarations: css.deepClone(css.Property, _.allocator, &@field(_, decls).declarations),
+                important_declarations: css.deepClone(css.Property, _.allocator, &@field(_, decls).important_declarations),
             },
             rules: {},
             loc: sty.loc,
@@ -278,20 +283,9 @@ pub struct PropertyHandlerContext {
         }
         _.supports.clearRetainingCapacity();
 
-        for (*item of _.ltr.items) {
-            item.deinit(_.allocator);
-        }
-        _.ltr.clearRetainingCapacity();
-
-        for (*item of _.rtl.items) {
-            item.deinit(_.allocator);
-        }
-        _.rtl.clearRetainingCapacity();
-
-        for (*item of _.dark.items) {
-            item.deinit(_.allocator);
-        }
-        _.dark.clearRetainingCapacity();
+        _.ltr.resetItems(_.allocator);
+        _.rtl.resetItems(_.allocator);
+        _.dark.resetItems(_.allocator);
     }
 
     const SupportsEntryPtr = *SupportsEntry;

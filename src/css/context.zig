@@ -94,6 +94,18 @@ pub fn deinit(self: *StagedDeclarations, allocator: Allocator) void {
             _ = css.deepDeinit(css.Property, allocator, (&self.declarations));
             _ = css.deepDeinit(css.Property, allocator, (&self.important_declarations));
     }
+
+pub fn resetItems(self: *StagedDeclarations, allocator: Allocator) void {
+            for (self.declarations.items) |*item| {
+                _ = &item;
+                _ = (item.*).deinit(allocator);
+            }
+            for (self.important_declarations.items) |*item| {
+                _ = &item;
+                _ = (item.*).deinit(allocator);
+            }
+            _ = self.clear();
+    }
 };
 
 pub const SupportsEntry = struct {
@@ -113,9 +125,9 @@ pub const PropertyHandlerContext = struct {
     targets: css.targets.Targets,
     is_important: bool,
     supports: ArrayList(SupportsEntry),
-    ltr: ArrayList(css.Property),
-    rtl: ArrayList(css.Property),
-    dark: ArrayList(css.Property),
+    ltr: StagedDeclarations,
+    rtl: StagedDeclarations,
+    dark: StagedDeclarations,
     context: DeclarationContext,
     unused_symbols: *const std.StringArrayHashMapUnmanaged(void),
 
@@ -128,22 +140,22 @@ pub fn child(self: *const PropertyHandlerContext, context: DeclarationContext) P
     }
 
 pub fn addDarkRule(self: *PropertyHandlerContext, allocator: Allocator, property: css.Property) void {
-            _ = bun.handleOom(self.dark.append(allocator, property));
+            _ = bun.handleOom(self.dark.list(self.is_important).append(allocator, property));
     }
 
 pub fn addLogicalRule(self: *PropertyHandlerContext, allocator: Allocator, ltr: css.Property, rtl: css.Property) void {
-            _ = (self.ltr.append(allocator, ltr)) catch unreachable;
-            _ = (self.rtl.append(allocator, rtl)) catch unreachable;
+            _ = (self.ltr.list(self.is_important).append(allocator, ltr)) catch unreachable;
+            _ = (self.rtl.list(self.is_important).append(allocator, rtl)) catch unreachable;
     }
 
 pub fn hasStagedRules(self: PropertyHandlerContext) bool {
-            return ((((self.supports.items.len > 0) or (self.ltr.items.len > 0)) or (self.rtl.items.len > 0)) or (self.dark.items.len > 0));
+            return ((((self.supports.items.len > 0) or (!self.ltr.isEmpty())) or (!self.rtl.isEmpty())) or (!self.dark.isEmpty()));
     }
 
 pub fn removeLogicalRules(self: *PropertyHandlerContext) void {
             if ((self.context == DeclarationContext.style_rule)) {
-                _ = self.ltr.clearRetainingCapacity();
-                _ = self.rtl.clearRetainingCapacity();
+                _ = self.ltr.clear();
+                _ = self.rtl.clear();
             }
     }
 
@@ -185,13 +197,13 @@ pub fn getAdditionalRules(self: PropertyHandlerContext, comptime T: type, style_
             const MediaQueryList = ArrayList(MediaQuery);
             var dest = CssRuleArrayListT{  };
             _ = &dest;
-            if ((self.ltr.items.len > 0)) {
+            if ((!self.ltr.isEmpty())) {
                 _ = self.getAdditionalRulesHelper(T, "ltr", "ltr", style_rule, (&dest));
             }
-            if ((self.rtl.items.len > 0)) {
+            if ((!self.rtl.isEmpty())) {
                 _ = self.getAdditionalRulesHelper(T, "rtl", "rtl", style_rule, (&dest));
             }
-            if ((self.dark.items.len > 0)) {
+            if ((!self.dark.isEmpty())) {
                 if (dest.append(self.allocator, CssRuleT{ .media = MediaRuleT{ .query = MediaList{ .media_queries = brk: {
                 var list = (blk_catch_3: { break :blk_catch_3 ((MediaQueryList.initCapacity(self.allocator, 1)) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
                 _ = &list;
@@ -200,7 +212,7 @@ pub fn getAdditionalRules(self: PropertyHandlerContext, comptime T: type, style_
 } }, .rules = brk: {
                 var list: css.CssRuleList(T) = .{};
                 _ = &list;
-                if (list.v.append(self.allocator, CssRuleT{ .style = StyleRuleT{ .selectors = style_rule.selectors.deepClone(self.allocator), .vendor_prefix = css.VendorPrefix{ .none = true }, .declarations = css.DeclarationBlock{ .declarations = css.deepClone(css.Property, self.allocator, (&self.dark)), .important_declarations = .{} }, .rules = .{}, .loc = style_rule.loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                if (list.v.append(self.allocator, CssRuleT{ .style = StyleRuleT{ .selectors = style_rule.selectors.deepClone(self.allocator), .vendor_prefix = css.VendorPrefix{ .none = true }, .declarations = css.DeclarationBlock{ .declarations = css.deepClone(css.Property, self.allocator, (&self.dark.declarations)), .important_declarations = css.deepClone(css.Property, self.allocator, (&self.dark.important_declarations)) }, .rules = .{}, .loc = style_rule.loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 break :brk list;
 }, .loc = style_rule.loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             }
@@ -215,7 +227,7 @@ pub fn getAdditionalRulesHelper(self: PropertyHandlerContext, comptime T: type, 
                 _ = (selector.*).append(self.allocator, css.Component{ .non_ts_pseudo_class = css.PseudoClass{ .dir = .{ .direction = @field(css.selector.parser.Direction, dir) } } });
             }
             const StyleRuleT = css.StyleRule(T);
-            const rule = StyleRuleT{ .selectors = selectors, .vendor_prefix = css.VendorPrefix{ .none = true }, .declarations = css.DeclarationBlock{ .declarations = css.deepClone(css.Property, self.allocator, (&@field(self, decls))), .important_declarations = .{} }, .rules = .{}, .loc = sty.loc };
+            const rule = StyleRuleT{ .selectors = selectors, .vendor_prefix = css.VendorPrefix{ .none = true }, .declarations = css.DeclarationBlock{ .declarations = css.deepClone(css.Property, self.allocator, (&@field(self, decls).declarations)), .important_declarations = css.deepClone(css.Property, self.allocator, (&@field(self, decls).important_declarations)) }, .rules = .{}, .loc = sty.loc };
             _ = bun.handleOom(dest.append(self.allocator, .{ .style = rule }));
     }
 
@@ -225,21 +237,9 @@ pub fn reset(self: *PropertyHandlerContext) void {
                 _ = (supp.*).deinit(self.allocator);
             }
             _ = self.supports.clearRetainingCapacity();
-            for (self.ltr.items) |*item| {
-                _ = &item;
-                _ = (item.*).deinit(self.allocator);
-            }
-            _ = self.ltr.clearRetainingCapacity();
-            for (self.rtl.items) |*item| {
-                _ = &item;
-                _ = (item.*).deinit(self.allocator);
-            }
-            _ = self.rtl.clearRetainingCapacity();
-            for (self.dark.items) |*item| {
-                _ = &item;
-                _ = (item.*).deinit(self.allocator);
-            }
-            _ = self.dark.clearRetainingCapacity();
+            _ = self.ltr.resetItems(self.allocator);
+            _ = self.rtl.resetItems(self.allocator);
+            _ = self.dark.resetItems(self.allocator);
     }
 
 pub fn addConditionalProperty(self: *PropertyHandlerContext, condition: css.SupportsCondition, property: css.Property) void {
@@ -251,8 +251,8 @@ pub fn addConditionalProperty(self: *PropertyHandlerContext, condition: css.Supp
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_6 = self.supports.items.len;
-                while (i < __end_6) : (i += 1) {
+                const __end_5 = self.supports.items.len;
+                while (i < __end_5) : (i += 1) {
                     if (condition.eql((&self.supports.items[@as(usize, @intCast(i))].condition))) {
                         found_idx = @as(usize, @intCast(i));
                         break;
@@ -307,8 +307,8 @@ const MediaList = css.media_query.MediaList;
 const MediaFeature = css.media_query.MediaFeature;
 const MediaFeatureId = css.media_query.MediaFeatureId;
 const UnparsedProperty = css.css_properties.custom.UnparsedProperty;
-const ArrayList = (blk_u_8: {
-    break :blk_u_8 std.ArrayListUnmanaged;
+const ArrayList = (blk_u_7: {
+    break :blk_u_7 std.ArrayListUnmanaged;
 
 });
 const Allocator = std.mem.Allocator;

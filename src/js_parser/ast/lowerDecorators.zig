@@ -152,6 +152,7 @@ pub const FieldInitEntry = struct {
     prop: Property,
     is_private: bool,
     is_accessor: bool,
+    is_decorated: bool = true,
 };
 
 pub const StaticElement = struct {
@@ -413,6 +414,9 @@ const items = e.items.slice();
 .e_object => |e| {
 for (cp_mut_slice(&e.properties.slice())) |*prop| {
                 _ = &prop;
+                if (((prop.*).flags.contains(.is_computed) and ((prop.*).key != null))) {
+                    _ = rewriteExpr(p, (&(prop.*).key.?), kind);
+                }
                 if (((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value) != null)) {
                     _ = rewriteExpr(p, (&(prop.*).value.?), kind);
                 }
@@ -431,7 +435,14 @@ if ((e.tag != null)) {
             }
 },
 .e_arrow => |e| {
-_ = rewriteStmts(p, e.body.stmts, kind);
+for (cp_mut_slice(&e.args)) |*arg| {
+                _ = &arg;
+                _ = rewriteBinding(p, (&(arg.*).binding), kind);
+                if (((arg.*).default != null)) {
+                    _ = rewriteExpr(p, (&(arg.*).default.?), kind);
+                }
+            }
+            _ = rewriteStmts(p, e.body.stmts, kind);
 },
 .e_function => |e| {
 switch (kind) {
@@ -445,8 +456,28 @@ if ((e.func.body.stmts.len > 0)) {
 },
 }
 },
-.e_class => {
-
+.e_class => |e| {
+if ((e.extends != null)) {
+                _ = rewriteExpr(p, (&e.extends.?), kind);
+            }
+            for (cp_mut_slice(&e.properties)) |*prop| {
+                _ = &prop;
+                if (((prop.*).flags.contains(.is_computed) and ((prop.*).key != null))) {
+                    _ = rewriteExpr(p, (&(prop.*).key.?), kind);
+                }
+                if ((kind == .replace_ref)) {
+                    if (((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value) != null)) {
+                        _ = rewriteExpr(p, (&(prop.*).value.?), kind);
+                    }
+                    if (((prop.*).initializer != null)) {
+                        _ = rewriteExpr(p, (&(prop.*).initializer.?), kind);
+                    }
+                    if ((prop.*).class_static_block) |sb| {
+                        _ = &sb;
+                        _ = rewriteStmts(p, sb.stmts.slice(), kind);
+                    }
+                }
+            }
 },
 else => {
 
@@ -854,8 +885,8 @@ if ((e.op == .bin_assign)) {
 {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_20 = e.items.len;
-                while (idx < __end_20) : (idx += 1) {
+                const __end_22 = e.items.len;
+                while (idx < __end_22) : (idx += 1) {
                     _ = rewritePrivateDestructuringTarget(p, (&e.items.slice()[@as(usize, @intCast(idx))]), writes, map);
                 }
             }
@@ -920,7 +951,7 @@ pub fn capturePrivateMethodWithSuper(p: *P, prop: *const Property, is_static: bo
             var block_stmts = bun.handleOom(p.allocator.alloc(Stmt, 2));
             _ = &block_stmts;
             block_stmts[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = assignTo(p, tmp_ref, member_1, loc) }, loc);
-            block_stmts[cp_cast_int(usize, 1)] = p.s(S.SExpr{ .value = p.newExpr(E.Unary{ .op = .un_delete, .value = member_2 }, loc) }, loc);
+            block_stmts[cp_cast_int(usize, 1)] = p.s(S.SExpr{ .value = p.newExpr(E.Unary{ .op = .un_delete, .value = member_2, .flags = .{ .was_originally_delete_of_identifier_or_property_access = true } }, loc) }, loc);
             const sb = ((p.allocator.create(G.ClassStaticBlock)) catch unreachable);
             sb.* = .{ .loc = loc, .stmts = bun.BabyList(Stmt).fromOwnedSlice(block_stmts) };
             _ = (static_private_add_blocks.append(.{ .kind = .class_static_block, .flags = Flags.Property.init(.{ .is_static = true }), .class_static_block = sb })) catch unreachable;
@@ -1216,8 +1247,8 @@ if ((e.target.data == .e_index)) {
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_29 = e.args.len;
-                while (idx < __end_29) : (idx += 1) {
+                const __end_31 = e.args.len;
+                while (idx < __end_31) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.args.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -1294,8 +1325,8 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_30 = e.args.len;
-                while (idx < __end_30) : (idx += 1) {
+                const __end_32 = e.args.len;
+                while (idx < __end_32) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.args.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -1304,8 +1335,8 @@ _ = rewritePrivateAccessesInExpr(p, (&e.target), map);
 {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_31 = e.items.len;
-                while (idx < __end_31) : (idx += 1) {
+                const __end_33 = e.items.len;
+                while (idx < __end_33) : (idx += 1) {
                     _ = rewritePrivateAccessesInExpr(p, (&e.items.slice()[@as(usize, @intCast(idx))]), map);
                 }
             }
@@ -1882,9 +1913,19 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                             _ = (prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable;
                             const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
                             if ((!prop.flags.contains(.is_static))) {
-                                _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })) }, loc))) catch unreachable;
+                                var prop_copy = prop.*;
+                                _ = &prop_copy;
+                                prop_copy.key = useRef(p, wm_ref, loc);
+                                prop_copy.initializer = init_val;
+                                _ = (instance_init_entries.append(.{ .prop = prop_copy, .is_private = true, .is_accessor = false, .is_decorated = false })) catch unreachable;
                             } else {
-                                _ = (static_private_add_blocks.append(makeStaticBlock(p, callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })), loc))) catch unreachable;
+                                var sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+                                _ = &sb_stmts;
+                                sb_stmts[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })) }, loc);
+                                const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
+                                sb.* = .{ .loc = loc, .stmts = bun.BabyList(Stmt).fromOwnedSlice(sb_stmts) };
+                                _ = (static_element_order.append(.{ .kind = .block, .index = extracted_static_blocks.items.len })) catch unreachable;
+                                _ = (extracted_static_blocks.append(sb)) catch unreachable;
                             }
                             continue;
                         }
@@ -1926,7 +1967,16 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         _ = (new_properties.append(.{ .key = prop.key, .value = p.newExpr(E.Function{ .func = set_fn.* }, loc), .kind = .set, .flags = getter_flags })) catch unreachable;
                         const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
                         if ((!prop.flags.contains(.is_static))) {
-                            _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), useRef(p, wm_ref, loc), init_val })) }, loc))) catch unreachable;
+                            var prop_copy = prop.*;
+                            _ = &prop_copy;
+                            const is_priv = ((lower_all_private and (prop.key != null)) and (prop.key.?.data == .e_private_identifier));
+                            if (is_priv) {
+                                prop_copy.key = useRef(p, wm_ref, loc);
+                            } else {
+                                prop_copy.value = useRef(p, wm_ref, loc);
+                            }
+                            prop_copy.initializer = init_val;
+                            _ = (instance_init_entries.append(.{ .prop = prop_copy, .is_private = is_priv, .is_accessor = true, .is_decorated = false })) catch unreachable;
                         } else {
                             var sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
                             _ = &sb_stmts;
@@ -1947,8 +1997,21 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         continue;
                     }
                     if (((((lower_all_private and (prop.kind == .normal)) and (prop.key != null)) and (!prop.flags.contains(.is_method))) and (!prop.flags.contains(.is_static)))) {
+                        var prop_copy = prop.*;
+                        _ = &prop_copy;
+                        prop_copy.initializer = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
+                        _ = (instance_init_entries.append(.{ .prop = prop_copy, .is_private = false, .is_accessor = false, .is_decorated = false })) catch unreachable;
+                        continue;
+                    }
+                    if (((((prop.kind == .normal) and (prop.key != null)) and (!prop.flags.contains(.is_method))) and prop.flags.contains(.is_static))) {
                         const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
-                        _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = Expr.assign(memberTarget(p, p.newExpr(E.This, loc), prop.*), init_val) }, loc))) catch unreachable;
+                        var sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+                        _ = &sb_stmts;
+                        sb_stmts[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = Expr.assign(memberTarget(p, p.newExpr(E.This, loc), prop.*), init_val) }, loc);
+                        const sb = bun.handleOom(p.allocator.create(G.ClassStaticBlock));
+                        sb.* = .{ .loc = loc, .stmts = bun.BabyList(Stmt).fromOwnedSlice(sb_stmts) };
+                        _ = (static_element_order.append(.{ .kind = .block, .index = extracted_static_blocks.items.len })) catch unreachable;
+                        _ = (extracted_static_blocks.append(sb)) catch unreachable;
                         continue;
                     }
                     _ = (new_properties.append(prop.*)) catch unreachable;
@@ -2195,8 +2258,8 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_46 = suffix_exprs.items.len;
-                    while (idx < __end_46) : (idx += 1) {
+                    const __end_48 = suffix_exprs.items.len;
+                    while (idx < __end_48) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&suffix_exprs.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
@@ -2219,32 +2282,32 @@ else => 5,
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_50 = static_non_field_elements.items.len;
-                    while (idx < __end_50) : (idx += 1) {
+                    const __end_52 = static_non_field_elements.items.len;
+                    while (idx < __end_52) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_51 = instance_non_field_elements.items.len;
-                    while (idx < __end_51) : (idx += 1) {
+                    const __end_53 = instance_non_field_elements.items.len;
+                    while (idx < __end_53) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_non_field_elements.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_52 = static_field_decorate.items.len;
-                    while (idx < __end_52) : (idx += 1) {
+                    const __end_54 = static_field_decorate.items.len;
+                    while (idx < __end_54) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&static_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
                 {
                     var idx: usize = 0;
                     _ = &idx;
-                    const __end_53 = instance_field_decorate.items.len;
-                    while (idx < __end_53) : (idx += 1) {
+                    const __end_55 = instance_field_decorate.items.len;
+                    while (idx < __end_55) : (idx += 1) {
                         _ = rewritePrivateAccessesInExpr(p, (&instance_field_decorate.items[@as(usize, @intCast(idx))]), (&private_lowered_map));
                     }
                 }
@@ -2403,6 +2466,16 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                 _ = &i_field_idx;
                 for (instance_init_entries.items) |entry| {
                     _ = &entry;
+                    if ((!entry.is_decorated)) {
+                        const init_val = ((entry.prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
+                        if ((entry.is_accessor or entry.is_private)) {
+                            const wm_ref_expr = (if ((entry.is_accessor and (!entry.is_private))) (if (@typeInfo(@TypeOf(entry.prop)) == .@"enum") @intFromEnum(entry.prop) else entry.prop.value).? else entry.prop.key.?);
+                            _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), wm_ref_expr, init_val })) }, loc))) catch unreachable;
+                        } else {
+                            _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = Expr.assign(memberTarget(p, p.newExpr(E.This, loc), entry.prop), init_val) }, loc))) catch unreachable;
+                        }
+                        continue;
+                    }
                     const field_idx: usize = (if (entry.is_accessor) brk: {
                     const idx = (instance_accessor_base_idx + i_accessor_idx);
                     i_accessor_idx = (i_accessor_idx + 1);

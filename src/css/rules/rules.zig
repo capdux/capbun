@@ -718,7 +718,7 @@ pub fn mergeStyleRules(comptime T: type, sty: *style.StyleRule(T), last_style_ru
             decl_merged.* = true;
             return true;
         } else {
-            if (((sty.declarations.eql((&last_style_rule.declarations)) and (sty.rules.v.items.len == 0)) and (last_style_rule.rules.v.items.len == 0))) {
+            if ((((((!defer_decl_minify) or (!context.handler_context.hasStagedRules())) and sty.declarations.eql((&last_style_rule.declarations))) and (sty.rules.v.items.len == 0)) and (last_style_rule.rules.v.items.len == 0))) {
                 if ((((!sty.vendor_prefix.isEmpty()) and (!last_style_rule.vendor_prefix.isEmpty())) and css.selector.isEquivalent(sty.selectors.v.slice(), last_style_rule.selectors.v.slice()))) {
                     if ((sty.vendor_prefix.none and context.targets.shouldCompileSelectors())) {
                         last_style_rule.vendor_prefix = sty.vendor_prefix;

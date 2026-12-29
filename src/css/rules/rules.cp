@@ -755,7 +755,8 @@ fn mergeStyleRules(
         }
         decl_merged.* = true;
         return true;
-    } else if (sty.declarations.eql(&last_style_rule.declarations) &&
+    } else if ((!defer_decl_minify || !context.handler_context.hasStagedRules()) &&
+        sty.declarations.eql(&last_style_rule.declarations) &&
         sty.rules.v.items.len == 0 &&
         last_style_rule.rules.v.items.len == 0)
     {
