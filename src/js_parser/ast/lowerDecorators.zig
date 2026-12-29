@@ -2326,7 +2326,16 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                     run_args[cp_cast_int(usize, 2)] = target_cls_expr;
                     if (entry.prop.initializer) |init_val| {
                         _ = &init_val;
-                        run_args[cp_cast_int(usize, 3)] = init_val;
+                        var rewritten_init = init_val;
+                        _ = &rewritten_init;
+                        if ((!init_has_super)) {
+                            _ = rewriteExpr(p, (&rewritten_init), .{ .replace_this = .{ .sym_ref = class_name_ref, .loc = class_name_loc } });
+                            if (orig_named_class_ref) |old_ref| {
+                                _ = &old_ref;
+                                _ = rewriteExpr(p, (&rewritten_init), .{ .replace_ref = .{ .old = old_ref, .new_ref = class_name_ref } });
+                            }
+                        }
+                        run_args[cp_cast_int(usize, 3)] = rewritten_init;
                     }
                     const run_init_call = p.callRuntime(loc, "__runInitializers", run_args);
                     const assign_or_add = (if ((entry.is_accessor or entry.is_private)) brk: {

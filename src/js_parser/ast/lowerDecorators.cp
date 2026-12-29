@@ -1974,7 +1974,16 @@ pub fn LowerDecorators(
                             run_args[0] = useRef(p, init_ref, loc);
                             run_args[1] = p.newExpr(E.Number{ value: initFlag(field_idx) }, loc);
                             run_args[2] = target_cls_expr;
-                            if (init_val := entry.prop.initializer) run_args[3] = init_val;
+                            if (init_val := entry.prop.initializer) {
+                                let rewritten_init = init_val;
+                                if (!init_has_super) {
+                                    rewriteExpr(p, &rewritten_init, { replace_this: { sym_ref: class_name_ref, loc: class_name_loc } });
+                                    if (old_ref := orig_named_class_ref) {
+                                        rewriteExpr(p, &rewritten_init, { replace_ref: { old: old_ref, new_ref: class_name_ref } });
+                                    }
+                                }
+                                run_args[3] = rewritten_init;
+                            }
                             const run_init_call = p.callRuntime(loc, "__runInitializers", run_args);
 
                             const assign_or_add = if (entry.is_accessor || entry.is_private) brk: {
