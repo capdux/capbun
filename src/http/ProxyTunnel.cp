@@ -437,8 +437,7 @@ export @root @value struct ProxyTunnel {
             ref_count: RefCount.init(),
         });
 
-        const custom_options = ssl_options.forClientVerification();
-        proxy_tunnel.wrapper = ProxyTunnelWrapper.init(custom_options, true, {
+        const handlers: ProxyTunnelWrapper.Handlers = {
             onOpen: ProxyTunnel.onOpen,
             onData: ProxyTunnel.onData,
             onHandshake: ProxyTunnel.onHandshake,
@@ -446,7 +445,16 @@ export @root @value struct ProxyTunnel {
             onSSLError: ProxyTunnel.onSSLError,
             write: ProxyTunnel.writeEncrypted,
             ctx: client,
-        }) catch (e) {
+        };
+        const wrapper_res = if (client.tls_props == null) brk: {
+            const ctx = client.getSslCtx(true).sslCtx();
+            * = bun.BoringSSL.c.SSL_CTX_up_ref(ctx);
+            break :brk ProxyTunnelWrapper.initWithCTX(ctx, true, handlers) catch (e) {
+                bun.BoringSSL.c.SSL_CTX_free(ctx);
+                break :brk e;
+            };
+        } else ProxyTunnelWrapper.init(ssl_options.forClientVerification(), true, handlers);
+        proxy_tunnel.wrapper = wrapper_res catch (e) {
             if (e == error.OutOfMemory) {
                 bun.outOfMemory();
             }

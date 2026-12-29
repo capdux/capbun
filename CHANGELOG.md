@@ -4995,3 +4995,4 @@
 - [W617] `src/cli/Arguments.cp` (`.zig`), `src/install/lockfile/Tree.cp` (`.zig`), `src/install/PackageInstaller.cp` (`.zig`), `src/install/PackageManager/PackageManagerEnqueue.cp` (`.zig`), `src/install/lockfile/OverrideMap.cp` (`.zig`), `test/stats.db`.
 - [W618] `src/install/PackageManager/PackageManagerOptions.cp` (`.zig`), `src/options_types/schema.cp` (`.zig`), `test/stats.db`.
 - [W619] `src/install/lockfile/OverrideMap.cp` (`.zig`), `src/install/isolated_install.cp` (`.zig`), `src/install/isolated_install/Installer.cp` (`.zig`), `test/stats.db`.
+- [W620] `src/http/ProxyTunnel.cp` (`.zig`), `src/cli/bunfig.cp` (`.zig`), `src/install/lockfile/Tree.cp` (`.zig`), `test/stats.db`.

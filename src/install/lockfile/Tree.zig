@@ -223,7 +223,7 @@ pub fn toTree(out: External) Tree {
         return .{ .id = @bitCast((out[0..4]).*), .dependency_id = @bitCast((out[4..8]).*), .parent = @bitCast((out[8..12]).*), .dependencies = .{ .off = @bitCast((out[12..16]).*), .len = @bitCast((out[16..20]).*) } };
 }
 
-pub fn processSubtree(self: Tree, dependency_id: DependencyID, hoist_root_id: Tree.Id, comptime method: BuilderMethod, builder: *Builder(method)) SubtreeError!void {
+pub fn processSubtree(self: Tree, dependency_id: DependencyID, parent_hoist_root_id: Tree.Id, comptime method: BuilderMethod, builder: *Builder(method)) SubtreeError!void {
         const parent_pkg_id = (if ((dependency_id == root_dep_id)) 0 else builder.resolutions[@as(usize, @intCast(dependency_id))]);
         const resolution_list = builder.resolution_lists[@as(usize, @intCast(parent_pkg_id))];
         if ((resolution_list.len == 0)) {
@@ -236,6 +236,7 @@ pub fn processSubtree(self: Tree, dependency_id: DependencyID, hoist_root_id: Tr
         var dependency_lists = list_slice.items(.dependencies);
         _ = &dependency_lists;
         const next = (&trees[@as(usize, @intCast((builder.list.len - 1)))]);
+        const hoist_root_id: Tree.Id = (if (((dependency_id != root_dep_id) and builder.dependencies[@as(usize, @intCast(dependency_id))].behavior.isBundled())) next.id else parent_hoist_root_id);
         const pkgs = builder.lockfile.packages.slice();
         const pkg_resolutions = pkgs.items(.resolution);
         _ = builder.sort_buf.clearRetainingCapacity();

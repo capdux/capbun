@@ -4069,3 +4069,4 @@
 - [W617] 验收通过（+15 subtest PASS，+1 整套件 FULL PASS）：`config-precedence.test.ts` `148/1` -> **`149/0 FULL PASS`**（`rc=0`，603 expects，全仓 `2,330 PASS / 266 FAIL`）；`nested-overrides.test.ts` `149/169` -> `163/155` (+14 PASS，snapshots `26/7` -> `29/7`)；`bun-install-registry.test.ts` `347/145`（`isBundled` 改动无净增益，待查）。
 - [W618] 验收通过（+5 subtest PASS，0 回归）：`npmrc.test.ts` `613/13` -> **`618/8`**（**98.7%**，较早期 212 fails 已清零 204 项！）。
 - [W619] 验收通过（+7 subtest PASS，消除 3 个 SIGSEGV，0 回归）：`nested-overrides.test.ts` `163/155` -> **`169/149`**（+6 PASS，snapshots `29/7`，耗时 `3.12s`->`1.38s`）；`bun-workspaces.test.ts` `274/111` -> **`275/110`**（+1 PASS，expects `3833`->`3857`）。
+- [W620] 验收通过（+2 subtest PASS，消除 1 error，0 回归）：`bun-install-registry.test.ts` `347/145` -> **`349/143`**（4 例 `certificate authority` 转 PASS：3 例代理 `--cafile`/`--ca` + 1 例 bunfig 超长 `cafile`）。

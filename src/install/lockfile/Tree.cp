@@ -537,7 +537,7 @@ pub fn isFilteredDependencyOrWorkspace(
 
     fn processSubtree(
         dependency_id: DependencyID,
-        hoist_root_id: Tree.Id,
+        parent_hoist_root_id: Tree.Id,
         comptime method: BuilderMethod,
         builder: *Builder(method),
     ): SubtreeError!void {
@@ -559,6 +559,10 @@ pub fn isFilteredDependencyOrWorkspace(
         let trees = list_slice.items(.tree);
         let dependency_lists = list_slice.items(.dependencies);
         const next = &trees[builder.list.len - 1];
+        const hoist_root_id: Tree.Id = if (dependency_id != root_dep_id && builder.dependencies[dependency_id].behavior.isBundled())
+            next.id
+        else
+            parent_hoist_root_id;
 
         const pkgs = builder.lockfile.packages.slice();
         const pkg_resolutions = pkgs.items(.resolution);

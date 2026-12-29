@@ -700,8 +700,12 @@ _ = try self.addError(expr.loc, "pathIgnorePatterns must be a string or array of
                                     var ca_buf: bun.PathBuffer = undefined;
                                     _ = &ca_buf;
                                     const parts: [1][]const u8 = [1][]const u8{ rel };
-                                    const resolved = bun.path.joinAbsStringBuf(dir, (&ca_buf), (&parts), .auto);
-                                    install.cafile = try allocator.dupe(u8, resolved);
+                                    if (bun.path.joinAbsStringBufChecked(dir, (&ca_buf), (&parts), .auto)) |resolved| {
+                                        _ = &resolved;
+                                        install.cafile = try allocator.dupe(u8, resolved);
+                                    } else {
+                                        install.cafile = expanded;
+                                    }
                                 } else {
                                     install.cafile = expanded;
                                 }

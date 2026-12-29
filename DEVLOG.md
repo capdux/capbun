@@ -3727,3 +3727,4 @@
 - [W617] `Arguments.cp` 零分配扫描 `std.os.argv` 处理 `--silent` 使 `config-precedence.test.ts` 达成 `149/0 FULL PASS`；`PackageManagerEnqueue.cp` 将 `overrides.getScoped` 移到 `known_npm_aliases` 前；`OverrideMap.cp` 隔离 scoped `npm:` 别名写入并统一 `syntax` 警告文案/`"//"` 注释/父范围校验。
 - [W618] `PackageManagerOptions.cp` `resolveRegistryOverride` 补齐 `resolveBunfigRegistryEnvVars(..., false)` 并允许 `.npmrc` 主机凭证覆盖 `--registry` 路径内嵌凭证；`schema.cp` `parseRegistryURLStringImpl` 补齐 `is_protocol_relative` 与 `\r\n\x00` 校验。
 - [W619] `OverrideMap.cp` 修复非对象 `overrides`/`resolutions` 报错格式并消除 `package_manager == null` 时 3 个 `$ref` SIGSEGV；`isolated_install.cp` 与 `Installer.cp` 补齐 `.root` workspace dep 跳过与 `path` 联合体字段修复。
+- [W620] `ProxyTunnel.cp` 在 `client.tls_props == null` 时用 `ProxyTunnelWrapper.initWithCTX` 继承 `http_thread.https_context`；`bunfig.cp` `cafile` 改用 `joinAbsStringBufChecked`；`Tree.cp` `processSubtree` 对 bundled 节点重置 `hoist_root_id = next.id`。

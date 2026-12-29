@@ -592,8 +592,11 @@ pub struct BunfigParser {
                                     }
                                     let ca_buf: bun.PathBuffer = undefined;
                                     const parts: [1]string = [rel];
-                                    const resolved = bun.path.joinAbsStringBuf(dir, &ca_buf, &parts, .auto);
-                                    install.cafile = allocator.dupe(u8, resolved)?;
+                                    if (resolved := bun.path.joinAbsStringBufChecked(dir, &ca_buf, &parts, .auto)) {
+                                        install.cafile = allocator.dupe(u8, resolved)?;
+                                    } else {
+                                        install.cafile = expanded;
+                                    }
                                 } else {
                                     install.cafile = expanded;
                                 }
