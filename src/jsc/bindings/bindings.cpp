@@ -2017,6 +2017,9 @@ bool Bun__deepMatch(
     RETURN_IF_EXCEPTION(throwScope, false);
     bool subsetIsArray = isArray(globalObject, subsetValue);
     RETURN_IF_EXCEPTION(throwScope, false);
+    if (objIsArray != subsetIsArray) {
+        return false;
+    }
     if (objIsArray && subsetIsArray) {
         if (obj->getArrayLength() != subsetObj->getArrayLength()) {
             return false;

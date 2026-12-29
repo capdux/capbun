@@ -443,6 +443,7 @@ pub enum MediaCondition {
     feature: MediaFeature,
     not: *MediaCondition,
     operation: MediaConditionOperation,
+    unknown: []const u8,
 
     const This = @This();
 
@@ -457,6 +458,9 @@ pub enum MediaCondition {
             },
             .operation => |operation| {
                 operationToCss(MediaCondition, operation.operator, &operation.conditions, dest)?;
+            },
+            .unknown => |s| {
+                dest.writeStr(s)?;
             },
         }
 
@@ -498,6 +502,7 @@ pub enum MediaCondition {
             .not => true,
             .operation => |operation| operation.operator != parent_operator,
             .feature => |f| f.needsParens(parent_operator, targets),
+            .unknown => false,
         };
     }
 
@@ -515,6 +520,7 @@ pub enum MediaCondition {
                     conditions: css.deepClone(MediaCondition, allocator, &op.conditions),
                 },
             },
+            .unknown => |s| MediaCondition{ .unknown = s },
         };
     }
 
@@ -534,6 +540,7 @@ pub enum MediaCondition {
                     },
                 };
             },
+            .unknown => |s| MediaCondition{ .unknown = s },
         };
     }
 
@@ -547,13 +554,34 @@ pub enum MediaCondition {
     }
 }
 
+struct UnknownBlockParser {
+    static fn parseFn(_: void, i: *css.Parser): Result(void) {
+        return i.expectNoErrorToken();
+    }
+}
+
+fn parseUnknownMediaBlock(input: *css.Parser, start_pos: usize, orig_err: css.ParseError(css.ParserError)): Result(MediaCondition) {
+    const void_val: void = undefined;
+    if (e := input.parseNestedBlock(void, void_val, UnknownBlockParser.parseFn).asErr()) {
+        return { err: e };
+    }
+    const sliced = input.sliceFrom(start_pos);
+    if (!bun.strings.endsWithChar(sliced, ')')) {
+        return { err: orig_err };
+    }
+    return { result: MediaCondition{ .unknown = sliced } };
+}
+
 /// Parse a single query condition.
 pub fn parseQueryCondition(
     comptime QueryCondition: type,
     input: *css.Parser,
     flags: QueryConditionFlags,
 ): Result(QueryCondition) {
+    input.skipWhitespace();
     const location = input.currentSourceLocation();
+    const start_state = input.state();
+    const start_pos = input.position();
     const neg_style = brk: {
         const tok = switch (input.next()) {
             .err => |e| return { err: e },
@@ -569,6 +597,9 @@ pub fn parseQueryCondition(
                     bun.strings.eqlCaseInsensitiveASCIIICheckLength(f, "style"))
                 {
                     break :brk .{ false, true };
+                }
+                if (comptime QueryCondition == MediaCondition) {
+                    return parseUnknownMediaBlock(input, start_pos, location.newUnexpectedTokenError(tok.*));
                 }
             },
             else => {},
@@ -599,7 +630,14 @@ pub fn parseQueryCondition(
                 return { result: QueryCondition.createNegation(bun.create(input.allocator(), QueryCondition, inner_condition)) };
             },
             0b00 => break :first_condition switch (parseParenBlock(QueryCondition, input, flags)) {
-                .err => |e| return { err: e },
+                .err => |e| {
+                    if (comptime QueryCondition == MediaCondition) {
+                        input.reset(&start_state);
+                        * = input.next();
+                        return parseUnknownMediaBlock(input, start_pos, e);
+                    }
+                    return { err: e };
+                },
                 .result => |v| v,
             },
             0b01 => break :first_condition switch (QueryCondition.parseStyleQuery(input)) {
@@ -657,18 +695,34 @@ pub fn parseParensOrFunction(
     input: *css.Parser,
     flags: QueryConditionFlags,
 ): Result(QueryCondition) {
+    input.skipWhitespace();
     const location = input.currentSourceLocation();
+    const start_state = input.state();
+    const start_pos = input.position();
     const t = switch (input.next()) {
         .err => |e| return { err: e },
         .result => |v| v,
     };
     switch (t.*) {
-        .open_paren => return parseParenBlock(QueryCondition, input, flags),
+        .open_paren => {
+            const res = parseParenBlock(QueryCondition, input, flags);
+            if (comptime QueryCondition == MediaCondition) {
+                if (e := res.asErr()) {
+                    input.reset(&start_state);
+                    * = input.next();
+                    return parseUnknownMediaBlock(input, start_pos, e);
+                }
+            }
+            return res;
+        },
         .function => |f| {
             if (flags.allow_style &&
                 bun.strings.eqlCaseInsensitiveASCIIICheckLength(f, "style"))
             {
                 return QueryCondition.parseStyleQuery(input);
+            }
+            if (comptime QueryCondition == MediaCondition) {
+                return parseUnknownMediaBlock(input, start_pos, location.newUnexpectedTokenError(t.*));
             }
         },
         else => {},

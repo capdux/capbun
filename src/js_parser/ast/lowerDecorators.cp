@@ -172,6 +172,30 @@ pub fn LowerDecorators(
             }
         }
 
+        /// Build Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true }).
+        static fn defineDataFieldExpr(p: *P, target_expr: Expr, key_expr: Expr, value_expr: Expr, l: logger.Loc): Expr {
+            const obj_ref = (p.findSymbol(l, "Object") catch unreachable).ref;
+            const define_prop = p.newExpr(E.Dot{
+                target: p.newExpr(E.Identifier{ ref: obj_ref }, l),
+                name: "defineProperty",
+                name_loc: l,
+            }, l);
+            let props = bun.handleOom(p.allocator.alloc(G.Property, 4));
+            props[0] = { key: p.newExpr(E.String{ data: "value" }, l), value: value_expr };
+            props[1] = { key: p.newExpr(E.String{ data: "writable" }, l), value: p.newExpr(E.Boolean{ value: true }, l) };
+            props[2] = { key: p.newExpr(E.String{ data: "enumerable" }, l), value: p.newExpr(E.Boolean{ value: true }, l) };
+            props[3] = { key: p.newExpr(E.String{ data: "configurable" }, l), value: p.newExpr(E.Boolean{ value: true }, l) };
+            const desc = p.newExpr(E.Object{ properties: G.Property.List.fromOwnedSlice(props) }, l);
+            let args = bun.handleOom(p.allocator.alloc(Expr, 3));
+            args[0] = target_expr;
+            args[1] = key_expr;
+            args[2] = desc;
+            return p.newExpr(E.Call{
+                target: define_prop,
+                args: ExprNodeList.fromOwnedSlice(args),
+            }, l);
+        }
+
         static fn initFlag(idx: usize): f64 {
             return @floatFromInt((4 + 2 * idx) << 1);
         }
@@ -1351,6 +1375,38 @@ pub fn LowerDecorators(
             let pre_eval_stmts = ListManaged(Stmt).init(p.allocator);
             let computed_key_counter: usize = 0;
 
+            // Pre-scan: determine if all private members or non-decorated instance fields need lowering
+            let lower_all_private = false;
+            let lower_all_instance_fields = false;
+            {
+                let has_any_private = false;
+                let has_any_decorated = class_decorators.len > 0;
+                for (cprop of cls.properties) {
+                    if (cprop.kind == .class_static_block) continue;
+                    if (!cprop.flags.contains(.is_static) && !cprop.flags.contains(.is_method) &&
+                        (cprop.ts_decorators.len > 0 || cprop.kind == .auto_accessor))
+                    {
+                        lower_all_instance_fields = true;
+                    }
+                    if (cprop.ts_decorators.len > 0) {
+                        has_any_decorated = true;
+                        if (cprop.key != null && cprop.key.?.data == .e_private_identifier) {
+                            lower_all_private = true;
+                        }
+                    }
+                    if (cprop.kind == .auto_accessor) {
+                        has_any_decorated = true;
+                    }
+                    if (cprop.key != null && cprop.key.?.data == .e_private_identifier) {
+                        has_any_private = true;
+                    }
+                }
+                if (!lower_all_private && has_any_private && has_any_decorated)
+                    lower_all_private = true;
+                if (lower_all_private)
+                    lower_all_instance_fields = true;
+            }
+
             let prop_idx: usize = 0;
             while (prop_idx < cls.properties.len) : (prop_idx += 1) {
                 const prop = &cls.properties[prop_idx];
@@ -1368,7 +1424,11 @@ pub fn LowerDecorators(
                     }
                     pre_eval_stmts.append(varDecl(p, dec_ref, p.newExpr(E.Array{ items: prop.ts_decorators }, loc), loc)) catch unreachable;
                 }
-                if (prop.flags.contains(.is_computed) && prop.key != null && prop.ts_decorators.len > 0) {
+                if (prop.flags.contains(.is_computed) && prop.key != null &&
+                    (prop.ts_decorators.len > 0 ||
+                        prop.kind == .auto_accessor ||
+                        (lower_all_instance_fields && prop.kind == .normal && !prop.flags.contains(.is_method) && !prop.flags.contains(.is_static))))
+                {
                     computed_key_counter += 1;
                     const key_name = if (computed_key_counter == 1)
                         "_computedKey"
@@ -1456,31 +1516,6 @@ pub fn LowerDecorators(
             let accessor_storage_counter: usize = 0;
             let emitted_private_adds: std.AutoHashMapUnmanaged(u32, void) = .{};
             let static_private_add_blocks = ListManaged(Property).init(p.allocator);
-
-            // Pre-scan: determine if all private members need lowering
-            let lower_all_private = false;
-            {
-                let has_any_private = false;
-                let has_any_decorated = class_decorators.len > 0;
-                for (cprop of cls.properties) {
-                    if (cprop.kind == .class_static_block) continue;
-                    if (cprop.ts_decorators.len > 0) {
-                        has_any_decorated = true;
-                        if (cprop.key != null && cprop.key.?.data == .e_private_identifier) {
-                            lower_all_private = true;
-                            break;
-                        }
-                    }
-                    if (cprop.kind == .auto_accessor) {
-                        has_any_decorated = true;
-                    }
-                    if (cprop.key != null && cprop.key.?.data == .e_private_identifier) {
-                        has_any_private = true;
-                    }
-                }
-                if (!lower_all_private && has_any_private && has_any_decorated)
-                    lower_all_private = true;
-            }
 
             prop_idx = 0;
             while (prop_idx < cls.properties.len) : (prop_idx += 1) {
@@ -1614,14 +1649,15 @@ pub fn LowerDecorators(
 
                         let getter_flags = prop.flags;
                         getter_flags.insert(.is_method);
+                        const acc_key: Expr? = if (ck_ref := computed_key_refs.get(prop_idx)) useRef(p, ck_ref, loc) else prop.key;
                         new_properties.append({
-                            key: prop.key,
+                            key: acc_key,
                             value: p.newExpr(E.Function{ func: get_fn.* }, loc),
                             kind: .get,
                             flags: getter_flags,
                         }) catch unreachable;
                         new_properties.append({
-                            key: prop.key,
+                            key: acc_key,
                             value: p.newExpr(E.Function{ func: set_fn.* }, loc),
                             kind: .set,
                             flags: getter_flags,
@@ -1667,8 +1703,11 @@ pub fn LowerDecorators(
                         }
                         continue;
                     }
-                    if (lower_all_private && prop.kind == .normal && prop.key != null && !prop.flags.contains(.is_method) && !prop.flags.contains(.is_static)) {
+                    if (lower_all_instance_fields && prop.kind == .normal && prop.key != null && !prop.flags.contains(.is_method) && !prop.flags.contains(.is_static)) {
                         let prop_copy = prop.*;
+                        if (ck_ref := computed_key_refs.get(prop_idx)) {
+                            prop_copy.key = useRef(p, ck_ref, loc);
+                        }
                         prop_copy.initializer = prop.initializer ?? p.newExpr(E.Undefined{}, loc);
                         instance_init_entries.append({
                             prop: prop_copy,
@@ -2072,8 +2111,7 @@ pub fn LowerDecorators(
                                     run_init_call,
                                 ]);
                             } else brk: {
-                                const assign_target = memberTarget(p, target_cls_expr, entry.prop);
-                                break :brk Expr.assign(assign_target, run_init_call);
+                                break :brk defineDataFieldExpr(p, target_cls_expr, entry.prop.key.?, run_init_call, loc);
                             };
 
                             const extra_init_call = callRt(p, loc, "__runInitializers", &[
@@ -2185,9 +2223,9 @@ pub fn LowerDecorators(
                             ]),
                         }, loc)) catch unreachable;
                     } else {
-                        constructor_inject_stmts.append(
-                            Stmt.assign(memberTarget(p, p.newExpr(E.This{}, loc), entry.prop), run_init_call),
-                        ) catch unreachable;
+                        constructor_inject_stmts.append(p.s(S.SExpr{
+                            value: defineDataFieldExpr(p, p.newExpr(E.This{}, loc), entry.prop.key.?, run_init_call, loc),
+                        }, loc)) catch unreachable;
                     }
 
                     // Extra initializer

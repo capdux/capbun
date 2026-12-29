@@ -213,6 +213,7 @@ pub const MediaCondition = union(enum) {
     feature: MediaFeature,
     not: *MediaCondition,
     operation: MediaConditionOperation,
+    unknown: []const u8,
     pub fn has(s: []const u8) bool { if (comptime @typeInfo(@This()).@"union".tag_type) |TagType| { return std.meta.stringToEnum(TagType, s) != null; } return false; }
     pub fn name(self: @This()) []const u8 { return @tagName(self); }
 
@@ -227,6 +228,9 @@ _ = try dest.writeStr("not ");
 },
 .operation => |operation| {
 _ = try operationToCss(MediaCondition, operation.operator, (&operation.conditions), dest);
+},
+.unknown => |s| {
+_ = try dest.writeStr(s);
 },
 }
             return;
@@ -259,6 +263,7 @@ pub fn needsParens(self: MediaCondition, parent_operator: ?Operator, targets: *c
 .not => true,
 .operation => |operation| (operation.operator != parent_operator),
 .feature => |f| f.needsParens(parent_operator, targets),
+.unknown => false,
 });
     }
 
@@ -271,6 +276,7 @@ pub fn deepClone(self: *const MediaCondition, allocator: std.mem.Allocator) Medi
 .feature => |*f| MediaCondition{ .feature = f.deepClone(allocator) },
 .not => |c| MediaCondition{ .not = bun.create(allocator, MediaCondition, c.deepClone(allocator)) },
 .operation => |*op| MediaCondition{ .operation = .{ .operator = op.operator, .conditions = css.deepClone(MediaCondition, allocator, (&op.conditions)) } },
+.unknown => |s| MediaCondition{ .unknown = s },
 });
     }
 
@@ -287,6 +293,7 @@ pub fn cloneWithSrcAndDstImportRecords(self: *const MediaCondition, allocator: s
             }
             break :brk MediaCondition{ .operation = .{ .operator = op.operator, .conditions = conds } };
 },
+.unknown => |s| MediaCondition{ .unknown = s },
 });
     }
 
@@ -949,6 +956,13 @@ pub fn eql(lhs: *const @This(), rhs: *const @This()) bool {
     }
 };
 
+pub const UnknownBlockParser = struct {
+
+pub fn parseFn(_: void, i: *css.Parser) Result(void) {
+            return i.expectNoErrorToken();
+    }
+};
+
 pub fn ParenBlockClosure(comptime QueryCondition: type) type {
     return struct {
         flags: QueryConditionFlags,
@@ -1027,8 +1041,24 @@ pub fn operationToCss(comptime QueryCondition: type, operator: Operator, conditi
         return;
 }
 
+pub fn parseUnknownMediaBlock(input: *css.Parser, start_pos: usize, orig_err: css.ParseError(css.ParserError)) Result(MediaCondition) {
+        const void_val: void = undefined;
+        if (input.parseNestedBlock(void, void_val, UnknownBlockParser.parseFn).asErr()) |e| {
+            _ = &e;
+            return .{ .err = e };
+        }
+        const sliced = input.sliceFrom(start_pos);
+        if ((!bun.strings.endsWithChar(sliced, 41))) {
+            return .{ .err = orig_err };
+        }
+        return .{ .result = MediaCondition{ .unknown = sliced } };
+}
+
 pub fn parseQueryCondition(comptime QueryCondition: type, input: *css.Parser, flags: QueryConditionFlags) Result(QueryCondition) {
+        _ = input.skipWhitespace();
         const location = input.currentSourceLocation();
+        const start_state = input.state();
+        const start_pos = input.position();
         const neg_style = brk: {
         const tok = (switch (input.next()) {
 .err => |e| {
@@ -1048,6 +1078,9 @@ if (bun.strings.eqlCaseInsensitiveASCIIICheckLength(ident, "not")) {
 .function => |f| {
 if ((flags.allow_style and bun.strings.eqlCaseInsensitiveASCIIICheckLength(f, "style"))) {
             break :brk .{ false, true };
+        }
+        if (comptime (QueryCondition == MediaCondition)) {
+            return parseUnknownMediaBlock(input, start_pos, location.newUnexpectedTokenError(tok.*));
         }
 },
 else => {
@@ -1081,7 +1114,12 @@ return .{ .err = e };
 },
 0 => break :first_condition (switch (parseParenBlock(QueryCondition, input, flags)) {
 .err => |e| {
-return .{ .err = e };
+if (comptime (QueryCondition == MediaCondition)) {
+            _ = input.reset((&start_state));
+            _ = input.next();
+            return parseUnknownMediaBlock(input, start_pos, e);
+        }
+        return .{ .err = e };
 },
 .result => |v| v,
 }),
@@ -1131,7 +1169,10 @@ return .{ .err = e };
 }
 
 pub fn parseParensOrFunction(comptime QueryCondition: type, input: *css.Parser, flags: QueryConditionFlags) Result(QueryCondition) {
+        _ = input.skipWhitespace();
         const location = input.currentSourceLocation();
+        const start_state = input.state();
+        const start_pos = input.position();
         const t = (switch (input.next()) {
 .err => |e| {
 return .{ .err = e };
@@ -1140,11 +1181,23 @@ return .{ .err = e };
 });
         switch (t.*) {
 .open_paren => {
-return parseParenBlock(QueryCondition, input, flags);
+const res = parseParenBlock(QueryCondition, input, flags);
+        if (comptime (QueryCondition == MediaCondition)) {
+            if (res.asErr()) |e| {
+                _ = &e;
+                _ = input.reset((&start_state));
+                _ = input.next();
+                return parseUnknownMediaBlock(input, start_pos, e);
+            }
+        }
+        return res;
 },
 .function => |f| {
 if ((flags.allow_style and bun.strings.eqlCaseInsensitiveASCIIICheckLength(f, "style"))) {
             return QueryCondition.parseStyleQuery(input);
+        }
+        if (comptime (QueryCondition == MediaCondition)) {
+            return parseUnknownMediaBlock(input, start_pos, location.newUnexpectedTokenError(t.*));
         }
 },
 else => {
@@ -1264,7 +1317,7 @@ _ = try (if (@typeInfo(@TypeOf(self.plain)) == .@"enum" or @typeInfo(@TypeOf(sel
 },
 .range => {
 if (dest.targets.shouldCompileSame(.media_range_syntax)) {
-                return writeMinMax((&self.range.operator), FeatureId, (&(if (@typeInfo(@TypeOf(self.range)) == .@"enum" or @typeInfo(@TypeOf(self.range)) == .@"union") @tagName(self.range) else if (@typeInfo(@TypeOf(self.range)) == .pointer and @typeInfo(@TypeOf(self.range)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.range)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.range)).pointer.child) == .@"union")) @tagName(self.range.*) else self.range.name)), (&(if (@typeInfo(@TypeOf(self.range)) == .@"enum") @intFromEnum(self.range) else self.range.value)), dest);
+                return writeMinMax((&self.range.operator), FeatureId, (&self.range.name), (&self.range.value), dest);
             }
             _ = try (if (@typeInfo(@TypeOf(self.range)) == .@"enum" or @typeInfo(@TypeOf(self.range)) == .@"union") @tagName(self.range) else if (@typeInfo(@TypeOf(self.range)) == .pointer and @typeInfo(@TypeOf(self.range)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.range)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.range)).pointer.child) == .@"union")) @tagName(self.range.*) else self.range.name).toCss(dest);
             _ = try self.range.operator.toCss(dest);
@@ -1272,9 +1325,9 @@ if (dest.targets.shouldCompileSame(.media_range_syntax)) {
 },
 .interval => |interval| {
 if (dest.targets.shouldCompileSame(.media_interval_syntax)) {
-                _ = try writeMinMax((&interval.start_operator.opposite()), FeatureId, (&(if (@typeInfo(@TypeOf(interval)) == .@"enum" or @typeInfo(@TypeOf(interval)) == .@"union") @tagName(interval) else if (@typeInfo(@TypeOf(interval)) == .pointer and @typeInfo(@TypeOf(interval)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(interval)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(interval)).pointer.child) == .@"union")) @tagName(interval.*) else interval.name)), (&interval.start), dest);
+                _ = try writeMinMax((&interval.start_operator.opposite()), FeatureId, (&interval.name), (&interval.start), dest);
                 _ = try dest.writeStr(" and (");
-                return writeMinMax((&interval.end_operator), FeatureId, (&(if (@typeInfo(@TypeOf(interval)) == .@"enum" or @typeInfo(@TypeOf(interval)) == .@"union") @tagName(interval) else if (@typeInfo(@TypeOf(interval)) == .pointer and @typeInfo(@TypeOf(interval)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(interval)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(interval)).pointer.child) == .@"union")) @tagName(interval.*) else interval.name)), (&interval.end), dest);
+                return writeMinMax((&interval.end_operator), FeatureId, (&interval.name), (&interval.end), dest);
             }
             _ = try interval.start.toCss(dest);
             _ = try interval.start_operator.toCss(dest);

@@ -2271,8 +2271,12 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
         object = uncheckedDowncast<JSC::JSGlobalProxy>(object)->target();
     JSC::JSObject* installTarget = object;
     if (auto* vmGlobal = dynamicDowncast<Bun::NodeVMGlobalObject>(object)) {
-        if (auto* sandbox = vmGlobal->isNotContextified() ? static_cast<JSC::JSObject*>(vmGlobal->specialSandbox()) : vmGlobal->contextifiedObject())
-            installTarget = sandbox;
+        if (auto* sandbox = vmGlobal->isNotContextified() ? static_cast<JSC::JSObject*>(vmGlobal->specialSandbox()) : vmGlobal->contextifiedObject()) {
+            bool sandboxHas = sandbox->hasProperty(globalObject, propertyKey);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (sandboxHas)
+                installTarget = sandbox;
+        }
     }
     if (object->type() == JSC::WebAssemblyGCObjectType) {
         throwVMTypeError(globalObject, scope, "spyOn(target, prop) does not support WebAssembly GC objects"_s);
@@ -2393,6 +2397,10 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
             RETURN_IF_EXCEPTION(scope, {});
 
             pushImpl(mock, globalObject, JSMockImplementation::Kind::Call, value);
+            if (flavor == JSMockFunction::MockFlavor::Vitest) {
+                JSMockImplementation* initial = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), JSMockImplementation::Kind::Call, value, false);
+                mock->initialImplementation.set(vm, mock, initial);
+            }
         } else {
             // JSFunction::getOwnPropertySlot serves `prototype` straight from property storage, ignoring
             // the Accessor attribute, so a GetterSetter installed here would escape to script as a raw cell.
@@ -2418,6 +2426,10 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
             RETURN_IF_EXCEPTION(scope, {});
 
             pushImpl(mock, globalObject, JSMockImplementation::Kind::ReturnValue, value);
+            if (flavor == JSMockFunction::MockFlavor::Vitest) {
+                JSMockImplementation* initial = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), JSMockImplementation::Kind::ReturnValue, value, false);
+                mock->initialImplementation.set(vm, mock, initial);
+            }
         }
 
         mock->spyOriginal.set(vm, mock, value);
@@ -2538,6 +2550,10 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
         RETURN_IF_EXCEPTION(scope, {});
 
         pushImpl(mock, globalObject, JSMockImplementation::Kind::Call, targetValue);
+        if (flavor == JSMockFunction::MockFlavor::Vitest) {
+            JSMockImplementation* initial = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), JSMockImplementation::Kind::Call, targetValue, false);
+            mock->initialImplementation.set(vm, mock, initial);
+        }
 
         {
             if (!globalObject->mockModule.activeSpies) {

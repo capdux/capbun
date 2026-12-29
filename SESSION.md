@@ -3996,3 +3996,8 @@
   - `css/context.cp` + `declaration.cp` + `rules/style.cp` + `rules/unknown.cp` + `rules/rules.cp`：`StagedDeclarations`（含 `resetItems` 修复 UAF/OOM）、非负属性、`isDuplicate` 完整 `eql`、未知 at-rule 父选择器包裹、`hasStagedRules()` 合并守卫 → **`css.test.ts` 跃升 `2214/312 → 2255/271` (+41 PASS)**
   - `bindings.cpp` + `expect.cp`：`Bun__deepEquals` 双向 `DontEnum`、`matchAsymmetricMatcherAndGetFlags` `isObject()` 防段错误、`Bun__deepMatch` `getOwnPropertyNames`+`protoDepth` 深度上限、`_pass`/`fail` 忽略 `undefined` → **`assert/deep-equal.test.ts` `429/73 → 439/63` (+10)**、**`deep-equals.test.ts` `247/31 → 254/24` (+7，消除 `RC=132` 段错误)**、**`expect.test.js` `470/7 → 471/6` (+1)**
   - `brotli_sys/brotli_c.cp`：补齐 `ERROR_FORMAT_BLOCK_SWITCH = -17`
+- W547–W548（**+28 子测试 PASS**）：
+  - `src/css/media_query.cp`：新增 `unknown: []const u8` 保留未知媒体条件 → **`css.test.ts` `2255/271 → 2268/258` (+13，89.8%)**
+  - `src/jsc/bindings/JSMockFunction.cpp`：Vitest 专属 `initialImplementation` + `sandbox->hasProperty` → **`mock-fn.test.js` `777/77 → 785/69` (+8，91.9%)**
+  - `src/js_parser/ast/lowerDecorators.cp`：`lower_all_instance_fields` + undecorated `auto_accessor` 计算键提升 + `defineDataFieldExpr` → **`es-decorators.test.ts` `407/66 → 414/59` (+7，87.5%，仅剩 59 项！)**
+  - `src/jsc/bindings/bindings.cpp`：`Bun__deepMatch` 补齐 `if (objIsArray != subsetIsArray) return false;`

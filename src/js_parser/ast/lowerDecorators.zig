@@ -297,6 +297,24 @@ pub fn memberTarget(p: *P, target_expr: Expr, prop: Property) Expr {
             }
     }
 
+pub fn defineDataFieldExpr(p: *P, target_expr: Expr, key_expr: Expr, value_expr: Expr, l: logger.Loc) Expr {
+            const obj_ref = (((p.findSymbol(l, "Object")) catch unreachable)).ref;
+            const define_prop = p.newExpr(E.Dot{ .target = p.newExpr(E.Identifier{ .ref = obj_ref }, l), .name = "defineProperty", .name_loc = l }, l);
+            var props = bun.handleOom(p.allocator.alloc(G.Property, 4));
+            _ = &props;
+            props[cp_cast_int(usize, 0)] = .{ .key = p.newExpr(E.String{ .data = "value" }, l), .value = value_expr };
+            props[cp_cast_int(usize, 1)] = .{ .key = p.newExpr(E.String{ .data = "writable" }, l), .value = p.newExpr(E.Boolean{ .value = true }, l) };
+            props[cp_cast_int(usize, 2)] = .{ .key = p.newExpr(E.String{ .data = "enumerable" }, l), .value = p.newExpr(E.Boolean{ .value = true }, l) };
+            props[cp_cast_int(usize, 3)] = .{ .key = p.newExpr(E.String{ .data = "configurable" }, l), .value = p.newExpr(E.Boolean{ .value = true }, l) };
+            const desc = p.newExpr(E.Object{ .properties = G.Property.List.fromOwnedSlice(props) }, l);
+            var args = bun.handleOom(p.allocator.alloc(Expr, 3));
+            _ = &args;
+            args[cp_cast_int(usize, 0)] = target_expr;
+            args[cp_cast_int(usize, 1)] = key_expr;
+            args[cp_cast_int(usize, 2)] = desc;
+            return p.newExpr(E.Call{ .target = define_prop, .args = ExprNodeList.fromOwnedSlice(args) }, l);
+    }
+
 pub fn initFlag(idx: usize) f64 {
             return @floatFromInt(cp_shl((4 + (2 * idx)), 1));
     }
@@ -1708,6 +1726,43 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
             _ = &pre_eval_stmts;
             var computed_key_counter: usize = 0;
             _ = &computed_key_counter;
+            var lower_all_private = false;
+            _ = &lower_all_private;
+            var lower_all_instance_fields = false;
+            _ = &lower_all_instance_fields;
+            {
+                var has_any_private = false;
+                _ = &has_any_private;
+                var has_any_decorated = (class_decorators.len > 0);
+                _ = &has_any_decorated;
+                for (cp_iter_slice(cls.properties)) |cprop| {
+                    _ = &cprop;
+                    if ((cprop.kind == .class_static_block)) {
+                        continue;
+                    }
+                    if ((((!cprop.flags.contains(.is_static)) and (!cprop.flags.contains(.is_method))) and ((cprop.ts_decorators.len > 0) or (cprop.kind == .auto_accessor)))) {
+                        lower_all_instance_fields = true;
+                    }
+                    if ((cprop.ts_decorators.len > 0)) {
+                        has_any_decorated = true;
+                        if (((cprop.key != null) and (cprop.key.?.data == .e_private_identifier))) {
+                            lower_all_private = true;
+                        }
+                    }
+                    if ((cprop.kind == .auto_accessor)) {
+                        has_any_decorated = true;
+                    }
+                    if (((cprop.key != null) and (cprop.key.?.data == .e_private_identifier))) {
+                        has_any_private = true;
+                    }
+                }
+                if ((((!lower_all_private) and has_any_private) and has_any_decorated)) {
+                    lower_all_private = true;
+                }
+                if (lower_all_private) {
+                    lower_all_instance_fields = true;
+                }
+            }
             var prop_idx: usize = 0;
             _ = &prop_idx;
             while ((prop_idx < cls.properties.len)) : (prop_idx = (prop_idx + 1)) {
@@ -1725,7 +1780,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                     }
                     _ = (pre_eval_stmts.append(varDecl(p, dec_ref, p.newExpr(E.Array{ .items = prop.ts_decorators }, loc), loc))) catch unreachable;
                 }
-                if (((prop.flags.contains(.is_computed) and (prop.key != null)) and (prop.ts_decorators.len > 0))) {
+                if (((prop.flags.contains(.is_computed) and (prop.key != null)) and (((prop.ts_decorators.len > 0) or (prop.kind == .auto_accessor)) or (((lower_all_instance_fields and (prop.kind == .normal)) and (!prop.flags.contains(.is_method))) and (!prop.flags.contains(.is_static)))))) {
                     computed_key_counter = (computed_key_counter + 1);
                     const key_name = (if ((computed_key_counter == 1)) "_computedKey" else ((std.fmt.allocPrint(p.allocator, "_computedKey{d}", .{ computed_key_counter })) catch unreachable));
                     const key_ref = newSym(p, .other, key_name);
@@ -1827,36 +1882,6 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
             _ = &emitted_private_adds;
             var static_private_add_blocks = ListManaged(Property).init(p.allocator);
             _ = &static_private_add_blocks;
-            var lower_all_private = false;
-            _ = &lower_all_private;
-            {
-                var has_any_private = false;
-                _ = &has_any_private;
-                var has_any_decorated = (class_decorators.len > 0);
-                _ = &has_any_decorated;
-                for (cp_iter_slice(cls.properties)) |cprop| {
-                    _ = &cprop;
-                    if ((cprop.kind == .class_static_block)) {
-                        continue;
-                    }
-                    if ((cprop.ts_decorators.len > 0)) {
-                        has_any_decorated = true;
-                        if (((cprop.key != null) and (cprop.key.?.data == .e_private_identifier))) {
-                            lower_all_private = true;
-                            break;
-                        }
-                    }
-                    if ((cprop.kind == .auto_accessor)) {
-                        has_any_decorated = true;
-                    }
-                    if (((cprop.key != null) and (cprop.key.?.data == .e_private_identifier))) {
-                        has_any_private = true;
-                    }
-                }
-                if ((((!lower_all_private) and has_any_private) and has_any_decorated)) {
-                    lower_all_private = true;
-                }
-            }
             prop_idx = 0;
             while ((prop_idx < cls.properties.len)) : (prop_idx = (prop_idx + 1)) {
                 const prop = (&cls.properties[@as(usize, @intCast(prop_idx))]);
@@ -1963,8 +1988,9 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         var getter_flags = prop.flags;
                         _ = &getter_flags;
                         _ = getter_flags.insert(.is_method);
-                        _ = (new_properties.append(.{ .key = prop.key, .value = p.newExpr(E.Function{ .func = get_fn.* }, loc), .kind = .get, .flags = getter_flags })) catch unreachable;
-                        _ = (new_properties.append(.{ .key = prop.key, .value = p.newExpr(E.Function{ .func = set_fn.* }, loc), .kind = .set, .flags = getter_flags })) catch unreachable;
+                        const acc_key: ?Expr = (if (computed_key_refs.get(prop_idx)) |ck_ref| useRef(p, ck_ref, loc) else prop.key);
+                        _ = (new_properties.append(.{ .key = acc_key, .value = p.newExpr(E.Function{ .func = get_fn.* }, loc), .kind = .get, .flags = getter_flags })) catch unreachable;
+                        _ = (new_properties.append(.{ .key = acc_key, .value = p.newExpr(E.Function{ .func = set_fn.* }, loc), .kind = .set, .flags = getter_flags })) catch unreachable;
                         const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
                         if ((!prop.flags.contains(.is_static))) {
                             var prop_copy = prop.*;
@@ -1996,9 +2022,13 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         }
                         continue;
                     }
-                    if (((((lower_all_private and (prop.kind == .normal)) and (prop.key != null)) and (!prop.flags.contains(.is_method))) and (!prop.flags.contains(.is_static)))) {
+                    if (((((lower_all_instance_fields and (prop.kind == .normal)) and (prop.key != null)) and (!prop.flags.contains(.is_method))) and (!prop.flags.contains(.is_static)))) {
                         var prop_copy = prop.*;
                         _ = &prop_copy;
+                        if (computed_key_refs.get(prop_idx)) |ck_ref| {
+                            _ = &ck_ref;
+                            prop_copy.key = useRef(p, ck_ref, loc);
+                        }
                         prop_copy.initializer = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
                         _ = (instance_init_entries.append(.{ .prop = prop_copy, .is_private = false, .is_accessor = false, .is_decorated = false })) catch unreachable;
                         continue;
@@ -2432,8 +2462,7 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                     const wm_ref_expr = (if ((entry.is_accessor and (!entry.is_private))) (if (@typeInfo(@TypeOf(entry.prop)) == .@"enum") @intFromEnum(entry.prop) else entry.prop.value).? else entry.prop.key.?);
                     break :brk callRt(p, loc, "__privateAdd", (&.{ target_cls_expr, wm_ref_expr, run_init_call }));
 } else brk: {
-                    const assign_target = memberTarget(p, target_cls_expr, entry.prop);
-                    break :brk Expr.assign(assign_target, run_init_call);
+                    break :brk defineDataFieldExpr(p, target_cls_expr, entry.prop.key.?, run_init_call, loc);
 });
                     const extra_init_call = callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = extraInitFlag(field_idx) }, loc), target_cls_expr }));
                     if (init_has_super) {
@@ -2499,7 +2528,7 @@ const entry = static_init_entries.items[@as(usize, @intCast(elem.index))];
                         const wm_ref_expr = (if ((entry.is_accessor and (!entry.is_private))) (if (@typeInfo(@TypeOf(entry.prop)) == .@"enum") @intFromEnum(entry.prop) else entry.prop.value).? else entry.prop.key.?);
                         _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__privateAdd", (&.{ p.newExpr(E.This, loc), wm_ref_expr, run_init_call })) }, loc))) catch unreachable;
                     } else {
-                        _ = (constructor_inject_stmts.append(Stmt.assign(memberTarget(p, p.newExpr(E.This, loc), entry.prop), run_init_call))) catch unreachable;
+                        _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = defineDataFieldExpr(p, p.newExpr(E.This, loc), entry.prop.key.?, run_init_call, loc) }, loc))) catch unreachable;
                     }
                     _ = (constructor_inject_stmts.append(p.s(S.SExpr{ .value = callRt(p, loc, "__runInitializers", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = extraInitFlag(field_idx) }, loc), p.newExpr(E.This, loc) })) }, loc))) catch unreachable;
                 }
