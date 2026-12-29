@@ -570,6 +570,10 @@ export struct ErrorDeferred {
     }
 
     pub fn rejectLater(*_, globalThis: *jsc.JSGlobalObject) {
+        if (globalThis.bunVM().is_shutting_down) {
+            _.deinit();
+            return;
+        }
         let context = bun.handleOom(bun.default_allocator.create(ErrorDeferredRejectContext));
         context.deferred = _;
         context.globalThis = globalThis;

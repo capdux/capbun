@@ -126,6 +126,7 @@ vm: *jsc.VirtualMachine,
 handlers: Handlers,
 transport_eof: bool = false,
 closed: bool = false,
+shutdown_pending: bool = false,
 onDataCallback: jsc.JSValue = .zero,
 onEndCallback: jsc.JSValue = .zero,
 onWritableCallback: jsc.JSValue = .zero,
@@ -418,6 +419,10 @@ pub fn startTLS(self: *UpgradedDuplex, ssl_options: jsc.API.ServerConfig.SSLConf
         self.wrapper = try WrapperType.init(ssl_options, is_client, .{ .ctx = self, .onOpen = UpgradedDuplex.onOpen, .onHandshake = UpgradedDuplex.onHandshake, .onData = UpgradedDuplex.onData, .onClose = UpgradedDuplex.onClose, .write = UpgradedDuplex.internalWrite, .onSSLError = UpgradedDuplex.onSSLError });
         _ = self.wrapper.?.start();
         _ = self.flushPendingReceiveData();
+        if (self.shutdown_pending) {
+            self.shutdown_pending = false;
+            _ = self.shutdown();
+        }
 }
 
 pub fn startTLSWithCTX(self: *UpgradedDuplex, ctx: *bun.BoringSSL.c.SSL_CTX, is_client: bool) anyerror!void {
@@ -429,6 +434,10 @@ pub fn startTLSWithCTX(self: *UpgradedDuplex, ctx: *bun.BoringSSL.c.SSL_CTX, is_
         _ = _ctx_guard.disarm();
         _ = self.wrapper.?.start();
         _ = self.flushPendingReceiveData();
+        if (self.shutdown_pending) {
+            self.shutdown_pending = false;
+            _ = self.shutdown();
+        }
 }
 
 pub fn encodeAndWrite(self: *UpgradedDuplex, data: []const u8) i32 {
@@ -509,9 +518,13 @@ pub fn shutdown(self: *UpgradedDuplex) void {
         if (self.wrapper) |*wrapper| {
             _ = &wrapper;
             _ = (wrapper.*).shutdown(false);
-            _ = self.shutdownUnderlying();
+            if ((!self.closed)) {
+                _ = self.shutdownUnderlying();
+            }
         } else {
-            _ = self.onClose();
+            if ((!self.closed)) {
+                self.shutdown_pending = true;
+            }
         }
 }
 

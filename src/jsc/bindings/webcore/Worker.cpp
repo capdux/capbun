@@ -299,7 +299,7 @@ static inline bool drainInbox(Worker::MessageInbox& inbox, Zig::GlobalObject* gl
             inbox.drainScheduled.store(false, std::memory_order_relaxed);
             return false;
         }
-        limit = std::max<size_t>(inbox.queue.size(), 1000);
+        limit = 128;
         batch = std::exchange(inbox.queue, {});
     }
 

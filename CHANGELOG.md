@@ -5176,3 +5176,15 @@
 - `src/test_runner/expect.{cp,zig}`: fix inverted `custom_label.isEmpty()` check.
 - `src/jsc/modules/ObjectModule.{h,cpp}`, `src/jsc/bindings/BunPlugin.cpp`: lazy exports for `mock.module` factory getters.
 - `src/runtime/api/bun/h2_frame_parser.{cp,zig}`: `streamIdentifier: 0` on `sendGoAway`.
+
+### W783-W785 (2026-12-30, +3 FULL PASS -> 2,736)
+- `src/js/node/assert.ts`: delegate `isDeepStrictEqual` to `jsFunctionIsDeepStrictEqual` (`deep-equals.test.ts` 278/0/3 FULL PASS).
+- `src/bundler/linker_context/scanImportsAndExports.{cp,zig}`, `src/resolver/resolver.{cp,zig}`: move ESM `.stmt` `specifierForRequire` outside require branch, preserve `./`/`/` specifiers, set `is_external_and_rewrite_import_path` for `abs_paths` (`bundler_bun.test.ts` 36/0 FULL PASS).
+- `src/bundler/ParseTask.{cp,zig}`, `src/bundler/bundle_v2.{cp,zig}`: check `file_map` on `onResolve` `.no_match`, handle `is_html_entrypoint` for `file_map`, and wire `key_loader` deduplication (`bundler_files.test.ts` 49/0/3 FULL PASS).
+- `src/bundler/LinkerContext.{cp,zig}`: compute relative path in stack buffer inside `generateIsolatedHash` to avoid `ThreadLock` assertion on worker threads.
+- `src/http/{http,HTTPContext,h2_client/ClientSession}.{cp,zig}`: parse and enforce server `Keep-Alive: timeout=<N>` via `keepalive_reuse_ms` (`fetch-keepalive.test.ts` 104/3).
+- `packages/bun-usockets/src/{internal/internal.h,socket.c,loop.c,crypto/openssl.c}`, `src/runtime/socket/{ssl_wrapper,UpgradedDuplex,SSLConfig,socket}.{cp,zig}`, `src/js/node/net.ts`: add 1-bit `ssl_in_open`, `SSL_is_init_finished` on bad record behind Finished, `ERR_peek_last_error()`, graceful `close_notify` deferral, `shutdown_pending`, `onUpgradedError` `_emitTLSError`, remove dup `_tlsError`, forward `client_renegotiation_limit/window`, re-entrancy guards in SNI/ALPN callbacks (`node-tls-duplex-end-verify` 111/16, `node-tls-wrapped-socket-close` 56/1/57, `renegotiation` 57/11).
+- `src/runtime/api/BunObject.{cp,zig}`: rethrow non-`ResolveMessage` errors in `Bun__resolveSyncWithSourceIfExists`.
+- `src/runtime/dns_jsc/{dns,cares_jsc}.{cp,zig}`: use `removeTimer()` and guard `addTimer()`/`rejectLater()` on `is_shutting_down`.
+- `src/jsc/bindings/webcore/Worker.cpp`: cap `drainInbox` `limit = 128`.
+- `src/jsc/bindings/ZigGlobalObject.cpp`: fallback to `defaultGlobalObject(lexicalGlobalObject)` in `setGlobalOnMessage`/`setGlobalOnError`.

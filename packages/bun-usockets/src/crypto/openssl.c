@@ -1458,6 +1458,7 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   s->ssl_deferred_close_code = 0;
   s->ssl_defer_handshake_write = 0;
   s->ssl_handshake_corked = 0;
+  s->ssl_in_open = 0;
 }
 
 void us_internal_ssl_detach(struct us_socket_t *s) {
@@ -1479,6 +1480,7 @@ void us_internal_ssl_detach(struct us_socket_t *s) {
     s->ssl_deferred_close_code = 0;
     s->ssl_defer_handshake_write = 0;
     s->ssl_handshake_corked = 0;
+    s->ssl_in_open = 0;
   }
 }
 
@@ -1905,10 +1907,16 @@ static void ssl_update_handshake(struct us_socket_t *s) {
 struct us_socket_t *us_internal_ssl_on_open(struct us_socket_t *s, int is_client,
                                             char *ip, int ip_length) {
   ssl_set_loop_data(s);
+  s->ssl_in_open = 1;
   struct us_socket_t *result = us_dispatch_open(s, is_client, ip, ip_length);
   if (!result || ssl_gone(result)) return result;
+  result->ssl_in_open = 0;
   /* Kick the handshake immediately — some peers stall waiting for ClientHello. */
   ssl_update_handshake(result);
+  if (!ssl_gone(result) && result->ssl_shutdown_pending) {
+    result->ssl_shutdown_pending = 0;
+    us_internal_ssl_shutdown(result);
+  }
   return result;
 }
 
@@ -2161,7 +2169,7 @@ restart:
           } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
                      has_peer_cert &&
                      us_internal_ssl_verify_error(s).error != 0) {
-            ssl_trigger_handshake(s, 0);
+            ssl_trigger_handshake(s, SSL_is_init_finished(s_ssl(s)) ? 1 : 0);
             if (ssl_gone(s)) return NULL;
           } else if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
                      ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
@@ -2347,7 +2355,7 @@ void us_internal_ssl_shutdown(struct us_socket_t *s) {
   loop_ssl_data->ssl_socket = s;
 
   ssl_flush_spill(s);
-  if (s->ssl_has_spill) {
+  if (s->ssl_has_spill || s->ssl_in_open) {
     s->ssl_shutdown_pending = 1;
     return;
   }
@@ -2368,7 +2376,7 @@ void us_internal_ssl_shutdown(struct us_socket_t *s) {
       s->ssl_fatal_error = 1;
     }
   }
-  if (s->ssl_has_spill) {
+  if (s->ssl_has_spill || s->ssl_in_open) {
     s->ssl_shutdown_pending = 1;
     return;
   }

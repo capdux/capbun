@@ -1327,6 +1327,11 @@ pub struct GlobalData {
             .resolver = Resolver.setup(allocator, vm),
         });
     }
+
+    pub fn deinit(*_) {
+        _.resolver.closeForTeardown();
+        bun.destroy(_);
+    }
 }
 
 let __max_dns_time_to_live_seconds: u32? = null;
@@ -2387,6 +2392,24 @@ pub struct Resolver {
         bun.destroy(_);
     }
 
+    pub fn closeForTeardown(*_) {
+        _.removeTimer();
+        const ch = _.channel;
+        _.channel = null;
+        if (channel := ch) {
+            channel.deinit();
+        }
+        let it = _.polls.iterator();
+        while (entry := it.next()) {
+            if (comptime Environment.isWindows) {
+                bun.windows.libuv.uv_close(unsafe { @ptrCast(&entry.value_ptr.*.poll) }, onCloseUv);
+            } else {
+                entry.value_ptr.*.deinitWithVM(_.vm);
+            }
+        }
+        _.polls.clearAndFree();
+    }
+
     pub fn deinit(_: *Resolver) {
         _.releaseInternal();
     }
@@ -2456,7 +2479,7 @@ pub struct Resolver {
     }
 
     fn addTimer(_: *Resolver, now: (*const timespec)?): bool {
-        if (_.event_loop_timer.state == .ACTIVE) {
+        if (_.event_loop_timer.state == .ACTIVE || _.channel == null || _.vm.is_shutting_down) {
             return false;
         }
 

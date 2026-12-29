@@ -1581,10 +1581,24 @@ pub struct Resolver {
                     debug.addNoteFmt("The path \"{s}\" is marked as external by the user", .{import_path});
                 }
 
+                let ext_path = import_path;
+                if (comptime !Environment.isWindows) {
+                    if (kind == .stmt) {
+                        const q_end = strings.indexOfChar(ext_path, '?') ?? ext_path.len;
+                        if (strings.indexOfChar(ext_path[0..q_end], '\\') != null) {
+                            let buf = bun.handleOom(r.allocator.dupe(u8, ext_path));
+                            let ci: usize = 0;
+                            while (ci < q_end) : (ci += 1) {
+                                if (buf[ci] == '\\') buf[ci] = '/';
+                            }
+                            ext_path = buf;
+                        }
+                    }
+                }
                 return {
                     success: Result{
-                        path_pair: { primary: Path.init(import_path) },
-                        flags: { is_external: true },
+                        path_pair: { primary: Path.init(ext_path) },
+                        flags: { is_external: true, is_external_and_rewrite_import_path: ext_path.ptr != import_path.ptr },
                     },
                 };
             }
@@ -1832,6 +1846,22 @@ pub struct Resolver {
                 debug.addNoteFmt("The path \"{s}\" is marked as external by the user", .{abs_path});
             }
 
+            if (comptime !Environment.isWindows) {
+                if (kind == .stmt) {
+                    const q_end = strings.indexOfChar(import_path, '?') ?? import_path.len;
+                    if (strings.indexOfChar(import_path[0..q_end], '\\') != null) {
+                        let buf = bun.handleOom(r.allocator.dupe(u8, import_path));
+                        let ci: usize = 0;
+                        while (ci < q_end) : (ci += 1) {
+                            if (buf[ci] == '\\') buf[ci] = '/';
+                        }
+                        return { success: {
+                            path_pair: { primary: Path.init(buf) },
+                            flags: { is_external: true, is_external_and_rewrite_import_path: true },
+                        } };
+                    }
+                }
+            }
             return { success: {
                 path_pair: { primary: Path.init(bun.handleOom(r.fs.dirname_store.append(@TypeOf(abs_path), abs_path))) },
                 flags: { is_external: true },

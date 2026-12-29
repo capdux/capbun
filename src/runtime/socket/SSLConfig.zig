@@ -259,6 +259,8 @@ pub fn asUSockets(self: *const SSLConfig) uws.SocketContext.BunSocketContextOpti
         ctx_opts.reject_unauthorized = self.reject_unauthorized;
         ctx_opts.allow_partial_trust_chain = self.allow_partial_trust_chain;
         ctx_opts.secure_options = self.secure_options;
+        ctx_opts.client_renegotiation_limit = self.client_renegotiation_limit;
+        ctx_opts.client_renegotiation_window = self.client_renegotiation_window;
         return ctx_opts;
 }
 

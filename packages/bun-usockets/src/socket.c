@@ -510,6 +510,7 @@ struct us_socket_t *us_socket_from_fd(struct us_socket_group_t *group, unsigned 
     s->ssl_deferred_close = 0;
     s->ssl_defer_handshake_write = 0;
     s->ssl_handshake_corked = 0;
+    s->ssl_in_open = 0;
     s->connect_state = NULL;
 
     /* We always use nodelay */

@@ -230,6 +230,7 @@ pub const Result = ParseTaskResult;
     external_free_function: CacheEntry.ExternalFreeFunction = .none,
     side_effects: _resolver.SideEffects,
     loader: Loader? = null,
+    key_loader: Loader? = null,
     jsx: options.JSX.Pragma,
     source_index: Index = Index.invalid,
     task: ThreadPoolLib.Task = { callback: &taskCallback },

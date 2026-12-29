@@ -723,6 +723,7 @@ export @root struct ClientSession {
                 _,
                 "",
                 .{ .id = _.pool_id },
+                0,
             );
         } else {
             HTTPContextTLS.closeSocket(_.socket);

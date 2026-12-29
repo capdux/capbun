@@ -830,17 +830,57 @@ pub struct BundleV2 {
             if (_file_map_result := file_map.resolve(import_record.source_file, import_record.specifier)) {
                 let file_map_result = _file_map_result;
                 let path_primary = file_map_result.path_pair.primary;
-                const entry = bun.handleOom(_.pathToSourceIndexMap(target).getOrPut(_.allocator(), path_primary.text));
-                if (!entry.found_existing) {
-                    const loader: Loader = brk: {
-                        const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
-                        if (out_loader := record.loader) {
-                            break :brk out_loader;
+                const record_for_loader: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
+                const loader: Loader = brk: {
+                    if (out_loader := record_for_loader.loader) {
+                        break :brk out_loader;
+                    }
+                    break :brk Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? options.Loader.file;
+                };
+                const is_html_entrypoint = loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
+                const key_loader = keyLoaderForPath(&path_primary, record_for_loader.loader, &transpiler.options.loaders);
+                if (is_html_entrypoint) {
+                    record_for_loader.loader = loader;
+                    record_for_loader.kind = .html_manifest;
+                    let out_source_index: Index = Index.invalid;
+                    if (existing_id := _.pathToSourceIndexMap(target).get(path_primary.text)) {
+                        out_source_index = Index.init(existing_id);
+                    } else {
+                        _.ensureClientTranspiler();
+                        const browser_entry = bun.handleOom(_.pathToSourceIndexMap(.browser).getOrPut(_.allocator(), path_primary.text));
+                        if (!browser_entry.found_existing) {
+                            path_primary.pretty = bun.handleOom(unsafe { _.allocator().dupe(u8, path_primary.text) });
+                            file_map_result.path_pair.primary = path_primary;
+                            browser_entry.key_ptr.* = path_primary.text;
+                            const browser_idx = _.enqueueParseTask(
+                                &file_map_result,
+                                &{
+                                    path: path_primary,
+                                    contents: "",
+                                },
+                                loader,
+                                .browser,
+                            ) catch oom_err => bun.handleOom(oom_err);
+                            browser_entry.value_ptr.* = browser_idx;
+                            _.graph.entry_points.append(_.allocator(), Index.init(browser_idx)) catch unreachable;
                         }
-                        break :brk Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? options.Loader.file;
-                    };
+                        _.generateServerHTMLModule(&path_primary, target, record_for_loader, path_primary.text) catch unreachable;
+                        out_source_index = record_for_loader.source_index;
+                    }
+                    const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
+                    record.source_index = out_source_index;
+                    record.path = _.graph.input_files.items(.source)[out_source_index.get()].path;
+                    const newly_scheduled_html = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, out_source_index.get()));
+                    if (newly_scheduled_html > 0) _.graph.pending_items += @as(u32, @intCast(newly_scheduled_html));
+                    return;
+                }
+                const entry = bun.handleOom(_.pathToSourceIndexMap(target).getOrPutKeyed(_.allocator(), &path_primary, key_loader));
+                if (!entry.found_existing) {
                     // For virtual files, use the path text as-is (no relative path computation needed).
-                    path_primary.pretty = bun.handleOom(unsafe { _.allocator().dupe(u8, path_primary.text) });
+                    path_primary.pretty = if (kl := key_loader)
+                        bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path_primary.text, @tagName(kl) ]))
+                    else
+                        bun.handleOom(unsafe { _.allocator().dupe(u8, path_primary.text) });
                     file_map_result.path_pair.primary = path_primary;
                     const idx = _.enqueueParseTask(
                         &file_map_result,
@@ -851,6 +891,8 @@ pub struct BundleV2 {
                         loader,
                         import_record.original_target,
                     ) catch oom_err => bun.handleOom(oom_err);
+                    _.graph.input_files.items(.key_loader)[idx] = key_loader;
+                    if (key_loader != null) _.graph.has_any_key_loaders = true;
                     entry.value_ptr.* = idx;
                     const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
                     record.source_index = Index.init(idx);
@@ -1478,10 +1520,24 @@ pub struct BundleV2 {
                         // Check FileMap first for in-memory entry points
                         if (file_map := _.file_map) {
                             if (file_map_result := file_map.resolve("", entry_point)) {
+                                const fm_target = brk: {
+                                    const main_target = _.transpiler.options.target;
+                                    if (main_target.isServerSide()) {
+                                        if (path := file_map_result.pathConst()) {
+                                            if (loader := path.loader(&_.transpiler.options.loaders)) {
+                                                if (loader == .html) {
+                                                    _.ensureClientTranspiler();
+                                                    break :brk .browser;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    break :brk main_target;
+                                };
                                 * = _.enqueueEntryItem(
                                     file_map_result,
                                     true,
-                                    _.transpiler.options.target,
+                                    fm_target,
                                     null,
                                 )?;
                                 continue;
@@ -2437,10 +2493,28 @@ pub struct BundleV2 {
                 if (strings.eqlComptime(resolve.import_record.namespace, "file")) {
                     if (resolve.import_record.kind == .entry_point_build) {
                         const target = resolve.import_record.original_target;
-                        const resolved = bundle.transpilerForTarget(target).resolveEntryPoint(resolve.import_record.specifier) catch {
-                            return;
+                        let fm_resolved: bun.resolver.Result? = null;
+                        if (file_map := bundle.file_map) {
+                            fm_resolved = file_map.resolve("", resolve.import_record.specifier);
+                        }
+                        const resolved = fm_resolved ??
+                            (bundle.transpilerForTarget(target).resolveEntryPoint(resolve.import_record.specifier) catch {
+                                return;
+                            });
+                        const entry_target = brk: {
+                            if (target.isServerSide()) {
+                                if (path := resolved.pathConst()) {
+                                    if (loader := (resolve.import_record.loader ?? path.loader(&bundle.transpiler.options.loaders))) {
+                                        if (loader == .html) {
+                                            bundle.ensureClientTranspiler();
+                                            break :brk .browser;
+                                        }
+                                    }
+                                }
+                            }
+                            break :brk target;
                         };
-                        const source_index = bundle.enqueueEntryItem(resolved, true, target, resolve.import_record.loader) catch {
+                        const source_index = bundle.enqueueEntryItem(resolved, true, entry_target, resolve.import_record.loader) catch {
                             return;
                         };
 
@@ -3596,30 +3670,44 @@ pub struct BundleV2 {
                 if (_file_map_result := file_map.resolve(source.path.text, import_record.path.text)) {
                     let file_map_result = _file_map_result;
                     let path_primary = file_map_result.path_pair.primary;
+                    const key_loader = keyLoaderForPath(&path_primary, import_record.loader, &transpiler.options.loaders);
                     const import_record_loader = import_record.loader ?? Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? .file;
                     import_record.loader = import_record_loader;
 
-                    if (id := _.pathToSourceIndexMap(target).get(path_primary.text)) {
+                    const is_html_entrypoint = import_record_loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
+
+                    if (id := _.pathToSourceIndexMap(target).getKeyed(&path_primary, key_loader)) {
                         import_record.source_index = .init(id);
                         continue;
                     }
 
-                    const resolve_entry = resolve_queue.getOrPut(path_primary.text) catch oom_err => bun.handleOom(oom_err);
+                    if (is_html_entrypoint) {
+                        import_record.kind = .html_manifest;
+                    }
+
+                    const resolve_key = if (kl := key_loader)
+                        bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path_primary.text, @tagName(kl) ]))
+                    else
+                        path_primary.text;
+                    const resolve_entry = resolve_queue.getOrPut(resolve_key) catch oom_err => bun.handleOom(oom_err);
                     if (resolve_entry.found_existing) {
                         import_record.path = resolve_entry.value_ptr.*.path;
                         continue;
                     }
 
                     // For virtual files, use the path text as-is (no relative path computation needed).
-                    path_primary.pretty = bun.handleOom(unsafe { _.allocator().dupe(u8, path_primary.text) });
+                    path_primary.pretty = if (key_loader != null)
+                        resolve_key
+                    else
+                        bun.handleOom(unsafe { _.allocator().dupe(u8, path_primary.text) });
                     file_map_result.path_pair.primary = path_primary;
                     import_record.path = path_primary;
-                    resolve_entry.key_ptr.* = path_primary.text;
+                    resolve_entry.key_ptr.* = resolve_key;
                     debug("created ParseTask from FileMap: {s}", [ path_primary.text]);
                     const resolve_task = bun.handleOom(unsafe { bun.default_allocator.create(ParseTask) });
                     file_map_result.path_pair.primary = path_primary;
                     resolve_task.* = ParseTask.init(&file_map_result, Index.invalid, _);
-                    resolve_task.known_target = target;
+                    resolve_task.known_target = if (import_record.kind == .html_manifest) .browser else target;
                     // Use transpiler JSX options, applying force_node_env like the disk path does
                     resolve_task.jsx = transpiler.options.jsx;
                     resolve_task.jsx.development = switch (transpiler.options.force_node_env) {
@@ -3628,9 +3716,13 @@ pub struct BundleV2 {
                         .unspecified => transpiler.options.jsx.development,
                     };
                     resolve_task.loader = import_record_loader;
+                    resolve_task.key_loader = key_loader;
                     resolve_task.tree_shaking = transpiler.options.tree_shaking;
                     resolve_task.side_effects = .has_side_effects;
                     resolve_entry.value_ptr.* = resolve_task;
+                    if (is_html_entrypoint) {
+                        _.generateServerHTMLModule(&path_primary, target, &import_record, path_primary.text) catch unreachable;
+                    }
                     continue;
                 }
             }
@@ -3973,7 +4065,7 @@ pub struct BundleV2 {
             const loader = value.loader ?? value.path.loader(&_.transpiler.options.loaders) ?? options.Loader.file;
             const is_html_entrypoint = loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
             const map: *PathToSourceIndexMap = if (is_html_entrypoint) unsafe { _.pathToSourceIndexMap(.browser) } else unsafe { _.pathToSourceIndexMap(target) };
-            const existing = map.getOrPut(_.allocator(), entry.key_ptr.*) catch unreachable;
+            const existing = map.getOrPutKeyed(_.allocator(), &value.path, value.key_loader) catch unreachable;
 
             if (!existing.found_existing) {
                 let new_task: *ParseTask = value;
@@ -3981,7 +4073,9 @@ pub struct BundleV2 {
                     source: Logger.Source.initEmptyFile(new_task.path.text),
                     side_effects: value.side_effects,
                     secondary_path: if (value.secondary_path_for_commonjs_interop != null) value.secondary_path_for_commonjs_interop.?.text else "",
+                    key_loader: value.key_loader,
                 };
+                if (value.key_loader != null) graph.has_any_key_loaders = true;
 
                 graph.has_any_secondary_paths = graph.has_any_secondary_paths || new_input_file.secondary_path.len > 0;
 
@@ -4056,7 +4150,8 @@ pub struct BundleV2 {
         const records_slice = import_records.slice();
         for (i of 0..records_slice.len) {
             let record = &records_slice[i];
-            if (source_index := path_to_source_index_map.getPath(&record.path)) {
+            const rec_key_loader = keyLoaderForPath(&record.path, record.loader, &_.transpiler.options.loaders);
+            if (source_index := path_to_source_index_map.getKeyed(&record.path, rec_key_loader)) {
                 if (save_import_record_source_index || input_file_loaders[source_index].isCSS())
                     record.source_index = Index.init(source_index);
 
@@ -4124,6 +4219,12 @@ pub struct BundleV2 {
         _.pathToSourceIndexMap(target).put(_.allocator(), path_text, fake_input_file.source.index.get())?;
         graph.html_imports.server_source_indices.append(_.allocator(), fake_input_file.source.index.get())?;
         _.ensureClientTranspiler();
+    }
+
+    fn keyLoaderForPath(path: *const Fs.Path, loader: options.Loader?, loaders: *const bun.StringArrayHashMap(options.Loader)): options.Loader? {
+        const explicit = loader ?? return null;
+        const default_loader = path.loader(loaders) ?? options.Loader.file;
+        return if (explicit == default_loader) null else explicit;
     }
 
     const ResolveQueue = bun.StringHashMap(@TypeOf(@as(ParseTaskPtrHolder, undefined).p));

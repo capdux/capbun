@@ -69,6 +69,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
     handlers: Handlers,
     transport_eof: bool = false,
     closed: bool = false,
+    shutdown_pending: bool = false,
     onDataCallback: jsc.JSValue = .zero,
     onEndCallback: jsc.JSValue = .zero,
     onWritableCallback: jsc.JSValue = .zero,
@@ -399,6 +400,10 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
         _.wrapper.?.start();
         _.flushPendingReceiveData();
+        if (_.shutdown_pending) {
+            _.shutdown_pending = false;
+            _.shutdown();
+        }
     }
 
     pub fn startTLSWithCTX(_: *UpgradedDuplex, ctx: *bun.BoringSSL.c.SSL_CTX, is_client: bool): void!anyerror {
@@ -416,6 +421,10 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
         _.wrapper.?.start();
         _.flushPendingReceiveData();
+        if (_.shutdown_pending) {
+            _.shutdown_pending = false;
+            _.shutdown();
+        }
     }
 
     pub fn encodeAndWrite(_: *UpgradedDuplex, data: string): i32 {
@@ -487,9 +496,11 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
     pub fn shutdown(_: *UpgradedDuplex) {
         if (*wrapper := _.wrapper) {
             * = wrapper.shutdown(false);
-            _.shutdownUnderlying();
-        } else {
-            _.onClose();
+            if (!_.closed) {
+                _.shutdownUnderlying();
+            }
+        } else if (!_.closed) {
+            _.shutdown_pending = true;
         }
     }
 

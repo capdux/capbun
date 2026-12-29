@@ -169,6 +169,10 @@ pub fn reject(self: *ErrorDeferred, globalThis: *jsc.JSGlobalObject) !void {
     }
 
 pub fn rejectLater(self: *ErrorDeferred, globalThis: *jsc.JSGlobalObject) void {
+            if (globalThis.bunVM().is_shutting_down) {
+                _ = self.deinit();
+                return;
+            }
             var context = bun.handleOom(bun.default_allocator.create(ErrorDeferredRejectContext));
             _ = &context;
             context.deferred = self;

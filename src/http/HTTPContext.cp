@@ -58,6 +58,7 @@ pub struct _PooledSocket<const ssl: bool> {
     park_seq: u64 = 0,
     pool_id: u64 = 0,
     idle_timeout_seconds: u32 = 0,
+    keepalive_reuse_ms: u32 = 0,
     parked_at_ns: u64 = 0,
 
     fn isTunnel(): bool {
@@ -80,6 +81,7 @@ pub struct _PooledUnixSocket<const ssl: bool> {
     park_seq: u64 = 0,
     pool_id: u64 = 0,
     idle_timeout_seconds: u32 = 0,
+    keepalive_reuse_ms: u32 = 0,
     parked_at_ns: u64 = 0,
 }
 
@@ -619,9 +621,11 @@ export class HTTPContext<const ssl: bool> {
                     continue;
                 }
 
-                if (socket.idle_timeout_seconds > 0) {
+                if (socket.idle_timeout_seconds > 0 || socket.keepalive_reuse_ms > 0) {
                     const elapsed_ns = bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns;
-                    if (elapsed_ns >= @as(u64, socket.idle_timeout_seconds) * std.time.ns_per_s) {
+                    const idle_expired = socket.idle_timeout_seconds > 0 && elapsed_ns >= @as(u64, socket.idle_timeout_seconds) * std.time.ns_per_s;
+                    const ka_expired = socket.keepalive_reuse_ms > 0 && elapsed_ns >= @as(u64, socket.keepalive_reuse_ms) * std.time.ns_per_ms;
+                    if (idle_expired || ka_expired) {
                         @This().closeSocket(http_socket);
                         continue;
                     }
@@ -689,8 +693,9 @@ export class HTTPContext<const ssl: bool> {
             }
 
             const http_socket = socket.http_socket;
-            const is_expired = socket.idle_timeout_seconds > 0 &&
-                (bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns) >= @as(u64, socket.idle_timeout_seconds) * std.time.ns_per_s;
+            const elapsed_ns = if (socket.idle_timeout_seconds > 0 || socket.keepalive_reuse_ms > 0) bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns else 0;
+            const is_expired = (socket.idle_timeout_seconds > 0 && elapsed_ns >= @as(u64, socket.idle_timeout_seconds) * std.time.ns_per_s) ||
+                (socket.keepalive_reuse_ms > 0 && elapsed_ns >= @as(u64, socket.keepalive_reuse_ms) * std.time.ns_per_ms);
             if (is_expired || http_socket.isClosed() || http_socket.isShutdown() || http_socket.getError() != 0 || isPooledSocketDirty(http_socket.fd())) {
                 if (*s := socket.ssl_config) s.deinit();
                 socket.ssl_config = null;
@@ -1048,6 +1053,7 @@ export class HTTPContext<const ssl: bool> {
             h2_session,
             unix_path,
             .{},
+            0,
         );
     }
 
@@ -1066,6 +1072,7 @@ export class HTTPContext<const ssl: bool> {
         h2_session: (*bun.http.H2.ClientSession)?,
         unix_path: []const u8,
         pool: bun.http.PoolOptions,
+        keepalive_reuse_ms: u32,
     ) {
         if (bun.Environment.allow_assert) {
             bun.assert(!socket.isClosed());
@@ -1140,7 +1147,8 @@ export class HTTPContext<const ssl: bool> {
                     pending.park_seq = _.park_seq;
                     pending.pool_id = pool.id;
                     pending.idle_timeout_seconds = pool.idle_timeout_seconds;
-                    pending.parked_at_ns = if (pool.idle_timeout_seconds > 0) bun.timespec.now(.force_real_time).ns() else 0;
+                    pending.keepalive_reuse_ms = keepalive_reuse_ms;
+                    pending.parked_at_ns = if (pool.idle_timeout_seconds > 0 || keepalive_reuse_ms > 0) bun.timespec.now(.force_real_time).ns() else 0;
                     return;
                 }
             }
@@ -1213,7 +1221,8 @@ export class HTTPContext<const ssl: bool> {
                 pending.h2_session = h2_session;
                 pending.pool_id = pool.id;
                 pending.idle_timeout_seconds = pool.idle_timeout_seconds;
-                pending.parked_at_ns = if (pool.idle_timeout_seconds > 0) bun.timespec.now(.force_real_time).ns() else 0;
+                pending.keepalive_reuse_ms = keepalive_reuse_ms;
+                pending.parked_at_ns = if (pool.idle_timeout_seconds > 0 || keepalive_reuse_ms > 0) bun.timespec.now(.force_real_time).ns() else 0;
                 return;
             }
         }

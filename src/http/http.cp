@@ -1829,6 +1829,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 null,
                 _.unix_socket_path.slice(),
                 _.pool,
+                0,
             );
 
             _.state.reset(_.allocator);
@@ -2850,6 +2851,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         null,
                         _.unix_socket_path.slice(),
                         _.pool,
+                        _.state.keepalive_reuse_ms ?? 0,
                     );
                 } else {
                     if (tunnel := _.proxy_tunnel) {
@@ -2961,6 +2963,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     null,
                     _.unix_socket_path.slice(),
                     _.pool,
+                    _.state.keepalive_reuse_ms ?? 0,
                 );
             } else {
                 NewHTTPContext(is_ssl).closeSocket(socket);
@@ -3424,8 +3427,17 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             const k = std.mem.trim(u8, part[0..eq], " \t");
                             if (strings.eqlCaseInsensitiveASCII(k, "timeout", true)) {
                                 const v = std.mem.trim(u8, part[eq + 1 ..], " \t");
-                                if ((std.fmt.parseInt(u64, v, 10) catch 1) == 0) {
-                                    _.state.flags.allow_keepalive = false;
+                                if (secs := std.fmt.parseInt(u64, v, 10) catch null) {
+                                    if (secs == 0) {
+                                        _.state.flags.allow_keepalive = false;
+                                    } else {
+                                        const ms = std.math.mul(u64, secs, 1000) catch std.math.maxInt(u64);
+                                        const reuse_ms_u64 = @max(ms -| 2000, ms / 2);
+                                        if (reuse_ms_u64 <= std.math.maxInt(u32)) {
+                                            const reuse_ms: u32 = @intCast(reuse_ms_u64);
+                                            _.state.keepalive_reuse_ms = if (prev := _.state.keepalive_reuse_ms) @min(prev, reuse_ms) else reuse_ms;
+                                        }
+                                    }
                                 }
                             }
                         }

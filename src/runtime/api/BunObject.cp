@@ -1159,7 +1159,13 @@ pub fn resolve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bu
         return .js_undefined;
     }
     const res = doResolveWithArgs(global, specifier_str, source.*, is_esm, true, false) catch {
-        global.clearException();
+        if (exc := global.tryTakeException()) {
+            if (exc.@"as"(bun.api.ResolveMessage) != null) {
+                return .js_undefined;
+            }
+            if (global.throwValue(exc) == error.JSError) {}
+            return .zero;
+        }
         return .js_undefined;
     };
     return res;

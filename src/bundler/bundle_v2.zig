@@ -876,22 +876,62 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                     _ = &file_map_result;
                     var path_primary = file_map_result.path_pair.primary;
                     _ = &path_primary;
-                    const entry = bun.handleOom(self.pathToSourceIndexMap(target).getOrPut(self.allocator(), path_primary.text));
-                    if ((!entry.found_existing)) {
-                        const loader: Loader = brk: {
-                        const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
-                        if (record.loader) |out_loader| {
-                            _ = &out_loader;
-                            break :brk out_loader;
-                        }
-                        break :brk ((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (options.Loader.file));
+                    const record_for_loader: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
+                    const loader: Loader = brk: {
+                    if (record_for_loader.loader) |out_loader| {
+                        _ = &out_loader;
+                        break :brk out_loader;
+                    }
+                    break :brk ((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (options.Loader.file));
 };
-                        path_primary.pretty = bun.handleOom((blk_u_18: {
-                        break :blk_u_18 self.allocator().dupe(u8, path_primary.text);
+                    const is_html_entrypoint = (((loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
+                    const key_loader = self.keyLoaderForPath((&path_primary), record_for_loader.loader, (&transpiler.options.loaders));
+                    if (is_html_entrypoint) {
+                        record_for_loader.loader = loader;
+                        record_for_loader.kind = .html_manifest;
+                        var out_source_index: Index = Index.invalid;
+                        _ = &out_source_index;
+                        if (self.pathToSourceIndexMap(target).get(path_primary.text)) |existing_id| {
+                            _ = &existing_id;
+                            out_source_index = Index.init(existing_id);
+                        } else {
+                            _ = self.ensureClientTranspiler();
+                            const browser_entry = bun.handleOom(self.pathToSourceIndexMap(.browser).getOrPut(self.allocator(), path_primary.text));
+                            if ((!browser_entry.found_existing)) {
+                                path_primary.pretty = bun.handleOom((blk_u_18: {
+                                break :blk_u_18 self.allocator().dupe(u8, path_primary.text);
 
 }));
+                                file_map_result.path_pair.primary = path_primary;
+                                browser_entry.key_ptr.* = path_primary.text;
+                                const browser_idx = (blk_catch_6: { break :blk_catch_6 ((self.enqueueParseTask((&file_map_result), (&.{ .path = path_primary, .contents = "" }), loader, .browser)) catch |oom_err| { _ = &oom_err; break :blk_catch_6 @as(Index.Int, bun.handleOom(oom_err)); }); });
+                                browser_entry.value_ptr.* = browser_idx;
+                                _ = (self.graph.entry_points.append(self.allocator(), Index.init(browser_idx))) catch unreachable;
+                            }
+                            _ = (self.generateServerHTMLModule((&path_primary), target, record_for_loader, path_primary.text)) catch unreachable;
+                            out_source_index = record_for_loader.source_index;
+                        }
+                        const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
+                        record.source_index = out_source_index;
+                        record.path = self.graph.input_files.items(.source)[@as(usize, @intCast(out_source_index.get()))].path;
+                        const newly_scheduled_html = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, out_source_index.get()));
+                        if ((newly_scheduled_html > 0)) {
+                            self.graph.pending_items = (self.graph.pending_items + @as(u32, @intCast(newly_scheduled_html)));
+                        }
+                        return;
+                    }
+                    const entry = bun.handleOom(self.pathToSourceIndexMap(target).getOrPutKeyed(self.allocator(), (&path_primary), key_loader));
+                    if ((!entry.found_existing)) {
+                        path_primary.pretty = (if (key_loader) |kl| bun.handleOom(std.fmt.allocPrint(self.allocator(), "{s} with {{ type: '{s}' }}", .{ path_primary.text, @tagName(if (comptime @typeInfo(@TypeOf(kl)) == .pointer) kl.* else kl) })) else bun.handleOom((blk_u_19: {
+                        break :blk_u_19 self.allocator().dupe(u8, path_primary.text);
+
+})));
                         file_map_result.path_pair.primary = path_primary;
-                        const idx = (blk_catch_6: { break :blk_catch_6 ((self.enqueueParseTask((&file_map_result), (&.{ .path = path_primary, .contents = "" }), loader, import_record.original_target)) catch |oom_err| { _ = &oom_err; break :blk_catch_6 @as(Index.Int, bun.handleOom(oom_err)); }); });
+                        const idx = (blk_catch_9: { break :blk_catch_9 ((self.enqueueParseTask((&file_map_result), (&.{ .path = path_primary, .contents = "" }), loader, import_record.original_target)) catch |oom_err| { _ = &oom_err; break :blk_catch_9 @as(Index.Int, bun.handleOom(oom_err)); }); });
+                        self.graph.input_files.items(.key_loader)[cp_cast_int(usize, idx)] = key_loader;
+                        if ((key_loader != null)) {
+                            self.graph.has_any_key_loaders = true;
+                        }
                         entry.value_ptr.* = idx;
                         const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
                         record.source_index = Index.init(idx);
@@ -917,7 +957,7 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
             var resolve_result: _resolver.Result = undefined;
             _ = &resolve_result;
             while (true) {
-                resolve_result = (blk_catch_7: { break :blk_catch_7 ((transpiler.resolver.resolve(source_dir, import_record.specifier, import_record.kind)) catch |e| { _ = &e; if ((e == error.ModuleNotFound)) {
+                resolve_result = (blk_catch_10: { break :blk_catch_10 ((transpiler.resolver.resolve(source_dir, import_record.specifier, import_record.kind)) catch |e| { _ = &e; if ((e == error.ModuleNotFound)) {
                     if (self.transpiler.options.dev_server) |dev| {
                         _ = &dev;
                         if ((!had_busted_dir_cache)) {
@@ -986,8 +1026,8 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
             }
             if ((path.pretty.ptr == path.text.ptr)) {
                 const rel = bun.path.relativePlatform(transpiler.fs.top_level_dir, path.text, .loose, false);
-                path.pretty = bun.handleOom((blk_u_19: {
-                break :blk_u_19 self.allocator().dupe(u8, rel);
+                path.pretty = bun.handleOom((blk_u_20: {
+                break :blk_u_20 self.allocator().dupe(u8, rel);
 
 }));
             }
@@ -1014,7 +1054,7 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                     if ((!browser_entry.found_existing)) {
                         path.* = bun.handleOom(self.pathWithPrettyInitialized(path.*, .browser));
                         browser_entry.key_ptr.* = path.text;
-                        const browser_idx = (blk_catch_14: { break :blk_catch_14 ((self.enqueueParseTask((&resolve_result), (&.{ .path = path.*, .contents = "" }), loader, .browser)) catch |oom_err| { _ = &oom_err; break :blk_catch_14 @as(Index.Int, bun.handleOom(oom_err)); }); });
+                        const browser_idx = (blk_catch_17: { break :blk_catch_17 ((self.enqueueParseTask((&resolve_result), (&.{ .path = path.*, .contents = "" }), loader, .browser)) catch |oom_err| { _ = &oom_err; break :blk_catch_17 @as(Index.Int, bun.handleOom(oom_err)); }); });
                         browser_entry.value_ptr.* = browser_idx;
                         _ = (self.graph.entry_points.append(self.allocator(), Index.init(browser_idx))) catch unreachable;
                     }
@@ -1026,13 +1066,13 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                 if ((!entry.found_existing)) {
                     path.* = bun.handleOom(self.pathWithPrettyInitialized(path.*, target));
                     entry.key_ptr.* = path.text;
-                    const idx = (blk_catch_17: { break :blk_catch_17 ((self.enqueueParseTask((&resolve_result), (&.{ .path = path.*, .contents = "" }), loader, import_record.original_target)) catch |oom_err| { _ = &oom_err; break :blk_catch_17 @as(Index.Int, bun.handleOom(oom_err)); }); });
+                    const idx = (blk_catch_20: { break :blk_catch_20 ((self.enqueueParseTask((&resolve_result), (&.{ .path = path.*, .contents = "" }), loader, import_record.original_target)) catch |oom_err| { _ = &oom_err; break :blk_catch_20 @as(Index.Int, bun.handleOom(oom_err)); }); });
                     entry.value_ptr.* = idx;
                     out_source_index = Index.init(idx);
                     if ((resolve_result.path_pair.secondary != null)) {
                         const secondary = (&resolve_result.path_pair.secondary.?);
                         if ((((!secondary.is_disabled) and (secondary != path)) and (!strings.eqlLong(secondary.text, path.text, true)))) {
-                            const secondary_path_to_copy = (blk_catch_18: { break :blk_catch_18 ((secondary.dupeAlloc(self.allocator())) catch |oom_err| { _ = &oom_err; break :blk_catch_18 bun.handleOom(oom_err); }); });
+                            const secondary_path_to_copy = (blk_catch_21: { break :blk_catch_21 ((secondary.dupeAlloc(self.allocator())) catch |oom_err| { _ = &oom_err; break :blk_catch_21 bun.handleOom(oom_err); }); });
                             self.graph.input_files.items(.secondary_path)[cp_cast_int(usize, idx)] = secondary_path_to_copy.text;
                             self.graph.has_any_secondary_paths = true;
                         }
@@ -1077,11 +1117,11 @@ pub fn enqueueFileFromDevServerIncrementalGraphInvalidation(self: *BundleV2, pat
             if (entry.found_existing) {
                 return;
             }
-            const t = (blk_u_20: {
-            break :blk_u_20 self.transpilerForTarget(target);
+            const t = (blk_u_21: {
+            break :blk_u_21 self.transpilerForTarget(target);
 
 });
-            const result = (blk_catch_19: { break :blk_catch_19 ((t.resolveEntryPoint(path_slice)) catch |__ce_19| { _ = &__ce_19; return; }); });
+            const result = (blk_catch_22: { break :blk_catch_22 ((t.resolveEntryPoint(path_slice)) catch |__ce_22| { _ = &__ce_22; return; }); });
             var path = result.path_pair.primary;
             _ = &path;
             _ = self.incrementScanCounter();
@@ -1093,8 +1133,8 @@ pub fn enqueueFileFromDevServerIncrementalGraphInvalidation(self: *BundleV2, pat
             entry.value_ptr.* = source_index.get();
             _ = bun.handleOom(self.graph.ast.append(self.allocator(), JSAst.empty));
             _ = try self.graph.input_files.append(self.allocator(), .{ .source = .{ .path = path, .contents = "", .index = source_index }, .loader = loader, .side_effects = result.primary_side_effects_data });
-            var task = (blk_u_21: {
-            break :blk_u_21 try self.allocator().create(ParseTask);
+            var task = (blk_u_22: {
+            break :blk_u_22 try self.allocator().create(ParseTask);
 
 });
             _ = &task;
@@ -1171,8 +1211,8 @@ pub fn enqueueEntryItem(self: *BundleV2, resolve: _resolver.Result, is_entry_poi
             entry.value_ptr.* = source_index.get();
             _ = bun.handleOom(self.graph.ast.append(self.allocator(), JSAst.empty));
             _ = try self.graph.input_files.append(self.allocator(), .{ .source = .{ .path = path.*, .contents = "", .index = source_index }, .loader = loader, .side_effects = resolve.primary_side_effects_data });
-            var task = (blk_u_22: {
-            break :blk_u_22 try self.allocator().create(ParseTask);
+            var task = (blk_u_23: {
+            break :blk_u_23 try self.allocator().create(ParseTask);
 
 });
             _ = &task;
@@ -1206,8 +1246,8 @@ pub fn enqueueEntryItem(self: *BundleV2, resolve: _resolver.Result, is_entry_poi
 
 pub fn init(transpiler: *Transpiler, bake_options: ?BundleBakeOptions, alloc: std.mem.Allocator, event_loop: EventLoop, cli_watch_flag: bool, thread_pool: ?*ThreadPoolLib, heap: ThreadLocalArena) !*BundleV2 {
             _ = transpiler.env.loadTracy();
-            const bundle = (blk_u_23: {
-            break :blk_u_23 try alloc.create(BundleV2);
+            const bundle = (blk_u_24: {
+            break :blk_u_24 try alloc.create(BundleV2);
 
 });
             transpiler.options.mark_builtins_as_external = (transpiler.options.target.isBun() or (transpiler.options.target == .node));
@@ -1242,7 +1282,7 @@ pub fn init(transpiler: *Transpiler, bake_options: ?BundleBakeOptions, alloc: st
             bundle.linker.resolver = (&bundle.transpiler.resolver);
             bundle.linker.graph.code_splitting = transpiler.options.code_splitting;
             if ((transpiler.options.code_splitting and (transpiler.options.output_format != .esm))) {
-                if (transpiler.log.addError(null, bun.logger.Loc.Empty, "Code splitting is currently only supported when format is set to \"esm\"")) |_| {} else |__ce_20| { _ = &__ce_20;  }
+                if (transpiler.log.addError(null, bun.logger.Loc.Empty, "Code splitting is currently only supported when format is set to \"esm\"")) |_| {} else |__ce_23| { _ = &__ce_23;  }
             }
             bundle.linker.options.minify_syntax = transpiler.options.minify_syntax;
             bundle.linker.options.minify_identifiers = transpiler.options.minify_identifiers;
@@ -1267,15 +1307,15 @@ pub fn init(transpiler: *Transpiler, bake_options: ?BundleBakeOptions, alloc: st
             bundle.linker.options.metafile_json_path = transpiler.options.metafile_json_path;
             bundle.linker.options.metafile_markdown_path = transpiler.options.metafile_markdown_path;
             bundle.linker.dev_server = transpiler.options.dev_server;
-            const pool = (blk_u_24: {
-            break :blk_u_24 try bundle.allocator().create(ThreadPool);
+            const pool = (blk_u_25: {
+            break :blk_u_25 try bundle.allocator().create(ThreadPool);
 
 });
             if (cli_watch_flag) {
                 _ = Watcher.enableHotModuleReloading(bundle, null);
             }
-            var _guard_heap = DeinitGuard(@TypeOf(bundle.graph.heap)){ .ptr = (blk_u_25: {
-            break :blk_u_25 (&bundle.graph.heap);
+            var _guard_heap = DeinitGuard(@TypeOf(bundle.graph.heap)){ .ptr = (blk_u_26: {
+            break :blk_u_26 (&bundle.graph.heap);
 
 }) };
             _ = &_guard_heap;
@@ -1307,7 +1347,7 @@ pub fn decrementScanCounter(self: *BundleV2) void {
 
 pub fn onAfterDecrementScanCounter(self: *BundleV2) void {
             if ((self.asynchronous and self.isDone())) {
-                if (self.finishFromBakeDevServer(((self.transpiler.options.dev_server) orelse (@panic("No dev server attached in asynchronous bundle job"))))) |_| {} else |__ce_21| { _ = &__ce_21; _ = bun.outOfMemory(); }
+                if (self.finishFromBakeDevServer(((self.transpiler.options.dev_server) orelse (@panic("No dev server attached in asynchronous bundle job"))))) |_| {} else |__ce_24| { _ = &__ce_24; _ = bun.outOfMemory(); }
             }
     }
 
@@ -1317,8 +1357,8 @@ pub fn enqueueEntryPoints(self: *BundleV2, comptime variant: anytype, data: anyt
                 _ = try self.graph.input_files.append(self.allocator(), Graph.InputFile{ .source = rt.source, .loader = .js, .side_effects = _resolver.SideEffects.no_side_effects__pure_data });
                 _ = try self.graph.ast.append(self.allocator(), JSAst.empty);
                 _ = try self.pathToSourceIndexMap(self.transpiler.options.target).put(self.allocator(), "bun:wrap", Index.runtime.get());
-                var runtime_parse_task = (blk_u_26: {
-                break :blk_u_26 try self.allocator().create(ParseTask);
+                var runtime_parse_task = (blk_u_27: {
+                break :blk_u_27 try self.allocator().create(ParseTask);
 
 });
                 _ = &runtime_parse_task;
@@ -1354,11 +1394,27 @@ for (cp_iter_slice(data)) |entry_point| {
                         _ = &file_map;
                         if (file_map.resolve("", entry_point)) |file_map_result| {
                             _ = &file_map_result;
-                            _ = try self.enqueueEntryItem(file_map_result, true, self.transpiler.options.target, null);
+                            const fm_target = brk: {
+                            const main_target = self.transpiler.options.target;
+                            if (main_target.isServerSide()) {
+                                if (file_map_result.pathConst()) |path| {
+                                    _ = &path;
+                                    if (path.loader((&self.transpiler.options.loaders))) |loader| {
+                                        _ = &loader;
+                                        if ((loader == .html)) {
+                                            _ = self.ensureClientTranspiler();
+                                            break :brk .browser;
+                                        }
+                                    }
+                                }
+                            }
+                            break :brk main_target;
+};
+                            _ = try self.enqueueEntryItem(file_map_result, true, fm_target, null);
                             continue;
                         }
                     }
-                    const resolved = (blk_catch_22: { break :blk_catch_22 ((self.transpiler.resolveEntryPoint(entry_point)) catch |__ce_22| { _ = &__ce_22; continue; }); });
+                    const resolved = (blk_catch_25: { break :blk_catch_25 ((self.transpiler.resolveEntryPoint(entry_point)) catch |__ce_25| { _ = &__ce_25; continue; }); });
                     _ = try self.enqueueEntryItem(resolved, true, brk: {
                     const main_target = self.transpiler.options.target;
                     if (main_target.isServerSide()) {
@@ -1383,8 +1439,8 @@ const abs_paths = data.files.set.keys();
                 {
                     var i: usize = 0;
                     _ = &i;
-                    const __end_28 = abs_paths.len;
-                    while (i < __end_28) : (i += 1) {
+                    const __end_29 = abs_paths.len;
+                    while (i < __end_29) : (i += 1) {
                         const abs_path = abs_paths[@as(usize, @intCast(i))];
                         const flags = flags_list[@as(usize, @intCast(i))];
                         const transpiler = (if (((flags.client and (!flags.server)) and (!flags.ssr))) self.transpilerForTarget(.browser) else self.transpiler);
@@ -1403,7 +1459,7 @@ const abs_paths = data.files.set.keys();
                         if (any_plugin_matched) {
                             continue;
                         }
-                        const resolved = (blk_catch_23: { break :blk_catch_23 ((transpiler.resolveEntryPoint(abs_path)) catch |e| { _ = &e; const dev = self.transpiler.options.dev_server.?;
+                        const resolved = (blk_catch_26: { break :blk_catch_26 ((transpiler.resolveEntryPoint(abs_path)) catch |e| { _ = &e; const dev = self.transpiler.options.dev_server.?;
                         if (dev.handleParseTaskFailure(e, (if (flags.client) .client else .server), abs_path, transpiler.log, self)) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                         _ = transpiler.log.reset();
                         continue; }); });
@@ -1435,7 +1491,7 @@ for (cp_iter_slice(data.files.keys())) |key| {
                     if (self.enqueueEntryPointOnResolvePluginIfNeeded(abs_path, target, null)) {
                         continue;
                     }
-                    const resolved = (blk_catch_25: { break :blk_catch_25 ((self.transpiler.resolveEntryPoint(abs_path)) catch |__ce_25| { _ = &__ce_25; continue; }); });
+                    const resolved = (blk_catch_28: { break :blk_catch_28 ((self.transpiler.resolveEntryPoint(abs_path)) catch |__ce_28| { _ = &__ce_28; continue; }); });
                     _ = try self.enqueueEntryItem(resolved, true, target, null);
                 }
 },
@@ -1449,8 +1505,8 @@ _ = (comptime unreachable);
 pub fn cloneAST(self: *BundleV2) !void {
             var trace = bun.perf.trace("Bundler.cloneAST");
             _ = &trace;
-            var _guard_trace = TraceEndGuard(@TypeOf(trace)){ .ptr = (blk_u_31: {
-            break :blk_u_31 (&trace);
+            var _guard_trace = TraceEndGuard(@TypeOf(trace)){ .ptr = (blk_u_32: {
+            break :blk_u_32 (&trace);
 
 }) };
             _ = &_guard_trace;
@@ -1463,8 +1519,8 @@ pub fn cloneAST(self: *BundleV2) !void {
                 _ = &module_scope;
                 for (cp_iter_slice((module_scope.*).children.slice())) |child| {
                     _ = &child;
-                    child.parent = (blk_u_34: {
-                    break :blk_u_34 (&(module_scope.*));
+                    child.parent = (blk_u_35: {
+                    break :blk_u_35 (&(module_scope.*));
 
 });
                 }
@@ -1508,15 +1564,15 @@ pub fn processServerComponentManifestFiles(self: *BundleV2) OOM!void {
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_35 = scbs.len;
-                while (i < __end_35) : (i += 1) {
+                const __end_36 = scbs.len;
+                while (i < __end_36) : (i += 1) {
                     const use = scbs.items(.use_directive)[@as(usize, @intCast(i))];
                     const source_id = scbs.items(.source_index)[@as(usize, @intCast(i))];
                     const ssr_index = scbs.items(.ssr_source_index)[@as(usize, @intCast(i))];
                     if ((use == .client)) {
                         const keys = named_exports_array[@as(usize, @intCast(source_id))].keys();
-                        const client_manifest_items = (blk_u_36: {
-                        break :blk_u_36 try alloc.alloc(G.Property, keys.len);
+                        const client_manifest_items = (blk_u_37: {
+                        break :blk_u_37 try alloc.alloc(G.Property, keys.len);
 
 });
                         if ((!sc.separate_ssr_graph)) {
@@ -1527,8 +1583,8 @@ pub fn processServerComponentManifestFiles(self: *BundleV2) OOM!void {
                         {
                             var j: usize = 0;
                             _ = &j;
-                            const __end_37 = keys.len;
-                            while (j < __end_37) : (j += 1) {
+                            const __end_38 = keys.len;
+                            while (j < __end_38) : (j += 1) {
                                 const export_name_string = keys[@as(usize, @intCast(j))];
                                 var client_item = (&client_manifest_items[@as(usize, @intCast(j))]);
                                 _ = &client_item;
@@ -1558,8 +1614,8 @@ pub fn enqueueParseTask(self: *BundleV2, resolve_result: *const _resolver.Result
             const source_index = Index.init((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))));
             _ = (self.graph.ast.append(self.allocator(), JSAst.empty)) catch unreachable;
             if (self.graph.input_files.append(self.allocator(), .{ .source = source.*, .loader = loader, .side_effects = loader.sideEffects() })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
-            var task = bun.handleOom((blk_u_38: {
-            break :blk_u_38 self.allocator().create(ParseTask);
+            var task = bun.handleOom((blk_u_39: {
+            break :blk_u_39 self.allocator().create(ParseTask);
 
 }));
             _ = &task;
@@ -1588,8 +1644,8 @@ pub fn enqueueParseTask2(self: *BundleV2, source: *const Logger.Source, loader: 
             const source_index = Index.init((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(self.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(self.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(self.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(self.graph.ast.len)) else cp_cast_int(i32, self.graph.ast.len)))));
             _ = (self.graph.ast.append(self.allocator(), JSAst.empty)) catch unreachable;
             if (self.graph.input_files.append(self.allocator(), .{ .source = source.*, .loader = loader, .side_effects = loader.sideEffects() })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
-            var task = bun.handleOom((blk_u_39: {
-            break :blk_u_39 self.allocator().create(ParseTask);
+            var task = bun.handleOom((blk_u_40: {
+            break :blk_u_40 self.allocator().create(ParseTask);
 
 }));
             _ = &task;
@@ -1626,8 +1682,8 @@ pub fn enqueueServerComponentGeneratedFile(self: *BundleV2, data: ServerComponen
 pub fn getAllDependencies(self: *BundleV2, reachable_files: []const Index, fetcher: *const DependenciesScanner) !void {
             var external_deps = bun.StringSet.init(bun.default_allocator);
             _ = &external_deps;
-            var _guard_external_deps = DeinitGuard(@TypeOf(external_deps)){ .ptr = (blk_u_40: {
-            break :blk_u_40 (&external_deps);
+            var _guard_external_deps = DeinitGuard(@TypeOf(external_deps)){ .ptr = (blk_u_41: {
+            break :blk_u_41 (&external_deps);
 
 }) };
             _ = &_guard_external_deps;
@@ -1696,7 +1752,7 @@ pub fn generateFromCLI(transpiler: *Transpiler, alloc: std.mem.Allocator, event_
                 return .{ .output_files = std.array_list.Managed(options.OutputFile).init(alloc), .metafile = null, .metafile_markdown = null };
             }
             const output_files = try bundle.linker.generateChunksInParallel(chunks, false);
-            const metafile: ?[]const u8 = (if (bundle.linker.options.metafile) (blk_catch_31: { break :blk_catch_31 ((LinkerContext.MetafileBuilder.generate(bun.default_allocator, (&bundle.linker), chunks)) catch |e| { _ = &e; break :blk_catch_31 blk: {
+            const metafile: ?[]const u8 = (if (bundle.linker.options.metafile) (blk_catch_34: { break :blk_catch_34 ((LinkerContext.MetafileBuilder.generate(bun.default_allocator, (&bundle.linker), chunks)) catch |e| { _ = &e; break :blk_catch_34 blk: {
             _ = bun.Output.warn("Failed to generate metafile: {s}", .{ @errorName(e) });
             break :blk null;
 }; }); }) else null);
@@ -1757,8 +1813,8 @@ pub fn addServerComponentBoundariesAsExtraEntryPoints(self: *BundleV2) !void {
                 {
                     var i: usize = 0;
                     _ = &i;
-                    const __end_43 = scbs.list.len;
-                    while (i < __end_43) : (i += 1) {
+                    const __end_44 = scbs.list.len;
+                    while (i < __end_44) : (i += 1) {
                         const original_index = scbs.list.items(.source_index)[@as(usize, @intCast(i))];
                         const ssr_index = scbs.list.items(.ssr_source_index)[@as(usize, @intCast(i))];
                         _ = self.graph.entry_points.appendAssumeCapacity(Index.init(original_index));
@@ -1817,15 +1873,15 @@ pub fn processFilesToCopy(self: *BundleV2, reachable_files: []const Index) !void
                         break :brk bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{f}", .{ template }));
 };
                         if ((loader == .text)) {
-                            const gop = (blk_catch_33: { break :blk_catch_33 ((seen_text_paths.getOrPut(output_path)) catch |oom_err| { _ = &oom_err; break :blk_catch_33 bun.handleOom(oom_err); }); });
+                            const gop = (blk_catch_36: { break :blk_catch_36 ((seen_text_paths.getOrPut(output_path)) catch |oom_err| { _ = &oom_err; break :blk_catch_36 bun.handleOom(oom_err); }); });
                             if (gop.found_existing) {
                                 if (additional_files[@as(usize, @intCast(index))].append(self.allocator(), AdditionalFile{ .output_file = gop.value_ptr.* })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                                 continue;
                             }
                             gop.value_ptr.* = @as(u32, @truncate(additional_output_files.items.len));
                         }
-                        _ = (additional_output_files.append(options.OutputFile.init(.{ .source_index = .init(index), .data = .{ .buffer = .{ .data = source.contents, .allocator = file_allocators[@as(usize, @intCast(index))] } }, .size = source.contents.len, .output_path = output_path, .input_path = bun.handleOom((blk_u_45: {
-                        break :blk_u_45 bun.default_allocator.dupe(u8, source.path.text);
+                        _ = (additional_output_files.append(options.OutputFile.init(.{ .source_index = .init(index), .data = .{ .buffer = .{ .data = source.contents, .allocator = file_allocators[@as(usize, @intCast(index))] } }, .size = source.contents.len, .output_path = output_path, .input_path = bun.handleOom((blk_u_46: {
+                        break :blk_u_46 bun.default_allocator.dupe(u8, source.path.text);
 
 })), .input_loader = (if ((loader == .text)) .text else .file), .output_kind = .asset, .loader = loader, .hash = content_hashes_for_additional_files[@as(usize, @intCast(index))], .side = .client, .entry_point_index = null, .is_executable = false }))) catch unreachable;
                         if (additional_files[@as(usize, @intCast(index))].append(self.allocator(), AdditionalFile{ .output_file = @as(u32, @truncate((additional_output_files.items.len - 1))) })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
@@ -1863,8 +1919,8 @@ pub fn onLoadFromJsLoop(load: *bun.jsc.API.JSBundler.Load) void {
 
 pub fn onLoad(load: *bun.jsc.API.JSBundler.Load, bundle: *BundleV2) void {
             _ = debug("onLoad: ({d}, {s})", .{ load.source_index.get(), @tagName(if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(load)) == .@"enum") @intFromEnum(load) else load.value))) == .pointer) (if (@typeInfo(@TypeOf(load)) == .@"enum") @intFromEnum(load) else load.value).* else (if (@typeInfo(@TypeOf(load)) == .@"enum") @intFromEnum(load) else load.value)) });
-            var _guard_load = DeinitGuard(bun.jsc.API.JSBundler.Load){ .ptr = (blk_u_46: {
-            break :blk_u_46 @as(*bun.jsc.API.JSBundler.Load, @ptrCast(@alignCast(load)));
+            var _guard_load = DeinitGuard(bun.jsc.API.JSBundler.Load){ .ptr = (blk_u_47: {
+            break :blk_u_47 @as(*bun.jsc.API.JSBundler.Load, @ptrCast(@alignCast(load)));
 
 }) };
             _ = &_guard_load;
@@ -1891,7 +1947,7 @@ const source = (&bundle.graph.input_files.items(.source)[@as(usize, @intCast(loa
                 _ = bundle.graph.pool.schedule(load.parse_task);
                 return;
             }
-            if (log.addErrorFmt(source, Logger.Loc.Empty, bun.default_allocator, "Module not found {f} in namespace {f}", .{ bun.fmt.quote(source.path.pretty), bun.fmt.quote(source.path.namespace) })) |_| {} else |__ce_37| { _ = &__ce_37;  }
+            if (log.addErrorFmt(source, Logger.Loc.Empty, bun.default_allocator, "Module not found {f} in namespace {f}", .{ bun.fmt.quote(source.path.pretty), bun.fmt.quote(source.path.namespace) })) |_| {} else |__ce_40| { _ = &__ce_40;  }
             _ = bundle.decrementScanCounter();
 },
 .success => |code| {
@@ -1921,7 +1977,7 @@ const should_copy_for_bundling = code.loader.shouldCopyForBundling();
                 if ((!bundle.shouldAddWatcherPlugin(load.namespace, load.path))) {
                     break :add_watchers;
                 }
-                const fd = (if (bun.Watcher.requires_file_descriptors) (switch (bun.sys.open((&(blk_catch_39: { break :blk_catch_39 ((std.posix.toPosixPath(load.path)) catch |__ce_39| { _ = &__ce_39; break :add_watchers; }); })), bun.Watcher.watch_open_flags, 0)) {
+                const fd = (if (bun.Watcher.requires_file_descriptors) (switch (bun.sys.open((&(blk_catch_42: { break :blk_catch_42 ((std.posix.toPosixPath(load.path)) catch |__ce_42| { _ = &__ce_42; break :add_watchers; }); })), bun.Watcher.watch_open_flags, 0)) {
 .result => |fd| fd,
 .err => break :add_watchers,
 }) else bun.invalid_fd);
@@ -1967,8 +2023,8 @@ pub fn onResolveFromJsLoop(resolve: *bun.jsc.API.JSBundler.Resolve) void {
     }
 
 pub fn onResolve(resolve: *bun.jsc.API.JSBundler.Resolve, bundle: *BundleV2) void {
-            var _guard_resolve = DeinitGuard(bun.jsc.API.JSBundler.Resolve){ .ptr = (blk_u_47: {
-            break :blk_u_47 @as(*bun.jsc.API.JSBundler.Resolve, @ptrCast(@alignCast(resolve)));
+            var _guard_resolve = DeinitGuard(bun.jsc.API.JSBundler.Resolve){ .ptr = (blk_u_48: {
+            break :blk_u_48 @as(*bun.jsc.API.JSBundler.Resolve, @ptrCast(@alignCast(resolve)));
 
 }) };
             _ = &_guard_resolve;
@@ -1988,8 +2044,29 @@ pub fn onResolve(resolve: *bun.jsc.API.JSBundler.Resolve, bundle: *BundleV2) voi
 if (strings.eqlComptime(resolve.import_record.namespace, "file")) {
                 if ((resolve.import_record.kind == .entry_point_build)) {
                     const target = resolve.import_record.original_target;
-                    const resolved = (blk_catch_41: { break :blk_catch_41 ((bundle.transpilerForTarget(target).resolveEntryPoint(resolve.import_record.specifier)) catch |__ce_41| { _ = &__ce_41; return; }); });
-                    const source_index = (blk_catch_42: { break :blk_catch_42 ((bundle.enqueueEntryItem(resolved, true, target, resolve.import_record.loader)) catch |__ce_42| { _ = &__ce_42; return; }); });
+                    var fm_resolved: ?bun.resolver.Result = null;
+                    _ = &fm_resolved;
+                    if (bundle.file_map) |file_map| {
+                        _ = &file_map;
+                        fm_resolved = file_map.resolve("", resolve.import_record.specifier);
+                    }
+                    const resolved = ((fm_resolved) orelse ((blk_catch_44: { break :blk_catch_44 ((bundle.transpilerForTarget(target).resolveEntryPoint(resolve.import_record.specifier)) catch |__ce_44| { _ = &__ce_44; return; }); })));
+                    const entry_target = brk: {
+                    if (target.isServerSide()) {
+                        if (resolved.pathConst()) |path| {
+                            _ = &path;
+                            if (((resolve.import_record.loader) orelse (path.loader((&bundle.transpiler.options.loaders))))) |loader| {
+                                _ = &loader;
+                                if ((loader == .html)) {
+                                    _ = bundle.ensureClientTranspiler();
+                                    break :brk .browser;
+                                }
+                            }
+                        }
+                    }
+                    break :brk target;
+};
+                    const source_index = (blk_catch_45: { break :blk_catch_45 ((bundle.enqueueEntryItem(resolved, true, entry_target, resolve.import_record.loader)) catch |__ce_45| { _ = &__ce_45; return; }); });
                     if (source_index) |idx| {
                         _ = &idx;
                         if (bundle.graph.entry_point_original_names.put(bundle.allocator(), idx, resolve.import_record.specifier)) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
@@ -2001,14 +2078,14 @@ if (strings.eqlComptime(resolve.import_record.namespace, "file")) {
             }
             if ((resolve.import_record.kind == .entry_point_build)) {
                 const log = bundle.logForResolutionFailures(resolve.import_record.source_file, resolve.import_record.original_target.bakeGraph());
-                if (log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Module not found {f} in namespace {f}", .{ bun.fmt.quote(resolve.import_record.specifier), bun.fmt.quote(resolve.import_record.namespace) })) |_| {} else |__ce_44| { _ = &__ce_44;  }
+                if (log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Module not found {f} in namespace {f}", .{ bun.fmt.quote(resolve.import_record.specifier), bun.fmt.quote(resolve.import_record.namespace) })) |_| {} else |__ce_47| { _ = &__ce_47;  }
             } else {
-                const source = (blk_u_48: {
-                break :blk_u_48 (&bundle.graph.input_files.items(.source)[@as(usize, @intCast(resolve.import_record.importer_source_index))]);
+                const source = (blk_u_49: {
+                break :blk_u_49 (&bundle.graph.input_files.items(.source)[@as(usize, @intCast(resolve.import_record.importer_source_index))]);
 
 });
                 const log = bundle.logForResolutionFailures(resolve.import_record.source_file, resolve.import_record.original_target.bakeGraph());
-                if (log.addRangeErrorFmt(source, resolve.import_record.range, bun.default_allocator, "Module not found {f} in namespace {f}", .{ bun.fmt.quote(resolve.import_record.specifier), bun.fmt.quote(resolve.import_record.namespace) })) |_| {} else |__ce_45| { _ = &__ce_45;  }
+                if (log.addRangeErrorFmt(source, resolve.import_record.range, bun.default_allocator, "Module not found {f} in namespace {f}", .{ bun.fmt.quote(resolve.import_record.specifier), bun.fmt.quote(resolve.import_record.namespace) })) |_| {} else |__ce_48| { _ = &__ce_48;  }
             }
 },
 .success => |result| {
@@ -2038,10 +2115,10 @@ var out_source_index: ?Index = null;
                         _ = mut_res.deinit();
                     } else {
                         const free_items: [2][]const u8 = [2][]const u8{ result.namespace, result.path };
-                        if (bundle.free_list.appendSlice((&free_items))) |_| {} else |__ce_46| { _ = &__ce_46;  }
+                        if (bundle.free_list.appendSlice((&free_items))) |_| {} else |__ce_49| { _ = &__ce_49;  }
                         _ = bundle.ensureClientTranspiler();
                         path = bun.handleOom(bundle.pathWithPrettyInitialized(path, .browser));
-                        const browser_existing = (blk_catch_47: { break :blk_catch_47 ((bundle.pathToSourceIndexMap(.browser).getOrPutPath(bundle.allocator(), (&path))) catch |oom_err| { _ = &oom_err; break :blk_catch_47 bun.handleOom(oom_err); }); });
+                        const browser_existing = (blk_catch_50: { break :blk_catch_50 ((bundle.pathToSourceIndexMap(.browser).getOrPutPath(bundle.allocator(), (&path))) catch |oom_err| { _ = &oom_err; break :blk_catch_50 bun.handleOom(oom_err); }); });
                         if ((!browser_existing.found_existing)) {
                             browser_existing.key_ptr.* = path.text;
                             const source_index = Index.init((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))));
@@ -2049,8 +2126,8 @@ var out_source_index: ?Index = null;
                             _ = (bundle.graph.ast.append(bundle.allocator(), JSAst.empty)) catch unreachable;
                             _ = (bundle.graph.input_files.append(bundle.allocator(), .{ .source = .{ .path = path, .contents = "", .index = source_index }, .loader = loader, .side_effects = .has_side_effects })) catch unreachable;
                             if (bundle.graph.entry_points.append(bundle.allocator(), source_index)) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
-                            var task = (blk_u_49: {
-                            break :blk_u_49 ((bun.default_allocator.create(ParseTask)) catch unreachable);
+                            var task = (blk_u_50: {
+                            break :blk_u_50 ((bun.default_allocator.create(ParseTask)) catch unreachable);
 
 });
                             _ = &task;
@@ -2068,10 +2145,10 @@ var out_source_index: ?Index = null;
                         out_source_index = dummy_record.source_index;
                     }
                 } else {
-                    const existing = (blk_catch_53: { break :blk_catch_53 ((bundle.pathToSourceIndexMap(resolve.import_record.original_target).getOrPutPath(bundle.allocator(), (&path))) catch |oom_err| { _ = &oom_err; break :blk_catch_53 bun.handleOom(oom_err); }); });
+                    const existing = (blk_catch_56: { break :blk_catch_56 ((bundle.pathToSourceIndexMap(resolve.import_record.original_target).getOrPutPath(bundle.allocator(), (&path))) catch |oom_err| { _ = &oom_err; break :blk_catch_56 bun.handleOom(oom_err); }); });
                     if ((!existing.found_existing)) {
                         const free_items: [2][]const u8 = [2][]const u8{ result.namespace, result.path };
-                        if (bundle.free_list.appendSlice((&free_items))) |_| {} else |__ce_54| { _ = &__ce_54;  }
+                        if (bundle.free_list.appendSlice((&free_items))) |_| {} else |__ce_57| { _ = &__ce_57;  }
                         path = bun.handleOom(bundle.pathWithPrettyInitialized(path, resolve.import_record.original_target));
                         existing.key_ptr.* = path.text;
                         const source_index = Index.init((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle.graph.ast.len)) else if (comptime @typeInfo(@TypeOf(bundle.graph.ast.len)) == .pointer and @typeInfo(@TypeOf(bundle.graph.ast.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle.graph.ast.len)) else cp_cast_int(i32, bundle.graph.ast.len)))));
@@ -2079,8 +2156,8 @@ var out_source_index: ?Index = null;
                         out_source_index = source_index;
                         _ = (bundle.graph.ast.append(bundle.allocator(), JSAst.empty)) catch unreachable;
                         _ = (bundle.graph.input_files.append(bundle.allocator(), .{ .source = .{ .path = path, .contents = "", .index = source_index }, .loader = loader, .side_effects = .has_side_effects })) catch unreachable;
-                        var task = (blk_u_50: {
-                        break :blk_u_50 ((bun.default_allocator.create(ParseTask)) catch unreachable);
+                        var task = (blk_u_51: {
+                        break :blk_u_51 ((bun.default_allocator.create(ParseTask)) catch unreachable);
 
 });
                         _ = &task;
@@ -2108,7 +2185,7 @@ var out_source_index: ?Index = null;
             } else {
                 if ((resolve.import_record.kind == .entry_point_build)) {
                     const log = bundle.logForResolutionFailures(resolve.import_record.source_file, resolve.import_record.original_target.bakeGraph());
-                    if (log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "The entry point {f} cannot be marked as external", .{ bun.fmt.quote(resolve.import_record.specifier) })) |_| {} else |__ce_58| { _ = &__ce_58;  }
+                    if (log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "The entry point {f} cannot be marked as external", .{ bun.fmt.quote(resolve.import_record.specifier) })) |_| {} else |__ce_61| { _ = &__ce_61;  }
                     var mut_res = result;
                     _ = &mut_res;
                     _ = mut_res.deinit();
@@ -2121,7 +2198,7 @@ var out_source_index: ?Index = null;
                         path.namespace = result.namespace;
                     }
                     const free_items: [2][]const u8 = [2][]const u8{ result.namespace, result.path };
-                    if (bundle.free_list.appendSlice((&free_items))) |_| {} else |__ce_59| { _ = &__ce_59;  }
+                    if (bundle.free_list.appendSlice((&free_items))) |_| {} else |__ce_62| { _ = &__ce_62;  }
                     const import_record: *ImportRecord = (&bundle.graph.ast.items(.import_records)[@as(usize, @intCast(resolve.import_record.importer_source_index))].slice()[@as(usize, @intCast(resolve.import_record.import_record_index))]);
                     import_record.path = path;
                 }
@@ -2134,7 +2211,7 @@ var out_source_index: ?Index = null;
                 } else {
                     const source_import_records = (&bundle.graph.ast.items(.import_records)[@as(usize, @intCast(resolve.import_record.importer_source_index))]);
                     if ((source_import_records.len <= resolve.import_record.import_record_index)) {
-                        const entry = (blk_catch_62: { break :blk_catch_62 ((bundle.resolve_tasks_waiting_for_import_source_index.getOrPut(bundle.allocator(), resolve.import_record.importer_source_index)) catch |oom_err| { _ = &oom_err; break :blk_catch_62 bun.handleOom(oom_err); }); });
+                        const entry = (blk_catch_65: { break :blk_catch_65 ((bundle.resolve_tasks_waiting_for_import_source_index.getOrPut(bundle.allocator(), resolve.import_record.importer_source_index)) catch |oom_err| { _ = &oom_err; break :blk_catch_65 bun.handleOom(oom_err); }); });
                         if ((!entry.found_existing)) {
                             entry.value_ptr.* = .{};
                         }
@@ -2179,20 +2256,20 @@ pub fn deinitWithoutFreeingArena(self: *BundleV2) void {
                 }
                 _ = on_parse_finalizers.deinit(bun.default_allocator);
             }
-            const _ast_ptr = (blk_u_52: {
-            break :blk_u_52 (&self.graph.ast);
+            const _ast_ptr = (blk_u_53: {
+            break :blk_u_53 (&self.graph.ast);
 
 });
-            const _input_ptr = (blk_u_53: {
-            break :blk_u_53 (&self.graph.input_files);
+            const _input_ptr = (blk_u_54: {
+            break :blk_u_54 (&self.graph.input_files);
 
 });
-            const _entry_ptr = (blk_u_54: {
-            break :blk_u_54 (&self.graph.entry_points);
+            const _entry_ptr = (blk_u_55: {
+            break :blk_u_55 (&self.graph.entry_points);
 
 });
-            const _entry_names_ptr = (blk_u_55: {
-            break :blk_u_55 (&self.graph.entry_point_original_names);
+            const _entry_names_ptr = (blk_u_56: {
+            break :blk_u_56 (&self.graph.entry_point_original_names);
 
 });
             var _guard_ast = DeinitWithAllocGuard(@TypeOf(_ast_ptr.*)){ .ptr = _ast_ptr, .alloc = self.allocator() };
@@ -2214,8 +2291,8 @@ pub fn deinitWithoutFreeingArena(self: *BundleV2) void {
             if ((self.graph.pool.workers_assignments.count() > 0)) {
                 {
                     _ = self.graph.pool.workers_assignments_lock.lock();
-                    const _lock_ptr = (blk_u_56: {
-                    break :blk_u_56 (&self.graph.pool.workers_assignments_lock);
+                    const _lock_ptr = (blk_u_57: {
+                    break :blk_u_57 (&self.graph.pool.workers_assignments_lock);
 
 });
                     var _guard_lock = UnlockGuard(@TypeOf(_lock_ptr.*)){ .ptr = _lock_ptr };
@@ -2271,7 +2348,7 @@ pub fn runFromJSInNewThread(self: *BundleV2, entry_points: []const []const u8) !
                 return error.BuildFailed;
             }
             if ((self.graph.entry_points.items.len == 0)) {
-                if (self.transpiler.log.addError(null, Logger.Loc.Empty, "None of the entry points could be bundled")) |_| {} else |__ce_65| { _ = &__ce_65;  }
+                if (self.transpiler.log.addError(null, Logger.Loc.Empty, "None of the entry points could be bundled")) |_| {} else |__ce_68| { _ = &__ce_68;  }
                 return error.BuildFailed;
             }
             _ = self.scanForSecondaryPaths();
@@ -2288,11 +2365,11 @@ pub fn runFromJSInNewThread(self: *BundleV2, entry_points: []const []const u8) !
             }
             var output_files = try self.linker.generateChunksInParallel(chunks, false);
             _ = &output_files;
-            const metafile: ?[]const u8 = (if (self.linker.options.metafile) (blk_catch_66: { break :blk_catch_66 ((LinkerContext.MetafileBuilder.generate(bun.default_allocator, (&self.linker), chunks)) catch |e| { _ = &e; break :blk_catch_66 blk: {
+            const metafile: ?[]const u8 = (if (self.linker.options.metafile) (blk_catch_69: { break :blk_catch_69 ((LinkerContext.MetafileBuilder.generate(bun.default_allocator, (&self.linker), chunks)) catch |e| { _ = &e; break :blk_catch_69 blk: {
             _ = bun.Output.warn("Failed to generate metafile: {s}", .{ @errorName(e) });
             break :blk null;
 }; }); }) else null);
-            const metafile_markdown: ?[]const u8 = (if (((self.linker.options.metafile_markdown_path.len > 0) and (metafile != null))) (blk_catch_67: { break :blk_catch_67 ((LinkerContext.MetafileBuilder.generateMarkdown(bun.default_allocator, metafile.?)) catch |e| { _ = &e; break :blk_catch_67 blk: {
+            const metafile_markdown: ?[]const u8 = (if (((self.linker.options.metafile_markdown_path.len > 0) and (metafile != null))) (blk_catch_70: { break :blk_catch_70 ((LinkerContext.MetafileBuilder.generateMarkdown(bun.default_allocator, metafile.?)) catch |e| { _ = &e; break :blk_catch_70 blk: {
             _ = bun.Output.warn("Failed to generate metafile markdown: {s}", .{ @errorName(e) });
             break :blk null;
 }; }); }) else null);
@@ -2314,11 +2391,11 @@ pub fn runFromJSInNewThread(self: *BundleV2, entry_points: []const []const u8) !
 
 pub fn writeMetafileOutput(output_files: *std.array_list.Managed(options.OutputFile), outdir: []const u8, file_path: []const u8, content: []const u8, output_kind: jsc.API.BuildArtifact.OutputKind) !void {
             if ((outdir.len > 0)) {
-                var root_dir = (blk_catch_68: { break :blk_catch_68 ((bun.FD.cwd().stdDir().makeOpenPath(outdir, .{})) catch |e| { _ = &e; _ = bun.Output.warn("Failed to open output directory '{s}': {s}", .{ outdir, @errorName(e) });
+                var root_dir = (blk_catch_71: { break :blk_catch_71 ((bun.FD.cwd().stdDir().makeOpenPath(outdir, .{})) catch |e| { _ = &e; _ = bun.Output.warn("Failed to open output directory '{s}': {s}", .{ outdir, @errorName(e) });
                 return; }); });
                 _ = &root_dir;
-                var _guard_root_dir = CloseGuard(@TypeOf(root_dir)){ .ptr = (blk_u_59: {
-                break :blk_u_59 (&root_dir);
+                var _guard_root_dir = CloseGuard(@TypeOf(root_dir)){ .ptr = (blk_u_60: {
+                break :blk_u_60 (&root_dir);
 
 }) };
                 _ = &_guard_root_dir;
@@ -2327,22 +2404,22 @@ pub fn writeMetafileOutput(output_files: *std.array_list.Managed(options.OutputF
                 if (std.fs.path.dirname(file_path)) |parent| {
                     _ = &parent;
                     if ((parent.len > 0)) {
-                        if (root_dir.makePath(parent)) |_| {} else |__ce_69| { _ = &__ce_69;  }
+                        if (root_dir.makePath(parent)) |_| {} else |__ce_72| { _ = &__ce_72;  }
                     }
                 }
                 var path_buf: bun.PathBuffer = undefined;
                 _ = &path_buf;
-                if (jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&path_buf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_60: {
-                break :blk_u_60 @constCast(content.ptr);
+                if (jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&path_buf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_61: {
+                break :blk_u_61 @constCast(content.ptr);
 
 }), .len = @as(u32, @truncate(content.len)), .byte_len = @as(u32, @truncate(content.len)) } } }, .encoding = .buffer, .mode = 420, .dirfd = bun.FD.fromStdDir(root_dir), .file = .{ .path = .{ .string = bun.PathString.init(file_path) } } }).unwrap()) |_| {} else |e| { _ = &e; _ = bun.Output.warn("Failed to write metafile to '{s}': {s}", .{ file_path, @errorName(e) }); }
             }
             const is_json = (output_kind == .@"metafile-json");
-            _ = try output_files.append(options.OutputFile.init(.{ .loader = (if (is_json) .json else .file), .input_loader = (if (is_json) .json else .file), .input_path = bun.handleOom((blk_u_62: {
-            break :blk_u_62 bun.default_allocator.dupe(u8, (if (is_json) "metafile.json" else "metafile.md"));
+            _ = try output_files.append(options.OutputFile.init(.{ .loader = (if (is_json) .json else .file), .input_loader = (if (is_json) .json else .file), .input_path = bun.handleOom((blk_u_63: {
+            break :blk_u_63 bun.default_allocator.dupe(u8, (if (is_json) "metafile.json" else "metafile.md"));
 
-})), .output_path = bun.handleOom((blk_u_63: {
-            break :blk_u_63 bun.default_allocator.dupe(u8, file_path);
+})), .output_path = bun.handleOom((blk_u_64: {
+            break :blk_u_64 bun.default_allocator.dupe(u8, file_path);
 
 })), .data = .{ .saved = content.len }, .output_kind = output_kind, .is_executable = false, .side = null, .entry_point_index = null }));
     }
@@ -2399,15 +2476,15 @@ pub fn finishFromBakeDevServer(self: *BundleV2, dev_server: *bake.DevServer) bun
                         _ = css_total_files.appendAssumeCapacity(Index.init(index));
                         var parse_log = Logger.Log.init(self.allocator());
                         _ = &parse_log;
-                        var _guard_parse_log = DeinitGuard(Logger.Log){ .ptr = (blk_u_64: {
-                        break :blk_u_64 (&parse_log);
+                        var _guard_parse_log = DeinitGuard(Logger.Log){ .ptr = (blk_u_65: {
+                        break :blk_u_65 (&parse_log);
 
 }) };
                         _ = &_guard_parse_log;
                         var ___guard_parse_log_moved = false; _ = &___guard_parse_log_moved;
                         defer if (!___guard_parse_log_moved) { ___guard_parse_log_moved = true; const __T = @TypeOf(_guard_parse_log); if (@typeInfo(__T) == .optional) { if (_guard_parse_log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_parse_log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_parse_log; _drop_val.__cp_deinit(); } };
-                        const parse_log_ptr = (blk_u_65: {
-                        break :blk_u_65 (&parse_log);
+                        const parse_log_ptr = (blk_u_66: {
+                        break :blk_u_66 (&parse_log);
 
 });
                         if ((self.linker.scanCSSImports(@as(u32, @intCast(index)), import_records.slice(), css_asts, sources, loaders, parse_log_ptr) == .errors)) {
@@ -2469,8 +2546,8 @@ pub fn finishFromBakeDevServer(self: *BundleV2, dev_server: *bake.DevServer) bun
                     _ = bun.assert((self.graph.ast.items(.parts)[@as(usize, @intCast(idx.get()))].len != 0));
                 }
             }
-            _ = self.linker.computeDataForSourceMap((blk_u_70: {
-            break :blk_u_70 @as([]Index.Int, @ptrCast(js_reachable_files));
+            _ = self.linker.computeDataForSourceMap((blk_u_71: {
+            break :blk_u_71 @as([]Index.Int, @ptrCast(js_reachable_files));
 
 }));
             var _oom_guard_sm = OutOfMemoryErrGuard{  };
@@ -2478,8 +2555,8 @@ pub fn finishFromBakeDevServer(self: *BundleV2, dev_server: *bake.DevServer) bun
             var ___oom_guard_sm_moved = false; _ = &___oom_guard_sm_moved;
             errdefer if (!___oom_guard_sm_moved) { ___oom_guard_sm_moved = true; const __T = @TypeOf(_oom_guard_sm); if (@typeInfo(__T) == .optional) { if (_oom_guard_sm) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { _oom_guard_sm.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = _oom_guard_sm; _drop_val.__cp_errdeinit(); } };
             _ = self.graph.heap.helpCatchMemoryIssues();
-            var js_part_ranges = (blk_u_71: {
-            break :blk_u_71 try self.allocator().alloc(PartRange, js_reachable_files.len);
+            var js_part_ranges = (blk_u_72: {
+            break :blk_u_72 try self.allocator().alloc(PartRange, js_reachable_files.len);
 
 });
             _ = &js_part_ranges;
@@ -2487,19 +2564,19 @@ pub fn finishFromBakeDevServer(self: *BundleV2, dev_server: *bake.DevServer) bun
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_72 = js_reachable_files.len;
-                while (idx < __end_72) : (idx += 1) {
+                const __end_73 = js_reachable_files.len;
+                while (idx < __end_73) : (idx += 1) {
                     const source_index = js_reachable_files[@as(usize, @intCast(idx))];
                     js_part_ranges[cp_cast_int(usize, idx)] = .{ .source_index = source_index, .part_index_begin = 0, .part_index_end = parts[@as(usize, @intCast(source_index.get()))].len };
                 }
             }
-            var chunks = (blk_u_73: {
-            break :blk_u_73 try self.allocator().alloc(Chunk, ((1 + start.css_entry_points.count()) + html_files.count()));
+            var chunks = (blk_u_74: {
+            break :blk_u_74 try self.allocator().alloc(Chunk, ((1 + start.css_entry_points.count()) + html_files.count()));
 
 });
             _ = &chunks;
-            chunks[cp_cast_int(usize, 0)] = .{ .entry_point = .{ .entry_point_id = 0, .source_index = 0, .is_entry_point = true }, .content = .{ .javascript = .{ .files_in_chunk_order = (blk_u_74: {
-            break :blk_u_74 @as([]Index.Int, @ptrCast(js_reachable_files));
+            chunks[cp_cast_int(usize, 0)] = .{ .entry_point = .{ .entry_point_id = 0, .source_index = 0, .is_entry_point = true }, .content = .{ .javascript = .{ .files_in_chunk_order = (blk_u_75: {
+            break :blk_u_75 @as([]Index.Int, @ptrCast(js_reachable_files));
 
 }), .parts_in_chunk_in_order = js_part_ranges } }, .output_source_map = SourceMap.SourceMapPieces.init(self.allocator()) };
             const css_chunks = chunks[1..][0..start.css_entry_points.count()];
@@ -2511,8 +2588,8 @@ pub fn finishFromBakeDevServer(self: *BundleV2, dev_server: *bake.DevServer) bun
                 const entry_point = css_keys[@as(usize, @intCast(css_i))];
                 const eps: [1]Index = [1]Index{ entry_point };
                 const order = self.linker.findImportedFilesInCSSOrder(self.allocator(), (&eps));
-                chunk.* = .{ .entry_point = .{ .entry_point_id = @intCast(entry_point.get()), .source_index = entry_point.get(), .is_entry_point = false }, .content = .{ .css = .{ .imports_in_chunk_in_order = order, .asts = (blk_u_75: {
-                break :blk_u_75 try self.allocator().alloc(bun.css.BundlerStyleSheet, order.len);
+                chunk.* = .{ .entry_point = .{ .entry_point_id = @intCast(entry_point.get()), .source_index = entry_point.get(), .is_entry_point = false }, .content = .{ .css = .{ .imports_in_chunk_in_order = order, .asts = (blk_u_76: {
+                break :blk_u_76 try self.allocator().alloc(bun.css.BundlerStyleSheet, order.len);
 
 }) } }, .output_source_map = SourceMap.SourceMapPieces.init(self.allocator()) };
             }
@@ -2539,8 +2616,8 @@ pub fn enqueueOnResolvePluginIfNeeded(self: *BundleV2, source_index: Index.Int, 
             if (self.plugins) |plugins| {
                 _ = &plugins;
                 if (plugins.hasAnyMatches((&import_record.path), false)) {
-                    var resolve: *jsc.API.JSBundler.Resolve = (blk_u_76: {
-                    break :blk_u_76 ((bun.default_allocator.create(jsc.API.JSBundler.Resolve)) catch unreachable);
+                    var resolve: *jsc.API.JSBundler.Resolve = (blk_u_77: {
+                    break :blk_u_77 ((bun.default_allocator.create(jsc.API.JSBundler.Resolve)) catch unreachable);
 
 });
                     _ = &resolve;
@@ -2562,8 +2639,8 @@ pub fn enqueueEntryPointOnResolvePluginIfNeeded(self: *BundleV2, entry_point: []
                 temp_path.namespace = "file";
                 if (plugins.hasAnyMatches((&temp_path), false)) {
                     _ = debug("Entry point '{s}' plugin match", .{ entry_point });
-                    var resolve: *jsc.API.JSBundler.Resolve = (blk_u_77: {
-                    break :blk_u_77 ((bun.default_allocator.create(jsc.API.JSBundler.Resolve)) catch unreachable);
+                    var resolve: *jsc.API.JSBundler.Resolve = (blk_u_78: {
+                    break :blk_u_78 ((bun.default_allocator.create(jsc.API.JSBundler.Resolve)) catch unreachable);
 
 });
                     _ = &resolve;
@@ -2582,12 +2659,12 @@ pub fn enqueueOnLoadPluginIfNeeded(self: *BundleV2, parse: *ParseTask) bool {
                 return true;
             }
             if (bun.strings.eqlComptime(parse.path.namespace, "dataurl")) {
-                const maybe_data_url = (blk_catch_73: { break :blk_catch_73 ((DataURL.parse(parse.path.text)) catch |__ce_73| { _ = &__ce_73; return false; }); });
+                const maybe_data_url = (blk_catch_76: { break :blk_catch_76 ((DataURL.parse(parse.path.text)) catch |__ce_76| { _ = &__ce_76; return false; }); });
                 if ((maybe_data_url == null)) {
                     return false;
                 }
                 const data_url = maybe_data_url.?;
-                const maybe_decoded = (blk_catch_74: { break :blk_catch_74 ((data_url.decodeData(bun.default_allocator)) catch |__ce_74| { _ = &__ce_74; return false; }); });
+                const maybe_decoded = (blk_catch_77: { break :blk_catch_77 ((data_url.decodeData(bun.default_allocator)) catch |__ce_77| { _ = &__ce_77; return false; }); });
                 _ = bun.handleOom(self.free_list.append(maybe_decoded));
                 parse.contents_or_fd = .{ .contents = maybe_decoded };
                 parse.loader = (switch (data_url.decodeMimeType().category) {
@@ -2605,8 +2682,8 @@ pub fn enqueueOnLoadPluginIfNeededImpl(self: *BundleV2, parse: *ParseTask) bool 
                 _ = &plugins;
                 if (plugins.hasAnyMatches((&parse.path), true)) {
                     _ = debug("enqueue onLoad: {s}:{s}", .{ parse.path.namespace, parse.path.text });
-                    const load = bun.handleOom((blk_u_78: {
-                    break :blk_u_78 bun.default_allocator.create(jsc.API.JSBundler.Load);
+                    const load = bun.handleOom((blk_u_79: {
+                    break :blk_u_79 bun.default_allocator.create(jsc.API.JSBundler.Load);
 
 }));
                     load.* = jsc.API.JSBundler.Load.init(self, parse);
@@ -2780,23 +2857,23 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 _ = &target;
                 if (((import_record.*).tag == .bake_resolve_to_ssr_graph)) {
                     if ((self.framework == null)) {
-                        if (self.logForResolutionFailures(source.path.text, .ssr).addErrorFmt(source, (import_record.*).range.loc, self.allocator(), "The 'bunBakeGraph' import attribute cannot be used outside of a Bun Bake bundle", .{})) |_| {} else |__ce_75| { _ = &__ce_75; @panic("unexpected log error"); }
+                        if (self.logForResolutionFailures(source.path.text, .ssr).addErrorFmt(source, (import_record.*).range.loc, self.allocator(), "The 'bunBakeGraph' import attribute cannot be used outside of a Bun Bake bundle", .{})) |_| {} else |__ce_78| { _ = &__ce_78; @panic("unexpected log error"); }
                         continue;
                     }
                     const is_supported = ((self.framework.?.server_components != null) and self.framework.?.server_components.?.separate_ssr_graph);
                     if ((!is_supported)) {
-                        if (self.logForResolutionFailures(source.path.text, .ssr).addErrorFmt(source, (import_record.*).range.loc, self.allocator(), "Framework does not have a separate SSR graph to put this import into", .{})) |_| {} else |__ce_76| { _ = &__ce_76; @panic("unexpected log error"); }
+                        if (self.logForResolutionFailures(source.path.text, .ssr).addErrorFmt(source, (import_record.*).range.loc, self.allocator(), "Framework does not have a separate SSR graph to put this import into", .{})) |_| {} else |__ce_79| { _ = &__ce_79; @panic("unexpected log error"); }
                         continue;
                     }
-                    transpiler = (blk_u_83: {
-                    break :blk_u_83 self.ssr_transpiler;
+                    transpiler = (blk_u_84: {
+                    break :blk_u_84 self.ssr_transpiler;
 
 });
                     bake_graph = .ssr;
                     target = .bake_server_components_ssr;
                 } else {
-                    transpiler = (blk_u_84: {
-                    break :blk_u_84 self.transpilerForTarget(ctx.target);
+                    transpiler = (blk_u_85: {
+                    break :blk_u_85 self.transpilerForTarget(ctx.target);
 
 });
                     bake_graph = ctx.target.bakeGraph();
@@ -2810,33 +2887,39 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                         _ = &file_map_result;
                         var path_primary = file_map_result.path_pair.primary;
                         _ = &path_primary;
+                        const key_loader = self.keyLoaderForPath((&path_primary), (import_record.*).loader, (&transpiler.options.loaders));
                         const import_record_loader = (((import_record.*).loader) orelse (((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (.file))));
                         (import_record.*).loader = import_record_loader;
-                        if (self.pathToSourceIndexMap(target).get(path_primary.text)) |id| {
+                        const is_html_entrypoint = (((import_record_loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
+                        if (self.pathToSourceIndexMap(target).getKeyed((&path_primary), key_loader)) |id| {
                             _ = &id;
                             (import_record.*).source_index = .init(id);
                             continue;
                         }
-                        const resolve_entry = (blk_catch_77: { break :blk_catch_77 ((resolve_queue.getOrPut(path_primary.text)) catch |oom_err| { _ = &oom_err; break :blk_catch_77 bun.handleOom(oom_err); }); });
+                        if (is_html_entrypoint) {
+                            (import_record.*).kind = .html_manifest;
+                        }
+                        const resolve_key = (if (key_loader) |kl| bun.handleOom(std.fmt.allocPrint(self.allocator(), "{s} with {{ type: '{s}' }}", .{ path_primary.text, @tagName(if (comptime @typeInfo(@TypeOf(kl)) == .pointer) kl.* else kl) })) else path_primary.text);
+                        const resolve_entry = (blk_catch_80: { break :blk_catch_80 ((resolve_queue.getOrPut(resolve_key)) catch |oom_err| { _ = &oom_err; break :blk_catch_80 bun.handleOom(oom_err); }); });
                         if (resolve_entry.found_existing) {
                             (import_record.*).path = resolve_entry.value_ptr.*.path;
                             continue;
                         }
-                        path_primary.pretty = bun.handleOom((blk_u_85: {
-                        break :blk_u_85 self.allocator().dupe(u8, path_primary.text);
+                        path_primary.pretty = (if ((key_loader != null)) resolve_key else bun.handleOom((blk_u_86: {
+                        break :blk_u_86 self.allocator().dupe(u8, path_primary.text);
 
-}));
+})));
                         file_map_result.path_pair.primary = path_primary;
                         (import_record.*).path = path_primary;
-                        resolve_entry.key_ptr.* = path_primary.text;
+                        resolve_entry.key_ptr.* = resolve_key;
                         _ = debug("created ParseTask from FileMap: {s}", .{ path_primary.text });
-                        const resolve_task = bun.handleOom((blk_u_86: {
-                        break :blk_u_86 bun.default_allocator.create(ParseTask);
+                        const resolve_task = bun.handleOom((blk_u_87: {
+                        break :blk_u_87 bun.default_allocator.create(ParseTask);
 
 }));
                         file_map_result.path_pair.primary = path_primary;
                         resolve_task.* = ParseTask.init((&file_map_result), Index.invalid, self);
-                        resolve_task.known_target = target;
+                        resolve_task.known_target = (if (((import_record.*).kind == .html_manifest)) .browser else target);
                         resolve_task.jsx = transpiler.options.jsx;
                         resolve_task.jsx.development = (switch (transpiler.options.force_node_env) {
 .development => true,
@@ -2844,9 +2927,13 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
 .unspecified => transpiler.options.jsx.development,
 });
                         resolve_task.loader = import_record_loader;
+                        resolve_task.key_loader = key_loader;
                         resolve_task.tree_shaking = transpiler.options.tree_shaking;
                         resolve_task.side_effects = .has_side_effects;
                         resolve_entry.value_ptr.* = resolve_task;
+                        if (is_html_entrypoint) {
+                            _ = (self.generateServerHTMLModule((&path_primary), target, (&(import_record.*)), path_primary.text)) catch unreachable;
+                        }
                         continue;
                     }
                 }
@@ -2858,7 +2945,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 _ = &resolve_result;
                 const dummy_resolve_result: _resolver.Result = undefined;
                 inner: while (true) {
-                    resolve_result = (blk_catch_78: { break :blk_catch_78 ((transpiler.resolver.resolveWithFramework(source_dir, (import_record.*).path.text, (import_record.*).kind)) catch |e| { _ = &e; break :blk_catch_78 blk_res: {
+                    resolve_result = (blk_catch_82: { break :blk_catch_82 ((transpiler.resolver.resolveWithFramework(source_dir, (import_record.*).path.text, (import_record.*).kind)) catch |e| { _ = &e; break :blk_catch_82 blk_res: {
                     const log = self.logForResolutionFailures(source.path.text, bake_graph);
                     if ((e == error.ModuleNotFound)) {
                         if ((self.bun_watcher != null)) {
@@ -2894,7 +2981,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                                             if ((esm_note.len > 0)) {
                                                 if (addError(log, source, (import_record.*).range, self.allocator(), "Could not resolve: \"{s}\"", .{ (import_record.*).path.text }, (import_record.*).kind)) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                                                 if ((log.msgs.items.len > 0)) {
-                                                    var notes = (blk_catch_84: { break :blk_catch_84 ((self.allocator().alloc(Logger.Data, 1)) catch |oom_err| { _ = &oom_err; break :blk_catch_84 bun.handleOom(oom_err); }); });
+                                                    var notes = (blk_catch_88: { break :blk_catch_88 ((self.allocator().alloc(Logger.Data, 1)) catch |oom_err| { _ = &oom_err; break :blk_catch_88 bun.handleOom(oom_err); }); });
                                                     _ = &notes;
                                                     notes[cp_cast_int(usize, 0)] = Logger.rangeData(null, Logger.Range.None, esm_note);
                                                     log.msgs.items[@as(usize, @intCast((log.msgs.items.len - 1)))].notes = notes;
@@ -2973,7 +3060,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                                 _ = &hash;
                                 (import_record.*).path.text = path.text;
                                 (import_record.*).path.namespace = "file";
-                                (import_record.*).path.pretty = (blk_catch_88: { break :blk_catch_88 ((std.fmt.allocPrint(self.allocator(), (bun.bake.DevServer.asset_prefix ++ "/{s}{s}"), .{ (&std.fmt.bytesToHex(std.mem.asBytes((&hash)), .lower)), std.fs.path.extension(path.text) })) catch |oom_err| { _ = &oom_err; break :blk_catch_88 bun.handleOom(oom_err); }); });
+                                (import_record.*).path.pretty = (blk_catch_92: { break :blk_catch_92 ((std.fmt.allocPrint(self.allocator(), (bun.bake.DevServer.asset_prefix ++ "/{s}{s}"), .{ (&std.fmt.bytesToHex(std.mem.asBytes((&hash)), .lower)), std.fs.path.extension(path.text) })) catch |oom_err| { _ = &oom_err; break :blk_catch_92 bun.handleOom(oom_err); }); });
                                 (import_record.*).path.is_disabled = false;
                             } else {
                                 (import_record.*).path.text = path.text;
@@ -3014,7 +3101,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 if (is_html_entrypoint) {
                     (import_record.*).kind = .html_manifest;
                 }
-                const resolve_entry = (blk_catch_89: { break :blk_catch_89 ((resolve_queue.getOrPut(path.text)) catch |oom_err| { _ = &oom_err; break :blk_catch_89 bun.handleOom(oom_err); }); });
+                const resolve_entry = (blk_catch_93: { break :blk_catch_93 ((resolve_queue.getOrPut(path.text)) catch |oom_err| { _ = &oom_err; break :blk_catch_93 bun.handleOom(oom_err); }); });
                 if (resolve_entry.found_existing) {
                     (import_record.*).path = resolve_entry.value_ptr.*.path;
                     continue;
@@ -3023,8 +3110,8 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 (import_record.*).path = path.*;
                 resolve_entry.key_ptr.* = path.text;
                 _ = debug("created ParseTask: {s}", .{ path.text });
-                const resolve_task = bun.handleOom((blk_u_87: {
-                break :blk_u_87 bun.default_allocator.create(ParseTask);
+                const resolve_task = bun.handleOom((blk_u_88: {
+                break :blk_u_88 bun.default_allocator.create(ParseTask);
 
 }));
                 resolve_task.* = ParseTask.init((&resolve_result), Index.invalid, self);
@@ -3041,7 +3128,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 if ((resolve_result.path_pair.secondary != null)) {
                     const secondary = (&resolve_result.path_pair.secondary.?);
                     if ((((!secondary.is_disabled) and (secondary != path)) and (!strings.eqlLong(secondary.text, path.text, true)))) {
-                        resolve_task.secondary_path_for_commonjs_interop = (blk_catch_90: { break :blk_catch_90 ((secondary.dupeAlloc(self.allocator())) catch |oom_err| { _ = &oom_err; break :blk_catch_90 bun.handleOom(oom_err); }); });
+                        resolve_task.secondary_path_for_commonjs_interop = (blk_catch_94: { break :blk_catch_94 ((secondary.dupeAlloc(self.allocator())) catch |oom_err| { _ = &oom_err; break :blk_catch_94 bun.handleOom(oom_err); }); });
                     }
                 }
                 if (is_html_entrypoint) {
@@ -3054,8 +3141,8 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
 pub fn processResolveQueue(self: *BundleV2, resolve_queue: ResolveQueue, target: options.Target, importer_source_index: Index.Int) i32 {
             var diff: i32 = 0;
             _ = &diff;
-            const graph = (blk_u_88: {
-            break :blk_u_88 (&self.graph);
+            const graph = (blk_u_89: {
+            break :blk_u_89 (&self.graph);
 
 });
             var iter = resolve_queue.iterator();
@@ -3064,19 +3151,22 @@ pub fn processResolveQueue(self: *BundleV2, resolve_queue: ResolveQueue, target:
                 const value: *ParseTask = entry.value_ptr.*;
                 const loader = ((value.loader) orelse (((value.path.loader((&self.transpiler.options.loaders))) orelse (options.Loader.file))));
                 const is_html_entrypoint = (((loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
-                const map: *PathToSourceIndexMap = (if (is_html_entrypoint) (blk_u_89: {
-                break :blk_u_89 self.pathToSourceIndexMap(.browser);
+                const map: *PathToSourceIndexMap = (if (is_html_entrypoint) (blk_u_90: {
+                break :blk_u_90 self.pathToSourceIndexMap(.browser);
 
-}) else (blk_u_90: {
-                break :blk_u_90 self.pathToSourceIndexMap(target);
+}) else (blk_u_91: {
+                break :blk_u_91 self.pathToSourceIndexMap(target);
 
 }));
-                const existing = ((map.getOrPut(self.allocator(), entry.key_ptr.*)) catch unreachable);
+                const existing = ((map.getOrPutKeyed(self.allocator(), (&value.path), value.key_loader)) catch unreachable);
                 if ((!existing.found_existing)) {
                     var new_task: *ParseTask = value;
                     _ = &new_task;
-                    var new_input_file = Graph.InputFile{ .source = Logger.Source.initEmptyFile(new_task.path.text), .side_effects = value.side_effects, .secondary_path = (if ((value.secondary_path_for_commonjs_interop != null)) value.secondary_path_for_commonjs_interop.?.text else "") };
+                    var new_input_file = Graph.InputFile{ .source = Logger.Source.initEmptyFile(new_task.path.text), .side_effects = value.side_effects, .secondary_path = (if ((value.secondary_path_for_commonjs_interop != null)) value.secondary_path_for_commonjs_interop.?.text else ""), .key_loader = value.key_loader };
                     _ = &new_input_file;
+                    if ((value.key_loader != null)) {
+                        graph.has_any_key_loaders = true;
+                    }
                     graph.has_any_secondary_paths = (graph.has_any_secondary_paths or (new_input_file.secondary_path.len > 0));
                     new_input_file.source.index = Index.source(graph.input_files.len);
                     new_input_file.source.path = new_task.path;
@@ -3118,8 +3208,8 @@ pub fn processResolveQueue(self: *BundleV2, resolve_queue: ResolveQueue, target:
     }
 
 pub fn patchImportRecordSourceIndices(self: *BundleV2, import_records: *ImportRecord.List, ctx: PatchImportRecordsCtx) void {
-            const graph = (blk_u_91: {
-            break :blk_u_91 (&self.graph);
+            const graph = (blk_u_92: {
+            break :blk_u_92 (&self.graph);
 
 });
             const input_file_loaders = graph.input_files.items(.loader);
@@ -3136,19 +3226,20 @@ pub fn patchImportRecordSourceIndices(self: *BundleV2, import_records: *ImportRe
                 }
                 _ = value.deinit(self.allocator());
             }
-            const path_to_source_index_map = (blk_u_93: {
-            break :blk_u_93 self.pathToSourceIndexMap(ctx.target);
+            const path_to_source_index_map = (blk_u_94: {
+            break :blk_u_94 self.pathToSourceIndexMap(ctx.target);
 
 });
             const records_slice = import_records.slice();
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_94 = records_slice.len;
-                while (i < __end_94) : (i += 1) {
+                const __end_95 = records_slice.len;
+                while (i < __end_95) : (i += 1) {
                     var record = (&records_slice[@as(usize, @intCast(i))]);
                     _ = &record;
-                    if (path_to_source_index_map.getPath((&record.path))) |source_index| {
+                    const rec_key_loader = self.keyLoaderForPath((&record.path), record.loader, (&self.transpiler.options.loaders));
+                    if (path_to_source_index_map.getKeyed((&record.path), rec_key_loader)) |source_index| {
                         _ = &source_index;
                         if ((save_import_record_source_index or input_file_loaders[@as(usize, @intCast(source_index))].isCSS())) {
                             record.source_index = Index.init(source_index);
@@ -3165,8 +3256,8 @@ pub fn patchImportRecordSourceIndices(self: *BundleV2, import_records: *ImportRe
     }
 
 pub fn generateServerHTMLModule(self: *BundleV2, path: *const Fs.Path, target: options.Target, import_record: *ImportRecord, path_text: []const u8) !void {
-            const graph = (blk_u_95: {
-            break :blk_u_95 (&self.graph);
+            const graph = (blk_u_96: {
+            break :blk_u_96 (&self.graph);
 
 });
             const empty_html_file_source: Logger.Source = .{ .path = path.*, .index = Index.source(graph.input_files.len), .contents = "" };
@@ -3174,8 +3265,8 @@ pub fn generateServerHTMLModule(self: *BundleV2, path: *const Fs.Path, target: o
             _ = &js_parser_options;
             js_parser_options.bundle = true;
             const unique_key = try std.fmt.allocPrint(self.allocator(), "{f}H{d:0>8}", .{ bun.fmt.hexIntLower(self.unique_key), graph.html_imports.server_source_indices.len });
-            const transpiler = (blk_u_96: {
-            break :blk_u_96 self.transpilerForTarget(target);
+            const transpiler = (blk_u_97: {
+            break :blk_u_97 self.transpilerForTarget(target);
 
 });
             const lazy_ast = try bun.js_parser.newLazyExportAST(self.allocator(), transpiler.options.define, js_parser_options, transpiler.log, Expr.init(E.String, E.String{ .data = unique_key }, Logger.Loc.Empty), (&empty_html_file_source), "__jsonParse");
@@ -3188,6 +3279,13 @@ pub fn generateServerHTMLModule(self: *BundleV2, path: *const Fs.Path, target: o
             _ = try self.pathToSourceIndexMap(target).put(self.allocator(), path_text, fake_input_file.source.index.get());
             _ = try graph.html_imports.server_source_indices.append(self.allocator(), fake_input_file.source.index.get());
             _ = self.ensureClientTranspiler();
+    }
+
+pub fn keyLoaderForPath(self: BundleV2, path: *const Fs.Path, loader: ?options.Loader, loaders: *const bun.StringArrayHashMap(options.Loader)) ?options.Loader {
+        _ = self;
+            const explicit = ((loader) orelse { return null; });
+            const default_loader = ((path.loader(loaders)) orelse (options.Loader.file));
+            return (if ((explicit == default_loader)) null else explicit);
     }
 
 pub fn onNotifyDefer(self: *BundleV2) void {
@@ -3203,12 +3301,12 @@ pub fn onNotifyDeferMini(_: *bun.jsc.API.JSBundler.Load, bundle: *BundleV2) void
 pub fn onParseTaskComplete(parse_result: *ParseTask.Result, bundle: *BundleV2) void {
             var trace = bun.perf.trace("Bundler.onParseTaskComplete");
             _ = &trace;
-            const graph = (blk_u_97: {
-            break :blk_u_97 (&bundle.graph);
+            const graph = (blk_u_98: {
+            break :blk_u_98 (&bundle.graph);
 
 });
-            var _guard_trace = TraceEndGuard(@TypeOf(trace)){ .ptr = (blk_u_98: {
-            break :blk_u_98 (&trace);
+            var _guard_trace = TraceEndGuard(@TypeOf(trace)){ .ptr = (blk_u_99: {
+            break :blk_u_99 (&trace);
 
 }) };
             _ = &_guard_trace;
@@ -3223,14 +3321,14 @@ inline .empty, .err => |data| data.source_index.get(),
                 if ((!loader.shouldCopyForBundling())) {
                     _ = bun.handleOom(bundle.finalizers.append(bun.default_allocator, parse_result.external));
                 } else {
-                    graph.input_files.items(.allocator)[cp_cast_int(usize, source)] = (blk_u_99: {
-                    break :blk_u_99 ExternalFreeFunctionAllocator.create(parse_result.external.function.?, parse_result.external.ctx.?);
+                    graph.input_files.items(.allocator)[cp_cast_int(usize, source)] = (blk_u_100: {
+                    break :blk_u_100 ExternalFreeFunctionAllocator.create(parse_result.external.function.?, parse_result.external.ctx.?);
 
 });
                 }
             }
-            var _guard_parse_result = DestroyGuard(ParseTask.Result){ .ptr = (blk_u_100: {
-            break :blk_u_100 @as(*ParseTask.Result, @ptrCast(@alignCast(parse_result)));
+            var _guard_parse_result = DestroyGuard(ParseTask.Result){ .ptr = (blk_u_101: {
+            break :blk_u_101 @as(*ParseTask.Result, @ptrCast(@alignCast(parse_result)));
 
 }), .alloc = bun.default_allocator };
             _ = &_guard_parse_result;
@@ -3238,8 +3336,8 @@ inline .empty, .err => |data| data.source_index.get(),
             defer if (!___guard_parse_result_moved) { ___guard_parse_result_moved = true; const __T = @TypeOf(_guard_parse_result); if (@typeInfo(__T) == .optional) { if (_guard_parse_result) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_parse_result.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_parse_result; _drop_val.__cp_deinit(); } };
             var diff: i32 = -1;
             _ = &diff;
-            var _guard_scan_diff = ScanCounterDiffGuard(BundleV2, @TypeOf(graph.*)){ .bundle = bundle, .graph = graph, .diff = (blk_u_101: {
-            break :blk_u_101 (&diff);
+            var _guard_scan_diff = ScanCounterDiffGuard(BundleV2, @TypeOf(graph.*)){ .bundle = bundle, .graph = graph, .diff = (blk_u_102: {
+            break :blk_u_102 (&diff);
 
 }) };
             _ = &_guard_scan_diff;
@@ -3247,8 +3345,8 @@ inline .empty, .err => |data| data.source_index.get(),
             defer if (!___guard_scan_diff_moved) { ___guard_scan_diff_moved = true; const __T = @TypeOf(_guard_scan_diff); if (@typeInfo(__T) == .optional) { if (_guard_scan_diff) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_scan_diff.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_scan_diff; _drop_val.__cp_deinit(); } };
             var resolve_queue = ResolveQueue.init(bundle.allocator());
             _ = &resolve_queue;
-            var _guard_resolve_queue = DeinitGuard(ResolveQueue){ .ptr = (blk_u_102: {
-            break :blk_u_102 (&resolve_queue);
+            var _guard_resolve_queue = DeinitGuard(ResolveQueue){ .ptr = (blk_u_103: {
+            break :blk_u_103 (&resolve_queue);
 
 }) };
             _ = &_guard_resolve_queue;
@@ -3308,8 +3406,8 @@ _ = (result.log.cloneToWithRecycled(bundle.transpiler.log, true)) catch unreacha
                 if (result.loader.shouldCopyForBundling()) {
                     if (bundle.transpiler.options.dev_server) |dev| {
                         _ = &dev;
-                        if (dev.putOrOverwriteAsset((&result.source.path), (&.fromOwnedSlice(bun.default_allocator, (blk_u_103: {
-                        break :blk_u_103 @constCast(result.source.contents);
+                        if (dev.putOrOverwriteAsset((&result.source.path), (&.fromOwnedSlice(bun.default_allocator, (blk_u_104: {
+                        break :blk_u_104 @constCast(result.source.contents);
 
 }))), result.content_hash_for_additional_file)) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                     }
@@ -3360,16 +3458,16 @@ _ = (result.log.cloneToWithRecycled(bundle.transpiler.log, true)) catch unreacha
                 var ssr_index: Index.Int = undefined;
                 _ = &ssr_index;
                 if (bundle.framework.?.server_components.?.separate_ssr_graph) {
-                    reference_source_index = (blk_catch_100: { break :blk_catch_100 ((bundle.enqueueServerComponentGeneratedFile(.{ .client_reference_proxy = .{ .other_source = result.source, .named_exports = result.ast.named_exports } }, result.source)) catch |oom_err| { _ = &oom_err; break :blk_catch_100 @as(Index.Int, bun.handleOom(oom_err)); }); });
+                    reference_source_index = (blk_catch_104: { break :blk_catch_104 ((bundle.enqueueServerComponentGeneratedFile(.{ .client_reference_proxy = .{ .other_source = result.source, .named_exports = result.ast.named_exports } }, result.source)) catch |oom_err| { _ = &oom_err; break :blk_catch_104 @as(Index.Int, bun.handleOom(oom_err)); }); });
                     const ssr_source = (&result.source);
                     ssr_source.path.pretty = ssr_source.path.text;
                     ssr_source.path = bun.handleOom(bundle.pathWithPrettyInitialized(ssr_source.path, .bake_server_components_ssr));
-                    ssr_index = (blk_catch_101: { break :blk_catch_101 ((bundle.enqueueParseTask2(ssr_source, graph.input_files.items(.loader)[@as(usize, @intCast(result.source.index.get()))], .bake_server_components_ssr)) catch |oom_err| { _ = &oom_err; break :blk_catch_101 @as(Index.Int, bun.handleOom(oom_err)); }); });
+                    ssr_index = (blk_catch_105: { break :blk_catch_105 ((bundle.enqueueParseTask2(ssr_source, graph.input_files.items(.loader)[@as(usize, @intCast(result.source.index.get()))], .bake_server_components_ssr)) catch |oom_err| { _ = &oom_err; break :blk_catch_105 @as(Index.Int, bun.handleOom(oom_err)); }); });
                 } else {
                     const server_source = (&result.source);
                     server_source.path.pretty = server_source.path.text;
                     server_source.path = bun.handleOom(bundle.pathWithPrettyInitialized(server_source.path, bundle.transpiler.options.target));
-                    reference_source_index = (blk_catch_102: { break :blk_catch_102 ((bundle.enqueueParseTask2(server_source, graph.input_files.items(.loader)[@as(usize, @intCast(result.source.index.get()))], .browser)) catch |oom_err| { _ = &oom_err; break :blk_catch_102 @as(Index.Int, bun.handleOom(oom_err)); }); });
+                    reference_source_index = (blk_catch_106: { break :blk_catch_106 ((bundle.enqueueParseTask2(server_source, graph.input_files.items(.loader)[@as(usize, @intCast(result.source.index.get()))], .browser)) catch |oom_err| { _ = &oom_err; break :blk_catch_106 @as(Index.Int, bun.handleOom(oom_err)); }); });
                     ssr_index = Index.invalid.get();
                 }
                 if (graph.pathToSourceIndexMap(result.ast.target).put(bundle.allocator(), result.source.path.text, reference_source_index)) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
@@ -3702,8 +3800,8 @@ pub fn alloc(_: *anyopaque, _: usize, _: std.mem.Alignment, _: usize) ?[*]u8 {
     }
 
 pub fn free(ext_free_function: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize) void {
-            const info: *ExternalFreeFunctionAllocator = (blk_u_106: {
-            break :blk_u_106 @ptrCast(@alignCast(ext_free_function));
+            const info: *ExternalFreeFunctionAllocator = (blk_u_107: {
+            break :blk_u_107 @ptrCast(@alignCast(ext_free_function));
 
 });
             const cb = (if (comptime (@typeInfo(@typeInfo(@TypeOf(info.free_callback)).pointer.child) == .pointer)) info.free_callback.* else info.free_callback);
@@ -3716,16 +3814,16 @@ pub fn free(ext_free_function: *anyopaque, _: []u8, _: std.mem.Alignment, _: usi
 };
 
 pub const logPartDependencyTree = Output.scoped(.part_dep_tree, .visible);
-const ArrayListUnmanaged = (blk_u_107: {
-    break :blk_u_107 std.ArrayListUnmanaged;
+const ArrayListUnmanaged = (blk_u_108: {
+    break :blk_u_108 std.ArrayListUnmanaged;
 
 });
-const AutoArrayHashMapUnmanaged = (blk_u_108: {
-    break :blk_u_108 std.AutoArrayHashMapUnmanaged;
+const AutoArrayHashMapUnmanaged = (blk_u_109: {
+    break :blk_u_109 std.AutoArrayHashMapUnmanaged;
 
 });
-const ArrayHashMapUnmanaged = (blk_u_109: {
-    break :blk_u_109 std.ArrayHashMapUnmanaged;
+const ArrayHashMapUnmanaged = (blk_u_110: {
+    break :blk_u_110 std.ArrayHashMapUnmanaged;
 
 });
 pub const MangledProps = AutoArrayHashMapUnmanaged(Ref, string);
@@ -3821,8 +3919,8 @@ pub fn genericPathWithPrettyInitialized(path: Fs.Path, target: options.Target, t
             var ___guard_buf2_moved = false; _ = &___guard_buf2_moved;
             defer if (!___guard_buf2_moved) { ___guard_buf2_moved = true; const __T = @TypeOf(_guard_buf2); if (@typeInfo(__T) == .optional) { if (_guard_buf2) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_buf2.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_buf2; _drop_val.__cp_deinit(); } };
             const needed = ((top_level_dir.len + path.text.len) + 16);
-            const heap_buf2: ?[]u8 = (if ((needed > buf2.len)) bun.handleOom((blk_u_110: {
-            break :blk_u_110 bun.default_allocator.alloc(u8, needed);
+            const heap_buf2: ?[]u8 = (if ((needed > buf2.len)) bun.handleOom((blk_u_111: {
+            break :blk_u_111 bun.default_allocator.alloc(u8, needed);
 
 })) else null);
             defer {
@@ -3837,7 +3935,7 @@ pub fn genericPathWithPrettyInitialized(path: Fs.Path, target: options.Target, t
             var path_clone = path;
             _ = &path_clone;
             if ((target == .bake_server_components_ssr)) {
-                path_clone.pretty = (blk_catch_109: { break :blk_catch_109 ((std.fmt.bufPrint(buf, "ssr:{s}", .{ rel })) catch |__ce_109| { _ = &__ce_109; break :blk_catch_109 buf[0..]; }); });
+                path_clone.pretty = (blk_catch_113: { break :blk_catch_113 ((std.fmt.bufPrint(buf, "ssr:{s}", .{ rel })) catch |__ce_113| { _ = &__ce_113; break :blk_catch_113 buf[0..]; }); });
             } else {
                 path_clone.pretty = rel;
             }
@@ -3846,7 +3944,7 @@ pub fn genericPathWithPrettyInitialized(path: Fs.Path, target: options.Target, t
             var path_clone = path;
             _ = &path_clone;
             const NamespaceAlt = std.fmt.Alt(string, fmtEscapedNamespace);
-            path_clone.pretty = (blk_catch_110: { break :blk_catch_110 ((std.fmt.bufPrint(buf, "{s}{f}:{s}", .{ (if ((target == .bake_server_components_ssr)) "ssr:" else ""), NamespaceAlt{ .data = path.namespace }, path.text })) catch |__ce_110| { _ = &__ce_110; break :blk_catch_110 buf[0..]; }); });
+            path_clone.pretty = (blk_catch_114: { break :blk_catch_114 ((std.fmt.bufPrint(buf, "{s}{f}:{s}", .{ (if ((target == .bake_server_components_ssr)) "ssr:" else ""), NamespaceAlt{ .data = path.namespace }, path.text })) catch |__ce_114| { _ = &__ce_114; break :blk_catch_114 buf[0..]; }); });
             return path_clone.dupeAllocFixPretty(allocator);
         }
 }
@@ -3919,12 +4017,12 @@ _ = Output.panic("unique key is a valid identifier: {s}", .{ hex });
 pub fn loaderFromHashbang(path: []const u8) ?options.Loader {
         var buffer: [256]u8 = undefined;
         _ = &buffer;
-        var file = (blk_catch_112: { break :blk_catch_112 ((std.fs.cwd().openFile(path, .{})) catch |__ce_112| { _ = &__ce_112; return null; }); });
+        var file = (blk_catch_116: { break :blk_catch_116 ((std.fs.cwd().openFile(path, .{})) catch |__ce_116| { _ = &__ce_116; return null; }); });
         _ = &file;
         defer {
         _ = file.close();
         }
-        const n = (blk_catch_113: { break :blk_catch_113 ((file.read((&buffer))) catch |__ce_113| { _ = &__ce_113; return null; }); });
+        const n = (blk_catch_117: { break :blk_catch_117 ((file.read((&buffer))) catch |__ce_117| { _ = &__ce_117; return null; }); });
         var start = strings.withoutUTF8BOM(buffer[0..n]);
         _ = &start;
         if ((!strings.hasPrefixComptime(start, "#!"))) {

@@ -1157,12 +1157,15 @@ pub struct LinkerContext {
             for (part_range of chunk.content.javascript.parts_in_chunk_in_order) {
                 const source: *Logger.Source = &sources[part_range.source_index.get()];
 
+                let rel_buf: bun.PathBuffer = undefined;
                 const file_path = brk: {
                     if (source.path.isFile()) {
                         // Use the pretty path as the file name since it should be platform-
-                        // independent (relative paths and the "/" path separator)
+                        // independent (relative paths and the "/" path separator). Avoid
+                        // mutating shared `sources` or allocating from `_.graph.allocator`
+                        // on worker threads.
                         if (source.path.text.ptr == source.path.pretty.ptr) {
-                            source.path = bun.handleOom(_.pathWithPrettyInitialized(source.path));
+                            break :brk bun.path.relativePlatformBuf(&rel_buf, _.resolver.fs.top_level_dir, source.path.text, .posix, false);
                         }
                         source.path.assertPrettyIsValid();
 

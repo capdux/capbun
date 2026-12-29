@@ -310,7 +310,7 @@ pub fn hasPendingRead(self: @This()) bool {
     }
 
 pub fn isShutdown(self: @This()) bool {
-            return ((self.flags.closed_notified or self.flags.received_ssl_shutdown) or self.flags.sent_ssl_shutdown);
+            return (self.flags.closed_notified or self.flags.sent_ssl_shutdown);
     }
 
 pub fn isClosed(self: @This()) bool {
@@ -429,10 +429,16 @@ pub fn updateHandshakeState(self: *@This()) bool {
             if ((BoringSSL.SSL_is_init_finished(ssl) != 0)) {
                 if (((BoringSSL.SSL_get_shutdown(ssl) & BoringSSL.SSL_RECEIVED_SHUTDOWN) != 0)) {
                     self.flags.received_ssl_shutdown = true;
-                    _ = self.shutdown(false);
-                    _ = self.triggerCloseCallback();
-                    return false;
+                    if (self.flags.sent_ssl_shutdown) {
+                        var alert_buf: [BUFFER_SIZE]u8 = undefined;
+                        _ = &alert_buf;
+                        _ = self.handleWriting((&alert_buf));
+                        _ = self.triggerCloseCallback();
+                        return false;
+                    }
+                    return true;
                 }
+                _ = self.handleEndOfRenegotiation();
                 return true;
             }
             if ((self.flags.handshake_state == HandshakeState.HANDSHAKE_RENEGOTIATION_PENDING)) {
@@ -441,7 +447,13 @@ pub fn updateHandshakeState(self: *@This()) bool {
             const result = BoringSSL.SSL_do_handshake(ssl);
             if ((result <= 0)) {
                 const ssl_err = BoringSSL.SSL_get_error(ssl, result);
-                const err_code = BoringSSL.ERR_peek_error();
+                const err_code = blk: {
+                const last = BoringSSL.ERR_peek_last_error();
+                if (((last != 0) and (BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL))) {
+                    break :blk last;
+                }
+                break :blk BoringSSL.ERR_peek_error();
+};
                 _ = BoringSSL.ERR_clear_error();
                 if ((ssl_err == BoringSSL.SSL_ERROR_ZERO_RETURN)) {
                     self.flags.received_ssl_shutdown = true;
@@ -547,6 +559,13 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                     _ = BoringSSL.ERR_clear_error();
                     if (((ssl_err != BoringSSL.SSL_ERROR_WANT_READ) and (ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE))) {
                         if ((ssl_err == BoringSSL.SSL_ERROR_WANT_RENEGOTIATE)) {
+                            if ((self.flags.handshake_state == HandshakeState.HANDSHAKE_PENDING)) {
+                                self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
+                                _ = self.triggerHandshakeCallback(true, self.getVerifyError());
+                                if (((self.ssl == null) or self.flags.closed_notified)) {
+                                    return false;
+                                }
+                            }
                             self.flags.handshake_state = HandshakeState.HANDSHAKE_RENEGOTIATION_PENDING;
                             const now_ms: u64 = @intCast(@max(std.time.milliTimestamp(), 0));
                             if (((self.renegotiation_count == 0) or ((now_ms >= self.renegotiation_window_start_ms) and ((now_ms - self.renegotiation_window_start_ms) >= RENEGOTIATION_WINDOW_MS)))) {
@@ -616,8 +635,12 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                                         return false;
                                     }
                                 }
-                                _ = self.shutdown(false);
-                                _ = self.triggerCloseCallback();
+                                if (self.flags.sent_ssl_shutdown) {
+                                    var alert_buf: [BUFFER_SIZE]u8 = undefined;
+                                    _ = &alert_buf;
+                                    _ = self.handleWriting((&alert_buf));
+                                    _ = self.triggerCloseCallback();
+                                }
                                 return false;
                             }
                         }

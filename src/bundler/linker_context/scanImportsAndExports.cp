@@ -31,21 +31,12 @@ pub struct EndGuard<T> {
 
 fn specifierForRequire(specifier: string, allocator: std.mem.Allocator): string {
     const end = strings.indexOfChar(specifier, '?') ?? specifier.len;
-    if (end == 0 || specifier[0] == '#' || strings.indexOfChar(specifier[0..end], '\\') == null) {
+    if (end == 0 || specifier[0] == '.' || specifier[0] == '/' || specifier[0] == '\\' || specifier[0] == '#') {
         return specifier;
     }
-    if (specifier[0] == '.' || specifier[0] == '/') {
-        if (comptime !Environment.isWindows) {
-            let out = bun.handleOom(allocator.dupe(u8, specifier));
-            let ci: usize = 0;
-            while (ci < end) : (ci += 1) {
-                if (out[ci] == '\\') out[ci] = '/';
-            }
-            return out;
-        }
+    if (strings.indexOfChar(specifier[0..end], '\\') == null) {
         return specifier;
     }
-    if (specifier[0] == '\\') return specifier;
     let pkg_end: usize = end;
     if (specifier[0] == '@') {
         const s1 = strings.indexOfChar(specifier[0..end], '/') ?? return specifier;
@@ -791,6 +782,9 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
                     // Don't follow external imports (this includes import() expressions)
                     if (!record.source_index.isValid() || client.isExternalDynamicImport(record, source_index)) {
                         if (output_format == .internal_bake_dev) continue;
+                        if (kind == .stmt) {
+                            record.path.text = specifierForRequire(record.path.text, client.allocator());
+                        }
 
                         // This is an external import. Check if it will be a "require()" call.
                         if (kind == .require || !output_format.keepES6ImportExportSyntax() || kind == .dynamic) {
@@ -816,9 +810,6 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
                                     shouldCallRuntimeRequire(output_format))
                                 {
                                     runtime_require_uses += 1;
-                                }
-                                if (kind == .stmt) {
-                                    record.path.text = specifierForRequire(record.path.text, client.allocator());
                                 }
 
                                 // If this wasn't originally a "require()" call, then we may need

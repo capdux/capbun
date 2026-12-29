@@ -240,7 +240,7 @@ pub fn SSLWrapper(comptime T: type): type {
         }
 
         fn isShutdown(): bool {
-            return _.flags.closed_notified || _.flags.received_ssl_shutdown || _.flags.sent_ssl_shutdown;
+            return _.flags.closed_notified || _.flags.sent_ssl_shutdown;
         }
 
         fn isClosed(): bool {
@@ -353,10 +353,15 @@ pub fn SSLWrapper(comptime T: type): type {
             if (BoringSSL.SSL_is_init_finished(ssl) != 0) {
                 if ((BoringSSL.SSL_get_shutdown(ssl) & BoringSSL.SSL_RECEIVED_SHUTDOWN) != 0) {
                     _.flags.received_ssl_shutdown = true;
-                    * = _.shutdown(false);
-                    _.triggerCloseCallback();
-                    return false;
+                    if (_.flags.sent_ssl_shutdown) {
+                        let alert_buf: [BUFFER_SIZE]u8 = undefined;
+                        _.handleWriting(&alert_buf);
+                        _.triggerCloseCallback();
+                        return false;
+                    }
+                    return true;
                 }
+                _.handleEndOfRenegotiation();
                 return true;
             }
 
@@ -368,7 +373,11 @@ pub fn SSLWrapper(comptime T: type): type {
 
             if (result <= 0) {
                 const ssl_err = BoringSSL.SSL_get_error(ssl, result);
-                const err_code = BoringSSL.ERR_peek_error();
+                const err_code = ({
+                    const last = BoringSSL.ERR_peek_last_error();
+                    if (last != 0 && BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL) break last;
+                    break BoringSSL.ERR_peek_error();
+                });
                 BoringSSL.ERR_clear_error();
                 if (ssl_err == BoringSSL.SSL_ERROR_ZERO_RETURN) {
                     _.flags.received_ssl_shutdown = true;
@@ -466,6 +475,11 @@ pub fn SSLWrapper(comptime T: type): type {
 
                     if (ssl_err != BoringSSL.SSL_ERROR_WANT_READ && ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE) {
                         if (ssl_err == BoringSSL.SSL_ERROR_WANT_RENEGOTIATE) {
+                            if (_.flags.handshake_state == HandshakeState.HANDSHAKE_PENDING) {
+                                _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
+                                _.triggerHandshakeCallback(true, _.getVerifyError());
+                                if (_.ssl == null || _.flags.closed_notified) return false;
+                            }
                             _.flags.handshake_state = HandshakeState.HANDSHAKE_RENEGOTIATION_PENDING;
                             const now_ms: u64 = @intCast(@max(std.time.milliTimestamp(), 0));
                             if (_.renegotiation_count == 0 ||
@@ -521,8 +535,11 @@ pub fn SSLWrapper(comptime T: type): type {
                                 _.triggerDataCallback(buffer[0..read]);
                                 if (_.ssl == null || _.flags.closed_notified) return false;
                             }
-                            * = _.shutdown(false);
-                            _.triggerCloseCallback();
+                            if (_.flags.sent_ssl_shutdown) {
+                                let alert_buf: [BUFFER_SIZE]u8 = undefined;
+                                _.handleWriting(&alert_buf);
+                                _.triggerCloseCallback();
+                            }
                             return false;
                         }
                     _.flags.fatal_error = ssl_err == BoringSSL.SSL_ERROR_SSL || ssl_err == BoringSSL.SSL_ERROR_SYSCALL;

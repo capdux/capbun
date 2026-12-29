@@ -613,6 +613,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                         s->ssl_deferred_close = 0;
                         s->ssl_defer_handshake_write = 0;
                         s->ssl_handshake_corked = 0;
+                        s->ssl_in_open = 0;
 
                         /* We always use nodelay */
                         bsd_socket_nodelay(client_fd, 1);

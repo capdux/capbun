@@ -60,12 +60,13 @@ type nodeAssert = typeof import("node:assert");
 function isDeepEqual(a, b) {
   return Bun.deepEquals(a, b, false);
 }
+const utilIsDeepStrictEqual = $newCppFunction("NodeUtilTypesModule.cpp", "jsFunctionIsDeepStrictEqual", 3);
 function isDeepStrictEqual(a, b) {
   if (a !== b && a instanceof DataView && b instanceof DataView) {
     void a.byteLength;
     void b.byteLength;
   }
-  return Bun.deepEquals(a, b, true);
+  return utilIsDeepStrictEqual(a, b);
 }
 
 var _inspect;

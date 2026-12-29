@@ -1538,7 +1538,26 @@ pub fn resolveWithoutSymlinks(r: *ThisResolver, source_dir: []const u8, input_im
                         _ = &debug;
                         _ = (debug.*).addNoteFmt("The path \"{s}\" is marked as external by the user", .{ import_path });
                     }
-                    return .{ .success = Result{ .path_pair = .{ .primary = Path.init(import_path) }, .flags = .{ .is_external = true } } };
+                    var ext_path = import_path;
+                    _ = &ext_path;
+                    if (comptime (!Environment.isWindows)) {
+                        if ((kind == .stmt)) {
+                            const q_end = ((strings.indexOfChar(ext_path, 63)) orelse (ext_path.len));
+                            if ((strings.indexOfChar(ext_path[0..q_end], 92) != null)) {
+                                var buf = bun.handleOom(r.allocator.dupe(u8, ext_path));
+                                _ = &buf;
+                                var ci: usize = 0;
+                                _ = &ci;
+                                while ((ci < q_end)) : (ci = (ci + 1)) {
+                                    if ((buf[@as(usize, @intCast(ci))] == 92)) {
+                                        buf[cp_cast_int(usize, ci)] = 47;
+                                    }
+                                }
+                                ext_path = buf;
+                            }
+                        }
+                    }
+                    return .{ .success = Result{ .path_pair = .{ .primary = Path.init(ext_path) }, .flags = .{ .is_external = true, .is_external_and_rewrite_import_path = (ext_path.ptr != import_path.ptr) } } };
                 }
                 var normalizer: ResolvePath.PosixToWinNormalizer = .{};
                 _ = &normalizer;
@@ -1779,6 +1798,23 @@ pub fn checkRelativePath(r: *ThisResolver, source_dir: []const u8, import_path: 
                 if (r.debug_logs) |*debug| {
                     _ = &debug;
                     _ = (debug.*).addNoteFmt("The path \"{s}\" is marked as external by the user", .{ abs_path });
+                }
+                if (comptime (!Environment.isWindows)) {
+                    if ((kind == .stmt)) {
+                        const q_end = ((strings.indexOfChar(import_path, 63)) orelse (import_path.len));
+                        if ((strings.indexOfChar(import_path[0..q_end], 92) != null)) {
+                            var buf = bun.handleOom(r.allocator.dupe(u8, import_path));
+                            _ = &buf;
+                            var ci: usize = 0;
+                            _ = &ci;
+                            while ((ci < q_end)) : (ci = (ci + 1)) {
+                                if ((buf[@as(usize, @intCast(ci))] == 92)) {
+                                    buf[cp_cast_int(usize, ci)] = 47;
+                                }
+                            }
+                            return .{ .success = .{ .path_pair = .{ .primary = Path.init(buf) }, .flags = .{ .is_external = true, .is_external_and_rewrite_import_path = true } } };
+                        }
+                    }
                 }
                 return .{ .success = .{ .path_pair = .{ .primary = Path.init(bun.handleOom(r.fs.dirname_store.append(@TypeOf(abs_path), abs_path))) }, .flags = .{ .is_external = true } } };
             }

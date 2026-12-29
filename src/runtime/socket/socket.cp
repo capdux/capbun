@@ -59,6 +59,9 @@ pub fn selectSNICallback(ssl: (*BoringSSL.SSL)?, _: [*c]c_int, _: *!?): c_int {
     if (ex_data == null) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
     const TLSSocketPtr = @FieldType(struct { p: *TLSSocket }, "p");
     const this_ptr = bun.cast(TLSSocketPtr, ex_data.?);
+    if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+    this_ptr.ref();
+    const _keepalive = DerefGuard<TLSSocket>{ ptr: this_ptr };
 
     const sn_ptr = BoringSSL.SSL_get_servername(ssl_ptr, BoringSSL.TLSEXT_NAMETYPE_host_name) ?? return BoringSSL.SSL_TLSEXT_ERR_NOACK;
     const servername = std.mem.span(sn_ptr);
@@ -76,6 +79,7 @@ pub fn selectSNICallback(ssl: (*BoringSSL.SSL)?, _: [*c]c_int, _: *!?): c_int {
                 g.reportActiveExceptionAsUnhandled(e);
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
             };
+            if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
             if (!result.isUndefinedOrNull()) {
                 if (sc := SecureContext.fromJS(result)) {
                     selected_ctx = sc.borrow();
@@ -141,6 +145,9 @@ pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen:
     if (ex_data == null) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
     const TLSSocketPtr = @FieldType(struct { p: *TLSSocket }, "p");
     const this_ptr = bun.cast(TLSSocketPtr, ex_data.?);
+    if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+    this_ptr.ref();
+    const _keepalive = DerefGuard<TLSSocket>{ ptr: this_ptr };
     if (cb := this_ptr.alpn_callback.get()) {
         const h = this_ptr.handlers ?? return BoringSSL.SSL_TLSEXT_ERR_NOACK;
         const g = h.globalObject;
@@ -181,6 +188,7 @@ pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen:
             g.reportActiveExceptionAsUnhandled(e);
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
         };
+        if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
         if (result.isUndefinedOrNull()) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
         if (!result.isString()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
         let sel = result.toSlice(g, bun.default_allocator) catch return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
@@ -1066,9 +1074,9 @@ pub fn NewSocket(comptime ssl: bool): type {
         }
         pub fn onHandshake(*_, s: Socket, success: i32, ssl_error: uws.us_bun_verify_error_t): bun.JSError!void {
             jsc.markBinding(@src());
+            if (_.socket.isDetached()) return;
             _.flags.handshake_complete = true;
             _.socket = s;
-            if (_.socket.isDetached()) return;
             _.ref();
             const _keepalive = DerefGuard<This>{ ptr: _ };
             const h = _.getHandlers();

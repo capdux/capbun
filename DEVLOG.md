@@ -3869,3 +3869,9 @@
 - **`ReadableStream.toAnyBlob()` 漏守卫**：`getReader()` + `releaseLock()` 触发 `lazyLoadStream()` 将首段数据移入 JS 队列后，`toAnyBlob()` 未校验 `tryLockNative` 直接读走残余 `ByteStream`，丢弃前半段；补齐守卫后 `body.test.ts` 906 项 `904/0/2` 全绿。
 - **MySQL 流水线与认证闭环**：`MySQLRequestQueue` 仅对非流水线请求置 `#is_ready_for_query=false`，`MySQLQuery` 对无 `;` 简单查询启用流水线，`mysql.ts` 补传第 15 参 `allowPublicKeyRetrieval` 后两套 SQL 测试双双全绿。
 - **止损清单固化**：`node-sqlite` (154/1 缺 `Bun.ModuleGraph`)、`capture-stack-trace` (112/1 缺 `HTMLRewriter` 异步挂起)、`bun-install-without-fd-paths` (14/1 缺 `pm cache pack/unpack`)、`v8-heap-snapshot` (7/1 缺 C++ Web Streams)、`expect-deferred` (缺 deferred/soft/poll)、`first_party/ws` (缺完整 `ws` transport)、`node-http-*accessors*` (Node getter 计数)、`node-http-upgrade-body` / `node-http-fast-path-regressions`、`test/cli/{test,run}` 5 项。
+
+### W783-W785 (2026-12-30)
+- **`node:assert` 误调 `Bun.deepEquals`**：`src/js/node/assert.ts:68` 改调 `jsFunctionIsDeepStrictEqual` 后 `deep-equals.test.ts` (281 项) 329ms 全绿。
+- **`bundler_files` `key_loader` + `file_map` 全闭环**：补齐 `onResolve` `.no_match` 查 `file_map`、`is_html_entrypoint` 转 `.browser` 及 `key_loader` 去重（用 `pretty` 字符串作 `ResolveQueue` key 避免改类型），`bundler_files.test.ts` 从 `37/3/12` 达 `49/0/3`。
+- **`ssl_in_open` 与 graceful `close_notify`**：在 `bun-usockets` 复用现有位域空闲 1-bit `ssl_in_open` 保证 ClientHello 先于 FIN 发出；`ssl_wrapper` 移除 `isShutdown()` 中 `received_ssl_shutdown` 并在未 `sent_ssl_shutdown` 时延迟关闭，使 `node-tls-duplex-end-verify` 累计从 `45/47` 飙升至 `111/16`。
+- **止损新增**：`npmrc.test.ts` (624/2/5 缺 `packageExtensions`)、`bundler_npm.test.ts` (`npm/ReactSSR` 仅 22B 压缩标识符快照漂移)、`compile-embedded-root-is-a-read-only-folder` (缺虚拟 `/$bunfs/root` chdir/EROFS)、`abort.test.ts` (7/8 为 `node:vm` `TerminationException` / `Watchdog`)。

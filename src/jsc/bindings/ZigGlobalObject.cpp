@@ -1421,6 +1421,8 @@ JSC_DEFINE_CUSTOM_SETTER(setGlobalOnMessage,
     if (!thisObject) {
         thisObject = dynamicDowncast<Zig::GlobalObject>(lexicalGlobalObject);
         if (!thisObject)
+            thisObject = defaultGlobalObject(lexicalGlobalObject);
+        if (!thisObject)
             return false;
     }
     setEventHandlerAttribute<JSEventListener>(thisObject->eventTarget(), eventNames().messageEvent, value, *thisObject);
@@ -1438,6 +1440,8 @@ JSC_DEFINE_CUSTOM_SETTER(setGlobalOnError,
     auto* thisObject = dynamicDowncast<Zig::GlobalObject>(JSValue::decode(thisValue));
     if (!thisObject) {
         thisObject = dynamicDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+        if (!thisObject)
+            thisObject = defaultGlobalObject(lexicalGlobalObject);
         if (!thisObject)
             return false;
     }

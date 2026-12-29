@@ -317,6 +317,7 @@ struct us_socket_t {
   unsigned char ssl_deferred_close_code : 2;
   unsigned char ssl_defer_handshake_write : 1;
   unsigned char ssl_handshake_corked : 1;
+  unsigned char ssl_in_open : 1;
 
   struct us_socket_group_t *group;
   /* NULL for plain TCP. Direct BoringSSL `SSL*`; set by us_internal_ssl_attach

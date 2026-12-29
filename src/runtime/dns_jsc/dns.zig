@@ -1268,6 +1268,11 @@ pub const GlobalData = struct {
 pub fn init(allocator: std.mem.Allocator, vm: *jsc.VirtualMachine) *GlobalData {
             return bun.new(GlobalData, .{ .resolver = Resolver.setup(allocator, vm) });
     }
+
+pub fn deinit(self: *GlobalData) void {
+            _ = self.resolver.closeForTeardown();
+            _ = bun.destroy(self);
+    }
 };
 
 pub const InternalResultEntry = extern struct {
@@ -2238,6 +2243,29 @@ pub fn releaseInternal(self: *Resolver) void {
             _ = bun.destroy(self);
     }
 
+pub fn closeForTeardown(self: *Resolver) void {
+            _ = self.removeTimer();
+            const ch = self.channel;
+            self.channel = null;
+            if (ch) |channel| {
+                _ = &channel;
+                _ = channel.deinit();
+            }
+            var it = self.polls.iterator();
+            _ = &it;
+            while (it.next()) |entry| {
+                if (comptime Environment.isWindows) {
+                    _ = bun.windows.libuv.uv_close((blk_u_29: {
+                    break :blk_u_29 @ptrCast((&entry.value_ptr.*.poll));
+
+}), onCloseUv);
+                } else {
+                    _ = entry.value_ptr.*.deinitWithVM(self.vm);
+                }
+            }
+            _ = self.polls.clearAndFree();
+    }
+
 pub fn deinit(self: *Resolver) void {
             _ = self.releaseInternal();
     }
@@ -2291,7 +2319,7 @@ pub fn requestCompleted(self: *Resolver) void {
     }
 
 pub fn addTimer(self: *Resolver, now: ?*const timespec) bool {
-            if ((self.event_loop_timer.state == .ACTIVE)) {
+            if ((((self.event_loop_timer.state == .ACTIVE) or (self.channel == null)) or self.vm.is_shutting_down)) {
                 return false;
             }
             _ = self.ref();
@@ -2651,8 +2679,8 @@ pub fn onDNSPollUv(watcher: [*c]bun.windows.libuv.uv_poll_t, status: c_int, even
     }
 
 pub fn onCloseUv(watcher: *anyopaque) callconv(.c) void {
-            const poll = UvDnsPoll.fromPoll((blk_u_29: {
-            break :blk_u_29 @ptrCast(@alignCast(watcher));
+            const poll = UvDnsPoll.fromPoll((blk_u_30: {
+            break :blk_u_30 @ptrCast(@alignCast(watcher));
 
 }));
             _ = poll.destroy();
@@ -2687,8 +2715,8 @@ pub fn onDNSSocketState(self: *Resolver, fd: c_ares.ares_socket_t, readable: boo
                 if (((!readable) and (!writable))) {
                     if (self.polls.fetchOrderedRemove(fd)) |entry| {
                         _ = &entry;
-                        _ = uv.uv_close((blk_u_30: {
-                        break :blk_u_30 @ptrCast((&(if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).poll));
+                        _ = uv.uv_close((blk_u_31: {
+                        break :blk_u_31 @ptrCast((&entry.value.poll));
 
 }), onCloseUv);
                     }
@@ -2697,8 +2725,8 @@ pub fn onDNSSocketState(self: *Resolver, fd: c_ares.ares_socket_t, readable: boo
                 const poll_entry = bun.handleOom(self.polls.getOrPut(fd));
                 if ((!poll_entry.found_existing)) {
                     const poll = UvDnsPoll.new(.{ .parent = self, .socket = fd, .poll = undefined });
-                    if ((uv.uv_poll_init_socket(bun.uws.Loop.get().uv_loop, (&poll.poll), (blk_u_31: {
-                    break :blk_u_31 @ptrCast(fd);
+                    if ((uv.uv_poll_init_socket(bun.uws.Loop.get().uv_loop, (&poll.poll), (blk_u_32: {
+                    break :blk_u_32 @ptrCast(fd);
 
 })) < 0)) {
                         _ = poll.destroy();
@@ -2712,8 +2740,8 @@ pub fn onDNSSocketState(self: *Resolver, fd: c_ares.ares_socket_t, readable: boo
                 const uv_events = ((if (readable) uv.UV_READABLE else 0) | (if (writable) uv.UV_WRITABLE else 0));
                 if ((uv.uv_poll_start((&poll.poll), uv_events, onDNSPollUv) < 0)) {
                     _ = self.polls.swapRemove(fd);
-                    _ = uv.uv_close((blk_u_32: {
-                    break :blk_u_32 @ptrCast((&poll.poll));
+                    _ = uv.uv_close((blk_u_33: {
+                    break :blk_u_33 @ptrCast((&poll.poll));
 
 }), onCloseUv);
                 }
@@ -3321,11 +3349,11 @@ pub fn getChannelServers(channel: *c_ares.Channel, globalThis: *jsc.JSGlobalObje
                 var buf: [128]u8 = undefined;
                 _ = &buf;
                 const family = current.family;
-                const ip = (if ((family == std.posix.AF.INET6)) c_ares.ares_inet_ntop(family, (blk_u_34: {
-                break :blk_u_34 @ptrCast((&current.addr.addr6));
+                const ip = (if ((family == std.posix.AF.INET6)) c_ares.ares_inet_ntop(family, (blk_u_35: {
+                break :blk_u_35 @ptrCast((&current.addr.addr6));
 
-}), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)) else c_ares.ares_inet_ntop(family, (blk_u_35: {
-                break :blk_u_35 @ptrCast((&current.addr.addr4));
+}), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)) else c_ares.ares_inet_ntop(family, (blk_u_36: {
+                break :blk_u_36 @ptrCast((&current.addr.addr4));
 
 }), buf[1..], (@sizeOf(@TypeOf(buf)) - 1)));
                 if ((ip == null)) {
@@ -3554,23 +3582,23 @@ pub fn globalLookupService(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             const port: u16 = try port_value.toPortNumber(globalThis);
             var sa: std.posix.sockaddr.storage = std.mem.zeroes(std.posix.sockaddr.storage);
             _ = &sa;
-            if ((c_ares.getSockaddr(addr_s, port, (blk_u_36: {
-            break :blk_u_36 @ptrCast((&sa));
+            if ((c_ares.getSockaddr(addr_s, port, (blk_u_37: {
+            break :blk_u_37 @ptrCast((&sa));
 
 })) != 0)) {
                 return globalThis.throwInvalidArgumentValue("address", addr_value);
             }
             if ((sa.family == std.posix.AF.INET6)) {
-                const in6: *const std.posix.sockaddr.in6 = (blk_u_37: {
-                break :blk_u_37 @ptrCast(@alignCast((&sa)));
+                const in6: *const std.posix.sockaddr.in6 = (blk_u_38: {
+                break :blk_u_38 @ptrCast(@alignCast((&sa)));
 
 });
                 const v4_mapped_prefix: [12]u8 = [12]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255 };
                 if (std.mem.eql(u8, in6.addr[0..12], (&v4_mapped_prefix))) {
                     const v4_bytes: [4]u8 = (in6.addr[12..16]).*;
                     sa = std.mem.zeroes(std.posix.sockaddr.storage);
-                    var in4: *std.posix.sockaddr.in = (blk_u_38: {
-                    break :blk_u_38 @ptrCast(@alignCast((&sa)));
+                    var in4: *std.posix.sockaddr.in = (blk_u_39: {
+                    break :blk_u_39 @ptrCast(@alignCast((&sa)));
 
 });
                     _ = &in4;
@@ -3601,8 +3629,8 @@ pub fn globalLookupService(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
             if ((!request.cache.pending_cache)) {
                 resolver.untracked_requests = (resolver.untracked_requests + 1);
             }
-            _ = name_chan.getNameInfo((blk_u_39: {
-            break :blk_u_39 @ptrCast((&sa));
+            _ = name_chan.getNameInfo((blk_u_40: {
+            break :blk_u_40 @ptrCast((&sa));
 
 }), GetNameInfoRequest, request, GetNameInfoRequest.onCaresComplete);
             _ = resolver.requestSent(globalThis.bunVM());
@@ -3806,8 +3834,8 @@ pub fn dnsCacheSeed(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                 infos[@as(usize, @intCast(idx))].family = addrs[@as(usize, @intCast(idx))].family;
                 infos[@as(usize, @intCast(idx))].socktype = std.c.SOCK.STREAM;
                 infos[@as(usize, @intCast(idx))].addrlen = (if ((addrs[@as(usize, @intCast(idx))].family == std.c.AF.INET6)) @sizeOf(std.c.sockaddr.in6) else @sizeOf(std.c.sockaddr.in));
-                infos[@as(usize, @intCast(idx))].addr = (blk_u_40: {
-                break :blk_u_40 @ptrCast(@alignCast((&addrs[@as(usize, @intCast(idx))])));
+                infos[@as(usize, @intCast(idx))].addr = (blk_u_41: {
+                break :blk_u_41 @ptrCast(@alignCast((&addrs[@as(usize, @intCast(idx))])));
 
 });
                 infos[@as(usize, @intCast(idx))].next = (if (((idx + 1) < count)) (&infos[@as(usize, @intCast((idx + 1)))]) else null);
@@ -3876,15 +3904,15 @@ pub const InternalDNSRequest = internal.Request;
 extern "c" fn Bun__validatePort(globalObject: *jsc.JSGlobalObject, value: jsc.JSValue, out: *u16) callconv(.c) bool;
 
 pub fn freeBytes(alloc: Allocator, slice: []const u8) void {
-        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_41: {
-        break :blk_u_41 @constCast(slice);
+        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_42: {
+        break :blk_u_42 @constCast(slice);
 
 })).deinit();
 }
 
 pub fn freeBytesZ(alloc: Allocator, slice: [:0]const u8) void {
-        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_43: {
-        break :blk_u_43 @constCast(slice.ptr[0..(slice.len + 1)]);
+        _ = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_44: {
+        break :blk_u_44 @constCast(slice.ptr[0..(slice.len + 1)]);
 
 })).deinit();
 }

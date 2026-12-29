@@ -1109,10 +1109,12 @@ pub fn generateIsolatedHash(self: *LinkerContext, chunk: *const Chunk) u64 {
                 for (cp_iter_slice(chunk.content.javascript.parts_in_chunk_in_order)) |part_range| {
                     _ = &part_range;
                     const source: *Logger.Source = (&sources[@as(usize, @intCast(part_range.source_index.get()))]);
+                    var rel_buf: bun.PathBuffer = undefined;
+                    _ = &rel_buf;
                     const file_path = brk: {
                     if (source.path.isFile()) {
                         if ((source.path.text.ptr == source.path.pretty.ptr)) {
-                            source.path = bun.handleOom(self.pathWithPrettyInitialized(source.path));
+                            break :brk bun.path.relativePlatformBuf((&rel_buf), self.resolver.fs.top_level_dir, source.path.text, .posix, false);
                         }
                         _ = source.path.assertPrettyIsValid();
                         break :brk source.path.pretty;

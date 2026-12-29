@@ -834,7 +834,6 @@ const ServerHandlers: SocketHandler<NetSocket> = {
       } else {
         // Emit error
         data._emitTLSError(error);
-        data.emit("_tlsError", error);
         if (!data[kerrorEmitted]) {
           data[kerrorEmitted] = true;
           data.server?.emit("tlsClientError", error, data);
@@ -1496,13 +1495,9 @@ function destroyWhenUpgradedCloses(self, connection) {
 function onUpgradedError(self, err) {
   if (self.destroyed || self._hadError) return;
   self._hadError = true;
-  if (self._controlReleased) {
-    self._emitTLSError(err);
-  } else if (self.server) {
-    self._emitTLSError(err);
+  self._emitTLSError(err);
+  if (!self._controlReleased && self.server) {
     self.destroy();
-  } else {
-    self.destroy(err);
   }
 }
 

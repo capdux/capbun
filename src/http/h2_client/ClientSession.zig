@@ -800,7 +800,7 @@ pub fn maybeRelease(self: *ClientSession) void {
         }
         _ = self.ctx.unregisterH2(self);
         if ((self.canPool() and (!self.socket.isClosedOrHasError()))) {
-            _ = self.ctx.releaseSocketWithPool(self.socket, self.did_have_handshaking_error, self.verification, self.hostname, self.port, self.ssl_config, null, "", 0, self.host_header_hash, self, "", .{ .id = self.pool_id });
+            _ = self.ctx.releaseSocketWithPool(self.socket, self.did_have_handshaking_error, self.verification, self.hostname, self.port, self.ssl_config, null, "", 0, self.host_header_hash, self, "", .{ .id = self.pool_id }, 0);
         } else {
             _ = HTTPContextTLS.closeSocket(self.socket);
             _ = self.deref();

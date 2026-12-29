@@ -778,6 +778,14 @@ pub fn selectSNICallback(ssl: ?*BoringSSL.SSL, _: [*c]c_int, _: ?*anyopaque) cal
     p: *TLSSocket,
 }, "p");
         const this_ptr = bun.cast(TLSSocketPtr, ex_data.?);
+        if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
+            return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+        }
+        _ = this_ptr.ref();
+        var _keepalive = DerefGuard(TLSSocket){ .ptr = this_ptr };
+        _ = &_keepalive;
+        var ___keepalive_moved = false; _ = &___keepalive_moved;
+        defer if (!___keepalive_moved) { ___keepalive_moved = true; const __T = @TypeOf(_keepalive); if (@typeInfo(__T) == .optional) { if (_keepalive) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _keepalive.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _keepalive; _drop_val.__cp_deinit(); } };
         const sn_ptr = ((BoringSSL.SSL_get_servername(ssl_ptr, BoringSSL.TLSEXT_NAMETYPE_host_name)) orelse { return BoringSSL.SSL_TLSEXT_ERR_NOACK; });
         const servername = std.mem.span(sn_ptr);
         if ((servername.len == 0)) {
@@ -796,6 +804,9 @@ pub fn selectSNICallback(ssl: ?*BoringSSL.SSL, _: [*c]c_int, _: ?*anyopaque) cal
                 const args = .{ js_name };
                 const result = (blk_catch_8: { break :blk_catch_8 ((cb.call(g, .js_undefined, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
+                    return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+                }
                 if ((!result.isUndefinedOrNull())) {
                     if (SecureContext.fromJS(result)) |sc| {
                         _ = &sc;
@@ -874,6 +885,14 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
     p: *TLSSocket,
 }, "p");
         const this_ptr = bun.cast(TLSSocketPtr, ex_data.?);
+        if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
+            return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+        }
+        _ = this_ptr.ref();
+        var _keepalive = DerefGuard(TLSSocket){ .ptr = this_ptr };
+        _ = &_keepalive;
+        var ___keepalive_moved = false; _ = &___keepalive_moved;
+        defer if (!___keepalive_moved) { ___keepalive_moved = true; const __T = @TypeOf(_keepalive); if (@typeInfo(__T) == .optional) { if (_keepalive) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _keepalive.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _keepalive; _drop_val.__cp_deinit(); } };
         if (this_ptr.alpn_callback.get()) |cb| {
             _ = &cb;
             const h = ((this_ptr.handlers) orelse { return BoringSSL.SSL_TLSEXT_ERR_NOACK; });
@@ -932,6 +951,9 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             }
             const result = (blk_catch_14: { break :blk_catch_14 ((cb.call(g, this_arg, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+            if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
+                return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+            }
             if (result.isUndefinedOrNull()) {
                 return BoringSSL.SSL_TLSEXT_ERR_NOACK;
             }
@@ -1904,11 +1926,11 @@ pub fn storedVerifyErrorToJS(self: @This(), globalObject: *jsc.JSGlobalObject) ?
 
 pub fn onHandshake(self: *@This(), s: Socket, success: i32, ssl_error: uws.us_bun_verify_error_t) bun.JSError!void {
             _ = jsc.markBinding(@src());
-            self.flags.handshake_complete = true;
-            self.socket = s;
             if (self.socket.isDetached()) {
                 return;
             }
+            self.flags.handshake_complete = true;
+            self.socket = s;
             _ = self.ref();
             var _keepalive = DerefGuard(This){ .ptr = self };
             _ = &_keepalive;

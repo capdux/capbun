@@ -128,6 +128,8 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
         ctx_opts.reject_unauthorized = _.reject_unauthorized;
         ctx_opts.allow_partial_trust_chain = _.allow_partial_trust_chain;
         ctx_opts.secure_options = _.secure_options;
+        ctx_opts.client_renegotiation_limit = _.client_renegotiation_limit;
+        ctx_opts.client_renegotiation_window = _.client_renegotiation_window;
 
         return ctx_opts;
     }

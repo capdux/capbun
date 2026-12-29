@@ -130,6 +130,7 @@ pub fn _PooledSocket(comptime ssl: bool) type {
         park_seq: u64 = 0,
         pool_id: u64 = 0,
         idle_timeout_seconds: u32 = 0,
+        keepalive_reuse_ms: u32 = 0,
         parked_at_ns: u64 = 0,
 
 pub fn isTunnel(self: @This()) bool {
@@ -155,6 +156,7 @@ pub fn _PooledUnixSocket(comptime ssl: bool) type {
         park_seq: u64 = 0,
         pool_id: u64 = 0,
         idle_timeout_seconds: u32 = 0,
+        keepalive_reuse_ms: u32 = 0,
         parked_at_ns: u64 = 0,
     };
 }
@@ -658,9 +660,11 @@ pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: 
                             _ = @This().terminateSocket(http_socket);
                             continue;
                         }
-                        if ((socket.idle_timeout_seconds > 0)) {
+                        if (((socket.idle_timeout_seconds > 0) or (socket.keepalive_reuse_ms > 0))) {
                             const elapsed_ns = (bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns);
-                            if ((elapsed_ns >= ((if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .@"enum") cp_cast_int(u64, @intFromEnum(socket.idle_timeout_seconds)) else if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .pointer and @typeInfo(@TypeOf(socket.idle_timeout_seconds)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(socket.idle_timeout_seconds)) else cp_cast_int(u64, socket.idle_timeout_seconds)) * std.time.ns_per_s))) {
+                            const idle_expired = ((socket.idle_timeout_seconds > 0) and (elapsed_ns >= ((if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .@"enum") cp_cast_int(u64, @intFromEnum(socket.idle_timeout_seconds)) else if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .pointer and @typeInfo(@TypeOf(socket.idle_timeout_seconds)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(socket.idle_timeout_seconds)) else cp_cast_int(u64, socket.idle_timeout_seconds)) * std.time.ns_per_s)));
+                            const ka_expired = ((socket.keepalive_reuse_ms > 0) and (elapsed_ns >= ((if (comptime @typeInfo(@TypeOf(socket.keepalive_reuse_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(socket.keepalive_reuse_ms)) else if (comptime @typeInfo(@TypeOf(socket.keepalive_reuse_ms)) == .pointer and @typeInfo(@TypeOf(socket.keepalive_reuse_ms)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(socket.keepalive_reuse_ms)) else cp_cast_int(u64, socket.keepalive_reuse_ms)) * std.time.ns_per_ms)));
+                            if ((idle_expired or ka_expired)) {
                                 _ = @This().closeSocket(http_socket);
                                 continue;
                             }
@@ -730,7 +734,8 @@ pub fn existingUnixSocket(self: *@This(), verification: PeerVerification, unix_p
                         }
                     }
                     const http_socket = socket.http_socket;
-                    const is_expired = ((socket.idle_timeout_seconds > 0) and ((bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns) >= ((if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .@"enum") cp_cast_int(u64, @intFromEnum(socket.idle_timeout_seconds)) else if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .pointer and @typeInfo(@TypeOf(socket.idle_timeout_seconds)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(socket.idle_timeout_seconds)) else cp_cast_int(u64, socket.idle_timeout_seconds)) * std.time.ns_per_s)));
+                    const elapsed_ns = (if (((socket.idle_timeout_seconds > 0) or (socket.keepalive_reuse_ms > 0))) (bun.timespec.now(.force_real_time).ns() -| socket.parked_at_ns) else 0);
+                    const is_expired = (((socket.idle_timeout_seconds > 0) and (elapsed_ns >= ((if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .@"enum") cp_cast_int(u64, @intFromEnum(socket.idle_timeout_seconds)) else if (comptime @typeInfo(@TypeOf(socket.idle_timeout_seconds)) == .pointer and @typeInfo(@TypeOf(socket.idle_timeout_seconds)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(socket.idle_timeout_seconds)) else cp_cast_int(u64, socket.idle_timeout_seconds)) * std.time.ns_per_s))) or ((socket.keepalive_reuse_ms > 0) and (elapsed_ns >= ((if (comptime @typeInfo(@TypeOf(socket.keepalive_reuse_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(socket.keepalive_reuse_ms)) else if (comptime @typeInfo(@TypeOf(socket.keepalive_reuse_ms)) == .pointer and @typeInfo(@TypeOf(socket.keepalive_reuse_ms)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(socket.keepalive_reuse_ms)) else cp_cast_int(u64, socket.keepalive_reuse_ms)) * std.time.ns_per_ms))));
                     if (((((is_expired or http_socket.isClosed()) or http_socket.isShutdown()) or (http_socket.getError() != 0)) or @This().isPooledSocketDirty(http_socket.fd()))) {
                         if (socket.ssl_config) |*s| {
                             _ = &s;
@@ -1073,10 +1078,10 @@ pub fn closeIdleSockets(self: *@This(), pool_id: u64) void {
         }
 
 pub fn releaseSocket(self: *@This(), socket: HTTPSocket, did_have_handshaking_error_while_reject_unauthorized_is_false: bool, verification: PeerVerification, hostname: []const u8, port: u16, ssl_config: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr, tunnel: ?*ProxyTunnel, target_hostname: []const u8, target_port: u16, proxy_auth_hash: u64, h2_session: ?*bun.http.H2.ClientSession, unix_path: []const u8) void {
-                _ = self.releaseSocketWithPool(socket, did_have_handshaking_error_while_reject_unauthorized_is_false, verification, hostname, port, ssl_config, tunnel, target_hostname, target_port, proxy_auth_hash, h2_session, unix_path, .{});
+                _ = self.releaseSocketWithPool(socket, did_have_handshaking_error_while_reject_unauthorized_is_false, verification, hostname, port, ssl_config, tunnel, target_hostname, target_port, proxy_auth_hash, h2_session, unix_path, .{}, 0);
         }
 
-pub fn releaseSocketWithPool(self: *@This(), socket: HTTPSocket, did_have_handshaking_error_while_reject_unauthorized_is_false: bool, verification: PeerVerification, hostname: []const u8, port: u16, ssl_config: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr, tunnel: ?*ProxyTunnel, target_hostname: []const u8, target_port: u16, proxy_auth_hash: u64, h2_session: ?*bun.http.H2.ClientSession, unix_path: []const u8, pool: bun.http.PoolOptions) void {
+pub fn releaseSocketWithPool(self: *@This(), socket: HTTPSocket, did_have_handshaking_error_while_reject_unauthorized_is_false: bool, verification: PeerVerification, hostname: []const u8, port: u16, ssl_config: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr, tunnel: ?*ProxyTunnel, target_hostname: []const u8, target_port: u16, proxy_auth_hash: u64, h2_session: ?*bun.http.H2.ClientSession, unix_path: []const u8, pool: bun.http.PoolOptions, keepalive_reuse_ms: u32) void {
                 if (bun.Environment.allow_assert) {
                     _ = bun.assert((!socket.isClosed()));
                     _ = bun.assert((!socket.isShutdown()));
@@ -1170,7 +1175,8 @@ pub fn releaseSocketWithPool(self: *@This(), socket: HTTPSocket, did_have_handsh
                             pending.park_seq = self.park_seq;
                             pending.pool_id = pool.id;
                             pending.idle_timeout_seconds = pool.idle_timeout_seconds;
-                            pending.parked_at_ns = (if ((pool.idle_timeout_seconds > 0)) bun.timespec.now(.force_real_time).ns() else 0);
+                            pending.keepalive_reuse_ms = keepalive_reuse_ms;
+                            pending.parked_at_ns = (if (((pool.idle_timeout_seconds > 0) or (keepalive_reuse_ms > 0))) bun.timespec.now(.force_real_time).ns() else 0);
                             return;
                         }
                     }
@@ -1247,7 +1253,8 @@ pub fn releaseSocketWithPool(self: *@This(), socket: HTTPSocket, did_have_handsh
                         pending.h2_session = h2_session;
                         pending.pool_id = pool.id;
                         pending.idle_timeout_seconds = pool.idle_timeout_seconds;
-                        pending.parked_at_ns = (if ((pool.idle_timeout_seconds > 0)) bun.timespec.now(.force_real_time).ns() else 0);
+                        pending.keepalive_reuse_ms = keepalive_reuse_ms;
+                        pending.parked_at_ns = (if (((pool.idle_timeout_seconds > 0) or (keepalive_reuse_ms > 0))) bun.timespec.now(.force_real_time).ns() else 0);
                         return;
                     }
                 }

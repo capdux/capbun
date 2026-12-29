@@ -2018,7 +2018,15 @@ pub export fn Bun__resolveSyncWithSourceIfExists(global: *JSGlobalObject, specif
         if ((specifier_str.length() == 0)) {
             return .js_undefined;
         }
-        const res = (blk_catch_46: { break :blk_catch_46 ((doResolveWithArgs(global, specifier_str, source.*, is_esm, true, false)) catch |__ce_46| { _ = &__ce_46; _ = global.clearException();
+        const res = (blk_catch_46: { break :blk_catch_46 ((doResolveWithArgs(global, specifier_str, source.*, is_esm, true, false)) catch |__ce_46| { _ = &__ce_46; if (global.tryTakeException()) |exc| {
+            _ = &exc;
+            if ((exc.@"as"(bun.api.ResolveMessage) != null)) {
+                return .js_undefined;
+            }
+            if ((global.throwValue(exc) == error.JSError)) {
+            }
+            return .zero;
+        }
         return .js_undefined; }); });
         return res;
 }
