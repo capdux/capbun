@@ -500,3 +500,16 @@
     - **(c) AOT & 信号处理经验**：(1) `embed.cp` 启动 `Bun__AOT__useImage` 必须传入真实 ELF build-id（`readSelfIdentity()`），与 `build_command.cp` `readCarrierIdentity()` 严格对称；(2) `BUNAOTRT` `image_form` 位于 offset `26`；(3) `JSEventEmitterPrototype` 含 `IsImmutablePrototypeExoticObject`，需 C++ `setPrototypeDirect`（`jsFunctionMakeProcessInheritFrom`）而非 JS `Object.setPrototypeOf`；(4) `runner.cp` `--test-worker` 等待循环须包裹 `wait_loop.ref()`/`unref()` 防 POSIX 空转。
     - **(d) 真实瓶颈止损**：`test/cli/check/`（262 套件）中 266 个为普通 `bun check`、`compile_check.cp` 的 47 个 `Bun__Check__*` 宿主回调尚未实现；`BUN_AOT_PIPELINE=1` Stage 1–3 当前接空桩。后续优先用 `build/release/bun` 成批收割 `FAIL` 聚类与 47 个新暴露 1-fail 套件。
 
+
+27. **2026-12-29 05:16 3 小时复盘固化（Wave 425–437 提效与根因防护）**：
+    - **(a) 全量 `282/282` `FAIL` Release 精确基线与批修节奏**：3 个原始 `CRASH` 根因清零（`FormatStackTraceForJS.cpp` 拦截 `Proxy`/`WasmGC`、`io.cp` 可重试 `Loop.tryGet()`、`NsPropInliner` `StackCheck`），连取 `s3-connection-close`（`13/0`）、`s3-list-encode-overflow`（`62/0`）、`broadcast-channel`（`19/0`）、`fetch.stream`（`137/0`）4 个 `FULL PASS`；`node-http-with-ws` 推进 `20→14 fail`。
+    - **(b) `gdb` 直击 `release` 崩溃**：对无符号 `release` 崩溃优先跑 `gdb -batch -ex "x/i $rip" -ex "info reg" -ex "bt 15"`（5 秒定位），远快于盲扫源码（已锁定 `node-http-with-ws` `0x3748ea9` 读取函数序言 `0x10ec8348e5894855`）。
+    - **(c) 泄漏排查二分法（防误改）**：RSS 异常测试必须同测 `rss`/`heapUsed`/`external` 及 `await Bun.sleep(50); Bun.gc(true)`（`undici.request` `dHeap 192.06→0.033 MiB`，确认非 `fetch.cp` 泄漏而是同步微任务未让出+分配器峰值滞留）。`IncomingMessage.headers` 为只读 getter，手动构造须用 `Object.defineProperty`。
+    - **(d) 新增未实现/夹具止损项**：`ModuleGraph.cpp` 缺失（阻塞 `node-sqlite` `154/1` 与 `s3-upload-abort` Test 14）、`js-sink-sourmap-fixture/index.mjs` 循环 TLA（`bun-server` `99/1`）、`StreamPipeToOperation` 缺失（`v8-heap-snapshot` `7/1`）。
+    - **(e) `S3`/`ResumableSink`/`AOT` 高频缺陷**：`ResumableSink.initExactRefs` 异常分支须用 `detachJS()`（禁 `deinit()`），`drain`/`onStreamPipe` 须包 `ref()/defer deref()`；`writeLateEnd` 用 `comptime @hasDecl` 隔离 `FetchTasklet`；`MultiPartUpload` 在 `.wait_stream_check` 期间禁调 `processBuffered`；`src/aot/compile.cp` Stage 1–4 与 `ast_lower.lowerSource` 禁 `catch null`/`catch {}` 吞错。
+
+28. **2026-12-29 3 小时复盘固化（W692–W706 提效与 AOT 规模解冻突破）**：
+    - **(a) 单次 `build:release` 打包 5–8 个 1–5 fail 精准修复 + AOT 高倍率特性**：每次 `build:release`（~1m40s，产物为 `./build/release/bun`，非 `bun-release`）打包多个经 `/data/dev/bun-ref` 对齐的短平快修复（单波 +4~+8 FULL PASS），避免单点修复反复链接。
+    - **(b) `systemd-run` 稳态铁律**：统一 `-p MemoryMax=6G -p TasksMax=1024`（`TasksMax=256` 会致 `test.concurrent` `pthread_create` `SIGABRT 134`）、`BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`、输出重定向至临时文件（严禁直接管道接 `| tail`）、结束后 `systemctl stop "$UNIT.scope"` 并定期清理 `PPID=1` 孤儿 `bun`。
+    - **(c) AOT 规模解冻管线（`test/aot/` 1,583 项）**：AOT Rocket #1（W703 闭捕获 + `this`）与 #2（W705 放行 `EXCLUDED_CODE_OUTSIDE_IMAGE` + `OPCODE_MODULE_BUILTIN`/`import.meta.*`/`require.cache` + TS `as`/`!` 剥离 + 可变闭包装箱）后，按 `length(path) > 35` 优先批扫描述性单测（1–2s/个），3 路并行零编译收割（单批 120 套件出 10–12+ FULL PASS，远高于短名大集成套件）。
+    - **(d) 高频根因速查**：`PrehashedCaseInsensitive.hash` 调用 `map.getAdapted` 须传 `prehashed.input` 防 44MB 解析器泄漏；`ParseTask.cp` `source_ptr == null` 路径须释放 `user_context` 并关闭 `original_source_fd`；`http.cp` `holdsOffReceiving()` 须返回 `hasPendingCompressed() || isReceivePaused()`；`StandaloneModuleGraph.cp` `cleanupTempFile` 须 `unlinkat(temp_dir_fd)` 且 `ELF.getData()` 须校验 `AT_PHDR`/`PT_LOAD` 与 `MADV_POPULATE_READ`；`extern "C"` 声明禁放函数体内。

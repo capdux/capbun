@@ -4231,3 +4231,7 @@
 - `src/http/http.cp`（`holdsOffReceiving()` 返回 `hasPendingCompressed() || isReceivePaused()`）→ `test/js/web/fetch/fetch-http2-adversarial.test.ts` **65/0 FULL PASS**。
 - 零编译收获 `test/js/bun/net/tls-close-notify-backpressure.test.ts` **15/0 FULL PASS**。
 - `LinkerContext.cp` + `convertStmtsForChunk.cp`（`appendDependencyInOrder` + `waitsForImporter` + `needs_promise_all`）→ `bundler_export_star_top_level_await.test.ts` 4/5→7/2；`JSWorker.cpp`、`ErrorCode.cpp`（`Bun__inspect_singleline`）、`StrongRef.cpp`（`SetRootMarkReasonScope`）。当前 `PASS: 2,426`（距 3,000 还差 574）。
+
+### 2026-12-29 W707-harvest AOT Rocket #2 规模收割 (+48 `test/aot/` FULL PASS → 2,474)
+- 基于 W705 AOT Rocket #2（闭包装箱 + `import.meta.*` + `require.cache` + TS `as`/`!` 剥离 + `EXCLUDED_CODE_OUTSIDE_IMAGE` 放行），通过主智能体与 3 路子智能体并行批扫描述性 `test/aot/` 套件（OFFSET 0/120/240/340/460/700），零编译新收割 **+48 个 `FROZEN_WEBKIT` FULL PASS**（含 33/0、28/0、27/0、23/0、10/0、8/0 等多套件），`PASS` 从 `2,426` 跃升至 **`2,474`**（距 3,000 还差 **526**）。
+- 完成 3 小时效率复盘并合并写入 `GEMINI.md` 第 28 节；同时锁定下一波高倍率根因：`StandaloneModuleGraph.cp` `entry_point_id >= modules_list.len` 对纯 AOT `modules_list.len == 0` 误报 `Corrupted module graph`。
