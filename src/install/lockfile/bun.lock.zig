@@ -146,7 +146,7 @@ pub const WorkspaceSorter = struct {
 pub fn isLessThan(self: WorkspaceSorter, l: PackageID, r: PackageID) bool {
             const l_res = self.res_buf[@as(usize, @intCast(l))];
             const r_res = self.res_buf[@as(usize, @intCast(r))];
-            return ((if (@typeInfo(@TypeOf(l_res)) == .@"enum") @intFromEnum(l_res) else l_res.value).workspace.order((&(if (@typeInfo(@TypeOf(r_res)) == .@"enum") @intFromEnum(r_res) else r_res.value).workspace), self.string_buf, self.string_buf) == .lt);
+            return ((if (@typeInfo(@TypeOf(l_res)) == .@"enum") @intFromEnum(l_res) else l_res.value).workspace.order((&r_res.value.workspace), self.string_buf, self.string_buf) == .lt);
     }
 };
 
@@ -1325,7 +1325,7 @@ else => {
             if (maybe_name) |name| {
                 _ = &name;
                 const name_hash = String.Builder.stringHash(name);
-                (if (@typeInfo(@TypeOf(root_pkg)) == .@"enum" or @typeInfo(@TypeOf(root_pkg)) == .@"union") @tagName(root_pkg) else if (@typeInfo(@TypeOf(root_pkg)) == .pointer and @typeInfo(@TypeOf(root_pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(root_pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(root_pkg)).pointer.child) == .@"union")) @tagName(root_pkg.*) else root_pkg.name) = try string_buf.appendWithHash(name, name_hash);
+                root_pkg.name = try string_buf.appendWithHash(name, name_hash);
                 root_pkg.name_hash = name_hash;
             }
             root_pkg.dependencies = .{ .off = off, .len = len };
@@ -1362,7 +1362,7 @@ else => {
                     pkg.resolution = .{ .tag = .workspace, .value = .{ .workspace = try string_buf.append(path) } };
                     const name = ((value.get("name")).?.asString(allocator)).?;
                     const name_hash = String.Builder.stringHash(name);
-                    (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name) = try string_buf.appendWithHash(name, name_hash);
+                    pkg.name = try string_buf.appendWithHash(name, name_hash);
                     pkg.name_hash = name_hash;
                     const off_len = try parseAppendDependencies(lockfile, allocator, (&value), (&string_buf), log, source, (&optional_peers_buf), false, undefined, undefined, false, undefined);
                     const off = off_len[0];
@@ -1391,10 +1391,6 @@ else => {
             }
         }
         const pkgs_expr_opt = root.get("packages");
-        if (((pkgs_expr_opt == null) and (workspace_pkgs_len == 0))) {
-            _ = lockfile.initEmpty(allocator);
-            return;
-        }
         {
             if (pkgs_expr_opt) |pkgs_expr| {
                 _ = &pkgs_expr;
@@ -1507,9 +1503,9 @@ else => {
                             registry_url = mgr.scopeForPackageName(name_str).url.href;
                         }
                         const url = try ExtractTarball.buildURL(registry_url, strings.StringOrTinyString.init(name.slice(string_buf.bytes.items)), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.version, string_buf.bytes.items);
-                        (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.url = try string_buf.append(url);
+                        res.value.npm.url = try string_buf.append(url);
                     } else {
-                        (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.url = try string_buf.append(registry_str);
+                        res.value.npm.url = try string_buf.append(registry_str);
                     }
                 }
                 if ((lockfile_version != .v0)) {
@@ -1694,7 +1690,7 @@ else => {
 
 },
 }
-                (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name) = name;
+                pkg.name = name;
                 pkg.name_hash = name_hash;
                 pkg.resolution = res;
                 const pkg_id = try lockfile.appendPackageDedupe((&pkg), string_buf.bytes.items);
@@ -1888,7 +1884,7 @@ pub fn mapDepToPkg(dep: *Dependency, dep_id: DependencyID, pkg_id: PackageID, lo
             const res = (&pkg_resolutions[@as(usize, @intCast(pkg_id))]);
             if ((res.tag == .workspace)) {
                 dep.version.tag = .workspace;
-                (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value) = .{ .workspace = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace };
+                dep.version.value = .{ .workspace = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace };
             }
         }
 }

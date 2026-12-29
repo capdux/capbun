@@ -1593,6 +1593,7 @@ pub struct PackCommand {
             .entry => |entry| entry,
         };
 
+        let publish_registry: string? = null;
         if (comptime for_publish) {
             if (config := json.root.get("publishConfig")) {
                 if (manager.options.publish_config.tag.len == 0) {
@@ -1625,6 +1626,7 @@ pub struct PackCommand {
                         }
                         Global.crash();
                     }
+                    publish_registry = reg_str.?;
                 }
             }
 
@@ -1644,6 +1646,27 @@ pub struct PackCommand {
         let package_name = package_name_guard.slice;
         if (comptime for_publish) {
             const is_scoped = Dependency.isScopedPackageName(package_name)?;
+            if (reg_url := publish_registry) {
+                const scope_name = if (is_scoped) bun.install.Npm.Registry.Scope.getName(package_name) else "";
+                let new_scope = bun.install.Npm.Registry.Scope.fromAPI(
+                    scope_name,
+                    { url: reg_url, username: "", password: "", token: "", email: "" },
+                    ctx.allocator,
+                    manager.env,
+                )?;
+                if (new_scope.token.len == 0 && new_scope.auth.len == 0 && new_scope.url.password.len == 0) {
+                    if (matched := manager.options.scopeForTarballURL(reg_url, &manager.options.scope)) {
+                        new_scope.token = matched.token;
+                        new_scope.auth = matched.auth;
+                        new_scope.user = matched.user;
+                    }
+                }
+                if (is_scoped) {
+                    manager.options.registries.put(ctx.allocator, bun.install.Npm.Registry.Scope.hash(scope_name), new_scope)?;
+                } else {
+                    manager.options.scope = new_scope;
+                }
+            }
             if (access := manager.options.publish_config.access) {
                 if (access == .restricted && !is_scoped) {
                     return error.RestrictedUnscopedPackage;
@@ -1666,11 +1689,16 @@ pub struct PackCommand {
         if (package_version.len == 0) return error.InvalidPackageVersion;
 
         if (comptime for_publish) {
-            if (is_private := json.root.get("private")) {
-                if (is_private_bool := is_private.asBool()) {
-                    if (is_private_bool) {
-                        return error.PrivatePackage;
-                    }
+            if (priv_val := json.root.get("private")) {
+                const is_private_bool = switch (priv_val.data) {
+                    .e_boolean, .e_branch_boolean => |b| b.value,
+                    .e_null, .e_undefined, .e_missing => false,
+                    .e_number => |n| n.value != 0 && !std.math.isNan(n.value),
+                    .e_string => |s| s.isPresent(),
+                    else => true,
+                };
+                if (is_private_bool) {
+                    return error.PrivatePackage;
                 }
             }
         }
@@ -2995,7 +3023,7 @@ pub struct bindings {
 
                     let entry_info: TarballEntryInfo = {
                         pathname: pathname_string,
-                        kind: String.static(@tagName(kind)),
+                        kind: String.static(@tagName(@as(std.fs.File.Kind, kind))),
                         perm: perm,
                     };
 

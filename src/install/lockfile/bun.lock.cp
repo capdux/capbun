@@ -1699,10 +1699,6 @@ pub fn parseIntoBinaryLockfile(
     }
 
     const pkgs_expr_opt = root.get("packages");
-    if (pkgs_expr_opt == null && workspace_pkgs_len == 0) {
-        lockfile.initEmpty(allocator);
-        return;
-    }
 
     {
         if (pkgs_expr := pkgs_expr_opt) {

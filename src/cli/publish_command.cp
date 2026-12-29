@@ -164,13 +164,19 @@ pub struct PublishCommand {
                     };
 
                     if (priv_val := json.get("private")) {
-                        if (is_private := priv_val.asBool()) {
-                            if (is_private) {
-                                return error.PrivatePackage;
-                            }
+                        const is_private = switch (priv_val.data) {
+                            .e_boolean, .e_branch_boolean => |b| b.value,
+                            .e_null, .e_undefined, .e_missing => false,
+                            .e_number => |n| n.value != 0 && !std.math.isNan(n.value),
+                            .e_string => |s| s.isPresent(),
+                            else => true,
+                        };
+                        if (is_private) {
+                            return error.PrivatePackage;
                         }
                     }
 
+                    let publish_registry: string? = null;
                     if (config := json.get("publishConfig")) {
                         if (manager.options.publish_config.tag.len == 0) {
                             if (tag := config.getStringCloned(ctx.allocator, "tag")?) {
@@ -199,6 +205,7 @@ pub struct PublishCommand {
                                 }
                                 Global.crash();
                             }
+                            publish_registry = reg_str.?;
                         }
 
                         // maybe otp
@@ -208,6 +215,28 @@ pub struct PublishCommand {
                     if (name_opt == null) return error.MissingPackageName;
                     const name = name_opt.?;
                     const is_scoped = Dependency.isScopedPackageName(name)?;
+
+                    if (reg_url := publish_registry) {
+                        const scope_name = if (is_scoped) Npm.Registry.Scope.getName(name) else "";
+                        let new_scope = Npm.Registry.Scope.fromAPI(
+                            scope_name,
+                            { url: reg_url, username: "", password: "", token: "", email: "" },
+                            ctx.allocator,
+                            manager.env,
+                        )?;
+                        if (new_scope.token.len == 0 && new_scope.auth.len == 0 && new_scope.url.password.len == 0) {
+                            if (matched := manager.options.scopeForTarballURL(reg_url, &manager.options.scope)) {
+                                new_scope.token = matched.token;
+                                new_scope.auth = matched.auth;
+                                new_scope.user = matched.user;
+                            }
+                        }
+                        if (is_scoped) {
+                            manager.options.registries.put(ctx.allocator, Npm.Registry.Scope.hash(scope_name), new_scope)?;
+                        } else {
+                            manager.options.scope = new_scope;
+                        }
+                    }
 
                     if (access := manager.options.publish_config.access) {
                         if (access == .restricted && !is_scoped) {
@@ -1542,7 +1571,7 @@ pub struct PublishCommand {
         }
 
         if (access := ctx.manager.options.publish_config.access) {
-            writer.print(",\"access\":\"{s}\"", .{@tagName(access)})?;
+            writer.print(",\"access\":\"{s}\"", .{@tagName(@as(PackageManager.Options.Access, access))})?;
         } else {
             writer.writeAll(",\"access\":null")?;
         }

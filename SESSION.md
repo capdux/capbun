@@ -4025,3 +4025,6 @@
   - `src/install/PackageInstaller.cp` + `src/install/PackageManager.cp`：`"failed to link"` 小写 + `Output.errGeneric` CA 报错 → **`bun-install-registry.test.ts` `266/226 → 271/221` (+5)**
   - `src/install/PackageManager/PackageManagerDirectories.cp` + `src/resolver/resolver.cp`：空环境变量跳过 + `file:` `rel` 反斜杠归一化
 - W567：`src/options_types/schema.cp:2182` 将 `bun.strings.containsAny(username, "\r\n\x00")` 替换为 `std.mem.indexOfAny(u8, username, "\r\n\x00") != null` → **`npmrc.test.ts` `413/213 → 414/212` (+1，自 `293/333` 累计 +121！)**
+- W568（**+26 子测试 PASS + 消除 8 处 `SIGSEGV`**，W540–W568 累计 **+889 子测试 PASS + 1 新 `FULL PASS`**！）：
+  - `src/cli/publish_command.cp` + `src/cli/pack_command.cp`：应用 `publishConfig.registry` + JS truthy `private` 校验 + 修复 `@tagName` 指针 lowering → **`bun-publish.test.ts` `66/220 → 82/204` (+16，2.22s！)**
+  - `src/install/lockfile/bun.lock.cp:1701-1705`：删除提前 `initEmpty` 提前返回 → **`bun-update-transitive.test.ts` `75/251 → 85/241` (+10，2.40s，全部 8 处 `SIGSEGV (0x0)` 崩溃消除！)**
