@@ -173,6 +173,7 @@ pub const TimeoutWarning = enum {
 
 pub const CountdownOverflowBehavior = enum(u8) {
     one_ms,
+    zero_ms,
     clamp,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
@@ -250,6 +251,7 @@ pub const All = struct {
 })),
     warned_negative_number: bool = false,
     warned_not_number: bool = false,
+    zero_delay_is_due_when_idle: bool = false,
     epoch: u25 = 0,
     immediate_ref_count: i32 = 0,
     uv_idle: if (Environment.isWindows) uv.uv_idle_t else void = (if (Environment.isWindows) std.mem.zeroes(uv.uv_idle_t) else ({
@@ -260,7 +262,7 @@ pub const All = struct {
     date_header_timer: DateHeaderTimer = .{},
     
 pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.last_id = 1; self_ptr.thread_id = undefined; self_ptr.timers = .{ .context = std.mem.zeroes(void) }; self_ptr.wtf_timers = .{ .context = std.mem.zeroes(void) }; self_ptr.wtf_lock = .{}; self_ptr.active_timer_count = 0; self_ptr.uv_timer = (if (Environment.isWindows) std.mem.zeroes(uv.Timer) else ({
-})); self_ptr.warned_negative_number = false; self_ptr.warned_not_number = false; self_ptr.epoch = 0; self_ptr.immediate_ref_count = 0; self_ptr.uv_idle = (if (Environment.isWindows) std.mem.zeroes(uv.uv_idle_t) else ({
+})); self_ptr.warned_negative_number = false; self_ptr.warned_not_number = false; self_ptr.zero_delay_is_due_when_idle = false; self_ptr.epoch = 0; self_ptr.immediate_ref_count = 0; self_ptr.uv_idle = (if (Environment.isWindows) std.mem.zeroes(uv.uv_idle_t) else ({
 })); self_ptr.event_loop_delay = .{}; self_ptr.fake_timers = .{}; self_ptr.maps = .{}; self_ptr.date_header_timer = .{}; return self_ptr; }
 
 pub fn init() *All {
@@ -590,7 +592,7 @@ pub fn getTimeout(self: *All, spec: *timespec, vm: *VirtualMachine) bool {
                     now = timespec.now(.force_real_time);
                     has_set_now = true;
                 }
-                if (next_ts.greater((&now))) {
+                if ((next_ts.greater((&now)) and (!(self.isDueWhenIdle() and self.isIdle(vm))))) {
                     spec.* = next_ts.duration((&now));
                     if (quic_us) |us| {
                         _ = &us;
@@ -620,7 +622,19 @@ pub fn clampToQuic(spec: *timespec, us: i64) void {
             }
     }
 
-pub fn next(self: *All, has_set_now: *bool, out_now: *timespec) ?*EventLoopTimer {
+pub fn isDueWhenIdle(self: *All) bool {
+            if (self.timers.peek()) |f| {
+                _ = &f;
+                return f.is_due_when_idle;
+            }
+            return false;
+    }
+
+pub fn isIdle(self: *All, vm: *VirtualMachine) bool {
+            return (((((vm.event_loop.tasks.count == 0) and (vm.event_loop.immediate_tasks.items.len == 0)) and (vm.event_loop.next_immediate_tasks.items.len == 0)) and (vm.active_tasks == 0)) and (vm.uwsLoop().active <= ((if (comptime @typeInfo(@TypeOf(@intFromBool((self.active_timer_count > 0)))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromBool((self.active_timer_count > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((self.active_timer_count > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((self.active_timer_count > 0)))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@intFromBool((self.active_timer_count > 0)))) else cp_cast_int(i32, @intFromBool((self.active_timer_count > 0)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool((self.immediate_ref_count > 0)))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromBool((self.immediate_ref_count > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((self.immediate_ref_count > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((self.immediate_ref_count > 0)))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@intFromBool((self.immediate_ref_count > 0)))) else cp_cast_int(i32, @intFromBool((self.immediate_ref_count > 0)))))));
+    }
+
+pub fn next(self: *All, has_set_now: *bool, out_now: *timespec, started: *const timespec, drain_epoch: u25, is_idle: bool) ?*EventLoopTimer {
             if (self.timers.peek()) |timer| {
                 _ = &timer;
                 if ((!has_set_now.*)) {
@@ -628,7 +642,16 @@ pub fn next(self: *All, has_set_now: *bool, out_now: *timespec) ?*EventLoopTimer
                     has_set_now.* = true;
                 }
                 if (timer.next.greater(out_now)) {
-                    return null;
+                    if (((is_idle and timer.is_due_when_idle) and (!timer.next.greater((&started.addMs(1)))))) {
+                        const delta = (drain_epoch -% timer.epoch);
+                        if ((delta < cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u25, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u25, @intFromPtr(1)) else cp_cast_int(u25, 1)), 24))) {
+                            out_now.* = timer.next;
+                        } else {
+                            return null;
+                        }
+                    } else {
+                        return null;
+                    }
                 }
                 _ = assert(((self.timers.deleteMin()).? == timer));
                 return timer;
@@ -642,7 +665,10 @@ pub fn drainTimers(self: *All, vm: *VirtualMachine) void {
             var has_set_now: bool = false;
             _ = &has_set_now;
             _ = self.drainDueWTFTimers((&has_set_now), (&now), vm);
-            while (self.next((&has_set_now), (&now))) |t| {
+            const started = (if (has_set_now) now else timespec.now(.force_real_time));
+            const drain_epoch = self.epoch;
+            const is_idle = (self.zero_delay_is_due_when_idle and self.isIdle(vm));
+            while (self.next((&has_set_now), (&now), (&started), drain_epoch, is_idle)) |t| {
                 _ = t.fire((&now), vm);
             }
     }
@@ -684,7 +710,7 @@ pub fn jsValueToCountdown(self: *All, globalThis: *JSGlobalObject, countdown: JS
             const countdown_double = try countdown.toNumber(globalThis);
             const countdown_int: u31 = (switch (overflow_behavior) {
 .clamp => std.math.lossyCast(u31, countdown_double),
-.one_ms => blk: {
+.one_ms, .zero_ms => blk: {
             if ((!((countdown_double >= 1) and (countdown_double <= std.math.maxInt(u31))))) {
                 if (warn) {
                     if ((countdown_double > std.math.maxInt(u31))) {
@@ -701,7 +727,7 @@ pub fn jsValueToCountdown(self: *All, globalThis: *JSGlobalObject, countdown: JS
                         }
                     }
                 }
-                break :blk 1;
+                break :blk (if ((overflow_behavior == .zero_ms)) 0 else 1);
             } else {
                 break :blk @intFromFloat(countdown_double);
             }
@@ -735,8 +761,18 @@ pub fn setTimeout(global: *JSGlobalObject, callback: JSValue, arguments: JSValue
             const vm = global.bunVM();
             const id = vm.timer.nextId();
             const wrapped_callback = callback.withAsyncContextIfNeeded(global);
-            const countdown_int = try global.bunVM().timer.jsValueToCountdown(global, countdown, .one_ms, true);
-            return TimeoutObject.init(global, id, .setTimeout, countdown_int, wrapped_callback, arguments);
+            const allow_zero = (vm.timer.zero_delay_is_due_when_idle or vm.timer.fake_timers.isActive());
+            const countdown_int = try vm.timer.jsValueToCountdown(global, countdown, (if (allow_zero) .zero_ms else .one_ms), true);
+            const is_due_when_idle = ((!vm.timer.fake_timers.isActive()) and (countdown_int == 0));
+            const init_ms: u31 = (if (is_due_when_idle) 1 else countdown_int);
+            const js_val = TimeoutObject.init(global, id, .setTimeout, init_ms, wrapped_callback, arguments);
+            if (is_due_when_idle) {
+                if (js_val.as(TimeoutObject)) |to| {
+                    _ = &to;
+                    to.internals.eventLoopTimer().is_due_when_idle = true;
+                }
+            }
+            return js_val;
     }
 
 pub fn setInterval(global: *JSGlobalObject, callback: JSValue, arguments: JSValue, countdown: JSValue) JSError!JSValue {

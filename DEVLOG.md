@@ -3785,3 +3785,5 @@
 - **W681**: 在 `ZigGlobalObject.cpp`、`ModuleLoader.cpp`、`JSCommonJSModule.cpp` 接通 `#if ENABLE(AOT)` 模块加载与 `ModuleRequesterScope`，打通 AOT 编译模块与运行时模块解析器联动。
 
 - **W682**: 将 `Stage` 升级为 16 项规范枚举并去掉阶段间多余 `clock.stop()`，消除 `AOT phase times: front end | in front of Sema` 非法阶段标签，同步扩展 `compile.cp` 发现 CJS `require("./...")` 与 `.cjs` 文件。
+
+- **W683**: 完整移植 `zero_delay_is_due_when_idle` 与 `isDueWhenIdle`/`isIdle`/`drain_epoch` 门控使 `setTimeout.test.js` 55/0 满绿；在 `ast_lower.cp` + `compile.cp` 接入 `OPCODE_REQUIRE_DYNAMIC` (149) 后 `test/aot/` 编译程序已开始真正执行内置模块加载，下一步开启 AOT module-loader 保留位即可批量通过。

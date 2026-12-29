@@ -92,6 +92,7 @@ enum TimeoutWarning {
 
 enum CountdownOverflowBehavior: u8 {
     one_ms,
+    zero_ms,
     clamp,
 }
 
@@ -105,6 +106,7 @@ export class All {
     uv_timer: @if (Environment.isWindows) uv.Timer else void = if (Environment.isWindows) std.mem.zeroes(uv.Timer) else {};
     warned_negative_number: bool = false;
     warned_not_number: bool = false;
+    zero_delay_is_due_when_idle: bool = false;
     epoch: u25 = 0;
     immediate_ref_count: i32 = 0;
     uv_idle: @if (Environment.isWindows) uv.uv_idle_t else void = if (Environment.isWindows) std.mem.zeroes(uv.uv_idle_t) else {};
@@ -396,7 +398,7 @@ export class All {
                 now = timespec.now(.force_real_time);
                 has_set_now = true;
             }
-            if (next_ts.greater(&now)) {
+            if (next_ts.greater(&now) && !(_.isDueWhenIdle() && _.isIdle(vm))) {
                 spec.* = next_ts.duration(&now);
                 if (us := quic_us) {
                     if (us >= 0) clampToQuic(spec, us);
@@ -427,14 +429,38 @@ export class All {
         };
     }
 
-    fn next(_: *All, has_set_now: *bool, out_now: *timespec): (*EventLoopTimer)? {
+    fn isDueWhenIdle(_: *All): bool {
+        if (f := _.timers.peek()) {
+            return f.is_due_when_idle;
+        }
+        return false;
+    }
+
+    fn isIdle(_: *All, vm: *VirtualMachine): bool {
+        return vm.event_loop.tasks.count == 0 &&
+            vm.event_loop.immediate_tasks.items.len == 0 &&
+            vm.event_loop.next_immediate_tasks.items.len == 0 &&
+            vm.active_tasks == 0 &&
+            vm.uwsLoop().active <= (@as(i32, @intFromBool(_.active_timer_count > 0)) + @as(i32, @intFromBool(_.immediate_ref_count > 0)));
+    }
+
+    fn next(_: *All, has_set_now: *bool, out_now: *timespec, started: *const timespec, drain_epoch: u25, is_idle: bool): (*EventLoopTimer)? {
         if (timer := _.timers.peek()) {
             if (!has_set_now.*) {
                 out_now.* = timespec.now(.force_real_time);
                 has_set_now.* = true;
             }
             if (timer.next.greater(out_now)) {
-                return null;
+                if (is_idle && timer.is_due_when_idle && !timer.next.greater(&started.addMs(1))) {
+                    const delta = drain_epoch -% timer.epoch;
+                    if (delta < (@as(u25, 1) << 24)) {
+                        out_now.* = timer.next;
+                    } else {
+                        return null;
+                    }
+                } else {
+                    return null;
+                }
             }
 
             assert(_.timers.deleteMin().? == timer);
@@ -448,7 +474,11 @@ export class All {
         let has_set_now: bool = false;
         * = _.drainDueWTFTimers(&has_set_now, &now, vm);
 
-        while (t := _.next(&has_set_now, &now)) {
+        const started = if (has_set_now) now else timespec.now(.force_real_time);
+        const drain_epoch = _.epoch;
+        const is_idle = _.zero_delay_is_due_when_idle && _.isIdle(vm);
+
+        while (t := _.next(&has_set_now, &now, &started, drain_epoch, is_idle)) {
             t.fire(&now, vm);
         }
     }
@@ -503,7 +533,7 @@ export class All {
         const countdown_double = countdown.toNumber(globalThis)?;
         const countdown_int: u31 = switch (overflow_behavior) {
             .clamp => std.math.lossyCast(u31, countdown_double),
-            .one_ms => blk: {
+            .one_ms, .zero_ms => blk: {
                 if (!(countdown_double >= 1 && countdown_double <= std.math.maxInt(u31))) {
                     if (warn) {
                         if (countdown_double > std.math.maxInt(u31)) {
@@ -516,7 +546,7 @@ export class All {
                             _.warnInvalidCountdown(globalThis, countdown_double, .TimeoutNaNWarning)?;
                         }
                     }
-                    break :blk 1;
+                    break :blk if (overflow_behavior == .zero_ms) 0 else 1;
                 } else {
                     break :blk @intFromFloat(countdown_double);
                 }
@@ -567,8 +597,17 @@ export class All {
         const id = vm.timer.nextId();
 
         const wrapped_callback = callback.withAsyncContextIfNeeded(global);
-        const countdown_int = global.bunVM().timer.jsValueToCountdown(global, countdown, .one_ms, true)?;
-        return TimeoutObject.init(global, id, .setTimeout, countdown_int, wrapped_callback, arguments);
+        const allow_zero = vm.timer.zero_delay_is_due_when_idle || vm.timer.fake_timers.isActive();
+        const countdown_int = vm.timer.jsValueToCountdown(global, countdown, if (allow_zero) .zero_ms else .one_ms, true)?;
+        const is_due_when_idle = !vm.timer.fake_timers.isActive() && countdown_int == 0;
+        const init_ms: u31 = if (is_due_when_idle) 1 else countdown_int;
+        const js_val = TimeoutObject.init(global, id, .setTimeout, init_ms, wrapped_callback, arguments);
+        if (is_due_when_idle) {
+            if (to := js_val.as(TimeoutObject)) {
+                to.internals.eventLoopTimer().is_due_when_idle = true;
+            }
+        }
+        return js_val;
     }
 
     static fn setInterval(

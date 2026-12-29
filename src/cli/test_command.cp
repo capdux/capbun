@@ -1980,6 +1980,7 @@ pub struct TestCommand {
         )?;
         vm.argv = ctx.passthrough;
         vm.preload = ctx.preloads;
+        vm.timer.zero_delay_is_due_when_idle = true;
         vm.transpiler.options.rewrite_jest_for_tests = true;
         bun.http.experimental_http2_client_from_cli = ctx.runtime_options.experimental_http2_fetch;
         bun.http.experimental_http3_client_from_cli = ctx.runtime_options.experimental_http3_fetch;

@@ -381,7 +381,7 @@ crypto_exports.createHash = function createHash(algorithm, options) {
 };
 
 function Hmac(hmac, key, options?): void {
-  if (!new.target) {
+  if (!(this instanceof Hmac)) {
     return new Hmac(hmac, key, options);
   }
 
@@ -613,7 +613,7 @@ crypto_exports.createECDH = function createECDH(curve) {
   }
 
   function Cipheriv(cipher, key, iv, options): void {
-    if (!new.target) {
+    if (!(this instanceof Cipheriv)) {
       return new Cipheriv(cipher, key, iv, options);
     }
 
@@ -671,7 +671,7 @@ crypto_exports.createECDH = function createECDH(curve) {
   });
 
   function Decipheriv(cipher, key, iv, options): void {
-    if (!new.target) {
+    if (!(this instanceof Decipheriv)) {
       return new Decipheriv(cipher, key, iv, options);
     }
 

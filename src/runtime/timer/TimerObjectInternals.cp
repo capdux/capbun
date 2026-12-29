@@ -474,6 +474,7 @@ export class TimerObjectInternals {
         }
 
         vm.timer.update(_.eventLoopTimer(), &scheduled_time);
+        _.eventLoopTimer().is_due_when_idle = false;
         _.flags.has_cleared_timer = false;
 
         TimeoutObject.js.idleStartSetCached(timer, globalThis, .jsNumber(now.msUnsigned()));
@@ -493,6 +494,7 @@ export class TimerObjectInternals {
             .nsec = @rem(start_ms, std.time.ms_per_s) * std.time.ns_per_ms,
         };
         const scheduled_time = base_ts.addMs(_.interval);
+        _.eventLoopTimer().is_due_when_idle = false;
         if (_.eventLoopTimer().state == .ACTIVE) {
             vm.timer.remove(_.eventLoopTimer());
         } else {

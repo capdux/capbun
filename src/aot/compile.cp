@@ -1427,7 +1427,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
     return move out;
 }
 
-fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32) {
+fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32) {
     const none = wire_records.NONE;
     let pos: usize = 0;
     while (pos < code.len) {
@@ -1520,6 +1520,27 @@ fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32
                 },
                 wire_records.OPCODE_ELEM_DELETE, wire_records.OPCODE_PROP_HAS => {
                     pos += 5;
+                },
+                wire_records.OPCODE_RESOLVE_DYNAMIC => {
+                    if (pos + 5 > code.len) return;
+                    code[pos + 4] = mod_id;
+                    pos += 5;
+                },
+                wire_records.OPCODE_REQUIRE_DYNAMIC => {
+                    if (pos + 6 > code.len) return;
+                    code[pos + 4] = mod_id;
+                    pos += 6;
+                },
+                wire_records.OPCODE_IMPORT_DYNAMIC => {
+                    if (pos + 6 > code.len) return;
+                    code[pos + 5] = mod_id;
+                    pos += 6;
+                },
+                wire_records.OPCODE_AWAIT => {
+                    if (pos + 4 > code.len) return;
+                    const hc = @as(usize, code[pos + 3]);
+                    if (pos + 4 + hc > code.len) return;
+                    pos += 4 + hc;
                 },
                 wire_records.OPCODE_PROP_GET => {
                     if (pos + 5 > code.len) return;
@@ -2107,7 +2128,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         }
 
         if (lowered.code.items.len > 0) {
-            let needs_reloc = fn_base != 0;
+            let needs_reloc = fn_base != 0 || mod_idx != 0;
             if (!needs_reloc) {
                 let si: usize = 0;
                 while (si < s_remap.len) : (si += 1) {
@@ -2132,7 +2153,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 const mod_code = allocator.alloc(u32, lowered.code.items.len)?;
                 defer allocator.free(mod_code);
                 @memcpy(mod_code, lowered.code.items);
-                relocateModuleCode(mod_code, s_remap, p_remap, fn_base);
+                relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx);
                 sections.pushRecords(.Code, mod_code, mod_code.len)?;
             }
         }

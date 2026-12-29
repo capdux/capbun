@@ -522,6 +522,7 @@ pub fn reschedule(self: *TimerObjectInternals, timer: JSValue, vm: *VirtualMachi
                 _ = self.ref();
             }
             _ = vm.timer.update(self.eventLoopTimer(), (&scheduled_time));
+            self.eventLoopTimer().is_due_when_idle = false;
             self.flags.has_cleared_timer = false;
             _ = TimeoutObject.js.idleStartSetCached(timer, globalThis, .jsNumber(now.msUnsigned()));
             if (self.flags.has_js_ref) {
@@ -536,6 +537,7 @@ pub fn rescheduleWithIdleStart(self: *TimerObjectInternals, vm: *VirtualMachine,
             const start_ms = std.math.lossyCast(i64, @floor(idle_start_ms));
             const base_ts: timespec = .{ .sec = @divTrunc(start_ms, std.time.ms_per_s), .nsec = (@rem(start_ms, std.time.ms_per_s) * std.time.ns_per_ms) };
             const scheduled_time = base_ts.addMs(self.interval);
+            self.eventLoopTimer().is_due_when_idle = false;
             if ((self.eventLoopTimer().state == .ACTIVE)) {
                 _ = vm.timer.remove(self.eventLoopTimer());
             } else {

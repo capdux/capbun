@@ -1545,7 +1545,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
         return (blk: { __out_moved = true; break :blk out; });
 }
 
-pub fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32) void {
+pub fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32) void {
         const none = wire_records.NONE;
         var pos: usize = 0;
         _ = &pos;
@@ -1619,6 +1619,37 @@ if (((pos + 4) > code.len)) {
 },
 wire_records.OPCODE_ELEM_DELETE, wire_records.OPCODE_PROP_HAS => {
 pos = (pos + 5);
+},
+wire_records.OPCODE_RESOLVE_DYNAMIC => {
+if (((pos + 5) > code.len)) {
+                    return;
+                }
+                code[cp_cast_int(usize, (pos + 4))] = mod_id;
+                pos = (pos + 5);
+},
+wire_records.OPCODE_REQUIRE_DYNAMIC => {
+if (((pos + 6) > code.len)) {
+                    return;
+                }
+                code[cp_cast_int(usize, (pos + 4))] = mod_id;
+                pos = (pos + 6);
+},
+wire_records.OPCODE_IMPORT_DYNAMIC => {
+if (((pos + 6) > code.len)) {
+                    return;
+                }
+                code[cp_cast_int(usize, (pos + 5))] = mod_id;
+                pos = (pos + 6);
+},
+wire_records.OPCODE_AWAIT => {
+if (((pos + 4) > code.len)) {
+                    return;
+                }
+                const hc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 3)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 3)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]));
+                if ((((pos + 4) + hc) > code.len)) {
+                    return;
+                }
+                pos = (pos + (4 + hc));
 },
 wire_records.OPCODE_PROP_GET => {
 if (((pos + 5) > code.len)) {
@@ -2280,7 +2311,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
             }
             if ((lowered.code.items.len > 0)) {
-                var needs_reloc = (fn_base != 0);
+                var needs_reloc = ((fn_base != 0) or (mod_idx != 0));
                 _ = &needs_reloc;
                 if ((!needs_reloc)) {
                     var si: usize = 0;
@@ -2310,7 +2341,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                     _ = allocator.free(mod_code);
                     }
                     _ = @memcpy(mod_code, lowered.code.items);
-                    _ = relocateModuleCode(mod_code, s_remap, p_remap, fn_base);
+                    _ = relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx);
                     _ = try sections.pushRecords(.Code, mod_code, mod_code.len);
                 }
             }
