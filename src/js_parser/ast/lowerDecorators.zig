@@ -301,6 +301,22 @@ pub fn defineDataFieldExpr(p: *P, target_expr: Expr, key_expr: Expr, value_expr:
             return callRt(p, l, "__publicField", (&.{ target_expr, key_expr, value_expr }));
     }
 
+pub fn captureComputedKeyExpr(p: *P, key: Expr, l: logger.Loc) Expr {
+            const refl_ref = (blk_catch_6: { break :blk_catch_6 ((p.findSymbol(l, "Reflect")) catch |__ce_6| { _ = &__ce_6; return key; }); });
+            if ((p.symbols.items[@as(usize, @intCast(refl_ref.ref.innerIndex()))].kind != .unbound)) {
+                return key;
+            }
+            var props = bun.handleOom(p.allocator.alloc(G.Property, 1));
+            _ = &props;
+            props[cp_cast_int(usize, 0)] = .{ .key = key, .value = p.newExpr(E.Number{ .value = 0 }, l), .flags = Flags.Property.init(.{ .is_computed = true }) };
+            const holder = p.newExpr(E.Object{ .properties = G.Property.List.fromOwnedSlice(props) }, l);
+            var args = bun.handleOom(p.allocator.alloc(Expr, 1));
+            _ = &args;
+            args[cp_cast_int(usize, 0)] = holder;
+            const call_expr = p.newExpr(E.Call{ .target = p.newExpr(E.Dot{ .target = p.newExpr(E.Identifier{ .ref = refl_ref.ref }, l), .name = "ownKeys", .name_loc = l }, l), .args = ExprNodeList.fromOwnedSlice(args) }, l);
+            return p.newExpr(E.Index{ .target = call_expr, .index = p.newExpr(E.Number{ .value = 0 }, l) }, l);
+    }
+
 pub fn maybeNameInitializer(p: *P, init_val: Expr, key_expr: Expr, l: logger.Loc) Expr {
             const is_anon = (switch (init_val.data) {
 .e_arrow => true,
@@ -1788,7 +1804,8 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                     if (is_expr) {
                         _ = (expr_var_decls.append(.{ .binding = p.b(B.Identifier{ .ref = key_ref }, loc) })) catch unreachable;
                     }
-                    _ = (pre_eval_stmts.append(varDecl(p, key_ref, prop.key.?, loc))) catch unreachable;
+                    const captured_key = captureComputedKeyExpr(p, prop.key.?, loc);
+                    _ = (pre_eval_stmts.append(varDecl(p, key_ref, captured_key, loc))) catch unreachable;
                     prop.key = useRef(p, key_ref, prop.key.?.loc);
                 }
             }

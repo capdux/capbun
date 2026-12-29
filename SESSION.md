@@ -4012,3 +4012,4 @@
   - `src/jsc/bindings/BunString.cpp:722-730` + `src/runtime/valkey_jsc/js_valkey.cp`：`URL__username`/`URL__password` 改用 `encodedUser()`/`encodedPassword()` + 拍平 `decodeUrlCredential` 调用 → **`valkey/reliability/error-handling.test.ts` `204/71 → 211/64` (+7，全部 6 项 URL 凭证校验全绿！)**
   - `src/js/bun/sqlite.ts` + `src/jsc/bindings/sqlite/JSSQLStatement.cpp`：新增 `Statement#reader`、`isPositional = name[0] == '?'`、alternate spelling 回退、`"Missing parameter \"?1\""` → **`sqlite.test.js` `344/328 → 365/307` (+21，8.70s，0 挂起)**
   - `src/js_parser/ast/parseTypescript.cp:52-117`：TS `!` 非空断言、JS `Unexpected !`、`.#dec`、括号提示 → **`es-decorators.test.ts` `427/46 → 433/40` (+6，91.5%，全部 6 项 decorator expressions 测试全绿！)**
+- W558：`lowerDecorators.cp` 新增 `captureComputedKeyExpr`（`Reflect.ownKeys({ [key]: 0 })[0]` 一次性捕获计算键）→ **`es-decorators.test.ts` 跃升 `433/40 → 443/30` (+10，93.7%，自 `100/373` 累计 +343 PASS！)**

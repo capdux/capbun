@@ -177,6 +177,30 @@ pub fn LowerDecorators(
             return callRt(p, l, "__publicField", &[target_expr, key_expr, value_expr]);
         }
 
+        /// Capture a computed key once as a property key via Reflect.ownKeys({ [key]: 0 })[0].
+        static fn captureComputedKeyExpr(p: *P, key: Expr, l: logger.Loc): Expr {
+            const refl_ref = p.findSymbol(l, "Reflect") catch return key;
+            if (p.symbols.items[refl_ref.ref.innerIndex()].kind != .unbound) return key;
+            let props = bun.handleOom(p.allocator.alloc(G.Property, 1));
+            props[0] = {
+                key: key,
+                value: p.newExpr(E.Number{ value: 0 }, l),
+                flags: Flags.Property.init({ is_computed: true }),
+            };
+            const holder = p.newExpr(E.Object{ properties: G.Property.List.fromOwnedSlice(props) }, l);
+            let args = bun.handleOom(p.allocator.alloc(Expr, 1));
+            args[0] = holder;
+            const call_expr = p.newExpr(E.Call{
+                target: p.newExpr(E.Dot{
+                    target: p.newExpr(E.Identifier{ ref: refl_ref.ref }, l),
+                    name: "ownKeys",
+                    name_loc: l,
+                }, l),
+                args: ExprNodeList.fromOwnedSlice(args),
+            }, l);
+            return p.newExpr(E.Index{ target: call_expr, index: p.newExpr(E.Number{ value: 0 }, l) }, l);
+        }
+
         /// Wrap anonymous function/class initializers with __name(init, key).
         static fn maybeNameInitializer(p: *P, init_val: Expr, key_expr: Expr, l: logger.Loc): Expr {
             const is_anon = switch (init_val.data) {
@@ -1432,7 +1456,8 @@ pub fn LowerDecorators(
                     if (is_expr) {
                         expr_var_decls.append({ binding: p.b(B.Identifier{ ref: key_ref }, loc) }) catch unreachable;
                     }
-                    pre_eval_stmts.append(varDecl(p, key_ref, prop.key.?, loc)) catch unreachable;
+                    const captured_key = captureComputedKeyExpr(p, prop.key.?, loc);
+                    pre_eval_stmts.append(varDecl(p, key_ref, captured_key, loc)) catch unreachable;
                     prop.key = useRef(p, key_ref, prop.key.?.loc);
                 }
             }
