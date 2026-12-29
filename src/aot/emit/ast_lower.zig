@@ -785,10 +785,11 @@ pub fn emitUnary(self: *@This(), opcode: u32, pos_word: u32, operand: u32) !u32 
     }
 
 pub fn emitCall(self: *@This(), callee: u32, this_val: u32, args: []const u32, callee_key: u32) !u32 {
+            const tv = (if ((this_val != wire_records.NONE)) this_val else try self.emitUndefined());
             const id = try self.beginInst(wire_records.OPCODE_CALL, 0);
             _ = try self.emitWord(0);
             _ = try self.emitValWord(callee);
-            _ = try self.emitValWord(this_val);
+            _ = try self.emitValWord(tv);
             _ = try self.emitWord(@as(u32, @intCast(args.len)));
             for (cp_iter_slice(args)) |arg| {
                 _ = &arg;
@@ -3081,6 +3082,47 @@ pub fn parsePostfixTail(self: *@This(), init_obj: u32) anyerror!u32 {
             return obj;
     }
 
+pub fn trySkipCallTypeArgs(self: *@This()) void {
+            if ((self.peek() != 60)) {
+                return;
+            }
+            const saved = self.pos;
+            var depth: usize = 0;
+            _ = &depth;
+            while ((self.pos < self.source.len)) {
+                const ch = self.source[@as(usize, @intCast(self.pos))];
+                if ((ch == 60)) {
+                    depth = (depth + 1);
+                    self.pos = (self.pos + 1);
+                } else {
+                    if ((ch == 62)) {
+                        if ((depth == 0)) {
+                            self.pos = saved;
+                            return;
+                        }
+                        depth = (depth - 1);
+                        self.pos = (self.pos + 1);
+                        if ((depth == 0)) {
+                            _ = self.skipWsAndComments();
+                            if ((self.peek() == 40)) {
+                                return;
+                            }
+                            self.pos = saved;
+                            return;
+                        }
+                    } else {
+                        if ((((ch == 59) or (ch == 123)) or (ch == 125))) {
+                            self.pos = saved;
+                            return;
+                        } else {
+                            self.pos = (self.pos + 1);
+                        }
+                    }
+                }
+            }
+            self.pos = saved;
+    }
+
 pub fn parsePostfix(self: *@This()) anyerror!u32 {
             var obj = wire_records.NONE;
             _ = &obj;
@@ -3109,6 +3151,9 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                         continue;
                     }
                     break;
+                }
+                if ((self.peek() == 60)) {
+                    _ = self.trySkipCallTypeArgs();
                 }
                 if (self.matchByte(40)) {
                     var ca = try self.parseCallArgsEx();

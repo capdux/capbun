@@ -4335,3 +4335,7 @@
 - `src/jsc/bindings/{headers.h,bindings.cpp}` + `src/jsc/VM.{cp,zig}` + `src/runtime/api/UnsafeObject.{cp,zig}`（接入 WebKit `JSC::VM::setStartupJITDeferralScale`）→ `jit-policy.test.ts` **1/5 → 3/3**（仅剩 `--compile-jit-policy` CLI 与独立构建序列化）。
 - `src/cli/Arguments.{cp,zig}`（接入 `--aot-stored-strings`/`--aot-stored-strings-json`/`--aot-checked`/`--aot-decode-crash-report`/`--aot-build-id` 并调用 `aot_engine.readStoredStrings`）→ 消除 `unknown flag --aot-stored-strings`。
 - `src/jsc/bindings/NodeVM.cpp`（每上下文独立 `Structure`）+ `src/jsc/VirtualMachine.{cp,zig}`（`reloadEntryPoint` 报错清理 `pendingInternalPromise`、延迟重载保留 `client.preload`）。当前 **`PASS: 2,628`**。
+
+### 2026-12-30 W730 `ast_lower` `emitCall` `NONE` guard + `trySkipCallTypeArgs` + `compile.cp` `name_sid` + `embed.cp` verbose order
+- `src/aot/emit/ast_lower.{cp,zig}`（`emitCall` 兜底 `this_val == NONE` → `emitUndefined()`、`new Promise<T>(...)` 新增 `trySkipCallTypeArgs`）→ `everyday-awaiting-programs-1 -t counted-down--a-timer` **0/1 → 1/0 PASS**。
+- `src/aot/compile.{cp,zig}`（越界 `name_sid` 回退 `wire_records.NONE`）+ `src/aot/embed.{cp,zig}`（`applyVerboseFromEnv` 移至 `Bun__AOT__useImage` 之前）+ `src/js_parser/ast/visitExpr.{cp,zig}`（`bundler_drop` 19/4，`ComputedKeyEndsThePath`/`BoundFunctionDoesNothing` 待精修）。

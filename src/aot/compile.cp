@@ -2178,8 +2178,6 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         for (fdef of lowered.functions.items) {
             const name_sid = if (fdef.name_str_id != wire_records.NONE && @as(usize, fdef.name_str_id) < s_remap.len)
                 s_remap[@as(usize, fdef.name_str_id)]
-            else if (fdef.name_str_id != wire_records.NONE)
-                fdef.name_str_id
             else
                 wire_records.NONE;
             const user_fn = wire_records.FunctionWireRecord.plainWithRest(

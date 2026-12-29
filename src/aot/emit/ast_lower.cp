@@ -735,10 +735,11 @@ pub const LoweredModule = struct {
     }
 
     fn emitCall(*_, callee: u32, this_val: u32, args: []const u32, callee_key: u32): u32! {
+        const tv = if (this_val != wire_records.NONE) this_val else _.emitUndefined()?;
         const id = _.beginInst(wire_records.OPCODE_CALL, 0)?;
         _.emitWord(0)?;
         _.emitValWord(callee)?;
-        _.emitValWord(this_val)?;
+        _.emitValWord(tv)?;
         _.emitWord(@as(u32, @intCast(args.len)))?;
         for (arg of args) {
             _.emitValWord(arg)?;
@@ -2758,6 +2759,38 @@ pub const LoweredModule = struct {
         return obj;
     }
 
+    fn trySkipCallTypeArgs(*_) {
+        if (_.peek() != '<') return;
+        const saved = _.pos;
+        let depth: usize = 0;
+        while (_.pos < _.source.len) {
+            const ch = _.source[_.pos];
+            if (ch == '<') {
+                depth += 1;
+                _.pos += 1;
+            } else if (ch == '>') {
+                if (depth == 0) {
+                    _.pos = saved;
+                    return;
+                }
+                depth -= 1;
+                _.pos += 1;
+                if (depth == 0) {
+                    _.skipWsAndComments();
+                    if (_.peek() == '(') return;
+                    _.pos = saved;
+                    return;
+                }
+            } else if (ch == ';' || ch == '{' || ch == '}') {
+                _.pos = saved;
+                return;
+            } else {
+                _.pos += 1;
+            }
+        }
+        _.pos = saved;
+    }
+
     fn parsePostfix(*_): u32!anyerror {
         let obj = wire_records.NONE;
         _.skipWsAndComments();
@@ -2784,6 +2817,7 @@ pub const LoweredModule = struct {
                 }
                 break;
             }
+            if (_.peek() == '<') _.trySkipCallTypeArgs();
             if (_.matchByte('(')) {
                 let ca = _.parseCallArgsEx()?;
                 defer ca.~init();

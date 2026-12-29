@@ -359,6 +359,7 @@ pub fn activateFromFd(fd: std.posix.fd_t, allows_code_from_disk: bool): bool {
     };
     const identity = readSelfIdentity();
     let file_arg = AotImageFile{ descriptor: @intCast(fd), offset: 0 };
+    applyVerboseFromEnv();
     const verdict = unsafe {
         Bun__AOT__useImage(
             AotFfiSlice{ ptr: mapped.ptr, len: img_len },
@@ -371,7 +372,6 @@ pub fn activateFromFd(fd: std.posix.fd_t, allows_code_from_disk: bool): bool {
         Output.flush();
         std.process.exit(1);
     }
-    applyVerboseFromEnv();
     unsafe {
         Bun__AOT__setCompiledProgramRunsInPlace(true);
         Bun__AOT__setAllowsCodeFromDisk(allows_code_from_disk);
