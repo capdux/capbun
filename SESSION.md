@@ -4379,3 +4379,8 @@
 - `test/aot/the-*` 零构建收割：+4 FULL PASS（`the-first-require-behind-a-mock-of-a-data-file-gets-the-mock`, `the-socket-of-an-http-server-has-the-layout-of-the-socket-of-net`, `the-table-of-section-headers-has-room-on-windows`, `the-word-unlikely-is-read-in-the-modules-of-bun-alone`）。
 - `test/js/bun/http/proxy.test.ts`: `68/40/1` → **`75 pass / 33 fail / 1 skip` (13.27s)**（`ALL_PROXY`、大小写不敏感 `HTTP://`、`socks5://` 拒绝、`non-2xx CONNECT` 均已转绿）。
 - `test/js/web/fetch/fetch.test.ts`: `396/12/4` → **`397 pass / 11 fail / 4 skip` (18.93s)**（`Response.json` 非法顶层值 `TypeError` 转绿；`picohttp.cp` 需补控制字符转义）。
+
+## 2026-12-30 W745 (+4 FULL PASS -> 2,651)
+- `test/aot/a-*` (前 60 项) 零构建收割：+4 FULL PASS（`a-build-goes-on-without-a-file-of-its-project-that-it-cannot-read`, `a-built-in-runs-the-same-traps-however-it-is-called`, `a-class-of-buns-modules-over-a-constructor-function-names-it-as-its-base`, `a-database-absent-at-the-build-under-a-path-made-of-the-own-folder-is-looked-up-in-that-folder`）。
+- `test/js/web/fetch/fetch.test.ts`: `397/11/4` → **`400 pass / 8 fail / 4 skip` (18.98s)**（`file:// ENOENT`/`EISDIR` 与 `verbose` UTF-8 C1/bidi 控制字符转义全部转绿！）。
+- `JSEnvironmentVariableMap.cpp`: 回滚 `deleteProperty` 清空逻辑（导致 `proxy.test.ts` `75/33 -> 69/39` 退化）。

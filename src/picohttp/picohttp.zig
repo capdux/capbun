@@ -450,9 +450,12 @@ pub const phr_decode_chunked = c.phr_decode_chunked;
 pub const phr_decode_chunked_is_in_data = c.phr_decode_chunked_is_in_data;
 
 pub fn writeCurlEscaped(writer: *std.Io.Writer, bytes: []const u8) !void {
-        for (cp_iter_slice(bytes)) |ch| {
-            _ = &ch;
-            switch (ch) {
+        var i: usize = 0;
+        _ = &i;
+        while ((i < bytes.len)) {
+            const ch = bytes[@as(usize, @intCast(i))];
+            if ((ch < 128)) {
+                switch (ch) {
 '"' => {
 _ = try writer.writeAll("\\\"");
 },
@@ -471,9 +474,40 @@ _ = try writer.writeAll("\\n");
 13 => {
 _ = try writer.writeAll("\\r");
 },
+9 => {
+_ = try writer.writeAll("\\t");
+},
 else => {
-_ = try writer.writeByte(ch);
+_ = (if (((ch < 32) or (ch == 127))) blk: {
+                break :blk try writer.print("\\x{x:02}", .{ ch });
+
+} else blk: {
+                break :blk try writer.writeByte(ch);
+
+});
 },
 }
+                i = (i + 1);
+            } else {
+                const seq_len_u3 = (blk_catch_0: { break :blk_catch_0 ((std.unicode.utf8ByteSequenceLength(ch)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
+                const seq_len: usize = (if (comptime @typeInfo(@TypeOf(seq_len_u3)) == .@"enum") cp_cast_int(usize, @intFromEnum(seq_len_u3)) else if (comptime @typeInfo(@TypeOf(seq_len_u3)) == .pointer and @typeInfo(@TypeOf(seq_len_u3)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(seq_len_u3)) else cp_cast_int(usize, seq_len_u3));
+                if (((seq_len == 0) or ((i + seq_len) > bytes.len))) {
+                    _ = try writer.writeAll("\xef\xbf\xbd");
+                    i = (i + 1);
+                    continue;
+                }
+                const cp: u21 = (blk_catch_1: { break :blk_catch_1 ((std.unicode.utf8Decode(bytes[i..(i + seq_len)])) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 2097151; }); });
+                if ((cp == 2097151)) {
+                    _ = try writer.writeAll("\xef\xbf\xbd");
+                    i = (i + 1);
+                    continue;
+                }
+                if (((((cp >= 128) and (cp <= 159)) or ((cp >= 8232) and (cp <= 8238))) or ((cp >= 8294) and (cp <= 8297)))) {
+                    _ = try writer.print("\\u{x:04}", .{ cp });
+                } else {
+                    _ = try writer.writeAll(bytes[i..(i + seq_len)]);
+                }
+                i = (i + seq_len);
+            }
         }
 }

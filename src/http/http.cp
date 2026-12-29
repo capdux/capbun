@@ -1660,9 +1660,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 }
             }
 
+            const req_path = if (hash := std.mem.indexOfScalar(u8, _.url.pathname, '#')) _.url.pathname[0..hash] else _.url.pathname;
             return picohttp.Request{
                 .method = if (_.custom_method.len > 0) _.custom_method else @tagName(_.method),
-                .path = _.url.pathname,
+                .path = req_path,
                 .minor_version = 1,
                 .headers = request_headers_buf[0..header_count],
             };

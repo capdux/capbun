@@ -1058,7 +1058,8 @@ pub fn buildRequest(self: *HTTPClient, body_len: usize) picohttp.Request {
                 header_count = (header_count + 1);
             }
         }
-        return picohttp.Request{ .method = (if ((self.custom_method.len > 0)) self.custom_method else @tagName(if (comptime @typeInfo(@TypeOf(self.method)) == .pointer) self.method.* else self.method)), .path = self.url.pathname, .minor_version = 1, .headers = request_headers_buf[0..header_count] };
+        const req_path = (if (std.mem.indexOfScalar(u8, self.url.pathname, 35)) |hash| self.url.pathname[0..hash] else self.url.pathname);
+        return picohttp.Request{ .method = (if ((self.custom_method.len > 0)) self.custom_method else @tagName(if (comptime @typeInfo(@TypeOf(self.method)) == .pointer) self.method.* else self.method)), .path = req_path, .minor_version = 1, .headers = request_headers_buf[0..header_count] };
 }
 
 pub fn start(self: *HTTPClient, body: HTTPRequestBody, body_out_str: *MutableString) void {

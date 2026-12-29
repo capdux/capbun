@@ -39,15 +39,45 @@ export struct HeaderList {
 }
 
 fn writeCurlEscaped(writer: *std.Io.Writer, bytes: []const u8): ! {
-    for (ch of bytes) {
-        switch (ch) {
-            '"' => writer.writeAll("\\\"")?,
-            '\\' => writer.writeAll("\\\\")?,
-            '$' => writer.writeAll("\\$")?,
-            '`' => writer.writeAll("\\`")?,
-            '\n' => writer.writeAll("\\n")?,
-            '\r' => writer.writeAll("\\r")?,
-            else => writer.writeByte(ch)?,
+    let i: usize = 0;
+    while (i < bytes.len) {
+        const ch = bytes[i];
+        if (ch < 0x80) {
+            switch (ch) {
+                '"' => writer.writeAll("\\\"")?,
+                '\\' => writer.writeAll("\\\\")?,
+                '$' => writer.writeAll("\\$")?,
+                '`' => writer.writeAll("\\`")?,
+                '\n' => writer.writeAll("\\n")?,
+                '\r' => writer.writeAll("\\r")?,
+                '\t' => writer.writeAll("\\t")?,
+                else => if (ch < 0x20 || ch == 0x7f) {
+                    writer.print("\\x{x:02}", [ch])?;
+                } else {
+                    writer.writeByte(ch)?;
+                },
+            }
+            i += 1;
+        } else {
+            const seq_len_u3 = std.unicode.utf8ByteSequenceLength(ch) catch 0;
+            const seq_len: usize = @as(usize, seq_len_u3);
+            if (seq_len == 0 || i + seq_len > bytes.len) {
+                writer.writeAll("\xef\xbf\xbd")?;
+                i += 1;
+                continue;
+            }
+            const cp: u21 = std.unicode.utf8Decode(bytes[i .. i + seq_len]) catch 0x1FFFFF;
+            if (cp == 0x1FFFFF) {
+                writer.writeAll("\xef\xbf\xbd")?;
+                i += 1;
+                continue;
+            }
+            if ((cp >= 0x80 && cp <= 0x9f) || (cp >= 0x2028 && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069)) {
+                writer.print("\\u{x:04}", [cp])?;
+            } else {
+                writer.writeAll(bytes[i .. i + seq_len])?;
+            }
+            i += seq_len;
         }
     }
 }

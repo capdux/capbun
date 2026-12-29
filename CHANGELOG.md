@@ -5153,3 +5153,8 @@
 - `src/http/http.{cp,zig}`: CONNECT `101` guard and `2xx` status check.
 - `src/runtime/webcore/Response.{cp,zig}`: restore `Response.json` pre-checks for `undefined`/`symbol`/`function`/`BigInt`.
 - `src/picohttp/picohttp.{cp,zig}`: escape shell double-quotes in `HeaderCURLFormatter`.
+
+### W745 (2026-12-30, +4 FULL PASS -> 2,651)
+- `src/runtime/webcore/fetch.{cp,zig}`: stat `file://` path before opening to reject `ENOENT`/`EISDIR` without opening FIFOs.
+- `src/http/http.{cp,zig}`: defensively strip `#` fragment from request-target.
+- `src/picohttp/picohttp.{cp,zig}`: escape ASCII and UTF-8 C1/bidi control characters in `HeaderCURLFormatter`.
