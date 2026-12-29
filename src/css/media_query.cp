@@ -86,7 +86,7 @@ pub struct MediaList {
 
     fn toCss(dest: *css.Printer): PrintErr!void {
         if (_.media_queries.items.len == 0) {
-            return dest.writeStr("not all");
+            return dest.writeStr("all");
         }
 
         let first = true;
@@ -1768,8 +1768,8 @@ fn writeMinMax(
 
     let adjusted_guard = OptValDeinitWithAllocGuard<MediaFeatureValue>{
         val: switch (operator.*) {
-            .@"greater-than" => value.deepClone(dest.allocator).addF32(dest.allocator, 0.001),
-            .@"less-than" => value.deepClone(dest.allocator).addF32(dest.allocator, -0.001),
+            .@"greater-than" => value.deepClone(dest.allocator).addF32(dest.allocator, 0.02),
+            .@"less-than" => value.deepClone(dest.allocator).addF32(dest.allocator, -0.02),
             else => null,
         },
         alloc: dest.allocator,

@@ -301,6 +301,20 @@ pub fn defineDataFieldExpr(p: *P, target_expr: Expr, key_expr: Expr, value_expr:
             return callRt(p, l, "__publicField", (&.{ target_expr, key_expr, value_expr }));
     }
 
+pub fn maybeNameInitializer(p: *P, init_val: Expr, key_expr: Expr, l: logger.Loc) Expr {
+            const is_anon = (switch (init_val.data) {
+.e_arrow => true,
+.e_function => |func| ((if (@typeInfo(@TypeOf(func.func)) == .@"enum" or @typeInfo(@TypeOf(func.func)) == .@"union") @tagName(func.func) else if (@typeInfo(@TypeOf(func.func)) == .pointer and @typeInfo(@TypeOf(func.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(func.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(func.func)).pointer.child) == .@"union")) @tagName(func.func.*) else func.func.name) == null),
+.e_class => |cls| (cls.class_name == null),
+else => false,
+});
+            if ((!is_anon)) {
+                return init_val;
+            }
+            const name_expr: Expr = (if ((key_expr.data == .e_private_identifier)) p.newExpr(E.String{ .data = p.symbols.items[@as(usize, @intCast(key_expr.data.e_private_identifier.ref.innerIndex()))].original_name }, l) else key_expr);
+            return callRt(p, l, "__name", (&.{ init_val, name_expr }));
+    }
+
 pub fn initFlag(idx: usize) f64 {
             return @floatFromInt(cp_shl((4 + (2 * idx)), 1));
     }
@@ -1766,7 +1780,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                     }
                     _ = (pre_eval_stmts.append(varDecl(p, dec_ref, p.newExpr(E.Array{ .items = prop.ts_decorators }, loc), loc))) catch unreachable;
                 }
-                if (((prop.flags.contains(.is_computed) and (prop.key != null)) and (((prop.ts_decorators.len > 0) or (prop.kind == .auto_accessor)) or (((lower_all_instance_fields and (prop.kind == .normal)) and (!prop.flags.contains(.is_method))) and (!prop.flags.contains(.is_static)))))) {
+                if ((prop.flags.contains(.is_computed) and (prop.key != null))) {
                     computed_key_counter = (computed_key_counter + 1);
                     const key_name = (if ((computed_key_counter == 1)) "_computedKey" else ((std.fmt.allocPrint(p.allocator, "_computedKey{d}", .{ computed_key_counter })) catch unreachable));
                     const key_ref = newSym(p, .other, key_name);
@@ -1922,7 +1936,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                             const wm_ref = newSym(p, .other, wm_nm);
                             _ = (private_lowered_map.put(p.allocator, npriv_inner, .{ .storage_ref = wm_ref })) catch unreachable;
                             _ = (prefix_stmts.append(varDecl(p, wm_ref, newWeakMapExpr(p, loc), loc))) catch unreachable;
-                            const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
+                            const init_val = (if (prop.initializer) |iv| maybeNameInitializer(p, iv, nk_expr, loc) else p.newExpr(E.Undefined, loc));
                             if ((!prop.flags.contains(.is_static))) {
                                 var prop_copy = prop.*;
                                 _ = &prop_copy;
@@ -1977,7 +1991,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                         const acc_key: ?Expr = (if (computed_key_refs.get(prop_idx)) |ck_ref| useRef(p, ck_ref, loc) else prop.key);
                         _ = (new_properties.append(.{ .key = acc_key, .value = p.newExpr(E.Function{ .func = get_fn.* }, loc), .kind = .get, .flags = getter_flags })) catch unreachable;
                         _ = (new_properties.append(.{ .key = acc_key, .value = p.newExpr(E.Function{ .func = set_fn.* }, loc), .kind = .set, .flags = getter_flags })) catch unreachable;
-                        const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
+                        const init_val = (if (prop.initializer) |iv| maybeNameInitializer(p, iv, acc_key.?, loc) else p.newExpr(E.Undefined, loc));
                         if ((!prop.flags.contains(.is_static))) {
                             var prop_copy = prop.*;
                             _ = &prop_copy;
@@ -2011,16 +2025,14 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                     if (((((lower_all_instance_fields and (prop.kind == .normal)) and (prop.key != null)) and (!prop.flags.contains(.is_method))) and (!prop.flags.contains(.is_static)))) {
                         var prop_copy = prop.*;
                         _ = &prop_copy;
-                        if (computed_key_refs.get(prop_idx)) |ck_ref| {
-                            _ = &ck_ref;
-                            prop_copy.key = useRef(p, ck_ref, loc);
-                        }
-                        prop_copy.initializer = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
+                        const init_key = (if (computed_key_refs.get(prop_idx)) |ck_ref| useRef(p, ck_ref, loc) else prop.key.?);
+                        prop_copy.key = init_key;
+                        prop_copy.initializer = (if (prop.initializer) |iv| maybeNameInitializer(p, iv, init_key, loc) else p.newExpr(E.Undefined, loc));
                         _ = (instance_init_entries.append(.{ .prop = prop_copy, .is_private = false, .is_accessor = false, .is_decorated = false })) catch unreachable;
                         continue;
                     }
                     if (((((prop.kind == .normal) and (prop.key != null)) and (!prop.flags.contains(.is_method))) and prop.flags.contains(.is_static))) {
-                        const init_val = ((prop.initializer) orelse (p.newExpr(E.Undefined, loc)));
+                        const init_val = (if (prop.initializer) |iv| maybeNameInitializer(p, iv, prop.key.?, loc) else p.newExpr(E.Undefined, loc));
                         var sb_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
                         _ = &sb_stmts;
                         sb_stmts[cp_cast_int(usize, 0)] = p.s(S.SExpr{ .value = defineDataFieldExpr(p, p.newExpr(E.This, loc), prop.key.?, init_val, loc) }, loc);
@@ -2184,6 +2196,10 @@ else => 5,
                     var prop_copy = prop.*;
                     _ = &prop_copy;
                     prop_copy.ts_decorators = .{};
+                    if (prop_copy.initializer) |iv| {
+                        _ = &iv;
+                        prop_copy.initializer = maybeNameInitializer(p, iv, key_expr, loc);
+                    }
                     if (is_private) {
                         if (private_storage_ref) |ps_ref| {
                             _ = &ps_ref;

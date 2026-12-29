@@ -4005,3 +4005,6 @@
   - `src/css/media_query.cp:1359` + `src/css/context.cp` + `src/css/declaration.cp`：`.equal` 打印 `'='`、`SupportsEntry` `decl_indices`/`moveUnparsedFallbacks`、`_.fallback.removeOverridden(&_.decls)`、`all: var(--x)` 刷新 → **`css.test.ts` 突破 90%！`2268/258 → 2283/243` (+15，90.4%)**
   - `src/js_parser/ast/lowerDecorators.cp`：`defineDataFieldExpr` 改用内置 `__publicField` + undecorated static/instance field + 守卫 `__decoratorMetadata` → **`es-decorators.test.ts` `414/59 → 420/53` (+6，88.8%，`install` 与 `accessorOnly` 全部 3 模式全绿，仅剩 2 个矩阵 extraSection！)**
   - `src/runtime/valkey_jsc/protocol_jsc.cp` + `js_valkey_functions.cp`：`binaryKeyError` 非枚举 `error.reply` + `.Map` 键校验 + `dump` `ReplyOptions` → **`valkey/reliability/error-handling.test.ts` `203/72 → 204/71` (+1)**
+- W552–W553（**+18 子测试 PASS**，两大旗舰套件双双突破 **90%**！）：
+  - `src/css/media_query.cp`：空媒体查询输出 `all` + 严格范围误差 `±0.001 → ±0.02` → **`css.test.ts` `2283/243 → 2294/232` (+11，90.8%，距 2,300 仅差 6 项！)**
+  - `src/js_parser/ast/lowerDecorators.cp`：`maybeNameInitializer`（复用内置 `__name`）+ 全量计算键顺序提升 → **`es-decorators.test.ts` `420/53 → 427/46` (+7，90.3%，全部 `.js`/`.ts`/`.js bundled` 矩阵测试 100% 全绿！)**

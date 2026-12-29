@@ -756,7 +756,7 @@ if (((e.kind == .basic) and (e.kind.basic == .end_of_input))) {
 
 pub fn toCss(self: MediaList, dest: *css.Printer) PrintErr!void {
             if ((self.media_queries.items.len == 0)) {
-                return dest.writeStr("not all");
+                return dest.writeStr("all");
             }
             var first = true;
             _ = &first;
@@ -1646,8 +1646,8 @@ pub fn writeMinMax(operator: *const MediaFeatureComparison, comptime FeatureId: 
         }
         _ = try dest.delim(58, false);
         var adjusted_guard = OptValDeinitWithAllocGuard(MediaFeatureValue){ .val = (switch (operator.*) {
-.@"greater-than" => value.deepClone(dest.allocator).addF32(dest.allocator, 0.001),
-.@"less-than" => value.deepClone(dest.allocator).addF32(dest.allocator, -0.001),
+.@"greater-than" => value.deepClone(dest.allocator).addF32(dest.allocator, 0.02),
+.@"less-than" => value.deepClone(dest.allocator).addF32(dest.allocator, -0.02),
 else => null,
 }), .alloc = dest.allocator };
         _ = &adjusted_guard;
