@@ -1874,6 +1874,13 @@ else => {
                 pkg.name_hash = name_hash;
                 pkg.resolution = res;
                 const pkg_id = try lockfile.appendPackageDedupe((&pkg), string_buf.bytes.items);
+                if (((res.tag == .root) and (pkg.bin.tag != .none))) {
+                    var bins = lockfile.packages.items(.bin);
+                    _ = &bins;
+                    if ((bins[0].tag == .none)) {
+                        bins[cp_cast_int(usize, 0)] = pkg.bin;
+                    }
+                }
                 const entry = try pkg_map.getOrPut(pkg_path);
                 if (entry.found_existing) {
                     _ = try log.addError(source, key.loc, "Duplicate package path");

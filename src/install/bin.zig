@@ -602,6 +602,12 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
             if (self.seen) |seen| {
                 _ = &seen;
                 if (seen.contains(abs_dest)) {
+                    if (comptime (!Environment.isWindows)) {
+                        if (bun.sys.exists(abs_target)) {
+                            _ = bun.sys.chmod(abs_target, (linker_umask | 511));
+                            _ = BinLinker.tryNormalizeShebang(abs_target);
+                        }
+                    }
                     return;
                 }
             }

@@ -3729,3 +3729,4 @@
 - [W619] `OverrideMap.cp` 修复非对象 `overrides`/`resolutions` 报错格式并消除 `package_manager == null` 时 3 个 `$ref` SIGSEGV；`isolated_install.cp` 与 `Installer.cp` 补齐 `.root` workspace dep 跳过与 `path` 联合体字段修复。
 - [W620] `ProxyTunnel.cp` 在 `client.tls_props == null` 时用 `ProxyTunnelWrapper.initWithCTX` 继承 `http_thread.https_context`；`bunfig.cp` `cafile` 改用 `joinAbsStringBufChecked`；`Tree.cp` `processSubtree` 对 bundled 节点重置 `hoist_root_id = next.id`。
 - [W621] `url.cp` `parseProtocol` 孤立 `:` 返回 `null`、`parseHost` 补齐 `'#'` 终止符；`Npm.Registry.Map` 改用 `bun.StringHashMapUnmanaged(RegistryScope)` 消除作用域哈希碰撞。
+- [W623] `PackageInstaller.cp` `BinLinkSortCtx` 将 `.workspace` 视为 direct、native binlink 不吞 `EEXIST`、`--silent` 计入 `manager.log.errors`；`bin.cp` 对被覆盖的 bin 仍执行 `chmod` 与 shebang 规范化；`link_command.cp` 统一 `ENAMETOOLONG` 文案；`bun.lock.cp` 回填 `bins[0] = pkg.bin`。

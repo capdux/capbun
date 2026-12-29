@@ -630,6 +630,12 @@ pub struct BinLinker {
             // Skip seen destinations for this tree
             // https://github.com/npm/cli/blob/22731831e22011e32fa0ca12178e242c2ee2b33d/node_modules/bin-links/lib/link-gently.js#L30
             if (seen.contains(abs_dest)) {
+                if (comptime !Environment.isWindows) {
+                    if (bun.sys.exists(abs_target)) {
+                        * = bun.sys.chmod(abs_target, linker_umask | 0o777);
+                        tryNormalizeShebang(abs_target);
+                    }
+                }
                 return;
             }
         }

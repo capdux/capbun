@@ -4997,3 +4997,4 @@
 - [W619] `src/install/lockfile/OverrideMap.cp` (`.zig`), `src/install/isolated_install.cp` (`.zig`), `src/install/isolated_install/Installer.cp` (`.zig`), `test/stats.db`.
 - [W620] `src/http/ProxyTunnel.cp` (`.zig`), `src/cli/bunfig.cp` (`.zig`), `src/install/lockfile/Tree.cp` (`.zig`), `test/stats.db`.
 - [W621] `src/url/url.cp` (`.zig`), `src/install/npm.cp` (`.zig`), `src/install/PackageManager/PackageManagerOptions.cp` (`.zig`), `src/install/PackageManager/PackageManagerResolution.cp` (`.zig`), `src/cli/pack_command.cp` (`.zig`), `src/cli/publish_command.cp` (`.zig`), `test/stats.db`.
+- [W623] `src/install/lockfile/bun.lock.cp` (`.zig`), `src/install/PackageInstaller.cp` (`.zig`), `src/install/bin.cp` (`.zig`), `src/cli/link_command.cp` (`.zig`), `test/stats.db`.

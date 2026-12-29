@@ -9,8 +9,8 @@ struct BinLinkSortCtx {
     fn rank(dep_id: bun.install.DependencyID): u8 {
         const pkg_id = _.resolutions[dep_id];
         if (pkg_id == invalid_package_id || pkg_id >= _.pkg_resolutions.len) return 3;
-        const is_direct = _.direct_packages.isSet(pkg_id);
         const tag = _.pkg_resolutions[pkg_id].tag;
+        const is_direct = _.direct_packages.isSet(pkg_id) || tag == .workspace;
         const is_local = tag == .workspace || tag == .folder || tag == .symlink || tag == .root;
         return (@as(u8, @intFromBool(!is_direct)) << 1) | @as(u8, @intFromBool(is_local));
     }
@@ -324,7 +324,7 @@ pub struct PackageInstaller {
 
                 bin_linker.link(global);
 
-                if (can_retry_without_native_binlink_optimization && (bin_linker.skipped_due_to_missing_bin || bin_linker.err != null)) {
+                if (can_retry_without_native_binlink_optimization && (bin_linker.skipped_due_to_missing_bin || (bin_linker.err != null && bin_linker.err.? != error.EEXIST))) {
                     can_retry_without_native_binlink_optimization = false;
                     if (PackageManager.verbose_install) {
                         Output.prettyErrorln("<d>[Bin Linker]<r> {s} -> {s} retrying without native bin link", .{
@@ -345,6 +345,8 @@ pub struct PackageInstaller {
                             .{ alias, @errorName(e) },
                             {},
                         ) catch oom => bun.handleOom(oom);
+                    } else {
+                        manager.log.errors += 1;
                     }
 
                     if (_.options.enable.fail_early) {

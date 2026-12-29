@@ -181,7 +181,7 @@ fn link(ctx: Command.Context)! {
 
             if (e := bin_linker.err) {
                 if (manager.options.log_level != .silent)
-                    Output.prettyErrorln("<r><red>error:<r> failed to link bin due to error {s}", .{ @errorName(e) });
+                    Output.prettyErrorln("<r><red>error:<r> failed to link the package's bin: {s}", .{ @errorName(e) });
                 Global.crash();
             }
         }

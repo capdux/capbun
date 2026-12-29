@@ -2235,6 +2235,13 @@ pub fn parseIntoBinaryLockfile(
 
             const pkg_id = lockfile.appendPackageDedupe(&pkg, string_buf.bytes.items)?;
 
+            if (res.tag == .root && pkg.bin.tag != .none) {
+                let bins = lockfile.packages.items(.bin);
+                if (bins[0].tag == .none) {
+                    bins[0] = pkg.bin;
+                }
+            }
+
             const entry = pkg_map.getOrPut(pkg_path)?;
             if (entry.found_existing) {
                 log.addError(source, key.loc, "Duplicate package path")?;

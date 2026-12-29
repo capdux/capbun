@@ -4071,3 +4071,4 @@
 - [W619] 验收通过（+7 subtest PASS，消除 3 个 SIGSEGV，0 回归）：`nested-overrides.test.ts` `163/155` -> **`169/149`**（+6 PASS，snapshots `29/7`，耗时 `3.12s`->`1.38s`）；`bun-workspaces.test.ts` `274/111` -> **`275/110`**（+1 PASS，expects `3833`->`3857`）。
 - [W620] 验收通过（+2 subtest PASS，消除 1 error，0 回归）：`bun-install-registry.test.ts` `347/145` -> **`349/143`**（4 例 `certificate authority` 转 PASS：3 例代理 `--cafile`/`--ca` + 1 例 bunfig 超长 `cafile`）。
 - [W621] 验收通过（+3 subtest PASS，0 回归）：`npmrc.test.ts` `618/8` -> **`621/5`**（**99.2%**，较早期 212 fails 已清零 207 项！）。
+- [W623] 验收通过（+8 subtest PASS，0 回归）：`bun-install-registry.test.ts` `349/143` -> **`357/135`**（**72.6%**，expects `4471`->`4483`，`binaries` 批量清零）；含 W622 `bun.lock.cp`（使 `bun-workspaces` 12 例 `--frozen-lockfile` 全部转 PASS）。

@@ -123,8 +123,8 @@ pub fn rank(self: BinLinkSortCtx, dep_id: bun.install.DependencyID) u8 {
             if (((pkg_id == invalid_package_id) or (pkg_id >= self.pkg_resolutions.len))) {
                 return 3;
             }
-            const is_direct = self.direct_packages.isSet(pkg_id);
             const tag = self.pkg_resolutions[@as(usize, @intCast(pkg_id))].tag;
+            const is_direct = (self.direct_packages.isSet(pkg_id) or (tag == .workspace));
             const is_local = ((((tag == .workspace) or (tag == .folder)) or (tag == .symlink)) or (tag == .root));
             return (cp_shl((if (comptime @typeInfo(@TypeOf(@intFromBool((!is_direct)))) == .@"enum") cp_cast_int(u8, @intFromEnum(@intFromBool((!is_direct)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((!is_direct)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((!is_direct)))).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(@intFromBool((!is_direct)))) else cp_cast_int(u8, @intFromBool((!is_direct)))), 1) | (if (comptime @typeInfo(@TypeOf(@intFromBool(is_local))) == .@"enum") cp_cast_int(u8, @intFromEnum(@intFromBool(is_local))) else if (comptime @typeInfo(@TypeOf(@intFromBool(is_local))) == .pointer and @typeInfo(@TypeOf(@intFromBool(is_local))).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(@intFromBool(is_local))) else cp_cast_int(u8, @intFromBool(is_local))));
     }
@@ -456,7 +456,7 @@ const target_cpu = manager.options.cpu;
                     var bin_linker: Bin.Linker = .{ .bin = bin, .global_bin_path = self.options.bin_path, .package_name = package_name_, .target_package_name = target_package_name, .string_buf = string_buf, .extern_string_buf = lockfile.buffers.extern_strings.items, .seen = (&self.seen_bin_links), .node_modules_path = (&node_modules_path), .target_node_modules_path = target_nm_path, .abs_target_buf = link_target_buf, .abs_dest_buf = link_dest_buf, .rel_buf = link_rel_buf };
                     _ = &bin_linker;
                     _ = bin_linker.link(global);
-                    if ((can_retry_without_native_binlink_optimization and (bin_linker.skipped_due_to_missing_bin or (bin_linker.err != null)))) {
+                    if ((can_retry_without_native_binlink_optimization and (bin_linker.skipped_due_to_missing_bin or ((bin_linker.err != null) and (bin_linker.err.? != error.EEXIST))))) {
                         can_retry_without_native_binlink_optimization = false;
                         if (PackageManager.verbose_install) {
                             _ = Output.prettyErrorln("<d>[Bin Linker]<r> {s} -> {s} retrying without native bin link", .{ package_name_.slice(), target_package_name.slice() });
@@ -469,6 +469,8 @@ const target_cpu = manager.options.cpu;
                         _ = &e;
                         if ((log_level != .silent)) {
                             if (manager.log.addErrorFmtOpts(manager.allocator, "failed to link <b>{s}<r>: {s}", .{ alias, @errorName(e) }, .{})) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+                        } else {
+                            manager.log.errors = (manager.log.errors + 1);
                         }
                         if (self.options.enable.fail_early) {
                             _ = manager.crash();
