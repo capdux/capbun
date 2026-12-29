@@ -1519,7 +1519,9 @@ fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32
                 wire_records.OPCODE_NEW_CLOSURE => {
                     if (pos + 4 > code.len) return;
                     if (code[pos + 2] != none) code[pos + 2] += fn_base;
-                    pos += 4;
+                    const cap_count = @as(usize, code[pos + 3]);
+                    if (pos + 4 + cap_count > code.len) return;
+                    pos += 4 + cap_count;
                 },
                 wire_records.OPCODE_NEW_REG_EXP => {
                     if (pos + 4 > code.len) return;
@@ -1980,6 +1982,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     }
 
     let dt_count: usize = 0;
+    let dc_count: usize = 0;
     let fn_count: usize = 0;
     let code_count: usize = 0;
 
@@ -2034,6 +2037,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         remaps_inited = mi_dedup + 1;
 
         dt_count += @as(usize, lowered.declared_type_count);
+        dc_count += lowered.capture_names.items.len;
         fn_count += 1 + lowered.functions.items.len;
         code_count += lowered.code.items.len;
     }
@@ -2051,6 +2055,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     totals[@intFromEnum(emit_layout.ProgramList.Types)] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
     totals[@intFromEnum(emit_layout.ProgramList.ClassParts)] = 1;
     totals[@intFromEnum(emit_layout.ProgramList.DeclaredTypes)] = @as(u64, @intCast(dt_count));
+    totals[@intFromEnum(emit_layout.ProgramList.DeclaredCaptures)] = @as(u64, @intCast(dc_count));
     totals[@intFromEnum(emit_layout.ProgramList.Modules)] = @as(u64, @intCast(mod_count));
     totals[@intFromEnum(emit_layout.ProgramList.Functions)] = @as(u64, @intCast(fn_count));
     totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(code_count));
@@ -2087,7 +2092,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     }
 
     const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
+    const untyped_dc = wire_records.DeclaredCaptureRecord.untyped();
     let fn_base: u32 = 0;
+    let dc_base: u32 = 0;
     let code_base: u32 = 0;
 
     let mi: usize = 0;
@@ -2100,6 +2107,10 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         let dti: u32 = 0;
         while (dti < lowered.declared_type_count) : (dti += 1) {
             sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1)?;
+        }
+        let dci: usize = 0;
+        while (dci < lowered.capture_names.items.len) : (dci += 1) {
+            sections.pushRecords(.DeclaredCaptures, untyped_dc.words[0..wire_records.DECLARED_CAPTURE_WORDS], 1)?;
         }
 
         const mod_str_id: u32 = if (s_remap.len > 0) s_remap[0] else 0;
@@ -2128,6 +2139,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             const user_fn = wire_records.FunctionWireRecord.plain(
                 name_sid,
                 mod_idx,
+                if (fdef.captures_count > 0) dc_base + fdef.captures_first else 0,
+                fdef.captures_count,
                 fdef.params_first,
                 fdef.param_count,
                 0,
@@ -2179,6 +2192,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         }
 
         fn_base += @as(u32, @intCast(1 + lowered.functions.items.len));
+        dc_base += @as(u32, @intCast(lowered.capture_names.items.len));
         code_base += @as(u32, @intCast(lowered.code.items.len));
     }
 
@@ -2236,6 +2250,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     const pk_count = lowered.prop_keys.items.len;
     const code_count = lowered.code.items.len;
     const dt_count = @as(usize, lowered.declared_type_count);
+    const dc_count = lowered.capture_names.items.len;
     const fn_count = 1 + lowered.functions.items.len;
 
     let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
@@ -2246,6 +2261,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     totals[@intFromEnum(emit_layout.ProgramList.Types)] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
     totals[@intFromEnum(emit_layout.ProgramList.ClassParts)] = 1;
     totals[@intFromEnum(emit_layout.ProgramList.DeclaredTypes)] = @as(u64, @intCast(dt_count));
+    totals[@intFromEnum(emit_layout.ProgramList.DeclaredCaptures)] = @as(u64, @intCast(dc_count));
     totals[@intFromEnum(emit_layout.ProgramList.Modules)] = 1;
     totals[@intFromEnum(emit_layout.ProgramList.Functions)] = @as(u64, @intCast(fn_count));
     totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(code_count));
@@ -2264,6 +2280,11 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     let dti: usize = 0;
     while (dti < dt_count) : (dti += 1) {
         sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1)?;
+    }
+    const untyped_dc = wire_records.DeclaredCaptureRecord.untyped();
+    let dci: usize = 0;
+    while (dci < dc_count) : (dci += 1) {
+        sections.pushRecords(.DeclaredCaptures, untyped_dc.words[0..wire_records.DECLARED_CAPTURE_WORDS], 1)?;
     }
 
     // Strings emitted by ast_lower (String[0] is always resolved_path)
@@ -2296,6 +2317,8 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
         const user_fn = wire_records.FunctionWireRecord.plain(
             fdef.name_str_id,
             0,
+            fdef.captures_first,
+            fdef.captures_count,
             fdef.params_first,
             fdef.param_count,
             0,

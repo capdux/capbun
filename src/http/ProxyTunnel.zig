@@ -723,6 +723,10 @@ pub fn adopt(self: *ProxyTunnel, client: *HTTPClient, comptime is_ssl: bool, soc
         client.state.request_sent_len = 0;
 }
 
+pub fn jsTunnelLiveCount(_: *bun.jsc.JSGlobalObject, _: *bun.jsc.CallFrame) bun.JSError!bun.jsc.JSValue {
+        return bun.jsc.JSValue.jsNumber(live_tunnels.load(.monotonic));
+}
+
 pub fn deinit(self: *ProxyTunnel) void {
         _ = live_tunnels.fetchSub(1, .monotonic);
         self.socket = .{ .none = {} };

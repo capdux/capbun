@@ -130,6 +130,7 @@ pub const PROPERTY_KEY_KIND_TEXT: u32 = 0;
 pub const TYPE_WORDS: usize = 18;
 pub const CLASS_PART_WORDS: usize = 3;
 pub const DECLARED_TYPE_WORDS: usize = 3;
+pub const DECLARED_CAPTURE_WORDS: usize = 4;
 pub const MODULE_WORDS: usize = 37;
 pub const FUNCTION_WORDS: usize = 30;
 pub const ENTRY_WORDS: usize = 3;
@@ -183,6 +184,19 @@ pub struct DeclaredTypeRecord {
 
     static fn untyped(): DeclaredTypeRecord {
         return DeclaredTypeRecord.init(TYPE_ANYTHING, NONE, 0);
+    }
+}
+
+pub struct DeclaredCaptureRecord {
+    words: [4]u32,
+
+    static fn init(ty: u32, site: u32, flags: u32, variable_name: u32): DeclaredCaptureRecord {
+        let w: [4]u32 = [ ty, site, flags, variable_name ];
+        return DeclaredCaptureRecord{ words: w };
+    }
+
+    static fn untyped(): DeclaredCaptureRecord {
+        return DeclaredCaptureRecord.init(TYPE_ANYTHING, NONE, 0, NONE);
     }
 }
 
@@ -250,6 +264,8 @@ pub struct FunctionWireRecord {
     static fn plain(
         name_string_id: u32,
         module_index: u32,
+        captures_first: u32,
+        captures_count: u32,
         params_first: u32,
         params_count: u32,
         results_first: u32,
@@ -268,6 +284,8 @@ pub struct FunctionWireRecord {
         w[7] = FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0); // flags (byte 28): entry param 0 is `this`
         w[8] = params_count;         // length (byte 32)
         w[10] = NONE;                // enclosingRuntimeFunction (byte 40)
+        w[11] = captures_first;      // captures.first (byte 44)
+        w[12] = captures_count;      // captures.count (byte 48)
         w[13] = TYPE_ANYTHING;       // thisType.ty (byte 52)
         w[14] = NONE;                // thisType.site (byte 56)
         w[15] = 0;                   // thisType.flags (byte 60)

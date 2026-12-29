@@ -594,6 +594,10 @@ export @root @value struct ProxyTunnel {
         client.state.request_sent_len = 0;
     }
 
+    pub static fn jsTunnelLiveCount(_: *bun.jsc.JSGlobalObject, _: *bun.jsc.CallFrame): bun.JSError!bun.jsc.JSValue {
+        return bun.jsc.JSValue.jsNumber(live_tunnels.load(.monotonic));
+    }
+
     fn deinit(*_) {
         * = live_tunnels.fetchSub(1, .monotonic);
         _.socket = { none: {} };

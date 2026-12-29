@@ -126,6 +126,20 @@ pub fn untyped() DeclaredTypeRecord {
     }
 };
 
+pub const DeclaredCaptureRecord = struct {
+    words: [4]u32,
+
+pub fn init(ty: u32, site: u32, flags: u32, variable_name: u32) DeclaredCaptureRecord {
+            var w: [4]u32 = [4]u32{ ty, site, flags, variable_name };
+            _ = &w;
+            return DeclaredCaptureRecord{ .words = w };
+    }
+
+pub fn untyped() DeclaredCaptureRecord {
+            return DeclaredCaptureRecord.init(TYPE_ANYTHING, NONE, 0, NONE);
+    }
+};
+
 pub const ModuleRecord = struct {
     words: [37]u32,
 
@@ -173,7 +187,7 @@ pub fn moduleBody(module_index: u32, results_first: u32, results_count: u32, cod
             return FunctionWireRecord{ .words = w };
     }
 
-pub fn plain(name_string_id: u32, module_index: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool) FunctionWireRecord {
+pub fn plain(name_string_id: u32, module_index: u32, captures_first: u32, captures_count: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool) FunctionWireRecord {
             var w: [30]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
             _ = &w;
             w[cp_cast_int(usize, 0)] = name_string_id;
@@ -183,6 +197,8 @@ pub fn plain(name_string_id: u32, module_index: u32, params_first: u32, params_c
             w[cp_cast_int(usize, 7)] = (FUNCTION_FLAG_HAS_THIS | (if (is_async) FUNCTION_FLAG_IS_ASYNC else 0));
             w[cp_cast_int(usize, 8)] = params_count;
             w[cp_cast_int(usize, 10)] = NONE;
+            w[cp_cast_int(usize, 11)] = captures_first;
+            w[cp_cast_int(usize, 12)] = captures_count;
             w[cp_cast_int(usize, 13)] = TYPE_ANYTHING;
             w[cp_cast_int(usize, 14)] = NONE;
             w[cp_cast_int(usize, 15)] = 0;
@@ -330,6 +346,7 @@ pub const PROPERTY_KEY_KIND_TEXT: u32 = 0;
 pub const TYPE_WORDS: usize = 18;
 pub const CLASS_PART_WORDS: usize = 3;
 pub const DECLARED_TYPE_WORDS: usize = 3;
+pub const DECLARED_CAPTURE_WORDS: usize = 4;
 pub const MODULE_WORDS: usize = 37;
 pub const FUNCTION_WORDS: usize = 30;
 pub const ENTRY_WORDS: usize = 3;

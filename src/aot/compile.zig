@@ -1617,7 +1617,11 @@ if (((pos + 4) > code.len)) {
                 if ((code[@as(usize, @intCast((pos + 2)))] != none)) {
                     code[cp_cast_int(usize, (pos + 2))] = (code[@as(usize, @intCast((pos + 2)))] + fn_base);
                 }
-                pos = (pos + 4);
+                const cap_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 3)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 3)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]));
+                if ((((pos + 4) + cap_count) > code.len)) {
+                    return;
+                }
+                pos = (pos + (4 + cap_count));
 },
 wire_records.OPCODE_NEW_REG_EXP => {
 if (((pos + 4) > code.len)) {
@@ -2187,6 +2191,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         }
         var dt_count: usize = 0;
         _ = &dt_count;
+        var dc_count: usize = 0;
+        _ = &dc_count;
         var fn_count: usize = 0;
         _ = &fn_count;
         var code_count: usize = 0;
@@ -2249,6 +2255,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             pk_remaps[cp_cast_int(usize, mi_dedup)] = p_remap;
             remaps_inited = (mi_dedup + 1);
             dt_count = (dt_count + (if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.declared_type_count)) else if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .pointer and @typeInfo(@TypeOf(lowered.declared_type_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.declared_type_count)) else cp_cast_int(usize, lowered.declared_type_count)));
+            dc_count = (dc_count + lowered.capture_names.items.len);
             fn_count = (fn_count + (1 + lowered.functions.items.len));
             code_count = (code_count + lowered.code.items.len);
         }
@@ -2265,6 +2272,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Types))] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.ClassParts))] = 1;
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.DeclaredTypes))] = @as(u64, @intCast(dt_count));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.DeclaredCaptures))] = @as(u64, @intCast(dc_count));
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Modules))] = @as(u64, @intCast(mod_count));
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Functions))] = @as(u64, @intCast(fn_count));
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Code))] = @as(u64, @intCast(code_count));
@@ -2305,8 +2313,11 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             }
         }
         const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
+        const untyped_dc = wire_records.DeclaredCaptureRecord.untyped();
         var fn_base: u32 = 0;
         _ = &fn_base;
+        var dc_base: u32 = 0;
+        _ = &dc_base;
         var code_base: u32 = 0;
         _ = &code_base;
         var mi: usize = 0;
@@ -2321,6 +2332,11 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             while ((dti < lowered.declared_type_count)) : (dti = (dti + 1)) {
                 _ = try sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1);
             }
+            var dci: usize = 0;
+            _ = &dci;
+            while ((dci < lowered.capture_names.items.len)) : (dci = (dci + 1)) {
+                _ = try sections.pushRecords(.DeclaredCaptures, untyped_dc.words[0..wire_records.DECLARED_CAPTURE_WORDS], 1);
+            }
             const mod_str_id: u32 = (if ((s_remap.len > 0)) s_remap[0] else 0);
             const mod_rec = wire_records.ModuleRecord.sourceText(mod_str_id, mod_str_id, fn_base, 0, 1, lowered.module_is_async);
             _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
@@ -2329,7 +2345,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             for (lowered.functions.items) |fdef| {
                 _ = &fdef;
                 const name_sid = (if (((fdef.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id))))] else (if ((fdef.name_str_id != wire_records.NONE)) fdef.name_str_id else wire_records.NONE));
-                const user_fn = wire_records.FunctionWireRecord.plain(name_sid, mod_idx, fdef.params_first, fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async);
+                const user_fn = wire_records.FunctionWireRecord.plain(name_sid, mod_idx, (if ((fdef.captures_count > 0)) (dc_base + fdef.captures_first) else 0), fdef.captures_count, fdef.params_first, fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async);
                 _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
             }
             if ((lowered.code.items.len > 0)) {
@@ -2378,6 +2394,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 }
             }
             fn_base = (fn_base + @as(u32, @intCast((1 + lowered.functions.items.len))));
+            dc_base = (dc_base + @as(u32, @intCast(lowered.capture_names.items.len)));
             code_base = (code_base + @as(u32, @intCast(lowered.code.items.len)));
         }
         if ((output.entry_points.items.len > 0)) {
@@ -2443,6 +2460,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
         const pk_count = lowered.prop_keys.items.len;
         const code_count = lowered.code.items.len;
         const dt_count = (if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.declared_type_count)) else if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .pointer and @typeInfo(@TypeOf(lowered.declared_type_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.declared_type_count)) else cp_cast_int(usize, lowered.declared_type_count));
+        const dc_count = lowered.capture_names.items.len;
         const fn_count = (1 + lowered.functions.items.len);
         var totals: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
         _ = &totals;
@@ -2453,6 +2471,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Types))] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.ClassParts))] = 1;
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.DeclaredTypes))] = @as(u64, @intCast(dt_count));
+        totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.DeclaredCaptures))] = @as(u64, @intCast(dc_count));
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Modules))] = 1;
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Functions))] = @as(u64, @intCast(fn_count));
         totals[cp_cast_int(usize, @intFromEnum(emit_layout.ProgramList.Code))] = @as(u64, @intCast(code_count));
@@ -2473,6 +2492,12 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
         while ((dti < dt_count)) : (dti = (dti + 1)) {
             _ = try sections.pushRecords(.DeclaredTypes, untyped_dt.words[0..wire_records.DECLARED_TYPE_WORDS], 1);
         }
+        const untyped_dc = wire_records.DeclaredCaptureRecord.untyped();
+        var dci: usize = 0;
+        _ = &dci;
+        while ((dci < dc_count)) : (dci = (dci + 1)) {
+            _ = try sections.pushRecords(.DeclaredCaptures, untyped_dc.words[0..wire_records.DECLARED_CAPTURE_WORDS], 1);
+        }
         for (lowered.strings.items) |se| {
             _ = &se;
             const srec: [4]u32 = [4]u32{ se.offset, se.len, se.name_class, se.builtin_name };
@@ -2489,7 +2514,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
         _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
         for (lowered.functions.items) |fdef| {
             _ = &fdef;
-            const user_fn = wire_records.FunctionWireRecord.plain(fdef.name_str_id, 0, fdef.params_first, fdef.param_count, 0, 1, fdef.code_start, fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async);
+            const user_fn = wire_records.FunctionWireRecord.plain(fdef.name_str_id, 0, fdef.captures_first, fdef.captures_count, fdef.params_first, fdef.param_count, 0, 1, fdef.code_start, fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async);
             _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
         }
         _ = try sections.pushRecords(.Code, lowered.code.items, code_count);

@@ -40,6 +40,8 @@ pub const FuncDef = struct {
     ctor_fields_start: u32,
     ctor_fields_count: u32,
     is_async: bool = false,
+    captures_first: u32 = 0,
+    captures_count: u32 = 0,
 };
 
 pub const SwitchClause = struct {
@@ -159,6 +161,7 @@ pub const LoweredModule = struct {
     module_bindings: std.array_list.Managed(ModuleBinding),
     functions: std.array_list.Managed(FuncDef),
     class_fields: std.array_list.Managed(ClassFieldEntry),
+    capture_names: std.array_list.Managed([]const u8),
     loop_stack: std.array_list.Managed(LoopContext),
     finally_stack: std.array_list.Managed(FinallyContext),
     in_module_body: bool,
@@ -208,6 +211,7 @@ pub const LoweredModule = struct {
             module_bindings: std.array_list.Managed(ModuleBinding).init(allocator),
             functions: std.array_list.Managed(FuncDef).init(allocator),
             class_fields: std.array_list.Managed(ClassFieldEntry).init(allocator),
+            capture_names: std.array_list.Managed([]const u8).init(allocator),
             loop_stack: std.array_list.Managed(LoopContext).init(allocator),
             finally_stack: std.array_list.Managed(FinallyContext).init(allocator),
             in_module_body: false,
@@ -261,6 +265,7 @@ pub const LoweredModule = struct {
         _.module_bindings.deinit();
         _.functions.deinit();
         _.class_fields.deinit();
+        _.capture_names.deinit();
         _.loop_stack.deinit();
         _.finally_stack.deinit();
         for (dp of _.dep_paths.items) {
@@ -717,11 +722,182 @@ pub const LoweredModule = struct {
         return id;
     }
 
-    fn emitNewClosure(*_, fn_id: u32): u32! {
+    fn emitNewClosureWithCaptures(*_, fn_id: u32, captures: []const u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_NEW_CLOSURE, 0)?;
         _.emitWord(fn_id)?;
-        _.emitWord(0)?;
+        _.emitWord(@as(u32, @intCast(captures.len)))?;
+        for (cap of captures) {
+            _.emitValWord(cap)?;
+        }
         return id;
+    }
+
+    fn emitNewClosure(*_, fn_id: u32): u32! {
+        const empty_caps: [0]u32 = undefined;
+        return _.emitNewClosureWithCaptures(fn_id, empty_caps[0..0]);
+    }
+
+    fn addCaptureIfPresent(
+        *_,
+        ident: []const u8,
+        capture_this: bool,
+        cap_names: *std.array_list.Managed([]const u8),
+        cap_vals: *std.array_list.Managed(u32),
+    )! {
+        let cap_val: u32 = wire_records.NONE;
+        if (capture_this && _.current_this_val != wire_records.NONE && std.mem.eql(u8, ident, "this")) {
+            cap_val = _.current_this_val;
+        } else if (val := _.findLocal(ident)) {
+            cap_val = val;
+        } else {
+            return;
+        }
+        for (existing of cap_names.items) {
+            if (std.mem.eql(u8, existing, ident)) return;
+        }
+        cap_names.append(ident)?;
+        cap_vals.append(cap_val)?;
+    }
+
+    fn scanCapturesInSpan(
+        *_,
+        start: usize,
+        end: usize,
+        capture_this: bool,
+        cap_names: *std.array_list.Managed([]const u8),
+        cap_vals: *std.array_list.Managed(u32),
+    ): void!anyerror {
+        const src = _.orig_source;
+        if (start >= end || end > src.len) return;
+        let i = start;
+        let prev_non_ws: u8 = 0;
+        let prev_was_spread = false;
+        while (i < end) {
+            const c = src[i];
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                i += 1;
+                continue;
+            }
+            if (c == '/' && i + 1 < end && src[i + 1] == '/') {
+                i += 2;
+                while (i < end && src[i] != '\n') : (i += 1) {}
+                continue;
+            }
+            if (c == '/' && i + 1 < end && src[i + 1] == '*') {
+                i += 2;
+                while (i + 1 < end && !(src[i] == '*' && src[i + 1] == '/')) : (i += 1) {}
+                if (i + 1 < end) i += 2;
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                const q = c;
+                i += 1;
+                while (i < end) {
+                    if (src[i] == '\\') {
+                        i += 2;
+                        continue;
+                    }
+                    if (src[i] == q) {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                prev_non_ws = q;
+                prev_was_spread = false;
+                continue;
+            }
+            if (c == '`') {
+                i += 1;
+                while (i < end) {
+                    if (src[i] == '\\') {
+                        i += 2;
+                        continue;
+                    }
+                    if (src[i] == '`') {
+                        i += 1;
+                        break;
+                    }
+                    if (src[i] == '$' && i + 1 < end && src[i + 1] == '{') {
+                        i += 2;
+                        const expr_start = i;
+                        let bd: usize = 1;
+                        while (i < end && bd > 0) {
+                            if (src[i] == '{') {
+                                bd += 1;
+                            } else if (src[i] == '}') {
+                                bd -= 1;
+                                if (bd == 0) break;
+                            }
+                            i += 1;
+                        }
+                        _.scanCapturesInSpan(expr_start, i, capture_this, cap_names, cap_vals)?;
+                        if (i < end && src[i] == '}') i += 1;
+                        continue;
+                    }
+                    i += 1;
+                }
+                prev_non_ws = '`';
+                prev_was_spread = false;
+                continue;
+            }
+            if (isIdentStart(c)) {
+                const id_start = i;
+                i += 1;
+                while (i < end && isIdentContinue(src[i])) : (i += 1) {}
+                if (prev_non_ws != '.' || prev_was_spread) {
+                    _.addCaptureIfPresent(src[id_start..i], capture_this, cap_names, cap_vals)?;
+                }
+                prev_non_ws = 'a';
+                prev_was_spread = false;
+                continue;
+            }
+            if (c == '.' && i + 2 < end && src[i + 1] == '.' && src[i + 2] == '.') {
+                i += 3;
+                prev_non_ws = '.';
+                prev_was_spread = true;
+                continue;
+            }
+            prev_non_ws = c;
+            prev_was_spread = false;
+            i += 1;
+        }
+    }
+
+    fn emitClosureForFn(*_, fn_id: u32, capture_this: bool): u32!anyerror {
+        if (_.locals.items.len == 0 && !(capture_this && _.current_this_val != wire_records.NONE)) {
+            return _.emitNewClosure(fn_id);
+        }
+        const fidx = @as(usize, fn_id - 1);
+        const fdef = _.functions.items[fidx];
+        let cap_names = std.array_list.Managed([]const u8).init(_.allocator);
+        defer cap_names.deinit();
+        let cap_vals = std.array_list.Managed(u32).init(_.allocator);
+        defer cap_vals.deinit();
+
+        _.scanCapturesInSpan(fdef.decl_params_pos, fdef.decl_body_end, capture_this, *cap_names, *cap_vals)?;
+        if (fdef.super_base_end > fdef.super_base_start) {
+            _.scanCapturesInSpan(fdef.super_base_start, fdef.super_base_end, capture_this, *cap_names, *cap_vals)?;
+        }
+        if (fdef.ctor_fields_count > 0) {
+            let cfi: u32 = 0;
+            while (cfi < fdef.ctor_fields_count) : (cfi += 1) {
+                const cf = _.class_fields.items[@as(usize, fdef.ctor_fields_start + cfi)];
+                if (cf.has_init) {
+                    _.scanCapturesInSpan(cf.init_start, cf.init_end, capture_this, *cap_names, *cap_vals)?;
+                }
+            }
+        }
+
+        if (cap_names.items.len > 0) {
+            const cap_first = @as(u32, @intCast(_.capture_names.items.len));
+            for (cname of cap_names.items) {
+                _.capture_names.append(cname)?;
+            }
+            _.functions.items[fidx].captures_first = cap_first;
+            _.functions.items[fidx].captures_count = @as(u32, @intCast(cap_names.items.len));
+        }
+        return _.emitNewClosureWithCaptures(fn_id, cap_vals.items);
     }
 
     fn emitNewRegExp(*_, pattern_str_id: u32, flags: u32): u32! {
@@ -1335,7 +1511,7 @@ pub const LoweredModule = struct {
             ctor_fields_count: 0,
             is_async: is_async,
         })?;
-        return _.emitNewClosure(fn_id);
+        return _.emitClosureForFn(fn_id, true);
     }
 
     fn parseNumberLiteral(*_): u32! {
@@ -1530,7 +1706,7 @@ pub const LoweredModule = struct {
         }
         const display_name = if (fn_name.len > 0) fn_name else "<anonymous>";
         const fn_id = _.parseFuncDefWithName(display_name, is_async)?;
-        return _.emitNewClosure(fn_id);
+        return _.emitClosureForFn(fn_id, false);
     }
 
     fn parseClass(*_, is_expr: bool): u32!anyerror {
@@ -1856,7 +2032,7 @@ pub const LoweredModule = struct {
             _.functions.items[@as(usize, ctor_fn_id - 1)].ctor_fields_count = @as(u32, @intCast(inst_fields.items.len));
         }
 
-        const ctor_val = _.emitNewClosure(ctor_fn_id)?;
+        const ctor_val = _.emitClosureForFn(ctor_fn_id, false)?;
         if (!is_expr && class_name.len > 0) {
             _.declareVar(class_name, ctor_val)?;
         }
@@ -1902,12 +2078,12 @@ pub const LoweredModule = struct {
                 }
                 const desc = _.emitNewDictionary()?;
                 if (m.fn_id != wire_records.NONE) {
-                    const get_fn = _.emitNewClosure(m.fn_id)?;
+                    const get_fn = _.emitClosureForFn(m.fn_id, false)?;
                     const get_pk = _.internPropKey("get")?;
                     * = _.emitPropDefine(desc, get_pk, get_fn)?;
                 }
                 if (m.setter_fn_id != wire_records.NONE) {
-                    const set_fn = _.emitNewClosure(m.setter_fn_id)?;
+                    const set_fn = _.emitClosureForFn(m.setter_fn_id, false)?;
                     const set_pk = _.internPropKey("set")?;
                     * = _.emitPropDefine(desc, set_pk, set_fn)?;
                 }
@@ -1930,7 +2106,7 @@ pub const LoweredModule = struct {
                 const def_args: [3]u32 = [target_val, key_str, desc];
                 * = _.emitCall(define_prop_fn, object_val, def_args[0..3], define_prop_pk)?;
             } else {
-                const m_fn = _.emitNewClosure(m.fn_id)?;
+                const m_fn = _.emitClosureForFn(m.fn_id, false)?;
                 if (m.computed_key_end > m.computed_key_start) {
                     const saved_source = _.source;
                     const saved_pos = _.pos;
@@ -2224,7 +2400,7 @@ pub const LoweredModule = struct {
                     let val: u32 = 0;
                     if (_.peek() == '(') {
                         const m_fn_id = _.parseFuncDefWithName(key_name, is_async_method)?;
-                        val = _.emitNewClosure(m_fn_id)?;
+                        val = _.emitClosureForFn(m_fn_id, false)?;
                     } else if (_.matchByte(':')) {
                         val = _.parseExpr()?;
                     } else {
@@ -2546,6 +2722,12 @@ pub const LoweredModule = struct {
         }
         if (std.mem.eql(u8, name, "globalThis")) {
             return _.emitGlobalThis();
+        }
+        if (std.mem.eql(u8, name, "__filename") && _.entry_path.len > 0) {
+            return _.emitString(_.entry_path);
+        }
+        if (std.mem.eql(u8, name, "__dirname") && _.entry_path.len > 0) {
+            return _.emitString(std.fs.path.dirname(_.entry_path) ?? ".");
         }
         if (val := _.findLocal(name)) {
             return val;
@@ -4985,19 +5167,39 @@ pub const LoweredModule = struct {
             return;
         }
 
-        // Skip hoisted function declarations during module body pass.
+        // Skip hoisted top-level function declarations; lower nested function declarations as closures.
         if (_.peekKeyword("async")) {
             const saved_a = _.pos;
             * = _.readIdent();
             _.skipWsAndComments();
             if (_.peekKeyword("function")) {
-                _.skipFuncDecl();
+                if (_.in_module_body && _.block_depth == 0) {
+                    _.skipFuncDecl();
+                    return;
+                }
+                * = _.readIdent();
+                _.skipWsAndComments();
+                const fn_name = if (isIdentStart(_.peek())) _.readIdent() else "";
+                const display_name = if (fn_name.len > 0) fn_name else "<anonymous>";
+                const fn_id = _.parseFuncDefWithName(display_name, true)?;
+                const cls = _.emitClosureForFn(fn_id, false)?;
+                if (fn_name.len > 0) _.declareVar(fn_name, cls)?;
                 return;
             }
             _.pos = saved_a;
         }
         if (_.peekKeyword("function")) {
-            _.skipFuncDecl();
+            if (_.in_module_body && _.block_depth == 0) {
+                _.skipFuncDecl();
+                return;
+            }
+            * = _.readIdent();
+            _.skipWsAndComments();
+            const fn_name = if (isIdentStart(_.peek())) _.readIdent() else "";
+            const display_name = if (fn_name.len > 0) fn_name else "<anonymous>";
+            const fn_id = _.parseFuncDefWithName(display_name, false)?;
+            const cls = _.emitClosureForFn(fn_id, false)?;
+            if (fn_name.len > 0) _.declareVar(fn_name, cls)?;
             return;
         }
 
@@ -5906,8 +6108,24 @@ pub const LoweredModule = struct {
             const fn_entry = _.createBlock()?;
             _.setCurrentBlock(fn_entry);
 
-            // Entry block param 0 is `this` (FUNCTION_FLAG_HAS_THIS).
-            _.current_this_val = _.addBlockParam(fn_entry);
+            // Entry block params: Capture[0..k-1] BEFORE `this` BEFORE Param[0..p-1].
+            let captured_this_val: u32 = wire_records.NONE;
+            const cap_first = _.functions.items[fi].captures_first;
+            const cap_count = _.functions.items[fi].captures_count;
+            let ci: u32 = 0;
+            while (ci < cap_count) : (ci += 1) {
+                const cap_val = _.addBlockParam(fn_entry);
+                const cap_name = _.capture_names.items[@as(usize, cap_first + ci)];
+                if (std.mem.eql(u8, cap_name, "this")) {
+                    captured_this_val = cap_val;
+                } else {
+                    _.setLocal(cap_name, cap_val)?;
+                }
+            }
+
+            // Entry block param `cap_count` is `this` (FUNCTION_FLAG_HAS_THIS).
+            const own_this_val = _.addBlockParam(fn_entry);
+            _.current_this_val = if (captured_this_val != wire_records.NONE) captured_this_val else own_this_val;
 
             // Bind entry block parameters.
             const expected_params = _.functions.items[fi].param_count;

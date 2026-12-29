@@ -5093,3 +5093,5 @@
 - **W701**: `packages/bun-usockets/src/internal/internal.h`、`packages/bun-usockets/src/crypto/openssl.c`（`tls-close-notify-backpressure` 14/1）；`src/js/node/worker_threads.ts`。
 
 - **W702**: `src/runtime/webcore/encoding.cp`、`src/runtime/webcore/TextDecoder.cp`、`src/runtime/webcore/Blob.cp`（`text-decoder` 152/1）；`src/jsc/bindings/BunPlugin.cpp`（`OnResolve::run` 空指针守卫 + `Bun__onDidAppendPlugin`）。
+
+- **W703**: `src/aot/emit/wire_records.cp`、`src/aot/emit/ast_lower.cp`、`src/aot/compile.cp`（AOT `DeclaredCaptures` 闭包捕获 + 箭头词法 `this` + 嵌套 `function` + `__dirname`/`__filename`）；`src/http/ProxyTunnel.cp`、`src/js/internal-for-testing.ts`（`proxyInternals.tunnelLiveCount` → `proxy-stress-concurrent` 37/8）。
