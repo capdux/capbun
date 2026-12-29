@@ -5087,3 +5087,5 @@
 - **W698**: `src/jsc/bindings/ZigGlobalObject.cpp`、`src/cli/build_command.cp`、`src/aot/emit/ast_lower.cp`、`src/aot/compile.cp`（独立 AOT 可执行文件 `isCompiledModule` 优先解析 + 相对入口规范化 + `bun test --aot` `OPCODE_IMPORT_DYNAMIC` mock 拦截）。
 
 - **W699**: `src/runtime/webcore/fetch/FetchTasklet.cp`（`fetch-leak` 33/1）；`src/jsc/bindings/webcore/JSEventTarget.cpp`、`src/jsc/bindings/webcore/JSEventListener.cpp`（`web-globals` 71/3）；`src/runtime/timer/Timer.cp`、`src/jsc/VirtualMachine.cp`；`src/js_parser/ast/P.cp`、`src/cli/pm_diff_normalize.cp`（消除 `bun-pm-diff` 段错误）；`src/install/TarballStream.cp`。
+
+- **W700**: `src/js/builtins/ProcessObjectInternals.ts`（解除 `nextTick` 嵌套死锁，`fetch-gzip` 35→132 pass）；`src/options_types/import_record.cp`、`src/js_parser/ast/parseStmt.cp`、`src/js_parser/ast/Parser.cp`（`build-error` 18/1）。

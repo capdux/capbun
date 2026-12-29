@@ -112,7 +112,7 @@ export enum ImportKind: u8 {
     }
 }
 
-@packed(u16) struct ImportRecordFlags {
+@packed(u32) struct ImportRecordFlags {
     /// True for the following cases:
     ///
     ///   try { require('x') } catch { handle }
@@ -171,7 +171,9 @@ export enum ImportKind: u8 {
     wrap_with_to_esm: bool = false;
     wrap_with_to_commonjs: bool = false;
 
-    imports_chunk: bool = false,
+    imports_chunk: bool = false;
+    is_source_phase: bool = false;
+    _pad: u15 = 0;
 }
 
 enum ImportRecordTag {

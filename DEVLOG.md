@@ -3819,3 +3819,5 @@
 - **W698**: `moduleLoaderResolve` 与 `moduleLoaderImportModule` 在回退磁盘解析前先检查 `Bun::isCompiledModule`，配合 `emitProgramVia4Stage` 绝对路径规范化，彻底修复独立 AOT 二进制 `Cannot find module`；`ast_lower.cp` 新增 `emitImportDynamic` 且在 `runs_tests && loads_code_from_disk` 时跳过相对依赖内联，使 `vi.doMock`/`mock.module` 可在 `bun test --aot` 下正常拦截。
 
 - **W699**: `FetchTasklet` 在开始流式/缓冲响应体时重新 `poll_ref.ref` 解决 6 个 `rc=13` 未结算 TLA 失败（`fetch-leak` 33/1）；`JSEventTargetOwner::isReachableFromOpaqueRoots` 补齐 `containsOpaqueRoot` 检查（`web-globals` 71/3）；`P.cp` 在 `no_macros` 模式下跳过未初始化 `macro_context.getRemap` 根除 `bun-pm-diff` 空指针段错误。
+
+- **W700**: `ProcessObjectInternals.ts` `nextTick` 无条件置位 `nextTickQueue[0]=1`，消除 `waitForPromise` 嵌套事件循环下 `draining===true` 引发的 `nextTick` 永不唤醒死锁；`Parser.cp` 补齐 `keepsImportStatement`/`assignsCommonJSExports` 与 `is_source_phase`（`ImportRecordFlags` 扩为 `@packed(u32)`）。

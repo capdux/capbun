@@ -448,9 +448,7 @@ export function initializeNextTickQueue(
       }
     }
     queue.push(tock);
-    if (!draining) {
-      $putInternalField(nextTickQueue, 0, 1);
-    }
+    $putInternalField(nextTickQueue, 0, 1);
   }
 
   return nextTick;

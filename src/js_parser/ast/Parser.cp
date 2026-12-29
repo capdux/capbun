@@ -1075,6 +1075,14 @@ pub struct Parser {
             exports_kind = .cjs;
         } else if (p.esm_export_keyword.len > 0 || p.top_level_await_keyword.len > 0) {
             exports_kind = .esm;
+        } else if ((uses_exports_ref || uses_module_ref) &&
+            p.options.features.commonjs_at_runtime &&
+            !p.has_top_level_return &&
+            !p.has_with_scope &&
+            (keepsImportStatement(&p, before.items) || keepsImportStatement(&p, parts.items)) &&
+            !assignsCommonJSExports(&p, parts.items))
+        {
+            exports_kind = .esm;
         } else if (uses_exports_ref || uses_module_ref || p.has_top_level_return || p.has_with_scope) {
             exports_kind = .cjs;
             if (p.options.features.commonjs_at_runtime) {
@@ -1473,8 +1481,9 @@ pub struct Parser {
 
             if (record := import_record) {
                 let notes = ListManaged(logger.Data).init(p.allocator);
+                const replacement: []const u8 = if (record.flags.is_source_phase) "import.source" else "require";
                 notes.append(logger.Data{
-                    text: std.fmt.allocPrint(p.allocator, "Try require({f}) instead", .{bun.fmt.QuotedFormatter{ text: record.path.text }})?,
+                    text: std.fmt.allocPrint(p.allocator, "Try {s}({f}) instead", .{ replacement, bun.fmt.QuotedFormatter{ text: record.path.text } })?,
                 })?;
                 if (uses_module_ref) {
                     notes.append(logger.Data{ text: "This file is CommonJS because 'module' was used" })?;
@@ -1637,6 +1646,80 @@ const default_allocator = bun.default_allocator;
 const logger = bun.logger;
 const options = bun.options;
 const strings = bun.strings;
+
+fn keepsImportStatement(p: auto, part_list: []const js_ast.Part): bool {
+    for (part of part_list) {
+        for (stmt of part.stmts) {
+            if (stmt.data != .s_import) continue;
+            const imp = stmt.data.s_import;
+            if (imp.import_record_index >= p.import_records.items.len) continue;
+            const rec = &p.import_records.items[imp.import_record_index];
+            if (rec.flags.is_internal || rec.flags.is_unused || rec.range.isEmpty() || strings.eqlComptime(rec.path.namespace, "macro")) {
+                continue;
+            }
+            if (!p.options.features.trim_unused_imports) return true;
+            let has_any_name = false;
+            if (def := imp.default_name) {
+                has_any_name = true;
+                if (r := def.@"ref") {
+                    const idx = r.innerIndex();
+                    if (if (@TypeOf(p.*).is_typescript_enabled) p.ts_use_counts.items[idx] != 0 else p.symbols.items[idx].use_count_estimate != 0) return true;
+                }
+            }
+            if (imp.star_name_loc != null) {
+                has_any_name = true;
+                const idx = imp.namespace_ref.innerIndex();
+                if (if (@TypeOf(p.*).is_typescript_enabled) p.ts_use_counts.items[idx] != 0 else p.symbols.items[idx].use_count_estimate != 0) return true;
+            }
+            for (item of imp.items) {
+                has_any_name = true;
+                if (r := item.name.@"ref") {
+                    const idx = r.innerIndex();
+                    if (if (@TypeOf(p.*).is_typescript_enabled) p.ts_use_counts.items[idx] != 0 else p.symbols.items[idx].use_count_estimate != 0) return true;
+                }
+            }
+            if (!has_any_name) return true;
+        }
+    }
+    return false;
+}
+
+fn isInCommonJSExports(p: auto, target_in: Expr): bool {
+    let target = target_in;
+    while (true) {
+        switch (target.data) {
+            .e_dot => |dot| target = dot.target,
+            .e_index => |idx| target = idx.target,
+            .e_identifier => |id| return id.@"ref".eql(p.module_ref) || id.@"ref".eql(p.exports_ref),
+            else => return false,
+        }
+    }
+}
+
+fn assignsCommonJSExports(p: auto, part_list: []const js_ast.Part): bool {
+    let pending = ListManaged(Expr).init(p.allocator);
+    defer pending.deinit();
+    for (part of part_list) {
+        for (stmt of part.stmts) {
+            if (stmt.data == .s_expr) {
+                pending.append(stmt.data.s_expr.value) catch return false;
+            }
+        }
+    }
+    while (expr := pending.pop()) {
+        if (expr.data != .e_binary) continue;
+        const bin = expr.data.e_binary;
+        if (bin.op == .bin_comma) {
+            pending.append(bin.left) catch return false;
+        } else if (bin.op.binaryAssignTarget() == .none) {
+            continue;
+        } else if (isInCommonJSExports(p, bin.left)) {
+            return true;
+        }
+        pending.append(bin.right) catch return false;
+    }
+    return false;
+}
 
 const js_ast = bun.ast;
 const B = js_ast.B;

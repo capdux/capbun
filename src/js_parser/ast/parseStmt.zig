@@ -944,7 +944,14 @@ if (((!opts.is_module_scope) and (!opts.is_namespace_scope))) {
                     _ = try p.lexer.expectContextualKeyword("from");
                     const path = try p.parsePath();
                     _ = try p.lexer.expectOrInsertSemicolon();
-                    return try p.processImportStatement(stmt, path, loc, was_originally_bare_import);
+                    const res_stmt = try p.processImportStatement(stmt, path, loc, was_originally_bare_import);
+                    if ((res_stmt.data == .s_import)) {
+                        const rec_idx = res_stmt.data.s_import.import_record_index;
+                        if ((rec_idx < p.import_records.items.len)) {
+                            p.import_records.items[@as(usize, @intCast(rec_idx))].flags.is_source_phase = true;
+                        }
+                    }
+                    return res_stmt;
                 }
             }
             stmt = S.Import{ .namespace_ref = Ref.None, .import_record_index = std.math.maxInt(u32), .default_name = LocRef{ .loc = default_loc, .@"ref" = try p.storeNameInRef(default_name) } };

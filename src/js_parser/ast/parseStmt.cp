@@ -1079,7 +1079,14 @@ pub fn ParseStmt(
                             p.lexer.expectContextualKeyword("from")?;
                             const path = p.parsePath()?;
                             p.lexer.expectOrInsertSemicolon()?;
-                            return p.processImportStatement(stmt, path, loc, was_originally_bare_import)?;
+                            const res_stmt = p.processImportStatement(stmt, path, loc, was_originally_bare_import)?;
+                            if (res_stmt.data == .s_import) {
+                                const rec_idx = res_stmt.data.s_import.import_record_index;
+                                if (rec_idx < p.import_records.items.len) {
+                                    p.import_records.items[rec_idx].flags.is_source_phase = true;
+                                }
+                            }
+                            return res_stmt;
                         }
                     }
 
