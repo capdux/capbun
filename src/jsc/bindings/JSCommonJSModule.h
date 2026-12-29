@@ -156,6 +156,7 @@ public:
     }
 
     bool hasEvaluated = false;
+    bool isRunning = false;
     bool loadedWithTypeAttribute = false;
     static constexpr uint32_t noCompiledModule = UINT32_MAX;
     uint32_t compiledModule { noCompiledModule };
@@ -256,5 +257,7 @@ public:
 
     void finishCreation(JSC::VM&);
 };
+
+bool isRunningAsCommonJS(Zig::GlobalObject* globalObject, JSC::JSModuleLoader* loader, const JSC::Identifier& key);
 
 } // namespace Bun

@@ -136,6 +136,8 @@ const noUnify: readonly string[] = [
   // N_AVX2/N_AVX3/etc. variants.
   "src/jsc/bindings/image_resize.cpp",
   "src/jsc/bindings/highway_xml.cpp",
+  "src/jsc/bindings/highway_byte_set.cpp",
+  "src/jsc/bindings/highway_zstd.cpp",
   // Declares its own minimal CGRect/kCFStringEncodingUTF8/kCFNumberDoubleType
   // so it doesn't pull a CoreGraphics load command; bundled with files that
   // include the real CF headers those names become ambiguous.

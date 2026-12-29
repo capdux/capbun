@@ -4261,3 +4261,8 @@
 - `src/jsc/bindings/ncrypto.cpp`（补齐 `sha2-224`/`sha2-384`/`sha2-512`/`blake2b256` 别名）→ **`test/js/node/crypto/crypto.test.ts` 467/0 FULL PASS**（458/9→467/0）。
 - `src/jsc/bindings/BunProcess.{h,cpp}` + `src/js/internal-for-testing.ts`（`m_runsWhenProcessExits` + `m_isExiting` + `runWhenProcessExits` 钩子与异常上报）→ **`test/js/node/process/process-exit-hook.test.ts` 9/0 FULL PASS**（0/9→9/0）。
 - `ProcessObjectInternals.ts` (`getStdinStream`)、`SSLContextCache.cp` (`KEPT=16` LRU + `getOrCreateForServer`) + `Listener.cp`；另叠加 Rocket-4 激光扫盘解冻 `test/aot/a-declaration-file-as-the-entry-point.test.ts` **6/0 FULL PASS**。当前 **`PASS: 2,522`**（距 3,000 还差 **478**）。
+
+### 2026-12-29 W713 heap-snapshot + highway-strings + require-esm-while-loading FULL PASS (+3 FULL PASS → 2,525)
+- `src/jsc/bindings/webcore/JSWorker.cpp`（Worker 销毁路径补 `heapProfiler.clearSnapshots()`）→ **`test/js/bun/util/heap-snapshot-is-dropped.test.ts` 9/0 FULL PASS**（8/1→9/0）。
+- `src/jsc/bindings/{highway_dispatch.h,BufferStringSearch.h,highway_strings_testing.{h,cpp},highway_strings.cpp,highway_byte_set.cpp,highway_zstd.cpp}` + `scripts/build/{unified,bun}.ts` + `src/js/internal-for-testing.ts`（补齐 `ScanCharFrequencyImpl`、`highway_byte_set_prefix_length` 与 `highway_zstd_*` 导出）→ **`test/js/bun/util/highway-strings.test.ts` 33/0 FULL PASS**（0/1→33/0）。
+- `src/jsc/bindings/JSCommonJSModule.{h,cpp}` + `src/jsc/bindings/ZigGlobalObject.cpp`（`isRunning`/`isRunningAsCommonJS`/`leadsToRunningCommonJSFile`/`canEvaluateGraphSynchronously`/`finishLoadOfModule`）→ **`test/js/bun/resolve/require-esm-while-loading.test.ts` 21/0 FULL PASS**（14/7→21/0）。当前 **`PASS: 2,525`**（距 3,000 还差 **475**）。

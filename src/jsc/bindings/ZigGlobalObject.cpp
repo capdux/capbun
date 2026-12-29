@@ -802,6 +802,117 @@ static bool isModuleEvaluated(JSC::AbstractModuleRecord* record)
     return record->moduleEnvironmentMayBeNull() != nullptr;
 }
 
+static bool leadsToRunningCommonJSFile(Zig::GlobalObject* globalObject, JSC::JSModuleLoader* loader, const JSC::Identifier& rootKey, JSC::ScriptFetchParameters::Type rootType)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    Vector<JSC::CyclicModuleRecord*, 8> modules;
+    HashSet<JSC::CyclicModuleRecord*> visited;
+    const auto visitRecord = [&](JSC::AbstractModuleRecord* record) {
+        auto* module = dynamicDowncast<JSC::CyclicModuleRecord>(record);
+        if (module && module->status() == JSC::CyclicModuleRecord::Status::New && visited.add(module).isNewEntry)
+            modules.append(module);
+    };
+    const auto isRunningOrVisit = [&](const JSC::Identifier& key, JSC::ScriptFetchParameters::Type type) {
+        auto* entry = loader->getRegisteredMayBeNull(key, type);
+        if (!entry)
+            return false;
+        if (!entry->record())
+            return Bun::isRunningAsCommonJS(globalObject, loader, key);
+        visitRecord(entry->record());
+        return false;
+    };
+
+    bool isRunning = isRunningOrVisit(rootKey, rootType);
+    RETURN_IF_EXCEPTION(scope, false);
+    while (!isRunning && !modules.isEmpty()) {
+        auto* module = modules.takeLast();
+        for (const auto& request : module->requestedModules()) {
+            JSC::ModuleMapKey mapKey { request.m_specifier.impl(), request.type() };
+            if (auto loaded = module->loadedModules().find(mapKey); loaded != module->loadedModules().end()) {
+                visitRecord(loaded->value.m_module.get());
+                continue;
+            }
+            auto* resolved = module->resolvedRequests().get(mapKey);
+            if (!resolved)
+                continue;
+            isRunning = isRunningOrVisit(JSC::Identifier::fromUid(vm, resolved), request.type());
+            RETURN_IF_EXCEPTION(scope, false);
+            if (isRunning)
+                break;
+        }
+    }
+    return isRunning;
+}
+
+static bool canEvaluateGraphSynchronously(Zig::GlobalObject* globalObject, JSC::JSModuleLoader* loader, JSC::AbstractModuleRecord* root)
+{
+    auto scope = DECLARE_THROW_SCOPE(JSC::getVM(globalObject));
+    using Status = JSC::CyclicModuleRecord::Status;
+    Vector<JSC::AbstractModuleRecord*, 8> modules { root };
+    HashSet<JSC::AbstractModuleRecord*> visited;
+    while (!modules.isEmpty()) {
+        auto* record = modules.takeLast();
+        if (!visited.add(record).isNewEntry)
+            continue;
+        auto* module = dynamicDowncast<JSC::CyclicModuleRecord>(record);
+        if (!module) {
+            bool isRunning = Bun::isRunningAsCommonJS(globalObject, loader, record->moduleKey());
+            RETURN_IF_EXCEPTION(scope, false);
+            if (isRunning)
+                return false;
+            continue;
+        }
+        if (module->status() == Status::Evaluated)
+            continue;
+        if ((module->status() != Status::Unlinked && module->status() != Status::Linked) || module->hasTLA())
+            return false;
+        for (const auto& request : module->requestedModules()) {
+            if (request.m_phase != JSC::ModulePhase::Source)
+                modules.append(JSC::JSModuleLoader::getImportedModule(module, request));
+        }
+    }
+    return true;
+}
+
+static JSC::JSPromise* finishLoadOfModule(Zig::GlobalObject* globalObject, JSC::JSModuleLoader* loader, JSC::AbstractModuleRecord* record)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    using Status = JSC::CyclicModuleRecord::Status;
+    auto* module = dynamicDowncast<JSC::CyclicModuleRecord>(record);
+    if (!module || (module->status() != Status::New && module->status() != Status::Unlinked && module->status() != Status::Linked))
+        return nullptr;
+    bool leadsBack = leadsToRunningCommonJSFile(globalObject, loader, module->moduleKey(), module->moduleType());
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    if (leadsBack)
+        return nullptr;
+
+    JSC::VM::SynchronousModuleQueueScope queue(vm);
+    JSC::JSPromise* loading = loader->loadRequestedModules(globalObject, record, nullptr);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    if (loading->status() == JSC::JSPromise::Status::Rejected)
+        return loading;
+    if (loading->status() == JSC::JSPromise::Status::Pending)
+        return nullptr;
+    bool canEvaluate = canEvaluateGraphSynchronously(globalObject, loader, record);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    if (!canEvaluate)
+        return nullptr;
+
+    record->link(globalObject, nullptr);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    JSC::JSPromise* evaluating = record->evaluate(globalObject);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    return evaluating;
+}
+
 JSC_DEFINE_HOST_FUNCTION(functionEsmNamespaceForCjs, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(globalObject);
@@ -890,6 +1001,18 @@ JSC_DEFINE_HOST_FUNCTION(functionEsmLoadSync, (JSC::JSGlobalObject * lexicalGlob
 
     JSPromise* promise = loader->loadModuleSync(globalObject, key, nullptr, nullptr);
     RETURN_IF_EXCEPTION(scope, {});
+
+    bool runsCodeToFetch = globalObject->onLoadPlugins.hasVirtualModules() || !globalObject->onLoadPlugins.isEmpty();
+    if (promise->status() == JSPromise::Status::Pending && entryExistedBefore && !runsCodeToFetch) {
+        if (auto* entry = loader->registryEntry(key)) {
+            JSPromise* finished = finishLoadOfModule(globalObject, loader, entry->record());
+            RETURN_IF_EXCEPTION(scope, {});
+            if (finished) {
+                promise->markAsHandled();
+                promise = finished;
+            }
+        }
+    }
 
     switch (promise->status()) {
     case JSPromise::Status::Fulfilled:

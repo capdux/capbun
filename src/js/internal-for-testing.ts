@@ -302,6 +302,13 @@ export const runWhenProcessExits: (run: () => void) => void = $newCppFunction(
   1,
 );
 
+export const highwayStringsForTesting: (
+  op: string,
+  haystack: Uint8Array,
+  arg: number | Uint8Array,
+  byte?: number,
+) => number = $newCppFunction("highway_strings_testing.cpp", "Bun__highwayStringsForTesting", 3);
+
 export const fakeLibraryTimers = (_enabled: boolean): void => {};
 
 export const sweepSocketTimers: (count: number) => void = $newZigFunction(
